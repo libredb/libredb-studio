@@ -33,8 +33,11 @@
  * answer's late outcome to the host; and `cleanupContext`, the context of a cleanup call of its own,
  * `CLEANUP_DEADLINE_MS` ahead; and `DEFAULT_CONNECT_BUDGET_MS`, how long the host waits for an open of an engine that
  * declares no connect budget of its own; and the metadata-only answer mode (clause M-62): `projectMetadata`, which
- * builds a metadata-only answer's rows from a projection's reads, each cell held to its column's kind, and
- * `declareMetadataOnly`, the statement of a set of projections without their readers.
+ * builds a metadata-only answer's rows from a projection's reads, each cell held to its column's kind,
+ * `declareMetadataOnly`, the statement of a set of projections without their readers, and the host's hold of a
+ * package's read-only answer to its declaration's `safeguards.metadataOnly` by the same kind rules,
+ * `checkMetadataOnlyColumns`, which answers the stated operation an answer's first result's columns are, and
+ * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds.
  */
 export {
   checkProviderModule,
@@ -71,6 +74,8 @@ export {
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export { freezeContext, freezeData } from "./freeze";
 export {
+  checkMetadataOnlyColumns,
+  checkMetadataOnlyRows,
   declareMetadataOnly,
   type MetadataCell,
   type MetadataColumn,
