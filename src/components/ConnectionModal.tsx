@@ -505,7 +505,7 @@ export function ConnectionModal({
           </div>
 
           {/* DB Type Selector */}
-          <div className="grid grid-cols-2 gap-3">
+          <div data-testid="connection-engine-picker" className="grid grid-cols-2 gap-3">
             {dbTypes.map((db) => (
               <button
                 key={db.value}

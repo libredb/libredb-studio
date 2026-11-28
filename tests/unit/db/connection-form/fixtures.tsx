@@ -51,10 +51,14 @@ function buttonsNamed(name: string): HTMLButtonElement[] {
   );
 }
 
+/** The engine picker's region, which golden/picker.txt holds once; each engine's golden leaves it out. */
+const PICKER_REGION = '[data-testid="connection-engine-picker"]';
+
+/** Every label, box, button and hint line of the dialog in document order, those of the engine picker's region left out. */
 function dialogLines(): string[] {
-  return Array.from(
-    screen.getByRole("dialog").querySelectorAll("label, input, textarea, select, button, p.text-xs"),
-  ).map(describeElement);
+  return Array.from(screen.getByRole("dialog").querySelectorAll("label, input, textarea, select, button, p.text-xs"))
+    .filter((element) => element.closest(PICKER_REGION) === null)
+    .map(describeElement);
 }
 
 function sortedKeys(value: Record<string, unknown>): Record<string, unknown> {
