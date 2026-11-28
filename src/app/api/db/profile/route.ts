@@ -286,9 +286,10 @@ export async function POST(req: NextRequest) {
       // A language this route writes no statement in is refused BEFORE anything is sent
       // (#1085). The branch below took every language that is not SQL for MongoDB and sent
       // it an `aggregate` document, which only MongoDB reads. The gate is the one both row
-      // menus ask, so no menu offers what this refuses. The message names the provider's own
+      // menus ask, over the dialect row of the engine's record as the menus read it from its catalog
+      // entry, so no menu offers what this refuses. The message names the provider's own
       // declared language and never the request's table or columns.
-      if (!offersColumnProfiling(capabilities)) {
+      if (!offersColumnProfiling(capabilities, engine.client.editor.dialect)) {
         // An engine that declines the profiler speaks a language this route writes, so the language sentence
         // below would name the wrong reason.
         if (capabilities.supportsColumnProfiling === false) {

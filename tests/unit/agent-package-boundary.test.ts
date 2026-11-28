@@ -471,9 +471,10 @@ describe("no agent module is reachable from the published package", () => {
 
     expect(exported).not.toContain("src/components/studio/BottomPanel.tsx");
     expect(exported).not.toContain("src/components/studio/index.ts");
-    // The closure is proved to walk barrels at all: `SchemaExplorer` is exported
-    // through one, so its module being here means an unnamed re-export would be.
-    expect(exported).toContain("src/components/schema-explorer/index.ts");
+    // The closure is proved to walk re-exports past the entry files: `ResultsGrid`
+    // re-exports `CellChange` from the grid's view module, so that module being here
+    // means a re-export one module deeper, a barrel's included, would be.
+    expect(exported).toContain("src/components/results-grid/ResultsGridView.tsx");
   });
 
   test("no reachable module imports the agent runtime's packages, as code or as types", () => {

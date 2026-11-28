@@ -39,8 +39,8 @@ mock.module("@/components/schema-explorer/TableItem", () => ({
   },
 }));
 
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, within, cleanup } from "@testing-library/react";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { render as renderBare, within, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
@@ -51,6 +51,12 @@ import type { ProviderLabels } from "@/lib/db/types";
 import { mockSchema, emptySchema } from "../../fixtures/schemas";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { refusalOf, shapeOfRefusal } from "../../helpers/outside-the-union";
+import { SchemaExplorer as PublishedSchemaExplorer } from "@/exports/components";
+import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 
 // =============================================================================
 // SchemaExplorer Tests
@@ -101,6 +107,8 @@ function createDefaultProps(overrides: Partial<Parameters<typeof SchemaExplorer>
     onGenerateSelect: mock(() => {}),
     onCreateTableClick: mock(() => {}),
     isAdmin: false,
+    // The engine `defaultMetadata` describes: a SQL engine the bundled catalog serves.
+    databaseType: "postgres",
     metadata: defaultMetadata,
     ...overrides,
   };
@@ -663,5 +671,92 @@ describe("SchemaExplorer", () => {
 
     expect(container.querySelector('[data-testid="table-users"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="table-orders"]')).toBeNull();
+  });
+});
+
+// SchemaExplorer is published and reads the page's engine catalog for its row menus' dialect row, so a type the
+// catalog does not serve, and capabilities with no type, are refused by name as it renders, before any row is drawn,
+// and the host's error boundary receives the error.
+describe("SchemaExplorer and the engine catalog", () => {
+  /** A test's own error boundary, which records what it caught. */
+  class RecordingBoundary extends React.Component<
+    { children?: React.ReactNode; onCaught: (error: unknown) => void },
+    { caught: boolean }
+  > {
+    state = { caught: false };
+    static getDerivedStateFromError() {
+      return { caught: true };
+    }
+    componentDidCatch(error: unknown) {
+      this.props.onCaught(error);
+    }
+    render() {
+      return this.state.caught ? React.createElement("p", { "data-testid": "boundary-caught" }) : this.props.children;
+    }
+  }
+
+  let caught: unknown[];
+  let consoleError: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    caught = [];
+    // React reports an error its boundary caught on console.error; the boundary's record is what is asserted.
+    consoleError = spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+    cleanup();
+  });
+
+  function explorerUnder(
+    props: Partial<Parameters<typeof SchemaExplorer>[0]>,
+    Explorer: typeof SchemaExplorer = SchemaExplorer,
+  ) {
+    return React.createElement(
+      RecordingBoundary,
+      { onCaught: (error: unknown) => caught.push(error) },
+      React.createElement(Explorer, createDefaultProps(props)),
+    );
+  }
+
+  test("capabilities without a databaseType are refused by name as it renders", () => {
+    const { queryByTestId } = render(explorerUnder({ databaseType: undefined }));
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(UnknownProviderError);
+    expect(shapeOfRefusal(caught[0] as UnknownProviderError)).toEqual({
+      reason: "absent",
+      typeId: undefined,
+      message: UNTYPED_CAPABILITIES_SENTENCE,
+    });
+    expect(queryByTestId(`table-${mockSchema[0].name}`)).toBeNull();
+    cleanup();
+
+    // With neither a type nor capabilities it renders as with no connection open.
+    caught = [];
+    render(explorerUnder({ databaseType: undefined, metadata: null }));
+    expect(caught).toHaveLength(0);
+  });
+
+  test("an engine the catalog does not serve is refused by name, and one only refused packages name as unavailable", () => {
+    render(explorerUnder({ databaseType: "acmefoo" }));
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(UnknownProviderError);
+    expect(shapeOfRefusal(caught[0] as UnknownProviderError)).toEqual(refusalOf("acmefoo"));
+    cleanup();
+
+    caught = [];
+    const planted = plantedClientCatalog([], ["acmegone"]);
+    render(explorerUnder({ databaseType: "acmegone" }), { catalog: planted.client });
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(ProviderUnavailableError);
+    expect((caught[0] as ProviderUnavailableError).typeId).toBe("acmegone");
+  });
+
+  test("the published SchemaExplorer renders inside the catalog the library serves", () => {
+    // Rendered with no catalog value above it, as a host renders the published component.
+    const { getByTestId } = renderBare(explorerUnder({}, PublishedSchemaExplorer as typeof SchemaExplorer));
+    expect(caught).toHaveLength(0);
+    expect(getByTestId(`table-${mockSchema[0].name}`)).toBeTruthy();
   });
 });

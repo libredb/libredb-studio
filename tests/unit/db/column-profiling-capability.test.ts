@@ -27,13 +27,13 @@ describe("supportsColumnProfiling across the shipped providers", () => {
   test("snowflake declares false and is not offered the profiler", async () => {
     const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.snowflake)).getCapabilities();
     expect(capabilities.supportsColumnProfiling).toBe(false);
-    expect(offersColumnProfiling(capabilities)).toBe(false);
+    expect(offersColumnProfiling(capabilities, null)).toBe(false);
   });
 
   test("spark declares false and is not offered the profiler", async () => {
     const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.spark)).getCapabilities();
     expect(capabilities.supportsColumnProfiling).toBe(false);
-    expect(offersColumnProfiling(capabilities)).toBe(false);
+    expect(offersColumnProfiling(capabilities, null)).toBe(false);
   });
 });
 
@@ -41,15 +41,15 @@ describe("offersColumnProfiling and the opt-out", () => {
   const sql = { queryLanguage: "sql" } as ProviderCapabilities;
 
   test("an SQL engine declaring false is not offered the profiler", () => {
-    expect(offersColumnProfiling({ ...sql, supportsColumnProfiling: false })).toBe(false);
+    expect(offersColumnProfiling({ ...sql, supportsColumnProfiling: false }, null)).toBe(false);
   });
 
   test("an SQL engine without the field keeps the SQL rule", () => {
-    expect(offersColumnProfiling(sql)).toBe(true);
+    expect(offersColumnProfiling(sql, null)).toBe(true);
   });
 
   test("a non-SQL engine keeps its answer", () => {
-    expect(offersColumnProfiling({ queryLanguage: "json" } as ProviderCapabilities)).toBe(true);
-    expect(offersColumnProfiling({ queryLanguage: "promql" } as ProviderCapabilities)).toBe(false);
+    expect(offersColumnProfiling({ queryLanguage: "json" } as ProviderCapabilities, null)).toBe(true);
+    expect(offersColumnProfiling({ queryLanguage: "promql" } as ProviderCapabilities, null)).toBe(false);
   });
 });

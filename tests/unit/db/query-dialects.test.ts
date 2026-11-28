@@ -1,11 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  declaresDialect,
-  type DialectSpec,
-  dialectSpec,
-  QUERY_DIALECTS,
-  registeredDialect,
-} from "@/lib/db/query-dialects";
+import { type DialectSpec, dialectSpec, QUERY_DIALECTS, registeredDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
@@ -313,7 +307,7 @@ describe("QUERY_DIALECTS", () => {
   });
 });
 
-describe("registeredDialect, dialectSpec and declaresDialect", () => {
+describe("registeredDialect and dialectSpec", () => {
   test("a declared, registered dialect is found, with its record", () => {
     for (const dialect of [
       "libredb",
@@ -330,11 +324,10 @@ describe("registeredDialect, dialectSpec and declaresDialect", () => {
       const caps = makeCaps({ queryDialect: dialect });
       expect(registeredDialect(caps)).toBe(dialect);
       expect(dialectSpec(caps)).toBe(QUERY_DIALECTS[dialect]);
-      expect(declaresDialect(caps)).toBe(true);
     }
   });
 
-  test("no dialect declared, and no capabilities yet, find nothing and declare nothing", () => {
+  test("no dialect declared, and no capabilities yet, find nothing", () => {
     for (const caps of [
       makeCaps(),
       makeCaps({ queryLanguage: "sql" }),
@@ -343,15 +336,13 @@ describe("registeredDialect, dialectSpec and declaresDialect", () => {
     ]) {
       expect(registeredDialect(caps)).toBeUndefined();
       expect(dialectSpec(caps)).toBeUndefined();
-      expect(declaresDialect(caps)).toBe(false);
     }
   });
 
-  test("a dialect with no record, from a host's own declaration, is declared but finds nothing", () => {
+  test("a dialect with no record, from a host's own declaration, finds nothing", () => {
     for (const dialect of ["a-later-engine", "Redis", ""]) {
       expect(registeredDialect(hostDeclaring(dialect))).toBeUndefined();
       expect(dialectSpec(hostDeclaring(dialect))).toBeUndefined();
-      expect(declaresDialect(hostDeclaring(dialect))).toBe(true);
     }
   });
 

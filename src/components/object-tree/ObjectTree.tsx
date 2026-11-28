@@ -34,6 +34,8 @@ import {
 import { CircleAlert, Database, LoaderCircle, SearchX } from "lucide-react";
 import type { DatabaseObject, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { containerRowId, type TreeRowModel } from "./flatten";
 import { RowMenu, type RowMenuAnchor } from "./RowMenu";
 import { rowActions, type TreeRowAction, type TreeRowActionHandlers } from "./row-actions";
@@ -213,6 +215,13 @@ export function ObjectTree({
   // The walk over ten thousand read objects runs on the deferred value, so the box never waits on it.
   const filterQuery = useDeferredValue(query);
   const tree = useTreeNodes(connection, capabilities, deferred, source, columnsReadable, filterQuery);
+  // The engine's dialect row, as its catalog entry states it: what the row menu offers for Profile, Generate Code and
+  // Generate Count Query. The tree is drawn only for the active connection, whose engine the catalog serves.
+  const engineCatalog = useEngineCatalog();
+  const dialect = useMemo(
+    () => servedEngine(engineCatalog, connection.type).client.editor.dialect,
+    [engineCatalog, connection.type],
+  );
   const [activeId, setActiveId] = useState<string | null>(null);
   const currentRowId = currentContainer === undefined ? undefined : containerRowId(currentContainer);
   const [menu, setMenu] = useState<OpenMenu | null>(null);
@@ -349,11 +358,12 @@ export function ObjectTree({
             row,
             object: tree.objectFor(row),
             capabilities,
+            dialect,
             labels,
             handlers: actions,
             readOnly: connection.readOnly === true,
           }),
-    [actions, capabilities, connection.readOnly, labels, tree],
+    [actions, capabilities, connection.readOnly, dialect, labels, tree],
   );
 
   /**

@@ -74,13 +74,28 @@ mock.module("@/components/schema-explorer/ColumnList", () => ({
 
 // ── Imports after mocks ─────────────────────────────────────────────────────
 
-import { TableItem } from "@/components/schema-explorer/TableItem";
+import { TableItem as RenderedTableItem } from "@/components/schema-explorer/TableItem";
+import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
+import type { DialectOffers } from "@/lib/db/types";
 import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
+
+/**
+ * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: Studio's bundled row of
+ * the dialect the capabilities name, or none. Every fixture here describes a bundled engine, whose entry states exactly
+ * that row, so the 59 renders below read as the shell renders them.
+ */
+function TableItem(
+  props: Omit<React.ComponentProps<typeof RenderedTableItem>, "dialect"> & { dialect?: DialectOffers | null },
+) {
+  const declared = props.capabilities?.queryDialect;
+  const fromCapabilities = declared === undefined ? null : QUERY_DIALECTS[declared];
+  return <RenderedTableItem {...props} dialect={props.dialect === undefined ? fromCapabilities : props.dialect} />;
+}
 
 // Capability fixtures are partial on purpose: TableItem reads a handful of fields, and
 // spelling out every ProviderCapabilities key in each case would bury them (#427).

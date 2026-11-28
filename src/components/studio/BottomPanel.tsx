@@ -78,7 +78,10 @@ export const RESULT_FORMATS: readonly ResultFormatEntry[] = [
   { format: "sql-ddl", label: "DDL (CREATE TABLE)" },
 ];
 
-/** The two formats that write a SQL table, offered only where the dialect says they apply (`offersSqlExport`, backlog U69). */
+/**
+ * The two formats that write a SQL table, offered only where the active engine's dialect row, as its catalog entry
+ * states it, says they apply (`offersSqlExport`, backlog U69).
+ */
 const SQL_TABLE_FORMATS: ReadonlySet<ResultExportFormat> = new Set<ResultExportFormat>(["sql-insert", "sql-ddl"]);
 
 export type BottomPanelMode =
@@ -320,6 +323,10 @@ export const BottomPanel = React.memo(function BottomPanel({
   onDismissAgentArtifact,
 }: BottomPanelProps) {
   const engineCatalog = useEngineCatalog();
+  // The active engine's dialect row, as its catalog entry states it: whether the export menus offer the SQL formats.
+  // Every connection a shell makes active is one its catalog serves.
+  const dialect =
+    activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type).client.editor.dialect;
   const explainInput = useMemo(() => resolveExplainPlan(explainPlan), [explainPlan]);
   /*
     The Graph tab is offered by the result's shape, not by the engine: only a result
@@ -400,9 +407,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   // SQL INSERT is withheld while a column is masked: its mask text would be written as the
   // column's VALUE, and replaying the file would store it or be refused by a typed column (#1433).
   const resultFormats = (
-    offersSqlExport(metadata?.capabilities)
-      ? RESULT_FORMATS
-      : RESULT_FORMATS.filter((entry) => !SQL_TABLE_FORMATS.has(entry.format))
+    offersSqlExport(dialect) ? RESULT_FORMATS : RESULT_FORMATS.filter((entry) => !SQL_TABLE_FORMATS.has(entry.format))
   ).filter((entry) => !(maskedColumns.length > 0 && entry.format === "sql-insert"));
 
   /**

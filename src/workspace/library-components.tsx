@@ -14,6 +14,10 @@ import { type ConnectionModalProps, ConnectionModal as StudioConnectionModal } f
 import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
 import { QuerySafetyDialog as StudioQuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import {
+  SchemaExplorer as StudioSchemaExplorer,
+  type SchemaExplorerProps,
+} from "@/components/schema-explorer/SchemaExplorer";
+import {
   TestDataGenerator as StudioTestDataGenerator,
   type TestDataGeneratorProps,
 } from "@/components/TestDataGenerator";
@@ -53,6 +57,15 @@ export function QuerySafetyDialog(props: ComponentProps<typeof StudioQuerySafety
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
       <StudioQuerySafetyDialog {...props} />
+    </EngineCatalogValue>
+  );
+}
+
+/** The published `SchemaExplorer`, inside the catalog the library serves; its row menus read the engine's entry. */
+export function SchemaExplorer(props: SchemaExplorerProps) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioSchemaExplorer {...props} />
     </EngineCatalogValue>
   );
 }

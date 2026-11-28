@@ -33,7 +33,7 @@ describe("the firestore record of DIALECT_GENERATORS (Firestore spec 3.2, 5.4)",
   });
 
   test("Generate Count Query writes the count() statement, never MongoDB's count document", () => {
-    expect(offersCountQuery(FIRESTORE)).toBe(true);
+    expect(offersCountQuery(FIRESTORE, generatorEngine("firestore").client.editor.dialect)).toBe(true);
     expect(generateCountQuery(["users"], generatorEngine("firestore"), FIRESTORE)).toBe(
       'db.collection("users").count()',
     );

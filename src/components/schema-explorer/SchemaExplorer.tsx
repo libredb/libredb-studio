@@ -6,13 +6,15 @@ import { pathKey } from "@/lib/db/object-path";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
 import { offersObjectTree } from "@/lib/db/types";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { connectionEngineRefusal, engineRefusalError, servedEngine } from "@/lib/catalog/client-catalog";
 import { Search, Hash, LoaderCircle, CircleAlert, Database, Plus, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AnimatePresence } from "framer-motion";
 import { TableItem } from "./TableItem";
 
-interface SchemaExplorerProps {
+export interface SchemaExplorerProps {
   schema: readonly DetailedObject[];
   isLoadingSchema: boolean;
   /**
@@ -27,6 +29,12 @@ interface SchemaExplorerProps {
   onCreateTableClick?: () => void;
   isAdmin?: boolean;
   onOpenMaintenance?: (tab?: "global" | "tables" | "sessions", path?: readonly string[]) => void;
+  /**
+   * The connection's engine type, which the page's engine catalog must serve: its catalog entry's dialect row decides
+   * what each row menu offers for Profile, Generate Code and Generate Count Query. Required wherever `metadata` carries
+   * capabilities; a type the catalog does not serve, and capabilities with no type, are refused by name as the explorer
+   * renders.
+   */
   databaseType?: string;
   metadata?: ProviderMetadata | null;
   onProfileTable?: (path: readonly string[]) => void;
@@ -46,12 +54,20 @@ export const SchemaExplorer = React.memo(function SchemaExplorer({
   onCreateTableClick,
   isAdmin = false,
   onOpenMaintenance,
+  databaseType,
   metadata,
   onProfileTable,
   onGenerateCode,
   onGenerateTestData,
   statementsRefused = null,
 }: SchemaExplorerProps) {
+  // Before every other hook, as the query editor's gate: a type the page's catalog does not serve, or capabilities with
+  // no type, never reach a row menu. The catalog read is the one hook before the throw, so the hook order never changes.
+  const engineCatalog = useEngineCatalog();
+  const refusal = connectionEngineRefusal(engineCatalog, databaseType, metadata?.capabilities);
+  if (refusal !== null) throw engineRefusalError(refusal);
+  // The engine's dialect row, as its catalog entry states it; null with no connection, where no row is drawn.
+  const dialect = databaseType === undefined ? null : servedEngine(engineCatalog, databaseType).client.editor.dialect;
   const labels = metadata?.labels;
   // Create Table is offered only once these have loaded: the form writes every typed name in the
   // connection's own quoting and refuses to open without it (#1435).
@@ -212,6 +228,7 @@ export const SchemaExplorer = React.memo(function SchemaExplorer({
               onToggle={() => toggleTable(pathKey(table.path))}
               labels={labels}
               capabilities={capabilities}
+              dialect={dialect}
               isAdmin={isAdmin}
               onTableClick={onTableClick}
               onGenerateSelect={onGenerateSelect}

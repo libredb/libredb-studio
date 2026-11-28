@@ -217,8 +217,10 @@ function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): un
     }
     out.push(attempt(() => generateTableQuery(path, engine, caps)));
     for (const action of ROW_ACTIONS) {
-      out.push(attempt(() => generateRowActionQuery(path, action, caps, { kind: "Pod" })));
-      out.push(attempt(() => generateRowActionQuery(path, action, caps, { kind: "Deployment", readOnly: true })));
+      out.push(attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Pod" })));
+      out.push(
+        attempt(() => generateRowActionQuery(path, action, engine, caps, { kind: "Deployment", readOnly: true })),
+      );
     }
   }
   return out;

@@ -6,7 +6,8 @@ import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
 import { graphObjectSegment } from "@/lib/db/graph/objects";
 import { db2Capabilities } from "@/lib/db/providers/sql/db2/capabilities";
-import type { DatabaseObject, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import type { DatabaseObject, DialectOffers, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
+import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { Wrench } from "lucide-react";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
@@ -42,6 +43,15 @@ type Model = Partial<
 
 function capabilitiesOf(model: Model): ProviderCapabilities {
   return { queryLanguage: "sql", ...model } as ProviderCapabilities;
+}
+
+/**
+ * The dialect row the engine these capabilities describe states in its catalog entry: Studio's bundled row of the
+ * dialect they name, or none. Every fixture here describes a bundled engine, whose entry states exactly that row.
+ */
+function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
+  const dialect = capabilities.queryDialect;
+  return dialect === undefined ? null : QUERY_DIALECTS[dialect];
 }
 
 const table = { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true } as const;
@@ -140,14 +150,22 @@ function idsFor(
   object: DatabaseObject | undefined = orders,
   labels?: ProviderLabels,
 ): string[] {
-  return rowActions({ row, object, capabilities, labels, handlers }).map((action) => action.id);
+  return rowActions({ row, object, capabilities, dialect: rowOf(capabilities), labels, handlers }).map(
+    (action) => action.id,
+  );
 }
 
 describe("rowActions on an object row", () => {
   test("offers a count query only for a supported relation with a handler", () => {
     const record: DatabaseObject[] = [];
     const handlers = { onGenerateCount: (object: DatabaseObject) => record.push(object) };
-    const actions = rowActions({ row: objectRow("table"), object: orders, capabilities: postgres, handlers });
+    const actions = rowActions({
+      row: objectRow("table"),
+      object: orders,
+      capabilities: postgres,
+      dialect: rowOf(postgres),
+      handlers,
+    });
     expect(actions.map((action) => action.id)).toEqual(["generate-count"]);
     actions[0].run();
     expect(record).toEqual([orders]);
@@ -246,7 +264,12 @@ describe("rowActions on an object row", () => {
   test("an object the cache has not got is offered nothing, rather than an action with no target", () => {
     // `rowActions` directly, because a default parameter would fill an explicit `undefined`
     // back in and the case would never be reached.
-    const actions = rowActions({ row: objectRow("table"), capabilities: postgres, handlers: allHandlers() });
+    const actions = rowActions({
+      row: objectRow("table"),
+      capabilities: postgres,
+      dialect: rowOf(postgres),
+      handlers: allHandlers(),
+    });
     expect(actions).toEqual([]);
   });
 
@@ -323,6 +346,7 @@ describe("rowActions and maintenance", () => {
       row: objectRow("table"),
       object: orders,
       capabilities: mysql,
+      dialect: rowOf(mysql),
       labels,
       handlers: allHandlers(),
     });
@@ -337,9 +361,14 @@ describe("rowActions and maintenance", () => {
     const declared = capabilitiesOf({ objectKinds: [table, view, routine], ...SYNTHETIC_ENTITY_CAPABILITIES });
     for (const capabilities of [postgres, declared]) {
       const ids = (readOnly: boolean) =>
-        rowActions({ row: objectRow("table"), object: orders, capabilities, handlers: allHandlers(), readOnly }).map(
-          (action) => action.id,
-        );
+        rowActions({
+          row: objectRow("table"),
+          object: orders,
+          capabilities,
+          dialect: rowOf(capabilities),
+          handlers: allHandlers(),
+          readOnly,
+        }).map((action) => action.id);
       const maintenance = ids(false).filter((id) => id.startsWith("maintenance-"));
       expect(maintenance.length).toBeGreaterThan(0);
       expect(ids(true)).toEqual(ids(false).filter((id) => !id.startsWith("maintenance-")));
@@ -359,9 +388,14 @@ describe("rowActions and maintenance", () => {
     });
     const labels = { vacuumActionOperation: "optimize" } as ProviderLabels;
     const ids = (kindId: string) =>
-      rowActions({ row: objectRow(kindId), object: orders, capabilities: db2, labels, handlers: allHandlers() }).map(
-        (action) => action.id,
-      );
+      rowActions({
+        row: objectRow(kindId),
+        object: orders,
+        capabilities: db2,
+        dialect: rowOf(db2),
+        labels,
+        handlers: allHandlers(),
+      }).map((action) => action.id);
 
     expect(ids("table")).toEqual(expect.arrayContaining(["maintenance-analyze", "maintenance-vacuum"]));
     expect(ids("view")).not.toContain("maintenance-analyze");
@@ -374,6 +408,7 @@ describe("rowActions on a folder row", () => {
     const actions = rowActions({
       row: folderRow("table"),
       capabilities: postgres,
+      dialect: rowOf(postgres),
       handlers: allHandlers(),
     });
     expect(actions.map((action) => action.id)).toEqual(["create"]);
@@ -490,6 +525,7 @@ describe("running an action", () => {
       row: objectRow("table"),
       object: orders,
       capabilities: postgres,
+      dialect: rowOf(postgres),
       handlers: allHandlers(record),
     });
     for (const action of actions) action.run();
@@ -509,6 +545,7 @@ describe("running an action", () => {
       row: objectRow("table"),
       object: orders,
       capabilities: postgres,
+      dialect: rowOf(postgres),
       handlers: { onProfileObject: (object) => seen.push(object) },
     });
     actions[0].run();
@@ -520,6 +557,7 @@ describe("running an action", () => {
     const actions = rowActions({
       row: { ...folderRow("table"), path: ["e2e_other"] },
       capabilities: postgres,
+      dialect: rowOf(postgres),
       handlers: { onCreateObject: (container) => seen.push(container) },
     });
     actions[0].run();
@@ -547,6 +585,7 @@ describe("a kind whose rows are derived groupings", () => {
       row: { ...objectRow("keyspace"), path: ["0", "user:*"] },
       object: grouping,
       capabilities,
+      dialect: rowOf(capabilities),
       handlers: allHandlers(),
     }).map((action) => action.id);
 
@@ -600,7 +639,8 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
     object: DatabaseObject = grouping,
     handlers: TreeRowActionHandlers = allHandlers(),
     row: TreeRowModel = groupingRow,
-  ): readonly string[] => rowActions({ row, object, capabilities, handlers }).map((action) => action.id);
+  ): readonly string[] =>
+    rowActions({ row, object, capabilities, dialect: rowOf(capabilities), handlers }).map((action) => action.id);
 
   test("is offered on a key pattern of an engine that declares the walk", () => {
     expect(idsFor(redis)).toEqual(["generate-select", "generate-code", "browse-keys"]);
@@ -652,6 +692,7 @@ describe("Browse Keys is gated on the walk and on the rows being key patterns", 
       row: groupingRow,
       object: grouping,
       capabilities: redis,
+      dialect: rowOf(redis),
       handlers: { onBrowseKeys: (target) => seen.push(target) },
     });
 
@@ -796,6 +837,7 @@ describe("View Source is gated on the kind's declared source, and on nothing els
       row: objectRow("function"),
       object,
       capabilities: withSourceKinds,
+      dialect: rowOf(withSourceKinds),
       handlers: { onViewSource: (target) => seen.push(target) },
     });
     expect(actions.map((action) => action.label)).toEqual(["View Source"]);
@@ -804,9 +846,14 @@ describe("View Source is gated on the kind's declared source, and on nothing els
   });
 
   test("a folder of a source-bearing kind is still offered nothing, because a folder has no source", () => {
-    expect(rowActions({ row: folderRow("function"), capabilities: withSourceKinds, handlers: allHandlers() })).toEqual(
-      [],
-    );
+    expect(
+      rowActions({
+        row: folderRow("function"),
+        capabilities: withSourceKinds,
+        dialect: rowOf(withSourceKinds),
+        handlers: allHandlers(),
+      }),
+    ).toEqual([]);
   });
 });
 
@@ -959,6 +1006,7 @@ describe("rowActions and declared per-row operations (spec 3.11)", () => {
       row: objectRow("table"),
       object: orders,
       capabilities: declared,
+      dialect: rowOf(declared),
       handlers: { onOpenMaintenance: (object) => opened.push(object) },
     });
     const declaredItems = actions.filter((action) => ["maintenance-disarm", "maintenance-compact"].includes(action.id));
@@ -1038,6 +1086,7 @@ describe("rowActions: declared row actions", () => {
       row: objectRow("pods"),
       object: webPod,
       capabilities: cluster,
+      dialect: rowOf(cluster),
       handlers: { onRowAction: (object, actionId) => ran.push([object, actionId]) },
     });
     expect(actions.map((action) => action.label)).toEqual(["Describe", "Logs"]);

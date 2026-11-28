@@ -21,6 +21,7 @@ import { offersTestDataGeneration } from "@/lib/db/object-kinds";
 import {
   declaredEntityOperations,
   maintenanceControl,
+  type DialectOffers,
   offersCodeGeneration,
   offersColumnProfiling,
   offersCountQuery,
@@ -54,6 +55,11 @@ interface TableItemProps {
   // carries `undefined`; NonNullable keeps the `?` from restating it (#427).
   labels?: NonNullable<ProviderMetadata["labels"]>;
   capabilities?: ProviderMetadata["capabilities"];
+  /**
+   * The engine's dialect row, from its catalog entry; null where it states none. Profile, Generate Code and Generate
+   * Count Query read it, as the desktop tree's row menu does (`TreeRowActionContext.dialect`).
+   */
+  dialect: DialectOffers | null;
   isAdmin: boolean;
   onTableClick?: (path: readonly string[]) => void;
   onGenerateSelect?: (path: readonly string[]) => void;
@@ -92,6 +98,7 @@ interface MenuItemsContext {
   table: DetailedObject;
   labels: TableItemProps["labels"];
   capabilities: TableItemProps["capabilities"];
+  dialect: DialectOffers | null;
   isAdmin: boolean;
   callbacks: TableItemCallbacks;
   statementsRefused: string | null;
@@ -104,6 +111,7 @@ function renderMenuItems({
   table,
   labels,
   capabilities,
+  dialect,
   isAdmin,
   callbacks,
   statementsRefused,
@@ -127,14 +135,15 @@ function renderMenuItems({
   // `src/components/object-tree/row-actions.ts`, so the two menus cannot disagree about
   // what a provider declared (#1085, decision D-M). Profile needs a language
   // `POST /api/db/profile` can profile as well as an addressable row. Generate Code needs a
-  // language whose columns model a stored record. Generate Test Data writes rows, so it asks
+  // language whose columns model a stored record. Both read the engine's dialect row as its catalog
+  // entry states it (`dialect`), as the count item below does. Generate Test Data writes rows, so it asks
   // `offersTestDataGeneration`: the row's KIND accepts row writes, and the engine declares
   // `supportsTestDataGeneration` (#1468). This menu used to ask only the grouping flag for it,
   // which offered the generator on every view and on every engine the tree withholds it from. Unknown
   // capabilities offer none of the three: `/api/db/provider-meta` answers with nothing both
   // while it is in flight and when it failed.
-  const offersProfile = rowsAreAddressable && offersColumnProfiling(capabilities);
-  const offersCode = offersCodeGeneration(capabilities);
+  const offersProfile = rowsAreAddressable && offersColumnProfiling(capabilities, dialect);
+  const offersCode = offersCodeGeneration(capabilities, dialect);
   const offersTestData = capabilities !== undefined && offersTestDataGeneration(capabilities, table.kind);
 
   // The SAME question the monitoring Tables tab and the admin Operations tab ask, so
@@ -176,7 +185,7 @@ function renderMenuItems({
           {refusalLine}
         </span>
       </Item>
-      {callbacks.onGenerateCount !== undefined && offersCountQuery(capabilities) && (
+      {callbacks.onGenerateCount !== undefined && offersCountQuery(capabilities, dialect) && (
         <Item
           disabled={statementsRefused !== null}
           onClick={statementsRefused === null ? () => callbacks.onGenerateCount?.(table.path) : undefined}
@@ -279,6 +288,7 @@ export const TableItem = React.memo(function TableItem({
   onToggle,
   labels,
   capabilities,
+  dialect,
   isAdmin,
   onTableClick,
   onGenerateSelect,
@@ -380,6 +390,7 @@ export const TableItem = React.memo(function TableItem({
                     table,
                     labels,
                     capabilities,
+                    dialect,
                     isAdmin,
                     callbacks,
                     statementsRefused,
@@ -397,6 +408,7 @@ export const TableItem = React.memo(function TableItem({
             table,
             labels,
             capabilities,
+            dialect,
             isAdmin,
             callbacks,
             statementsRefused,

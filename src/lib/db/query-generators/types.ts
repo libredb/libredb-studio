@@ -1,5 +1,5 @@
-import type { SqlGenerators } from "@libredb/provider-sdk/manifest";
-import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
+import type { DialectRequests, SqlGenerators } from "@libredb/provider-sdk/manifest";
+import type { DialectOffers, ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
 /**
@@ -49,9 +49,9 @@ export interface DialectGenerators {
    */
   readonly rowAction?: (path: readonly string[], actionId: string, scope: GeneratorScope) => string;
   /**
-   * The statement Generate Count Query writes for one object, on a dialect whose `QUERY_DIALECTS` record offers it.
-   * Absent on every dialect whose record does not; `generateCountQuery` refuses a record that offers a count and
-   * writes none, rather than falling through to the JSON language's count document.
+   * The statement Generate Count Query writes for one object, on a dialect whose row, as the engine's catalog entry
+   * states it, offers it. Absent on every dialect whose row does not; `generateCountQuery` refuses a row that offers a
+   * count and writes none, rather than falling through to the JSON language's count document.
    */
   readonly count?: (path: readonly string[]) => string;
 }
@@ -89,14 +89,22 @@ export interface SqlFormContext {
 }
 
 /**
- * What the generators read of an engine: its id and its catalog entry's SQL generator forms. A served engine of the
- * browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts) and a server's engine record (`EngineRecord`,
- * src/lib/db/server-catalog.ts) are each one, so the browser, the server and the VS Code extension's backend hand the
- * generators the same thing.
+ * What the generators read of an engine: its id, its catalog entry's SQL generator forms, and its entry's query dialect
+ * name and row, null where it states no dialect: the row's offers decide whether Generate Count Query writes a count,
+ * and its request templates, or Studio's generators for the dialect's name, write a dialect engine's text
+ * (`dialectGeneratorsOf`). A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
+ * and a server's engine record (`EngineRecord`, src/lib/db/server-catalog.ts) are each one, so the browser, the server
+ * and the VS Code extension's backend hand the generators the same thing.
  */
 export interface GeneratorEngine {
   readonly id: string;
-  readonly client: { readonly sqlGenerators: SqlGenerators };
+  readonly client: {
+    readonly sqlGenerators: SqlGenerators;
+    readonly editor: {
+      readonly queryDialect: string | null;
+      readonly dialect: (DialectOffers & { readonly generators: DialectRequests }) | null;
+    };
+  };
 }
 
 /**

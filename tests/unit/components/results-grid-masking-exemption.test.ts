@@ -6,6 +6,7 @@ import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
 import { offersColumnProfiling } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 /**
  * THE DEFECT THIS FILE HOLDS: a Modbus read answers a column called `address`, and the grid drew
@@ -157,6 +158,8 @@ describe("the surfaces this exemption does NOT reach cannot be reached by this e
      * travel to the profiler with it, or the same column reads one way in the grid and another
      * in the profiler. This assertion is what will say so.
      */
-    expect(offersColumnProfiling(engine.getCapabilities())).toBe(false);
+    expect(offersColumnProfiling(engine.getCapabilities(), generatorEngine(engine.type).client.editor.dialect)).toBe(
+      false,
+    );
   });
 });

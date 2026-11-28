@@ -26,7 +26,9 @@
  *   speaks only some query languages: `POST /api/db/profile` builds SQL or a MongoDB document,
  *   and the code generator maps columns onto table and document models, so a PromQL metric is
  *   offered neither (#1085). Both sit beside `maintenanceControl` in `src/lib/db/types.ts`,
- *   and the mobile menu asks the same two.
+ *   and the mobile menu asks the same two. Their dialect half, with Generate Count Query's, is the
+ *   engine's dialect row as its catalog entry states it (`TreeRowActionContext.dialect`), never a
+ *   lookup of the dialect the capabilities name.
  *
  * Never the kind ID and never the database type id. `CLAUDE.md` forbids the second inside
  * `src/lib/db`, and the object model exists so the UI does not need the first.
@@ -81,6 +83,7 @@ import {
 import {
   declaredEntityOperations,
   maintenanceControl,
+  type DialectOffers,
   offersCodeGeneration,
   offersColumnProfiling,
   offersCountQuery,
@@ -162,6 +165,11 @@ export interface TreeRowActionContext {
   /** The object an object row was built from. Absent on a folder, and on a cache miss. */
   readonly object?: DatabaseObject;
   readonly capabilities: ProviderCapabilities;
+  /**
+   * The engine's dialect row, from its catalog entry; null where it states none. Generate Count Query, Profile and
+   * Generate Code read it.
+   */
+  readonly dialect: DialectOffers | null;
   /** The engine's own wording. Only the maintenance items read it. */
   readonly labels?: ProviderLabels;
   readonly handlers: TreeRowActionHandlers;
@@ -176,6 +184,7 @@ export function rowActions({
   row,
   object,
   capabilities,
+  dialect,
   labels,
   handlers,
   readOnly = false,
@@ -194,13 +203,14 @@ export function rowActions({
   if (row.kind === "folder") return folderActions(row.path, kind, capabilities, handlers);
   // An object row whose object the cache no longer holds: an action with no target is
   // worse than no action, because it looks like it addresses the row under the pointer.
-  return object === undefined ? [] : objectActions(object, kind, capabilities, labels, handlers, readOnly);
+  return object === undefined ? [] : objectActions(object, kind, capabilities, dialect, labels, handlers, readOnly);
 }
 
 function objectActions(
   object: DatabaseObject,
   kind: ObjectKindSpec,
   capabilities: ProviderCapabilities,
+  dialect: DialectOffers | null,
   labels: ProviderLabels | undefined,
   handlers: TreeRowActionHandlers,
   readOnly: boolean,
@@ -224,7 +234,7 @@ function objectActions(
   }
 
   const count = handlers.onGenerateCount;
-  if (isRelation && count !== undefined && offersCountQuery(capabilities)) {
+  if (isRelation && count !== undefined && offersCountQuery(capabilities, dialect)) {
     actions.push({
       id: "generate-count",
       label: "Generate Count Query",
@@ -243,7 +253,7 @@ function objectActions(
     isRelation &&
     profile !== undefined &&
     capabilities.tablesAreDerivedGroupings !== true &&
-    offersColumnProfiling(capabilities)
+    offersColumnProfiling(capabilities, dialect)
   ) {
     actions.push({ id: "profile", label: `Profile ${kind.label}`, icon: ChartColumn, run: () => profile(object) });
   }
@@ -251,7 +261,7 @@ function objectActions(
   // Generate Code names the row rather than addressing it, so a derived grouping keeps it
   // (#427); the language gate withholds it where the columns model no stored record (#1085).
   const generateCode = handlers.onGenerateCode;
-  if (isRelation && generateCode !== undefined && offersCodeGeneration(capabilities)) {
+  if (isRelation && generateCode !== undefined && offersCodeGeneration(capabilities, dialect)) {
     actions.push({ id: "generate-code", label: "Generate Code", icon: Code, run: () => generateCode(object) });
   }
 

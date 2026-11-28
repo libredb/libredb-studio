@@ -42,8 +42,9 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineG
  * The query generators' registry: every text one engine writes for a tree click, Generate Query, Generate Count Query
  * or a row action is a dialect's request templates its row states, a dialect's or a language's row declared beside its
  * provider, or an SQL engine's own forms composed from the forms its catalog entry states, and
- * `src/lib/query-generators.ts` reads it here, by what the declaration says or, for an SQL engine's own forms, by the
- * engine's entry (`sqlFormsOf`), never by a type, and names no engine itself.
+ * `src/lib/query-generators.ts` reads it here, by the engine's catalog entry for a dialect (`dialectGeneratorsOf`) and
+ * an SQL engine's own forms (`sqlFormsOf`), by the declaration's query language otherwise, never by a type, and names
+ * no engine itself.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
@@ -128,7 +129,9 @@ export function composeDialectGenerators<D extends string>(
  * module, `BUNDLED_QUERY_DIALECTS`, and Studio's own generator functions: a dialect's generators are its row's request
  * templates where the row states them (docs/providers/CONTRACT.md, clause M-50), and Studio's functions beside its
  * provider otherwise. A `Record` over `QueryDialect`, so a dialect added to the union does not compile until its row
- * states templates or Studio holds its functions.
+ * states templates or Studio holds its functions. The generators read it only through `dialectGeneratorsOf`, by the
+ * dialect name an engine's catalog entry states, for a row stating no templates: Studio's own functions are held here
+ * by dialect name.
  */
 export const DIALECT_GENERATORS: Readonly<Record<QueryDialect, DialectGenerators>> =
   composeDialectGenerators<QueryDialect>(BUNDLED_QUERY_DIALECTS, DIALECT_GENERATOR_FUNCTIONS);
@@ -285,6 +288,61 @@ export function sqlFormsOf(engine: GeneratorEngine): SqlEngineGenerators | undef
   composed.set(engine.id, row);
   COMPOSED_FORMS.set(forms, composed);
   return row;
+}
+
+/**
+ * The sentence an engine is refused with whose dialect row states no request templates under a dialect name Studio holds
+ * no generators for. Only a provider package's own dialect can be one: every bundled row states templates or names a
+ * dialect Studio's functions serve.
+ */
+export const DIALECT_GENERATORS_REFUSED_SENTENCE =
+  "Studio writes no statement for this engine's objects: its query dialect states no request templates, and Studio holds no generators of its own for it.";
+
+/**
+ * Why Studio writes no dialect text for `engine`, or null: `DIALECT_GENERATORS_REFUSED_SENTENCE` where its catalog
+ * entry's dialect row states no request templates and `DIALECT_GENERATORS` holds no row under the dialect name the entry
+ * states, and null for an entry stating no dialect, a row stating templates, and a name Studio holds generators for.
+ * Pure, and it composes nothing, so it is asked before `dialectGeneratorsOf` and never by catching its error.
+ */
+export function dialectGeneratorRefusal(engine: GeneratorEngine): string | null {
+  const { queryDialect: name, dialect } = engine.client.editor;
+  if (dialect === null || dialect.generators !== null) return null;
+  return name !== null && Object.hasOwn(DIALECT_GENERATORS, name) ? null : DIALECT_GENERATORS_REFUSED_SENTENCE;
+}
+
+/**
+ * Each row's request templates composed into generators, keyed by the generators object its catalog entry holds, so a
+ * row's generators are composed once per entry.
+ */
+const COMPOSED_TEMPLATES = new WeakMap<object, DialectGenerators>();
+
+/**
+ * `engine`'s dialect generators, read from its catalog entry and never from a dialect the capabilities name
+ * (docs/providers/CONTRACT.md, clause M-50): undefined where the entry states no dialect; the row's request templates,
+ * written by `templateGenerators` and composed once per entry, where its row states them; and otherwise `registry`'s
+ * row under the dialect name the entry states, read as an own key. `registry` is `DIALECT_GENERATORS` but in a test that
+ * passes its own, to reach a row action no shipped row writes.
+ *
+ * @throws {GeneratorRefusedError} With `DIALECT_GENERATORS_REFUSED_SENTENCE`, for a row stating no templates under a
+ * name `registry` holds no row for.
+ */
+export function dialectGeneratorsOf(
+  engine: GeneratorEngine,
+  registry: Readonly<Partial<Record<string, DialectGenerators>>> = DIALECT_GENERATORS,
+): DialectGenerators | undefined {
+  const { queryDialect: name, dialect } = engine.client.editor;
+  if (dialect === null) return undefined;
+  const requests = dialect.generators;
+  if (requests !== null) {
+    const known = COMPOSED_TEMPLATES.get(requests);
+    if (known !== undefined) return known;
+    const written = templateGenerators(requests);
+    COMPOSED_TEMPLATES.set(requests, written);
+    return written;
+  }
+  const held = name !== null && Object.hasOwn(registry, name) ? registry[name] : undefined;
+  if (held === undefined) throw new GeneratorRefusedError(DIALECT_GENERATORS_REFUSED_SENTENCE);
+  return held;
 }
 
 /** The generators of the language a declaration names, looked up as an own key; undefined for SQL. */

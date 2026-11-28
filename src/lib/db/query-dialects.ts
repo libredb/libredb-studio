@@ -18,8 +18,9 @@ import type { QueryTab } from "@/lib/types";
  * `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them. `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed
  * list with its owner.
  *
- * Pure and browser-safe: the row menus, the editor and the server routes all read it. Not published:
- * `src/exports/` does not name it.
+ * Pure and browser-safe: the editor and the server routes read it; the row menus, the result export and the query
+ * generators read a dialect's row from the engine's catalog entry instead (`DialectOffers` in src/lib/db/types.ts,
+ * `dialectGeneratorsOf` in src/lib/db/query-generators/index.ts). Not published: `src/exports/` does not name it.
  */
 export type QueryDialect = NonNullable<ProviderCapabilities["queryDialect"]>;
 
@@ -27,15 +28,18 @@ export type QueryDialect = NonNullable<ProviderCapabilities["queryDialect"]>;
 export interface DialectSpec {
   /** The tab type a connection declaring this dialect opens its tabs as (`resolveTabType`). */
   readonly tabType: QueryTab["type"];
-  /** Whether Profile is offered, read only where the language is JSON (`offersColumnProfiling`). */
+  /**
+   * Whether Profile is offered, read only where the language is JSON (`offersColumnProfiling`, over the engine's catalog
+   * entry's row).
+   */
   readonly offersColumnProfiling: boolean;
-  /** Whether the code generator is offered (`offersCodeGeneration`). */
+  /** Whether the code generator is offered (`offersCodeGeneration`, over the engine's catalog entry's row). */
   readonly offersCodeGeneration: boolean;
-  /** Whether Generate Count Query is offered, read for every language (`offersCountQuery`). */
+  /** Whether Generate Count Query is offered, read for every language (`offersCountQuery`, over the entry's row). */
   readonly offersCountQuery: boolean;
   /**
    * Whether the result export menu offers SQL `INSERT` and `CREATE TABLE` DDL (`offersSqlExport` in
-   * `src/lib/db/types.ts`).
+   * `src/lib/db/types.ts`, over the engine's catalog entry's row).
    */
   readonly offersSqlExport: boolean;
   /**
@@ -65,8 +69,7 @@ export const QUERY_DIALECTS: Readonly<Record<QueryDialect, DialectSpec>> = BUNDL
  * Undefined both when no dialect is declared and when the declared one has no record. A host's own declaration
  * to `StudioWorkspace` can carry the second, and so can a provider package engine's capabilities, since a package
  * names its own dialect (docs/providers/CONTRACT.md, clause M-50) and provider-meta answers it as that text; it is
- * looked up as an own key, so a name such as `constructor` finds nothing either, and each reader keeps the answer
- * it gave such a declaration before the registry existed (`declaresDialect` tells the two apart).
+ * looked up as an own key, so a name such as `constructor` finds nothing either.
  * A value that is not a string finds nothing too: nothing checks a host's declaration against the union at run
  * time, and an own-key lookup would coerce `["kafka"]` to `kafka` and throw on an object whose `toString` is not
  * callable, where every per-dialect comparison before the registry simply missed.
@@ -84,9 +87,4 @@ export function dialectSpec(
 ): DialectSpec | undefined {
   const dialect = registeredDialect(capabilities);
   return dialect === undefined ? undefined : QUERY_DIALECTS[dialect];
-}
-
-/** Whether a declaration names any dialect at all, a registered one or not. */
-export function declaresDialect(capabilities: Pick<ProviderCapabilities, "queryDialect"> | undefined): boolean {
-  return capabilities?.queryDialect !== undefined;
 }

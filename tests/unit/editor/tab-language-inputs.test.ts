@@ -91,10 +91,10 @@ describe("capabilities that have not arrived", () => {
 describe("the editor's facts from the served engine's catalog entry", () => {
   test("a package engine's tab type, Monaco id and accent come from its catalog entry", () => {
     const planted = plantedEditorEngine();
-    const { catalog, engine, source } = planted;
-    // The planted engine states the bundled dialect whose row states request templates, rendered in that dialect's
-    // language.
-    expect(tabTypeOf(engine)).toBe(source.client.editor.tabType as QueryTab["type"]);
+    const { catalog, engine } = planted;
+    // The planted engine states a dialect of its own, which no generated record holds, rendered in the json language:
+    // its tabs open under the dialect's name.
+    expect(tabTypeOf(engine)).toBe(engine.client.editor.queryDialect as QueryTab["type"]);
     expect(editorLanguageOfTabType(catalog, tabTypeOf(engine))).toBe(
       engine.client.editor.tabEditor.monacoId as ReturnType<typeof editorLanguageOfTabType>,
     );
