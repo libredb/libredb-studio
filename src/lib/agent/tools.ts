@@ -1700,7 +1700,8 @@ const AGENT_STATEMENT_ROUTE = "agent/statement";
 /**
  * The statements target of `engine`'s read-only statement session, a provider package's, which the run's statements
  * are sent on. A failed open sent nothing: Studio's refusal is answered as raised, and the package's own failure as a
- * not-sent `ConnectionError`, logged once (`packageFailureAnswer`).
+ * not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent `ConnectionError`,
+ * logged once (`packageFailureAnswer`).
  */
 async function packageStatements(context: AgentToolContext, engine: EngineRecord): Promise<ReadOnlyStatementTarget> {
   try {
@@ -3001,8 +3002,8 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its metadata session (`context.sessions.metadataTree()`), the same session the tree routes and
  * MCP's `inspect_schema` read. A failed open is answered by the record (`answers`): Studio's refusal as raised, so the
- * drive ends a statement-sending run before its first model turn, and the package's own failure as a not-sent
- * `ConnectionError` logged once, so the capture is unavailable and the plan run goes on as on a legacy engine it could
+ * drive ends a statement-sending run before its first model turn, and the package's own failure as a not-sent error
+ * of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture is unavailable and the plan run goes on as on a legacy engine it could
  * not reach. The target records every value the session's tree function raises in `raised`, named by the read that
  * raised it, so the walk answers only those as the package's.
  */

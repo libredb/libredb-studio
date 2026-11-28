@@ -1374,4 +1374,18 @@ describe("the error record", () => {
       outcome: "unknown",
     });
   });
+  test("an engine code a package's raised kind carried is in the record, and a credential in it withholds the error", () => {
+    const engineCode = `E${crypto.randomUUID().slice(0, 8)}`;
+    const carried = new QueryError("no such key");
+    carried.engineCode = engineCode;
+    expect(withholdProviderError(scrub, carried)).toBe(carried);
+    expect(errorRecord(scrub, carried)).toEqual({ kind: "query", code: "QUERY_ERROR", engineCode, outcome: "unknown" });
+
+    const holding = new QueryError("no such key");
+    holding.engineCode = `E-${password}`;
+    expect(withholdProviderError(scrub, holding)).toBeInstanceOf(ProviderTextWithheldError);
+    const record = errorRecord(scrub, holding);
+    expect(record).toEqual({ kind: "query", code: "QUERY_ERROR", outcome: "unknown" });
+    expect(JSON.stringify(record)).not.toContain(password);
+  });
 });

@@ -6,9 +6,11 @@
  * its log line naming each pointer and the closes that failed, and its answer each pointer only where a row grants the
  * package's words;
  * any other value is the package's own error, logged once through core's scrub on both grants and answered by its
- * record's grant: an open's as a not-sent `ConnectionError`, an execute's and a tree read's as Studio's sentence naming
- * its code or as raised. A statement a read-only statement session was sent that fails is a `QueryError` in the
- * same words (`packageStatementFailure`), and a `StudioProfileRefusal` is Studio's own. A package's warnings reach the
+ * record's grant. A value raising a kind as data (`providerError`, clause E-9) is answered as a fresh error of that
+ * kind's class, in Studio's sentence naming its code or in its words through the scrub; any other open's as a
+ * not-sent `ConnectionError`, an execute's and a tree read's as Studio's sentence naming its code or as raised. A
+ * statement a read-only statement session was sent that fails keeps its raised kind's class, and is otherwise a
+ * `QueryError` in the same words (`packageStatementFailure`), and a `StudioProfileRefusal` is Studio's own. A package's warnings reach the
  * client only as Studio's sentence naming their count. The refused records are built by hand and read by the real
  * accessor (`refusalError`).
  */
@@ -24,8 +26,30 @@ import {
   packageStatementFailure,
   packageWarnings,
 } from "@/lib/api/package-errors";
-import { ConnectionError, QueryError, StudioOffsetRefusal, StudioProfileRefusal } from "@/lib/db/errors";
-import { errorCode, errorOutcome } from "@/lib/db/error-record";
+import { PROVIDER_ERROR_KINDS, type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import {
+  AuthenticationError,
+  ByteBudgetRefusal,
+  ConnectionError,
+  CutValueRefusal,
+  DatabaseConfigError,
+  DatabaseError,
+  ExecutionProfileError,
+  OffsetUnsupportedError,
+  PermissionDeniedError,
+  PoolExhaustedError,
+  QueryCancelledError,
+  QueryError,
+  RefusedBeforeSendError,
+  RowBudgetRefusal,
+  SerialisedResultRefusal,
+  StudioOffsetRefusal,
+  StudioProfileRefusal,
+  TimeBudgetRefusal,
+  TimeoutError,
+  TransactionLostError,
+} from "@/lib/db/errors";
+import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
@@ -540,6 +564,164 @@ describe("packageFailureAnswer", () => {
     expect(answered.every((answer) => answer === refusal)).toBe(true);
     expect(lines).toEqual([]);
     expect([isPackageFailure(CODE_ONLY, refusal), isPackageFailure(GRANTED, refusal)]).toEqual([false, false]);
+  });
+});
+
+describe("a provider package's raised kind", () => {
+  /** A Studio instance of each provider kind's class, whose code and kind the answer of that kind must have. */
+  const STUDIO_CLASS: Readonly<Record<ProviderErrorKind, () => Error>> = {
+    database: () => new DatabaseError("d"),
+    config: () => new DatabaseConfigError("c"),
+    connection: () => new ConnectionError("c"),
+    "transaction-lost": () => new TransactionLostError("t"),
+    authentication: () => new AuthenticationError("a"),
+    permission: () => new PermissionDeniedError("p"),
+    "pool-exhausted": () => new PoolExhaustedError("p"),
+    query: () => new QueryError("q"),
+    "offset-unsupported": () => new OffsetUnsupportedError("o"),
+    "refused-before-send": () => new RefusedBeforeSendError("r"),
+    "row-budget-refusal": () => new RowBudgetRefusal("r"),
+    "byte-budget-refusal": () => new ByteBudgetRefusal("b"),
+    "time-budget-refusal": () => new TimeBudgetRefusal("t"),
+    "cut-value-refusal": () => new CutValueRefusal("c"),
+    "serialised-result-refusal": () => new SerialisedResultRefusal("s"),
+    timeout: () => new TimeoutError("t"),
+    cancelled: () => new QueryCancelledError("c"),
+    "execution-profile": () => new ExecutionProfileError("e", "PROFILE_UNSUPPORTED_BY_PROVIDER"),
+  };
+  /** The kinds whose record may claim not-sent. */
+  const NOT_SENT = new Set<ProviderErrorKind>(["transaction-lost", "refused-before-send"]);
+  const sentence = (call: string, code: string) =>
+    `The provider package's ${call} failed (${code}); the server's log holds its words.`;
+
+  /** The answer `packageFailureAnswer` gives for `error` of `call` on `engine`, and the error lines it logged. */
+  function answered(
+    engine: EngineRecord,
+    call: "open" | "execute",
+    error: unknown,
+  ): { answer: unknown; lines: string[] } {
+    let answer: unknown;
+    const lines = errorLines(() => {
+      answer = packageFailureAnswer(engine, call, error, scrub, ROUTE);
+    });
+    return { answer, lines };
+  }
+
+  test("a package's authentication failure on open answers AUTH_ERROR not-sent, in Studio's sentence where no row grants its words", () => {
+    const words = `the server refused this login ${randomUUID()}`;
+    const thrown = providerError("authentication", { message: words });
+
+    const codeOnly = answered(CODE_ONLY, "open", thrown);
+    expect(codeOnly.answer).toBeInstanceOf(AuthenticationError);
+    expect([errorCode(codeOnly.answer), errorOutcome(codeOnly.answer), (codeOnly.answer as Error).message]).toEqual([
+      "AUTH_ERROR",
+      "not-sent",
+      "The provider package's open failed (AUTH_ERROR); the server's log holds its words.",
+    ]);
+    expect(codeOnly.lines).toEqual(["A provider package's open failed"]);
+
+    // A granted engine: the package's words through core's scrub, withheld whole where they hold the password.
+    const granted = answered(GRANTED, "open", thrown);
+    expect(granted.answer).toBeInstanceOf(AuthenticationError);
+    expect([errorCode(granted.answer), errorOutcome(granted.answer), (granted.answer as Error).message]).toEqual([
+      "AUTH_ERROR",
+      "not-sent",
+      words,
+    ]);
+    const withheld = answered(GRANTED, "open", providerError("authentication", { message: `${words} ${secret}` }));
+    expect((withheld.answer as Error).message).toBe(PROVIDER_TEXT_WITHHELD);
+    expect(granted.lines).toEqual(["A provider package's open failed"]);
+    expect(isPackageFailure(CODE_ONLY, thrown)).toBe(true);
+  });
+
+  test("a package's error of each provider kind answers that kind's class and code on open and execute, by grant", () => {
+    const engineCode = `E${randomUUID().slice(0, 8)}`;
+    // A SQLSTATE and an engine code that are a form of the connection's password, dropped on a granted engine.
+    const formScrub = providerTextScrub(
+      { id: "conn-3", name: "Keys", type: "postgres", host: "kv.local", password: "08006" } as DatabaseConnection,
+      "any",
+    );
+    for (const kind of PROVIDER_ERROR_KINDS) {
+      const studio = STUDIO_CLASS[kind]();
+      const words = `refused ${randomUUID()}`;
+      const notSent = NOT_SENT.has(kind) ? { outcome: "not-sent" as const } : {};
+      const thrown = providerError(kind, { message: words, engineCode, sqlState: "42P01", ...notSent });
+      for (const engine of [CODE_ONLY, GRANTED]) {
+        const granted = engine === GRANTED;
+        for (const call of ["open", "execute"] as const) {
+          const { answer, lines } = answered(engine, call, thrown);
+          const outcome = call === "open" || NOT_SENT.has(kind) ? "not-sent" : "unknown";
+          const database = answer instanceof DatabaseError;
+          expect({
+            kind,
+            engine: engine.grants.ownWords,
+            call,
+            read: [
+              errorKind(answer),
+              errorCode(answer),
+              errorOutcome(answer),
+              (answer as Error).message,
+              database ? answer.sqlstate : undefined,
+              database ? answer.engineCode : undefined,
+              lines,
+            ],
+          }).toEqual({
+            kind,
+            engine: engine.grants.ownWords,
+            call,
+            read: [
+              errorKind(studio),
+              errorCode(studio),
+              outcome,
+              granted ? words : sentence(call, errorCode(studio)),
+              granted && database ? "42P01" : undefined,
+              granted && database ? engineCode : undefined,
+              [`A provider package's ${call} failed`],
+            ],
+          });
+          expect(answer).not.toBe(thrown);
+          expect(isPackageFailure(engine, thrown)).toBe(true);
+        }
+      }
+
+      // On a granted engine, a code that holds a form of the password is dropped and the words are kept.
+      const formed = providerError(kind, { message: words, engineCode: "08006", sqlState: "08006" });
+      let answer: unknown;
+      errorLines(() => {
+        answer = packageFailureAnswer(GRANTED, "execute", formed, formScrub, ROUTE);
+      });
+      expect({ kind, message: (answer as Error).message, codes: Object.keys(answer as object) }).toEqual({
+        kind,
+        message: words,
+        codes: Object.keys(studio).filter((key) => key !== "sqlstate" && key !== "engineCode"),
+      });
+    }
+  });
+
+  test("a package's kinded failure of a statement it was sent keeps its kind's class", () => {
+    const answers = [
+      providerError("byte-budget-refusal", { message: "too large" }),
+      providerError("timeout", { message: "too slow" }),
+      providerError("refused-before-send", { message: "not run" }),
+      new Error("a plain error"),
+    ].map((error) => {
+      let answer: unknown;
+      errorLines(() => {
+        answer = packageStatementFailure(CODE_ONLY, error, scrub, ROUTE);
+      });
+      return answer;
+    });
+    expect(
+      answers.map((answer) => [(answer as Error).constructor.name, errorCode(answer), errorOutcome(answer)]),
+    ).toEqual([
+      ["ByteBudgetRefusal", "QUERY_ERROR", "unknown"],
+      ["TimeoutError", "TIMEOUT_ERROR", "unknown"],
+      ["RefusedBeforeSendError", "QUERY_ERROR", "not-sent"],
+      ["QueryError", "QUERY_ERROR", "unknown"],
+    ]);
+    expect(answers[0]).toBeInstanceOf(ByteBudgetRefusal);
+    expect(answers[1]).toBeInstanceOf(TimeoutError);
+    expect(answers[2]).toBeInstanceOf(RefusedBeforeSendError);
   });
 });
 

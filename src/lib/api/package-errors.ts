@@ -4,15 +4,20 @@
  * One function, `packageFailureAnswer`, answers every failure of a provider package's call on every route, whatever its
  * record grants. A package's error is any value one of its calls rejects with that is not Studio's own `DatabaseError`:
  * the SDK gives a package no error class to raise, and Studio's classes are outside a package's closure, so a package
- * cannot construct one. It is logged once under the route, its words through core's scrub of the connection, on both
- * grants. An open that fails sent no statement, so it is answered as a `ConnectionError` marked not-sent: in Studio's
- * sentence naming its code where no register row grants the engine its own words (docs/providers/CONTRACT.md, clause
- * M-84), in the error's own words through core's scrub where one does, its record's `grants.ownWords` `"scrubbed"`,
- * and in the package-defect words below for a refusal of what the package's open answered. An execute that fails may have run, so it is answered in Studio's sentence where no row grants the
- * words, and as raised, through core's scrub, where one does; a tree read, a source read, a health read, a panel read,
- * a pool statistics read, a maintenance run, a maintenance preview, a cancel and a transaction call that fail are
- * answered as an execute is. A statement sent on a read-only statement session that fails is a statement failure, a
- * `QueryError` in the same words (`packageStatementFailure`).
+ * cannot construct one. A package raises a kind as data instead, the value the SDK's `providerError` returns
+ * (docs/providers/CONTRACT.md, clause E-9), which `packageErrorKind` (src/lib/db/error-record.ts) reads and which is
+ * answered as a fresh error of the Studio class of that kind (`raisedKindAnswer`); any other value is of kind internal.
+ * It is logged once under the route, its words through core's scrub of the connection, on both grants. An open that
+ * fails sent no statement, so it is answered marked not-sent, as the error of the kind it raised or else as a
+ * `ConnectionError`: in Studio's sentence naming its code where no register row grants the engine its own words
+ * (docs/providers/CONTRACT.md, clause M-84), in the error's own words through core's scrub where one does, its
+ * record's `grants.ownWords` `"scrubbed"`, and in the package-defect words below for a refusal of what the package's
+ * open answered. An execute that fails may have run, so it is answered in Studio's sentence where no row grants the
+ * words, and through core's scrub where one does, as the error of the kind it raised or else as raised; a tree read, a
+ * source read, a health read, a panel read, a pool statistics read, a maintenance run, a maintenance preview, a cancel
+ * and a transaction call that fail are answered as an execute is. A statement sent on a read-only statement session
+ * that fails is a statement failure: the error of the kind it raised, or else a `QueryError` in the same words
+ * (`packageStatementFailure`).
  *
  * A value the host core builds about a package's answer it cannot read, a `HostDefectError` with a refusal of a rule
  * `REFUSAL_AUTHOR` names the package's, is the package's defect: on both grants it is answered and logged in Studio's
@@ -43,11 +48,34 @@
  * the same scrub (`packageWarnings`).
  */
 import { type CallRefusal, type CallRefusalRule, callRefusalSentence, type Warning } from "@libredb/provider-sdk/calls";
-import { errorCode } from "@/lib/db/error-record";
-import { ConnectionError, DatabaseError, markNotSent, QueryError, StudioProfileRefusal } from "@/lib/db/errors";
+import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ErrorRecordCode, errorCode, type PackageErrorKind, packageErrorKind } from "@/lib/db/error-record";
+import {
+  AuthenticationError,
+  ByteBudgetRefusal,
+  ConnectionError,
+  CutValueRefusal,
+  DatabaseConfigError,
+  DatabaseError,
+  ExecutionProfileError,
+  markNotSent,
+  OffsetUnsupportedError,
+  PermissionDeniedError,
+  PoolExhaustedError,
+  QueryCancelledError,
+  QueryError,
+  RefusedBeforeSendError,
+  RowBudgetRefusal,
+  SerialisedResultRefusal,
+  StudioProfileRefusal,
+  TimeBudgetRefusal,
+  TimeoutError,
+  TransactionLostError,
+} from "@/lib/db/errors";
 import {
   PROVIDER_TEXT_WITHHELD,
   type ProviderTextScrub,
+  recordedProviderCode,
   scrubProviderText,
   scrubProviderWarnings,
   withholdProviderError,
@@ -164,9 +192,95 @@ function packageDefectAnswer(engine: EngineRecord, error: HostDefectError, scrub
   return `${PACKAGE_DEFECT_PREFIX} it broke the ${rules.length === 1 ? "rule" : "rules"} ${rules.join(", ")}; the server's log names where.`;
 }
 
-/** Studio's sentence for a provider package's error of `call`, which names its code; its words go to the log only. */
-function packageErrorSentence(call: string, error: unknown): string {
-  return `The provider package's ${call} failed (${errorCode(error)}); the server's log holds its words.`;
+/** Studio's sentence for a provider package's error of `call`, which names its `code`; its words go to the log only. */
+function packageErrorSentence(call: string, code: ErrorRecordCode): string {
+  return `The provider package's ${call} failed (${code}); the server's log holds its words.`;
+}
+
+/**
+ * How the Studio class of each kind a provider package may raise (`PROVIDER_ERROR_KINDS`) is built from a message, on
+ * the package's behalf, the one place core constructs a provider's class for a package: a package cannot construct one,
+ * since Studio's classes are outside its closure, so it raises the kind as data (docs/providers/CONTRACT.md, clause E-9)
+ * and this answers it as the class a legacy provider would have raised. A switch over every kind, so a kind added to
+ * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
+ * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
+ * every other kind. `execution-profile` takes `PROFILE_UNSUPPORTED_BY_PROVIDER`, the deny code Studio answers for any
+ * package that cannot serve a statement profile, since the record carries no deny code. The provider is left
+ * undefined, as on every answer of a package's failure.
+ */
+function kindErrorBuilder(
+  kind: ProviderErrorKind,
+  notSent: boolean,
+): (message: string) => DatabaseError | ExecutionProfileError {
+  switch (kind) {
+    case "database":
+      return (message) => new DatabaseError(message);
+    case "config":
+      return (message) => new DatabaseConfigError(message);
+    case "connection":
+      return (message) => new ConnectionError(message);
+    case "transaction-lost":
+      return (message) =>
+        new TransactionLostError(message, undefined, undefined, undefined, notSent ? { beforeSend: true } : {});
+    case "authentication":
+      return (message) => new AuthenticationError(message);
+    case "permission":
+      return (message) => new PermissionDeniedError(message);
+    case "pool-exhausted":
+      return (message) => new PoolExhaustedError(message);
+    case "query":
+      return (message) => new QueryError(message);
+    case "offset-unsupported":
+      return (message) => new OffsetUnsupportedError(message);
+    case "refused-before-send":
+      return (message) => new RefusedBeforeSendError(message);
+    case "row-budget-refusal":
+      return (message) => new RowBudgetRefusal(message);
+    case "byte-budget-refusal":
+      return (message) => new ByteBudgetRefusal(message);
+    case "time-budget-refusal":
+      return (message) => new TimeBudgetRefusal(message);
+    case "cut-value-refusal":
+      return (message) => new CutValueRefusal(message);
+    case "serialised-result-refusal":
+      return (message) => new SerialisedResultRefusal(message);
+    case "timeout":
+      return (message) => new TimeoutError(message);
+    case "cancelled":
+      return (message) => new QueryCancelledError(message);
+    case "execution-profile":
+      return (message) => new ExecutionProfileError(message, "PROFILE_UNSUPPORTED_BY_PROVIDER");
+  }
+}
+
+/**
+ * The answer of `error`, a provider package's failure of `call` raising `raised`, a kind it may raise: a fresh error of
+ * that kind's class (`kindErrorBuilder`), so nothing of the raised value but what is read here reaches a client, its
+ * `name` and any other member included. Where `granted`, the engine's register row grants its words: its message is
+ * the error's own through core's scrub, and the record's SQLSTATE and engine code are carried, each dropped where it
+ * holds a form of the connection's credential (`recordedProviderCode`). Where not, its message is Studio's sentence
+ * naming the class's own code, and no code the package chose is carried. An open's answer is marked not-sent, as the
+ * host marks every failure of a connect (clause E-5).
+ */
+function raisedKindAnswer(
+  call: PackageCall,
+  raised: Exclude<PackageErrorKind, { readonly kind: "internal" }>,
+  error: Error,
+  granted: boolean,
+  scrub: ProviderTextScrub,
+): DatabaseError | ExecutionProfileError {
+  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent");
+  const answer = build(
+    granted ? scrubProviderText(scrub, error.message) : packageErrorSentence(call, errorCode(build(""))),
+  );
+  if (granted && answer instanceof DatabaseError) {
+    const sqlState = recordedProviderCode(scrub, raised.sqlState);
+    const engineCode = recordedProviderCode(scrub, raised.engineCode);
+    if (sqlState !== undefined) answer.sqlstate = sqlState;
+    if (engineCode !== undefined) answer.engineCode = engineCode;
+  }
+  if (call === "open") markNotSent(answer);
+  return answer;
 }
 
 /** Logs a provider package's error of `call` once, its words through core's scrub of the connection, under `route`. */
@@ -230,12 +344,14 @@ export type PackageCall =
  * (`isStudioFailure`) as raised; a host defect with a refusal of what the package answered logged once as
  * `loggedDefect` and answered in `packageDefectAnswer`'s words, on both grants, as a `ConnectionError` marked not-sent
  * for an open; and any other value logged once as the package's (`logPackageError`), on both grants, then answered by
- * the record's `grants.ownWords`. What it logs is exactly what `isPackageFailure` holds for. An open's is a
- * `ConnectionError` marked not-sent, since an open sends no statement: its message the error's own through core's scrub where the words are `"scrubbed"`, and
- * Studio's sentence naming its code where they are `"code-only"` or the value is no `Error` and has no words. An
- * execute's is the error as raised where the words are `"scrubbed"`, answered through core's scrub by the route, and a
- * plain `Error` with Studio's sentence, kind internal and outcome unknown, where they are `"code-only"`, since the
- * statement may have run. A tree read's, a source read's, a health read's, a panel read's, a pool statistics read's,
+ * the record's `grants.ownWords`. What it logs is exactly what `isPackageFailure` holds for. A value raising a kind as
+ * data (`packageErrorKind`) is answered as a fresh error of that kind's class on every call (`raisedKindAnswer`), an
+ * open's marked not-sent. Any other open's is a `ConnectionError` marked not-sent, since an open sends no statement:
+ * its message the error's own through core's scrub where the words are `"scrubbed"`, and Studio's sentence naming its
+ * code where they are `"code-only"` or the value is no `Error` and has no words. Any other execute's is the error as
+ * raised where the words are `"scrubbed"`, answered through core's scrub by the route, and a plain `Error` with
+ * Studio's sentence, kind internal and outcome unknown, where they are `"code-only"`, since the statement may have
+ * run. A tree read's, a source read's, a health read's, a panel read's, a pool statistics read's,
  * a maintenance run's, a maintenance preview's, a cancel's and a transaction call's are answered as an execute's.
  * `call` is the noun Studio's sentence and the log line name the call by.
  */
@@ -254,20 +370,22 @@ export function packageFailureAnswer(
   }
   logPackageError(call, error, scrub, route);
   const granted = engine.grants.ownWords === "scrubbed";
-  if (call !== "open") return granted ? error : new Error(packageErrorSentence(call, error));
-  return notSentConnectionError(
-    granted && error instanceof Error ? scrubProviderText(scrub, error.message) : packageErrorSentence(call, error),
-  );
+  const raised = packageErrorKind(error);
+  if (raised.kind !== "internal") return raisedKindAnswer(call, raised, error as Error, granted, scrub);
+  const sentence = packageErrorSentence(call, errorCode(error));
+  if (call !== "open") return granted ? error : new Error(sentence);
+  return notSentConnectionError(granted && error instanceof Error ? scrubProviderText(scrub, error.message) : sentence);
 }
 
 /**
  * The answer of a provider package's failure of a statement it was sent on a read-only statement session of `engine`:
- * a statement failure, a `QueryError`, as a legacy provider's statement failure is (`mapDatabaseError` in
- * src/lib/db/map-database-error.ts), so the agent's repair loop and MCP's statement answers read one class. It is
- * `packageFailureAnswer`'s answer of an execute, logged once there, in the words the record grants (clause C-112):
- * Studio's sentence naming its code, the package-defect words, or the error's own message through core's scrub, and
- * Studio's sentence naming its code for a value that is no `Error` and has no words. Its outcome is unknown, since the
- * statement may have run. Studio's own failure and a legacy record's are answered as raised.
+ * `packageFailureAnswer`'s answer of an execute, logged once there. A value raising a kind as data keeps the class of
+ * that kind that answer built, as a legacy provider's statement failure keeps its class (`mapDatabaseError` in
+ * src/lib/db/map-database-error.ts). Any other is a statement failure, a `QueryError`, so the agent's repair loop and
+ * MCP's statement answers read one class, in the words the record grants (clause C-112): Studio's sentence naming its
+ * code, the package-defect words, or the error's own message through core's scrub, and Studio's sentence naming its
+ * code for a value that is no `Error` and has no words; its outcome is unknown, since the statement may have run.
+ * Studio's own failure and a legacy record's are answered as raised.
  */
 export function packageStatementFailure(
   engine: EngineRecord,
@@ -276,9 +394,11 @@ export function packageStatementFailure(
   route: string,
 ): unknown {
   const answer = packageFailureAnswer(engine, "execute", error, scrub, route);
-  if (!isPackageFailure(engine, error)) return answer;
+  if (!isPackageFailure(engine, error) || packageErrorKind(error).kind !== "internal") return answer;
   return new QueryError(
-    answer instanceof Error ? scrubProviderText(scrub, answer.message) : packageErrorSentence("execute", answer),
+    answer instanceof Error
+      ? scrubProviderText(scrub, answer.message)
+      : packageErrorSentence("execute", errorCode(answer)),
   );
 }
 

@@ -19,13 +19,22 @@ const QUERY_PREVIEW_MAX_LENGTH = 100;
 export class DatabaseError extends Error {
   /**
    * The five-character SQLSTATE the driver reported for the error this one was mapped from, when it reported one
-   * (`mapDatabaseError`). The query event of the failed statement records it (docs/GOVERNANCE.md, "Query events");
-   * no response carries it.
+   * (`mapDatabaseError`), or the one a provider package's raised kind carried (`packageFailureAnswer` in
+   * src/lib/api/package-errors.ts). The query event of the failed statement records it (docs/GOVERNANCE.md, "Query
+   * events"); no response carries it.
    */
   declare sqlstate?: string;
 
   /**
-   * `not-sent` when the statement this error answers never reached the database. Written in exactly eight places: the
+   * The engine's own code a provider package's raised kind carried (docs/providers/CONTRACT.md, clause E-9), set only by
+   * `packageFailureAnswer` (src/lib/api/package-errors.ts) where the engine's register row grants the package's words
+   * and the code holds no form of the connection's credential. An own field only when set, as `sqlstate` is. The error
+   * record carries it (`errorRecord` in ./operations/provider-text); no route body does.
+   */
+  declare engineCode?: string;
+
+  /**
+   * `not-sent` when the statement this error answers never reached the database. Written in these places: the
    * constructor of `RefusedBeforeSendError`, so every refusal before send carries it; the constructor of
    * `TransactionLostError`, when the provider raising it says it found the held session ended before sending;
    * `connectPhase`, on what a provider's connect raised, the `ConnectionError` of an open a removal or a cache close overtook included (the
@@ -36,7 +45,9 @@ export class DatabaseError extends Error {
    * `markNotSent`, on the class it builds for a console call the host refused before making it; and `checkoutPhase`,
    * which a provider's execute runs around taking a connection or session from its pool or client before it sends, on
    * what that checkout raised, mapped; and `testConnection` (src/lib/api/test-connection.ts), through `markNotSent`, on
-   * the refusal of a connection its engine's field rules refuse before anything is built. Absent otherwise, which
+   * the refusal of a connection its engine's field rules refuse before anything is built; and `packageFailureAnswer`
+   * (src/lib/api/package-errors.ts), through `markNotSent`, on its answer of a provider package's open that failed,
+   * whatever kind the package raised. Absent otherwise, which
    * `errorOutcome` in ./error-record reads as `unknown`, because the statement may have run. An own field only when set,
    * so every other error keeps the own keys it had. An instance a failed build or connect raised is never raised by a
    * later statement: the factory keeps no provider whose build or connect failed.

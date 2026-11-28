@@ -7,7 +7,7 @@
  * - `code`: the `ApiErrorCode` for every database kind, and `INTERNAL_ERROR` for `internal`; for the two execution
  *   profile kinds, the refusal's `ExecutionProfileDenyCode`, the closed code every reader of those errors branches on.
  * - `sqlState`: the five-character SQLSTATE the driver reported, when it reported one (`DatabaseError.sqlstate`).
- * - `engineCode`: an engine's own error code. Defined and read here; no error carries one yet.
+ * - `engineCode`: an engine's own error code, which only a provider package's error carries, through its record below.
  * - `outcome`: `not-sent` when the statement never reached the database, because Studio refused it before sending
  *   it, the provider's connect failed, the provider's checkout of a connection or session before the send failed
  *   (`checkoutPhase`), or the provider found a held transaction's session already ended before sending
@@ -19,6 +19,11 @@
  * fields are never a credential of the connection; a withheld error's record keeps its kind, code and outcome and
  * leaves out its SQLSTATE. `readErrorRecord` reads one from the wire and refuses anything
  * else by naming the field, never its value.
+ *
+ * A provider package raises a kind as data (docs/providers/CONTRACT.md, clause E-9): the `Error` that the SDK's
+ * `providerError` returns, carrying a record under `PROVIDER_ERROR_KEY`. `errorKind` reads Studio's classes only, so
+ * such a value is `internal` to it; `packageErrorKind` reads the record, and only the one answer of a package's failure
+ * (`packageFailureAnswer` in src/lib/api/package-errors.ts) calls it.
  *
  * The record's fields, their vocabularies and patterns are the provider contract's (`@libredb/provider-sdk/errors`,
  * docs/providers/CONTRACT.md, Errors); this module is core's reading of Studio's error classes into a record, with
@@ -33,6 +38,10 @@ import {
   type ErrorKind,
   EXECUTE_OUTCOMES,
   type ExecuteOutcome,
+  PROVIDER_ERROR_KEY,
+  PROVIDER_ERROR_KINDS,
+  PROVIDER_NOT_SENT_KINDS,
+  type ProviderErrorKind,
   SESSION_STATES,
   SQLSTATE_PATTERN,
 } from "@libredb/provider-sdk/errors";
@@ -240,5 +249,62 @@ export function readErrorRecord(value: unknown): ErrorRecord {
     ...(engineCode === undefined ? {} : { engineCode }),
     ...(outcome === undefined ? {} : { outcome }),
     ...(sessionState === undefined ? {} : { sessionState }),
+  };
+}
+
+/** What `packageErrorKind` reads from a provider package's thrown record: its kind and the members it carries. */
+export type PackageErrorKind =
+  | {
+      readonly kind: ProviderErrorKind;
+      readonly outcome?: "not-sent";
+      readonly engineCode?: string;
+      readonly sqlState?: string;
+    }
+  | { readonly kind: "internal" };
+
+const PACKAGE_RECORD_MEMBERS: ReadonlySet<PropertyKey> = new Set(["kind", "outcome", "engineCode", "sqlState"]);
+
+const INTERNAL: PackageErrorKind = Object.freeze({ kind: "internal" });
+
+/** The value of `object`'s own data property `key`, or `undefined` when it has none; a getter is never run. */
+function ownData(object: object, key: PropertyKey): { readonly value: unknown } | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(object, key);
+  return descriptor !== undefined && "value" in descriptor ? { value: descriptor.value } : undefined;
+}
+
+/**
+ * The kind a provider package's thrown value raises as data (docs/providers/CONTRACT.md, clause E-9): the record the
+ * SDK's `providerError` put under `PROVIDER_ERROR_KEY`, read from own data properties only, so no getter of the package
+ * runs. The value must be an `Error`, the brand an own data property, and the record a plain object whose own keys,
+ * symbols included, are among `kind`, `outcome`, `engineCode` and `sqlState`, each an own data property: `kind` one of
+ * `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of `PROVIDER_NOT_SENT_KINDS`, the engine code and
+ * the SQLSTATE matching their patterns. Anything else is `internal`, the reading of any value a package throws that is
+ * no such record. The record need not be frozen, since it is read once here; a value whose reading throws, such as a
+ * revoked proxy, throws here as it does in `errorKind`.
+ */
+export function packageErrorKind(error: unknown): PackageErrorKind {
+  if (!(error instanceof Error)) return INTERNAL;
+  const brand = ownData(error, PROVIDER_ERROR_KEY);
+  const record = brand?.value;
+  if (typeof record !== "object" || record === null) return INTERNAL;
+  const prototype = Object.getPrototypeOf(record);
+  if (prototype !== Object.prototype && prototype !== null) return INTERNAL;
+  if (Reflect.ownKeys(record).some((key) => !PACKAGE_RECORD_MEMBERS.has(key))) return INTERNAL;
+  const members = ["kind", "outcome", "engineCode", "sqlState"].map((key) =>
+    Object.hasOwn(record, key) ? ownData(record, key) : { value: undefined },
+  );
+  if (members.some((member) => member === undefined)) return INTERNAL;
+  const [kind, outcome, engineCode, sqlState] = members.map((member) => member?.value);
+  if (!isOneOf(PROVIDER_ERROR_KINDS, kind)) return INTERNAL;
+  if (outcome !== undefined && !(outcome === "not-sent" && isOneOf(PROVIDER_NOT_SENT_KINDS, kind))) return INTERNAL;
+  if (engineCode !== undefined && !(typeof engineCode === "string" && ENGINE_CODE_PATTERN.test(engineCode))) {
+    return INTERNAL;
+  }
+  if (sqlState !== undefined && !(typeof sqlState === "string" && SQLSTATE_PATTERN.test(sqlState))) return INTERNAL;
+  return {
+    kind,
+    ...(outcome === undefined ? {} : { outcome: "not-sent" as const }),
+    ...(engineCode === undefined ? {} : { engineCode: engineCode as string }),
+    ...(sqlState === undefined ? {} : { sqlState: sqlState as string }),
   };
 }

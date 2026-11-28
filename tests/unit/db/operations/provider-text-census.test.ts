@@ -30,7 +30,9 @@ import ts from "typescript";
  * (src/lib/db/operations/provider-text.ts, `isStudioRefusal`). The line between the two is a class only core
  * constructs, never the text or the reason code, which do not partition by author. So outside provider code no module
  * constructs a plain `ExecutionProfileError` (core writes `StudioProfileRefusal`), no provider constructs a class that
- * marks core's sentence, and the pre-send refusal classes are constructed where their author is known.
+ * marks core's sentence, and the pre-send refusal classes are constructed where their author is known. The one core
+ * place that constructs a provider's class is the answer of a kind a provider package raised as data
+ * (`kindErrorBuilder` in src/lib/api/package-errors.ts), whose author is the package.
  *
  * The scan reads the TypeScript syntax tree, so a comment naming a class is never a finding, and a finding names its
  * file and innermost declaration, never a line.
@@ -47,6 +49,11 @@ const READ_ALLOWANCE = join("src", "lib", "db", "read-allowance.ts");
 const PROVIDER_TEXT = join("src", "lib", "db", "operations", "provider-text.ts");
 const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-statement.ts");
 const LEGACY_BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
+/**
+ * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
+ * raised as data (docs/providers/CONTRACT.md, clause E-9), since a package cannot construct Studio's classes.
+ */
+const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
 
 function sourceFiles(directory: string): string[] {
   const found: string[] = [];
@@ -344,8 +351,8 @@ describe("who wrote a refusal", () => {
     expect(scan("planted.ts", planted).constructions.get("ExecutionProfileError")).toEqual(["planted.ts: acquire"]);
   });
 
-  test("no module outside provider code constructs a plain ExecutionProfileError", () => {
-    expect(constructed("ExecutionProfileError", (file) => !file.provider)).toEqual([]);
+  test("no module outside provider code but the answer of a package's raised kind constructs a plain ExecutionProfileError", () => {
+    expect(constructed("ExecutionProfileError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
   test("no provider module constructs StudioProfileRefusal, ReadAllowanceExceededError or ProviderTextWithheldError", () => {
@@ -354,15 +361,15 @@ describe("who wrote a refusal", () => {
     }
   });
 
-  test("outside provider code only the read allowance constructs a RefusedBeforeSendError, and nothing constructs an OffsetUnsupportedError", () => {
-    expect(constructed("RefusedBeforeSendError", (file) => !file.provider)).toEqual([]);
+  test("outside provider code only the read allowance and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
+    expect(constructed("RefusedBeforeSendError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
     expect(
       constructed("ReadAllowanceExceededError", (file) => !file.provider).every((finding) =>
         finding.startsWith(`${READ_ALLOWANCE}: `),
       ),
     ).toBe(true);
     expect(constructed("ReadAllowanceExceededError", (file) => !file.provider).length).toBeGreaterThan(0);
-    expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([]);
+    expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
   test("only the legacy bridge's read-only paging and the accessor's refusal of a package session's offset construct a StudioOffsetRefusal, and no provider module does", () => {
@@ -384,7 +391,7 @@ describe("who wrote a refusal", () => {
     }
   });
 
-  test("no module outside provider code constructs a provider's budget refusal class", () => {
+  test("no module outside provider code but the answer of a package's raised kind constructs a provider's budget refusal class", () => {
     for (const className of [
       "RowBudgetRefusal",
       "ByteBudgetRefusal",
@@ -392,7 +399,7 @@ describe("who wrote a refusal", () => {
       "CutValueRefusal",
       "SerialisedResultRefusal",
     ]) {
-      expect(constructed(className, (file) => !file.provider)).toEqual([]);
+      expect(constructed(className, (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
     }
   });
 
