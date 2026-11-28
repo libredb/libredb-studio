@@ -712,7 +712,7 @@ describe("results-grid/StatsBar - the load-more control (#816)", () => {
 
   test("renders no control, and no leftover row-count aside, when there is no offer", () => {
     // `hasMore` alone is not the condition any more. `makeResult()` reports it true, and
-    // the strip still says nothing about another page: the offer is `ResultsGrid`'s
+    // the strip still says nothing about another page: the offer is `ResultsGridView`'s
     // three-way decision and it is the only thing this component reads.
     const { container, queryByText, getByText } = render(statsBar(undefined));
 
@@ -731,7 +731,7 @@ describe("results-grid/StatsBar - the load-more control (#816)", () => {
 
 /**
  * Criterion 7: the grid says ONCE, beside the AUTO-LIMITED badge, that order across pages
- * is not guaranteed. Whether it is said is `ResultsGrid`'s decision and is asserted there;
+ * is not guaranteed. Whether it is said is `ResultsGridView`'s decision and is asserted there;
  * this is about the sentence itself.
  */
 /**

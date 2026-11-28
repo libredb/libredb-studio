@@ -603,7 +603,7 @@ describe("BottomPanel", () => {
    * statement the rows came from and the dialect it is read under reach `ResultsGrid`,
    * and both shells go through it: `Studio` and `StudioWorkspace` each render this
    * component. Every other test in this change measures one side of the seam — the
-   * providers declare the flag, `ResultsGrid` gates on a prop it is handed, `StatsBar`
+   * providers declare the flag, `ResultsGridView` gates on a prop it is handed, `StatsBar`
    * renders an offer it is handed — and none of them can see the wiring between them.
    *
    * Measured: with `supportsResultPagination` replaced by a literal `false` at

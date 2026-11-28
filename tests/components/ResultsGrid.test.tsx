@@ -189,17 +189,17 @@ mock.module("@/components/results-grid/StatsBar", () => ({
           )
         : null,
       // The notice itself is rendered and worded in StatsBar; what this file is about is
-      // the DECISION ResultsGrid makes, so the mock only reports the prop it was handed.
+      // the DECISION ResultsGridView makes, so the mock only reports the prop it was handed.
       props.orderAcrossPagesUnspecified
         ? React.createElement("span", { "data-testid": "order-notice" }, "order notice")
         : null,
       // Same for the load-more control. It used to be a separate `LoadMoreFooter` export
       // rendered BELOW the grid, and this file stubbed that too; the control now lives in
-      // the stats strip, so the only thing left for ResultsGrid to get right is whether it
+      // the stats strip, so the only thing left for ResultsGridView to get right is whether it
       // hands down an offer at all, and with what page size. Rendering it inside the
       // stats-bar stub is also what lets a test assert the grid grew no chrome below.
       // The menu is rendered and worded in StatsBar; what this file is about is whether
-      // ResultsGrid hands down a writer and what that writer does to the table, so the
+      // ResultsGridView hands down a writer and what that writer does to the table, so the
       // stub only reports the prop and flips one known field through it.
       props.onToggleColumn
         ? React.createElement(
@@ -2564,7 +2564,7 @@ describe("ResultsGrid", () => {
   /**
    * TanStack Table 9 assembles a table from features that are opted into
    * explicitly, and a row model that is not registered does not error - the
-   * table simply never applies it. So ResultsGrid dropping
+   * table simply never applies it. So ResultsGridView dropping
    * `sortedRowModel: createSortedRowModel()` from its feature set would leave
    * every sort click updating the header's arrow and accessible name while the
    * rows below stayed in source order, and every other test here would still

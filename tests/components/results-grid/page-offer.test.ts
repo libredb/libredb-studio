@@ -5,7 +5,7 @@ import type { QueryPagination } from "@/lib/types";
 /**
  * The ONE definition of "another page can be fetched" (#816).
  *
- * Two surfaces ask it about the same rows: `ResultsGrid`, which renders the control, and
+ * Two surfaces ask it about the same rows: `ResultsGridView`, which renders the control, and
  * `BottomPanel`, which decides whether the export dialog tells the user to load more rows
  * first. Written out twice they drift silently, so it is written once and asserted here.
  */
