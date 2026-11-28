@@ -1,7 +1,9 @@
 /**
  * The package's build, which build.mjs runs and its test imports: src/index.ts and everything it reaches, the driver
  * `@platformatic/kafka` 2.14.0 and the SDK included, bundled by esbuild's JS API into one ES module at the manifest's
- * `runtime.entry` under the output directory, and nothing else written there.
+ * `runtime.entry` under the output directory, and beside it, at the directory's root, THIRD_PARTY_NOTICES.txt with
+ * the licence and notice files of every package the bundle includes (notices.mjs says how), and nothing else written
+ * there. esbuild's default for legal comments is kept, so a licence banner an input carries stays in the bundle too.
  *
  * Three facts of the driver make the bundle one the pack step, the lock and admission take, each measured when the
  * build was first made (`@platformatic/kafka` 2.14.0, `@platformatic/wasm-utils` 0.3.0, esbuild 0.28.2):
@@ -21,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { build } from "esbuild";
+import { renderNotices } from "./notices.mjs";
 
 export const USAGE = "Usage: node build.mjs --outdir <absolute directory> [--metafile <absolute file>]";
 
@@ -120,6 +123,7 @@ const optionalLoads = {
 /** Builds the package into `outdir`, and writes esbuild's metafile to `metafile` when it is given. */
 export async function buildPackage({ outdir, metafile }) {
   const manifest = JSON.parse(readFileSync(path.join(here, "libredb-provider.json"), "utf8"));
+  const owner = JSON.parse(readFileSync(path.join(here, "package.json"), "utf8"));
   const result = await build({
     absWorkingDir: here,
     entryPoints: ["src/index.ts"],
@@ -131,9 +135,13 @@ export async function buildPackage({ outdir, metafile }) {
     // Fact 1: the WebAssembly CRC32C inlined, never read from beside the bundle.
     alias: { "@platformatic/wasm-utils": "@platformatic/wasm-utils/bundled" },
     plugins: [builtinRequires, optionalLoads],
-    metafile: metafile !== undefined,
+    // The notices are read from the metafile, so it is always made; it is written out only for `--metafile`.
+    metafile: true,
     logLevel: "warning",
-    legalComments: "none",
   });
+  writeFileSync(
+    path.join(outdir, "THIRD_PARTY_NOTICES.txt"),
+    renderNotices(result.metafile, here, { name: owner.name, license: owner.license }),
+  );
   if (metafile !== undefined) writeFileSync(metafile, JSON.stringify(result.metafile));
 }

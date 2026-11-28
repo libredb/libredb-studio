@@ -8,11 +8,12 @@
  * test that waits on it carries an explicit bound.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, removeExactlyOnce, USAGE } from "../../build-steps.mjs";
+import { renderNotices } from "../../notices.mjs";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -21,6 +22,7 @@ const BUILD_BOUND_MS = 120_000;
 let scratch = "";
 let bundle = "";
 let inputs: string[] = [];
+let notices = "";
 
 beforeAll(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "kafka-build-"));
@@ -28,6 +30,7 @@ beforeAll(async () => {
   await buildPackage({ outdir: path.join(scratch, "out"), metafile });
   bundle = readFileSync(path.join(scratch, "out", "dist", "index.mjs"), "utf8");
   inputs = Object.keys((JSON.parse(readFileSync(metafile, "utf8")) as { inputs: Record<string, unknown> }).inputs);
+  notices = readFileSync(path.join(scratch, "out", "THIRD_PARTY_NOTICES.txt"), "utf8");
 }, BUILD_BOUND_MS);
 
 afterAll(() => {
@@ -46,7 +49,7 @@ describe("the build", () => {
   test(
     "the build writes one ES module with no createRequire and no file read by URL, and throws when a removed text is not found exactly once",
     () => {
-      expect(filesUnder(path.join(scratch, "out"))).toEqual(["dist/index.mjs"]);
+      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
       expect(bundle).not.toContain("createRequire");
       expect(bundle).not.toContain("import.meta.url");
       expect(bundle).not.toContain("native.wasm");
@@ -89,6 +92,74 @@ describe("the build", () => {
     },
     BUILD_BOUND_MS,
   );
+
+  test(
+    "the build writes the bundle and THIRD_PARTY_NOTICES.txt, which names every package the bundle includes with its licence and the text of its licence files",
+    () => {
+      // The package set is the metafile's own: each input under node_modules belongs to the package its last
+      // node_modules segment names, so a driver bump that bundles one more package is held here too.
+      const directories = new Set<string>();
+      for (const input of inputs) {
+        const segments = input.split("/");
+        const at = segments.lastIndexOf("node_modules");
+        if (at === -1) continue;
+        const scoped = (segments[at + 1] as string).startsWith("@");
+        directories.add(path.resolve(PACKAGE, ...segments.slice(0, at + (scoped ? 3 : 2))));
+      }
+      expect(directories.size).toBeGreaterThan(0);
+      for (const directory of directories) {
+        const manifest = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8")) as {
+          name: string;
+          version: string;
+          license: string;
+        };
+        expect(notices).toContain(`\n${manifest.name}@${manifest.version} (${manifest.license})\n`);
+        const licenceFiles = readdirSync(directory).filter((file) => /^(LICENSE|LICENCE|NOTICE|COPYING)/i.test(file));
+        expect(licenceFiles.length).toBeGreaterThan(0);
+        for (const file of licenceFiles) {
+          expect(notices).toContain(readFileSync(path.join(directory, file), "utf8").trimEnd());
+        }
+      }
+      expect(notices).toStartWith("Third-party notices for @libredb/provider-kafka\n");
+      expect(notices).toContain("@libredb/provider-sdk");
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test("a bundled package under a licence off the list, or with no licence file, fails the build naming it", () => {
+    const planted = mkdtempSync(path.join(tmpdir(), "kafka-notices-"));
+    try {
+      const plant = (name: string, license: string, licenceFile: string | undefined) => {
+        const directory = path.join(planted, "node_modules", ...name.split("/"));
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(path.join(directory, "package.json"), JSON.stringify({ name, version: "1.0.0", license }));
+        writeFileSync(path.join(directory, "index.js"), "module.exports = 1;\n");
+        if (licenceFile !== undefined) writeFileSync(path.join(directory, licenceFile), `${name} licence text\n`);
+      };
+      const metafileOf = (...names: string[]) => ({
+        inputs: Object.fromEntries([
+          ["src/index.ts", {}],
+          ...names.map((name) => [`node_modules/${name}/index.js`, {}]),
+        ]),
+      });
+      const owner = { name: "@libredb/provider-kafka", license: "MIT" };
+      plant("allowed", "MIT", "LICENSE");
+      plant("@scope/either", "(GPL-3.0-only OR Apache-2.0)", "LICENCE.md");
+      plant("@scope/copyleft", "GPL-3.0-only", "LICENSE");
+      plant("unlicensed-file", "ISC", undefined);
+      const rendered = renderNotices(metafileOf("allowed", "@scope/either"), planted, owner);
+      expect(rendered).toContain("\n@scope/either@1.0.0 ((GPL-3.0-only OR Apache-2.0))\n");
+      expect(rendered).toContain("allowed licence text");
+      expect(() => renderNotices(metafileOf("allowed", "@scope/copyleft"), planted, owner)).toThrow(
+        '@scope/copyleft@1.0.0 is licensed "GPL-3.0-only"',
+      );
+      expect(() => renderNotices(metafileOf("unlicensed-file"), planted, owner)).toThrow(
+        path.join(planted, "node_modules", "unlicensed-file"),
+      );
+    } finally {
+      rmSync(planted, { recursive: true, force: true });
+    }
+  });
 
   test.each([
     ["no argument", []],
