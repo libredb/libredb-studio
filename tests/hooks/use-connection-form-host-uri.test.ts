@@ -35,6 +35,8 @@ function renderForm(editConnection: DatabaseConnection | null = null) {
   const view = renderHook(() =>
     useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
   );
+  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form.
+  if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
 }
 

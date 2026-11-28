@@ -1,7 +1,7 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/exports/components";
@@ -36,6 +36,8 @@ describe("the published ConnectionModal in a host that renders no engine catalog
     hostDialog();
 
     expect(screen.getByRole("dialog")).toBeTruthy();
+    // A new connection names no engine until one is chosen (M-91): the actions follow the choice.
+    fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
     expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
   });
 

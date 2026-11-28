@@ -2,6 +2,7 @@ import "../../../setup-dom";
 
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import {
+  bundledClientCatalog,
   renderWithEngineCatalog as render,
   renderHookWithEngineCatalog as renderHook,
 } from "../../../helpers/engine-catalog";
@@ -133,6 +134,29 @@ function seedForeignLines(type: DatabaseType): string[] {
   ];
 }
 
+/** The display name the bundled catalog's entry declares for `type`, which its picker button is named by. */
+function displayNameOf(type: DatabaseType): string {
+  const engine = bundledClientCatalog().engines.find(({ id }) => id === type);
+  if (engine === undefined) throw new Error(`the bundled catalog serves no ${type}`);
+  return engine.client.displayName;
+}
+
+/**
+ * The engine picker of a new connection over the bundled catalog, no engine chosen: every dialog line, the picker's
+ * prompt, group headings and buttons among them, which each engine's golden leaves out.
+ */
+export function renderPickerGolden(): string {
+  try {
+    render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    const lines = Array.from(
+      screen.getByRole("dialog").querySelectorAll("label, input, textarea, select, button, p.text-xs"),
+    ).map(describeElement);
+    return `${["== picker", ...lines].join("\n")}\n`;
+  } finally {
+    cleanup();
+  }
+}
+
 export async function renderFormGolden(type: DatabaseType): Promise<string> {
   // As in ConnectionModal-snowflake.test.tsx: without Element.animate motion drives its animations from its own frame
   // loop rather than through happy-dom's Web Animations, so the Advanced accordion opens within the act below.
@@ -148,7 +172,7 @@ export async function renderFormGolden(type: DatabaseType): Promise<string> {
         onTestConnection={async () => ({ success: true })}
       />,
     );
-    const [picker, ...others] = buttonsNamed(DB_UI_CONFIG[type].label);
+    const [picker, ...others] = buttonsNamed(displayNameOf(type));
     if (picker === undefined || others.length > 0) throw new Error(`not exactly one ${type} picker button drawn`);
     fireEvent.click(picker);
     lines.push("== discrete", ...dialogLines());

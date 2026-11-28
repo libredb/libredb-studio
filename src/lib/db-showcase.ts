@@ -6,14 +6,13 @@ import type { DatabaseType } from "@/lib/types";
  * Display rank for the marketing surfaces (the login hero's "Supported Databases"
  * block, issue #425). Typed `Record<DatabaseType, number>`, so a further member of the
  * union fails `bun run typecheck` on the missing key instead of quietly never being
- * shown - the same compile-time-exhaustive trick the connection picker's coverage map
- * uses in tests/unit/lib/db/connection-form.test.ts.
+ * shown.
  *
  * The order is recognisability-first: an evaluator scanning the login page should meet
  * the names they already know before the ones they do not. It is deliberately NOT the
- * connection picker's order (`CONNECTION_PICKER_ORDER`, src/lib/db/connection-form.ts),
- * which groups by connect-form affordance instead. The two lists answer different
- * questions, so they are not unified; keep both when adding a provider.
+ * connection picker's order (`inPickerOrder`, src/lib/catalog/engine-order.ts), which
+ * lists the catalog's engines by location and display name and names no engine. The two
+ * answer different questions, so they are not unified.
  */
 export const SHOWCASE_RANK: Record<DatabaseType, number> = {
   postgres: 0,

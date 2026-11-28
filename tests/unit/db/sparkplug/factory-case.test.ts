@@ -11,7 +11,7 @@ import { SparkplugProvider } from "@/lib/db/providers/industrial/sparkplug/index
  * `createDatabaseProvider` is a `switch` with a `default`, so it is NOT exhaustive: leave the
  * `case` out and the compiler says nothing, `bun run typecheck` stays green, and every gate passes
  * while the engine cannot be built at all. That is the same shape as the connection picker's
- * `CONNECTION_PICKER_ORDER`, a hand-maintained list where any subset compiles (it was the hook's
+ * hand-kept list, before it read the catalog, where any subset compiled (it was the hook's
  * `selectableTypes`, typed as `DatabaseType[]`, when a sibling session shipped an engine that was
  * registered everywhere and could not be selected).
  *

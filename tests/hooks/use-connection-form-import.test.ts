@@ -21,6 +21,8 @@ function renderForm(editConnection: DatabaseConnection | null = null) {
   const view = renderHook(() =>
     useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
   );
+  // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form.
+  if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
 }
 
@@ -139,6 +141,7 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     const { result } = renderHook(() =>
       useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection: null, onTestConnection }),
     );
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setHost("earlier.example"));
     await act(async () => {
       await result.current.handleConnect();

@@ -108,7 +108,8 @@ import type { AgentEngineServerDialect, SqlServerDialect } from "@/lib/agent/lan
 import { languageServerPack } from "@/lib/agent/languages/server";
 import type { AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
-import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { detectConnectionStringType, parseConnectionString, pasteText } from "@/lib/connection-string-parser";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
@@ -137,7 +138,6 @@ import {
 } from "@/lib/db/connection-fields";
 import {
   CONNECTION_FORM,
-  CONNECTION_PICKER_ORDER,
   type ConnectionFieldRule,
   type ConnectionFormSpec,
   offersSslPanel,
@@ -3016,11 +3016,11 @@ describe("the census", () => {
   });
 
   test("the Paste URL box's formats are the declarations' formats in the engine picker's order", () => {
-    const fromDeclarations = CONNECTION_PICKER_ORDER.flatMap(
-      (type) => declared(type).connection.connectionString.paste?.formats ?? [],
-    ).join(", ");
+    const fromDeclarations = inPickerOrder(LEGACY_ENGINES.values())
+      .flatMap(({ id }) => declared(id as DatabaseType).connection.connectionString.paste?.formats ?? [])
+      .join(", ");
 
-    expect(PASTE_FORMATS_TEXT).toBe(fromDeclarations);
+    expect(pasteFormatsText(LEGACY_ENGINES.values())).toBe(fromDeclarations);
   });
 
   test("core's paste order walks exactly the engines whose declaration names a paste reader, every catch-all after the rest", () => {

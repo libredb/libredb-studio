@@ -184,6 +184,8 @@ describe("choosing Snowflake", () => {
   test("opens Account empty after another engine's host, so Test meets the Account sentence, not a sign-in", async () => {
     const probe = mock(async (_connection: DatabaseConnection) => ({ success: true }));
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} onTestConnection={probe} />);
+    // A new connection names no engine until one is chosen (M-91): PostgreSQL's form first.
+    choose("PostgreSQL");
     expect(field("host").value).toBe("localhost");
     choose("Snowflake");
     expect(field("host").value).toBe("");
@@ -294,9 +296,11 @@ describe("the Snowflake Schema, Database and User boxes", () => {
 describe("a new engine or a new account opens without the previous one's credentials (SF-002)", () => {
   const choose = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
+  /** The dialog on PostgreSQL's form: a new connection names no engine until one is chosen (M-91). */
   function openDialog() {
     const probe = mock(async (_connection: DatabaseConnection) => ({ success: true }));
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} onTestConnection={probe} />);
+    choose("PostgreSQL");
     return probe;
   }
 

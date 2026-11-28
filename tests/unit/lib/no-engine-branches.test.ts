@@ -259,7 +259,6 @@ export const REGISTRIES: readonly Listed[] = [
     reason:
       "the builder of one slot kind of a function table, from the engines that fill the slot, each mapped to Studio's own function",
   },
-  { path: "src/lib/db/connection-form.ts", declaration: "CONNECTION_PICKER_ORDER", count: 1, reason: DISPLAY_ORDER },
   {
     path: "src/lib/db/credential-warnings.ts",
     declaration: "CREDENTIAL_WARNINGS",

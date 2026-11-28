@@ -38,7 +38,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * mock both, and a dialog test against a mocked `getDBConfig` passes whatever the dialog does with such a type.
  *
  * A host application hands the dialog any record it holds. Such a record is refused by name in place of the form,
- * open or closed, and nothing is tested, saved, or rebound to the picker's default engine.
+ * open or closed, and nothing is tested or saved, and it is never drawn as a new connection.
  */
 
 // The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.

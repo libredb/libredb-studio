@@ -9,9 +9,9 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { detectConnectionStringType, parseConnectionString, pasteText } from "@/lib/connection-string-parser";
-import { CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
 import {
   CONNECTION_STRING,
   CONNECTION_STRING_PASTE_ORDER,
@@ -20,7 +20,9 @@ import {
   pasteRows,
 } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
+import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PARSER = "src/lib/connection-string-parser.ts";
@@ -203,10 +205,35 @@ describe("the Paste URL box's formats", () => {
   });
 
   test("the box's list is the rows' formats in the order the engine picker lists them, and nothing else", () => {
-    const listed = CONNECTION_PICKER_ORDER.flatMap((type) => CONNECTION_STRING[type].paste?.formats ?? []);
-    expect(PASTE_FORMATS_TEXT).toBe(listed.join(", "));
+    const listed = inPickerOrder(LEGACY_ENGINES.values()).flatMap(
+      ({ id }) => CONNECTION_STRING[id as DatabaseType].paste?.formats ?? [],
+    );
+    const text = pasteFormatsText(LEGACY_ENGINES.values());
+    expect(text).toBe(listed.join(", "));
     expect(listed.toSorted()).toEqual(CONNECTION_STRING_PASTES.flatMap(({ paste }) => paste.formats).toSorted());
-    expect(PASTE_FORMATS_TEXT.startsWith("postgres://, mysql://")).toBe(true);
+    // The picker's order starts with Apache Cassandra and ClickHouse, whose formats lead the list.
+    expect(text.startsWith("sc://, clickhouse://")).toBe(true);
+  });
+
+  test("a served engine the paste parser holds no row for names no format", () => {
+    // The planted engine declares a paste reader and a format of its own, which no reader in this Studio parses
+    // (M-32), so the box never names it.
+    const { client } = plantedClientCatalog(["acmepaste"], [], {
+      acmepaste: (engine) => {
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: "acmepaste",
+          urlTls: null,
+          paste: { reader: "pasteReader", catchAll: false, formats: ["acmepaste://"] },
+          seedCheck: null,
+        };
+      },
+    });
+    expect(client.engines.some(({ id }) => id === "acmepaste")).toBe(true);
+    const text = pasteFormatsText(client.engines);
+    expect(text).not.toContain("acmepaste");
+    expect(text).toBe(pasteFormatsText(LEGACY_ENGINES.values()));
   });
 });
 
