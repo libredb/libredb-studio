@@ -67,5 +67,11 @@
     ],
     "enginesInPackages.ids": [],
     "nonEnginePackages.engineIdsNamed": []
+  },
+  "reports": {
+    "legacyForks.offersLegacyProvider": 15,
+    "legacyForks.legacyProviderType": 50,
+    "legacyForks.legacyConnection": 18,
+    "legacyForks.providerForm": 19
   }
 }

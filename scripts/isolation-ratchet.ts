@@ -9,10 +9,10 @@
  *
  * Run: bun scripts/isolation-ratchet.ts [--write]
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
- * array token.
+ * array token, then the files of each legacy-or-package fork counter as one JSON object token.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception or
- * a non-engine package entry is stale, when a `packages/` directory is unclassified, or when any counter is worse than
- * the committed baseline: the command never raises a counter. It writes when no baseline exists yet.
+ * a non-engine package entry is stale, when a `packages/` directory is unclassified, or when any gate counter is worse
+ * than the committed baseline: the command never raises a gate counter. It writes when no baseline exists yet.
  * A baseline that does not parse is refused by `--write` too, so a change that adds or removes a counter deletes the
  * file and regenerates it, which review sees as a whole-file rewrite.
  *
@@ -99,7 +99,7 @@
  * language data counts with its language and not as generated lines. A hand-written core module outside the statement
  * language modules is counted by no line gate; its engine knowledge is counted by the naming gates.
  *
- * Report counters, printed and never compared: the engine id count, generated core files, lines of the legacy
+ * Report counters, printed and compared in no direction: the engine id count, generated core files, lines of the legacy
  * provider, agent language and languages files and of the declarations, and over test code (`tests/`, `e2e/`,
  * `vscode-extension/test/`) the files and lines naming an engine (no exceptions), plus the test code and fixture files
  * under `tests/` and `e2e/` with an engine id as a path segment, and the core source files with an engine id as a path
@@ -117,6 +117,16 @@
  * not JSON or has no such root, or a reference of another form or naming no member is refused by name.
  * An id is a path segment when it is bounded on each side by the path's start or end or by one of `/`, `_`, `.` or `-`,
  * matched case-sensitively.
+ *
+ * The legacy-or-package fork report (#2671), `LEGACY_FORKS`: the lines of hand-written core source (the files the
+ * naming gates count) that branch on whether a record is served by a legacy provider or by a package. Each counter is
+ * the number of lines holding its pattern anywhere, comments and string contents included, matched case-sensitively:
+ * `legacyForks.offersLegacyProvider` (`offers.legacyProvider`), `legacyForks.legacyProviderType` (`legacyProviderType(`),
+ * `legacyForks.legacyConnection` (`legacyConnection(`) and `legacyForks.providerForm` (`form === "provider"`). A line
+ * counts once toward a counter however often it holds the pattern, and once toward each counter whose pattern it holds.
+ * Each counter's files, with the lines each holds, are printed as `report legacyForks.<name>.files`. These four are the
+ * only report counters the baseline records, under `reports`: the working tree test holds the baseline exact, so a
+ * change that adds or removes a fork regenerates it, and `--write` takes the new value whichever way it moved.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -162,7 +172,7 @@ export const GATE_COUNTERS: readonly GateCounter[] = [
   { name: "grantRegister.legacyRows", direction: "falls" },
 ];
 
-/** The report counters, printed and never compared. */
+/** The report counters, printed and compared in no direction; the baseline records only the fork counters among them. */
 export const REPORT_COUNTERS = [
   "engineIds",
   "coreGenerated.files",
@@ -180,9 +190,23 @@ export const REPORT_COUNTERS = [
   "grantRegister.lines",
   "grantRegister.bytes",
   "grantRegister.reviewNotes",
+  "legacyForks.offersLegacyProvider",
+  "legacyForks.legacyProviderType",
+  "legacyForks.legacyConnection",
+  "legacyForks.providerForm",
 ] as const;
 
 type ReportCounter = (typeof REPORT_COUNTERS)[number];
+
+/** The legacy-or-package fork counters, each with its pattern, in the order of `REPORT_COUNTERS` and of the baseline. */
+const LEGACY_FORKS = [
+  { name: "legacyForks.offersLegacyProvider", pattern: /offers\.legacyProvider/ },
+  { name: "legacyForks.legacyProviderType", pattern: /legacyProviderType\(/ },
+  { name: "legacyForks.legacyConnection", pattern: /legacyConnection\(/ },
+  { name: "legacyForks.providerForm", pattern: /form === "provider"/ },
+] as const satisfies readonly { readonly name: ReportCounter; readonly pattern: RegExp }[];
+
+type LegacyForkCounter = (typeof LEGACY_FORKS)[number]["name"];
 
 /** The id lists printed with the report counters, never compared. */
 const REPORT_ID_LISTS = ["grantRegister.engineIdsNamed"] as const;
@@ -203,22 +227,25 @@ const ID_LISTS = [
 
 type IdList = (typeof ID_LISTS)[number];
 
-/** What the baseline file holds: every gate counter and the id lists, sorted. */
+/** What the baseline file holds: every gate counter, the id lists, sorted, and the fork report counters. */
 export interface Baseline {
   readonly counters: Readonly<Record<string, number>>;
   readonly ids: Readonly<Record<IdList, readonly string[]>>;
+  readonly reports: Readonly<Record<LegacyForkCounter, number>>;
 }
 
 /**
  * One measurement of a tree. `stale` names each exception or non-engine package entry that matches nothing, and
  * `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles` lists, sorted, the files each line
- * gate counted, so the one-gate rule is testable and a count can be traced to its files.
+ * gate counted, so the one-gate rule is testable and a count can be traced to its files. `legacyForkFiles` maps, for
+ * each fork counter, every file holding its pattern, in sorted order, to the lines counted in it.
  */
 export interface Measurement {
   readonly baseline: Baseline;
   readonly report: Readonly<Record<ReportCounter, number>>;
   readonly reportIds: Readonly<Record<ReportIdList, readonly string[]>>;
   readonly lineGateFiles: Readonly<Record<LineGate, readonly string[]>>;
+  readonly legacyForkFiles: Readonly<Record<LegacyForkCounter, Readonly<Record<string, number>>>>;
   readonly stale: readonly string[];
   readonly unclassified: readonly string[];
 }
@@ -555,6 +582,22 @@ function scanNaming(
   return result;
 }
 
+/** For each fork counter, every file of `files` holding its pattern, in the given order, with its lines holding it. */
+function scanForks(tree: Tree, files: readonly string[]): Record<LegacyForkCounter, Record<string, number>> {
+  const found = Object.fromEntries(LEGACY_FORKS.map(({ name }) => [name, {}])) as Record<
+    LegacyForkCounter,
+    Record<string, number>
+  >;
+  for (const file of files) {
+    const lines = tree.read(file).split("\n");
+    for (const { name, pattern } of LEGACY_FORKS) {
+      const count = lines.filter((line) => pattern.test(line)).length;
+      if (count > 0) found[name][file] = count;
+    }
+  }
+  return found;
+}
+
 function totalLines(tree: Tree, files: readonly string[]): number {
   return files.reduce((sum, file) => sum + lineCount(tree.read(file)), 0);
 }
@@ -787,6 +830,10 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const legacy = files.filter((file) => file.startsWith(LEGACY_PROVIDERS));
   const agentLanguages = files.filter((file) => AGENT_LANGUAGE_DIR_FILE.test(file));
   const languages = files.filter((file) => file.startsWith(LANGUAGES));
+  const forks = scanForks(tree, handwritten);
+  const forkCounts = Object.fromEntries(
+    LEGACY_FORKS.map(({ name }) => [name, Object.values(forks[name]).reduce((sum, lines) => sum + lines, 0)]),
+  ) as Record<LegacyForkCounter, number>;
   const keyed = handwritten.reduce((sum, file) => sum + (tree.read(file).match(KEYED_TYPE)?.length ?? 0), 0);
 
   const testCode = files.filter((file) => under(TEST_ROOTS, file) && TEST_CODE_FILE.test(file));
@@ -820,6 +867,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         "enginesInPackages.ids": [...packaged].sort(),
         "nonEnginePackages.engineIdsNamed": [...nonEngineNaming.ids].sort(),
       },
+      reports: forkCounts,
     },
     report: {
       engineIds: engineIds.size,
@@ -838,9 +886,11 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       "grantRegister.lines": totalLines(tree, registerFiles),
       "grantRegister.bytes": registerFiles.reduce((sum, file) => sum + Buffer.byteLength(tree.read(file), "utf8"), 0),
       "grantRegister.reviewNotes": registerRows.reduce((sum, row) => sum + row.reviewNotes, 0),
+      ...forkCounts,
     },
     reportIds: { "grantRegister.engineIdsNamed": [...registerNaming.ids].sort() },
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
+    legacyForkFiles: forks,
     stale,
     unclassified,
   };
@@ -913,18 +963,22 @@ function namedIdFindings(baseline: Baseline, current: Baseline, list: IdList, pl
   return findings;
 }
 
-/** The baseline file's text: a header, every gate counter and every id list in a fixed order, and a final newline. */
+/**
+ * The baseline file's text: a header, every gate counter, every id list and every fork report counter in a fixed
+ * order, and a final newline.
+ */
 export function renderBaseline(baseline: Baseline): string {
   const counters = Object.fromEntries(GATE_COUNTERS.map(({ name }) => [name, baseline.counters[name]]));
   const ids = Object.fromEntries(ID_LISTS.map((name) => [name, baseline.ids[name]]));
-  return `${JSON.stringify({ "//": HEADER, counters, ids }, null, 2)}\n`;
+  const reports = Object.fromEntries(LEGACY_FORKS.map(({ name }) => [name, baseline.reports[name]]));
+  return `${JSON.stringify({ "//": HEADER, counters, ids, reports }, null, 2)}\n`;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reads the baseline file's text, refusing by name a missing, unknown or malformed counter or id list. */
+/** Reads the baseline file's text, refusing by name a missing, unknown or malformed counter, id list or report. */
 export function parseBaseline(text: string): Baseline {
   const refuse = (problem: string): never => {
     throw new Error(`${BASELINE_FILE}: ${problem}${PARSE_SUFFIX}`);
@@ -956,7 +1010,20 @@ export function parseBaseline(text: string): Baseline {
     }
     ids[name] = list as string[];
   }
-  return { counters, ids };
+  if (!isObject(value.reports)) refuse("the file's reports is not an object");
+  const recorded = value.reports as Record<string, unknown>;
+  const forkNames: readonly string[] = LEGACY_FORKS.map(({ name }) => name);
+  for (const name of Object.keys(recorded)) {
+    if (!forkNames.includes(name)) refuse(`report ${name} is not a recorded report counter`);
+  }
+  const reports = {} as Record<LegacyForkCounter, number>;
+  for (const { name } of LEGACY_FORKS) {
+    const count = recorded[name];
+    if (count === undefined) refuse(`report ${name} is missing`);
+    if (!Number.isInteger(count) || (count as number) < 0) refuse(`report ${name} is not a non-negative integer`);
+    reports[name] = count as number;
+  }
+  return { counters, ids, reports };
 }
 
 /** What the command line touches, so a test drives it in process. */
@@ -1011,6 +1078,8 @@ export function main(argv: readonly string[], io: Io): number {
     for (const { name } of GATE_COUNTERS) io.log(`gate ${name} ${measured.baseline.counters[name]}`);
     for (const name of REPORT_COUNTERS) io.log(`report ${name} ${measured.report[name]}`);
     for (const name of REPORT_ID_LISTS) io.log(`report ${name} ${JSON.stringify(measured.reportIds[name])}`);
+    for (const { name } of LEGACY_FORKS)
+      io.log(`report ${name}.files ${JSON.stringify(measured.legacyForkFiles[name])}`);
     return 0;
   }
   if (measured.stale.length > 0) {
