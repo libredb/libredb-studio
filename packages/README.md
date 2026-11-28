@@ -99,7 +99,7 @@ Every gate that finds its files by a `src/` or `tests/` path also reads a packag
 - The root `tsc` checks every `.ts` file under the root, packages included.
 - The packed library check (`bun run lib:load`) fails on a dist or a packed manifest that names a package, and on a package dependency the root does not declare.
 - The package import rule (`tests/unit/package-imports.test.ts`) reads every module of every package and its `build` script, and every core file that names `packages/`, as "Imports" says.
-- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host bundle, and let the webview bundle a package file only when a sql-grammar row reaches it.
+- The VS Code extension's bundle checks (`vscode-extension/scripts/bundle-checks.mjs`) refuse package code in the host bundle, and in the webview bundle every package file but the SDK's SQL grammar entry.
 
 `tests/unit/package-gates.test.ts` plants a violation in a throwaway package for the install, Biome, ESLint and knip, and fails when one of them stops seeing it.
 `docs/TOOLCHAIN.md`, "Workspace packages (`packages/`)", records the measurements behind these choices.

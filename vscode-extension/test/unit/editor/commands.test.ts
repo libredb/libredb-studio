@@ -326,7 +326,6 @@ describe("selectRows", () => {
     assert.deepEqual(request, {
       documentLabel: "Untitled-1",
       connectionName: "shop",
-      connectionType: "postgres",
       description: ZERO_LEVELS,
       statement: 'SELECT * FROM "public"."orders";',
       limit: 2,

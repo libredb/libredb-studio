@@ -67,7 +67,7 @@ describe("the results webview's entry", () => {
   it("sets the script's nonce, renders the empty view, and posts ready once", () => {
     setScript("abc");
     startNow();
-    assert.deepEqual(posted, [{ v: 1, type: "ready" }]);
+    assert.deepEqual(posted, [{ v: 2, type: "ready" }]);
     assert.equal(getNonce(), "abc");
     assert.equal(acquired, 1);
     assert.equal(document.getElementById("root")?.textContent, EMPTY_SENTENCE);
@@ -87,14 +87,14 @@ describe("the results webview's entry", () => {
     );
     root.removeEventListener("copy", handler);
     const copy = posted.at(-1) as { requestId: number };
-    assert.deepEqual(copy, { v: 1, type: "copy", requestId: copy.requestId, text: "a\tb" });
+    assert.deepEqual(copy, { v: 2, type: "copy", requestId: copy.requestId, text: "a\tb" });
   });
 
   it("listens for host messages before it posts ready", () => {
     setScript("abc");
     onPost = (message) => {
       if ((message as { type: string }).type === "ready") {
-        window.dispatchEvent(new MessageEvent("message", { data: { v: 1, type: "init", theme: "dark" } }));
+        window.dispatchEvent(new MessageEvent("message", { data: { v: 2, type: "init", theme: "dark" } }));
       }
     };
     startNow();
@@ -126,6 +126,6 @@ describe("the results webview's entry", () => {
     await act(async () => {
       await import("../../../src/webview/main");
     });
-    assert.deepEqual(posted, [{ v: 1, type: "ready" }]);
+    assert.deepEqual(posted, [{ v: 2, type: "ready" }]);
   });
 });

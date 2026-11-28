@@ -11,16 +11,39 @@ export const RUN_B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 /** A fixed start, so a sequence is the same bytes on every run; the presenter test's clock answers it. */
 export const STARTED_AT = 1_760_000_000_000;
 
+/**
+ * The span facts of PostgreSQL's grammar row, as connection/open answers them: what the integration leg's live run
+ * posts, so the recorded sequences hold the same grid.
+ */
+const POSTGRES_SPAN_GRAMMAR = {
+  hash: "code",
+  bracket: "subscript",
+  blockComment: "nesting",
+  alternateQuoting: false,
+  doubleSlashComment: false,
+  backslashAlwaysEscapes: false,
+} as const;
+
+/** The span facts of MongoDB's grammar row, the compatibility default's six, as connection/open answers them. */
+const MONGODB_SPAN_GRAMMAR = {
+  hash: "comment-unless-operator",
+  bracket: "quoted-identifier",
+  blockComment: "flat",
+  alternateQuoting: false,
+  doubleSlashComment: false,
+  backslashAlwaysEscapes: false,
+} as const;
+
 export const POSTGRES_GRID: GridContext = {
-  databaseType: "postgres",
   supportsResultPagination: true,
   commitKeyword: "COMMIT",
+  resultGrammar: POSTGRES_SPAN_GRAMMAR,
 };
 
-const MONGODB_GRID: GridContext = {
-  databaseType: "mongodb",
+export const MONGODB_GRID: GridContext = {
   supportsResultPagination: false,
   commitKeyword: "COMMIT",
+  resultGrammar: MONGODB_SPAN_GRAMMAR,
 };
 
 const page = (
@@ -37,7 +60,7 @@ const page = (
 });
 
 const started = (runId: string, statement: string): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runStarted",
   runId,
   statement,
@@ -65,10 +88,10 @@ const PEOPLE_FIRST_PAGE = page(
  */
 export const LOAD_MORE_ON_POSTGRES: HostToWebview[] = [
   started(RUN_A, SELECT_PEOPLE),
-  { v: 1, type: "runSucceeded", runId: RUN_A, page: PEOPLE_FIRST_PAGE, grid: POSTGRES_GRID },
-  { v: 1, type: "pageStarted", runId: RUN_A },
+  { v: 2, type: "runSucceeded", runId: RUN_A, page: PEOPLE_FIRST_PAGE, grid: POSTGRES_GRID },
+  { v: 2, type: "pageStarted", runId: RUN_A },
   {
-    v: 1,
+    v: 2,
     type: "pageAppended",
     runId: RUN_A,
     page: page(
@@ -89,10 +112,10 @@ export const LOAD_MORE_ON_POSTGRES: HostToWebview[] = [
 export const FAILURES: Record<"pageFailed" | "runFailed" | "cancelled" | "backendExited", HostToWebview[]> = {
   pageFailed: [
     started(RUN_A, SELECT_PEOPLE),
-    { v: 1, type: "runSucceeded", runId: RUN_A, page: PEOPLE_FIRST_PAGE, grid: POSTGRES_GRID },
-    { v: 1, type: "pageStarted", runId: RUN_A },
+    { v: 2, type: "runSucceeded", runId: RUN_A, page: PEOPLE_FIRST_PAGE, grid: POSTGRES_GRID },
+    { v: 2, type: "pageStarted", runId: RUN_A },
     {
-      v: 1,
+      v: 2,
       type: "pageFailed",
       runId: RUN_A,
       failure: { kind: "error", message: "canceling statement due to statement timeout" },
@@ -101,7 +124,7 @@ export const FAILURES: Record<"pageFailed" | "runFailed" | "cancelled" | "backen
   runFailed: [
     started(RUN_B, "select * from it_missing"),
     {
-      v: 1,
+      v: 2,
       type: "runFailed",
       runId: RUN_B,
       failure: { kind: "error", message: 'relation "it_missing" does not exist' },
@@ -109,11 +132,11 @@ export const FAILURES: Record<"pageFailed" | "runFailed" | "cancelled" | "backen
   ],
   cancelled: [
     started(RUN_A, "select pg_sleep(60)"),
-    { v: 1, type: "runFailed", runId: RUN_A, failure: { kind: "cancelled" } },
+    { v: 2, type: "runFailed", runId: RUN_A, failure: { kind: "cancelled" } },
   ],
   backendExited: [
     started(RUN_B, "select pg_sleep(60)"),
-    { v: 1, type: "runFailed", runId: RUN_B, failure: { kind: "backendExited", exitCode: null, signal: "SIGKILL" } },
+    { v: 2, type: "runFailed", runId: RUN_B, failure: { kind: "backendExited", exitCode: null, signal: "SIGKILL" } },
   ],
 };
 
@@ -127,7 +150,7 @@ export const FAILURES: Record<"pageFailed" | "runFailed" | "cancelled" | "backen
 export const SYNTHETIC_RUN_FAILED_WITH_DETAIL: HostToWebview[] = [
   started(RUN_A, "insert into it_unique (id) values (1)"),
   {
-    v: 1,
+    v: 2,
     type: "runFailed",
     runId: RUN_A,
     failure: {
@@ -147,7 +170,7 @@ export const EMPTY_AND_NOTICES: Record<"update3" | "loneBegin" | "twoResultSets"
   update3: [
     started(RUN_A, "update people set name = upper(name) where id <= 3"),
     {
-      v: 1,
+      v: 2,
       type: "runSucceeded",
       runId: RUN_A,
       page: page([], { limit: 2, offset: 0, hasMore: false, totalReturned: 0, wasLimited: false }, { rowCount: 3 }),
@@ -157,7 +180,7 @@ export const EMPTY_AND_NOTICES: Record<"update3" | "loneBegin" | "twoResultSets"
   loneBegin: [
     started(RUN_B, "BEGIN"),
     {
-      v: 1,
+      v: 2,
       type: "runSucceeded",
       runId: RUN_B,
       page: page(
@@ -171,7 +194,7 @@ export const EMPTY_AND_NOTICES: Record<"update3" | "loneBegin" | "twoResultSets"
   twoResultSets: [
     started(RUN_A, "select 1; select 2"),
     {
-      v: 1,
+      v: 2,
       type: "runSucceeded",
       runId: RUN_A,
       page: page(
@@ -192,7 +215,7 @@ export const EMPTY_AND_NOTICES: Record<"update3" | "loneBegin" | "twoResultSets"
 export const MONGODB_DOCUMENTS: HostToWebview[] = [
   started(RUN_B, '{ "collection": "people", "operation": "find" }'),
   {
-    v: 1,
+    v: 2,
     type: "runSucceeded",
     runId: RUN_B,
     page: page(

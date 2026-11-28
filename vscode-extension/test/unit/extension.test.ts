@@ -389,7 +389,7 @@ function resolvedResults(): FakeWebviewView {
   const [registered] = registeredWebviewViews;
   // The provider reads neither the context nor the token.
   void registered.provider.resolveWebviewView(view, { state: undefined }, {} as vscode.CancellationToken);
-  view.receive({ v: 1, type: "ready" });
+  view.receive({ v: 2, type: "ready" });
   return view;
 }
 

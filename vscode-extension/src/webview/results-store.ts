@@ -45,7 +45,7 @@ export function createResultsStore(api: VsCodeApi, root: HTMLElement): ResultsSt
   connectHost(post);
   // A refused message's report is cut to the host's bound, since the refusal can echo a long type or key.
   const report = (message: string) =>
-    post({ v: 1, type: "reportError", message: message.slice(0, RESULTS_LIMITS.reportErrorChars) });
+    post({ v: 2, type: "reportError", message: message.slice(0, RESULTS_LIMITS.reportErrorChars) });
 
   let state = INITIAL_RESULTS_STATE;
   const listeners = new Set<() => void>();

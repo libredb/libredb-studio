@@ -24,7 +24,7 @@ const rows = (changes: Partial<RowsView> = {}, commitKeyword = "COMMIT"): RowsVi
   runId: "6f1c2b8e-3d4a-4b5c-9d6e-7f8091a2b3c4",
   statement: "select 1",
   result,
-  grid: { databaseType: "postgres", supportsResultPagination: true, commitKeyword },
+  grid: { supportsResultPagination: true, commitKeyword, resultGrammar: null },
   loadingMore: false,
   ...changes,
 });

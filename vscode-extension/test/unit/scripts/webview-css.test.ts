@@ -38,13 +38,12 @@ describe("the webview stylesheet's build", () => {
     ]);
   });
 
-  it("is part 4's eleven lines", () => {
+  it("is part 4's ten lines", () => {
     assert.equal(
       resultsCss,
       `@import "tailwindcss" source(none);
 @import "../../../src/styles/theme.css";
 @import "./vscode-bridge.css";
-@source "../../../src/components/ResultsGrid.tsx";
 @source "../../../src/components/results-grid";
 @source "../../../src/components/ui/context-menu.tsx";
 @source "../../../src/components/ui/sheet.tsx";
@@ -58,7 +57,6 @@ describe("the webview stylesheet's build", () => {
 
   it("reads a stylesheet's @source paths in order", () => {
     assert.deepEqual(sourcesOf(resultsCss), [
-      "../../../src/components/ResultsGrid.tsx",
       "../../../src/components/results-grid",
       "../../../src/components/ui/context-menu.tsx",
       "../../../src/components/ui/sheet.tsx",
@@ -133,10 +131,10 @@ describe("the webview stylesheet's build", () => {
     it("keeps a bundle whose components all lie under an @source path", () => {
       const clean = meta(
         "src/webview/results-app.tsx",
-        "../src/components/ResultsGrid.tsx",
+        "../src/components/results-grid/ResultsGridView.tsx",
         "../src/components/results-grid/StatsBar.tsx",
         "../src/components/ui/sheet.tsx",
-        "../src/lib/db/sql-grammar/index.ts",
+        "../src/lib/sql/spans.ts",
       );
       assert.deepEqual(sourceCoverageViolations(clean, sources, wd, exists), []);
     });

@@ -29,7 +29,7 @@ describe("the webview's module shims", () => {
 
   it("posts the grid's copy confirmation as an info notice", () => {
     toast.success("Cell copied to clipboard");
-    assert.deepEqual(posted, [{ v: 1, type: "notify", level: "info", message: "Cell copied to clipboard" }]);
+    assert.deepEqual(posted, [{ v: 2, type: "notify", level: "info", message: "Cell copied to clipboard" }]);
   });
 
   it("posts toast, message and info at level info, and warning and error at level error", () => {
@@ -61,7 +61,7 @@ describe("the webview's module shims", () => {
     assert.equal(posted.length, 1);
     const request = posted[0];
     assert.ok(request.type === "copy");
-    assert.deepEqual(request, { v: 1, type: "copy", requestId: request.requestId, text: "x" });
+    assert.deepEqual(request, { v: 2, type: "copy", requestId: request.requestId, text: "x" });
     settleCopy(request.requestId, true);
     assert.equal(await first, true);
 
@@ -81,7 +81,7 @@ describe("the webview's module shims", () => {
     await copied;
     settleCopy(request.requestId, true);
     assert.deepEqual(posted[1], {
-      v: 1,
+      v: 2,
       type: "reportError",
       message: `The host settled copy request ${request.requestId}, which this view never made.`,
     });
@@ -90,7 +90,7 @@ describe("the webview's module shims", () => {
   it("reports a settlement for a request this view never made, and throws nothing", () => {
     assert.doesNotThrow(() => settleCopy(999, true));
     assert.deepEqual(posted, [
-      { v: 1, type: "reportError", message: "The host settled copy request 999, which this view never made." },
+      { v: 2, type: "reportError", message: "The host settled copy request 999, which this view never made." },
     ]);
   });
 
@@ -110,7 +110,7 @@ describe("the webview's module shims", () => {
 
   it("throws while no host is connected", () => {
     connectHost(undefined);
-    assert.throws(() => postToHost({ v: 1, type: "ready" }), {
+    assert.throws(() => postToHost({ v: 2, type: "ready" }), {
       message: "The LibreDB Results view is not connected to its host.",
     });
     assert.throws(() => writeToClipboard("x"), { message: "The LibreDB Results view is not connected to its host." });

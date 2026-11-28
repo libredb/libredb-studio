@@ -515,7 +515,7 @@ describe("the first-run flow in a real extension host", () => {
         );
         const pagedFrom = results.posted.length;
         const logFrom = capture.logLines.length;
-        results.send({ v: 1, type: "loadMore", runId: succeeded.runId });
+        results.send({ v: 2, type: "loadMore", runId: succeeded.runId });
         if (succeeded.grid.supportsResultPagination) {
           assert.equal(succeeded.page.rows.length, 2);
           assert.equal(succeeded.page.pagination.limit, 2);

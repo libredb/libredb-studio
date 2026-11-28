@@ -18,13 +18,15 @@ import type {
   ProviderLabels,
 } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
+import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 3: engines/list
  * lists the backend's served records, in the catalog's order, and the backend decides its own enabled set; a version 2
- * host would fork it with a list of its own. Version 2 carried the run confirmation: a version 1 child offers none and
- * runs a write the host never asked about.
+ * host would fork it with a list of its own; and connection/open answers the engine's span grammar for the Results
+ * view. Version 2 carried the run confirmation: a version 1 child offers none and runs a write the host never asked
+ * about.
  */
 export const PROTOCOL_VERSION = 3;
 
@@ -80,6 +82,12 @@ export interface ProviderDescription {
   editorLanguage: EditorLanguage;
   /** executionUiFor(connection.type).commitKeyword, computed in the child: the keyword the rolled-back notice names. */
   commitKeyword: string;
+  /**
+   * The lexical facts of the engine's statement grammar, `spanGrammarOf` of the grammar Studio's grammar table holds
+   * for the engine, null for an engine it holds no row for: what the Results view reads a statement's order under.
+   * Computed in the child, since the host bundles no SQL reader.
+   */
+  spanGrammar: SqlSpanGrammar | null;
 }
 
 /** The core's own union, so the wire answer cannot drift from the route's. */

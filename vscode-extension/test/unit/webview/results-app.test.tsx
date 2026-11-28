@@ -39,28 +39,47 @@ const page = (rows: Record<string, unknown>[], extra: Partial<QueryPage> = {}): 
   ...extra,
 });
 
+/** The six span facts every grammar states, as the compatibility default states them. */
+const REQUIRED_FACTS = {
+  hash: "comment-unless-operator",
+  bracket: "quoted-identifier",
+  blockComment: "flat",
+  alternateQuoting: false,
+  doubleSlashComment: false,
+  backslashAlwaysEscapes: false,
+} as const;
+
 const grid = (changes: Partial<GridContext> = {}): GridContext => ({
-  databaseType: "postgres",
   supportsResultPagination: true,
   commitKeyword: "COMMIT",
+  resultGrammar: REQUIRED_FACTS,
   ...changes,
 });
 
+/** The order badge's notice (StatsBar's ORDER_NOTICE), which the badge carries as its title. */
+const ORDER_NOTICE = "Without an ORDER BY the engine may return rows that repeat or are skipped between pages.";
+
+/**
+ * Whether the grid shows the order badge. A boolean, never the element: node:assert's message for a DOM element
+ * inspects it whole, which runs the process out of memory.
+ */
+const showsOrderBadge = (): boolean => document.querySelector(`[title="${ORDER_NOTICE}"]`) !== null;
+
 const started = (runId = A, statement = "select n\nfrom t"): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runStarted",
   runId,
   statement,
   startedAt: 10_000,
 });
 const succeeded = (runId: string, p: QueryPage, g = grid()): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runSucceeded",
   runId,
   page: p,
   grid: g,
 });
-const failed = (failure: RunFailure, runId = A): HostToWebview => ({ v: 1, type: "runFailed", runId, failure });
+const failed = (failure: RunFailure, runId = A): HostToWebview => ({ v: 2, type: "runFailed", runId, failure });
 
 const twoRows = [{ n: 1 }, { n: 2 }];
 
@@ -174,11 +193,11 @@ describe("the results app", () => {
     page_().getByText(/^2 rows/);
     const more = page_().getByRole("button", { name: /load 2 more/ });
     fireEvent.click(more);
-    assert.deepEqual(posted.at(-1), { v: 1, type: "loadMore", runId: A });
-    receive(store, { v: 1, type: "pageStarted", runId: A });
+    assert.deepEqual(posted.at(-1), { v: 2, type: "loadMore", runId: A });
+    receive(store, { v: 2, type: "pageStarted", runId: A });
     assert.equal((page_().getByRole("button", { name: /load 2 more|loading/i }) as HTMLButtonElement).disabled, true);
     receive(store, {
-      v: 1,
+      v: 2,
       type: "pageAppended",
       runId: A,
       page: page([{ n: 3 }, { n: 4 }], { pagination: { ...pagination(2, false), offset: 2 } }),
@@ -210,6 +229,40 @@ describe("the results app", () => {
     page_().getByText("This text produced 2 result sets; the first is shown.");
   });
 
+  it("the grid renders a package engine's result from its context alone", () => {
+    // A package engine's open answer carries no span grammar (connection/open answers one only for an engine Studio's
+    // grammar table holds), and no message names an engine: the grid draws the rows and claims nothing about order.
+    const store = mount();
+    const statement = "SELECT * FROM t # ORDER BY id";
+    const unordered = page(twoRows, { pagination: pagination(2, true) });
+    receive(store, started(A, statement), succeeded(A, unordered, grid({ resultGrammar: null })));
+    page_().getByText(/^2 rows/);
+    page_().getByRole("button", { name: /load 2 more/ });
+    assert.equal(showsOrderBadge(), false);
+    assert.deepEqual(posted, []);
+  });
+
+  it("the grid reads a result's order under its context's grammar, not a default and not a type", () => {
+    const store = mount();
+    const statement = "SELECT * FROM t # ORDER BY id";
+    const unordered = page(twoRows, { pagination: pagination(2, true) });
+    receive(
+      store,
+      started(A, statement),
+      succeeded(A, unordered, grid({ resultGrammar: { ...REQUIRED_FACTS, hash: "comment" } })),
+    );
+    page_().getByText(/^2 rows/);
+    assert.equal(showsOrderBadge(), true);
+    receive(
+      store,
+      started(B, statement),
+      succeeded(B, unordered, grid({ resultGrammar: { ...REQUIRED_FACTS, hash: "code" } })),
+    );
+    page_().getByText(/^2 rows/);
+    assert.equal(showsOrderBadge(), false);
+    assert.deepEqual(posted, []);
+  });
+
   it("shows a MongoDB page as the web app does: hex ids, one-line nested JSON, an indented row detail", async () => {
     const id = "65f1c0ffee0000000000abcd";
     const store = mount();
@@ -225,7 +278,7 @@ describe("the results app", () => {
           ],
           { fields: ["_id", "name", "address", "tags"] },
         ),
-        grid({ databaseType: "mongodb", supportsResultPagination: false }),
+        grid({ supportsResultPagination: false }),
       ),
     );
     const table = desktopGrid();
@@ -268,14 +321,14 @@ describe("the results app", () => {
     page_().getByText("CREATE TABLE nope ();");
     fireEvent.click(page_().getByRole("button", { name: "Copy" }));
     assert.deepEqual(posted.at(-1), {
-      v: 1,
+      v: 2,
       type: "copy",
       requestId: (posted.at(-1) as { requestId: number }).requestId,
       text: "CREATE TABLE nope ();",
     });
-    receive(store, { v: 1, type: "copied", requestId: (posted.at(-1) as { requestId: number }).requestId, ok: false });
+    receive(store, { v: 2, type: "copied", requestId: (posted.at(-1) as { requestId: number }).requestId, ok: false });
     await flush();
-    assert.deepEqual(posted.at(-1), { v: 1, type: "notify", level: "error", message: COPY_FAILED_SENTENCE });
+    assert.deepEqual(posted.at(-1), { v: 2, type: "notify", level: "error", message: COPY_FAILED_SENTENCE });
 
     receive(store, started(B), failed({ kind: "cancelled" }, B));
     page_().getByText(CANCELLED_TITLE);
@@ -292,7 +345,7 @@ describe("the results app", () => {
   it("keeps the rows when a page fails and shows the page failure above them", () => {
     const store = mount();
     receive(store, started(), succeeded(A, page(twoRows, { pagination: pagination(2, true) })));
-    receive(store, { v: 1, type: "pageFailed", runId: A, failure: { kind: "error", message: "connection reset" } });
+    receive(store, { v: 2, type: "pageFailed", runId: A, failure: { kind: "error", message: "connection reset" } });
     page_().getByText(PAGE_FAILED_TITLE);
     page_().getByText("connection reset");
     page_().getByText(/^2 rows/);
@@ -318,10 +371,10 @@ describe("the results app", () => {
     await flush();
     fireEvent.click(page_().getByRole("menuitem", { name: "Copy Cell" }));
     const copy = posted.at(-1) as { type: string; requestId: number; text: string };
-    assert.deepEqual(copy, { v: 1, type: "copy", requestId: copy.requestId, text: "Ada" });
-    receive(store, { v: 1, type: "copied", requestId: copy.requestId, ok: true });
+    assert.deepEqual(copy, { v: 2, type: "copy", requestId: copy.requestId, text: "Ada" });
+    receive(store, { v: 2, type: "copied", requestId: copy.requestId, ok: true });
     await flush();
-    assert.deepEqual(posted.at(-1), { v: 1, type: "notify", level: "info", message: "Cell copied to clipboard" });
+    assert.deepEqual(posted.at(-1), { v: 2, type: "notify", level: "info", message: "Cell copied to clipboard" });
 
     fireEvent.contextMenu(cell);
     await flush();
@@ -396,8 +449,8 @@ describe("the results app", () => {
     const rows = Array.from({ length: 40 }, (_, n) => ({ n }));
     const firstPage = page(rows, { pagination: pagination(40, true) });
     const appended: HostToWebview[] = [
-      { v: 1, type: "pageStarted", runId: A },
-      { v: 1, type: "pageAppended", runId: A, page: page(rows) },
+      { v: 2, type: "pageStarted", runId: A },
+      { v: 2, type: "pageAppended", runId: A, page: page(rows) },
     ];
     try {
       stored = { v: 1, maskingEnabled: false, scroll: { runId: A, top: 500, left: 0 } };
@@ -432,7 +485,7 @@ describe("the results app", () => {
 
   it("puts the theme kind on <html>", () => {
     const store = mount();
-    receive(store, { v: 1, type: "init", theme: "highContrast" });
+    receive(store, { v: 2, type: "init", theme: "highContrast" });
     assert.equal(document.documentElement.classList.contains("dark"), true);
     assert.equal(document.documentElement.dataset.libredbContrast, "high");
   });
@@ -456,7 +509,7 @@ describe("the results app", () => {
     }
     page_().getByText(DISPLAY_FAILED_TITLE);
     page_().getByText("boom");
-    assert.deepEqual(posted, [{ v: 1, type: "reportError", message: "boom" }]);
+    assert.deepEqual(posted, [{ v: 2, type: "reportError", message: "boom" }]);
   });
 
   it("never renders markup from a string: no dangerouslySetInnerHTML under src/webview", () => {

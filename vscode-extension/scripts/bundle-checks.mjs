@@ -111,38 +111,36 @@ export const WEBVIEW_FORBIDDEN_PACKAGES = [
 /** Packages the webview must carry from exactly one directory: two Reacts break hooks, two get-nonce copies lose the nonce. */
 export const WEBVIEW_SINGLE_COPY = ["react", "react-dom", "get-nonce"];
 
-const SQL_GRAMMAR_INDEX = "src/lib/db/sql-grammar/index.ts";
+const ENGINE_CATALOG_DIR = "src/lib/db/engine-catalog/";
 const PROVIDERS_DIR = "src/lib/db/providers/";
 /** The root's workspace packages (packages/README.md): provider code staged out of src/lib/db, held to the same rules. */
 const PACKAGES_DIR = "packages/";
 /**
  * The SDK's SQL grammar entry, `@libredb/provider-sdk/sql`: the contract's own grammar type and compatibility default,
- * which Studio's SQL readers import, so the webview reaches it through them and never through provider code. Each
- * engine's grammar is its declaration's, composed by the sql-grammar index (docs/providers/CONTRACT.md, clause M-78),
- * so no row imports it.
+ * which Studio's SQL readers import (src/lib/sql/spans.ts and words.ts), so the webview reaches it through them: the
+ * only package code the webview carries.
  */
 const SDK_SQL_DIR = "packages/provider-sdk/src/sql/";
 
-/** A provider file, under src/lib/db/providers/ or in a workspace package other than the SDK's SQL grammar entry. */
-function isProviderCode(path) {
-  return path.startsWith(PROVIDERS_DIR) || (path.startsWith(PACKAGES_DIR) && !path.startsWith(SDK_SQL_DIR));
-}
-
 /**
- * The webview's input rules (part 4 criterion 3). Drivers reach a bundle only through a provider module, which the
- * closure rule refuses; the driver names are kept beside it because pg is also imported outside the providers.
+ * The webview's input rules (part 4 criterion 3). The grid reads every engine fact from its grid context, so the
+ * webview bundles no engine catalog module, no provider file and no workspace package code but the SDK's SQL grammar
+ * entry. Drivers reach a bundle only through a provider module, which the provider rule refuses; the driver names are
+ * kept beside it because pg is also imported outside the providers.
  */
 export function webviewViolations(metafile, workingDir) {
   const violations = externalImports(metafile).map((path) => `${path}: the webview leaves nothing external`);
-  const reached = providersReachedFromSqlGrammar(metafile, workingDir);
   const directories = new Map(WEBVIEW_SINGLE_COPY.map((name) => [name, new Set()]));
   for (const input of Object.keys(metafile.inputs)) {
     const path = repoPath(input, workingDir);
     const pkg = inputPackage(input);
     if (directories.has(pkg)) directories.get(pkg).add(packageDirectory(input, pkg));
     if (WEBVIEW_FORBIDDEN_PACKAGES.includes(pkg)) violations.push(`${path}: the webview never bundles ${pkg}`);
-    else if (isProviderCode(path) && !reached.has(path)) {
-      violations.push(`${path}: the webview bundles a provider file that no sql-grammar row reaches`);
+    else if (path.startsWith(ENGINE_CATALOG_DIR))
+      violations.push(`${path}: the webview never bundles the engine catalog`);
+    else if (path.startsWith(PROVIDERS_DIR)) violations.push(`${path}: the webview never bundles a provider`);
+    else if (path.startsWith(PACKAGES_DIR) && !path.startsWith(SDK_SQL_DIR)) {
+      violations.push(`${path}: the webview never bundles workspace package code but the SDK's SQL grammar entry`);
     } else if (path.startsWith("vscode-extension/src/host/") || path.startsWith("vscode-extension/src/backend/")) {
       violations.push(`${path}: the webview never bundles host or backend code`);
     }
@@ -166,22 +164,6 @@ export function webviewOutputViolations(metafile, code) {
     if (code.includes(call)) violations.push(`${scripts[0]}: the webview script calls ${call}`);
   }
   return violations;
-}
-
-/** The provider files the sql-grammar index reaches, following imports among provider and workspace package inputs only. */
-function providersReachedFromSqlGrammar(metafile, workingDir) {
-  const reached = new Set();
-  const index = Object.keys(metafile.inputs).find((input) => repoPath(input, workingDir) === SQL_GRAMMAR_INDEX);
-  const queue = index === undefined ? [] : [index];
-  while (queue.length > 0) {
-    for (const imported of metafile.inputs[queue.shift()]?.imports ?? []) {
-      const path = repoPath(imported.path, workingDir);
-      if (!isProviderCode(path) || reached.has(path)) continue;
-      reached.add(path);
-      queue.push(imported.path);
-    }
-  }
-  return reached;
 }
 
 /** "../node_modules/a/node_modules/react/index.js" -> "../node_modules/a/node_modules/react/". */

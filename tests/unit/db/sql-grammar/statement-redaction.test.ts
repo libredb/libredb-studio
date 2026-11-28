@@ -4,9 +4,9 @@
  * redaction as granted, and a `command` redaction with the reader it names bound through Studio's grammar function
  * table under the record's legacy engine's id, so the log reads the grant and never a request.
  *
- * The module sits beside the grammar rows rather than in them, because the VS Code webview and the browser bundle the
- * grammar module (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the
- * register package, which the webview's boundary refuses; the last test holds that boundary.
+ * The module sits beside the grammar rows rather than in them, because the browser bundles the grammar module
+ * (src/lib/db/sql-grammar/index.ts), and the server catalog's closure holds the grant reader and the register package,
+ * which stay on the server; the last test holds that boundary.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
@@ -120,7 +120,7 @@ describe("the statement redaction composed from the engine record's grant", () =
 });
 
 describe("the statement redaction stays on the server", () => {
-  test("only the query event log's redactor imports the statement redaction, and the grammar module the webview bundles reaches neither it, the server catalog nor the grant reader", () => {
+  test("only the query event log's redactor imports the statement redaction, and the grammar module the browser bundles reaches neither it, the server catalog nor the grant reader", () => {
     expect(sourceModules().filter((module) => valueImportsOf(module).includes(STATEMENT_REDACTION))).toEqual([
       REDACTOR,
     ]);

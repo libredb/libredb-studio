@@ -15,7 +15,6 @@ const START: RunStart = {
   documentLabel: "Untitled-1",
   connectionId: PG.id,
   connectionName: "shop",
-  connectionType: "postgres",
   description: ZERO_LEVELS,
   statement: `select ${STATEMENT_MARKER} from t`,
   limit: 500,

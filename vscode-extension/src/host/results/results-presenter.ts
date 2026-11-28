@@ -1,7 +1,6 @@
 // The seams between a run and the place its outcome shows (part 4, "How a run arrives"), and the Results view's
 // presenter: one record per document, the current record, and the replay that rebuilds the view on its ready.
 import * as vscode from "vscode";
-import type { DatabaseType } from "@/lib/types";
 import type { ProviderDescription, QueryPage } from "../../protocol";
 import type { GridContext, HostToWebview, RunFailure } from "../../results-protocol";
 import { documentLabel } from "../editor/run-query";
@@ -15,9 +14,7 @@ export interface RunStart {
   documentLabel: string;
   connectionId: string;
   connectionName: string;
-  /** The profile's type: GridContext.databaseType, which the results view builds. */
-  connectionType: DatabaseType;
-  /** The description the run was sent under: the results view reads its capabilities and labels here. */
+  /** The description the run was sent under: the results view builds its grid context from it alone. */
   description: ProviderDescription;
   /** The text sent to query/run. */
   statement: string;
@@ -144,7 +141,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
       statement: run.statement,
       ...(run.catalog === undefined ? {} : { catalog: run.catalog }),
       startedAt: this.deps.now(),
-      grid: gridContextOf(run.connectionType, run.description),
+      grid: gridContextOf(run.description),
       state: { kind: "running" },
     };
     // A second run on a document replaces its record, so the first run's answers find nothing (run step 5).
@@ -166,7 +163,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
       hasMore: page.pagination.hasMore,
       reading: false,
     };
-    this.postIfCurrent(record, { v: 1, type: "runSucceeded", runId: record.runId, page, grid: record.grid });
+    this.postIfCurrent(record, { v: 2, type: "runSucceeded", runId: record.runId, page, grid: record.grid });
   }
 
   runFailed(queryId: string, error: unknown): void {
@@ -175,7 +172,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
     // LogResultsPresenter logs a run's failure beside this presenter (fanOut in activate), so no log is passed.
     const failure = toRunFailure(error);
     record.state = { kind: "failed", failure };
-    this.postIfCurrent(record, { v: 1, type: "runFailed", runId: record.runId, failure });
+    this.postIfCurrent(record, { v: 2, type: "runFailed", runId: record.runId, failure });
   }
 
   /** A closed document's record goes; the view clears when it was the one shown (part 4). */
@@ -183,7 +180,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
     if (!this.records.delete(documentUri) || this.current !== documentUri) return;
     this.current = undefined;
     this.deps.surface.describe(undefined);
-    this.deps.surface.post({ v: 1, type: "clear" });
+    this.deps.surface.post({ v: 2, type: "clear" });
   }
 
   /**
@@ -224,7 +221,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
     const state = known.state as Extract<RecordState, { kind: "succeeded" }>;
     state.reading = true;
     state.pageFailure = undefined;
-    this.postIfCurrent(known, { v: 1, type: "pageStarted", runId });
+    this.postIfCurrent(known, { v: 2, type: "pageStarted", runId });
     // Trust rule 3: the statement, catalog, connection and bounds come from the record, never from the view.
     const read: PageRead = {
       documentUri: this.uriOf(known) as string,
@@ -243,7 +240,7 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
       if (this.uriOf(known) === undefined) return;
       state.reading = false;
       state.pageFailure = toRunFailure(error, this.deps.log);
-      this.postIfCurrent(known, { v: 1, type: "pageFailed", runId, failure: state.pageFailure });
+      this.postIfCurrent(known, { v: 2, type: "pageFailed", runId, failure: state.pageFailure });
       return;
     }
     if (this.uriOf(known) === undefined) return;
@@ -251,32 +248,32 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
     state.pages.push(page);
     state.nextOffset += page.rows.length;
     state.hasMore = page.pagination.hasMore;
-    this.postIfCurrent(known, { v: 1, type: "pageAppended", runId, page });
+    this.postIfCurrent(known, { v: 2, type: "pageAppended", runId, page });
   }
 
   replay(): readonly HostToWebview[] {
     const record = this.current === undefined ? undefined : this.records.get(this.current);
-    if (record === undefined) return [{ v: 1, type: "clear" }];
+    if (record === undefined) return [{ v: 2, type: "clear" }];
     const sequence: HostToWebview[] = [startedMessage(record)];
     const { state } = record;
     if (state.kind === "failed") {
-      sequence.push({ v: 1, type: "runFailed", runId: record.runId, failure: state.failure });
+      sequence.push({ v: 2, type: "runFailed", runId: record.runId, failure: state.failure });
     } else if (state.kind === "succeeded") {
       const [first, ...appended] = state.pages;
-      sequence.push({ v: 1, type: "runSucceeded", runId: record.runId, page: first, grid: record.grid });
+      sequence.push({ v: 2, type: "runSucceeded", runId: record.runId, page: first, grid: record.grid });
       // Each appended page replays as it was posted: its pageStarted, then its pageAppended.
       for (const page of appended) {
         sequence.push(
-          { v: 1, type: "pageStarted", runId: record.runId },
-          { v: 1, type: "pageAppended", runId: record.runId, page },
+          { v: 2, type: "pageStarted", runId: record.runId },
+          { v: 2, type: "pageAppended", runId: record.runId, page },
         );
       }
       // A read in flight ends the replay with pageStarted; otherwise a failed last read ends it with pageFailed.
       if (state.reading || state.pageFailure !== undefined) {
-        sequence.push({ v: 1, type: "pageStarted", runId: record.runId });
+        sequence.push({ v: 2, type: "pageStarted", runId: record.runId });
       }
       if (!state.reading && state.pageFailure !== undefined) {
-        sequence.push({ v: 1, type: "pageFailed", runId: record.runId, failure: state.pageFailure });
+        sequence.push({ v: 2, type: "pageFailed", runId: record.runId, failure: state.pageFailure });
       }
     }
     return sequence;
@@ -319,14 +316,17 @@ export class ResultsViewPresenter implements ResultsPresenter, ResultsSession {
   }
 }
 
-/** GridContext from what the run was sent under; maskingExemptColumns only when the description has it. */
-export function gridContextOf(connectionType: DatabaseType, description: ProviderDescription): GridContext {
+/**
+ * GridContext from the description the run was sent under, the connection's open answer, and nothing else: no type
+ * is read, so the grid reads the engine's facts as data. maskingExemptColumns only when the description has it.
+ */
+export function gridContextOf(description: ProviderDescription): GridContext {
   const { supportsResultPagination, maskingExemptColumns } = description.capabilities;
   return {
-    databaseType: connectionType,
     supportsResultPagination: supportsResultPagination === true,
     ...(maskingExemptColumns === undefined ? {} : { maskingExemptColumns }),
     commitKeyword: description.commitKeyword,
+    resultGrammar: description.spanGrammar,
   };
 }
 
@@ -368,5 +368,5 @@ function descriptionOf(record: ResultsRecord): string {
 }
 
 function startedMessage(record: ResultsRecord): HostToWebview {
-  return { v: 1, type: "runStarted", runId: record.runId, statement: record.statement, startedAt: record.startedAt };
+  return { v: 2, type: "runStarted", runId: record.runId, statement: record.statement, startedAt: record.startedAt };
 }

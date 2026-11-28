@@ -68,7 +68,7 @@ A bundle that crosses its boundary fails the build.
 |--------|-------|---------|---------------|----------------|
 | `dist/extension.js` | `src/host/extension.ts` | VS Code's extension host (Node, CJS) | The host side: commands, tree, editors, connection store, supervisor, JSON-RPC client, Results view provider | `hostViolations`: `vscode` and Node builtins are the only externals, `vscode-jsonrpc` is the only package, and no provider, provider factory, component, `src/lib/sql`, `src/lib/editor`, query generator, `src/lib/db-ui-config.ts`, storage encryption, `connection-secrets.ts` or `auth-env.ts` |
 | `dist/backend.js` | `src/backend/main.ts` | The forked child (Node, CJS) | The JSON-RPC handlers, Studio's provider factory and providers, and the bundled drivers | `childViolations`: no `vscode`, `next`, React, Monaco, component, governance start or query-events sink; externals only from `CHILD_EXTERNALS` and `OPTIONAL_REQUIRES`; the build gives the CJS child an `import.meta.url` of its own file (`CHILD_IMPORT_META`), fails on any `import.meta` left empty, and aliases `@platformatic/wasm-utils` to its inline-wasm entry (`CHILD_ALIASES`) |
-| `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGrid` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, one IIFE script with no `eval` or `new Function` |
+| `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGridView` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, no input under `src/lib/db/engine-catalog` or `src/lib/db/providers`, no workspace package code but the SDK's SQL grammar entry, one IIFE script with no `eval` or `new Function` |
 
 The same build also writes `dist/webview/results.css` with the Tailwind CLI from `src/webview/results.css` (checked by `stylesheetViolations`), renders the tree's engine logos into `media/engines/` from `DB_UI_CONFIG` through `scripts/engine-icons.tsx`, writes the Marketplace icon, copies the root `LICENSE`, and writes `THIRD_PARTY_NOTICES.txt` from the three metafiles.
 `.vscodeignore` lets only those outputs, `media/` and the package's text files into the VSIX.
@@ -93,7 +93,7 @@ The webview build swaps three imports for shims through `shimPlugin` in `scripts
 | Backend handlers and registry | `src/backend/handlers.ts` (`createHandlers`, `registerHandlers`, `toResponseError`), `registry.ts` (`ConnectionRegistry`), `start.ts` (`startBackend`), `main.ts` | `getOrCreateProvider`, `removeProvider`, `clearProviderCache`, `enabledProviderTypes` in `src/lib/db/factory.ts`; `checkEditorQuery`, `runEditorQuery` and `cancelEditorRun` in `src/lib/api/editor-query.ts`; `databaseErrorBody` and `internalErrorBody` in `src/lib/api/error-body.ts`; `supportsQueryCancel`, `scopeToCatalog`, `executionUiFor` | `query/run` re-does the steps of `POST /api/db/query` for one statement through the same `checkEditorQuery` and `runEditorQuery`, but opens through `getOrCreateProvider` and `scopeToCatalog`, where the route opens through `editorTarget` and `getOrCreateEditorSession` |
 | Backend lifecycle | `src/host/backend-supervisor.ts` (`BackendSupervisor`), `fork-options.ts`; in the child, `src/backend/channel.ts` (`HELD_BACK`, `channelEnabledEngines`) | None; `RESTART_DELAYS_MS` copies `desktop/src-tauri/src/backoff.rs` | |
 | JSON-RPC protocol | `src/protocol.ts` (`BackendApi`, `METHODS`, `PROTOCOL_VERSION`), `src/host/backend-client.ts` (`BackendClient`, `BackendError`) | Types only (`DatabaseConnection`, `ProviderCapabilities`, `EditorQueryBody`, `ApiErrorCode`, ...) | Every Studio import in `protocol.ts` is type-only, so it adds no provider code to the host |
-| Results webview | `src/host/results/` (`ResultsViewProvider`, `ResultsViewPresenter`, `renderResultsHtml`, `toRunFailure`), `src/results-protocol.ts`, `src/webview/` (store, reducer, `ResultsApp`, shims, `theme.ts`, `vscode-bridge.css`) | `ResultsGrid` in `src/components/ResultsGrid.tsx` and `src/components/results-grid/`, the `context-menu`, `sheet`, `button` and `scroll-area` UI components, `src/styles/theme.css`, `appendResultPage` in `src/lib/results/append-page.ts` | The grid is Studio's; the host keeps everything a page read needs |
+| Results webview | `src/host/results/` (`ResultsViewProvider`, `ResultsViewPresenter`, `renderResultsHtml`, `toRunFailure`), `src/results-protocol.ts`, `src/webview/` (store, reducer, `ResultsApp`, shims, `theme.ts`, `vscode-bridge.css`) | `ResultsGridView` in `src/components/results-grid/ResultsGridView.tsx` and the rest of `src/components/results-grid/`, the `context-menu`, `sheet`, `button` and `scroll-area` UI components, `src/styles/theme.css`, `appendResultPage` in `src/lib/results/append-page.ts` | The grid is Studio's; the host keeps everything a page read needs |
 | Masking | `src/webview/masking.ts` (`EXTENSION_MASKING_CONFIG`) | `DEFAULT_MASKING_CONFIG` in `src/lib/data-masking.ts` and the grid's masking | The only change is that the `user` role may toggle and reveal |
 
 The provider layer itself is unchanged.
@@ -120,6 +120,7 @@ Reading the setting needs no backend, the tree's root lists the store only, and 
 In practice that is the first expand of a connection in the tree, the first Add Connection, or the first Run.
 The supervisor sends `initialize` with `PROTOCOL_VERSION`; the child answers its runtime and enabled providers, or refuses with `PROTOCOL_MISMATCH` or `RUNTIME_UNSUPPORTED` (a Node older than the root `package.json` `engines.node`).
 `PROTOCOL_VERSION` is 3 since `engines/list` lists the child's served engine records and the child decides its own enabled set: a host and a child of different versions refuse each other, so a host that forks its child with an engine list of its own never meets a child that sets its own.
+Version 3 also has `connection/open` answer the engine's span grammar (`ProviderDescription.spanGrammar`), which the Results view reads a result's order under.
 Version 2 brought the run confirmation contract (section 5), so a host that asks no question never meets a child that runs what it is sent.
 Concurrent callers share one start.
 The child's entry, `src/backend/main.ts`, is its composition root: it installs the process's one provider host core (`installHostCore(createHostCore(), "vscode-backend")`, `src/lib/provider-host/instance.ts`) before it starts the backend, as `register()` does for the server, so every `query/run` and `query/cancel` reads that core.
@@ -194,7 +195,7 @@ sequenceDiagram
   C-->>S: QueryPage
   S->>V: runSucceeded
   V->>W: runSucceeded with page and grid context
-  W->>W: ResultsGrid renders
+  W->>W: ResultsGridView renders
 ```
 
 Step by step, with the code that does it:
@@ -214,12 +215,14 @@ Step by step, with the code that does it:
    It waits for the provider's open through `openWithinCall`: at most its engine's connect budget, 70 s unless the engine's document states another, then `TIMEOUT_ERROR` with `kind: "studio-timeout-refusal"` and `outcome: "not-sent"`, and the open goes on for the next request.
    The route waits within the same budget, which it reads from the engine's record.
 7. The answer is a `QueryPage`: the route's `EditorQueryBody` (first result set, `pagination` always present), plus `resultSetCount` when the text produced more than one result set, and `confirmation: "unconfirmed"` where advisory mode ran a statement the gate asks about without its confirmation.
-8. `ResultsViewPresenter.runSucceeded` keeps the page in the document's record and posts `runSucceeded` with a `GridContext` built by `gridContextOf`; `fanOut` also hands every event to `LogResultsPresenter`, which writes a log line per run event and never the statement or a row.
-9. In the webview, `startResultsView` (`src/webview/start.tsx`) has already rendered `ResultsApp`, which renders Studio's `ResultsGrid` with the page, `supportsResultPagination`, `databaseType` and `EXTENSION_MASKING_CONFIG`.
+8. `ResultsViewPresenter.runSucceeded` keeps the page in the document's record and posts `runSucceeded` with a `GridContext` built by `gridContextOf` from the run's `ProviderDescription` alone; `fanOut` also hands every event to `LogResultsPresenter`, which writes a log line per run event and never the statement or a row.
+9. In the webview, `startResultsView` (`src/webview/start.tsx`) has already rendered `ResultsApp`, which renders Studio's `ResultsGridView` with the page, `supportsResultPagination`, `resultGrammar` and `EXTENSION_MASKING_CONFIG`.
+   The webview reads no engine catalog: `GridContext` carries every engine fact the grid and the notices read, from the connection's open answer, and no engine id.
+   Its `resultGrammar` is the open answer's `spanGrammar`, the span facts of the grammar Studio's grammar table holds for the engine (`openAnswerSpanGrammar` in `src/backend/handlers.ts`), null for an engine the table holds no row for, and then the grid claims nothing about row order.
 
 ### Load More
 
-`ResultsGrid` calls `onLoadMore`, and the webview posts `loadMore` with the `runId` only.
+`ResultsGridView` calls `onLoadMore`, and the webview posts `loadMore` with the `runId` only.
 `ResultsViewProvider.receive` checks the message with `parseWebviewMessage` and calls `ResultsViewPresenter.loadMore`.
 The presenter refuses unless the run succeeded, `hasMore` is true, the engine supports result pagination and no read is in flight (`LOAD_MORE_REFUSED`).
 It then posts `pageStarted`, builds the `PageRead` from its own record (statement, catalog, connection and its name, `limit`, `nextOffset`) and calls `RunService.runPage`, which sends another `query/run` under a new `queryId` at that offset, with `confirmation: "ask"`.
@@ -400,6 +403,7 @@ Select Rows asks the child for `objects/selectStatement`, which writes the state
   `renderResultsHtml` in `src/host/results/html.ts` builds the page from extension constants only, with the CSP `default-src 'none'`, scripts by nonce, and styles from the webview's source, the nonce and one fixed hash (`RADIX_SCROLL_AREA_STYLE_HASH` in `src/host/results/csp.ts`) for the one style Radix ScrollArea writes without a nonce.
   `resolveWebviewView` enables scripts, disables forms and limits local resources to `dist/webview`.
   Every message is parsed by a guard in `src/results-protocol.ts` (`parseHostMessage`, `parseWebviewMessage`) with exact keys and a version check, and `loadMore` names a run only, so the webview cannot choose a statement, connection or offset.
+  Messages carry `RESULTS_PROTOCOL_VERSION`, 2 since the grid context carries the span grammar and no engine id, and the saved view state its own `RESULTS_VIEW_STATE_VERSION`, 1, so that change keeps a person's masking switch and scroll.
 - **The child enforces the run confirmation.**
   Every `query/run`, a page read included, passes `gateRun` before any provider, so a statement the gate asks about runs only with a token `query/target` or a 428 minted for it; the host asks the person on every confirmation the child asks for and confirms nothing by itself.
   The child signs its tokens under 32 random bytes and binds them to a random session id, both drawn when its handlers are created (`runConfirmationIssuerForProcess`) and held only in its memory: a token is accepted once, within five minutes, by the child that minted it, and a token from another child or from before a restart is answered "this confirmation could not be verified".

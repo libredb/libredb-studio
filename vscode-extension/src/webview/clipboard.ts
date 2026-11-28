@@ -15,14 +15,14 @@ const pending = new Map<number, (ok: boolean) => void>();
 export function requestCopy(text: string): Promise<boolean> {
   if (text.length > RESULTS_LIMITS.copyTextChars) return Promise.resolve(false);
   const requestId = nextRequestId++;
-  postToHost({ v: 1, type: "copy", requestId, text });
+  postToHost({ v: 2, type: "copy", requestId, text });
   return new Promise((resolve) => pending.set(requestId, resolve));
 }
 
 /** Copies through requestCopy and, when the host did not write the text, says so with notify at level error. */
 export function copyOrReport(text: string): void {
   void requestCopy(text).then((ok) => {
-    if (!ok) postToHost({ v: 1, type: "notify", level: "error", message: COPY_FAILED_SENTENCE });
+    if (!ok) postToHost({ v: 2, type: "notify", level: "error", message: COPY_FAILED_SENTENCE });
   });
 }
 
@@ -31,7 +31,7 @@ export function settleCopy(requestId: number, ok: boolean): void {
   const resolve = pending.get(requestId);
   if (!resolve) {
     postToHost({
-      v: 1,
+      v: 2,
       type: "reportError",
       message: `The host settled copy request ${requestId}, which this view never made.`,
     });

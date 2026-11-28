@@ -20,7 +20,7 @@ const LARGE_CELL_RENDER_MS = 5_000;
 const FRAME_MS = 250;
 const SORT_MS = 1_000;
 
-const init = (theme: ThemeKind = "dark"): HostToWebview => ({ v: 1, type: "init", theme });
+const init = (theme: ThemeKind = "dark"): HostToWebview => ({ v: 2, type: "init", theme });
 
 async function postAll(view: ResultsPage, messages: HostToWebview[]): Promise<void> {
   for (const message of messages) await view.post(message);
@@ -112,7 +112,7 @@ test("criterion 5: the theme kind on <html>, a live theme change, and the bridge
   await page.evaluate(() => {
     (window as unknown as { __marker: string }).__marker = "kept";
   });
-  await view.post({ v: 1, type: "theme", theme: "dark" });
+  await view.post({ v: 2, type: "theme", theme: "dark" });
   await expect(page.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
   expect(await page.evaluate(() => (window as unknown as { __marker?: string }).__marker)).toBe("kept");
 
@@ -126,7 +126,7 @@ test("criterion 5: the theme kind on <html>, a live theme change, and the bridge
     ),
   ).toBe(true);
 
-  await view.post({ v: 1, type: "theme", theme: "highContrast" });
+  await view.post({ v: 2, type: "theme", theme: "highContrast" });
   await expect(gridCell(page, "Ada")).toHaveCSS("border-bottom-color", "rgb(255, 0, 255)");
   expect(await view.violations()).toEqual([]);
 });
@@ -150,10 +150,10 @@ test("Review Focus 2: a 10 MB cell renders, the grid stays responsive, and the n
   const start = Date.now();
   await page.evaluate(
     ({ runId, grid, bytes }) => {
-      window.postMessage({ v: 1, type: "runStarted", runId, statement: "select id, body from big", startedAt: 1 }, "*");
+      window.postMessage({ v: 2, type: "runStarted", runId, statement: "select id, body from big", startedAt: 1 }, "*");
       window.postMessage(
         {
-          v: 1,
+          v: 2,
           type: "runSucceeded",
           runId,
           page: {
@@ -183,9 +183,9 @@ test("Review Focus 2: a 10 MB cell renders, the grid stays responsive, and the n
   await header.getByTitle("Sort").click();
   await expect(header.getByTitle("Sort")).toHaveAttribute("aria-label", /sorted ascending/, { timeout: SORT_MS });
 
-  await view.post({ v: 1, type: "pageStarted", runId: RUN_A });
+  await view.post({ v: 2, type: "pageStarted", runId: RUN_A });
   await view.post({
-    v: 1,
+    v: 2,
     type: "pageAppended",
     runId: RUN_A,
     page: {
@@ -214,11 +214,11 @@ async function postGeneratedRun(page: Page, runId: string, rows: number, offset 
         pagination: { limit: rows, offset, hasMore, totalReturned: rows, wasLimited: hasMore },
       };
       if (offset === 0) {
-        window.postMessage({ v: 1, type: "runStarted", runId, statement: "select n, text from t", startedAt: 1 }, "*");
-        window.postMessage({ v: 1, type: "runSucceeded", runId, page: generated, grid }, "*");
+        window.postMessage({ v: 2, type: "runStarted", runId, statement: "select n, text from t", startedAt: 1 }, "*");
+        window.postMessage({ v: 2, type: "runSucceeded", runId, page: generated, grid }, "*");
       } else {
-        window.postMessage({ v: 1, type: "pageStarted", runId }, "*");
-        window.postMessage({ v: 1, type: "pageAppended", runId, page: generated }, "*");
+        window.postMessage({ v: 2, type: "pageStarted", runId }, "*");
+        window.postMessage({ v: 2, type: "pageAppended", runId, page: generated }, "*");
       }
     },
     { runId, grid: POSTGRES_GRID, rows, offset, hasMore },
@@ -272,7 +272,7 @@ test("the grid fills the view and scrolls itself: its rows are virtualized, its 
   expect(after.rendered).toBeLessThan(100);
 
   // A notice line above the grid takes its height from the grid's, not from the page's.
-  await view.post({ v: 1, type: "pageFailed", runId: RUN_B, failure: { kind: "error", message: "timeout" } });
+  await view.post({ v: 2, type: "pageFailed", runId: RUN_B, failure: { kind: "error", message: "timeout" } });
   await expect(page.getByText("Load More Error")).toBeVisible();
   const withNotice = await measure();
   expect(withNotice.gridBottom).toBeLessThanOrEqual(800);
@@ -315,9 +315,9 @@ test("criterion 13 in the page: a rebuilt document's replay restores a scroll po
 test("a failure taller than the view scrolls the page and keeps its first line in reach", async ({ page }) => {
   const view = await openResultsView(page);
   await view.post(init());
-  await view.post({ v: 1, type: "runStarted", runId: RUN_A, statement: "select 1", startedAt: 1 });
+  await view.post({ v: 2, type: "runStarted", runId: RUN_A, statement: "select 1", startedAt: 1 });
   await view.post({
-    v: 1,
+    v: 2,
     type: "runFailed",
     runId: RUN_A,
     failure: {
@@ -340,7 +340,7 @@ test("criterion 8: Load More on PostgreSQL, from the recorded sequence", async (
   await expect(page.getByText(/^12ms/)).toBeVisible();
   const more = page.getByRole("button", { name: "load 2 more" });
   const answer = await postedAfter(view, () => more.click());
-  expect(answer).toEqual([{ v: 1, type: "loadMore", runId: RUN_A }]);
+  expect(answer).toEqual([{ v: 2, type: "loadMore", runId: RUN_A }]);
   await postAll(view, LOAD_MORE_ON_POSTGRES.slice(2));
   await expect(rowCount(page)).toHaveText(/^4 rows/);
   await expect(page.getByRole("button", { name: /load \d+ more/ })).toHaveCount(0);
@@ -426,14 +426,14 @@ test("criterion 12: Copy Cell, masked and not, and a copied cell range go throug
   };
   const settle = async (requestId: number): Promise<unknown[]> =>
     postedAfter(view, async () => {
-      await view.post({ v: 1, type: "copied", requestId, ok: true });
+      await view.post({ v: 2, type: "copied", requestId, ok: true });
       await expect.poll(async () => (await view.posted()).at(-1)).toMatchObject({ type: "notify" });
     });
 
   const plain = await copyCell("ada@example.com");
   expect(plain.text).toBe("ada@example.com");
   expect(await settle(plain.requestId)).toEqual([
-    { v: 1, type: "notify", level: "info", message: "Cell copied to clipboard" },
+    { v: 2, type: "notify", level: "info", message: "Cell copied to clipboard" },
   ]);
 
   await page.getByTitle("Mask sensitive data").click();
@@ -453,15 +453,15 @@ test("criterion 12: Copy Cell, masked and not, and a copied cell range go throug
   await expect
     .poll(async () => (await view.posted()).slice(before))
     .toEqual([
-      { v: 1, type: "notify", level: "info", message: "2 cells copied to clipboard" },
-      { v: 1, type: "copy", requestId: expect.any(Number), text: "Ada\nLin" },
+      { v: 2, type: "notify", level: "info", message: "2 cells copied to clipboard" },
+      { v: 2, type: "copy", requestId: expect.any(Number), text: "Ada\nLin" },
     ]);
   const range = (await view.posted()).at(-1) as { requestId: number };
   // So a write the host could not make is said after it.
-  await view.post({ v: 1, type: "copied", requestId: range.requestId, ok: false });
+  await view.post({ v: 2, type: "copied", requestId: range.requestId, ok: false });
   await expect
     .poll(async () => (await view.posted()).slice(before + 2))
-    .toEqual([{ v: 1, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
+    .toEqual([{ v: 2, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
   expect(await view.violations()).toEqual([]);
 });
 
@@ -482,8 +482,8 @@ test("criterion 12 in VS Code desktop: a cell range copied through execCommand, 
     expect(await page.evaluate(() => document.execCommand("copy"))).toBe(true);
   });
   expect(answer).toEqual([
-    { v: 1, type: "notify", level: "info", message: "2 cells copied to clipboard" },
-    { v: 1, type: "copy", requestId: expect.any(Number), text: "Ada\nLin" },
+    { v: 2, type: "notify", level: "info", message: "2 cells copied to clipboard" },
+    { v: 2, type: "copy", requestId: expect.any(Number), text: "Ada\nLin" },
   ]);
   expect(await view.violations()).toEqual([]);
 });

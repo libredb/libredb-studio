@@ -10,7 +10,7 @@ type Notice = (message: string) => void;
 const notify =
   (level: "info" | "error"): Notice =>
   (message) =>
-    postToHost({ v: 1, type: "notify", level, message: message.slice(0, RESULTS_LIMITS.notifyChars) });
+    postToHost({ v: 2, type: "notify", level, message: message.slice(0, RESULTS_LIMITS.notifyChars) });
 
 const info = notify("info");
 const error = notify("error");
