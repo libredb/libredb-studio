@@ -4,8 +4,8 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 
 // Use the real preview and external-engine catalog, without module mocks. The card's
-// render tests mock db-ui-config, so category coverage is checked independently here
-// using stable type-ids rather than display copy.
+// render tests read the served catalog's display names, so category coverage is checked
+// independently here using stable type-ids rather than display copy.
 
 describe("OverviewTab DB_TYPES_PREVIEW", () => {
   test("every previewed type-id is a real external engine", () => {

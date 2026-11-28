@@ -308,14 +308,6 @@ export function getDBConfig(type: DatabaseType): DatabaseUIConfig {
   return entryOf(type);
 }
 
-export function getDBIcon(type: DatabaseType): DBIcon {
-  return entryOf(type).icon;
-}
-
-export function getDBColor(type: DatabaseType): string {
-  return entryOf(type).color;
-}
-
 /**
  * A file-based provider carries only a filesystem path (no host/port/credentials).
  * Derived from connectionFields so callers never hard-code provider type ids.
