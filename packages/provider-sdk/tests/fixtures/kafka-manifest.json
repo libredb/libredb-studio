@@ -211,16 +211,16 @@
         }
       },
       "sqlWriting": {
-        "escapeLiteral": "escapeLiteral",
-        "unescapeLiteral": "unescapeLiteral",
-        "quoteIdentifier": "quoteIdentifier",
-        "placeholder": "placeholder",
-        "temporalLiteral": "temporalLiteral",
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
         "inlineEdit": {
           "instantTypeNames": [],
           "exactDecimalTypeNames": [],
           "float64TypeNames": "all",
-          "boundEdit": "boundEdit"
+          "boundEdit": null
         },
         "export": {
           "ddlTypes": {
@@ -288,7 +288,7 @@
               "flags": ""
             }
           },
-          "binaryLiteral": "binaryLiteral",
+          "binaryLiteral": "binaryStandardHex",
           "nonFinite": {
             "NaN": "'NaN'",
             "Infinity": "'Infinity'",
@@ -297,12 +297,9 @@
           "insertForm": "select",
           "rewriteDeclared": null,
           "declareFromSample": null,
-          "typedLiteral": "typedLiteral",
+          "typedLiteral": null,
           "columnWriters": null,
-          "createTableKey": {
-            "note": "-- A result set carries no key of its own.\n-- Confirm the first column is unique per row.\n",
-            "clause": "createTableKeyClause"
-          }
+          "createTableKey": null
         },
         "insertDocuments": null
       },

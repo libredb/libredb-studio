@@ -21,8 +21,19 @@ import {
   ORACLE_TEMPORAL_LITERAL,
 } from "@/lib/db/providers/sql/oracle-sql-writing";
 import { SNOWFLAKE_DECLARE_FROM_SAMPLE } from "@/lib/db/providers/sql/snowflake/sql-writing";
-import { composeSqlWriting, SQL_WRITING, SQL_WRITING_FUNCTIONS, sqlWritingFor } from "@/lib/db/sql-writing";
+import { randomUUID } from "node:crypto";
+import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
+import {
+  composeSharedSqlWriting,
+  composeSqlWriting,
+  SQL_WRITING,
+  SQL_WRITING_FUNCTIONS,
+  sqlWritingFor,
+} from "@/lib/db/sql-writing";
 import type { SqlWritingFunctions } from "@/lib/db/sql-writing";
+import * as exportShared from "@/lib/db/sql-writing/export-shared";
+import * as shared from "@/lib/db/sql-writing/shared";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { DatabaseType } from "@/lib/types";
 
 const IDS = Object.keys(BUNDLED_SQL_WRITING) as DatabaseType[];
@@ -37,8 +48,11 @@ function frozenThrough(value: unknown): boolean {
   return Object.isFrozen(value) && Object.values(value).every(frozenThrough);
 }
 
+/** A slot kind of the table that binds an engine's own functions, every member but `shared`. */
+type OwnKind = Exclude<keyof SqlWritingFunctions, "shared">;
+
 /** Each slot kind of the table, with the name an entry gives at that slot, or null where it fills none. */
-const SLOT_NAMES: Readonly<Record<keyof SqlWritingFunctions, (entry: SqlWritingEntry) => string | null>> = {
+const SLOT_NAMES: Readonly<Record<OwnKind, (entry: SqlWritingEntry) => string | null>> = {
   escapeLiterals: (entry) => entry.escapeLiteral,
   unescapeLiterals: (entry) => entry.unescapeLiteral,
   quoteIdentifiers: (entry) => entry.quoteIdentifier,
@@ -55,21 +69,93 @@ const SLOT_NAMES: Readonly<Record<keyof SqlWritingFunctions, (entry: SqlWritingE
 };
 
 /** Each slot kind of the table, with the function a composed row holds at that slot. */
-const ROW_FUNCTIONS: Readonly<Record<keyof SqlWritingFunctions, (id: DatabaseType) => unknown>> = {
-  escapeLiterals: (id) => SQL_WRITING[id].escapeLiteral,
-  unescapeLiterals: (id) => SQL_WRITING[id].unescapeLiteral,
-  quoteIdentifiers: (id) => SQL_WRITING[id].quoteIdentifier,
-  placeholders: (id) => SQL_WRITING[id].placeholder,
-  temporalLiterals: (id) => SQL_WRITING[id].temporalLiteral,
-  insertDocuments: (id) => SQL_WRITING[id].insertDocuments,
-  boundEdits: (id) => SQL_WRITING[id].inlineEdit.boundEdit,
-  binaryLiterals: (id) => SQL_WRITING[id].export.binaryLiteral,
-  rewriteDeclareds: (id) => SQL_WRITING[id].export.rewriteDeclared,
-  declareFromSamples: (id) => SQL_WRITING[id].export.declareFromSample,
-  typedLiterals: (id) => SQL_WRITING[id].export.typedLiteral,
-  columnWriters: (id) => SQL_WRITING[id].export.columnWriters,
-  createTableKeyClauses: (id) => SQL_WRITING[id].export.createTableKey?.clause,
+const ROW_FUNCTIONS: Readonly<Record<OwnKind, (row: SqlWritingSpec) => unknown>> = {
+  escapeLiterals: (row) => row.escapeLiteral,
+  unescapeLiterals: (row) => row.unescapeLiteral,
+  quoteIdentifiers: (row) => row.quoteIdentifier,
+  placeholders: (row) => row.placeholder,
+  temporalLiterals: (row) => row.temporalLiteral,
+  insertDocuments: (row) => row.insertDocuments,
+  boundEdits: (row) => row.inlineEdit.boundEdit,
+  binaryLiterals: (row) => row.export.binaryLiteral,
+  rewriteDeclareds: (row) => row.export.rewriteDeclared,
+  declareFromSamples: (row) => row.export.declareFromSample,
+  typedLiterals: (row) => row.export.typedLiteral,
+  columnWriters: (row) => row.export.columnWriters,
+  createTableKeyClauses: (row) => row.export.createTableKey?.clause,
 };
+
+/** Each slot kind of the table, with the slot of the shared vocabulary it binds, and the slot's path in a declaration. */
+const KIND_SLOTS: Readonly<Record<OwnKind, { readonly slot: SqlWritingSlot; readonly path: string }>> = {
+  escapeLiterals: { slot: "escapeLiteral", path: "sqlWriting.escapeLiteral" },
+  unescapeLiterals: { slot: "unescapeLiteral", path: "sqlWriting.unescapeLiteral" },
+  quoteIdentifiers: { slot: "quoteIdentifier", path: "sqlWriting.quoteIdentifier" },
+  placeholders: { slot: "placeholder", path: "sqlWriting.placeholder" },
+  temporalLiterals: { slot: "temporalLiteral", path: "sqlWriting.temporalLiteral" },
+  insertDocuments: { slot: "insertDocuments", path: "sqlWriting.insertDocuments" },
+  boundEdits: { slot: "boundEdit", path: "sqlWriting.inlineEdit.boundEdit" },
+  binaryLiterals: { slot: "binaryLiteral", path: "sqlWriting.export.binaryLiteral" },
+  rewriteDeclareds: { slot: "rewriteDeclared", path: "sqlWriting.export.rewriteDeclared" },
+  declareFromSamples: { slot: "declareFromSample", path: "sqlWriting.export.declareFromSample" },
+  typedLiterals: { slot: "typedLiteral", path: "sqlWriting.export.typedLiteral" },
+  columnWriters: { slot: "columnWriters", path: "sqlWriting.export.columnWriters" },
+  createTableKeyClauses: { slot: "createTableKeyClause", path: "sqlWriting.export.createTableKey.clause" },
+};
+
+/** `entry` naming `name` at the slot kind `kind`, every other member as it is. */
+function naming(entry: SqlWritingEntry, kind: OwnKind, name: string): SqlWritingEntry {
+  const exportFacts = (facts: Partial<SqlWritingEntry["export"]>) => ({
+    ...entry,
+    export: { ...entry.export, ...facts },
+  });
+  switch (kind) {
+    case "escapeLiterals":
+      return { ...entry, escapeLiteral: name };
+    case "unescapeLiterals":
+      return { ...entry, unescapeLiteral: name };
+    case "quoteIdentifiers":
+      return { ...entry, quoteIdentifier: name };
+    case "placeholders":
+      return { ...entry, placeholder: name };
+    case "temporalLiterals":
+      return { ...entry, temporalLiteral: name };
+    case "insertDocuments":
+      return { ...entry, insertDocuments: name };
+    case "boundEdits":
+      return { ...entry, inlineEdit: { ...entry.inlineEdit, boundEdit: name } };
+    case "binaryLiterals":
+      return exportFacts({ binaryLiteral: name });
+    case "rewriteDeclareds":
+      return exportFacts({ rewriteDeclared: name });
+    case "declareFromSamples":
+      return exportFacts({ declareFromSample: name });
+    case "typedLiterals":
+      return exportFacts({ typedLiteral: name });
+    case "columnWriters":
+      return exportFacts({ columnWriters: name });
+    case "createTableKeyClauses":
+      return exportFacts({ createTableKey: { note: "", clause: name } });
+  }
+}
+
+/** The building blocks of ./shared.ts and ./export-shared.ts, by export name. */
+const BUILDING_BLOCKS: Readonly<Record<string, unknown>> = { ...shared, ...exportShared };
+
+/** Whether `name` is a vocabulary name at the slot kind `kind`. */
+function isShared(kind: OwnKind, name: string): boolean {
+  return (SHARED_SQL_WRITING_FUNCTIONS[KIND_SLOTS[kind].slot] as readonly string[]).includes(name);
+}
+
+/** A fixture engine id generated at run time, never one Studio ships. */
+const PACKAGE_ENGINE = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+
+/** The committed entries that name only shared functions, found at run time. */
+const SHARED_ONLY = IDS.filter((id) =>
+  (Object.keys(SLOT_NAMES) as OwnKind[]).every((kind) => {
+    const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
+    return name === null || isShared(kind, name);
+  }),
+);
 
 describe("Studio's SQL writing, composed from the declarations", () => {
   test("each row is its declaration's SQL writing composed with Studio's SQL writing function table", () => {
@@ -221,6 +307,14 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(() =>
       composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryLiteral" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('postgres names the function "binaryLiteral", which Studio holds no function for.');
+    // A shared function's vocabulary name at another slot than its own binds nothing there.
+    expect(() =>
+      composeSqlWriting("postgres", { ...postgres, escapeLiteral: "binaryStandardHex" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('postgres names the function "binaryStandardHex", which Studio holds no function for.');
+    // A slot's own name binds only an engine's own function there, which postgres holds none of at escapeLiteral.
+    expect(() =>
+      composeSqlWriting("postgres", { ...postgres, escapeLiteral: "escapeLiteral" }, SQL_WRITING_FUNCTIONS),
+    ).toThrow('postgres names the function "escapeLiteral", which Studio holds no function for.');
     expect(() =>
       composeSqlWriting("postgres", { ...postgres, quoteIdentifier: "toString" }, SQL_WRITING_FUNCTIONS),
     ).toThrow('postgres names the function "toString", which Studio holds no function for.');
@@ -234,30 +328,129 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     ).toThrow('cassandra names the function "typedLiteral", which Studio holds no function for.');
   });
 
+  test("a shared function is bound by its vocabulary name, never by an engine", () => {
+    // Studio's shared table holds exactly the SDK's vocabulary, slot by slot, each name the building block of that name.
+    const sharedTable = SQL_WRITING_FUNCTIONS.shared as Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    expect(Object.keys(sharedTable).sort()).toEqual(Object.keys(SHARED_SQL_WRITING_FUNCTIONS).sort());
+    for (const [slot, names] of Object.entries(SHARED_SQL_WRITING_FUNCTIONS) as [string, readonly string[]][]) {
+      const functions = sharedTable[slot] ?? {};
+      expect({ slot, names: Object.keys(functions).sort() }).toEqual({ slot, names: [...names].sort() });
+      for (const name of names) {
+        expect({ slot, name, block: functions[name] === BUILDING_BLOCKS[name] }).toEqual({ slot, name, block: true });
+        expect(typeof functions[name]).toBe("function");
+      }
+      // No engine keys the shared table: its keys are names, never an id Studio ships.
+      expect(Object.keys(functions).filter((name) => IDS.includes(name as DatabaseType))).toEqual([]);
+    }
+    expect(Object.keys(sharedTable).filter((slot) => IDS.includes(slot as DatabaseType))).toEqual([]);
+    expect(frozenThrough(SQL_WRITING_FUNCTIONS.shared)).toBe(true);
+
+    // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot.
+    const [base] = SHARED_ONLY;
+    if (base === undefined) throw new Error("no committed declaration names only shared functions");
+    const entry = BUNDLED_SQL_WRITING[base];
+    const composed = composeSharedSqlWriting(PACKAGE_ENGINE, entry);
+    expect(composed).toEqual(SQL_WRITING[base]);
+    expect(frozenThrough(composed)).toBe(true);
+    let bound = 0;
+    for (const kind of Object.keys(KIND_SLOTS) as OwnKind[]) {
+      for (const name of SHARED_SQL_WRITING_FUNCTIONS[KIND_SLOTS[kind].slot] as readonly string[]) {
+        const named = naming(entry, kind, name);
+        const block = BUILDING_BLOCKS[name];
+        expect({
+          kind,
+          name,
+          bound: ROW_FUNCTIONS[kind](composeSharedSqlWriting(PACKAGE_ENGINE, named)) === block,
+        }).toEqual({ kind, name, bound: true });
+        // A legacy engine binds the same name to the same function, whatever its own table holds.
+        expect({
+          kind,
+          name,
+          legacy: ROW_FUNCTIONS[kind](composeSqlWriting(base, named, SQL_WRITING_FUNCTIONS)) === block,
+        }).toEqual({ kind, name, legacy: true });
+        bound += 1;
+      }
+    }
+    expect(bound).toBe(23);
+    // A legacy engine whose own table holds functions binds a vocabulary name too.
+    const mysql = composeSqlWriting(
+      "mysql",
+      { ...BUNDLED_SQL_WRITING.mysql, escapeLiteral: "literalUnicode" },
+      SQL_WRITING_FUNCTIONS,
+    );
+    expect(mysql.escapeLiteral).toBe(shared.literalUnicode);
+
+    // Any other name is refused naming the engine, the name and the slot: a slot's own name, another slot's vocabulary
+    // name, a name no table holds and an inherited member of an object.
+    const refused = (kind: OwnKind, name: string) =>
+      `${PACKAGE_ENGINE} names the SQL writing function ${JSON.stringify(name)} at ${KIND_SLOTS[kind].path}, which is none of Studio's shared SQL writing functions.`;
+    const cases: [OwnKind, string][] = [
+      ["escapeLiterals", "escapeLiteral"],
+      ["escapeLiterals", "binaryStandardHex"],
+      ["quoteIdentifiers", `acme${randomUUID().slice(0, 8)}`],
+      ["quoteIdentifiers", "toString"],
+      ["placeholders", "constructor"],
+      ["typedLiterals", "typedLiteral"],
+      ["boundEdits", "boundEdit"],
+      ["createTableKeyClauses", "createTableKeyClause"],
+      ["insertDocuments", "insertDocuments"],
+    ];
+    for (const [kind, name] of cases) {
+      expect(() => composeSharedSqlWriting(PACKAGE_ENGINE, naming(entry, kind, name))).toThrow(refused(kind, name));
+    }
+  });
+
+  test("every committed declaration names a shared block or one of the engine-own functions", () => {
+    const named: string[] = [];
+    const unbound: string[] = [];
+    for (const id of IDS) {
+      for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
+        const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
+        if (name === null) continue;
+        const held = ROW_FUNCTIONS[kind](SQL_WRITING[id]);
+        const own = SQL_WRITING_FUNCTIONS[kind][id] as Readonly<Record<string, unknown>> | undefined;
+        // A shared block by its vocabulary name, or an engine's own function by its slot's own name under its engine.
+        if (isShared(kind, name) && held === BUILDING_BLOCKS[name]) named.push(`shared ${id}:${kind}`);
+        else if (
+          name === KIND_SLOTS[kind].slot &&
+          own !== undefined &&
+          Object.hasOwn(own, name) &&
+          own[name] === held
+        ) {
+          named.push(`own ${id}:${kind}`);
+        } else unbound.push(`${id}:${kind}=${name}`);
+      }
+    }
+    expect(unbound).toEqual([]);
+    expect(named.filter((binding) => binding.startsWith("shared ")).length).toBe(181);
+    expect(named.filter((binding) => binding.startsWith("own ")).length).toBe(17);
+  });
+
   test("Studio's SQL writing function table holds exactly the functions the committed declarations name, each at its own slot", () => {
     const tableNames = (table: Readonly<Record<string, Readonly<Record<string, unknown>> | undefined>>) =>
       Object.fromEntries(Object.entries(table).map(([id, slots]) => [id, Object.keys(slots ?? {})]));
-    expect(Object.keys(SQL_WRITING_FUNCTIONS)).toEqual(Object.keys(SLOT_NAMES));
-    for (const kind of Object.keys(SLOT_NAMES) as (keyof SqlWritingFunctions)[]) {
+    expect(Object.keys(SQL_WRITING_FUNCTIONS)).toEqual(["shared", ...Object.keys(SLOT_NAMES)]);
+    for (const kind of Object.keys(SLOT_NAMES) as OwnKind[]) {
+      // The engine-own table of a kind holds the names a declaration gives there that are no vocabulary name.
       const named = Object.fromEntries(
         IDS.flatMap((id) => {
           const name = SLOT_NAMES[kind](BUNDLED_SQL_WRITING[id]);
-          return name === null ? [] : [[id, [name]]];
+          return name === null || isShared(kind, name) ? [] : [[id, [name]]];
         }),
       );
       expect({ kind, names: tableNames(SQL_WRITING_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
       // Each row runs, at the slot, the very function the table binds there.
       for (const [id, slots] of Object.entries(SQL_WRITING_FUNCTIONS[kind]) as [DatabaseType, object][]) {
-        expect({ kind, id, bound: ROW_FUNCTIONS[kind](id) === Object.values(slots)[0] }).toEqual({
+        expect({ kind, id, bound: ROW_FUNCTIONS[kind](SQL_WRITING[id]) === Object.values(slots)[0] }).toEqual({
           kind,
           id,
           bound: true,
         });
       }
     }
-    // 198 bindings, 17 of them an engine's own function.
-    const bindings = Object.values(SQL_WRITING_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(198);
+    // 17 bindings, each an engine's own function; the shared functions are bound by name in `shared` alone.
+    const bindings = (Object.keys(SLOT_NAMES) as OwnKind[]).flatMap((kind) => Object.keys(SQL_WRITING_FUNCTIONS[kind]));
+    expect(bindings.length).toBe(17);
     expect(SQL_WRITING_FUNCTIONS.insertDocuments.mongodb?.insertDocuments).toBe(MONGODB_INSERT_DOCUMENTS);
     expect(SQL_WRITING_FUNCTIONS.createTableKeyClauses.cassandra?.createTableKeyClause).toBe(
       CASSANDRA_CREATE_TABLE_KEY_CLAUSE,
@@ -270,6 +463,13 @@ describe("Studio's SQL writing, composed from the declarations", () => {
     expect(SQL_WRITING_FUNCTIONS.boundEdits.oracle?.boundEdit).toBe(ORACLE_BOUND_EDIT);
     expect(SQL_WRITING_FUNCTIONS.columnWriters.oracle?.columnWriters).toBe(ORACLE_COLUMN_WRITERS);
     expect(SQL_WRITING_FUNCTIONS.declareFromSamples.snowflake?.declareFromSample).toBe(SNOWFLAKE_DECLARE_FROM_SAMPLE);
+    // No vocabulary name is a slot's own name, so an engine's own name is never read as a shared one.
+    const slotNames = Object.values(KIND_SLOTS).map(({ slot }) => slot);
+    expect(
+      Object.values(SHARED_SQL_WRITING_FUNCTIONS)
+        .flat()
+        .filter((name) => slotNames.includes(name as SqlWritingSlot)),
+    ).toEqual([]);
     expect(frozenThrough(SQL_WRITING_FUNCTIONS)).toBe(true);
   });
 });

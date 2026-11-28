@@ -26,9 +26,9 @@ const ACME_FOO_MIGRATION_REASON = "An Acme Foo store holds no tables, so there i
  * engine has, and it names no completion reader, whatever `base` names, so Studio's grammar function table holds
  * nothing for it and its grammar composes (clause M-78); its `sqlText.redaction` is `base`'s, a claim no projection
  * reads. Its SQL writing is `base`'s with the DDL text type `ACMETEXT` and the one standing-alone name `acmetext`, so
- * its entry is one no shipped engine has; its function names stay its slots' names, which Studio's SQL writing
- * function table holds for no `acmefoo`, so composing its row is refused by name, the answer a package's declaration
- * gets until a package fills a slot (clause M-79). Its migration DDL is the refused form with a refusal line and reason
+ * its entry is one no shipped engine has; its function names stay `base`'s, a shared function's vocabulary name binding
+ * with no engine and an engine's own function's slot name, which Studio's SQL writing function table holds for no
+ * `acmefoo`, so composing a row of `base`'s own functions is refused by name (clause M-79). Its migration DDL is the refused form with a refusal line and reason
  * of its own, so its entry is one no shipped engine has, and it names no function, so its row composes (clause M-80).
  * Its SQL generator forms name only its quoting, by its slot's name, with the count expression `COUNT_BIG(*)`, so its
  * entry is one no shipped engine has, and Studio's SQL generator function table holds no `generatorQuote` for

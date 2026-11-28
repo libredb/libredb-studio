@@ -955,7 +955,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       source: String.raw`^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$`,
       flags: "",
     });
-    expect(writings.postgres?.escapeLiteral).toBe("escapeLiteral");
+    expect(writings.postgres?.escapeLiteral).toBe("literalStandard");
     // The same answer for the set reversed, and for every committed declaration in any order.
     expect(JSON.stringify(projectSqlWriting([...set].reverse()))).toBe(JSON.stringify(writings));
     expect(JSON.stringify(projectSqlWriting([...ADMITTED].reverse()))).toBe(
@@ -2665,13 +2665,14 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     try {
       const file = path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, "postgres.json");
       const committed = JSON.parse(readFileSync(file, "utf8")) as BundledDeclaration;
-      const sqlWriting = { ...committed.sqlWriting, escapeLiteral: "literalBackslash" };
+      // A slot's own name binds only an engine's own function there, which postgres holds none of at escapeLiteral.
+      const sqlWriting = { ...committed.sqlWriting, escapeLiteral: "escapeLiteral" };
       writeFileSync(file, `${JSON.stringify({ ...committed, sqlWriting }, null, 2)}\n`);
 
       const refused = copy.generate();
       expect(refused.exitCode).toBe(1);
       expect(refused.stderr).toContain(
-        'postgres names the function "literalBackslash", which Studio holds no function for.',
+        'postgres names the function "escapeLiteral", which Studio holds no function for.',
       );
     } finally {
       copy.remove();

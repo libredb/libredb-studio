@@ -268,9 +268,9 @@
     }
   },
   "sqlWriting": {
-    "escapeLiteral": "escapeLiteral",
-    "unescapeLiteral": "unescapeLiteral",
-    "quoteIdentifier": "quoteIdentifier",
+    "escapeLiteral": "literalStandard",
+    "unescapeLiteral": "unquoteStandard",
+    "quoteIdentifier": "identifierDoubleQuoted",
     "placeholder": null,
     "temporalLiteral": null,
     "inlineEdit": {
@@ -381,7 +381,7 @@
           "flags": ""
         }
       },
-      "binaryLiteral": "binaryLiteral",
+      "binaryLiteral": "binaryStandardHex",
       "nonFinite": {
         "NaN": "NULL",
         "Infinity": "NULL",
