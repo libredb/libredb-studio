@@ -86,10 +86,10 @@
  * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
  * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
  * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its statement
- * language data's name and confirmation part only, and its object model or null. `clientFactsOf` composes one entry
- * from a `ClientFactsSource`, the one composer of a legacy engine's record's client facts
- * (src/lib/provider-host/legacy-adapter/records.ts, from the generated modules and its engine facets row) and of a
- * package engine's (`composeServerCatalog` in ../server-catalog-compose, through `projectClientFacts`), refusing by
+ * language data's name and confirmation part only, its monitoring panels, and its object model or null.
+ * `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer of a legacy engine's record's client
+ * facts (src/lib/provider-host/legacy-adapter/records.ts, from the generated modules and its engine facets row) and of
+ * a package engine's (`composeServerCatalog` in ../server-catalog-compose, through `projectClientFacts`), refusing by
  * name a dialect, tab type or editor language its keyed records lack. No grant, claim request, grammar, SQL text or
  * language agent part is read into it.
  *
@@ -132,6 +132,7 @@ import type {
   HistoryMask,
   McpClaims,
   MigrationDdl,
+  MonitoringPanels,
   ObjectModel,
   PolicyClaims,
   Safeguards,
@@ -847,12 +848,14 @@ export interface EditorBindingEntry {
 
 /**
  * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, which the
- * declaration generator writes for a bundled engine, and its `objects`, which no bundled declaration states. An admitted
- * `EngineDeclaration` is one, and so is a committed declaration file read whole.
+ * declaration generator writes for a bundled engine, its `objects`, which no bundled declaration states, and its
+ * `facets.monitoring`, the panels the dashboard draws. An admitted `EngineDeclaration` is one, and so is a committed
+ * declaration file read whole.
  */
 export type ClientDeclaration = AuthoredDeclaration & {
   readonly editor: { readonly explainFormat: Editor["explainFormat"] };
   readonly objects?: ObjectModel;
+  readonly facets: { readonly monitoring: MonitoringPanels };
 };
 
 /**
@@ -876,6 +879,8 @@ export interface ClientFactsSource {
   /** The keyed records its query dialect, its tab type's editor and its editor language are read from. */
   readonly queryEditor: QueryEditorFacts;
   readonly statementLanguageData: StatementLanguageEntry;
+  /** The monitoring panels the engine offers, each stated as offered or not. */
+  readonly monitoring: MonitoringPanels;
   readonly objectModel: ObjectModel | null;
 }
 
@@ -897,6 +902,8 @@ export interface LanguageConfirmationEntry {
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
+ * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's
+ *   engine facets row, a package's declared `facets.monitoring`);
  * - `objectModel`: the object model its declaration states, or null.
  * It holds no claim request, no grant, no grammar, no SQL text, SQL writing, migration DDL or SQL generator form, and no
  * function.
@@ -925,6 +932,7 @@ export interface ClientFactsEntry {
     readonly language: EditorLanguageEntry;
   };
   readonly languageConfirmation: LanguageConfirmationEntry | null;
+  readonly monitoring: MonitoringPanels;
   readonly objectModel: ObjectModel | null;
 }
 
@@ -1000,6 +1008,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       statementLanguageData === null
         ? null
         : Object.freeze({ name: statementLanguageData.name, confirmation: statementLanguageData.confirmation }),
+    monitoring: Object.freeze({ ...source.monitoring }),
     objectModel: source.objectModel,
   });
 }
@@ -1019,7 +1028,7 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
   const editorFacts = projectEditorFacts(ordered);
   const queryEditor = projectQueryEditorFacts(ordered);
   const languageData = projectStatementLanguageData(ordered);
-  return recordOf(ordered, ({ id, editor, objects }) =>
+  return recordOf(ordered, ({ id, editor, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
@@ -1040,6 +1049,7 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
       },
       queryEditor,
       statementLanguageData: languageData[id],
+      monitoring: facets.monitoring,
       objectModel: objects === undefined ? null : frozenCopy(objects),
     }),
   );

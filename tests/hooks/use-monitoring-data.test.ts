@@ -510,6 +510,44 @@ describe("useMonitoringData", () => {
     expect(outcome).toEqual({ success: false });
   });
 
+  test("a connection whose panels are not read sends no monitoring read, and still runs its maintenance and kill with their toasts", async () => {
+    const fetchMock = mockGlobalFetch({
+      "/api/db/monitoring": { ok: true, json: mockMonitoringResponse },
+      "/api/db/maintenance": { ok: true, json: { success: true, message: "VACUUM completed" } },
+    });
+    const monitoringReads = () =>
+      fetchMock.mock.calls.filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/monitoring"))
+        .length;
+    const { result } = renderHook(() => useMonitoringData(mockConnection, undefined, undefined, false));
+    await act(async () => {
+      result.current.setRefreshInterval(100);
+      result.current.setAutoRefresh(true);
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.runMaintenanceOutcome("vacuum");
+    });
+    expect(outcome).toEqual({ success: true });
+    expect(mockToastSuccess).toHaveBeenCalledWith("VACUUM completed");
+    let killed = false;
+    await act(async () => {
+      killed = await result.current.killSession(7);
+    });
+    expect(killed).toBe(true);
+    expect(mockToastSuccess).toHaveBeenCalledWith("Session 7 terminated successfully");
+
+    expect(monitoringReads()).toBe(0);
+    expect(result.current.data).toBeNull();
+    expect(result.current.loading).toBe(false);
+    act(() => {
+      result.current.setAutoRefresh(false);
+    });
+  });
+
   // ── killSession returns false when connection is null ──────────────────
 
   test("killSession returns false when connection is null", async () => {

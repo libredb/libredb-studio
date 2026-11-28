@@ -68,9 +68,8 @@ import { catalogOfPath, declaresCatalogSessions } from "@/lib/db/object-kinds";
 import { sessionActivityFigure } from "@/lib/session-activity";
 import { CatalogSelect } from "@/components/catalog-select";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { engineFacetsFor } from "@/lib/db/engine-facets";
 import {
   savedConnectionNotice,
   shownConnection,
@@ -305,13 +304,21 @@ export function OperationsTab() {
   const selectedConnection = shownConnection(engineCatalog, connections, shownId, savedId);
   // Adjusting state during render, as SavedQueries does for its refresh trigger: the id recorded is the one drawn.
   if (selectedConnection !== null && selectedConnection.id !== shownId) setShownId(selectedConnection.id);
-  const selectedRefusal = selectedConnection === null ? null : typeIdRefusal(selectedConnection.type);
-  // The monitoring panels the connection's engine offers (FND-4), read only once its type is known to be a type id: the
-  // refusal above answers any other. A Sessions or Tables card is drawn only for a panel the engine offers.
+  const selectedRefusal = selectedConnection === null ? null : engineRefusal(engineCatalog, selectedConnection.type);
+  // The monitoring panels the connection's engine offers (FND-4), read from its entry in the served catalog: a legacy
+  // engine's facets row, a package's declared panels. Read only for a served engine: the refusal above answers any
+  // other. A Sessions or Tables card is drawn only for a panel the engine offers.
   const monitoringOffer =
     selectedConnection !== null && selectedRefusal === null
-      ? engineFacetsFor(selectedConnection.type).monitoring
+      ? servedEngine(engineCatalog, selectedConnection.type).client.monitoring
       : null;
+  // An engine that offers no panel has nothing for the monitoring read to fetch, and a package whose session offers no
+  // panel call refuses the read by name, so the hook below is told not to read the panels. It still holds the
+  // connection: the manifest validator and `defineProvider` admit an engine that lists maintenance with no panel, and
+  // its whole-database cards run through the hook. Its kill needs no guard here, since the Terminate control is drawn
+  // only on the session list, a panel.
+  const offersNoPanel =
+    monitoringOffer !== null && Object.values(monitoringOffer).every((state) => state === "not-offered");
   // The saved active connection, when the first list names no provider for its type, is not replaced in silence: the
   // notice is decided once, on the first list, and raised by the effect below (FND-1).
   const [savedNotice, setSavedNotice] = useState<UnavailableNotice | null | undefined>(undefined);
@@ -426,7 +433,7 @@ export function OperationsTab() {
       : declaresCatalogSessions(metadata.capabilities) && catalog === undefined);
 
   const { data, loading, error, refresh, killSession, runMaintenanceOutcome, maintenanceReport, previewMaintenance } =
-    useMonitoringData(waitingForCatalog ? null : selectedConnection, monitoringOptions, catalog);
+    useMonitoringData(waitingForCatalog ? null : selectedConnection, monitoringOptions, catalog, !offersNoPanel);
   // Both maintenance surfaces ask ONE question - `maintenanceControl` in
   // src/lib/db/types.ts - so that neither can offer a control the other's engine
   // rejects. `capabilities` may be undefined here (provider-meta in flight, or its
@@ -509,7 +516,8 @@ export function OperationsTab() {
   const nothingOffered = noMaintenanceKnown && monitoringOffer?.tables === "not-offered";
   const derivedTablesOnly = noMaintenanceKnown && monitoringOffer?.tables === "offered" && !rowsAreAddressable;
   // A failed provider-meta read (`metadata` is then null) withholds every maintenance control, so the page names that
-  // failure; what the engine's row says it does not offer still holds, because the row is read by type id.
+  // failure; what the engine's catalog entry says it does not offer still holds, since provider-meta does not answer
+  // it.
   const capabilitiesFailed = metadataError !== null;
   const noPanelsOffered = !drawsSessionsCard && monitoringOffer?.tables === "not-offered";
 
@@ -547,7 +555,7 @@ export function OperationsTab() {
     const conn = connections.find((c) => c.id === id);
     // A pick of a connection whose type names no provider is refused by name and changes
     // nothing, with the notice the editor raises for the same pick (FND-1).
-    const refusal = conn === undefined ? null : typeIdRefusal(conn.type);
+    const refusal = conn === undefined ? null : engineRefusal(engineCatalog, conn.type);
     if (conn !== undefined && refusal !== null) {
       toast({ ...unavailableConnectionNotice(conn, refusal.sentence), variant: "destructive" });
       return;

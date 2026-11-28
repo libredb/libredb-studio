@@ -1,11 +1,12 @@
 /**
  * The engine facets contract (FND-4): what each engine offers, declared in one row beside its provider and collected
- * by `ENGINE_FACETS` in `./index.ts`. `getMonitoringData`, the dashboard, the admin Operations page and fleet health
- * read a row before they call a provider member, so none of them calls a member the engine does not offer, and a legacy
- * engine's record copies its maintenance list (src/lib/provider-host/legacy-adapter/records.ts), which the two
- * maintenance routes read before they open a session, so neither opens a connection for an operation the engine does
- * not offer. A legacy engine's record also composes its client facts' query language, query dialect and explain format
- * from its row's editor binding (`EngineFacets.editor`), the three editor facts no generated module holds by engine.
+ * by `ENGINE_FACETS` in `./index.ts`. `getMonitoringData` and fleet health read a row before they call a provider
+ * member, so neither calls a member the engine does not offer, and a legacy engine's record copies its maintenance list
+ * (src/lib/provider-host/legacy-adapter/records.ts), which the two maintenance routes read before they open a session,
+ * so neither opens a connection for an operation the engine does not offer. A legacy engine's record also composes its
+ * client facts' query language, query dialect and explain format from its row's editor binding (`EngineFacets.editor`),
+ * the three editor facts no generated module holds by engine, and its client facts' monitoring panels from its row's
+ * `monitoring`, which the dashboard and the admin Operations page read from the engine's served catalog entry.
  * Studio grants the agent readings from the engine's legacy row in the grant register (src/lib/db/claim-grants.ts),
  * never from a row here.
  *
@@ -45,7 +46,10 @@ export type MonitoringPanelOffer = Readonly<Record<MonitoringPanel, FacetOffer>>
 
 /** One engine's row. */
 export interface EngineFacets {
-  /** The monitoring panels the engine offers, read by `getMonitoringData`, the dashboard and fleet health. */
+  /**
+   * The monitoring panels the engine offers, read by `getMonitoringData` and fleet health, and served to the browser in
+   * the engine's record's client facts, which the dashboard reads.
+   */
   readonly monitoring: MonitoringPanelOffer;
   /**
    * The maintenance operations the engine offers before Studio connects, in the provider's declaration order, which the

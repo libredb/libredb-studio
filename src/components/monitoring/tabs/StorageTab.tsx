@@ -19,9 +19,9 @@ import { PanelUnavailable } from "../PanelUnavailable";
 
 interface StorageTabProps {
   /**
-   * The panels the connection's engine offers, its `ENGINE_FACETS` row. Five figures on this tab come off the table
-   * statistics, so where the engine does not offer them (Kafka and Redis offer storage and no table statistics) none of
-   * them is drawn. Required, so no caller can draw every panel by leaving it out.
+   * The panels the connection's engine offers, its served catalog entry's `client.monitoring`. Five figures on this tab
+   * come off the table statistics, so where the engine does not offer them (Kafka and Redis offer storage and no table
+   * statistics) none of them is drawn. Required, so no caller can draw every panel by leaving it out.
    */
   offer: MonitoringPanelOffer;
   data: MonitoringData | null;

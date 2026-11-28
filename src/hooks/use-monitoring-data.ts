@@ -62,6 +62,12 @@ export function useMonitoringData(
   options?: MonitoringOptions,
   /** The database to monitor on a server-level connection (#1530); its panels are that database's. */
   catalog?: string,
+  /**
+   * Whether the hook reads the connection's monitoring panels. False where its engine offers no panel, so there is
+   * nothing for `/api/db/monitoring` to read: no read is sent, now, on refresh or after a run, while the maintenance,
+   * kill and preview actions still run against the connection, each with its toast.
+   */
+  readsPanels = true,
 ): UseMonitoringDataReturn {
   // The payload carries the selection that read it, as history does below: a switch reads
   // as no payload until the new selection's own answer lands, so a connection whose read is
@@ -110,6 +116,7 @@ export function useMonitoringData(
   const connectionRef = useRef(connection);
   const catalogRef = useRef(catalog);
   const optionsRef = useRef(options);
+  const readsPanelsRef = useRef(readsPanels);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const isMountedRef = useRef(true);
@@ -128,6 +135,10 @@ export function useMonitoringData(
   }, [connection]);
 
   useEffect(() => {
+    readsPanelsRef.current = readsPanels;
+  }, [readsPanels]);
+
+  useEffect(() => {
     optionsRef.current = options;
   }, [options]);
 
@@ -143,8 +154,8 @@ export function useMonitoringData(
     const currentConnection = connectionRef.current;
 
     // No state to clear here: with no connection the exposed data and error are
-    // derived as null during render (see the return below).
-    if (!currentConnection) {
+    // derived as null during render (see the return below). A connection whose panels are not read has no payload.
+    if (!currentConnection || !readsPanelsRef.current) {
       return;
     }
 
@@ -247,8 +258,8 @@ export function useMonitoringData(
     if (intervalRef.current) clearInterval(intervalRef.current);
     intervalRef.current = null;
 
-    // Setup new interval if autoRefresh is enabled and we have a connection
-    if (autoRefresh && connection) {
+    // Setup new interval if autoRefresh is enabled and we have a connection whose panels are read
+    if (autoRefresh && connection && readsPanels) {
       intervalRef.current = setInterval(fetchData, refreshInterval);
     }
 
@@ -258,7 +269,7 @@ export function useMonitoringData(
         intervalRef.current = null;
       }
     };
-  }, [autoRefresh, refreshInterval, connection, fetchData]);
+  }, [autoRefresh, refreshInterval, connection, readsPanels, fetchData]);
 
   const refresh = useCallback(async () => {
     await fetchData();

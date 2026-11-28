@@ -65,10 +65,11 @@ const defaultTables = [
 let lastMonitoringOptions: Record<string, unknown> | undefined;
 // The declaration read's failure, when a case makes it fail.
 let mockMetadataError: string | null = null;
-// The connection and database the tab monitors, so a server-level connection's database is asserted (#1530).
-let lastMonitored: { connection: unknown; catalog?: string } | undefined;
+// The connection and database the tab monitors, so a server-level connection's database is asserted (#1530), and
+// whether it asks the hook to read the monitoring panels.
+let lastMonitored: { connection: unknown; catalog?: string; readsPanels?: boolean } | undefined;
 // Every one of them in order, so a case can assert that nothing was read before the database was known.
-const monitoredCalls: { connection: unknown; catalog?: string }[] = [];
+const monitoredCalls: { connection: unknown; catalog?: string; readsPanels?: boolean }[] = [];
 
 // The databases a server-level connection lists, and the one the studio chose last (#1530). The real
 // hook is kept before the module is mocked, so one case can drive it against a refused list.
@@ -81,29 +82,31 @@ const mockUseCatalogs = mock(mockedCatalogs as (...args: Parameters<typeof realU
 mock.module("@/hooks/use-catalogs", () => ({ useCatalogs: mockUseCatalogs }));
 
 mock.module("@/hooks/use-monitoring-data", () => ({
-  useMonitoringData: mock((_conn: unknown, options?: Record<string, unknown>, catalog?: string) => {
-    lastMonitoringOptions = options;
-    lastMonitored = { connection: _conn, catalog };
-    monitoredCalls.push(lastMonitored);
-    return {
-      data: {
-        activeSessions: defaultSessions,
-        tables: defaultTables,
-      },
-      loading: false,
-      error: null,
-      refresh: mockRefresh,
-      killSession: mockKillSession,
-      runMaintenance: mockRunMaintenance,
-      // The tab reads the outcome (#1418). Derived from the boolean mock above, so every case that drives or asserts
-      // on `mockRunMaintenance` reads as before; a case that needs a reason overrides this through `monitoringOverride`.
-      runMaintenanceOutcome: async (...args: unknown[]) => ({
-        success: await (mockRunMaintenance as unknown as (...call: unknown[]) => boolean)(...args),
-      }),
-      maintenanceReport: null,
-      ...monitoringOverride,
-    };
-  }),
+  useMonitoringData: mock(
+    (_conn: unknown, options?: Record<string, unknown>, catalog?: string, readsPanels?: boolean) => {
+      lastMonitoringOptions = options;
+      lastMonitored = { connection: _conn, catalog, readsPanels };
+      monitoredCalls.push(lastMonitored);
+      return {
+        data: {
+          activeSessions: defaultSessions,
+          tables: defaultTables,
+        },
+        loading: false,
+        error: null,
+        refresh: mockRefresh,
+        killSession: mockKillSession,
+        runMaintenance: mockRunMaintenance,
+        // The tab reads the outcome (#1418). Derived from the boolean mock above, so every case that drives or asserts
+        // on `mockRunMaintenance` reads as before; a case that needs a reason overrides this through `monitoringOverride`.
+        runMaintenanceOutcome: async (...args: unknown[]) => ({
+          success: await (mockRunMaintenance as unknown as (...call: unknown[]) => boolean)(...args),
+        }),
+        maintenanceReport: null,
+        ...monitoringOverride,
+      };
+    },
+  ),
 }));
 
 mock.module("@/hooks/use-provider-metadata", () => ({
@@ -138,6 +141,9 @@ import React from "react";
 import { OperationsTab } from "@/components/admin/tabs/OperationsTab";
 import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
+import { randomUUID } from "node:crypto";
+import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import {
   SYNTHETIC_ENTITY_CAPABILITIES,
   SYNTHETIC_PREVIEW,
@@ -3286,7 +3292,7 @@ describe("OperationsTab", () => {
     await act(async () => {
       render(<OperationsTab />);
     });
-    expect(lastMonitored).toEqual({ connection: null, catalog: undefined });
+    expect(lastMonitored).toEqual({ connection: null, catalog: undefined, readsPanels: true });
     cleanup();
 
     mockCatalogs = { catalogs: ["analytics", "shop"], catalog: "analytics" };
@@ -3566,5 +3572,97 @@ describe("OperationsTab", () => {
     });
     expect(view!.queryByText("Global Operations")).not.toBeNull();
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
+  });
+
+  // =========================================================================
+  // A served provider package's engine, read from its entry in the served catalog
+  // =========================================================================
+
+  /** The planted engine that offers overview, active sessions and table statistics. */
+  const CARDS_ID = "acmeopscards";
+  /** The planted engine whose declaration offers no monitoring panel. */
+  const NONE_ID = "acmemonnone";
+  const offering =
+    (offered: readonly string[]) =>
+    (engine: Record<string, Record<string, unknown>>): void => {
+      const monitoring = engine.facets.monitoring as Record<string, string>;
+      for (const panel of Object.keys(monitoring)) {
+        monitoring[panel] = offered.includes(panel) ? "offered" : "not-offered";
+      }
+    };
+  const plantedCatalog = () =>
+    plantedClientCatalog([CARDS_ID, NONE_ID], [], {
+      [CARDS_ID]: offering(["overview", "activeSessions", "tables"]),
+      [NONE_ID]: offering([]),
+    }).client;
+  /** One saved connection of engine `type`, named with a marker generated at run time, the active one. */
+  const savedConnectionOf = (type: string) => {
+    const connection = { ...connectionOfType(type), id: randomUUID(), name: `acme ${randomUUID()}` };
+    mockConnectionsList = [connection];
+    mockActiveConnectionId = connection.id;
+    return connection;
+  };
+
+  test("a connection of a served package engine is drawn available, with the cards its catalog entry's panels offer", async () => {
+    const connection = savedConnectionOf(CARDS_ID);
+    mockMetadata = { capabilities: packageEngineCapabilities() as unknown as Record<string, unknown> };
+    let view: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
+    });
+    expect(view!.queryByText("Connection Unavailable")).toBeNull();
+    expect(view!.queryByText("Sessions (1)")).not.toBeNull();
+    expect(view!.queryByText("Tables (1)")).not.toBeNull();
+    expect(monitoredCalls.some(({ connection: read }) => (read as { id?: string } | null)?.id === connection.id)).toBe(
+      true,
+    );
+  });
+
+  test("a connection whose engine's entry offers no monitoring panel reads no monitoring data and says what it offers", async () => {
+    expect(Object.values(ENGINE_FACETS.s3.monitoring).every((state) => state === "not-offered")).toBe(true);
+    /** Draws a saved connection of engine `type` inside `catalog` (the bundled one when undefined) and checks it. */
+    const readsNothingFor = async (type: string, catalog?: ReturnType<typeof plantedCatalog>) => {
+      savedConnectionOf(type);
+      mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
+      monitoredCalls.length = 0;
+      let view: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<OperationsTab />, catalog === undefined ? {} : { catalog });
+      });
+      expect([type, view!.queryByText("Connection Unavailable") === null]).toEqual([type, true]);
+      expect([type, monitoredCalls.length > 0]).toEqual([type, true]);
+      expect([
+        type,
+        monitoredCalls.filter(({ connection, readsPanels }) => connection !== null && readsPanels !== false),
+      ]).toEqual([type, []]);
+      expect([type, view!.getByTestId("operations-nothing-offered").textContent]).toEqual([
+        type,
+        "This engine offers no maintenance, no session list and no table statistics in LibreDB Studio.",
+      ]);
+      cleanup();
+    };
+    await readsNothingFor("s3");
+    await readsNothingFor(NONE_ID, plantedCatalog());
+  });
+
+  test("a connection whose engine's entry offers no monitoring panel and declares maintenance keeps its maintenance runs, and draws no session to terminate", async () => {
+    const connection = savedConnectionOf(NONE_ID);
+    let view: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
+    });
+    const handed = monitoredCalls.filter(({ connection: read }) => read !== null);
+    expect(handed.length > 0).toBe(true);
+    expect(handed.map(({ connection: read, readsPanels }) => [(read as { id: string }).id, readsPanels])).toEqual(
+      handed.map(() => [connection.id, false]),
+    );
+    expect(view!.queryByRole("button", { name: /^Terminate session/ })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(view!.getByRole("button", { name: "Run Vacuum" }));
+    });
+    await confirmWholeDatabaseRun(view!, "Run Vacuum");
+    expect(mockRunMaintenance).toHaveBeenCalledTimes(1);
+    expect(mockRunMaintenance).toHaveBeenCalledWith("vacuum", undefined, undefined);
   });
 });

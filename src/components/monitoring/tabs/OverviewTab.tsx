@@ -18,8 +18,8 @@ import { PanelUnavailable } from "../PanelUnavailable";
 
 interface OverviewTabProps {
   /**
-   * The panels the connection's engine offers, its `ENGINE_FACETS` row: no figure is drawn from a panel the engine
-   * does not offer. Required, so no caller can draw every panel by leaving it out.
+   * The panels the connection's engine offers, its served catalog entry's `client.monitoring`: no figure is drawn from
+   * a panel the engine does not offer. Required, so no caller can draw every panel by leaving it out.
    */
   offer: MonitoringPanelOffer;
   data: MonitoringData | null;

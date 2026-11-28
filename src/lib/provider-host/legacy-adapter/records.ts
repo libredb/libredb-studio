@@ -28,9 +28,10 @@
  *   package engine's too, from its rows of the generated catalog, connection form, connection string and execution
  *   UI modules, the record's own connection tables, the fence aliases the generated alias table maps to it in its
  *   declaration's order, the generated query editor records, its declaration's statement language data as projected,
- *   no object model (no bundled declaration states one), and its engine facets row's editor binding (`ENGINE_FACETS`),
- *   the query language, query dialect and explain format no generated module holds by engine, which the facets census
- *   holds equal to its declaration's. tests/unit/db/client-engine-facts.test.ts holds the whole of it equal to the
+ *   no object model (no bundled declaration states one), its engine facets row's editor binding (`ENGINE_FACETS`),
+ *   the query language, query dialect and explain format no generated module holds by engine, and its engine facets
+ *   row's monitoring panels, the panels its bridged session reads, both of which the facets census holds equal to its
+ *   declaration's. tests/unit/db/client-engine-facts.test.ts holds the whole of it equal to the
  *   client facts projection of its committed declaration;
  * - `source`: the legacy identity (./identity), with no digest and no package;
  * - `offers`: `LEGACY_OFFERS`, every offer a legacy provider makes today, the per-connection declarations among them.
@@ -165,6 +166,7 @@ function legacyRecord(id: DatabaseType): EngineRecord {
       binding: ENGINE_FACETS[id].editor,
       queryEditor: BUNDLED_QUERY_EDITOR,
       statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
+      monitoring: ENGINE_FACETS[id].monitoring,
       objectModel: null,
     }),
     offers: LEGACY_OFFERS,

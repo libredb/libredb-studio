@@ -3711,6 +3711,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/client-engine-facts.test.ts": [
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
+        "an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels",
       ],
       "vscode-extension/test/unit/backend/engine-catalog.test.ts": [
         "engines/list lists the backend's served engines from their records",
@@ -3726,6 +3727,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/components/agent/ConsentCard.test.tsx": [
         "the consent card reads a package engine's deadline from its entry",
+      ],
+      "tests/components/monitoring/MonitoringDashboard.test.tsx": [
+        "a connection of a served package engine is drawn with the panels its catalog entry offers",
+        "a served package engine whose entry offers no panel says so and requests no monitoring data",
+      ],
+      "tests/components/admin/OperationsTab.test.tsx": [
+        "a connection of a served package engine is drawn available, with the cards its catalog entry's panels offer",
       ],
     },
   },

@@ -35,9 +35,8 @@ import { TablesTab } from "./tabs/TablesTab";
 import { StorageTab } from "./tabs/StorageTab";
 import { PoolTab } from "./tabs/PoolTab";
 import { withConnectedMaintenance } from "@/lib/db/types";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
-import { engineFacetsFor } from "@/lib/db/engine-facets";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
 import {
@@ -106,12 +105,13 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
   if (chosenId === null && selectedConnection !== null && selectedConnection.id !== shownId) {
     setShownId(selectedConnection.id);
   }
-  const selectedRefusal = selectedConnection === null ? null : typeIdRefusal(selectedConnection.type);
-  // The panels the connection's engine offers, read from the same registry the server reads, so the tab bar is right
-  // before the first payload. Read only once the type is known to be a type id: the refusal above answers any other.
+  const selectedRefusal = selectedConnection === null ? null : engineRefusal(engineCatalog, selectedConnection.type);
+  // The panels the connection's engine offers, read from its entry in the served catalog, so the tab bar is right
+  // before the first payload: a legacy engine's facets row, a package's declared panels. Read only for a served
+  // engine: the refusal above answers any other.
   const offer =
     selectedConnection !== null && selectedRefusal === null
-      ? engineFacetsFor(selectedConnection.type).monitoring
+      ? servedEngine(engineCatalog, selectedConnection.type).client.monitoring
       : null;
   const offeredTabs = TABS.filter(({ panel }) => panel === null || offer?.[panel] === "offered");
   const notOfferedTitles = TABS.filter(({ panel }) => panel !== null && offer?.[panel] === "not-offered").map(
@@ -201,7 +201,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
   // nothing, with the notice the editor raises for the same pick (FND-1).
   const handleConnectionChange = (connectionId: string) => {
     const picked = allConns.find((c) => c.id === connectionId);
-    const refusal = picked === undefined ? null : typeIdRefusal(picked.type);
+    const refusal = picked === undefined ? null : engineRefusal(engineCatalog, picked.type);
     if (picked !== undefined && refusal !== null) {
       toast({ ...unavailableConnectionNotice(picked, refusal.sentence), variant: "destructive" });
       return;
