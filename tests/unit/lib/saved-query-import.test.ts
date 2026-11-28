@@ -29,13 +29,18 @@ describe("parseSavedQueries", () => {
   test("loading and using the browser importer never probes dynamic code evaluation", () => {
     // A CSP violation is reported even when a library catches the EvalError.
     // A fresh process also observes the schema's import-time capability probe.
+    // The catalog reaches the child on stdin, not in the script: it grows with every engine's catalog entry, and one
+    // argument longer than Linux's per-argument limit (128 KiB) fails the spawn with E2BIG. The child does not compose
+    // the catalog itself, so the modules that compose it load neither before the proxy nor under it, and the count stays
+    // the importer's alone.
     const script = `
       let evaluations = 0;
       globalThis.Function = new Proxy(Function, {
         construct() { evaluations++; throw new EvalError("CSP blocks eval"); },
       });
       const { parseSavedQueries } = await import(${JSON.stringify(pathToFileURL(resolve(import.meta.dir, "../../../src/lib/saved-query-import.ts")).href)});
-      const backup = parseSavedQueries(${JSON.stringify(BUNDLED)}, ${JSON.stringify(JSON.stringify([query, { ...query, id: "acme", connectionType: "acmefoo" }]))});
+      const catalog = JSON.parse(await Bun.stdin.text());
+      const backup = parseSavedQueries(catalog, ${JSON.stringify(JSON.stringify([query, { ...query, id: "acme", connectionType: "acmefoo" }]))});
       const rows = backup.queries;
       process.stdout.write(JSON.stringify({
         evaluations,
@@ -50,6 +55,7 @@ describe("parseSavedQueries", () => {
     // from the child's working directory, not from the importing file.
     const processResult = Bun.spawnSync([process.execPath, "-e", script], {
       cwd: resolve(import.meta.dir, "../../.."),
+      stdin: new TextEncoder().encode(JSON.stringify(BUNDLED)),
       stdout: "pipe",
       stderr: "pipe",
     });
