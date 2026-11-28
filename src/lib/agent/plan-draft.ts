@@ -173,8 +173,46 @@ function fencedBlock(
  * and the half it had written is the half the user came for.
  */
 export function readPlanStatement(text: string, dialect?: DatabaseType): PlanStatementDraft {
+  const { refusal, fences, plain } = closingProse(text);
+  if (refusal !== null) return { kind: "refusal", detail: refusal };
+  for (const fence of fences) {
+    const block = fencedBlock(fence.tag, fence.lines, dialect);
+    if (block !== null) return { kind: "statement", sql: block.sql, tag: block.tag };
+  }
+
+  // No fence anywhere, so the last chance is a statement the model wrote plainly. Read
+  // only AFTER the fenced and refusal paths, which keeps every existing precedence
+  // untouched: a fenced block still wins among several, and a refusal still wins over an
+  // illustration the run declined to stand behind.
+  const unfenced = unfencedStatement(plain, dialect);
+  return unfenced === null ? { kind: "absent" } : { kind: "statement", sql: unfenced, tag: undefined };
+}
+
+/**
+ * Whether a plan run's closing prose is a refusal: exactly when `readPlanStatement` answers `refusal` for it, since
+ * both read the same scan (`closingProse`).
+ *
+ * A refusal is read only from the lines outside every fence and wins before any block, so it needs no connection
+ * and no fence tag: the readers that ask only whether a run refused (the timeline, the goal verifier) ask this.
+ */
+export function isPlanRefusal(text: string): boolean {
+  return closingProse(text).refusal !== null;
+}
+
+/** A fence the scan collected: its tag, lower-cased and absent when the fence carried none, and the lines it holds. */
+type CollectedFence = { readonly tag: string | undefined; readonly lines: readonly string[] };
+
+/**
+ * One pass over a plan run's closing prose: the refusal it states, every fence it opened in order (one the model
+ * never closed last, holding every line after its opener), and the lines that were never inside a fence.
+ */
+function closingProse(text: string): {
+  readonly refusal: string | null;
+  readonly fences: readonly CollectedFence[];
+  readonly plain: readonly string[];
+} {
   let open: { readonly tag: string | undefined; readonly lines: string[] } | null = null;
-  let block: FencedBlock | null = null;
+  const fences: CollectedFence[] = [];
   let refusal: string | null = null;
   /*
     Set when a refusal marker was read whose OWN line carried nothing after it, so the
@@ -210,7 +248,7 @@ export function readPlanStatement(text: string, dialect?: DatabaseType): PlanSta
       // refusal marker — so this branch comes before every other reading of the line.
       if (marker === null) open.lines.push(line);
       else {
-        block = block ?? fencedBlock(open.tag, open.lines, dialect);
+        fences.push(open);
         open = null;
       }
       continue;
@@ -242,17 +280,8 @@ export function readPlanStatement(text: string, dialect?: DatabaseType): PlanSta
     }
     plain.push(line);
   }
-  if (open !== null) block = block ?? fencedBlock(open.tag, open.lines, dialect);
-
-  if (refusal !== null) return { kind: "refusal", detail: refusal };
-  if (block !== null) return { kind: "statement", sql: block.sql, tag: block.tag };
-
-  // No fence anywhere, so the last chance is a statement the model wrote plainly. Read
-  // only AFTER the fenced and refusal paths, which keeps every existing precedence
-  // untouched: a fenced block still wins among several, and a refusal still wins over an
-  // illustration the run declined to stand behind.
-  const unfenced = unfencedStatement(plain, dialect);
-  return unfenced === null ? { kind: "absent" } : { kind: "statement", sql: unfenced, tag: undefined };
+  if (open !== null) fences.push(open);
+  return { refusal, fences, plain };
 }
 
 /**

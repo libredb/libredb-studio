@@ -47,7 +47,7 @@ import { mergeDisjoint } from "./disjoint-merge";
 import { composedClaims, planArtifacts, recommendsIndex, verifyInvestigationGoal } from "./goal-claims";
 import type { AgentFamilyVerifierIds, AgentGoalRule, AgentPackShortfall } from "./languages/pack";
 import { LANGUAGE_GOAL_RULES } from "./languages/verifiers";
-import { readPlanStatement } from "./plan-draft";
+import { isPlanRefusal } from "./plan-draft";
 import type { AgentRunMode, AgentRunRecord, AgentRunWorkflowType } from "./types";
 
 /**
@@ -291,9 +291,10 @@ export type VerifiableAgentRun = Pick<
  * question — a run on an engine this server cannot ground has no other correct output,
  * and failing it would push the model toward inventing table names to pass.
  *
- * The refusal is read with `readPlanStatement` rather than by searching the text for
- * the marker, so this agrees with the extractor about what a refusal IS — a marker
- * inside a fenced block is a statement's own text, not a refusal — and the verdict
+ * The refusal is read with `isPlanRefusal`, the refusal half of the scan the extractor
+ * `readPlanStatement` reads, rather than by searching the text for the marker, so this
+ * agrees with the extractor about what a refusal IS (a marker
+ * inside a fenced block is a statement's own text, not a refusal), and the verdict
  * stays a pure fold over the ledger: that reader touches no clock, model or database.
  */
 function verifyPlanningGoal(run: VerifiableAgentRun, packs: AgentClientPacks): readonly AgentGoalShortfall[] {
@@ -305,7 +306,7 @@ function verifyPlanningGoal(run: VerifiableAgentRun, packs: AgentClientPacks): r
   // variant whose plan is prose is never failed for drafting no statement.
   if (planDeliverableOf(run.statementLanguage, run.workflowType, packs).kind === "prose") return [];
   if (run.events.some((event) => event.kind === "plan-statement-drafted")) return [];
-  if (closing.some((text) => readPlanStatement(text).kind === "refusal")) return [];
+  if (closing.some(isPlanRefusal)) return [];
   return run.status === "cancelled" ? ["cancelled"] : ["no-statement"];
 }
 

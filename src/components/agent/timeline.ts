@@ -12,7 +12,7 @@ import {
   isPackEvidenceEvent,
 } from "@/lib/agent/languages/client";
 import type { AgentPackReadingDenyCode, AgentPackShortfall } from "@/lib/agent/languages/pack";
-import { readPlanStatement } from "@/lib/agent/plan-draft";
+import { isPlanRefusal } from "@/lib/agent/plan-draft";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import {
   type AgentChartSpec,
@@ -63,8 +63,8 @@ import {
  * the server reads it as; `TABLE_INVENTORY_NOUN` from `inventory-noun.ts`, because a
  * ledger written before the noun existed must fold to the word it was written under,
  * and spelling "table"/"tables" a second time here is exactly the drift that default
- * exists to prevent; `readPlanStatement` from `plan-draft.ts`, because the rail must
- * read a plan run's deliverable with the reader the server records it with; and
+ * exists to prevent; `isPlanRefusal` from `plan-draft.ts`, because the rail must
+ * read a plan run's refusal with the scan the server reads its deliverable with; and
  * `languages/client.ts`, the packs' client tier, for the evidence events a language
  * pack declares, so the rail names none of their kinds.
  *
@@ -671,8 +671,9 @@ const PLAN_REFUSAL_MARKER = /^[ \t]*NO STATEMENT:[ \t]*/im;
  * The model's own words with the marker taken off, or `null` when the run did not
  * refuse.
  *
- * Whether this IS a refusal is asked of `readPlanStatement` — the same fence-aware
- * reader the server records the ledger with — and not of the regex below (#396 review).
+ * Whether this IS a refusal is asked of `isPlanRefusal`, the refusal half of the same
+ * fence-aware scan `readPlanStatement` reads, the reader the server records the ledger
+ * with, and not of the regex below (#396 review).
  * An earlier version decided it here and argued the two could not disagree because this
  * one is consulted only when the ledger holds no statement. The argument had a hole:
  * a closing ` ```text ` block containing the marker records no statement either, so the
@@ -687,7 +688,7 @@ const PLAN_REFUSAL_MARKER = /^[ \t]*NO STATEMENT:[ \t]*/im;
  * slip in text still shown in full, not a run reported as something it was not.
  */
 function readPlanRefusal(prose: string | undefined): string | null {
-  if (prose === undefined || readPlanStatement(prose).kind !== "refusal") return null;
+  if (prose === undefined || !isPlanRefusal(prose)) return null;
   return prose.replace(PLAN_REFUSAL_MARKER, "");
 }
 

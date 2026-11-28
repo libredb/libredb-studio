@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "@/lib/agent/plan-draft";
+import { isPlanRefusal, PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "@/lib/agent/plan-draft";
 import { readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
@@ -399,6 +399,40 @@ describe("the drafted statement is read out of the closing prose", () => {
       kind: "refusal",
       detail: "first.",
     });
+  });
+
+  /*
+    The timeline and the goal verifier ask only whether a run refused, and a refusal is read from the lines outside
+    every fence, so it never depends on which engine a fence tag names. Each closing of this file's refusal cases,
+    and each shape around them, is asked of both readers.
+  */
+  test("isPlanRefusal is readPlanStatement's refusal, whatever the connection", () => {
+    const closings = [
+      "NO STATEMENT: tell me which column records the rental price.",
+      "NO STATEMENT:\nThe inventory has no table of payments.",
+      "NO STATEMENT: \n\nThe inventory has no table of payments.",
+      "NO STATEMENT:",
+      "NO STATEMENT:\n\n   \n",
+      "NO STATEMENT: first.\nNO STATEMENT: second.",
+      ["NO STATEMENT:", "", "```sql", "SELECT 1;", "```"].join("\n"),
+      ["NO STATEMENT: no table records payments.", "", "```sql", "SELECT 1;", "```"].join("\n"),
+      ["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"),
+      ["```text", "NO STATEMENT: an illustration", "```", "NO STATEMENT: the real one."].join("\n"),
+      ["```mysql", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
+      ["```sql", "NO STATEMENT: inside a fence never closed"].join("\n"),
+      "SELECT 1;\nThis query returns one row.",
+      "I would start by inspecting the indexes on the orders table.",
+      "",
+    ];
+    for (const closing of closings) {
+      for (const dialect of [undefined, "postgres", "mysql"] as const) {
+        expect({ closing, refused: isPlanRefusal(closing) }).toEqual({
+          closing,
+          refused: readPlanStatement(closing, dialect).kind === "refusal",
+        });
+      }
+    }
+    expect(closings.filter(isPlanRefusal).length).toBe(7);
   });
 });
 
