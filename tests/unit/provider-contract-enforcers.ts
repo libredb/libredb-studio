@@ -3277,6 +3277,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/claim-grants.test.ts": [
         "an admitted package with no grant record reads every claim at its restrictive value",
       ],
+      "tests/unit/lib/catalog/library-catalog.test.ts": [
+        "the library composes the bundled catalog",
+        "only src/workspace and src/exports import the library's catalog",
+      ],
     },
   },
   "C-107": {
