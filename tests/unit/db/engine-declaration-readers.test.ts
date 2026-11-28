@@ -454,11 +454,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason:
       "the check that each SQL writing function name a package's declaration states is one of Studio's shared SQL writing functions at its slot, the SDK's vocabulary, which admission runs",
   },
-  {
-    path: "src/lib/sql/fence-tags.ts",
-    members: FENCE_ALIAS_MEMBERS,
-    reason: "the fence aliases that name each engine, read from the generated fence alias record",
-  },
 ];
 
 /** The directory names every path a module could read a declaration or a projection of them by holds. */

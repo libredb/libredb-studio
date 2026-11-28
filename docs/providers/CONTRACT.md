@@ -261,7 +261,7 @@ An engine whose long read ends differently from the others states, in `editor.co
 
 ### M-46 (normative): Fence tags
 
-A markdown fence tag tells Studio what a fenced block holds, read lower-cased, and an engine's id is always a tag naming it, so `editor.fenceAliases` lists only its other tags.
+A markdown fence tag tells Studio what a fenced block holds, read lower-cased, in an answer the browser renders and in plan mode's draft alike, and an engine's id is always a tag naming it, so `editor.fenceAliases` lists only its other tags.
 A tag names at most one engine: an alias is never an engine id or another engine's alias, within a manifest and across the admitted set, and neither an alias nor an engine id is one of the schema's `genericFenceTag`.
 An untagged fence and a generic tag hold a query and name no engine.
 

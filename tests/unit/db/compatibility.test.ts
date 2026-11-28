@@ -28,6 +28,7 @@ import { isFileBased } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
+import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 
@@ -100,7 +101,7 @@ describe("wire-compatibility registry", () => {
     // longer exists - by cross-checking against an independently maintained
     // exhaustive record over the same union.
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect(isQueryFenceTag(type)).toBe(true);
+      expect(isQueryFenceTag(type, BUNDLED_FENCE_TAGS)).toBe(true);
     }
     expect(SHIPPED_DATABASE_TYPES.length).toBe(new Set(SHIPPED_DATABASE_TYPES).size);
   });

@@ -57,7 +57,7 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<DatabaseType, ExecutionUiEntr
   weaviate: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
 });
 
-/** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by `ALIAS_ENGINES` (M-75). */
+/** Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75). */
 export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, DatabaseType>> = Object.freeze({
   n1ql: "couchbase",
   etcdctl: "etcd",

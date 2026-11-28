@@ -1,10 +1,15 @@
 import "../setup-dom";
 
 import React from "react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { cleanup, fireEvent, render as renderOutsideCatalog } from "@testing-library/react";
 import { renderProse } from "@/components/rich-text";
+import { EngineCatalogOutsideProviderError } from "@/hooks/use-client-catalog";
 import type { DatabaseType } from "@/lib/types";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../helpers/planted-fence-alias";
 
 /**
  * Fenced code blocks in model prose (#389).
@@ -193,9 +198,76 @@ describe("renderProse code hand-off to the editor", () => {
   });
 
   test("offers no editor control at all where the host has no editor", () => {
-    const { queryByTestId } = render(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`)}</div>);
+    // Outside any engine catalog: a host with no editor reads no catalog (AnswerCard renders prose so).
+    const { queryByTestId } = renderOutsideCatalog(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`)}</div>);
 
     expect(queryByTestId("prose-code-apply")).toBeNull();
+  });
+
+  /*
+    The page's engine catalog decides which tags name an engine: a provider package's id and its declared
+    `editor.fenceAliases` offer the control the moment the catalog serves the package, and the same alias inside the
+    bundled catalog offers none, so the answer is the catalog's and not a list of Studio's.
+  */
+  test("a package engine's fence alias offers its apply control", () => {
+    const { client } = plantedFenceCatalog();
+    for (const tag of [PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, "sql", undefined]) {
+      const onApplySql = mock((_sql: string) => {});
+      const { getByTestId, unmount } = render(
+        <div>{renderProse(`${FENCE}${tag ?? ""}\nSELECT 1;\n${FENCE}`, { onApplySql })}</div>,
+        { catalog: client },
+      );
+
+      fireEvent.click(getByTestId("prose-code-apply"));
+      expect(onApplySql).toHaveBeenCalledWith("SELECT 1;");
+      unmount();
+    }
+    for (const [tag, catalog] of [
+      [PLANTED_FENCE_ALIAS, undefined],
+      ["acmefenceunknown", client],
+    ] as const) {
+      const { queryByTestId, getByTestId, unmount } = render(
+        <div>{renderProse(`${FENCE}${tag}\nSELECT 1;\n${FENCE}`, { onApplySql: () => {} })}</div>,
+        { catalog },
+      );
+
+      expect({ tag, apply: queryByTestId("prose-code-apply") }).toEqual({ tag, apply: null });
+      expect(getByTestId("prose-code-copy")).not.toBeNull();
+      unmount();
+    }
+  });
+
+  /*
+    The control reads the page's engine catalog, so a host that offers rich text an editor renders inside a catalog
+    value. Measured on the source rather than assumed: the rail is the only module that passes `onApplySql`, Studio the
+    only module that renders the rail, and Studio reads the catalog itself, which throws outside a value (the app's
+    provider and the library's catalog render one). Outside a value the control fails by name.
+  */
+  test("every host that offers rich text an editor renders inside the page's engine catalog", () => {
+    const sourceRoot = path.join(import.meta.dir, "..", "..", "src");
+    const sources = [...new Bun.Glob("**/*.{ts,tsx}").scanSync(sourceRoot)].map((file) => ({
+      file: file.split(path.sep).join("/"),
+      text: readFileSync(path.join(sourceRoot, file), "utf8"),
+    }));
+    const passing = sources.filter(
+      ({ file, text }) => file !== "components/rich-text.tsx" && /\bonApplySql\b/.test(text),
+    );
+    const railHosts = sources.filter(({ text }) => /<AgentRail\b/.test(text));
+
+    expect(passing.map(({ file }) => file)).toEqual(["components/agent/AgentRail.tsx"]);
+    expect(railHosts.map(({ file }) => file)).toEqual(["components/Studio.tsx"]);
+    expect(railHosts[0]?.text).toMatch(
+      /export default function Studio\(\) \{\n(?:.*\n){0,20}?\s+const \w+ = useEngineCatalog\(\);/,
+    );
+
+    const error = spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      expect(() =>
+        renderOutsideCatalog(<div>{renderProse(`${FENCE}sql\nSELECT 1;\n${FENCE}`, { onApplySql: () => {} })}</div>),
+      ).toThrow(EngineCatalogOutsideProviderError);
+    } finally {
+      error.mockRestore();
+    }
   });
 });
 

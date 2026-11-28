@@ -88,8 +88,14 @@ const TREE_MODEL: ObjectModel = {
 const TREE = "acmeagenttree";
 const WORDS = "acmeagentwords";
 const BARE = "acmeagentbare";
+/** The fence alias TREE's declaration states, a tag no engine of Studio's uses. */
+const TREE_ALIAS = "acmeagenttreeql";
 const withModel = (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(TREE_MODEL);
+};
+const withModelAndAlias = (engine: EditableEngine) => {
+  withModel(engine);
+  engine.editor.fenceAliases = [TREE_ALIAS];
 };
 /** A row that opens the engine for a caller whose file access is denied, the run's actor being no administrator. */
 const ROW = { deniedFileAccessRefusal: null } as const;
@@ -101,7 +107,7 @@ beforeAll(async () => {
   await admitSessionPackages(
     providers,
     [
-      { name: "acme-agent-tree", engine: TREE, offered: ["objects.tree"], edit: withModel },
+      { name: "acme-agent-tree", engine: TREE, offered: ["objects.tree"], edit: withModelAndAlias },
       { name: "acme-agent-words", engine: WORDS, offered: ["objects.tree"], edit: withModel },
       // States a model and offers no tree: its session answers no tree read.
       { name: "acme-agent-bare", engine: BARE, edit: withModel },
@@ -297,6 +303,20 @@ describe("an agent run's grounding on a provider package's engine", () => {
     // The run's prose names the rows by the package's own noun.
     expect(promptText(run.turns[0] as never)).toContain("2 collection(s)");
     // The closing statement is drafted for the engine by its id.
+    expect(run.events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
+      sql: "SELECT * FROM main.orders",
+      dialect: TREE,
+    });
+    expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
+  });
+
+  // The scripted model answers the same closing twice (`planRun`), so a run whose draft is absent, which the drive asks
+  // once more for a statement, ends without the event rather than past its script.
+  test("a plan-mode run on a package engine records the block its fence alias tags as its drafted statement", async () => {
+    hooksFor(TREE);
+    const closing = `Read the orders collection.\n\n\`\`\`${TREE_ALIAS}\nSELECT * FROM main.orders\n\`\`\``;
+    const run = await planRun(connectionOf(TREE), closing);
+
     expect(run.events.find((event) => event.kind === "plan-statement-drafted")).toMatchObject({
       sql: "SELECT * FROM main.orders",
       dialect: TREE,

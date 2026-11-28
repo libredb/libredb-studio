@@ -10,8 +10,8 @@
  * so the census of those members reads each table back to the declaration it was projected from: for the connection
  * form, `CONNECTION_FORM` composed from the projection and Studio's function table (src/lib/db/connection-form.ts), for
  * the connection string, `CONNECTION_STRING` composed from the projection and Studio's connection string function table
- * (src/lib/db/connection-string/index.ts), and for the editor, `EXECUTION_UI`, `ALIAS_ENGINES` and
- * `QUERY_FENCE_ALIASES` read from the generated editor record with Studio's generic fence tags. Those tests compare a
+ * (src/lib/db/connection-string/index.ts), and for the editor, `EXECUTION_UI` read from the generated editor record and
+ * the bundled catalog's fence tags (`clientFenceTags`) with Studio's generic fence tags. Those tests compare a
  * composition with its source; what the rows do is held by the golden files, the paste tests, the parser tests, the
  * seed tests and the fence tag tests, which read the same rows. The census below
  * does not call the generator: its read-back functions are written here, from the tables, so a slip in the generator
@@ -221,12 +221,13 @@ import { type McpExposure, mcpStatementEngines } from "@/lib/mcp/tools/served-en
 import type { NonFiniteWord } from "@/lib/non-finite";
 import { importKubeconfig } from "@/lib/kubernetes/kubeconfig-import";
 import { writesUnderGrammar } from "@/lib/sql/dangerous-query";
-import { ALIAS_ENGINES, fenceTagEngine, isQueryFenceTag, QUERY_FENCE_ALIASES } from "@/lib/sql/fence-tags";
+import { fenceTagEngine, isGenericFenceTag, isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { readOperativeKeyword } from "@/lib/sql/operative-keyword";
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection, DatabaseType, HostPathField, QueryTab } from "@/lib/types";
+import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
@@ -3173,24 +3174,30 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("editor.fenceAliases are the aliases ALIAS_ENGINES maps to the engine", () => {
+  test("editor.fenceAliases are the aliases the bundled fence tags map to the engine", () => {
     expect(
       differing((type, d) => {
-        const aliases = Object.keys(ALIAS_ENGINES).filter((alias) => ALIAS_ENGINES[alias] === type);
+        const aliases = [...BUNDLED_FENCE_TAGS]
+          .filter(([tag, engine]) => engine === type && tag !== type)
+          .map(([tag]) => tag);
         return sameList(sorted(d.editor.fenceAliases), sorted(aliases));
       }),
     ).toEqual([]);
   });
 
-  test("ALIAS_ENGINES and QUERY_FENCE_ALIASES are the declarations' aliases and the schema's generic fence tags", () => {
+  test("the bundled fence tags are the declarations' ids and aliases, and the generic fence tags the schema's", () => {
     const derived = Object.fromEntries(
-      SHIPPED_DATABASE_TYPES.flatMap((type) => declared(type).editor.fenceAliases.map((alias) => [alias, type])),
+      SHIPPED_DATABASE_TYPES.flatMap((type) => [
+        [type, type],
+        ...declared(type).editor.fenceAliases.map((alias) => [alias, type]),
+      ]),
     );
     const aliases = SHIPPED_DATABASE_TYPES.flatMap((type) => declared(type).editor.fenceAliases);
 
-    expect(derived).toEqual({ ...ALIAS_ENGINES });
-    expect(aliases.length).toBe(Object.keys(ALIAS_ENGINES).length);
-    expect(sorted([...QUERY_FENCE_ALIASES])).toEqual(sorted([...aliases, ...GENERIC_FENCE_TAGS]));
+    expect(Object.fromEntries(BUNDLED_FENCE_TAGS)).toEqual(derived);
+    expect(BUNDLED_FENCE_TAGS.size).toBe(SHIPPED_DATABASE_TYPES.length + aliases.length);
+    expect(GENERIC_FENCE_TAGS.filter((tag) => !isGenericFenceTag(tag) || BUNDLED_FENCE_TAGS.has(tag))).toEqual([]);
+    expect(GENERIC_FENCE_TAGS.length).toBeGreaterThan(0);
   });
 
   test("a reader built from the declarations names and admits every fence tag as fenceTagEngine and isQueryFenceTag do", () => {
@@ -3226,7 +3233,11 @@ describe("the census", () => {
     ];
 
     expect(
-      corpus.filter((tag) => engineOf(tag) !== fenceTagEngine(tag) || holdsQuery(tag) !== isQueryFenceTag(tag)),
+      corpus.filter(
+        (tag) =>
+          engineOf(tag) !== fenceTagEngine(tag, BUNDLED_FENCE_TAGS) ||
+          holdsQuery(tag) !== isQueryFenceTag(tag, BUNDLED_FENCE_TAGS),
+      ),
     ).toEqual([]);
     // Vacuity: the corpus holds tags that name an engine, tags that hold a query and name none, and tags that hold none.
     expect(corpus.filter((tag) => engineOf(tag) !== null).length).toBe(ids.size + aliasEngine.size);
@@ -4610,8 +4621,18 @@ describe("the vocabularies", () => {
   });
 
   test("the generic fence tags are Studio's", () => {
-    expect(sorted(enumOf("genericFenceTag"))).toEqual(
-      sorted([...QUERY_FENCE_ALIASES].filter((tag) => !Object.hasOwn(ALIAS_ENGINES, tag))),
-    );
+    const corpus: string[] = [
+      ...GENERIC_FENCE_TAGS,
+      ...BUNDLED_FENCE_TAGS.keys(),
+      "SQL",
+      "sh",
+      "constructor",
+      "__proto__",
+      "toString",
+      "",
+      crypto.randomUUID(),
+    ];
+    expect(sorted(corpus.filter(isGenericFenceTag))).toEqual(sorted(enumOf("genericFenceTag").map(String)));
+    expect(GENERIC_FENCE_TAGS.length).toBeGreaterThan(0);
   });
 });

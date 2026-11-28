@@ -21,7 +21,7 @@
 
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { splitStatements } from "@/lib/sql/statement-splitter";
-import { fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
+import { type FenceTags, fenceTagEngine, isQueryFenceTag } from "@/lib/sql/fence-tags";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -117,29 +117,42 @@ export type PlanStatementDraft =
 type FencedBlock = { readonly tag: string | undefined; readonly sql: string };
 
 /**
+ * The connection a plan run drafted for, as the draft reader reads it: `engine`, the id a fence tag naming another
+ * engine contradicts, and `dialect`, whose grammar ends an unfenced statement (undefined for an engine whose record
+ * offers no legacy provider, which reads under the compatibility grammar).
+ */
+export interface PlanDraftConnection {
+  readonly engine: string;
+  readonly dialect: DatabaseType | undefined;
+}
+
+/**
  * A collected fence as a block, or `null` when it is not this run's deliverable.
  *
  * Two ways to be neither, and they are different facts about the same text: a fence
  * with nothing in it is not a statement, for the same reason `renderProse` renders no
  * empty block — recording one would say the run drafted something — and a fence the
  * model tagged as something other than a query language is a block it told us is not
- * SQL, which the rail believes and so does this.
+ * SQL, which the rail believes and so does this. Both questions are asked of `fenceTags`,
+ * the fence tags of the catalog the run's engine is served from, and the engine a tag
+ * names is checked against `engine`, the id of the connection's engine.
  */
 function fencedBlock(
   tag: string | undefined,
   lines: readonly string[],
-  dialect: DatabaseType | undefined,
+  fenceTags: FenceTags,
+  engine: string | undefined,
 ): FencedBlock | null {
   const sql = lines.join("\n").trim();
-  if (sql.length === 0 || !isQueryFenceTag(tag)) return null;
+  if (sql.length === 0 || !isQueryFenceTag(tag, fenceTags)) return null;
   // A block the model tagged for ANOTHER engine is not this run's deliverable (#396
   // review). `isQueryFenceTag` answers "is this a query", which is yes for `mysql` on
   // a PostgreSQL connection — and the recorder stamps the event with the CONNECTION's
   // dialect, so taking it would file the model's MySQL as PostgreSQL and report the
   // run as answered. An untagged fence and a bare `sql` name no engine and so cannot
   // contradict one; only an explicit engine can.
-  const named = fenceTagEngine(tag);
-  return named !== null && dialect !== undefined && named !== dialect ? null : { tag, sql };
+  const named = fenceTagEngine(tag, fenceTags);
+  return named !== null && engine !== undefined && named !== engine ? null : { tag, sql };
 }
 
 /**
@@ -164,6 +177,14 @@ function fencedBlock(
  *    `NO_STATEMENT` — marked there as SQL that may change data. Asking the shared
  *    predicate is what makes the agreement this module claims a fact.
  *
+ * Which tags hold a query, and which engine each names, is read from `fenceTags`: the
+ * fence tags of the catalog the run's engine is served from (`clientFenceTags`), the
+ * composition the rail reads too, so a provider package's id and aliases name its engine
+ * here as they do there. A block whose tag names an engine other than `connection.engine`
+ * is not this run's deliverable; with no `connection` no tag contradicts the draft, and an
+ * unfenced statement ends under `connection.dialect`'s grammar, the compatibility grammar
+ * when there is none.
+ *
  * Fail-closed on an unrecognised tag, exactly as the rail is: a run whose only block is
  * a `bash` script drafted no statement, and the verdict reads that as the shortfall it
  * is rather than recording a shell command as this run's SQL.
@@ -172,11 +193,15 @@ function fencedBlock(
  * line for line: a run cut off at its turn ceiling or its deadline ends mid-block,
  * and the half it had written is the half the user came for.
  */
-export function readPlanStatement(text: string, dialect?: DatabaseType): PlanStatementDraft {
+export function readPlanStatement(
+  text: string,
+  fenceTags: FenceTags,
+  connection?: PlanDraftConnection,
+): PlanStatementDraft {
   const { refusal, fences, plain } = closingProse(text);
   if (refusal !== null) return { kind: "refusal", detail: refusal };
   for (const fence of fences) {
-    const block = fencedBlock(fence.tag, fence.lines, dialect);
+    const block = fencedBlock(fence.tag, fence.lines, fenceTags, connection?.engine);
     if (block !== null) return { kind: "statement", sql: block.sql, tag: block.tag };
   }
 
@@ -184,7 +209,7 @@ export function readPlanStatement(text: string, dialect?: DatabaseType): PlanSta
   // only AFTER the fenced and refusal paths, which keeps every existing precedence
   // untouched: a fenced block still wins among several, and a refusal still wins over an
   // illustration the run declined to stand behind.
-  const unfenced = unfencedStatement(plain, dialect);
+  const unfenced = unfencedStatement(plain, connection?.dialect);
   return unfenced === null ? { kind: "absent" } : { kind: "statement", sql: unfenced, tag: undefined };
 }
 
