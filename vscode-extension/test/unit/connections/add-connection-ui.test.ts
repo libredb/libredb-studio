@@ -168,7 +168,7 @@ describe("addConnection", () => {
     assert.deepEqual([engines.title, engines.busy, engines.items.length], ["Add Connection", true, 0]);
     catalogue.resolve(CATALOG);
     await tick();
-    assert.deepEqual(labels(engines), ["MongoDB", "SQL Server", "MySQL", "PostgreSQL"]);
+    assert.deepEqual(labels(engines), ["MongoDB", "MySQL", "PostgreSQL", "SQL Server"]);
     assert.deepEqual([engines.busy, engines.step, engines.totalSteps], [false, 1, undefined]);
     assert.equal(engines.placeholder, "Choose a database engine");
     assert.deepEqual(engines.buttons, []);

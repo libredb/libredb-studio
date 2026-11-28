@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECTION_FORM, CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
+import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ICON_OUTPUT } from "../../scripts/marketplace-icon.mjs";
@@ -167,11 +167,15 @@ describe("the manifest", () => {
     assert.deepEqual(manifest.categories, ["Other"]);
   });
 
-  it("lists the first 29 enabled engines' labels in picker order as keywords, then SQL: the Marketplace takes at most 30", () => {
-    const labels = CONNECTION_PICKER_ORDER.filter((type) => ENABLED.includes(type)).map(
-      (type) => CONNECTION_FORM[type].label,
-    );
-    assert.deepEqual(manifest.keywords, [...labels.slice(0, 29), "SQL"]);
+  it("lists 29 distinct enabled engines' labels as keywords, then SQL: the Marketplace takes at most 30", () => {
+    // The keywords are search terms, kept by hand: the engines a person searches the Marketplace for, in no order the
+    // connection picker states (its order is by display name, and would drop SQLite, SQL Server and Redis here).
+    const labels = new Set(ENABLED.map((type) => CONNECTION_FORM[type as keyof typeof CONNECTION_FORM].label));
+    const engines = manifest.keywords.slice(0, -1) as string[];
+    assert.equal(engines.length, 29);
+    assert.equal(new Set(engines).size, 29);
+    for (const keyword of engines) assert.ok(labels.has(keyword), keyword);
+    assert.equal(manifest.keywords.at(-1), "SQL");
   });
 
   it("names the 128x128 Marketplace icon the build writes, and lets it into the VSIX", () => {
