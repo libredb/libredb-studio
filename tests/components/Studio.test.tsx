@@ -7,6 +7,7 @@ import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedEngineId } from "../helpers/generator-engine";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
 import { ChunkLoadError } from "@/lib/lazy";
@@ -569,6 +570,7 @@ const { default: Studio } = await import("@/components/Studio");
 const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } = await import(
   "../helpers/package-engine-capabilities"
 );
+const { SQL_EXPORT_REFUSED_SENTENCE } = await import("@/lib/export/result-export");
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
@@ -2124,6 +2126,75 @@ describe("Studio", () => {
     const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
     act(() => exportFn("csv"));
     expect(mockCreateObjectURL).not.toHaveBeenCalled();
+  });
+
+  /** A planted package engine's connection active in a catalog serving it, with one row of `users` on screen. */
+  function plantedExport(statesSqlWriting: boolean) {
+    const type = plantedEngineId();
+    const edits = statesSqlWriting
+      ? {}
+      : {
+          [type]: (engine: object) => {
+            (engine as Record<string, unknown>).sqlWriting = null;
+          },
+        };
+    const catalog = plantedClientCatalog([type], [], edits).client;
+    const connection = { id: `conn-${type}`, type, name: "Acme", createdAt: new Date("2026-01-01") };
+    connMgrOverride = { activeConnection: connection, connections: [connection] };
+    tabMgrOverride = {
+      currentTab: {
+        id: "tab-1",
+        name: "users",
+        query: "SELECT 1",
+        result: { rows: [{ id: 1, name: "it's" }], fields: ["id", "name"], rowCount: 1, executionTime: 1 },
+        isExecuting: false,
+        type: "sql",
+      },
+    };
+    render(<Studio />, { catalog });
+  }
+
+  /** The text of the `index`th blob the export handed the browser, its byte-order mark taken off. */
+  async function blobText(index: number): Promise<string> {
+    const blob = (mockCreateObjectURL.mock.calls[index] as unknown[])[0] as Blob;
+    return (await blob.text()).replace(/^\uFEFF/, "");
+  }
+
+  test("a provider package engine's results export downloads every format, written from its entry's SQL writing", async () => {
+    plantedExport(true);
+    const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
+    for (const format of ["markdown", "html", "json", "csv", "sql-insert", "sql-ddl"]) act(() => exportFn(format));
+    expect(mockCreateObjectURL).toHaveBeenCalledTimes(6);
+    expect(await blobText(0)).toContain("it's");
+    expect(await blobText(1)).toContain("<table");
+    expect(JSON.parse(await blobText(2))).toEqual([{ id: 1, name: "it's" }]);
+    expect(await blobText(3)).toBe("id,name\n1,it's");
+    expect(await blobText(4)).toBe(`INSERT INTO users ("id", "name") VALUES (1, 'it''s');`);
+    expect(await blobText(5)).toBe(`CREATE TABLE users (\n  "id" BIGINT,\n  "name" TEXT\n);`);
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  test("an engine whose entry states no SQL writing is refused its SQL export with Studio's sentence, and no file is written", async () => {
+    const writeText = mock((_text: string) => Promise.resolve());
+    const originalClipboard = Object.getOwnPropertyDescriptor(globalThis.navigator, "clipboard");
+    Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText }, configurable: true });
+    try {
+      plantedExport(false);
+      const exportFn = capturedBottomPanelProps.onExportResults as (format: string) => void;
+      const copyFn = capturedBottomPanelProps.onCopyResults as (format: string) => void;
+      act(() => exportFn("sql-insert"));
+      await act(async () => copyFn("sql-ddl"));
+      expect(mockCreateObjectURL).not.toHaveBeenCalled();
+      expect(writeText).not.toHaveBeenCalled();
+      const refusal = { title: "SQL export refused", description: SQL_EXPORT_REFUSED_SENTENCE, variant: "destructive" };
+      expect(mockToast.mock.calls).toEqual([[refusal], [refusal]]);
+      act(() => exportFn("csv"));
+      expect(mockCreateObjectURL).toHaveBeenCalledTimes(1);
+      expect(await blobText(0)).toBe("id,name\n1,it's");
+    } finally {
+      if (originalClipboard === undefined) Reflect.deleteProperty(globalThis.navigator, "clipboard");
+      else Object.defineProperty(globalThis.navigator, "clipboard", originalClipboard);
+    }
   });
 
   /**

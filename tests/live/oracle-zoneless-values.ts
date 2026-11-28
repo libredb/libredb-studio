@@ -39,6 +39,7 @@ import { randomBytes } from "node:crypto";
 import { OracleProvider } from "../../src/lib/db/providers/sql/oracle/index";
 import { buildResultExport } from "../../src/lib/export/result-export";
 import type { DatabaseConnection } from "../../src/lib/types";
+import { generatorEngine } from "../helpers/generator-engine";
 
 const ZONES = ["UTC", "Europe/Istanbul", "America/Los_Angeles"] as const;
 
@@ -181,7 +182,7 @@ async function probeServer(): Promise<string[]> {
         rows: JSON.parse(JSON.stringify(read.rows)) as Record<string, unknown>[],
         fields: read.fields,
         tabName: replay,
-        dialect: "oracle",
+        engine: generatorEngine("oracle"),
         columnTypes: read.columnTypes,
       });
       console.log(`export:\n${file.content}`);

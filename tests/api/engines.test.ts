@@ -90,7 +90,6 @@ const FORBIDDEN_KEYS = [
   "request",
   "sqlText",
   "grammar",
-  "sqlWriting",
   "migrationDdl",
   "maintenanceSpecs",
   "seedOnly",

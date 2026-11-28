@@ -52,6 +52,7 @@ import { mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import type { ManagedConnection } from "@/lib/seed";
 import type { DatabaseConnection } from "@/lib/types";
 import { fakeTextScrub } from "../helpers/mcp-fixtures";
+import { generatorEngine } from "../helpers/generator-engine";
 
 // An MCP statement runs through the host core, so this script installs it once, as a test's composition root does.
 installHostCore(createHostCore(), "test");
@@ -338,7 +339,7 @@ async function main(): Promise<void> {
       rows: JSON.parse(JSON.stringify(dense.rows)) as Record<string, unknown>[],
       fields: dense.fields,
       tabName: REPLAY,
-      dialect: "oracle",
+      engine: generatorEngine("oracle"),
       columnTypes: dense.columnTypes,
     });
     let replayed = "replayed";

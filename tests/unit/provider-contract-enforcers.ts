@@ -1804,6 +1804,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a shared function is bound by its vocabulary name, never by an engine",
         "every committed declaration names a shared block or one of the engine-own functions",
       ],
+      "tests/unit/db/sql-writing/from-entry.test.ts": [
+        "a package engine's SQL writing in shared names is composed from its entry as the server composes it",
+        "an entry naming a function Studio does not hold is refused by name",
+      ],
       "tests/unit/lib/provider-host/sql-writing-names.test.ts": [
         "an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none",
       ],
@@ -3350,6 +3354,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-106": {
     tests: {
       "tests/unit/lib/query-generators-from-entry.test.ts": ["an entry with no generator offers none, by name"],
+      "tests/unit/lib/export/result-export.test.ts": [
+        "an engine whose entry states no SQL writing writes every format but SQL, and refuses the SQL forms by name",
+      ],
       "tests/hooks/use-tab-manager.test.ts": [
         "an engine whose SQL forms Studio does not run opens no tab, and says why",
       ],
@@ -3814,6 +3821,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "tests/unit/lib/query-generators-from-entry.test.ts": [
         "every bundled engine's SQL forms from its entry are its composed row",
+      ],
+      "tests/unit/db/sql-writing/from-entry.test.ts": [
+        "every bundled engine's SQL writing from its entry is its row of Studio's SQL writing",
       ],
       "tests/api/engines.test.ts": [
         "the engine catalog answers 401 without a session",

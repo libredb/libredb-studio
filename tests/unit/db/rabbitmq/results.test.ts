@@ -32,6 +32,7 @@ import { RABBITMQ_BODY_PREFIX_BYTES } from "@/lib/db/providers/stream/rabbitmq/l
 import { parseReadRequest } from "@/lib/db/providers/stream/rabbitmq/request";
 import { buildReadResult, RABBITMQ_RESULT_FIELDS } from "@/lib/db/providers/stream/rabbitmq/results";
 import { buildResultExport } from "@/lib/export/result-export";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 const offsetHeader = (offset: bigint) => ({
@@ -219,7 +220,7 @@ describe("streams of large messages, through export", () => {
     expect(again.from).toEqual({ kind: "offset", value: next });
     expect(next > base + BigInt(30)).toBe(true);
 
-    const source = { rows: result.rows, fields: result.fields, tabName: "orders", dialect: "rabbitmq" as const };
+    const source = { rows: result.rows, fields: result.fields, tabName: "orders", engine: generatorEngine("rabbitmq") };
     const csv = buildResultExport("csv", source).content;
     expect(csv).toContain("9007199254740993");
     expect(csv).toContain(String(fiveMiB));

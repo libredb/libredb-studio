@@ -57,6 +57,7 @@ import { IMPORT_NO_TARGET, importRefusal } from "@/components/DataImportModal";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { DATABEND_DEFAULT_PORT } from "@/lib/db/providers/sql/databend/connection-options";
 import { buildResultExport } from "@/lib/export/result-export";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 // ============================================================================
 // A fake query server
@@ -1627,7 +1628,7 @@ describe("the label, the export writer, the parameter refusal, Explain and the i
         rows: [{ c: "x" }],
         fields: ["c"],
         tabName: "users",
-        dialect: "databend",
+        engine: generatorEngine("databend"),
         columnTypes: { c: type },
       }).content;
     expect(skipped("Nullable(Map(String, Int32))")).toBe(

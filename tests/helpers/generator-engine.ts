@@ -1,6 +1,7 @@
 /**
  * The engines the query generators' tests hand a generator (`GeneratorEngine`, src/lib/db/query-generators/types.ts):
- * a bundled engine as the browser holds it, and planted package engines whose SQL generator forms are their own.
+ * a bundled engine as the browser holds it, and planted package engines whose SQL generator forms are their own. The
+ * result export's and the SQL writing's tests read the same served engine (`ResultExportSource.engine`, `sqlWritingOf`).
  *
  * `generatorEngine` reads the browser's copy of the bundled catalog, the composed catalog's canonical text parsed back
  * as `fetch` hands the page the body of GET /api/engines, once per test file, so a generator test reads the forms the

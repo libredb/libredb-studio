@@ -14,6 +14,7 @@
  * as text under float and non-float columns. Its two non-string declarations are left out,
  * because `columnTypes` carries strings only.
  */
+import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { buildResultExport, type ResultExportSource } from "@/lib/export/result-export";
 import type { DatabaseType } from "@/lib/types";
 
@@ -405,6 +406,10 @@ function typed(declared: string | undefined): Pick<ResultExportSource, "columnTy
 
 export function renderExportGolden(type: string | undefined): string {
   const dialect = type as DatabaseType | undefined;
+  // The entry the legacy record's client facts hold by reference, so a child that mocks the generated module reads its
+  // sentinel entries here too, and no catalog is loaded to read it.
+  const engine =
+    dialect === undefined ? undefined : { id: dialect, client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] } };
   const lines: string[] = [];
   const line = (call: string, build: () => string) => {
     let result: string;
@@ -415,10 +420,8 @@ export function renderExportGolden(type: string | undefined): string {
     }
     lines.push(`${call} => ${result}`);
   };
-  const exported = (
-    format: "sql-insert" | "sql-ddl" | "csv",
-    source: Omit<ResultExportSource, "dialect" | "tabName">,
-  ) => buildResultExport(format, { ...source, dialect, tabName: "t" }).content;
+  const exported = (format: "sql-insert" | "sql-ddl" | "csv", source: Omit<ResultExportSource, "engine" | "tabName">) =>
+    buildResultExport(format, { ...source, engine, tabName: "t" }).content;
 
   const runnerZone = process.env.TZ;
   process.env.TZ = "Asia/Tokyo";

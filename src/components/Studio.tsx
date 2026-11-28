@@ -43,6 +43,7 @@ import {
   resultExportFileName,
   type ResultExportFormat,
   type ResultExportSource,
+  SqlExportRefusedError,
 } from "@/lib/export/result-export";
 import { downloadText } from "@/lib/export/download";
 import { writeToClipboard } from "@/components/copy-button";
@@ -962,7 +963,7 @@ export default function Studio() {
         // The statement that fetched the tab's own rows names their table when it reads
         // exactly one (#1386); a run's rows were fetched by no statement of this tab.
         query: hydrated === null ? tabMgr.currentTab.resultQuery : undefined,
-        dialect: conn.activeConnection?.type,
+        engine: activeEngine ?? undefined,
         // The types the engine declared for THIS result, which is what the DDL form
         // writes when they are there — the only source for a computed column.
         columnTypes: source.columnTypes,
@@ -974,17 +975,28 @@ export default function Studio() {
       tabMgr.currentTab.resultQuery,
       maskingConfig,
       effectiveMasking,
-      conn.activeConnection?.type,
+      activeEngine,
     ],
   );
 
+  /**
+   * The file `format` writes of the rows on screen, or null where there is none: no result, or a SQL form of an engine
+   * whose catalog entry states no SQL writing, which is refused with a toast carrying Studio's sentence so neither
+   * Export nor Copy writes anything. Any other error is raised.
+   */
   const buildResultFile = useCallback(
     (format: ResultExportFormat, hydrated: AgentArtifactHydration | null, csvDelimiter?: CsvDelimiter) => {
       const source = buildExportSource(hydrated);
       if (source === null) return null;
-      return buildResultExport(format, { ...source, csvDelimiter });
+      try {
+        return buildResultExport(format, { ...source, csvDelimiter });
+      } catch (error) {
+        if (!(error instanceof SqlExportRefusedError)) throw error;
+        toast({ title: "SQL export refused", description: error.message, variant: "destructive" });
+        return null;
+      }
     },
-    [buildExportSource],
+    [buildExportSource, toast],
   );
 
   const exportResults = useCallback(

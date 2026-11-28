@@ -410,13 +410,15 @@ function StudioWorkspaceView({
       query: tabMgr.currentTab.resultQuery,
       // Was missing from this callback's dependencies, so a SQL export written
       // after the host switched connections quoted its literals for whichever
-      // engine happened to be active on the first render.
-      dialect: conn.activeConnection?.type,
+      // engine happened to be active on the first render. The library's catalog
+      // serves only bundled engines, each stating its SQL writing, so no SQL form
+      // is refused here.
+      engine: activeEngine ?? undefined,
       // The host's own declared column types (`use-query-adapter` carries them),
       // which the DDL form prefers over a type guessed from a value.
       columnTypes: tabMgr.currentTab.result.columnTypes,
     };
-  }, [tabMgr.currentTab, conn.activeConnection?.type]);
+  }, [tabMgr.currentTab, activeEngine]);
 
   const buildResultFile = useCallback(
     (format: ResultExportFormat, csvDelimiter?: CsvDelimiter) => {

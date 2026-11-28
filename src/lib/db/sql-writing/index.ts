@@ -14,7 +14,8 @@
  * edited in its file under src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function
  * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS` under its engine. `composeSharedSqlWriting` composes
  * the row of an engine Studio holds no function of its own for, a package's engine among them, from the shared
- * functions alone, reading no table keyed by engine id.
+ * functions alone, reading no table keyed by engine id. The browser reads an engine's row from its catalog entry with
+ * `sqlWritingOf`, never by its type.
  */
 import type { SharedSqlWritingFunction, SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
@@ -282,7 +283,7 @@ function sharedFunction<S extends SqlWritingSlot>(
  * the name, which `boundFunction` refuses by name where `functions` holds none. No vocabulary name is a slot's own name
  * (tests/unit/db/sql-writing/compose.test.ts), so an engine's own name is never read as a shared one.
  */
-function engineBinder(id: DatabaseType, functions: SqlWritingFunctions): Binder {
+function engineBinder(id: string, functions: SqlWritingFunctions): Binder {
   return (slot, name) => sharedFunction(functions, slot, name) ?? boundFunction(id, OWN_TABLES[slot](functions), name);
 }
 
@@ -404,11 +405,7 @@ function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot, a name it
  * holds only at another slot included.
  */
-export function composeSqlWriting(
-  id: DatabaseType,
-  entry: SqlWritingEntry,
-  functions: SqlWritingFunctions,
-): SqlWritingSpec {
+export function composeSqlWriting(id: string, entry: SqlWritingEntry, functions: SqlWritingFunctions): SqlWritingSpec {
   return composeWith(entry, engineBinder(id, functions));
 }
 
@@ -453,4 +450,44 @@ export const SQL_WRITING: Readonly<Record<DatabaseType, SqlWritingSpec>> = Objec
 export function sqlWritingFor(type: string | undefined): SqlWritingSpec {
   if (type === undefined) return NO_CONNECTION_SQL_WRITING;
   return typeIdRow(SQL_WRITING, type);
+}
+
+/**
+ * What `sqlWritingOf` reads of an engine: its id and its catalog entry's SQL writing, each function as its name, null
+ * where it states none. A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts)
+ * is one. Declared here rather than in ./types, a leaf that imports nothing but Studio's own types
+ * (tests/unit/db/sql-writing/seam.test.ts).
+ */
+export interface SqlWritingEngine {
+  readonly id: string;
+  readonly client: { readonly sqlWriting: SqlWritingEntry | null };
+}
+
+/**
+ * Each entry's composed SQL writing row, keyed by the frozen SQL writing object its catalog entry holds and then by the
+ * engine's id, so an engine's row is composed once per entry, and a later catalog holding other writing for the same id
+ * never reads a row composed from earlier names.
+ */
+const COMPOSED_WRITING = new WeakMap<object, Map<string, SqlWritingSpec>>();
+
+/**
+ * `engine`'s SQL writing row: Studio's no-connection row for undefined, null where its catalog entry states none, and
+ * otherwise its row composed by `composeSqlWriting` from its entry under its id and Studio's SQL writing function
+ * table, once per entry. A package's entry names only shared functions (docs/providers/CONTRACT.md, clause S-16), so it
+ * composes as a bundled engine stating the same names does.
+ *
+ * @throws {Error} `composeSqlWriting`'s sentence naming the engine and the name, for a name Studio holds no function for
+ * under the engine's id: a host defect, since the server's admission refuses it first.
+ */
+export function sqlWritingOf(engine: SqlWritingEngine | undefined): SqlWritingSpec | null {
+  if (engine === undefined) return NO_CONNECTION_SQL_WRITING;
+  const entry = engine.client.sqlWriting;
+  if (entry === null) return null;
+  const composed = COMPOSED_WRITING.get(entry) ?? new Map<string, SqlWritingSpec>();
+  const known = composed.get(engine.id);
+  if (known !== undefined) return known;
+  const row = composeSqlWriting(engine.id, entry, SQL_WRITING_FUNCTIONS);
+  composed.set(engine.id, row);
+  COMPOSED_WRITING.set(entry, composed);
+  return row;
 }

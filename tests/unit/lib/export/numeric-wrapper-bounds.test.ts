@@ -6,7 +6,8 @@
  * merely matches: a capture as long as the type, `^(.*)$`, matches its own capture forever, and a group that can be
  * absent answers no type at all. Each child plants such a wrapper on clickhouse, as a declaration states it: through a
  * stub of the generated SQL writing the rows are composed from, the shipped record with clickhouse's numeric wrapper
- * replaced by a source and no flags. Without the bound the first
+ * replaced by a source and no flags, whose clickhouse entry the case hands the export as the engine's catalog entry
+ * holds it. Without the bound the first
  * case turns the loop until the spawn timeout kills the child within seconds, and the second throws a TypeError on the
  * absent capture, so each case fails by its exit. The child holds a referenced interval, so it cannot exit early
  * (tests/helpers/bounded-node-child.ts).
@@ -18,11 +19,16 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
+import type { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { buildResultExport } from "@/lib/export/result-export";
 import { type BoundedChild, boundedChild } from "../../../helpers/bounded-node-child";
 
+/** The generated SQL writing's specifier, which the child's bundle resolves to the planted stub. */
+const GENERATED = "@/lib/db/engine-catalog/sql-writing.generated";
+
 interface ChildDeps {
   readonly buildResultExport: typeof buildResultExport;
+  readonly BUNDLED_SQL_WRITING: typeof BUNDLED_SQL_WRITING;
 }
 
 const SOURCE = path.join(import.meta.dir, "..", "..", "..", "..", "src");
@@ -55,18 +61,21 @@ function plantedClickhouse(source: string): string {
 function childPlanting(label: string, source: string): BoundedChild {
   return boundedChild({
     label,
-    imports: [{ from: path.join(SOURCE, "lib", "export", "result-export.ts"), names: ["buildResultExport"] }],
+    imports: [
+      { from: path.join(SOURCE, "lib", "export", "result-export.ts"), names: ["buildResultExport"] },
+      { from: GENERATED, names: ["BUNDLED_SQL_WRITING"] },
+    ],
     runCase: (deps: ChildDeps): string =>
       deps.buildResultExport("csv", {
         rows: [{ x: "-Infinity" }],
         fields: ["x"],
         tabName: "t",
-        dialect: "clickhouse",
+        engine: { id: "clickhouse", client: { sqlWriting: deps.BUNDLED_SQL_WRITING.clickhouse } },
         columnTypes: { x: "Float64" },
       }).content,
     heapLimitMiB: 256,
     timeoutMs: 10_000,
-    stubs: [{ specifier: "@/lib/db/engine-catalog/sql-writing.generated", source: plantedClickhouse(source) }],
+    stubs: [{ specifier: GENERATED, source: plantedClickhouse(source) }],
   });
 }
 
