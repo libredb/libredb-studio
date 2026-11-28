@@ -14,7 +14,7 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
-import { admittedFor, admittedManifest } from "./package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine } from "./package-catalog";
 
 /** The code a planted refused package is refused with. */
 export const PLANTED_REFUSAL_CODE = "PROVIDER_LOAD_FAILED";
@@ -29,11 +29,14 @@ export interface PlantedClientCatalog {
 
 /**
  * The bundled engines, then one admitted package per id of `served`, each serving that engine; and one refused package
- * per id of `unavailable`, each naming that engine and refused with `PLANTED_REFUSAL_CODE`.
+ * per id of `unavailable`, each naming that engine and refused with `PLANTED_REFUSAL_CODE`. `edits` holds, by served
+ * id, the edit applied to that engine's minimal manifest before it is admitted (`admittedManifest`), so its entry is
+ * still composed from its declaration.
  */
 export function plantedClientCatalog(
   served: readonly string[],
   unavailable: readonly string[] = [],
+  edits: Readonly<Record<string, (engine: EditableEngine) => void>> = {},
 ): PlantedClientCatalog {
   const refused = unavailable.map(
     (id): RefusedForCatalog => ({
@@ -44,7 +47,9 @@ export function plantedClientCatalog(
     }),
   );
   const server = composeServerCatalog(
-    served.map((id) => admittedFor(`acme-served-${id}`, admittedManifest(id))),
+    served.map((id) =>
+      admittedFor(`acme-served-${id}`, admittedManifest(id, Object.hasOwn(edits, id) ? edits[id] : undefined)),
+    ),
     refused,
     STUDIO_GRANT_REGISTER,
   );

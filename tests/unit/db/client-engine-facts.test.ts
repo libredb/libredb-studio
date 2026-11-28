@@ -29,7 +29,8 @@ import {
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
+import { ENGINE_FACETS } from "@/lib/db/engine-facets";
+import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -52,6 +53,7 @@ const CLIENT_KEYS = [
   "editor",
   "languageConfirmation",
   "location",
+  "monitoring",
   "objectModel",
 ];
 
@@ -247,6 +249,11 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
     expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(true);
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
+    const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
+    const panelCount = Object.keys(clients[0].monitoring).length;
+    expect(offered.some((panels) => panels.length === panelCount)).toBe(true);
+    expect(offered.some((panels) => panels.length === 0)).toBe(true);
+    expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
     // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.
     for (const { editor } of clients) {
       expect(editor.queryDialect === null).toBe(editor.dialect === null);
@@ -292,6 +299,7 @@ describe("client engine facts", () => {
     expect(rich.languageConfirmation).toEqual({ name: data.name, confirmation: data.confirmation });
     expect(Object.keys(rich.languageConfirmation ?? {}).sort()).toEqual(["confirmation", "name"]);
     expect(rich.objectModel).toEqual(PLANTED_MODEL as never);
+    expect(rich.monitoring).toEqual(manifests.rich.engines[0].facets.monitoring);
     expect(rich.connection.credentialWarnings).toEqual([{ kind: "no-secret", message: texts.warning }]);
     expect(rich.connection.form.fieldRules.map(({ field, check }) => [field, check])).toEqual([
       ["host", null],
@@ -305,6 +313,24 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client).toStrictEqual(
       projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration]).acmeclientnosql,
     );
+  });
+
+  test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect([id, record.client.monitoring]).toEqual([id, ENGINE_FACETS[id as keyof typeof ENGINE_FACETS].monitoring]);
+      expect([id, Object.isFrozen(record.client.monitoring)]).toEqual([id, true]);
+    }
+    const { catalog } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
+    const planted = ["acmeclientplain", "acmeclientrich", "acmeclientnosql"];
+    for (const id of planted) {
+      const record = recordOf(catalog, id);
+      expect([id, record.client.monitoring]).toEqual([id, servedPackage(record).session.panels]);
+      expect([id, Object.isFrozen(record.client.monitoring)]).toEqual([id, true]);
+    }
+    // Vacuity: a planted package offers a panel and leaves another not offered.
+    const states = Object.values(recordOf(catalog, "acmeclientplain").client.monitoring);
+    expect(states).toContain("offered");
+    expect(states).toContain("not-offered");
   });
 
   test("the client facts hold no grammar, no claim request and no language part but the confirmation part", () => {
@@ -368,6 +394,7 @@ describe("client engine facts", () => {
       binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
       queryEditor,
       statementLanguageData: null,
+      monitoring: declaration.facets.monitoring,
       objectModel: null,
     };
     // The source as it stands composes: each refusal below is the one key it lacks.
