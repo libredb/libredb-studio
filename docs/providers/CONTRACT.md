@@ -536,7 +536,7 @@ An object member whose value is `undefined` is left out on encode, as JSON leave
 ## Errors
 
 A failed call answers, beside its words, an error record of closed fields a reader can branch on, whose shape and vocabularies `@libredb/provider-sdk/errors` exports.
-A provider raises an error class and never writes a record: Studio's core reads each error into one.
+A legacy provider raises an error class and a provider package throws the value `providerError` returns (E-9); neither writes the record a reader receives, which Studio's core reads from each error.
 
 ### E-1 (normative): A provider raises only the kinds a provider may raise
 
@@ -564,9 +564,9 @@ A record holds no message, detail, statement or identifier of the error.
 The host marks not-sent every failure of a provider's connect and every console call it refuses before making it.
 A provider claims not-sent only by raising `refused-before-send`, by taking its connection or session through `checkoutPhase` before it sends anything (a deadline the checkout meets becomes a `ConnectionError` naming the wait), or by raising `transaction-lost` with `beforeSend` for a call on a held transaction whose session it found already ended.
 
-### E-6 (informative): No error carries a session state or an engine code yet
+### E-6 (informative): No error carries a session state yet
 
-`sessionState` and `engineCode` are defined and read, and no error carries either yet.
+`sessionState` is defined and read, and no error carries one yet; only a provider package's error carries an `engineCode` (E-9).
 
 ### E-7 (normative): A driver error row maps into the record
 
@@ -578,6 +578,12 @@ The record keeps the SQLSTATE the driver reported.
 
 An answer's `retryable` is advice to a person that trying again may help.
 No host, client, agent or MCP component resends a request because of it, for a write and a billed read alike.
+
+### E-9 (normative): A provider package raises a kind as data
+
+A provider package raises an error of a kind by throwing the value `providerError` of `@libredb/provider-sdk/errors` returns, its kind one of `PROVIDER_ERROR_KINDS`, and core reads the kind, the outcome and the codes from that value alone.
+Any other value a package throws is `internal`, and so is a value whose record holds a member or a value outside the SDK's vocabulary.
+A package claims not-sent only where E-5 allows a provider to claim it.
 
 ## SQL grammar
 
@@ -1251,7 +1257,7 @@ The host core's execute, cancel, end of a scope, transaction, tree, source, main
 
 Where no register row grants an engine its own words (M-84), a package's error, from its open, its health read, its execute, its transaction calls, its cancel, its tree read, its source read, a monitoring panel or pool statistics read, or a maintenance run or preview, reaches the client only as Studio's sentence naming its code, its warnings only as Studio's sentence naming their count, and the sentences of its tree, source, monitoring panel, maintenance run and maintenance preview answers only as Studio's sentence.
 The package's own words then go only to the server's log, each error, warning and sentence logged once through core's scrub of the connection, and a refusal of what the package answered is the package's defect on every grant, logged naming the rule and the pointer and answered naming the rule, with the pointer only where a row grants the package's words and then through core's scrub: a malformed batch or row, a refinement its open answered that the host refuses, an execute answer member that `checkExecuteAnswer` refuses as `execute-answer-unreadable` (its result list, its first result's columns or row count, its execution time, its warning list or a warning, each list at most its member's `ANSWER_LIST_MAX` long and read up to its first hole), a tree answer that `checkTreeAnswer` refuses as `tree-answer-unreadable`, a source answer that `checkSourceAnswer` refuses as `source-answer-unreadable`, a transaction answer, or the session state a statement sent inside a transaction answered, that `checkTransactionAnswer` or `checkTransactionStatement` refuses as `transaction-answer-unreadable`, or a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of scope answer that its SDK check refuses (`panel-answer-unreadable`, `pool-stats-answer-unreadable`, `health-answer-unreadable`, `maintenance-run-answer-unreadable`, `maintenance-preview-answer-unreadable`, `cancel-answer-unreadable`, `end-scope-answer-unreadable`).
-A package's open that fails is answered as a not-sent connection error, in Studio's sentence naming its code where no row grants its words and in its own words through core's scrub where one does.
+A package's open that fails is answered not-sent, as the error of the kind it raised (E-9) or else as a connection error, in Studio's sentence naming its code where no row grants its words and in its own words through core's scrub where one does.
 
 ### C-114 (normative): A package carries its drivers bundled into its own modules
 

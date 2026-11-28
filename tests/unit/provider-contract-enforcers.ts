@@ -1554,6 +1554,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
   },
+  "E-9": {
+    tests: {
+      "packages/provider-sdk/tests/errors/provider-error.test.ts": [
+        "providerError carries one provider kind as a frozen record under the registered symbol, and refuses anything else by member name",
+      ],
+      "tests/unit/lib/db/error-record.test.ts": [
+        "a package's thrown record is read for its kind, outcome and codes, and anything else is internal",
+      ],
+    },
+  },
   "S-1": {
     tests: {
       "packages/provider-sdk/tests/sql/grammar.test.ts": [
@@ -3682,6 +3692,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's cancel failure is answered by its grant, and a refused cancel or end of scope answer as the package's defect on both grants",
         "a package's transaction failure is answered by its grant, and a refused transaction answer as the package's defect on both grants",
         "packageFailureAnswer answers a legacy record's failure as raised, a Studio failure as itself, a package's host defect as its defect on both grants, and a package's open failure as a not-sent connection error by grant",
+        "a package's authentication failure on open answers AUTH_ERROR not-sent, in Studio's sentence where no row grants its words",
         "the log line of a refusal of what the package answered names the package as its author, never Studio",
         "a code-only package's defect names each rule it broke once, and the close failures of a refused answer go to its one log line only, through core's scrub",
         "a granted package's refused member name reaches its client and the log only through core's scrub, on an execute and a tree read",
