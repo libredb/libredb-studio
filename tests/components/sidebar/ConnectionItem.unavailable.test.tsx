@@ -11,7 +11,7 @@ import { ConnectionsList } from "@/components/sidebar/ConnectionsList";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
-import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
+import { PACKAGE_ENGINE_ICON, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
@@ -141,12 +141,25 @@ describe("a sidebar row for a connection whose type names no provider", () => {
 
 describe("a sidebar row for a connection of a served package engine, or of an engine only refused packages name", () => {
   const planted = plantedClientCatalog(["acmeview"], ["acmeviewgone"]);
+  const acmeview = { ...postgres, id: "a-1", name: "Acme View", type: "acmeview" } as unknown as DatabaseConnection;
   const acmeviewgone = {
     ...postgres,
     id: "g-1",
     name: "Acme Gone",
     type: "acmeviewgone",
   } as unknown as DatabaseConnection;
+
+  test("a planted package engine's active connection renders the sidebar row with the neutral icon, no marker, and Edit and Duplicate", () => {
+    const { row } = renderItem(acmeview, planted.client, true);
+
+    expect(within(row).getByText("Acme View")).toBeTruthy();
+    expect(within(row).queryByText("Unavailable")).toBeNull();
+    expect(row.querySelector("svg")?.outerHTML).toBe(
+      renderToStaticMarkup(createElement(PACKAGE_ENGINE_ICON, { className: "w-3 h-3" })),
+    );
+    expect(within(row).getByRole("button", { name: "Edit connection" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Duplicate connection" })).toBeTruthy();
+  });
 
   test("a connection of an engine only refused packages name is marked with the server's sentence and offers no Edit or Duplicate", () => {
     const { row } = renderItem(acmeviewgone, planted.client);
