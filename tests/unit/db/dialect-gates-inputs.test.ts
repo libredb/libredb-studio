@@ -1,7 +1,7 @@
 /**
  * The row-menu gates over the inputs the dialect registry did not exist for, each answered as before it
- * (vector-family spec 3.8): a dialect declared beside SQL, a dialect only a host's own declaration can name, and
- * capabilities that have not arrived.
+ * (vector-family spec 3.8): a dialect declared beside SQL, a dialect with no record of Studio's, which a host's own
+ * declaration or a provider package's own dialect names, and capabilities that have not arrived.
  */
 import { describe, expect, test } from "bun:test";
 import {

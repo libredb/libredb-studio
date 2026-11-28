@@ -6,8 +6,8 @@
  * Studio must hold read at run time from Studio's own tables, so no engine id, driver or dialect name of Studio's is
  * written here:
  * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
- * - `acmecapsdialect`: the first query dialect Studio holds, its row, tab editor and editor language copied from
- *   Studio's catalog so the composition admits it, and the first explain format Studio holds;
+ * - `acmecapsdialect`: the first query dialect Studio's bundled catalog states, its row, tab editor and editor language
+ *   copied from Studio's catalog so the composition admits it, and the first explain format Studio holds;
  * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, a row action, a walk
  *   scope and a masked kind;
  * - `acmecapstree`: an object model of one container level and one writable relation kind with columns, the one the
@@ -154,13 +154,16 @@ export const PLANTED_TREE_MODEL: ObjectModel = modelOf({
 /** The model `acmecapsbare` declares: no container level and no object kind, every member at its absence. */
 export const PLANTED_BARE_MODEL: ObjectModel = modelOf({});
 
-/** The name and row of the first query dialect Studio holds, read at run time. */
+/** The name and row of the first query dialect Studio's bundled catalog states, read at run time. */
 export function heldDialect() {
-  const name = STUDIO_HELD_NAMES.queryDialects[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
+  const name = Object.keys(BUNDLED_QUERY_DIALECTS)[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
   return { name, row: BUNDLED_QUERY_DIALECTS[name] };
 }
 
-/** `engine` stating the first query dialect Studio holds, with Studio's row, tab editor and editor language for it. */
+/**
+ * `engine` stating the first query dialect Studio's bundled catalog states, with Studio's row, tab editor and editor
+ * language for it.
+ */
 function withHeldDialect(engine: EditableEngine): void {
   const { name, row } = heldDialect();
   const { monacoId } = BUNDLED_DIALECT_EDITORS[name];

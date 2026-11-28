@@ -613,11 +613,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer",
       ],
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "admission refuses a declared query dialect, Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
+        "admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
         "admission admits every such name a legacy declaration states",
       ],
       "tests/unit/lib/db/studio-held-names.test.ts": [
-        "Studio's held names are its dialect rows, its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
+        "Studio's held names are its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
         "every name a committed declaration states is one Studio holds",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
@@ -650,12 +650,23 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer",
       ],
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "admission refuses a declared query dialect, Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
+        "admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
         "admission admits every such name a legacy declaration states",
+        "a package's own query dialect and tab type are admitted as its data",
+      ],
+      "tests/unit/lib/provider-host/held-names.test.ts": [
+        "the dialect is not a held name; the Monaco language and the query language are",
       ],
       "tests/unit/lib/db/studio-held-names.test.ts": [
-        "Studio's held names are its dialect rows, its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
+        "Studio's held names are its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
         "every name a committed declaration states is one Studio holds",
+        "the dialect is not a held name; the Monaco language and the query language are",
+      ],
+      "tests/unit/lib/provider-host/boot.test.ts": [
+        "a package's own query dialect is admitted at boot and served with its row, its tabs opening under its name",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a record's own query dialect is answered as the name its entry states",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "editor.dialect is the provider's query dialect with its QUERY_DIALECTS row",
@@ -682,6 +693,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect",
+        "a package's dialect named as a bundled one with another row, or its tab type in another editor, is a catalog conflict",
       ],
     },
     schema: [
@@ -1592,7 +1604,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer",
       ],
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "admission refuses a declared query dialect, Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
+        "admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
         "admission admits every such name a legacy declaration states",
       ],
       "tests/unit/editor/editor-language-registry.test.ts": [
@@ -1888,11 +1900,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold",
       ],
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "admission refuses a declared query dialect, Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
+        "admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer",
         "admission admits every such name a legacy declaration states",
       ],
       "tests/unit/lib/db/studio-held-names.test.ts": [
-        "Studio's held names are its dialect rows, its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
+        "Studio's held names are its editor languages, the formatter languages its declarations state, its explain strategies and its query languages' tab types",
         "every name a committed declaration states is one Studio holds",
       ],
       "tests/unit/editor/editor-language-registry.test.ts": [

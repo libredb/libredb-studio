@@ -154,9 +154,11 @@
  * declarations state (src/lib/db/editor-language/index.ts).
  *
  * Every built declaration is held to the names Studio holds, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts),
- * the tables admission holds a package engine to: a declaration stating an explain format, query dialect, query
- * language, Monaco language or formatter language none holds stops this script by engine and pointer, as the schema
- * stopped it while it listed Studio's names. The explain formats and the query languages are code tables, the explain
+ * the four tables admission and this script share: a declaration stating an explain format, query language, Monaco
+ * language or formatter language none holds stops this script by engine and pointer, as the schema stopped it while it
+ * listed Studio's names. This script also holds a declaration's query dialect to `QUERY_DIALECTS` itself
+ * (`unrowedDialectPointers`), which admission does not, since a package names its own dialect (clause M-50); its
+ * pointer follows the held names' pointers. The explain formats and the query languages are code tables, the explain
  * strategies and the tab types. The dialects, the Monaco languages and the formatter languages are projected from the
  * committed declarations themselves, so for those the check holds a declaration to the committed projection, and
  * Studio's code holds the names further: a dialect by the provider's typed capabilities, a Monaco language by the type
@@ -192,6 +194,7 @@ import type { AgentStatisticsReading } from "../src/lib/agent/schema-stats";
 import type { AgentProfileComposition } from "../src/lib/agent/table-profile";
 import { SHIPPED_DATABASE_TYPES } from "../src/lib/db/compatibility";
 import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS } from "../src/lib/db/migration-ddl";
+import { QUERY_DIALECTS } from "../src/lib/db/query-dialects";
 import { composeSqlEngineGenerators, SQL_GENERATOR_FUNCTIONS } from "../src/lib/db/query-generators";
 import { STUDIO_HELD_NAMES } from "../src/lib/db/studio-held-names";
 import type { ProviderCapabilities } from "../src/lib/db/types";
@@ -498,7 +501,8 @@ export function buildAgentOverlay(
  * states for it and from its provider's capabilities.
  *
  * @throws {Error} When `authored` names another engine id than `type`, each refusal of the members it builds, and, naming
- * the engine and every pointer, when the declaration states a name Studio does not hold (`unheldNamePointers`).
+ * the engine and every pointer, when the declaration states a name Studio does not hold (`unheldNamePointers`) or a
+ * query dialect Studio holds no row for (`unrowedDialectPointers`).
  */
 export function buildEngineDeclaration(
   type: DatabaseType,
@@ -556,11 +560,21 @@ export function buildEngineDeclaration(
     mcp: authored.mcp,
     safeguards: authored.safeguards,
   };
-  const unheld = unheldNamePointers(declaration, STUDIO_HELD_NAMES);
+  const unheld = [...unheldNamePointers(declaration, STUDIO_HELD_NAMES), ...unrowedDialectPointers(declaration)];
   if (unheld.length > 0) {
     throw new Error(`${type}: the declaration states a name Studio does not hold at ${unheld.join(", ")}`);
   }
   return declaration;
+}
+
+/**
+ * The pointer of `declaration`'s query dialect when Studio holds no row for it in `QUERY_DIALECTS`, as an own key. A
+ * legacy declaration's dialect is held to the committed projection's rows here, which a package's is not: a package
+ * names its own dialect, with its row as its data (clause M-50).
+ */
+function unrowedDialectPointers(declaration: EngineDeclaration): readonly string[] {
+  const { dialect } = declaration.editor;
+  return dialect === null || Object.hasOwn(QUERY_DIALECTS, dialect.name) ? [] : ["/editor/dialect/name"];
 }
 
 /** A declaration's bytes: two-space JSON and a final newline. */

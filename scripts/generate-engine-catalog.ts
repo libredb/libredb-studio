@@ -782,7 +782,7 @@ export function renderEditorFacts(facts: EditorFacts): string {
  * The text of the generated query editor module for `facts`: a header and three frozen records with no annotation, the
  * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by src/lib/editor/dialect-editors.ts,
  * and the editor languages, read by src/lib/db/editor-language/index.ts; each reader types its record over Studio's own
- * key set, and src/lib/db/studio-held-names.ts reads the dialects' and the editor languages' keys.
+ * key set, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
  */
 export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
   return [

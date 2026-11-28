@@ -512,7 +512,8 @@ export type TypedConfirmationAsk =
  * (`src/lib/db/query-dialects.ts`), false for every dialect there. It is read beside `"json"` only: the language is
  * first, so a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its
  * count. The asymmetry is kept on purpose, because changing either answer would change what a menu offers. A
- * declared dialect with no record, which only a host's own declaration can name, is refused, as it always was.
+ * declared dialect with no record, which a host's own declaration or a provider package's own dialect names
+ * (docs/providers/CONTRACT.md, M-50), is refused, as it always was.
  *
  * An engine declaring `supportsColumnProfiling: false` is refused before the language rule, whatever it speaks.
  *

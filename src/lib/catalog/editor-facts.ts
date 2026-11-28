@@ -13,11 +13,15 @@
  * dialect row's four offers and the editor language registry's stated facts are read from the generated records still,
  * and move onto the entry in a later change.
  *
- * The entry's names are typed as the published unions `QueryTab["type"]` and `EditorLanguage`. Every served value is a
- * member: admission holds a package's dialect name, query language and Monaco id to the names Studio holds
- * (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect, tab type or editor language row
- * differs from Studio's (`catalogConflicts` in src/lib/db/server-catalog-compose.ts), and a bundled engine's entry is
- * projected from the same records, which tests/unit/editor/tab-language-inputs.test.ts holds for every bundled engine.
+ * The entry's names are typed as the published unions `QueryTab["type"]` and `EditorLanguage`. The tab type is the
+ * engine's dialect name or its query language's tab type, text a package may name (docs/providers/CONTRACT.md, clause
+ * M-50): it is typed as `QueryTab["type"]` at this one boundary because the union names only Studio's bundled tab types
+ * until the one release widens it, and every reader of a tab's type reads it as text (`editorLanguageOfTabType` here,
+ * the tab bar's comparison with `sql`, the restore path). The Monaco id is a member: admission holds a package's Monaco
+ * id to the names Studio holds (src/lib/provider-host/held-names.ts), the composer refuses a package whose dialect, tab
+ * type or editor language row differs from Studio's or another package's (`catalogConflicts` in
+ * src/lib/db/server-catalog-compose.ts), and a bundled engine's entry is projected from the same records, which
+ * tests/unit/editor/tab-language-inputs.test.ts holds for every bundled engine.
  *
  * Besides type imports it loads only the no-connection execution UI, so a module the browser loads reads the facts
  * without loading a generated record.
@@ -80,7 +84,7 @@ function indexOf(catalog: ClientCatalog): EditorIndex {
  * workspace's first tab has.
  */
 export function tabTypeOf(engine: ClientEngine | null): QueryTab["type"] {
-  // A member of the union for every served engine; see the module's docblock.
+  // Text a package may name, typed as the published union at this one boundary; see the module's docblock.
   return (engine === null ? SQL : engine.client.editor.tabType) as QueryTab["type"];
 }
 

@@ -13,12 +13,14 @@
  *    schema is applied, and the sentence names Studio's contract, never the manifest's;
  * 3. the SDK's validator, the schema then its code rules, the same rules Studio's generator admits its own
  *    declarations by (`PROVIDER_SCHEMA_INVALID`, the first refusal's rule and pointer and the count of the rest, never
- *    a key), then the names only Studio's tables give meaning to, each engine's explain format, query dialect, query
- *    language, Monaco language and, where the engine states SQL text, formatter language held to the tables the caller
- *    hands in (`./held-names`), and each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL
- *    writing functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
+ *    a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
+ *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
+ *    (`./held-names`), and each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
+ *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
- *    listed Studio's names, never the name; the manifest admitted is deep-frozen;
+ *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
+ *    name (clause M-50), held by nothing here: the catalog's set rules refuse one that shadows a bundled dialect or tab
+ *    type when boot composes the catalog (clause C-106);
  * 4. its engine ids and its name: an engine id the legacy adapter serves (`LEGACY_ENGINE_IDS`, the ids of Studio's
  *    bundled engines), the package name the legacy adapter serves them under (`LEGACY_SOURCE_NAME`,
  *    `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
@@ -145,7 +147,7 @@ export function hostManifestValidator(schemaBytes: Uint8Array): ManifestValidato
 export interface AdmissionOptions {
   /** From `hostManifestValidator`, compiled once per boot. */
   readonly validator: ManifestValidator;
-  /** The names a package engine's explain format, dialect, languages and formatter language must be one of. */
+  /** The names a package engine's explain format, languages and formatter language must be one of. */
   readonly heldNames: HeldNames;
   /** The loader's import deadline, a whole number of milliseconds. */
   readonly deadlineMs: number;

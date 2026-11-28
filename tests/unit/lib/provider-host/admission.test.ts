@@ -30,6 +30,7 @@ import {
   ManifestSchemaDigestError,
 } from "@libredb/provider-sdk/manifest";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   admitPackage,
@@ -676,12 +677,11 @@ describe("before the import", () => {
     );
   });
 
-  test("admission refuses a declared query dialect, Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer", async () => {
+  test("admission refuses a declared Monaco language, formatter language, explain format or query language Studio does not hold, by name at its pointer", async () => {
     // Each name is of its member's form and generated, so it is no engine id and no name Studio holds.
     const unheld = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const cases: [(engine: EngineOf, name: string) => void, string][] = [
       [(engine, name) => (engine.editor.explainFormat = name), "/engines/0/editor/explainFormat"],
-      [(engine, name) => (engine.editor.dialect = dialectRow(name)), "/engines/0/editor/dialect/name"],
       [(engine, name) => (engine.editor.language.queryLanguage = name), "/engines/0/editor/language/queryLanguage"],
       [(engine, name) => (engine.editor.language.monacoId = name), "/engines/0/editor/language/monacoId"],
       [
@@ -808,16 +808,47 @@ describe("before the import", () => {
     expect(await outcome(verified(admittedWritten))).toBe("admitted");
   });
 
+  test("a package's own query dialect and tab type are admitted as its data", async () => {
+    // The dialect and its template's member names are generated, of their forms, so none is an engine id or a
+    // dialect of Studio's; the query language and the Monaco language are the first Studio holds.
+    const generated = (): string => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const own = names();
+    const manifest = manifestFor(own.id);
+    const engine = engineOf(manifest);
+    const dialect = generated();
+    const row = {
+      ...dialectRow(dialect),
+      offersCodeGeneration: true,
+      generators: {
+        table: { objectMember: generated(), members: [{ name: generated(), value: 20 }] },
+        select: { objectMember: generated(), members: [{ name: generated(), value: true }] },
+      },
+    };
+    engine.editor.dialect = row;
+    engine.editor.language.queryLanguage = STUDIO_HELD_NAMES.queryLanguages[0] as string;
+    engine.editor.language.monacoId = STUDIO_HELD_NAMES.monacoLanguages[0] as string;
+    const written = write({ name: own.name, id: own.id, manifest });
+
+    const answer = await admit(verified(written));
+    if (!answer.admitted) throw new Error(answer.refusal.sentence);
+    expect(fs.existsSync(written.sentinel)).toBe(true);
+    const [admittedEngine] = answer.manifest.engines;
+    expect<unknown>(admittedEngine?.editor.dialect).toEqual(row);
+    expect(Object.isFrozen(admittedEngine?.editor.dialect)).toBe(true);
+    expect(Object.isFrozen(admittedEngine?.editor.dialect?.generators?.table.members)).toBe(true);
+  });
+
   test("admission admits every such name a legacy declaration states", async () => {
     const held = STUDIO_HELD_NAMES;
-    const longest = Math.max(...Object.values(held).map((list) => list.length));
+    const dialects = Object.keys(BUNDLED_QUERY_DIALECTS);
+    const longest = Math.max(dialects.length, ...Object.values(held).map((list) => list.length));
     const at = (list: readonly string[], index: number): string => list[index % list.length] as string;
     for (let index = 0; index < longest; index += 1) {
       const own = names();
       const manifest = manifestFor(own.id);
       const engine = engineOf(manifest);
       engine.editor.explainFormat = at(held.explainFormats, index);
-      engine.editor.dialect = dialectRow(at(held.queryDialects, index));
+      engine.editor.dialect = dialectRow(at(dialects, index));
       engine.editor.language.queryLanguage = at(held.queryLanguages, index);
       engine.editor.language.monacoId = at(held.monacoLanguages, index);
       engine.sqlText.grammar.formatterLanguage = at(held.formatterLanguages, index);

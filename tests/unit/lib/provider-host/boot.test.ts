@@ -24,6 +24,15 @@ import { MANIFEST_SCHEMA_SHA256 } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import {
+  BUNDLED_DIALECT_EDITORS,
+  BUNDLED_EDITOR_LANGUAGES,
+  BUNDLED_QUERY_DIALECTS,
+} from "@/lib/db/engine-catalog/query-editor.generated";
+import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import {
   forgetServerCatalog,
   serverCatalogBooting,
@@ -200,22 +209,14 @@ describe("boot admission", () => {
     expect(admitted().map((entry) => entry.name)).not.toContain(tampered.name);
   });
 
-  test("boot hands admission Studio's held names: a package stating a query dialect Studio does not hold is refused and logged with its sentence", async () => {
+  test("boot hands admission Studio's held names: a package stating a Monaco language Studio does not hold is refused and logged with its sentence", async () => {
     const providers = freshProviders();
-    // A generated name of the dialect's form, so it is no engine id and no dialect Studio holds.
-    const dialect = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    // A generated name of the Monaco id's form, so it is no engine id and no editor language Studio holds.
+    const monacoId = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
     const [unheld] = writePackages(providers, [
       {
         engine: (engine) => {
-          engine.editor.dialect = {
-            name: dialect,
-            offersColumnProfiling: false,
-            offersCodeGeneration: false,
-            offersCountQuery: false,
-            offersSqlExport: false,
-            historyMask: null,
-            generators: null,
-          };
+          (engine.editor.language as Record<string, unknown>).monacoId = monacoId;
         },
       },
     ]) as [Written];
@@ -225,7 +226,7 @@ describe("boot admission", () => {
       expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       expect(logs.warn.mock.calls.filter(([message]) => message.includes(unheld.name))).toEqual([
         [
-          `${named("PROVIDER_SCHEMA_INVALID", unheld)}its manifest is not one the provider contract admits: value-not-allowed at /engines/0/editor/dialect/name`,
+          `${named("PROVIDER_SCHEMA_INVALID", unheld)}its manifest is not one the provider contract admits: value-not-allowed at /engines/0/editor/language/monacoId`,
           { route: "provider-boot" },
         ],
       ]);
@@ -236,6 +237,110 @@ describe("boot admission", () => {
       kind: "unavailable",
       id: unheld.id,
       codes: ["PROVIDER_SCHEMA_INVALID"],
+    });
+  });
+
+  test("a package's own query dialect is admitted at boot and served with its row, its tabs opening under its name", async () => {
+    const providers = freshProviders();
+    // Every name is generated or read from Studio's bundled catalog at run time: the own dialect and its template's
+    // member names are of their forms and no engine id or dialect of Studio's; the editor is the one Studio's catalog
+    // renders the json query language's tabs in, with its accent and console.
+    const generated = () => `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+    const editorOf = (tabType: string) =>
+      BUNDLED_DIALECT_EDITORS[tabType as keyof typeof BUNDLED_DIALECT_EDITORS].monacoId as MonacoId;
+    const languageOf = (queryLanguage: string, monacoId: MonacoId) => ({
+      queryLanguage,
+      monacoId,
+      accent: BUNDLED_EDITOR_LANGUAGES[monacoId].accent,
+      console: BUNDLED_EDITOR_LANGUAGES[monacoId].console,
+    });
+    const own = generated();
+    const monacoId = editorOf(QUERY_LANGUAGE_TAB_TYPES.json);
+    const [tableMember, selectMember] = [generated(), generated()];
+    const ownMembers = {
+      offersColumnProfiling: false,
+      offersCodeGeneration: true,
+      offersCountQuery: false,
+      offersSqlExport: false,
+      historyMask: null,
+      generators: {
+        table: { objectMember: tableMember, members: [{ name: generated(), value: 20 }] },
+        select: { objectMember: selectMember, members: [{ name: generated(), value: true }] },
+      },
+    };
+    const ownRow = { name: own, ...ownMembers };
+    // A bundled dialect's name, stated with Studio's row but one offer changed and in Studio's editor for it.
+    const [bundled, bundledRow] = Object.entries(BUNDLED_QUERY_DIALECTS)[0] as [
+      string,
+      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
+    ];
+    const changedRow = {
+      offersColumnProfiling: bundledRow.offersColumnProfiling,
+      offersCodeGeneration: !bundledRow.offersCodeGeneration,
+      offersCountQuery: bundledRow.offersCountQuery,
+      offersSqlExport: bundledRow.offersSqlExport,
+      historyMask: bundledRow.historyMask,
+      generators: bundledRow.generators,
+    };
+    const [mine, shadow] = writePackages(providers, [
+      {
+        engine: (engine) => {
+          engine.editor.dialect = ownRow;
+          engine.editor.language = languageOf("json", monacoId);
+        },
+      },
+      {
+        engine: (engine) => {
+          engine.editor.dialect = { name: bundled, ...changedRow };
+          engine.editor.language = languageOf("json", editorOf(bundled));
+        },
+      },
+    ]) as [Written, Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = [...logs.warn.mock.calls, ...logs.error.mock.calls, ...logs.info.mock.calls];
+      expect(lines.filter(([message]) => message.includes(shadow.name))).toEqual([
+        [
+          `${named("PROVIDER_CATALOG_CONFLICT", shadow)}it states a query dialect with another row than Studio's catalog or another package`,
+          { route: "provider-boot" },
+        ],
+      ]);
+      expect(lines.filter(([message]) => message.includes(mine.name))).toEqual([]);
+      const text = JSON.stringify(lines);
+      expect([text.includes(own), text.includes(`"${bundled}"`)]).toEqual([false, false]);
+    } finally {
+      logs.restore();
+    }
+
+    expect(servedBy(mine.id)).toBe(mine.name);
+    expect<unknown>(serverEngine(shadow.id)).toEqual({
+      kind: "unavailable",
+      id: shadow.id,
+      codes: ["PROVIDER_CATALOG_CONFLICT"],
+    });
+    const { catalog } = servedClientCatalog();
+    const entry = catalog.engines.find((engine) => engine.id === mine.id);
+    if (entry === undefined) throw new Error(`${mine.id} is not in the served catalog`);
+    expect(entry.client.editor.queryDialect).toBe(own);
+    expect(entry.client.editor.tabType).toBe(own);
+    expect(entry.client.editor.dialect).toEqual({ tabType: own, ...ownMembers });
+    expect(entry.client.editor.tabEditor).toEqual({ monacoId });
+    expect<string>(tabTypeOf(entry)).toBe(own);
+    expect<string>(editorLanguageOfTabType(catalog, tabTypeOf(entry))).toBe(monacoId);
+    const served = entry.client.editor.dialect?.generators;
+    if (served === undefined || served === null) throw new Error(`${mine.id} is served with no request templates`);
+    const generators = templateGenerators(served);
+    const objectName = generated();
+    expect(JSON.parse(generators.table([objectName], undefined, undefined))).toEqual({
+      [tableMember]: objectName,
+      [ownRow.generators.table.members[0].name]: 20,
+    });
+    expect(JSON.parse(generators.select([objectName], [], undefined))).toEqual({
+      [selectMember]: objectName,
+      [ownRow.generators.select.members[0].name]: true,
     });
   });
 
