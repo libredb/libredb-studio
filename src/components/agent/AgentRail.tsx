@@ -2922,11 +2922,9 @@ export const AgentRail = React.memo(function AgentRail({
           scrolls away like everything else, so a user reading the transcript is not
           reading it under a fixed block that has taken a third of the panel.
 
-          No `capabilities`: this rail is given a connection id and a type, not a provider
-          descriptor, and there is no fetch here to get one — every test in this suite
-          counts the requests this component makes. The card's fallback is the honest one
-          for that state: it tints from the language the LEDGER recorded with the draft
-          (#1089), and in a ledger written before that, from what the guard could read,
+          No `engine`: the card tints from the language the LEDGER recorded with the draft
+          (#1089), a fact about the run rather than about the connection the rail shows
+          now, and in a ledger written before that, from what the guard could read,
           answering "unknown" rather than SQL where nothing said.
 
           The run's grounding is not passed either, and deliberately: the card reads the

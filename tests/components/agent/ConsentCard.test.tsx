@@ -1,13 +1,18 @@
 import "../../setup-dom";
 
 import React, { type RefObject } from "react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { cleanup, fireEvent } from "@testing-library/react";
 import { ConsentCard } from "@/components/agent/ConsentCard";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
-import type { DatabaseType } from "@/lib/types";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 /**
  * The hand-over consent step, as its own component (spec Deliverable 4).
@@ -43,13 +48,15 @@ function refObject(): RefObject<HTMLElement | null> {
 
 interface Overrides {
   readonly connectionName?: string | null;
-  readonly engine?: DatabaseType | null;
+  readonly engine?: string | null;
   readonly language?: AgentStatementLanguageId;
   readonly autoExecute?: boolean;
   readonly onAutoExecuteChange?: (next: boolean) => void;
   readonly onOpen?: () => void;
   readonly onCancel?: () => void;
   readonly regionRef?: RefObject<HTMLElement | null>;
+  /** The page's engine catalog: the bundled one unless a case names another. */
+  readonly catalog?: ClientCatalog;
 }
 
 function renderCard(overrides: Overrides = {}) {
@@ -66,7 +73,55 @@ function renderCard(overrides: Overrides = {}) {
       onCancel={overrides.onCancel ?? (() => {})}
       regionRef={overrides.regionRef ?? refObject()}
     />,
+    overrides.catalog === undefined ? {} : { catalog: overrides.catalog },
   );
+}
+
+/** Records the error a render throws, so a refused engine is read by its class rather than as a test failure. */
+class RecordingBoundary extends React.Component<
+  { children?: React.ReactNode; onCaught: (error: unknown) => void },
+  { caught: boolean }
+> {
+  state = { caught: false };
+  static getDerivedStateFromError() {
+    return { caught: true };
+  }
+  componentDidCatch(error: unknown) {
+    this.props.onCaught(error);
+  }
+  render() {
+    return this.state.caught ? null : this.props.children;
+  }
+}
+
+/** The error rendering a card for `engine` under `catalog` raises. */
+function refusalOf(engine: string, catalog?: ClientCatalog): unknown {
+  const caught: unknown[] = [];
+  // React reports a caught render error on the console; the error itself is what this reads.
+  const consoleError = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    render(
+      <RecordingBoundary onCaught={(error) => caught.push(error)}>
+        <ConsentCard
+          workflowType="data-analysis"
+          workflowLabel={WORKFLOW_LABEL}
+          connectionName="Sales"
+          engine={engine}
+          language="sql"
+          autoExecute={false}
+          onAutoExecuteChange={() => {}}
+          onOpen={() => {}}
+          onCancel={() => {}}
+          regionRef={refObject()}
+        />
+      </RecordingBoundary>,
+      catalog === undefined ? {} : { catalog },
+    );
+  } finally {
+    consoleError.mockRestore();
+  }
+  expect(caught).toHaveLength(1);
+  return caught[0];
 }
 
 describe("ConsentCard", () => {
@@ -279,6 +334,28 @@ describe("ConsentCard", () => {
 
       const unresolved = renderCard({ engine: null });
       expect(unresolved.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
+    });
+  });
+
+  describe("the deadline its engine's catalog entry states", () => {
+    test("the consent card reads a package engine's deadline from its entry", () => {
+      const planted = plantedEditorEngine();
+      const { getByTestId } = renderCard({ engine: planted.engine.id, autoExecute: true, catalog: planted.catalog });
+
+      expect(getByTestId("agent-consent-bounds").textContent).toContain(planted.consentDeadline.chip);
+      expect(getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.consentDeadline.sentence);
+    });
+
+    test("an engine the catalog does not serve is refused by name", () => {
+      const unknown = `acme-${randomUUID()}`;
+      const refused = refusalOf(unknown);
+      expect(refused).toBeInstanceOf(UnknownProviderError);
+      expect((refused as UnknownProviderError).typeId).toBe(unknown);
+
+      const planted = plantedClientCatalog([], ["acmegone"]);
+      const unavailable = refusalOf("acmegone", planted.client);
+      expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
+      expect((unavailable as ProviderUnavailableError).typeId).toBe("acmegone");
     });
   });
 

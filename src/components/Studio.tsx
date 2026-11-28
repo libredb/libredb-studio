@@ -36,7 +36,7 @@ import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useReturnFocus } from "@/hooks/use-return-focus";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import {
   buildResultExport,
   FALLBACK_TABLE_NAME,
@@ -70,7 +70,7 @@ import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
-import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   type MaskingConfig,
@@ -541,7 +541,12 @@ export default function Studio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection]);
 
-  const tabType = resolveTabType(metadata?.capabilities);
+  // The tab type the active engine's catalog entry states, so a tab is typed before provider-meta answers.
+  const activeEngine = useMemo(
+    () => (conn.activeConnection === null ? null : servedEngine(engineCatalog, conn.activeConnection.type)),
+    [engineCatalog, conn.activeConnection],
+  );
+  const tabType = tabTypeOf(activeEngine);
   useEffect(() => {
     if (!conn.activeConnection) return;
     tabMgr.setTabs((prev) =>
@@ -1655,7 +1660,7 @@ export default function Studio() {
                                     ? () => queryExec.executeQuery(undefined, undefined, true)
                                     : undefined
                                 }
-                                language={editorLanguageForTabType(tabMgr.currentTab.type)}
+                                language={editorLanguageOfTabType(engineCatalog, tabMgr.currentTab.type)}
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
                                 defaultContainer={conn.defaultContainer}

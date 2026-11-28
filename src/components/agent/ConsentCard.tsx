@@ -5,9 +5,10 @@ import { Info, Play } from "lucide-react";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
-import { executionUiFor } from "@/lib/db/execution-ui";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { executionUiOf } from "@/lib/catalog/editor-facts";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
-import type { DatabaseType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -53,10 +54,11 @@ export interface ConsentCardProps {
    */
   readonly connectionName: string | null;
   /**
-   * That connection's engine, also from the snapshot. Only SQLite changes what a long read
-   * costs, and the sentence that says so has to stay with the run it is true of.
+   * That connection's engine, also from the snapshot: a served engine's id, whose catalog entry states the consent
+   * deadline (`editor.consentDeadline`), the chip and the sentence an engine whose long read ends differently shows,
+   * which has to stay with the run it is true of. An id the page's catalog does not serve is refused by name.
    */
-  readonly engine: DatabaseType | null;
+  readonly engine: string | null;
   /**
    * The statement language the rail offered this hand-over in, resolved when the step was
    * raised. The terms and the chips are that language's own: a card that assumed one would
@@ -156,7 +158,8 @@ export function ConsentCard({
   regionRef,
 }: ConsentCardProps): React.JSX.Element {
   const [termsOpen, setTermsOpen] = useState(false);
-  const consentDeadline = executionUiFor(engine ?? undefined).consentDeadline;
+  const engineCatalog = useEngineCatalog();
+  const consentDeadline = executionUiOf(engine === null ? null : servedEngine(engineCatalog, engine)).consentDeadline;
 
   /*
     Raised, therefore announced. Mount is the moment the step appears, and focusing the

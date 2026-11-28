@@ -5,6 +5,7 @@ import { mockRouterPush } from "../helpers/mock-navigation";
 import { describe, test, expect, afterEach, beforeEach, mock } from "bun:test";
 import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
@@ -3006,7 +3007,7 @@ describe("Studio", () => {
   test("connection-change effect retypes tabs to redis when the provider declares that dialect (#427)", () => {
     // Redis declares queryLanguage "json"; before #427 the json rung matched
     // first and the redis arm below it was unreachable dead code.
-    connMgrOverride = { activeConnection: pgConn };
+    connMgrOverride = { activeConnection: { ...pgConn, type: "redis" } };
     capabilitiesOverride = { queryLanguage: "json", queryDialect: "redis" };
     render(<Studio />);
     const updater = (mockSetTabs.mock.calls[0] as unknown[])[0] as (prev: unknown[]) => Array<{ type: string }>;
@@ -3019,7 +3020,7 @@ describe("Studio", () => {
   test("connection-change effect retypes tabs to etcd when the provider declares that dialect (#1089)", () => {
     // etcd declares queryLanguage "json" too, with a dialect of its own, so the ladder's etcd rung sits
     // above the json rung and the tab is not retyped to mongodb.
-    connMgrOverride = { activeConnection: pgConn };
+    connMgrOverride = { activeConnection: { ...pgConn, type: "etcd" } };
     capabilitiesOverride = { queryLanguage: "json", queryDialect: "etcd" };
     render(<Studio />);
     const updater = (mockSetTabs.mock.calls[0] as unknown[])[0] as (prev: unknown[]) => Array<{ type: string }>;
@@ -3027,6 +3028,27 @@ describe("Studio", () => {
       { id: "tab-1", name: "Query 1", query: "get /app/ --prefix", result: null, isExecuting: false, type: "sql" },
     ]);
     expect(result[0].type).toBe("etcd");
+  });
+
+  test("a planted package engine's active connection renders Studio, its tabs typed and rendered by its entry", () => {
+    // The tab type and the editor's Monaco language are read from the served engine's catalog entry, whatever the
+    // declared capabilities say: the SQL capabilities of this file's metadata stub stay as they are.
+    const planted = plantedEditorEngine();
+    const { tabType } = planted.engine.client.editor;
+    connMgrOverride = { activeConnection: { ...pgConn, id: "p1", type: planted.engine.id } };
+    tabMgrOverride = {
+      currentTab: { id: "tab-1", name: "Query 1", query: "{}", result: null, isExecuting: false, type: tabType },
+    };
+    render(<Studio />, { catalog: planted.catalog });
+
+    const updater = (mockSetTabs.mock.calls[0] as unknown[])[0] as (prev: unknown[]) => Array<{ type: string }>;
+    const retyped = updater([
+      { id: "tab-1", name: "Query 1", query: "SELECT 1", result: null, isExecuting: false, type: "sql" },
+    ]);
+    expect(retyped[0]?.type).toBe(tabType);
+    expect(capturedQueryEditorProps.language).toBe(planted.engine.client.editor.tabEditor.monacoId);
+    expect(capturedQueryEditorProps.language).toBe("json");
+    expect(capturedQueryEditorProps.databaseType).toBe(planted.engine.id);
   });
 
   // --- exportResults sql-ddl type mapping ---
