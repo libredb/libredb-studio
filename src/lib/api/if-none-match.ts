@@ -6,7 +6,9 @@
  * The header is `*` or a comma-separated list of entity tags, each `"opaque"` or its weak form `W/"opaque"`, the
  * opaque tag any visible character but a double quote. If-None-Match compares by the weak comparison (section 13.1.2):
  * two tags match when their opaque tags are equal, a `W/` on either side ignored. An element that is not an entity tag
- * matches nothing, so a malformed header answers the whole representation. Pure: it imports nothing.
+ * matches nothing, so a malformed header answers the whole representation. The list is split on every comma, so a
+ * comma inside an opaque tag splits that tag, which is harmless for Studio's tags since they are hex. Pure: it imports
+ * nothing.
  */
 
 /** An entity tag, `W/` optional, its opaque tag captured: a quoted run of visible characters other than `"`. */

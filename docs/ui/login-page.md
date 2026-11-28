@@ -61,7 +61,7 @@ next time an engine or a channel lands:
 |---|---|---|
 | `[E]` engines | the `databaseEngines` prop, which the page's server component counts from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) | every served engine whose location is external, so not the embedded `libredb` |
 | `[C]` channels | `LIVE_CHANNELS.length` (`src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml`) | the channels currently live |
-| `[M]` modes | the length of `agentModes` (`src/components/login/hero-proof.tsx`) | plan mode and agent mode |
+| `[M]` modes | the length of the list `agentModes` answers (`src/components/login/hero-proof.tsx`) | plan mode and agent mode |
 
 The panel carries three tiers of weight - thesis, evidence, proof - rather than six blocks at
 one weight. That is the whole shape of the redesign, and it is load-bearing rather than
@@ -248,7 +248,7 @@ both read from a single source:
 | Supported Databases | `src/components/login/database-showcase.tsx` | `DB_UI_CONFIG` via `listShowcaseDatabases()` (`src/lib/db-showcase.ts`) — label, brand icon and accent colour all come from the provider's own UI config |
 | Proof row (engine / channel / agent-mode counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; the engine count and the agent-mode engine count from the page's server props, counted from the served records' location and `agentExecution` grant (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) |
 | Connection signature | `src/components/login/connection-signature.tsx` | `ENGINE_URI_SCHEMES` in `src/lib/db/connection-string/index.ts`, paired with each engine's own `defaultPort` — it can only show a URI the parser accepts, which is why SQLite, Druid and LibreDB never appear there |
-| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | `WIRE_COMPATIBLE_ENGINES` in `src/lib/db/compatibility.ts`, read on the server and passed as the page's props — names the engines that connect through a driver of their own name's making; the per-engine tier stays in the docs table, not on this line |
+| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | `WIRE_COMPATIBLE_ENGINES` in `src/lib/db/compatibility.ts`, read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier stays in the docs table, not on this line |
 
 So **adding a provider publishes it on this page**, and **flipping a channel to `live` in
 `channels.yaml` publishes it too** — neither needs a component edit. Display order for the

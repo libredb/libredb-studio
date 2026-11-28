@@ -609,7 +609,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
               data-testid="agent-claim"
               className="text-[10px] text-center text-muted-foreground leading-relaxed select-none"
             >
-              {claims.map((claim) => `${claim.value} ${claim.unit}`).join(" · ")} — {agentClaimDetail}
+              {claims.map((claim) => `${claim.value} ${claim.unit}`).join(" · ")}: {agentClaimDetail}
             </p>
             <CommunitySection variant="mobile" />
           </div>
