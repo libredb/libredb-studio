@@ -541,6 +541,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a fence alias equal to an engine id of the manifest is refused as fence-alias-engine-id",
         "a fence alias an earlier engine declares is refused as fence-alias-duplicate at the later",
         "a generic fence tag declared as an alias is refused as fence-alias-generic",
+        "an engine id that is a generic fence tag is refused as engine-id-generic",
         "an engine declaration's fence aliases are held to the rules the schema cannot state, at pointers into it",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
