@@ -2,7 +2,8 @@
  * Credentials a connection type warns about, declared as data, and the readers of that data.
  *
  * One record, three readers: the connection dialog draws `credentialWarningFor`'s sentence beside the password
- * before Test Connection, through `useConnectionForm`; the seed schema refuses a `readOnly: true` seed at load
+ * before Test Connection, through `useConnectionForm`, over the warnings of the chosen engine's entry in the page's
+ * engine catalog, which hold this record's row for a bundled engine; the seed schema refuses a `readOnly: true` seed at load
  * with `readOnlySeedRefusal` over the literal credential the file shows; and a provider whose type declares an
  * entry runs `readOnlySeedRefusal` again on a seed connection once its `${ENV}` and `${vault:...}` references
  * have resolved, before it dials. The seed schema also refuses a seed's agent credential that is a declared pair, with
@@ -123,12 +124,15 @@ function jwtWarns(entry: JwtWarning, claims: Readonly<Record<string, unknown>>):
 }
 
 /**
- * The dialog's warning for a credential, or undefined. A `pair` entry warns when the credential is that pair; a
- * `jwt` entry when the password is a token that declares no expiry, manage access, or no access claim; a
- * `no-secret` entry never warns here, because an empty password box is not a credential to warn about.
+ * The dialog's warning for a credential, or undefined, over an engine's declared `entries`. A `pair` entry warns when
+ * the credential is that pair; a `jwt` entry when the password is a token that declares no expiry, manage access, or
+ * no access claim; a `no-secret` entry never warns here, because an empty password box is not a credential to warn
+ * about.
  */
-export function credentialWarningFor(type: DatabaseType, credential: Credential): string | undefined {
-  const entries = entriesOf(type);
+export function credentialWarningFor(
+  entries: readonly CredentialWarning[],
+  credential: Credential,
+): string | undefined {
   const pair = matchingPair(entries, credential);
   if (pair !== undefined) return framed(pair.message);
   const jwts = entries.filter(isJwt);

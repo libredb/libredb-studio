@@ -5,7 +5,7 @@ import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
-import { getDBConfig, isFileBased, offersSshTunnel, offersSslPanel } from "@/lib/db-ui-config";
+import { getDBConfig, isFileBased, offersSshTunnel, sslPanelOffered } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
@@ -91,8 +91,8 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
       collect(found);
       fireEvent.click(screen.getByRole("button", { name: "Host / Port" }));
     }
-    if (!isFileBased(type)) {
-      if (offersSslPanel(type)) {
+    if (!isFileBased(getDBConfig(type))) {
+      if (sslPanelOffered(getDBConfig(type))) {
         if (!screen.queryByRole("button", { name: "verify-full" })) clickIfPresent("SSL / TLS");
         fireEvent.click(screen.getByRole("button", { name: "verify-full" }));
         collect(found);

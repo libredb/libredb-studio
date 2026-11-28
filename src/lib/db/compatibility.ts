@@ -598,8 +598,8 @@ export const WIRE_COMPATIBLE_ENGINES: readonly WireCompatibleEngine[] = [
   },
 ];
 
-/** The verified relatives served by one shipped driver, in registry order. */
-export function compatibleEnginesFor(type: DatabaseType): readonly WireCompatibleEngine[] {
+/** The verified relatives served by one shipped driver, in registry order; none for any other engine id. */
+export function compatibleEnginesFor(type: string): readonly WireCompatibleEngine[] {
   return WIRE_COMPATIBLE_ENGINES.filter((engine) => engine.via === type);
 }
 

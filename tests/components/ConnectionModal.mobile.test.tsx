@@ -245,19 +245,18 @@ const MOCK_KAFKA_DECLARATIONS = {
 } as const;
 
 mock.module("@/lib/db-ui-config", () => ({
-  getDBConfig: (type: string) => ({
-    icon: () => null,
-    color: "text-hue-blue",
+  // The form the modal reads for an engine, from the catalog it is rendered in; the mock answers by type alone.
+  engineConnectionForm: (_catalog: unknown, type: string) => ({
     label: type,
     defaultPort: type === "mysql" ? "3306" : type === "mongodb" ? "27017" : "5432",
     showConnectionStringToggle: type === "mongodb",
     connectionFields: mockFields(type),
+    tlsModes: ["disable", "require", "verify-system", "verify-ca", "verify-full"],
     ...(type === "kafka" ? MOCK_KAFKA_DECLARATIONS : {}),
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   // The real rule: the engine's legacy register row of the tunnel claim, which refuses Kafka's tunnel.
   offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
-  offersSslPanel: () => true,
   // The modal reads its field copy through these; this table declares copy for Kafka alone, so
   // every other engine reads the modal's own words. See the same pair in ConnectionModal.test.tsx.
   connectionFieldLabel: (config: { fieldLabels?: Record<string, string> }, field: string, fallback: string) =>
@@ -270,10 +269,10 @@ mock.module("@/lib/db-ui-config", () => ({
   ) => config.fieldPlaceholders?.[field] ?? fallback,
   getDBIcon: () => () => null,
   getDBColor: () => "text-hue-blue",
-  // See the same note in ConnectionModal.test.tsx: `DB_UI_CONFIG` became an exported
-  // binding in #425, so this mock's `{}` now reaches the real `isFileBased` unless the
-  // function is mocked here too.
-  isFileBased: (type: string) => mockFields(type).length === 1 && mockFields(type)[0] === "database",
+  // The real rules over the form the mock hands the modal, as in ConnectionModal.test.tsx.
+  isFileBased: (config: { readonly connectionFields: readonly string[] }) =>
+    config.connectionFields.length === 1 && config.connectionFields[0] === "database",
+  sslPanelOffered: (config: { readonly showSslPanel?: false }) => config.showSslPanel !== false,
   DB_UI_CONFIG: {},
 }));
 

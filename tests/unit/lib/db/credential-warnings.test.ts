@@ -1,6 +1,7 @@
 import { describe, test, expect, afterEach, spyOn } from "bun:test";
 import {
   CREDENTIAL_WARNINGS,
+  type CredentialWarning,
   credentialWarningFor,
   publishedDefaultPairWarning,
   readOnlySeedRefusal,
@@ -12,8 +13,12 @@ import {
   SYNTHETIC_PAIR,
   SYNTHETIC_PASSWORD,
 } from "../../../helpers/synthetic-credential-warnings";
+import type { DatabaseType } from "@/lib/types";
 
 const OTHER_PASSWORD = ["Other", "1"].join("");
+
+/** Engine `type`'s row of the shared record, or none: the warnings its catalog entry holds for a bundled engine. */
+const warningsOf = (type: DatabaseType): readonly CredentialWarning[] => CREDENTIAL_WARNINGS[type] ?? [];
 
 const restores: (() => void)[] = [];
 afterEach(() => {
@@ -63,16 +68,16 @@ describe("the oxia row", () => {
     "Credential warning: This token declares no expiry, so it stays valid until the identity provider's signing key changes, and Oxia has no authorization, so it reads and writes every namespace. Prefer a token with an expiry.";
 
   test("a token without exp warns with the framed sentence", () => {
-    expect(credentialWarningFor("oxia", { password: jwt({ sub: "svc" }) })).toBe(OXIA_SENTENCE);
+    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ sub: "svc" }) })).toBe(OXIA_SENTENCE);
   });
 
   test("a token with exp does not warn, whatever its claims", () => {
-    expect(credentialWarningFor("oxia", { password: jwt({ sub: "svc", exp: EXP }) })).toBeUndefined();
-    expect(credentialWarningFor("oxia", { password: jwt({ access: "m", exp: EXP }) })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ sub: "svc", exp: EXP }) })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("oxia"), { password: jwt({ access: "m", exp: EXP }) })).toBeUndefined();
   });
 
   test("an opaque token does not warn", () => {
-    expect(credentialWarningFor("oxia", { password: "opaque-token" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("oxia"), { password: "opaque-token" })).toBeUndefined();
   });
 
   test("a read-only seed without a token is not refused", () => {
@@ -98,13 +103,15 @@ describe("the s3 rows", () => {
     "Credential warning: This is the documented default credential a RustFS server starts with when RUSTFS_ACCESS_KEY and RUSTFS_SECRET_KEY are not set, so anyone who knows RustFS can sign in with it. Set both on the server, or connect with an access key of your own.";
 
   test("the MinIO and RustFS default pairs warn with their framed sentences", () => {
-    expect(credentialWarningFor("s3", { user: "minioadmin", password: "minioadmin" })).toBe(MINIO_SENTENCE);
-    expect(credentialWarningFor("s3", { user: "rustfsadmin", password: "rustfsadmin" })).toBe(RUSTFS_SENTENCE);
+    expect(credentialWarningFor(warningsOf("s3"), { user: "minioadmin", password: "minioadmin" })).toBe(MINIO_SENTENCE);
+    expect(credentialWarningFor(warningsOf("s3"), { user: "rustfsadmin", password: "rustfsadmin" })).toBe(
+      RUSTFS_SENTENCE,
+    );
   });
 
   test("a default access key with another secret does not warn", () => {
-    expect(credentialWarningFor("s3", { user: "minioadmin", password: "rotated-secret" })).toBeUndefined();
-    expect(credentialWarningFor("s3", { user: "rustfsadmin", password: "minioadmin" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("s3"), { user: "minioadmin", password: "rotated-secret" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("s3"), { user: "rustfsadmin", password: "minioadmin" })).toBeUndefined();
   });
 
   test("a read-only seed with a default pair is refused, and an unsigned one is not", () => {
@@ -130,14 +137,14 @@ describe("the databend row", () => {
   });
 
   test("root with no password, or an empty one, warns with the framed sentence", () => {
-    expect(credentialWarningFor("databend", { user: "root" })).toBe(ROOT_SENTENCE);
-    expect(credentialWarningFor("databend", { user: "root", password: "" })).toBe(ROOT_SENTENCE);
+    expect(credentialWarningFor(warningsOf("databend"), { user: "root" })).toBe(ROOT_SENTENCE);
+    expect(credentialWarningFor(warningsOf("databend"), { user: "root", password: "" })).toBe(ROOT_SENTENCE);
   });
 
   test("root with a password, or another user with none, does not warn", () => {
-    expect(credentialWarningFor("databend", { user: "root", password: "x" })).toBeUndefined();
-    expect(credentialWarningFor("databend", { user: "reader" })).toBeUndefined();
-    expect(credentialWarningFor("databend", {})).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("databend"), { user: "root", password: "x" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("databend"), { user: "reader" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("databend"), {})).toBeUndefined();
   });
 });
 
@@ -157,12 +164,11 @@ describe("credentialWarningFor: a declared pair", () => {
     ["nothing typed", {}, undefined],
   ];
   test.each(CASES)("%s", (_label, credential, expected) => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
-    expect(credentialWarningFor("etcd", credential)).toBe(expected);
+    expect(credentialWarningFor([SYNTHETIC_PAIR], credential)).toBe(expected);
   });
 
-  test("a type that declares nothing never warns", () => {
-    expect(credentialWarningFor("postgres", { user: "root", password: SYNTHETIC_PASSWORD })).toBeUndefined();
+  test("an engine that declares nothing never warns", () => {
+    expect(credentialWarningFor([], { user: "root", password: SYNTHETIC_PASSWORD })).toBeUndefined();
   });
 });
 
@@ -190,10 +196,9 @@ describe("credentialWarningFor: a declared jwt entry", () => {
     ["manage access, no expiry, a url-safe payload with no padding", MANAGE_NO_EXP_URL_SAFE, true],
   ];
   test.each(CASES)("%s", (_label, password, warns) => {
-    restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT]));
     const fetchSpy = spyOn(globalThis, "fetch");
     try {
-      expect(credentialWarningFor("druid", { password })).toBe(warns ? JWT_SENTENCE : undefined);
+      expect(credentialWarningFor([SYNTHETIC_JWT], { password })).toBe(warns ? JWT_SENTENCE : undefined);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
@@ -209,8 +214,7 @@ describe("credentialWarningFor: a declared jwt entry", () => {
   });
 
   test("the sentence names no claim value", () => {
-    restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT]));
-    const warning = credentialWarningFor("druid", { password: jwt({ access: "m", sub: "svc-account-7" }) });
+    const warning = credentialWarningFor([SYNTHETIC_JWT], { password: jwt({ access: "m", sub: "svc-account-7" }) });
     expect(warning).toBe(JWT_SENTENCE);
     expect(warning).not.toContain("svc-account-7");
   });
@@ -218,23 +222,20 @@ describe("credentialWarningFor: a declared jwt entry", () => {
   test.each([jwt(1), jwt(null), jwt([1]), jwt("text")])(
     "a payload that is not a JSON object gives no warning: %s",
     (password) => {
-      restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT]));
-      expect(credentialWarningFor("druid", { password })).toBeUndefined();
+      expect(credentialWarningFor([SYNTHETIC_JWT], { password })).toBeUndefined();
     },
   );
 
-  test("a type with no pair entry does not read user:password", () => {
-    restores.push(declareCredentialWarnings("druid", [SYNTHETIC_JWT]));
-    expect(credentialWarningFor("druid", { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBeUndefined();
+  test("warnings with no pair entry do not read user:password", () => {
+    expect(credentialWarningFor([SYNTHETIC_JWT], { user: "", password: `root:${SYNTHETIC_PASSWORD}` })).toBeUndefined();
   });
 });
 
 describe("credentialWarningFor: a no-secret entry", () => {
   test("never warns in the dialog, whatever is typed", () => {
-    restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_NO_SECRET]));
-    expect(credentialWarningFor("etcd", {})).toBeUndefined();
-    expect(credentialWarningFor("etcd", { password: "" })).toBeUndefined();
-    expect(credentialWarningFor("etcd", { password: "x" })).toBeUndefined();
+    expect(credentialWarningFor([SYNTHETIC_NO_SECRET], {})).toBeUndefined();
+    expect(credentialWarningFor([SYNTHETIC_NO_SECRET], { password: "" })).toBeUndefined();
+    expect(credentialWarningFor([SYNTHETIC_NO_SECRET], { password: "x" })).toBeUndefined();
   });
 });
 
@@ -243,7 +244,7 @@ describe("readOnlySeedRefusal", () => {
     restores.push(declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]));
     const credential = { user: "root", password: SYNTHETIC_PASSWORD };
     expect(readOnlySeedRefusal("etcd", credential)).toBe(PAIR_SENTENCE);
-    expect(readOnlySeedRefusal("etcd", credential)).toBe(credentialWarningFor("etcd", credential));
+    expect(readOnlySeedRefusal("etcd", credential)).toBe(credentialWarningFor(warningsOf("etcd"), credential));
   });
 
   test("refuses the pair written as user:password with an empty user", () => {
@@ -303,13 +304,13 @@ describe("the rabbitmq row", () => {
     "Credential warning: guest/guest is RabbitMQ's default administrator, which the official Docker image accepts from any host; create a user for Studio (studio-reader) instead.";
 
   test("the guest pair warns with its framed sentence and refuses a read-only seed", () => {
-    expect(credentialWarningFor("rabbitmq", { user: "guest", password: "guest" })).toBe(GUEST_SENTENCE);
+    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "guest", password: "guest" })).toBe(GUEST_SENTENCE);
     expect(readOnlySeedRefusal("rabbitmq", { user: "guest", password: "guest" })).toBe(GUEST_SENTENCE);
   });
 
   test("the guest user with another password, and the recommended user, do not warn", () => {
-    expect(credentialWarningFor("rabbitmq", { user: "guest", password: "rotated-secret" })).toBeUndefined();
-    expect(credentialWarningFor("rabbitmq", { user: "studio-reader", password: "guest" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "guest", password: "rotated-secret" })).toBeUndefined();
+    expect(credentialWarningFor(warningsOf("rabbitmq"), { user: "studio-reader", password: "guest" })).toBeUndefined();
     expect(readOnlySeedRefusal("rabbitmq", { user: "studio-reader", password: "" })).toBeUndefined();
   });
 });

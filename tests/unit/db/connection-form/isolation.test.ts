@@ -1,11 +1,13 @@
 /**
  * One engine's connection fields cannot reach another engine's form. For each of `separatingGroups`' groups of type
- * ids, a fresh `bun test` process loads the real `src/lib/db/connection-fields.ts`, replaces it with a copy whose row
- * for every id in the group is `["host"]` (every other export and row the real object), then loads the dialog through
- * the golden fixtures and renders the forms. Every engine OUTSIDE the group must still equal its committed golden
- * file; since the groups separate every ordered pair of ids, each engine is held real while each other engine is
- * replaced. Each engine's own form must differ from its golden in the first child that replaces it, which proves the
- * copy was read. `SEED_ONLY_FIELDS` stays real: a seed-only row is read for every other engine by design.
+ * ids, a fresh `bun test` process renders the forms through the golden fixtures in a copy of the bundled catalog whose
+ * entry for every id in the group holds `client.connection.fields: ["host"]` (`withClientConnection` in
+ * tests/helpers/planted-client-catalog.ts; every other engine's entry as served), which is all the dialog reads an
+ * engine's form from. No module is mocked: each child only buys wall time, several renders at once (`runPool`).
+ * Every engine OUTSIDE the group must still equal its committed golden file; since the groups separate every ordered
+ * pair of ids, each engine is held real while each other engine is replaced. Each engine's own form must differ from
+ * its golden in the first child that replaces it, which proves the copy was read. The seed lines read Studio's own
+ * tables, which no catalog copy changes, by design.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -18,28 +20,25 @@ import { FORM_KEYS } from "./fixtures";
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const GOLDEN_DIR = join(import.meta.dir, "golden");
 const FIXTURES = join(import.meta.dir, "fixtures.tsx");
-const CONNECTION_FIELDS_MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
+const ENGINE_CATALOG_HELPER = join(ROOT, "tests/helpers/engine-catalog.tsx");
+const PLANTED_CATALOG_HELPER = join(ROOT, "tests/helpers/planted-client-catalog.ts");
 const GROUPS = separatingGroups(FORM_KEYS);
 /** The child that renders each id's own replaced form: the first group holding it, the two halves of the lowest bit. */
 const OWN_FORM_GROUPS = new Set([0, 1]);
 
-/** A test file that swaps `group`'s connection fields for `["host"]`, then renders `keys`' forms into `out`. */
+/** A test file that renders `keys`' forms into `out`, in a catalog whose entries of `group` hold `["host"]` alone. */
 function childScript(group: readonly string[], keys: readonly string[], out: string): string {
-  const replaced = group.map((id) => `${JSON.stringify(id)}: Object.freeze(["host"])`).join(", ");
-  return `import { mock, test } from "bun:test";
+  return `import { test } from "bun:test";
 import { writeFileSync } from "node:fs";
-
-const real = await import(${JSON.stringify(CONNECTION_FIELDS_MODULE)});
-const copy = {
-  ...real,
-  CONNECTION_FIELDS: Object.freeze({ ...real.CONNECTION_FIELDS, ${replaced} }),
-};
-mock.module(${JSON.stringify(CONNECTION_FIELDS_MODULE)}, () => copy);
-const { renderFormGolden } = await import(${JSON.stringify(FIXTURES)});
+import { bundledClientCatalog } from ${JSON.stringify(ENGINE_CATALOG_HELPER)};
+import { withClientConnection } from ${JSON.stringify(PLANTED_CATALOG_HELPER)};
+import { renderFormGolden } from ${JSON.stringify(FIXTURES)};
 
 test("render", async () => {
+  let catalog = bundledClientCatalog();
+  for (const id of ${JSON.stringify(group)}) catalog = withClientConnection(catalog, id, { connection: { fields: ["host"] } });
   const rendered = {};
-  for (const key of ${JSON.stringify(keys)}) rendered[key] = await renderFormGolden(key);
+  for (const key of ${JSON.stringify(keys)}) rendered[key] = await renderFormGolden(key, { catalog });
   writeFileSync(${JSON.stringify(out)}, JSON.stringify(rendered));
 }, 120_000);
 `;

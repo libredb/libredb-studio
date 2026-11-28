@@ -11,6 +11,7 @@ import {
   DATABEND_FIELD_HINTS,
   DATABEND_FIELD_RULES,
   DB_UI_CONFIG,
+  engineConnectionForm,
   getDBConfig,
   hostUriSchemes,
   isFileBased,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/db-ui-config";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { requiredSecretOf } from "@/lib/db/connection-field-rules";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -76,7 +78,6 @@ import { CONNECTION_FIELDS as FIELD_CLASS } from "@/lib/storage/secret-fields";
 import { buildSparkConnectionOptions, SPARK_FIELD_SENTENCES } from "@/lib/db/providers/sql/spark/connection-options";
 import { SPARK_NAMESPACE_PATTERN, SPARK_TOKEN_PATTERN } from "@/lib/db/providers/sql/spark/namespace";
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
-import { declareHostUri } from "../../helpers/synthetic-host-uri";
 import { PROVIDER_DIRECTORY_MAP, providerDirectoryFiles } from "../../helpers/provider-directory-map";
 import {
   declareCredentialWarnings,
@@ -86,7 +87,7 @@ import {
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
-import { plantedClientCatalog, withGrants } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 /** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
@@ -319,7 +320,7 @@ describe("db-ui-config", () => {
       const config = getDBConfig("duckdb");
 
       expect(config.connectionFields).toEqual(["database"]);
-      expect(isFileBased("duckdb")).toBe(true);
+      expect(isFileBased(getDBConfig("duckdb"))).toBe(true);
       expect(config.defaultPort).toBe("");
     });
 
@@ -471,26 +472,26 @@ describe("db-ui-config", () => {
 
   describe("isFileBased", () => {
     test("sqlite and libredb are file-based", () => {
-      expect(isFileBased("sqlite")).toBe(true);
-      expect(isFileBased("libredb")).toBe(true);
+      expect(isFileBased(getDBConfig("sqlite"))).toBe(true);
+      expect(isFileBased(getDBConfig("libredb"))).toBe(true);
     });
 
     test("network databases are not file-based", () => {
-      expect(isFileBased("postgres")).toBe(false);
-      expect(isFileBased("mysql")).toBe(false);
-      expect(isFileBased("mongodb")).toBe(false);
-      expect(isFileBased("redis")).toBe(false);
-      expect(isFileBased("oracle")).toBe(false);
-      expect(isFileBased("mssql")).toBe(false);
-      expect(isFileBased("couchbase")).toBe(false);
-      expect(isFileBased("clickhouse")).toBe(false);
-      expect(isFileBased("druid")).toBe(false);
-      expect(isFileBased("prometheus")).toBe(false);
+      expect(isFileBased(getDBConfig("postgres"))).toBe(false);
+      expect(isFileBased(getDBConfig("mysql"))).toBe(false);
+      expect(isFileBased(getDBConfig("mongodb"))).toBe(false);
+      expect(isFileBased(getDBConfig("redis"))).toBe(false);
+      expect(isFileBased(getDBConfig("oracle"))).toBe(false);
+      expect(isFileBased(getDBConfig("mssql"))).toBe(false);
+      expect(isFileBased(getDBConfig("couchbase"))).toBe(false);
+      expect(isFileBased(getDBConfig("clickhouse"))).toBe(false);
+      expect(isFileBased(getDBConfig("druid"))).toBe(false);
+      expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
       // Not file-based, so the dialog keeps its TLS panel: only the SSH half is withheld.
-      expect(isFileBased("kafka")).toBe(false);
-      expect(isFileBased("influxdb")).toBe(false);
-      expect(isFileBased("influxdb3")).toBe(false);
-      expect(isFileBased("databend")).toBe(false);
+      expect(isFileBased(getDBConfig("kafka"))).toBe(false);
+      expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
+      expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
+      expect(isFileBased(getDBConfig("databend"))).toBe(false);
     });
   });
 
@@ -818,7 +819,7 @@ describe("declared connection-field copy (#1085)", () => {
       password:
         "Qdrant receives the API key or JWT on every request, so a key needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection. A read-only or collection-scoped key with an expiry is the safest choice.",
     });
-    expect(hostUriSchemes("qdrant")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("qdrant"))).toEqual(["http", "https"]);
     expect(qdrant.credentialWarnings).toBe(CREDENTIAL_WARNINGS.qdrant);
   });
 
@@ -838,7 +839,7 @@ describe("declared connection-field copy (#1085)", () => {
     expect(Object.keys(weaviate.fieldHints ?? {})).toEqual(["host", "password"]);
     expect(weaviate.fieldHints?.host).toContain("never Weaviate's gRPC port 50051");
     expect(weaviate.fieldHints?.password).toContain("an SSL mode other than disable");
-    expect(hostUriSchemes("weaviate")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("weaviate"))).toEqual(["http", "https"]);
     expect(weaviate.credentialWarnings).toBe(CREDENTIAL_WARNINGS.weaviate);
   });
 
@@ -871,7 +872,7 @@ describe("declared connection-field copy (#1085)", () => {
     expect(oxia.hostAcceptsUri).toBeUndefined();
     expect(oxia.fieldOptions).toBeUndefined();
     expect(offersSshTunnel(CATALOG, "oxia")).toBe(true);
-    expect(hostUriSchemes("oxia")).toEqual([]);
+    expect(hostUriSchemes(getDBConfig("oxia"))).toEqual([]);
     expect(oxia.credentialWarnings).toBe(CREDENTIAL_WARNINGS.oxia);
   });
 
@@ -906,7 +907,7 @@ describe("declared connection-field copy (#1085)", () => {
         "Ticked, the password crosses the network in cleartext to this host. Databend Cloud never needs this: it serves HTTPS on port 443.",
     });
     expect(databend.fieldOptions).toBeUndefined();
-    expect(hostUriSchemes("databend")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("databend"))).toEqual(["http", "https"]);
     expect(databend.credentialWarnings).toBe(CREDENTIAL_WARNINGS.databend);
   });
 
@@ -952,7 +953,7 @@ describe("declared connection-field copy (#1085)", () => {
     });
     expect(s3.fieldRules).toBe(S3_FIELD_RULES);
     expect(s3.fieldOptions).toBeUndefined();
-    expect(hostUriSchemes("s3")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("s3"))).toEqual(["http", "https"]);
     expect(s3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.s3);
   });
 
@@ -975,7 +976,7 @@ describe("declared connection-field copy (#1085)", () => {
       password:
         "Milvus receives the password or token on every call, so a password needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
     });
-    expect(hostUriSchemes("milvus")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("milvus"))).toEqual(["http", "https"]);
     expect(milvus.credentialWarnings).toBe(CREDENTIAL_WARNINGS.milvus);
   });
 
@@ -1005,7 +1006,7 @@ describe("declared connection-field copy (#1085)", () => {
         'A 1.x database, a 2.x bucket, or an InfluxDB 3 database: the default for a run, not a filter. Empty: the only database the credential can list, or name it in the statement as "db".."measurement".',
       allowInsecureAuth: INFLUX_CONSENT_HINT,
     });
-    expect(hostUriSchemes("influxdb")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("influxdb"))).toEqual(["http", "https"]);
     expect(influxdb.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb);
   });
 
@@ -1031,7 +1032,7 @@ describe("declared connection-field copy (#1085)", () => {
         "The one InfluxDB 3 database this connection reads. Empty: the only database the token can list; with more than one, set it here.",
       allowInsecureAuth: INFLUX_CONSENT_HINT,
     });
-    expect(hostUriSchemes("influxdb3")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(getDBConfig("influxdb3"))).toEqual(["http", "https"]);
     expect(influxdb3.credentialWarnings).toBe(CREDENTIAL_WARNINGS.influxdb3);
   });
 
@@ -1675,7 +1676,7 @@ describe("db-showcase", () => {
 
 describe("Host box addresses and credential warnings", () => {
   test("only milvus, qdrant, weaviate, the two InfluxDB types, databend, s3, kubernetes, rabbitmq and mtconnect declare hostAcceptsUri, so every other Host box takes a host alone", () => {
-    expect(ALL_TYPES.filter((type) => hostUriSchemes(type).length > 0)).toEqual([
+    expect(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0)).toEqual([
       "milvus",
       "qdrant",
       "weaviate",
@@ -1689,15 +1690,11 @@ describe("Host box addresses and credential warnings", () => {
     ]);
   });
 
-  test("hostUriSchemes reads an entry's declaration, and only that entry's", () => {
-    const restore = declareHostUri("etcd", ["http", "https"]);
-    try {
-      expect(hostUriSchemes("etcd")).toEqual(["http", "https"]);
-      expect(hostUriSchemes("postgres")).toEqual([]);
-    } finally {
-      restore();
-    }
-    expect(hostUriSchemes("etcd")).toEqual([]);
+  test("hostUriSchemes reads a form's declaration, and only that form's", () => {
+    const declared = withClientConnection(CATALOG, "etcd", { form: { hostUriSchemes: ["http", "https"] } });
+    expect(hostUriSchemes(engineConnectionForm(declared, "etcd"))).toEqual(["http", "https"]);
+    expect(hostUriSchemes(engineConnectionForm(declared, "postgres"))).toEqual([]);
+    expect(hostUriSchemes(engineConnectionForm(CATALOG, "etcd"))).toEqual([]);
   });
 
   test("every entry's credentialWarnings is the shared record's own array, never a copy", () => {
@@ -2252,10 +2249,9 @@ describe("the read-only control's two sentences", () => {
 describe("the db-ui-config lookups and an id outside the union", () => {
   const LOOKUPS: ReadonlyArray<readonly [string, (type: DatabaseType) => unknown]> = [
     ["getDBConfig", getDBConfig],
-    ["isFileBased", isFileBased],
     ["takesConnectionField", (type) => takesConnectionField(type, "host")],
-    ["hostUriSchemes", hostUriSchemes],
     ["offersSshTunnel", (type) => offersSshTunnel(CATALOG, type)],
+    ["engineConnectionForm", (type) => engineConnectionForm(CATALOG, type)],
   ];
   const OUTSIDE: readonly unknown[] = ["acmefoo", undefined, "constructor", "__proto__"];
 
@@ -2280,6 +2276,30 @@ describe("the db-ui-config lookups and an id outside the union", () => {
   test("every type id answers as its entry says", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect(getDBConfig(type)).toBe(DB_UI_CONFIG[type]);
+    }
+  });
+
+  test("engineConnectionForm refuses a value the catalog does not serve as servedEngine refuses it", () => {
+    const planted = plantedClientCatalog([], ["acmegone"]).client;
+    for (const value of [undefined, "", "acmefoo", "acmegone"]) {
+      let served: unknown;
+      let form: unknown;
+      try {
+        servedEngine(planted, value);
+      } catch (error) {
+        served = error;
+      }
+      try {
+        engineConnectionForm(planted, value as string);
+      } catch (error) {
+        form = error;
+      }
+      expect(served).toBeInstanceOf(Error);
+      expect({ value, name: (form as Error).name, message: (form as Error).message }).toEqual({
+        value,
+        name: (served as Error).name,
+        message: (served as Error).message,
+      });
     }
   });
 });

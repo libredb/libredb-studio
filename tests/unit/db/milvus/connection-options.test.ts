@@ -489,7 +489,10 @@ describe("the dialog's password label, the refusals, the credential warning and 
   test("the record's default pair yields a credential warning", () => {
     const pair = CREDENTIAL_WARNINGS.milvus?.find((entry) => entry.kind === "pair");
     if (pair?.kind !== "pair") throw new Error("the milvus record declares no pair");
-    const sentence = credentialWarningFor("milvus", { user: pair.user, password: pair.password });
+    const sentence = credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], {
+      user: pair.user,
+      password: pair.password,
+    });
     expect(sentence).toBeDefined();
   });
 

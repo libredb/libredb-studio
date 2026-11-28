@@ -159,7 +159,8 @@ const MOCK_PLACEMENT: Record<string, Record<string, "open" | "advanced">> = {
 };
 
 mock.module("@/lib/db-ui-config", () => ({
-  getDBConfig: (type: string) => ({
+  // The form the hook reads for an engine, from the catalog it is rendered in; the mock answers by type alone.
+  engineConnectionForm: (_catalog: ClientCatalog, type: string) => ({
     ...(MOCK_SHOWN_WHEN[type] ? { fieldShownWhen: MOCK_SHOWN_WHEN[type] } : {}),
     ...(MOCK_PLACEMENT[type] ? { fieldPlacement: MOCK_PLACEMENT[type] } : {}),
     label: type.charAt(0).toUpperCase() + type.slice(1),
@@ -175,6 +176,10 @@ mock.module("@/lib/db-ui-config", () => ({
     // the editor does to a SQLite or LibreDB connection, which is exactly where it
     // went wrong.
     connectionFields: mockFields(type),
+    // Mirrors the real config: BigQuery and Firestore declare no TLS mode, so the dialog offers no SSL panel.
+    ...(type === "bigquery" || type === "firestore"
+      ? { showSslPanel: false, tlsModes: [] }
+      : { tlsModes: ["disable", "require", "verify-system", "verify-ca", "verify-full"] }),
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   connectionFieldRefusal: mockFieldRefusal,
@@ -185,7 +190,6 @@ mock.module("@/lib/db-ui-config", () => ({
     sshTunnelCatalogs.push(catalog);
     return sshTunnel[type as DatabaseType] === null;
   },
-  offersSslPanel: (type: string) => type !== "bigquery" && type !== "firestore",
 }));
 
 import { CONNECTION_FORM_DEFAULTS, readOnlyControl, useConnectionForm } from "@/hooks/use-connection-form";

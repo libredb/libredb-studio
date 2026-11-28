@@ -16,13 +16,14 @@ import { describeWarning } from "@/components/results-grid/utils";
 import {
   connectionFieldRefusal,
   connectionFieldShown,
-  getDBConfig,
+  engineConnectionForm,
   hostUriSchemes,
   isFileBased,
   offersSshTunnel,
-  offersSslPanel,
+  sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
+import type { ConnectionFormSpec } from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   type BodyConnectionField,
@@ -38,7 +39,7 @@ import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import { servedEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
@@ -166,7 +167,7 @@ function preservedFields<T extends object>(
  * M-91): the dialog draws the engine's form once one is chosen, and choosing it sets the engine's port.
  */
 export const CONNECTION_FORM_DEFAULTS = {
-  type: null as DatabaseType | null,
+  type: null as string | null,
   name: "",
   host: "localhost",
   port: "",
@@ -298,8 +299,7 @@ function fixStatementOf(result: TestOutcome): { fixStatement?: string } {
  * A connection without the fields its type's `fieldShownWhen` hides under the values it holds, so a credential the
  * dialog is not drawing (Snowflake's token under a key pair, or its key under a token) is never saved or sent.
  */
-function withoutHiddenFields(type: DatabaseType, connection: DatabaseConnection): DatabaseConnection {
-  const config = getDBConfig(type);
+function withoutHiddenFields(config: ConnectionFormSpec, connection: DatabaseConnection): DatabaseConnection {
   const values = connection as Partial<Record<ConnectionField, unknown>>;
   const hidden = (Object.keys(config.fieldShownWhen ?? {}) as ConnectionField[]).filter(
     (field) => !connectionFieldShown(config, field, values),
@@ -367,25 +367,38 @@ export function readOnlyControl(
 }
 
 /**
- * The Host box's text read as an address, for an engine that declares `hostAcceptsUri`; a host for every other
- * engine, whose box keeps whatever is typed, as it always has.
- */
-/**
  * The engine the form is for. A new connection names none until the person chooses one (docs/providers/CONTRACT.md,
  * clause M-91), and the dialog draws nothing that reads the engine until then, so a call with none is a defect of its
  * caller, never a state a person can reach.
  *
  * @throws {Error} When no engine is chosen.
  */
-function chosenType(type: DatabaseType | null): DatabaseType {
+function chosenType(type: string | null): string {
   if (type === null) {
     throw new Error("No engine is chosen: the connection dialog draws this only once the person chooses an engine.");
   }
   return type;
 }
 
-function readHostBox(type: DatabaseType, text: string): HostUriResult {
-  const schemes = hostUriSchemes(type);
+/**
+ * Engine `id` as a built connection's `type`, once `catalog` has accepted it as a served engine's id (`servedEngine`,
+ * which refuses any other value by name). `DatabaseConnection.type` is the published `DatabaseType` union, which lists
+ * no provider package's engine yet, while a record may carry any value Studio checks against its catalog (that member's
+ * docblock in src/lib/types.ts); so this is the one place the dialog writes a served id into it, as
+ * src/lib/saved-query-import.ts does for a saved query's engine.
+ *
+ * @throws {UnknownProviderError} For a value the catalog does not serve, as `servedEngine` raises it.
+ */
+function connectionType(catalog: ClientCatalog, id: string): DatabaseType {
+  return servedEngine(catalog, id).id as DatabaseType;
+}
+
+/**
+ * The Host box's text read as an address, for an engine that declares `hostAcceptsUri`; a host for every other
+ * engine, whose box keeps whatever is typed, as it always has.
+ */
+function readHostBox(config: ConnectionFormSpec, text: string): HostUriResult {
+  const schemes = hostUriSchemes(config);
   return schemes.length === 0 ? { kind: "host" } : parseHostUri(text, schemes);
 }
 
@@ -462,7 +475,7 @@ function snapshotImported(context: ImportedContext): ImportedSnapshot | undefine
 }
 
 /**
- * Reads one imported entry for `type`: the snapshot to fill the form from, or why it cannot fill it. The entry comes
+ * Reads one imported entry for the engine of the form `config`: the snapshot to fill the form from, or why it cannot fill it. The entry comes
  * from a parser the type declares, which runs in the browser on pasted text, so it is read as data and read once:
  * every field must be one this type takes (never the consent to send a password without TLS), every value text and,
  * for a select, one of its choices, and the SSL / TLS settings only those the dialog draws, with a mode whenever there
@@ -470,12 +483,11 @@ function snapshotImported(context: ImportedContext): ImportedSnapshot | undefine
  * their boxes, and no certificate at all with SSL off.
  */
 function readImported(
-  type: DatabaseType,
+  config: ConnectionFormSpec,
   context: ImportedContext,
 ): { readonly refusal: string } | { readonly snapshot: ImportedSnapshot } {
   const snapshot = snapshotImported(context);
   if (snapshot === undefined) return { refusal: IMPORT_REFUSALS.shape };
-  const config = getDBConfig(type);
   for (const [field, value] of snapshot.fields) {
     if ((field as string) === "allowInsecureAuth" || !config.connectionFields.includes(field as ConnectionField)) {
       return { refusal: IMPORT_REFUSALS.field };
@@ -487,7 +499,7 @@ function readImported(
   }
   const ssl = Object.entries(snapshot.ssl ?? {});
   if (ssl.length === 0) return { snapshot };
-  if (isFileBased(type) || !ssl.some(([field]) => field === "mode")) return { refusal: IMPORT_REFUSALS.ssl };
+  if (isFileBased(config) || !ssl.some(([field]) => field === "mode")) return { refusal: IMPORT_REFUSALS.ssl };
   for (const [field, value] of ssl) {
     if (
       !IMPORTED_SSL_FIELDS.has(field) ||
@@ -525,8 +537,13 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const engineCatalog = useEngineCatalog();
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
   const pasteFormats = useMemo(() => pasteFormatsText(engineCatalog.engines), [engineCatalog]);
+  /**
+   * Engine `id`'s form, composed from its entry in the page's catalog (`engineConnectionForm`): every read of an engine's
+   * form below, for a bundled engine and a provider package's engine alike.
+   */
+  const formOf = useCallback((id: string) => engineConnectionForm(engineCatalog, id), [engineCatalog]);
   const D = CONNECTION_FORM_DEFAULTS;
-  const [type, setType] = useState<DatabaseType | null>(D.type);
+  const [type, setType] = useState<string | null>(D.type);
   const [name, setName] = useState(D.name);
   const [host, setHost] = useState(D.host);
   const [port, setPort] = useState(D.port);
@@ -682,14 +699,14 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * to edit sets the record directly.
    */
   const applyFieldValue = useCallback(
-    (forType: DatabaseType, field: BodyConnectionField, value: string) => {
+    (forType: string, field: BodyConnectionField, value: string) => {
       setField(field, value);
-      for (const [shown, condition] of Object.entries(getDBConfig(forType).fieldShownWhen ?? {})) {
+      for (const [shown, condition] of Object.entries(formOf(forType).fieldShownWhen ?? {})) {
         if (condition.field !== field || condition.equals === value) continue;
         resetField(shown as keyof ConnectionFormDefaults);
       }
     },
-    [setField, resetField],
+    [setField, resetField, formOf],
   );
   /** A drawn field's setter as the dialog's renderer calls it, for the type the dialog shows. */
   const setFieldValue = useCallback(
@@ -706,11 +723,14 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * Opens the Advanced accordion where a field the type places there holds a value, so a loaded or imported value is
    * never filled out of sight.
    */
-  const revealAdvanced = useCallback((forType: DatabaseType, values: BodyFieldValues) => {
-    if (connectionFormLayout(getDBConfig(forType), values).advanced.some((field) => values[field] !== "")) {
-      setShowAdvanced(true);
-    }
-  }, []);
+  const revealAdvanced = useCallback(
+    (forType: string, values: BodyFieldValues) => {
+      if (connectionFormLayout(formOf(forType), values).advanced.some((field) => values[field] !== "")) {
+        setShowAdvanced(true);
+      }
+    },
+    [formOf],
+  );
 
   const isEditMode = !!editConnection;
 
@@ -764,7 +784,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       setType(editConnection.type);
       setName(editConnection.name);
       setHost(editConnection.host || "localhost");
-      setPort(editConnection.port?.toString() || getDBConfig(editConnection.type).defaultPort);
+      setPort(editConnection.port?.toString() || formOf(editConnection.type).defaultPort);
       setQueryTimeout(editConnection.queryTimeout?.toString() ?? "");
       setConnectionString(editConnection.connectionString || "");
       setEnvironment(editConnection.environment || CONNECTION_FORM_DEFAULTS.environment);
@@ -868,15 +888,15 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * to the user's own bastion or stay in the TLS handshake, never to the database server.
    */
   const startNewTarget = useCallback(
-    (next: DatabaseType, nextHost: string) => {
+    (next: string, nextHost: string) => {
       for (const key of TARGET_SCOPED_FIELDS) resetField(key);
       setType(next);
       setHost(nextHost);
-      setPort(getDBConfig(next).defaultPort);
+      setPort(formOf(next).defaultPort);
       // The next server has not been warned about anything.
       setAcknowledgedCaution(null);
     },
-    [resetField],
+    [resetField, formOf],
   );
 
   /**
@@ -885,11 +905,11 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * which it then holds. Choosing the engine already chosen keeps everything typed for it.
    */
   const chooseType = useCallback(
-    (next: DatabaseType) => {
+    (next: string) => {
       if (next === type) return;
-      startNewTarget(next, getDBConfig(next).defaultHost ?? host);
+      startNewTarget(next, formOf(next).defaultHost ?? host);
     },
-    [type, host, startNewTarget],
+    [type, host, startNewTarget, formOf],
   );
 
   /**
@@ -914,14 +934,14 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
    * Anything else returns false and is left to the box, which inserts it at the caret.
    */
   const takeHostAddress = (text: string): boolean => {
-    if (readHostBox(chosenType(type), text).kind === "host") return false;
+    if (readHostBox(formOf(chosenType(type)), text).kind === "host") return false;
     setHostFromInput(text, "insertFromPaste");
     return true;
   };
 
   /** Fills Host, Port and SSL Mode from an accepted address, or shows the refusal of a refused one. */
   const splitHostAddress = (text: string) => {
-    const hostBox = readHostBox(chosenType(type), text);
+    const hostBox = readHostBox(formOf(chosenType(type)), text);
     if (hostBox.kind === "host") return;
     if (hostBox.kind === "refused") {
       showHostRefusal(hostBox.sentence);
@@ -944,11 +964,12 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const settleHost = () => splitHostAddress(host);
 
   const buildConnection = useCallback((): DatabaseConnection => {
-    const engine = chosenType(type);
+    const engine = connectionType(engineCatalog, chosenType(type));
+    const config = formOf(engine);
     // The Host box read here, because every test and save passes through this function: an address typed rather
     // than pasted is split now, and its scheme raises SSL Mode exactly as a paste does. A refused address never
     // reaches this point (`validateHostAddress`).
-    const hostBox = readHostBox(engine, host);
+    const hostBox = readHostBox(config, host);
     const address = hostBox.kind === "uri" ? hostBox : undefined;
     const effectiveSslMode = address ? (tlsModeAfterScheme(address.scheme, sslMode) ?? sslMode) : sslMode;
     const sslConfig: SSLConfig | undefined =
@@ -995,7 +1016,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       stopped matching its seed, which discarded the user's edit on the next load and
       made the agent rail refuse a connection it had just accepted.
     */
-    const addressedFields = new Set<string>(getDBConfig(engine).connectionFields);
+    const addressedFields = new Set<string>(config.connectionFields);
     const savedFields: Partial<DatabaseConnection> = {};
     for (const field of BODY_CONNECTION_FIELDS) {
       const saved = addressedFields.has(field) ? savedFieldValue(field, fieldValues[field]) : undefined;
@@ -1004,7 +1025,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
 
     // A field the type hides under the values below (`fieldShownWhen`) is dropped last, so one saved Snowflake
     // connection holds one credential.
-    return withoutHiddenFields(engine, {
+    return withoutHiddenFields(config, {
       // First, so a form-owned field always wins.
       ...preservedFields(editConnection, FIELD_OWNERSHIP),
       id: editConnection?.id || newLocalId(),
@@ -1022,13 +1043,13 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
         editConnection?.color && (editConnection.environment ?? CONNECTION_FORM_DEFAULTS.environment) === environment
           ? editConnection.color
           : ENVIRONMENT_COLORS[environment],
-      ...(sslConfig && offersSslPanel(engine) ? { ssl: sslConfig } : {}),
+      ...(sslConfig && sslPanelOffered(config) ? { ssl: sslConfig } : {}),
       // Only for an engine that offers the tunnel (#1088). A type switch keeps the SSH state, so a
       // tunnel switched on under another engine would otherwise reach a Kafka connection while its
       // panel, and so the one control that turns it off, is hidden. `sshTunnel` is form-owned, so
       // an edit saved without it also clears a stored one.
       ...(sshConfig && offersSshTunnel(engineCatalog, engine) ? { sshTunnel: sshConfig } : {}),
-      ...(getDBConfig(engine).showConnectionStringToggle && mongoConnectionMode === "connectionString"
+      ...(config.showConnectionStringToggle && mongoConnectionMode === "connectionString"
         ? {
             connectionString,
             host: undefined,
@@ -1078,6 +1099,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     allowInsecureAuth,
     fieldValues,
     engineCatalog,
+    formOf,
   ]);
 
   /**
@@ -1118,18 +1140,18 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
 
   /** An address in the Host box that the engine's declaration refuses, said before anything is sent, as the timeout is. */
   const validateHostAddress = useCallback(() => {
-    const hostBox = readHostBox(chosenType(type), host);
+    const hostBox = readHostBox(formOf(chosenType(type)), host);
     if (hostBox.kind !== "refused") return true;
     showHostRefusal(hostBox.sentence);
     return false;
-  }, [type, host, showHostRefusal]);
+  }, [type, host, showHostRefusal, formOf]);
 
   /**
    * The engine's declared field checks (`fieldRules`), run on the connection as it would be sent, so the value
    * judged is the value written; the refusal names the field and never the value, as the timeout's does.
    */
   const validateFieldRules = useCallback(() => {
-    const config = getDBConfig(chosenType(type));
+    const config = formOf(chosenType(type));
     const connection = buildConnection();
     const refusal = connectionFieldRefusal(config, connection);
     if (refusal === undefined) return true;
@@ -1141,7 +1163,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       setTestResult({ tone: "error", message: refusal });
     }
     return false;
-  }, [type, buildConnection, showHostRefusal]);
+  }, [type, buildConnection, showHostRefusal, formOf]);
 
   const handleTestConnection = useCallback(async () => {
     if (!validateQueryTimeout() || !validateHostAddress() || !validateFieldRules()) return;
@@ -1289,16 +1311,17 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     // Auto-switch DB type. A paste for another engine, or one naming another server than the Host box holds, starts
     // from an empty form, so the previous engine's or account's password, token, key, passphrase, database or schema
     // is never sent to the server the paste names (SF-002); one naming the same server fills in over what is typed.
-    const identity = (text: string) => getDBConfig(parsed.type).hostIdentity?.(text) ?? text.trim().toLowerCase();
+    const parsedForm = formOf(parsed.type);
+    const identity = (text: string) => parsedForm.hostIdentity?.(text) ?? text.trim().toLowerCase();
     const newTarget = parsed.type !== type || (parsed.host !== undefined && identity(parsed.host) !== identity(host));
-    if (newTarget) startNewTarget(parsed.type, getDBConfig(parsed.type).defaultHost ?? host);
+    if (newTarget) startNewTarget(parsed.type, parsedForm.defaultHost ?? host);
     // The sign-in method first, clearing the other method's secret, so the credential the paste names below wins.
     if (parsed.authMethod) applyFieldValue(parsed.type, "authMethod", parsed.authMethod);
     if (parsed.host) setHost(parsed.host);
     // A parse with no port (an np:/lpc: server, #1211) still switched the type above, so
     // the port is that type's default, as the type buttons in ConnectionModal set it,
     // rather than the previous engine's.
-    const port = parsed.port || getDBConfig(parsed.type).defaultPort;
+    const port = parsed.port || parsedForm.defaultPort;
     if (port) setPort(port);
     if (parsed.user) setField("user", parsed.user);
     if (parsed.password) setField("password", parsed.password);
@@ -1310,7 +1333,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     // left from another account would sign this one in as a principal nobody chose for it.
     if (parsed.schema) setField("schema", parsed.schema);
     if (parsed.privateKeyPassphrase) setField("privateKeyPassphrase", parsed.privateKeyPassphrase);
-    if (parsed.host && getDBConfig(parsed.type).connectionFields.includes("role")) setField("role", parsed.role ?? "");
+    if (parsed.host && parsedForm.connectionFields.includes("role")) setField("role", parsed.role ?? "");
     // A Databend paste names no consent to a cleartext password, so it clears one left ticked for another host; a
     // parse that says nothing of it leaves it as it was, db2:// among them, the one other paste whose form shows it.
     if (parsed.allowInsecureAuth !== undefined) setAllowInsecureAuth(parsed.allowInsecureAuth);
@@ -1322,7 +1345,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     // A provider whose form offers the URI mode (MongoDB, Couchbase) switches to it,
     // so the pasted string is what gets connected with rather than a lossy re-assembly
     // of the fields parsed out of it.
-    if (getDBConfig(parsed.type).showConnectionStringToggle && parsed.connectionString) {
+    if (parsedForm.showConnectionStringToggle && parsed.connectionString) {
       setConnectionString(parsed.connectionString);
       setMongoConnectionMode("connectionString");
     }
@@ -1408,7 +1431,19 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
         .filter(Boolean)
         .join(" "),
     });
-  }, [pasteInput, pasteFormats, name, type, host, sslMode, applyFieldValue, setField, chooseType, startNewTarget]);
+  }, [
+    pasteInput,
+    pasteFormats,
+    name,
+    type,
+    host,
+    sslMode,
+    applyFieldValue,
+    setField,
+    chooseType,
+    startNewTarget,
+    formOf,
+  ]);
 
   /**
    * Fills the form from one entry of the import the type declares (`connectionImport` in connection-form.ts). The entry
@@ -1425,7 +1460,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       const engine = chosenType(type);
       const read: { readonly refusal: string } | { readonly snapshot: ImportedSnapshot } = isEditMode
         ? { refusal: IMPORT_REFUSALS.editing }
-        : readImported(engine, context);
+        : readImported(formOf(engine), context);
       if ("refusal" in read) {
         setTestResult({ tone: "error", message: read.refusal });
         return false;
@@ -1449,7 +1484,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       setReadOnly(kept.readOnly);
       setSkipObjectScan(kept.skipObjectScan);
       setQueryTimeout(kept.queryTimeout);
-      setPort(getDBConfig(engine).defaultPort);
+      setPort(formOf(engine).defaultPort);
       const imported = initialFieldValues();
       for (const [field, value] of entry.fields) {
         if (isBodyConnectionField(field)) {
@@ -1489,6 +1524,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       importSetters,
       setField,
       revealAdvanced,
+      formOf,
     ],
   );
 
@@ -1515,8 +1551,8 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const credentialWarning =
     type === null
       ? undefined
-      : credentialWarningFor(type, {
-          user: getDBConfig(type).connectionFields.includes("user") ? user : "",
+      : credentialWarningFor(formOf(type).credentialWarnings ?? [], {
+          user: formOf(type).connectionFields.includes("user") ? user : "",
           password,
         });
 

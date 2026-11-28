@@ -90,6 +90,12 @@ describe("WireCompatibilityHint", () => {
     expect(container.textContent).toBe("");
   });
 
+  test("a served engine no product is verified on draws nothing", () => {
+    // A provider package's engine id: the hint takes any id the page's catalog serves.
+    const { container } = render(<WireCompatibilityHint type="acmeform" />);
+    expect(container.textContent).toBe("");
+  });
+
   test("omits the caveat notice when every verified engine is clean", () => {
     render(<WireCompatibilityHint type="mysql" engines={[MOCK[0]!]} />);
     expect(screen.queryByTestId("wire-compat-caveat-notice")).toBeNull();

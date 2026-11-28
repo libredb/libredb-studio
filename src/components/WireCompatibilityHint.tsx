@@ -1,10 +1,10 @@
 "use client";
 
-import type { DatabaseType } from "@/lib/types";
 import { compatibleEnginesFor, type WireCompatibleEngine } from "@/lib/db/compatibility";
 
 interface WireCompatibilityHintProps {
-  type: DatabaseType;
+  /** The chosen engine's id: any engine the page's catalog serves, a provider package's included. */
+  type: string;
   /** Injectable for tests; defaults to the registry. */
   engines?: readonly WireCompatibleEngine[];
 }

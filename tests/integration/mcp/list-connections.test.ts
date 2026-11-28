@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { isFileBased } from "@/lib/db-ui-config";
+import { getDBConfig, isFileBased } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
@@ -628,7 +628,7 @@ describe("a connection of an engine an admitted provider package serves", () => 
       const type = row.engine as DatabaseType;
       const expected = mcpWithholdsDatabase(type)
         ? undefined
-        : isFileBased(type)
+        : isFileBased(getDBConfig(type))
           ? "store.db"
           : "/srv/acme/data/store.db";
       expect([type, row.database]).toEqual([type, expected]);

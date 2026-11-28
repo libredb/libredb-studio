@@ -45,7 +45,7 @@ import {
 } from "@/components/icons/db-icons";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
+import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { assertDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
@@ -70,6 +70,7 @@ export {
   SNOWFLAKE_FIELD_RULES,
   SPARK_FIELD_HINTS,
   SPARK_FIELD_RULES,
+  sslPanelOffered,
 } from "@/lib/db/connection-form";
 // The dialog's field rule evaluators are the shared core module's own, which the test-connection path reads too.
 export { connectionFieldRefusal, connectionFieldShown } from "@/lib/db/connection-field-rules";
@@ -293,7 +294,7 @@ export const DB_UI_CONFIG: Readonly<Record<DatabaseType, DatabaseUIConfig>> = {
 };
 
 /**
- * The one read of an entry by the lookups below, which the connection dialog's and the agent rail's readers reach. A
+ * The one read of an entry by the lookups below, which the agent rail's readers reach. A
  * stored or listed connection may carry any value in `type`, so an id outside the union is refused with
  * `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`, or the prototype's own member for a
  * key such as `"constructor"`. A surface that lists connections reads no lookup here: it decides availability with the
@@ -309,11 +310,24 @@ export function getDBConfig(type: DatabaseType): DatabaseUIConfig {
 }
 
 /**
- * A file-based provider carries only a filesystem path (no host/port/credentials).
- * Derived from connectionFields so callers never hard-code provider type ids.
+ * The connection form of the served engine `type` names in `catalog`, composed from its catalog entry
+ * (`connectionFormOf` in src/lib/db/connection-form.ts): the one read of an engine's form the connection dialog and its
+ * form hook make, for a bundled engine and a provider package's engine alike. A value the catalog does not serve is
+ * refused as the server refuses it (`servedEngine`).
+ *
+ * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
+ * @throws {ProviderUnavailableError} For an id only refused packages name, with the server's sentence and codes.
  */
-export function isFileBased(type: DatabaseType): boolean {
-  const fields = entryOf(type).connectionFields;
+export function engineConnectionForm(catalog: ClientCatalog, type: string): ConnectionFormSpec {
+  return connectionFormOf(servedEngine(catalog, type));
+}
+
+/**
+ * A file-based provider carries only a filesystem path (no host/port/credentials).
+ * Derived from the form's connectionFields so callers never hard-code provider type ids.
+ */
+export function isFileBased(config: Pick<ConnectionFormSpec, "connectionFields">): boolean {
+  const fields = config.connectionFields;
   return fields.length === 1 && fields[0] === "database";
 }
 
@@ -335,15 +349,15 @@ export function takesConnectionField(type: DatabaseType, field: ConnectionField)
 const NO_HOST_URI_SCHEMES: readonly HostUriScheme[] = Object.freeze([]);
 
 /**
- * The schemes the Host box takes as a whole address for this engine: its `hostAcceptsUri`, or none.
+ * The schemes the Host box takes as a whole address for the form `config`: its `hostAcceptsUri`, or none.
  *
  * One rule, two readers in `useConnectionForm`, as `offersSshTunnel` has: the host setter it returns, which
  * splits a pasted address on arrival, and `buildConnection`, which splits one that was typed and which no path
  * to a tested or saved connection bypasses. Loading a connection to edit reads neither, so its host shows as it
  * was saved.
  */
-export function hostUriSchemes(type: DatabaseType): readonly HostUriScheme[] {
-  return entryOf(type).hostAcceptsUri ?? NO_HOST_URI_SCHEMES;
+export function hostUriSchemes(config: Pick<ConnectionFormSpec, "hostAcceptsUri">): readonly HostUriScheme[] {
+  return config.hostAcceptsUri ?? NO_HOST_URI_SCHEMES;
 }
 
 /**
