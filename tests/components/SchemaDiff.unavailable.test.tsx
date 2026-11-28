@@ -23,24 +23,31 @@ const P: DatabaseConnection = {
 };
 const P2: DatabaseConnection = { ...P, id: "p2", name: "Billing", database: "billing" };
 const U = { ...P, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
+/** A connection of a provider package's engine the planted catalog serves. */
+const K = { ...P, id: "k", name: "Ledger", type: "acmediff" } as unknown as DatabaseConnection;
+/** A connection of an engine only a refused package names in the planted catalog. */
+const R = { ...P, id: "r", name: "Archive", type: "acmegone" } as unknown as DatabaseConnection;
 
 mock.module("@/lib/storage", () => ({
   storage: {
     getSchemaSnapshots: () => [],
     saveSchemaSnapshot: () => {},
     deleteSchemaSnapshot: () => {},
-    getConnections: () => [P, P2, U],
+    getConnections: () => [P, P2, U, R],
     getActiveCatalog: () => null,
   },
 }));
 
 mock.module("@/hooks/use-all-connections", () => ({
-  useAllConnections: () => ({ connections: [P, P2, U], loading: false }),
+  useAllConnections: () => ({ connections: [P, P2, U, R], loading: false }),
 }));
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 import { SchemaDiff } from "@/components/SchemaDiff";
@@ -64,10 +71,10 @@ afterEach(() => {
   restoreGlobalFetch();
 });
 
-async function renderDiff() {
+async function renderDiff(connection: DatabaseConnection = P, catalog?: ClientCatalog) {
   let view!: ReturnType<typeof render>;
   await act(async () => {
-    view = render(<SchemaDiff schema={[]} connection={P} />);
+    view = render(<SchemaDiff schema={[]} connection={connection} />, catalog === undefined ? {} : { catalog });
   });
   // The source select, then the target select.
   const openTargets = () => fireEvent.keyDown(view.getAllByRole("combobox")[1], { key: "ArrowDown" });
@@ -111,5 +118,33 @@ describe("the schema diff and a connection whose type names no provider (FND-1)"
     });
 
     await waitFor(() => expect(providerMetaNames).toContain("Billing"));
+  });
+});
+
+describe("the schema diff and a provider package engine's connection", () => {
+  test("a package engine's connection is read through the server like any served engine's", async () => {
+    await renderDiff(K, plantedClientCatalog([K.type]).client);
+
+    await waitFor(() => expect(providerMetaNames).toContain("Ledger"));
+  });
+
+  test("a pick of a connection whose engine only refused packages name is refused with the server's sentence before any request", async () => {
+    const catalog = plantedClientCatalog([], [R.type]).client;
+    const { openTargets, getByRole, findByText } = await renderDiff(P, catalog);
+
+    openTargets();
+    await act(async () => {
+      fireEvent.keyDown(getByRole("option", { name: /Archive/ }), { key: "Enter" });
+    });
+
+    const sentence = engineRefusal(catalog, R.type)?.sentence;
+    expect(sentence).toBeDefined();
+    expect(sentence).not.toBe(unknownTypeSentence(R.type));
+    expect(
+      await findByText(
+        `Nothing was fetched from Archive, so the comparison on screen is not that database: ${sentence}`,
+      ),
+    ).toBeTruthy();
+    expect(providerMetaNames).not.toContain("Archive");
   });
 });

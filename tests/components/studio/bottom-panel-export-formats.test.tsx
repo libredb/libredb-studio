@@ -12,7 +12,8 @@ import "../../helpers/mock-navigation";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import React from "react";
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, within } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import type { DialectSpec } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";

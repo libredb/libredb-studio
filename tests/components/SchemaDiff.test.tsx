@@ -249,6 +249,9 @@ import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
 import { mockMySQLConnection, mockPostgresConnection } from "../fixtures/connections";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { MIGRATION_DDL_NOT_HELD_REFUSAL } from "@/lib/db/migration-ddl";
+import type { DatabaseConnection } from "@/lib/types";
 import path from "node:path";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -2532,6 +2535,21 @@ describe("SchemaDiff", () => {
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText).toHaveBeenCalledWith("CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;");
       await waitFor(() => expect(getByTestId("schema-diff-migration-copy").textContent).toContain("Copied"));
+    });
+
+    // Studio composes no migration DDL for a provider package's engine (docs/providers/CONTRACT.md, C-106), so the
+    // view says so in the place the migration would stand, and the generator is never asked for one.
+    test("a package engine's migration is refused by name, and no migration is generated for it", () => {
+      const packageId = "acmediff";
+      const connection = { ...mockPostgresConnection, id: "pkg-1", type: packageId } as unknown as DatabaseConnection;
+      const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
+        catalog: plantedClientCatalog([packageId]).client,
+      });
+      changeTarget("snap-1");
+      fireEvent.click(getByText("SQL Migration"));
+
+      expect(container.querySelector("pre")?.textContent).toBe(MIGRATION_DDL_NOT_HELD_REFUSAL);
+      expect(mockGenerateMigrationSQL).not.toHaveBeenCalled();
     });
 
     test("has no copy button while the diff view is showing", () => {
