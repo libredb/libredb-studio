@@ -34,6 +34,7 @@ import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
+  "agentReadings",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",

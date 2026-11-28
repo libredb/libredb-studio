@@ -14,6 +14,7 @@
  * src/workspace/library-catalog.ts), and every reader decides with the values below:
  * - `readClientCatalog` reads the route's body, refusing by name a body that is not a client catalog;
  * - `engineOf` answers the served engine a value names;
+ * - `requireEngine` answers it or raises the refusal the server raises for the same value;
  * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves, legacy or
  *   package alike; otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
  *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package;
@@ -36,9 +37,10 @@ import {
 
 /**
  * The grants of an engine's claims the browser reads, each Studio's grant from the engine's record (`grants`): the write
- * reach, the SSH tunnel refusal, the masking exemption, agent execution, the agent statement language, and whether the
- * engine's statement language decides the confirmation gate's answer alone and whether its text is read as SQL, which
- * stand beside the declared confirmation part of its client facts (`languageConfirmation`).
+ * reach, the SSH tunnel refusal, the masking exemption, agent execution, the agent statement language, the agent
+ * readings Studio grants, which decide whether the operations workflow opens, and whether the engine's statement
+ * language decides the confirmation gate's answer alone and whether its text is read as SQL, which stand beside the
+ * declared confirmation part of its client facts (`languageConfirmation`).
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -46,6 +48,7 @@ export type ClientEngineGrants = Pick<
   | "sshTunnel"
   | "maskingExemptColumns"
   | "agentExecution"
+  | "agentReadings"
   | "statementLanguage"
   | "decidesAlone"
   | "readsSqlText"
@@ -132,6 +135,24 @@ function indexOf(catalog: ClientCatalog): CatalogIndex {
 /** The served engine `value` names in `catalog`, or null: a value that is not exactly an id the catalog serves. */
 export function engineOf(catalog: ClientCatalog, value: unknown): ClientEngine | null {
   return typeof value === "string" ? (indexOf(catalog).served.get(value) ?? null) : null;
+}
+
+/**
+ * The served engine `value` names in `catalog`. A browser read refuses what the server refuses for the same value, with
+ * the same error: `engineRefusal`'s refusal raised as the server's `servedEngineRecord` raises it.
+ *
+ * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
+ * @throws {ProviderUnavailableError} For an id only refused packages name, with the server's sentence and codes.
+ * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
+ */
+export function requireEngine(catalog: ClientCatalog, value: unknown): ClientEngine {
+  const engine = engineOf(catalog, value);
+  if (engine !== null) return engine;
+  const refusal = engineRefusal(catalog, value) as EngineRefusal;
+  if (refusal.reason === "unavailable") {
+    throw new ProviderUnavailableError(refusal.sentence, refusal.typeId, refusal.codes);
+  }
+  throw new UnknownProviderError(refusal);
 }
 
 /**

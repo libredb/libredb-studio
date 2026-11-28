@@ -15,6 +15,7 @@ function clientGrantsOf(grants: EngineRecord["grants"]): ClientEngineGrants {
     sshTunnel: grants.sshTunnel,
     maskingExemptColumns: grants.maskingExemptColumns,
     agentExecution: grants.agentExecution,
+    agentReadings: grants.agentReadings,
     statementLanguage: grants.statementLanguage,
     decidesAlone: grants.decidesAlone,
     readsSqlText: grants.readsSqlText,
