@@ -3449,6 +3449,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/api/db/objects/package-engine-tree.test.ts": [
         "a package engine whose session does not offer objects.tree is refused by the session's offer, not 501",
       ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package engine's cancel, transaction and object tree offers are its session's declared calls",
+      ],
       "tests/api/db/objects-source-package-engine.test.ts": [
         "a refinement that withdraws objects.source is refused after the open by the session's offer, not-sent, and the package is not called",
       ],
@@ -3706,6 +3709,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "vscode-extension/test/unit/backend/engine-catalog.test.ts": [
         "engines/list lists the backend's served engines from their records",
         "a package engine of the served catalog is listed with its declared form",
+      ],
+      "tests/components/sidebar/package-engine-tree.test.tsx": [
+        "a package engine's objects are drawn from its session's model",
+        "a package engine that offers no tree is drawn with the sentence that it lists no objects",
       ],
     },
   },
