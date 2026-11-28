@@ -10,10 +10,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import {
   ClientCatalogBootUnfinishedError,
   ClientCatalogOrderError,
-  clientCatalogOf,
   loginCatalogFacts,
   servedClientCatalog,
 } from "@/lib/catalog/served-client-catalog";

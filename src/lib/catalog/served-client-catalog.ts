@@ -8,7 +8,8 @@
  *   record (`ClientEngineGrants` in ./client-catalog); then every id only refused packages name, with the codes they
  *   were refused with and no package name. It never reads a record's source, its offers, its grammar, its statement
  *   language data or any other grant, so the body holds no package name, version, digest or code, no register row, no
- *   claim request, no grammar or SQL text and no agent, MCP or request-form text of a language.
+ *   claim request, no grammar or SQL text and no agent, MCP or request-form text of a language. It composes with
+ *   `clientCatalogOf` (./client-catalog-of), the pure composer the published library composes its catalog with.
  * - With it, the catalog's canonical text (`canonicalJsonText`, members sorted, no white space) and its strong entity
  *   tag, the text's SHA-256 in lower-case hex between double quotes. One catalog has one text and one tag in every
  *   module instance of the process, and a process that installs another package set answers another tag.
@@ -25,13 +26,8 @@
  * either, since `register()` installs the catalog before the server handles a request.
  */
 import { createHash } from "node:crypto";
-import type {
-  ClientCatalog,
-  ClientEngine,
-  ClientEngineGrants,
-  LoginCatalogFacts,
-  UnavailableEngine,
-} from "@/lib/catalog/client-catalog";
+import type { ClientCatalog, LoginCatalogFacts } from "@/lib/catalog/client-catalog";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
@@ -74,38 +70,6 @@ export interface ServedClientCatalog {
   readonly text: string;
   /** The text's SHA-256 in lower-case hex between double quotes: a strong entity tag. */
   readonly etag: string;
-}
-
-/** The grants of `grants` the browser reads, member by member. */
-function clientGrantsOf(grants: EngineRecord["grants"]): ClientEngineGrants {
-  return Object.freeze({
-    writeReach: grants.writeReach,
-    sshTunnel: grants.sshTunnel,
-    maskingExemptColumns: grants.maskingExemptColumns,
-    agentExecution: grants.agentExecution,
-    statementLanguage: grants.statementLanguage,
-    decidesAlone: grants.decidesAlone,
-    readsSqlText: grants.readsSqlText,
-  });
-}
-
-/**
- * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
- * and its grants the browser reads, then each unavailable id with its codes. Pure.
- */
-export function clientCatalogOf(
-  engines: ReadonlyMap<string, EngineRecord>,
-  unavailable: ReadonlyMap<string, readonly string[]>,
-): ClientCatalog {
-  return Object.freeze({
-    engines: Object.freeze(
-      [...engines.values()].map(
-        (record): ClientEngine =>
-          Object.freeze({ id: record.id as string, client: record.client, grants: clientGrantsOf(record.grants) }),
-      ),
-    ),
-    unavailable: Object.freeze([...unavailable].map(([id, codes]): UnavailableEngine => Object.freeze({ id, codes }))),
-  });
 }
 
 /**
