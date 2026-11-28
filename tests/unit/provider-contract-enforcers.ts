@@ -3722,6 +3722,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part",
       ],
       "tests/unit/db/client-engine-facts.test.ts": [
+        "every legacy record's client facts equal the projection of its committed declaration",
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
         "an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels",
