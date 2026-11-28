@@ -6,8 +6,8 @@ import {
   AGENT_WORKFLOW_VARIANTS,
   type AgentModuleLanguageId,
   type AgentStatementLanguageId,
-  legacyAgentEngine,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { mergeDisjoint } from "@/lib/agent/disjoint-merge";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import {

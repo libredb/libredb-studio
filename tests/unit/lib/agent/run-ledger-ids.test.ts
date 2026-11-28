@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
-import {
-  type AgentModuleLanguageId,
-  legacyAgentEngine,
-  persistedRunFacts,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { type AgentModuleLanguageId, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { type AgentGoalVerifierId, hasGoalRule, RETIRED_GOAL_VERIFIERS } from "@/lib/agent/goal-verifier";
 import { BUNDLED_CLIENT_PACKS, RETIRED_STATEMENT_LANGUAGES } from "@/lib/agent/languages/client";
 import {

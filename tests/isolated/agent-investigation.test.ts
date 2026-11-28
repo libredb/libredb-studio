@@ -4,12 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
-import {
-  AGENT_WORKFLOW_VARIANTS,
-  legacyAgentEngine,
-  persistedRunFacts,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { AGENT_WORKFLOW_VARIANTS, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";

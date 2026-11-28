@@ -29,6 +29,7 @@ import { secretForms } from "@/lib/db/utils/server-text";
 import { LLMConfigError } from "@/lib/llm/types";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { agentPosture, noAdapterSentence } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { AGENT_WORKFLOW_SENDS_STATEMENTS, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { createDatabaseProvider } from "@/lib/db/factory";
@@ -45,7 +46,14 @@ import {
   type AgentPackageLanguageOptions,
   offByOneByte,
 } from "../../helpers/agent-package-catalog";
-import { servedEngineRecord, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+
+/** The display names of the served engines whose records grant agent execution, in the catalog's order. */
+function servedExecutingNames(): string[] {
+  return [...servedEngines().values()]
+    .filter((record) => record.grants.agentExecution)
+    .map((record) => record.displayName);
+}
 
 const { SeedConnectionError } = realSeed;
 
@@ -770,6 +778,7 @@ describe("POST /api/agent/runs", () => {
 
   /** The sentence the rail's own pre-start card shows, read from the same module. */
   const unsupportedSentence = agentPosture({
+    catalog: bundledClientCatalog(),
     mode: "agent",
     engine: "spark",
     engineLabel: getDBConfig("spark").label,
@@ -932,7 +941,13 @@ describe("POST /api/agent/runs", () => {
 
     expect(res.status).toBe(400);
     expect(body.error).toBe(
-      agentPosture({ mode: "agent", engine: "spark", engineLabel: getDBConfig("spark").label, handover: false }).body,
+      agentPosture({
+        catalog: bundledClientCatalog(),
+        mode: "agent",
+        engine: "spark",
+        engineLabel: getDBConfig("spark").label,
+        handover: false,
+      }).body,
     );
     // The listed engines include a cluster, which no database bounds, so the refusal
     // promises a declared boundary rather than a database-native one.
@@ -2046,7 +2061,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
   const { BARE, REQUESTING, EXECUTING } = AGENT_PACKAGE_ENGINES;
   const STATEMENT_WORKFLOWS = ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const;
 
-  /** The status and body of a start on a connection of `type`, with the package catalog installed. */
+  /** The status and body of a start on a connection of `type`, and the served executing engines, with the package catalog installed. */
   async function startOn(type: string, body: Record<string, unknown>) {
     return withCatalog(agentPackageCatalog(), async () => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:acme", name: "Acme", type });
@@ -2055,6 +2070,7 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
         status: res.status,
         body: await parseResponseJSON<{ error?: string; refused?: string }>(res),
         displayName: servedEngineRecord(type).displayName,
+        executing: servedExecutingNames(),
       };
     });
   }
@@ -2123,13 +2139,15 @@ describe("POST /api/agent/runs on a provider package's engine", () => {
     const refused = await startOn(BARE, { workflowType: "investigation" });
     expect(refused.status).toBe(400);
     expect(refused.body).toEqual({
-      error: noAdapterSentence(refused.displayName, false),
+      error: noAdapterSentence(refused.displayName, false, refused.executing),
       refused: "engine-unsupported",
     });
     expect(refused.body.error).toContain(`On ${refused.displayName} a run whose workflow sends a statement is refused`);
     expect(refused.body.error).not.toContain("operations workflow");
     // A legacy engine with no language opens the operations workflow, and its refusal names it.
-    expect(noAdapterSentence(getDBConfig("spark").label, true)).toContain("The operations workflow still runs here");
+    expect(noAdapterSentence(getDBConfig("spark").label, true, servedExecutingNames())).toContain(
+      "The operations workflow still runs here",
+    );
     expect(mockAdmitAgentModel).not.toHaveBeenCalled();
     expect(mockStart).not.toHaveBeenCalled();
   });

@@ -49,11 +49,6 @@ const COMPATIBILITY = "src/lib/db/compatibility.ts";
 const UNINVENTORIED_GRANT_RECORDS: readonly (Pick<GrantRecordEntry, "module" | "name"> & { readonly why: string })[] = [
   {
     module: CLAIM_GRANTS,
-    name: "GRANTED_AGENT_EXECUTION_ENGINES",
-    why: "a list of engine ids, not a table keyed by engine",
-  },
-  {
-    module: CLAIM_GRANTS,
     name: "legacyEngineGrants",
     why: "a function answering a legacy engine's grants by id, which the browser's confirmation gate and the legacy adapter's record composer call",
   },
@@ -205,7 +200,7 @@ describe("the exit of M3", () => {
     }
   });
 
-  test("the inventory finds every claim table and granted table it records, and the list counts each item's records", () => {
+  test("no grant projection is left for a browser reader", () => {
     const claimTables = ENGINE_TABLE_INVENTORY.filter((entry) => entry.destination.includes(REVIEW_RECORD_PHRASE));
     const grantedTables = ENGINE_TABLE_INVENTORY.filter((entry) => entry.destination === GRANTED_DESTINATION);
     const count = (removed: (removal: RemovedBy) => boolean) =>
@@ -214,7 +209,15 @@ describe("the exit of M3", () => {
     expect(claimTables).toHaveLength(0);
     expect(grantedTables).toHaveLength(0);
     expect(count((removal) => "item" in removal && removal.item === 4)).toBe(0);
-    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(2);
+    // The one M7 entry is no projection: `legacyEngineGrants`, which the browser's confirmation gate reads by id.
+    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(1);
+    expect(
+      CORE_GRANT_RECORDS.filter((entry) =>
+        entry.removedBy.some((removal) => "milestone" in removal && removal.milestone === "M7"),
+      ).map((entry) => [entry.name, readersOf(entry)]),
+    ).toEqual([
+      ["legacyEngineGrants", ["src/lib/sql/dangerous-query.ts", "src/lib/provider-host/legacy-adapter/records.ts"]],
+    ]);
     expect(count((removal) => "milestone" in removal && removal.milestone === "M18")).toBe(1);
   });
 
@@ -279,8 +282,8 @@ describe("the exit of M3", () => {
     // Vacuity: the scan over the tree finds every reader's import of its listed name, the .tsx readers included.
     const listedNames = new Set(CORE_GRANT_RECORDS.map((entry) => entry.name));
     const found = listedModuleInputs(modules).filter(({ name }) => listedNames.has(name));
-    expect(found).toHaveLength(4);
-    expect(new Set(found.map(({ file }) => file)).size).toBe(4);
+    expect(found).toHaveLength(2);
+    expect(new Set(found.map(({ file }) => file)).size).toBe(2);
     for (const entry of CORE_GRANT_RECORDS) {
       for (const reader of readersOf(entry)) {
         expect(found.some(({ file, name }) => file === reader && name === entry.name)).toBe(true);

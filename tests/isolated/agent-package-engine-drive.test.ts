@@ -38,7 +38,7 @@ import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -60,6 +60,13 @@ import {
   scriptedModel,
   type Turn,
 } from "./fixtures/agent-scripted-model";
+
+/** The display names of the served engines whose records grant agent execution, in the catalog's order. */
+function servedExecutingNames(): string[] {
+  return [...servedEngines().values()]
+    .filter((record) => record.grants.agentExecution)
+    .map((record) => record.displayName);
+}
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-package-engine-drive-"));
 const world = createLocalWorld({ dataDir, recoverActiveRuns: false });
@@ -427,7 +434,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     // A package that requests no language, and one granted sql whose package takes no read-only execute: each refused
     // in the start route's sentence.
     const sentences: Record<string, (label: string) => string> = {
-      [BARE]: (label) => noAdapterSentence(label, false),
+      [BARE]: (label) => noAdapterSentence(label, false, servedExecutingNames()),
       [EXEC]: (label) => noStatementSessionSentence(label, false),
     };
     for (const engine of [BARE, EXEC]) {

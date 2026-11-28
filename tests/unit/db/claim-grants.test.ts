@@ -26,7 +26,6 @@ import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import {
   AGENT_READING_NAMES,
   type EngineGrants,
-  GRANTED_AGENT_EXECUTION_ENGINES,
   grantEngineClaims,
   type LanguageDataRequest,
   HOST_PATH_FIELD_NAMES,
@@ -1009,21 +1008,20 @@ describe("the register's legacy rows the grant reader reads", () => {
     );
   });
 
-  test("GRANTED_AGENT_EXECUTION_ENGINES is the engines whose legacy rows grant agent execution, in catalog order, frozen, and each legacy engine's grants carry its row's one-session reason", () => {
+  test("the engines whose legacy rows grant agent execution are granted it, and each legacy engine's grants carry its row's one-session reason", () => {
     const rows = legacyGrantRows(readGrantRegister(SHIPPED_DATABASE_TYPES), SHIPPED_DATABASE_TYPES);
     const grantsOf = (engine: string) => (rows[engine] as RegisterRow).grants;
 
-    expect(GRANTED_AGENT_EXECUTION_ENGINES).toEqual(
-      SHIPPED_DATABASE_TYPES.filter((engine) => grantsOf(engine).agentExecution),
+    expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).agentExecution)).toEqual(
+      SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).agentExecution),
     );
-    expect(Object.isFrozen(GRANTED_AGENT_EXECUTION_ENGINES)).toBe(true);
-    expect(() => (GRANTED_AGENT_EXECUTION_ENGINES as DatabaseType[]).push("postgres")).toThrow(TypeError);
+    const executing = SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution);
     const oneSession = SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).servesOneSession !== null);
     expect(SHIPPED_DATABASE_TYPES.map((engine) => legacyEngineGrants(engine).servesOneSession)).toEqual(
       SHIPPED_DATABASE_TYPES.map((engine) => grantsOf(engine).servesOneSession),
     );
     // Vacuity: each holds some shipped engines and leaves others out.
-    for (const list of [GRANTED_AGENT_EXECUTION_ENGINES, oneSession]) {
+    for (const list of [executing, oneSession]) {
       expect(list.length).toBeGreaterThan(0);
       expect(list.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
     }
@@ -1615,26 +1613,20 @@ function engineKeyedExports(exports: Readonly<Record<string, unknown>>): string[
 }
 
 describe("the grant reader's engine-keyed exports", () => {
-  test("claim-grants exports only the projections the browser reads, each named in the exit list", () => {
+  test("claim-grants exports no engine-keyed projection, and its one reader by id is on the exit list", () => {
     const exported = engineKeyedExports(claimGrants);
     const listed = CORE_GRANT_RECORDS.filter((entry) => entry.module === CLAIM_GRANTS);
     const exports = claimGrants as Record<string, unknown>;
-    const functions = listed.filter((entry) => typeof exports[entry.name] === "function");
 
-    // The engine-keyed values are the listed entries that are no function, and each function entry is a function the
-    // module exports: a reader of a legacy engine's grants by id.
-    expect(exported).toEqual(
-      listed
-        .filter((entry) => !functions.includes(entry))
-        .map((entry) => entry.name)
-        .sort(),
-    );
-    expect(functions.map((entry) => entry.name)).toEqual(["legacyEngineGrants"]);
+    // No value the module exports is keyed by engine, and the one listed entry is a function the module exports: the
+    // reader of a legacy engine's grants by id.
+    expect(exported).toEqual([]);
+    expect(listed.map((entry) => entry.name)).toEqual(["legacyEngineGrants"]);
+    expect(listed.every((entry) => typeof exports[entry.name] === "function")).toBe(true);
     expect(
       listed.filter((entry) => entry.removedBy.some((removal) => !("milestone" in removal))).map((entry) => entry.name),
     ).toEqual([]);
-    // Vacuity: the shape finds a table and the list, and passes over a vocabulary that holds no engine id.
-    expect(exported).toContain("GRANTED_AGENT_EXECUTION_ENGINES");
+    // Vacuity: the shape passes over a vocabulary that holds no engine id.
     expect(engineKeyed(claimGrants.AGENT_READING_NAMES)).toBe(false);
     // The shape is read whether or not the value is frozen, and a value keyed by some engines is keyed by engine too:
     // a table, a list, a set and a map are each found, and a value holding a name that is no engine id is not.
@@ -1643,7 +1635,7 @@ describe("the grant reader's engine-keyed exports", () => {
         frozenTable: Object.freeze({ ...legacyGrantTable("writeReach") }),
         table: { ...legacyGrantTable("writeReach") },
         someEngines: { postgres: 1 },
-        list: [...claimGrants.GRANTED_AGENT_EXECUTION_ENGINES],
+        list: SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution),
         set: new Set(["postgres"]),
         map: new Map([["postgres", 1]]),
         mixed: { postgres: 1, rowFor: 2 },

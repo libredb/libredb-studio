@@ -23,7 +23,6 @@ import {
   type AgentDeclaredLanguageId,
   AgentManifestError,
   agentVariant,
-  legacyAgentEngine,
   openWorkflows,
   PLAN_ESTIMATE_OPERATIONS,
   planDeliverableOf,
@@ -31,6 +30,7 @@ import {
   requiredVariant,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
 import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";

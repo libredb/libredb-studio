@@ -7,10 +7,10 @@ import { describe, expect, test } from "bun:test";
 import {
   AGENT_LANGUAGE_COPY,
   AGENT_WORKFLOW_VARIANTS,
-  legacyAgentEngine,
   planDeliverableOf,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintMqttread, mqttreadRowCapAdvice } from "@/lib/agent/languages/mqttread/adapter";
@@ -21,6 +21,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitMqttreadStatement,
   MQTTREAD_AGENT_MAX_STATEMENT_CHARS,
@@ -101,7 +102,13 @@ describe("the prompt texts", () => {
     const lastMessage =
       "answers whether a message was seen on it and how many, and of the last message seen on it its retained flag, the QoS it was delivered at, its payload size and when it arrived";
     expect(MQTT_AGENT_READS).toContain(lastMessage);
-    const posture = agentPosture({ mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: false });
+    const posture = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "mqtt",
+      engineLabel: "MQTT",
+      handover: false,
+    });
     expect(posture.body).toContain(lastMessage);
   });
 
@@ -150,7 +157,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on MQTT", () => {
-  const posture = agentPosture({ mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "mqtt",
+    engineLabel: "MQTT",
+    handover: false,
+  });
 
   test("names exactly what the agent reads, its window, what is withheld, and never a write", () => {
     expect(posture.headline).toBe("Reads only");
@@ -167,7 +180,13 @@ describe("the posture on MQTT", () => {
   });
 
   test("plan mode says what is true here: nothing is listed, and the connection only shakes hands", () => {
-    const plan = agentPosture({ mode: "planning", engine: "mqtt", engineLabel: "MQTT", handover: false });
+    const plan = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "planning",
+      engine: "mqtt",
+      engineLabel: "MQTT",
+      handover: false,
+    });
     expect(plan.qualifier).toBe(
       "no topic is listed for it; opening the connection is a handshake that subscribes to nothing",
     );
@@ -179,7 +198,13 @@ describe("the posture on MQTT", () => {
   });
 
   test("the hand-over is never offered", () => {
-    const widened = agentPosture({ mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: true });
+    const widened = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "mqtt",
+      engineLabel: "MQTT",
+      handover: true,
+    });
     expect(widened.headline).toBe("Reads only");
     expect(widened.qualifier).toBe(posture.qualifier);
   });

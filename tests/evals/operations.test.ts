@@ -8,8 +8,8 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
 /**
- * The `operations` template, driven end to end, including on an engine outside
- * `GRANTED_AGENT_EXECUTION_ENGINES`, which the rest of agent mode is refused on.
+ * The `operations` template, driven end to end, including on an engine whose grants hold no agent
+ * execution, which the rest of agent mode is refused on.
  *
  * The invariant asserted hardest here is not the arc but the reason the workflow
  * exists: **it reaches a database that offers no read-only statement path, and it
@@ -17,7 +17,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
  * actually did, not against what its tools intend — and the MySQL preset carries no
  * `queryReadOnly` at all, so a run that sent a statement dies on the fixture rather
  * than being quietly answered by PostgreSQL's default row. The preset stands for an
- * engine outside `GRANTED_AGENT_EXECUTION_ENGINES`: the real MySQL provider has implemented
+ * engine whose grants hold no agent execution: the real MySQL provider has implemented
  * `queryReadOnly` since #1629.
  */
 

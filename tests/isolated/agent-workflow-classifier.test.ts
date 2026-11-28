@@ -16,7 +16,8 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { logger } from "@/lib/logger";
 import { LLMConfigError, LLMStreamError } from "@/lib/llm/types";
 import type { AgentModel } from "@/lib/agent/model-adapter";
-import { AgentManifestError, legacyAgentEngine, openWorkflows } from "@/lib/agent/agent-manifest";
+import { AgentManifestError, openWorkflows } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";

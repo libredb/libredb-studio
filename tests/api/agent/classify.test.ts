@@ -19,9 +19,10 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import * as realClassifier from "@/lib/agent/workflow-classifier";
 import * as realSeed from "@/lib/seed/resolve-connection";
-import { legacyAgentEngine, notReviewedSentence, openWorkflows } from "@/lib/agent/agent-manifest";
+import { notReviewedSentence, openWorkflows } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { noAdapterSentence } from "@/lib/agent/posture";
-import { servedEngineRecord, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
 import {
   AGENT_PACKAGE_ENGINES,
   AGENT_PACKAGE_LANGUAGE,
@@ -30,6 +31,13 @@ import {
 } from "../../helpers/agent-package-catalog";
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
+
+/** The display names of the served engines whose records grant agent execution, in the catalog's order. */
+function servedExecutingNames(): string[] {
+  return [...servedEngines().values()]
+    .filter((record) => record.grants.agentExecution)
+    .map((record) => record.displayName);
+}
 
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "user", username: "ada" }),
@@ -433,7 +441,10 @@ describe("POST /api/agent/classify", () => {
       const bare = servedEngineRecord(BARE);
       expect(await post(BARE, "agent")).toEqual({
         status: 400,
-        body: { error: noAdapterSentence(bare.displayName, false), refused: "engine-unsupported" },
+        body: {
+          error: noAdapterSentence(bare.displayName, false, servedExecutingNames()),
+          refused: "engine-unsupported",
+        },
       });
       const requesting = servedEngineRecord(REQUESTING);
       expect(await post(REQUESTING, "agent")).toEqual({

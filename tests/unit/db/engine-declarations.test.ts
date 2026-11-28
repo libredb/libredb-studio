@@ -96,9 +96,9 @@ import {
   AGENT_REQUIREMENT_ENGINES,
   AGENT_WORKFLOW_VARIANTS,
   type AgentStatementLanguageId,
-  legacyAgentEngine,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import type { AgentCatalogKind, AgentPlanEstimate } from "@/lib/agent/composed-sql-primitives";
 import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { enginesSupporting, engineClientPack, engineFamily } from "@/lib/agent/languages/engines/client";

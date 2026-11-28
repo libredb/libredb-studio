@@ -105,7 +105,7 @@ const AGENT_READINGS_READERS: Readonly<Record<string, string>> = {
   "src/lib/db/engine-catalog/projection.ts":
     "the claim projection, which reads each declaration's request and never Studio's row, a CLAIM_READERS entry of tests/unit/db/engine-declaration-readers.test.ts",
   "src/lib/agent/agent-manifest.ts":
-    "reads a legacy engine's grant, `legacyEngineGrants(...).agentReadings`, and an agent engine's `grants.agentReadings`, which the grant reader answers",
+    "reads an agent engine's grant, `grants.agentReadings`, an engine record's or a catalog entry's, which the grant reader answers",
   "src/lib/catalog/client-catalog-of.ts":
     "copies the engine record's grant, `grants.agentReadings`, into the client catalog the browser reads, which the grant reader answers",
   "src/lib/agent/run-ledger-ids.ts":

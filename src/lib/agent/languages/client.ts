@@ -24,8 +24,8 @@
  * data, so its declared language's facet is the one the browser's registry holds.
  *
  * It is also where an engine's granted statement language meets a registry: `grantedAgentStatementLanguage` reads the
- * `statementLanguage` grant of the engine it is handed, an engine record on the server or a legacy engine's grants in
- * the browser (`legacyAgentEngine` of `agent-manifest.ts`), against the registry its caller hands, the server's or the
+ * `statementLanguage` grant of the engine it is handed, an engine record on the server or the engine's entry in the
+ * engine catalog in the browser (`requireEngine` of src/lib/catalog/client-catalog.ts), against the registry its caller hands, the server's or the
  * browser's, so the manifest and the engine registry read the grant through it, no reader picks a registry for its
  * caller, and no table of Studio's is keyed by an engine here.
  */

@@ -6,9 +6,11 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
 import {
+  bundledClientCatalog,
   renderHookWithEngineCatalog as renderHook,
   renderWithEngineCatalog as render,
 } from "../../helpers/engine-catalog";
+import { withGrants } from "../../helpers/planted-client-catalog";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import {
@@ -25,7 +27,6 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
 import type { AgentRunWorkflowType, AgentThreadContext } from "@/lib/agent/types";
 import { getDBConfig } from "@/lib/db-ui-config";
-import * as grants from "@/lib/db/claim-grants";
 import type { DatabaseConnection } from "@/lib/types";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
@@ -200,6 +201,7 @@ const DEFAULT_PROPS = {
  * builds the same fixture the same way, which is what keeps the two suites from drifting.
  */
 const ENGINE_POSTURE_BODY = agentPosture({
+  catalog: bundledClientCatalog(),
   mode: "agent",
   engine: "spark",
   engineLabel: getDBConfig("spark").label,
@@ -6243,34 +6245,23 @@ describe("AgentRail", () => {
       });
 
       /*
-        The rail reads Studio's grant of the engine's statement language, never the record: this one test substitutes a
-        grant of none for PostgreSQL, whose record row is SQL. Restored in `finally`: `mock.module` reaches every
-        importer in this process.
+        The rail reads Studio's grant of the engine's statement language from the engine's entry in the page's engine
+        catalog, never the record: rendered inside a catalog whose PostgreSQL entry grants none, whose record row is
+        SQL, it shows the unsupported card.
       */
-      test("the rail reads Studio's grant of the engine's statement language: an engine granted none shows the unsupported card", () => {
+      test("the rail reads Studio's grant of the engine's statement language from its catalog entry: an engine granted none shows the unsupported card", () => {
         const granted = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
         fireEvent.click(granted.getByTestId("agent-mode-agent"));
         expect(granted.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
         cleanup();
 
-        const real = { ...grants };
-        try {
-          mock.module("@/lib/db/claim-grants", () => ({
-            ...real,
-            legacyEngineGrants: (id: string) =>
-              id === "postgres"
-                ? { ...real.legacyEngineGrants(id), statementLanguage: null }
-                : real.legacyEngineGrants(id),
-          }));
-          const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
-          fireEvent.click(view.getByTestId("agent-mode-agent"));
+        const catalog = withGrants(bundledClientCatalog(), "postgres", { statementLanguage: null });
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />, { catalog });
+        fireEvent.click(view.getByTestId("agent-mode-agent"));
 
-          expect(view.getByTestId("agent-engine-unsupported-notice").textContent ?? "").toContain(
-            "no read-only statement path",
-          );
-        } finally {
-          mock.module("@/lib/db/claim-grants", () => real);
-        }
+        expect(view.getByTestId("agent-engine-unsupported-notice").textContent ?? "").toContain(
+          "no read-only statement path",
+        );
       });
 
       test("it does not gate Start, because the refusal is the server's and one workflow is unaffected", () => {
