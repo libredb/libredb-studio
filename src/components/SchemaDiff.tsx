@@ -33,10 +33,12 @@ import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { MIGRATION_DDL_NOT_HELD_REFUSAL, migrationDdlHeld } from "@/lib/db/migration-ddl";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
-import { assertDatabaseType } from "@/lib/db/type-id";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 
 interface SchemaDiffProps {
   schema: readonly DetailedObject[];
@@ -185,13 +187,20 @@ interface LiveRead {
 }
 
 /**
- * The read the docblock above `readPayload` describes. A connection whose type names no provider is refused first,
- * before any request (FND-1), so a pick of it in the target list fails by name on the panel's own failure line.
+ * The read the docblock above `readPayload` describes. A connection whose engine `catalog` does not serve is refused
+ * first, before any request, as the server refuses it (`servedEngine`), so a pick of it in the target list fails by
+ * name on the panel's own failure line.
  *
- * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no provider.
+ * @throws {UnknownProviderError} When `conn.type` is absent, not text, or names no engine the catalog serves or names
+ * unavailable.
+ * @throws {ProviderUnavailableError} When `conn.type` is an engine only refused provider packages name.
  */
-async function readLiveSchema(conn: DatabaseConnection, requested?: DiffScope): Promise<LiveRead> {
-  assertDatabaseType(conn.type);
+async function readLiveSchema(
+  conn: DatabaseConnection,
+  catalog: ClientCatalog,
+  requested?: DiffScope,
+): Promise<LiveRead> {
+  servedEngine(catalog, conn.type);
   const payload = readPayload(conn);
   const post = (path: string, body: unknown) =>
     appFetch(path, {
@@ -276,6 +285,7 @@ async function readLiveSchema(conn: DatabaseConnection, requested?: DiffScope): 
 }
 
 export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
+  const engineCatalog = useEngineCatalog();
   const [snapshots, setSnapshots] = useState<SchemaSnapshot[]>(() => storage.getSchemaSnapshots());
   const [sourceId, setSourceId] = useState<string>("current");
   const [targetId, setTargetId] = useState<string>("");
@@ -493,11 +503,11 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
       // A pick made on another connection narrows nothing here.
       const pick = pickRef.current?.target === readTargetKey(conn) ? pickRef.current : null;
       return {
-        read: readLiveSchema(conn, pick === null ? undefined : { container: pick.container }),
+        read: readLiveSchema(conn, engineCatalog, pick === null ? undefined : { container: pick.container }),
         isCurrent: reads.begin(),
       };
     },
-    [reads],
+    [reads, engineCatalog],
   );
 
   // Keyed on `readTarget`, not on the connection object. A host that rebuilds the object
@@ -889,8 +899,13 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
   const migrationSQL = useMemo(() => {
     if (!diff || !diff.hasChanges) return "";
     // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's.
-    return generateMigrationSQL(diff, connection?.type || undefined);
-  }, [diff, connection]);
+    const type = connection?.type || undefined;
+    if (type === undefined) return generateMigrationSQL(diff, undefined);
+    // A provider package's engine has no migration DDL row (C-106): its migration is refused by name, never generated.
+    return migrationDdlHeld(servedEngine(engineCatalog, type).id)
+      ? generateMigrationSQL(diff, type)
+      : MIGRATION_DDL_NOT_HELD_REFUSAL;
+  }, [diff, connection, engineCatalog]);
 
   // Get all connections for cross-connection comparison
   const { connections: allConnections } = useAllConnections();
@@ -939,7 +954,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
       // fetch that works leaves nothing of the one that failed behind it.
       setRemoteFailure(null);
       try {
-        const { objects, scopes } = await readLiveSchema(conn);
+        const { objects, scopes } = await readLiveSchema(conn, engineCatalog);
         // A superseded fetch writes NOTHING: not the snapshot, which would litter the list
         // with a database the user turned away from, and above all not the target.
         if (!isCurrent()) return;
@@ -985,7 +1000,7 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
         if (isCurrent()) setFetchingRemote(false);
       }
     },
-    [allConnections, remoteReads],
+    [allConnections, remoteReads, engineCatalog],
   );
 
   /**

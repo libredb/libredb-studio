@@ -463,6 +463,23 @@ export function migrationDdlFor(type: string | undefined): MigrationDdlSpec {
 }
 
 /**
+ * Whether Studio holds a migration DDL row for engine `id`: every engine Studio ships has one, and a provider package's
+ * engine has none, since Studio composes no package's migration DDL (docs/providers/CONTRACT.md, C-106), so a migration
+ * of its schema diff is refused by name with `MIGRATION_DDL_NOT_HELD_REFUSAL`. Read by own key.
+ */
+export function migrationDdlHeld(id: string): boolean {
+  return Object.hasOwn(MIGRATION_DDL, id);
+}
+
+/**
+ * The migration view's refusal for an engine whose migration DDL Studio does not hold (`migrationDdlHeld`): one SQL
+ * comment line, shown where the migration would stand, so a copy of it runs as nothing. It names no engine, since a
+ * package's display name is declared text.
+ */
+export const MIGRATION_DDL_NOT_HELD_REFUSAL =
+  "-- Studio writes no migration for this engine: it composes migration DDL only for the engines it ships, not for a provider package's.";
+
+/**
  * The word the migration's `-- Dialect:` header prints: the default connection type for `undefined`, which is what
  * `SchemaDiff.tsx` passed with no connection open, and the type id as given otherwise, so the generator holds no
  * type id of its own.
