@@ -168,6 +168,29 @@ describe("opening the editor on a linked connection", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
+  test("a link left pending to a seed of a served package engine opens when the next refresh lists it, with no toast", async () => {
+    window.history.replaceState(null, "", "/?connection=seed%3Abrowse");
+    let calls = 0;
+    const browse = seed("browse", { type: "acmebrowse" as DatabaseConnection["type"] });
+    mockGlobalFetch(
+      routes(() => {
+        calls += 1;
+        return answer(calls === 1 ? [seed("orders")] : [seed("orders"), browse]);
+      }),
+    );
+
+    const { result } = renderHook(() => useConnectionManager(true), {
+      catalog: plantedClientCatalog(["acmebrowse"]).client,
+    });
+
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:orders"));
+
+    focusWindow();
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:browse"));
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
   test("a link naming a connection whose type names no provider is refused with the reason, and the default opens", async () => {
     // FND-1: the connection is listed, so the link is decided at once rather than left pending: it names the
     // connection and why it cannot be opened.

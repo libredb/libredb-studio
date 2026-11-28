@@ -2056,6 +2056,99 @@ describe("useConnectionManager", () => {
       expect(sentence).toContain(PLANTED_REFUSAL_CODE);
       expect(sentence).not.toContain("acme-refused-");
     });
+
+    describe("in the managed list", () => {
+      const servedSeed = (seedId: string) =>
+        makeManagedConnection({
+          id: `seed:${seedId}`,
+          name: "Acme Browse",
+          managed: true,
+          seedId,
+          type: "acmebrowse" as never,
+        });
+
+      afterEach(() => {
+        delete process.env.NEXT_PUBLIC_MANAGED_POLL_MS;
+        delete process.env.NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS;
+      });
+
+      // A dismissal is dropped only for a seed listed managed because no provider serves its type: a served package
+      // engine's seed the operator lists managed is listed like a bundled one.
+      test("a dismissed seed of a served package engine listed managed stays listed", async () => {
+        storage.saveConnection(makeConnection({ id: "dismiss-served", seedId: "seed-served" }));
+        storage.deleteConnection("dismiss-served");
+        expect(storage.getDismissedSeeds()).toContain("seed-served");
+        mockGlobalFetch({
+          "/api/connections/managed": { ok: true, json: { connections: [servedSeed("seed-served")] } },
+          "/api/db/health": healthy,
+        });
+
+        const { result } = renderHook(() => useConnectionManager(true), { catalog: planted });
+        await waitFor(() => {
+          expect(result.current.activeConnection?.id).toBe("seed:seed-served");
+        });
+        expect(result.current.connections.map((c) => c.id)).toEqual(["seed:seed-served"]);
+      });
+
+      test("the pending-seed poll makes a seed of a served package engine active when nothing is", async () => {
+        process.env.NEXT_PUBLIC_MANAGED_POLL_MS = "25";
+        let managedCalls = 0;
+        mockGlobalFetch({
+          "/api/connections/managed": () => {
+            managedCalls += 1;
+            return managedCalls === 1
+              ? { ok: true, json: { connections: [], pendingSeeds: ["acme-sample"] } }
+              : { ok: true, json: { connections: [servedSeed("acme-sample")], pendingSeeds: [] } };
+          },
+          "/api/db/health": healthy,
+        });
+
+        const { result } = renderHook(() => useConnectionManager(true), { catalog: planted });
+        await waitFor(
+          () => {
+            expect(result.current.connections.map((c) => c.id)).toEqual(["seed:acme-sample"]);
+          },
+          { timeout: 3000 },
+        );
+        await waitFor(() => {
+          expect(result.current.activeConnection?.id).toBe("seed:acme-sample");
+        });
+        expect(mockToastError).not.toHaveBeenCalled();
+      });
+
+      // The refresh keeps the active object while its refreshed record is available, and the list carries that same
+      // object, so nothing downstream resets: the same holds for a served package engine as for a bundled one.
+      test("a managed refresh keeps the active connection of a served package engine, as the same object, and says nothing", async () => {
+        process.env.NEXT_PUBLIC_MANAGED_REFRESH_FLOOR_MS = "60000";
+        storage.saveConnection(makeConnection({ id: "plain-1", name: "Plain" }));
+        let managedCalls = 0;
+        mockGlobalFetch({
+          "/api/connections/managed": () => {
+            managedCalls += 1;
+            return { ok: true, json: { connections: [servedSeed("acme-live")] } };
+          },
+          "/api/db/health": healthy,
+        });
+
+        const { result } = renderHook(() => useConnectionManager(true), { catalog: planted });
+        await waitFor(() => {
+          expect(result.current.activeConnection?.id).toBe("seed:acme-live");
+        });
+        const active = result.current.activeConnection;
+
+        focusWindow();
+        await waitFor(() => {
+          expect(managedCalls).toBe(2);
+        });
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        expect(result.current.activeConnection).toBe(active);
+        expect(result.current.connections.find((c) => c.id === "seed:acme-live")).toBe(active ?? undefined);
+        expect(mockToastError).not.toHaveBeenCalled();
+        expect(mockToastSuccess).not.toHaveBeenCalled();
+      });
+    });
   });
 
   // FND-1: a stored connection whose type names no provider is listed, never made active, and a pick of it is refused
