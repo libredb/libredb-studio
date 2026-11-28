@@ -1,4 +1,4 @@
-import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
+import type { SqlGenerators } from "@libredb/provider-sdk/manifest";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
@@ -96,7 +96,7 @@ export interface SqlFormContext {
  */
 export interface GeneratorEngine {
   readonly id: string;
-  readonly client: { readonly sqlGenerators: SqlGeneratorsEntry };
+  readonly client: { readonly sqlGenerators: SqlGenerators };
 }
 
 /**
