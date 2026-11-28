@@ -93,7 +93,7 @@ So a connection whose secret changed is never handed a provider opened under the
 
 ### M-11 (normative): The rules of an engine's connection
 
-A refused field is never also one of the engine's fields.
+A refused field is never also one of the engine's fields, and no field of the engine is a seed-only field name of the vocabulary.
 A seed-only field is one of the engine's fields or a seed-only field name of the vocabulary.
 A host path field is one of the engine's seed-only fields.
 

@@ -26,8 +26,8 @@ function isPlaceable(field: ConnectionField): field is PlaceableField {
  * `field` as a field of Studio's connection dialog.
  *
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw: a seed-only field, which the
- * SDK's validator admits in an engine's `connection.fields` (measured on the minimal manifest with `agentReadRoots`), so
- * a served package can reach this refusal; no legacy engine does.
+ * SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`), so only a record no admission
+ * composed reaches this refusal; no legacy engine does.
  */
 function dialogField(id: string, field: FieldName): ConnectionField {
   if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) {

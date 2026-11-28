@@ -107,6 +107,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a refused field that is also declared is refused as refused-field-declared",
         "a seed-only field neither declared nor a seed-only name is refused as seed-only-field-undeclared",
+        "a seed-only field name among an engine's connection fields is refused as field-seed-only at its pointer",
         "a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared",
         "an engine declaration is held to the rules of its own connection",
       ],
