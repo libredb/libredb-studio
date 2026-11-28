@@ -1754,7 +1754,7 @@ describe("objects/selectStatement", () => {
     const object = { path: ["orders"], name: "orders", kind: "collection" };
     let sentence = "";
     try {
-      generateTableQuery(object.path, "mongodb", JSON_CAPS);
+      generateTableQuery(object.path, servedEngineRecord("mongodb"), JSON_CAPS);
     } catch (error) {
       sentence = (error as Error).message;
     }

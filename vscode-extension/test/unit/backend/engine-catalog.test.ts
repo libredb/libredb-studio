@@ -89,7 +89,7 @@ describe("engines/list's projection", () => {
       types,
       inPickerOrder(served.values())
         .filter((record) => record.client.location === "external")
-        .map((record) => record.id),
+        .map((record): string => record.id),
     );
     assert.deepEqual(
       types.filter((type) => type !== PACKAGE_ENGINE),
@@ -191,7 +191,7 @@ describe("engines/list's projection", () => {
       types,
       inPickerOrder(LEGACY_ENGINES.values())
         .filter((record) => record.client.location === "external")
-        .map((record) => record.id),
+        .map((record): string => record.id),
     );
     assert.equal(types.includes("libredb"), false);
   });
