@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { ABSENT_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import {
   ConnectionStore,
   type ConnectionsChange,
@@ -84,18 +85,17 @@ describe("ConnectionStore", () => {
     });
 
     it("names each refused entry that has an id in its warning, since the reason may not", () => {
-      const reason = 'No provider for the connection type "acmefoo" is installed in this LibreDB Studio.';
       const { store, warnings } = setup([
-        { ...PG, type: "acmefoo" },
-        { ...MONGO, type: "acmefoo" },
+        { ...PG, type: "" },
+        { ...MONGO, type: "" },
       ]);
       assert.deepEqual(store.list(), [
-        { kind: "invalid", reason, id: PG.id, name: PG.name },
-        { kind: "invalid", reason, id: MONGO.id, name: MONGO.name },
+        { kind: "invalid", reason: ABSENT_TYPE_SENTENCE, id: PG.id, name: PG.name },
+        { kind: "invalid", reason: ABSENT_TYPE_SENTENCE, id: MONGO.id, name: MONGO.name },
       ]);
       assert.deepEqual(warnings, [
-        `Ignoring the libredb.connections entry ${PG.id}: ${reason}`,
-        `Ignoring the libredb.connections entry ${MONGO.id}: ${reason}`,
+        `Ignoring the libredb.connections entry ${PG.id}: ${ABSENT_TYPE_SENTENCE}`,
+        `Ignoring the libredb.connections entry ${MONGO.id}: ${ABSENT_TYPE_SENTENCE}`,
       ]);
     });
 

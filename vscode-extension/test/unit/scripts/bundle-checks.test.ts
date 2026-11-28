@@ -68,6 +68,8 @@ describe("hostViolations", () => {
   const offending = [
     "../src/lib/db/providers/sql/postgres.ts",
     "../src/lib/db/factory.ts",
+    "../src/lib/db/engine-catalog/catalog.generated.ts",
+    "../src/lib/db/engine-catalog/connection-flags.generated.ts",
     "../node_modules/pg/lib/index.js",
     "../src/components/ResultsGrid.tsx",
     "../src/lib/sql/run-target.ts",
@@ -95,9 +97,21 @@ describe("hostViolations", () => {
     assert.deepEqual(hostViolations(clean, wd), []);
   });
 
+  it("refuses any input under src/lib/db/engine-catalog, naming the rule", () => {
+    assert.deepEqual(hostViolations(hostInput("../src/lib/db/engine-catalog/catalog.generated.ts"), wd), [
+      "src/lib/db/engine-catalog/catalog.generated.ts: the host never bundles the engine catalog",
+    ]);
+  });
+
   it("keeps a host of its own sources, LibreDB types, vscode-jsonrpc and an external vscode", () => {
     const clean = metafile(
-      ["src/host/extension.ts", "../src/lib/types.ts", "../node_modules/vscode-jsonrpc/lib/node/main.js"],
+      [
+        "src/host/extension.ts",
+        "../src/lib/types.ts",
+        "../src/lib/db/type-id-sentences.ts",
+        "../src/lib/one-line-quote.ts",
+        "../node_modules/vscode-jsonrpc/lib/node/main.js",
+      ],
       ["vscode"],
     );
     assert.deepEqual(hostViolations(clean, wd), []);

@@ -30,8 +30,11 @@ import type { DatabaseConnection } from "@/lib/types";
  */
 export const PROTOCOL_VERSION = 3;
 
-/** A DatabaseConnection as JSON carries it; the child revives createdAt. */
-export type WireConnection = Omit<DatabaseConnection, "createdAt"> & { createdAt: string };
+/**
+ * A DatabaseConnection as JSON carries it; the child revives createdAt. `type` is the profile's type as text: an id the
+ * child's served catalog may not hold, which the child refuses by name, so the host claims no closed union for it.
+ */
+export type WireConnection = Omit<DatabaseConnection, "createdAt" | "type"> & { createdAt: string; type: string };
 
 /** Always explicit: getOrCreateProvider reads an absent posture as deny. */
 export type Posture = Required<Pick<EditorExecutionContext, "allowExternalFileAccess">>;

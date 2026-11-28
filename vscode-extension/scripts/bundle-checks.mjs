@@ -183,7 +183,8 @@ const MONACO_PACKAGES = new Set(["monaco-editor", "@monaco-editor/react", "@mona
 
 /** [test on (repo path, package), rule]; an input reports the first rule it breaks. */
 const HOST_INPUT_RULES = [
-  [(path) => path.startsWith("src/lib/db/providers/"), "the host never bundles a provider"],
+  [(path) => path.startsWith(PROVIDERS_DIR), "the host never bundles a provider"],
+  [(path) => path.startsWith(ENGINE_CATALOG_DIR), "the host never bundles the engine catalog"],
   [(path) => path.startsWith(PACKAGES_DIR), "the host never bundles workspace package code"],
   [(path) => path === "src/lib/db/factory.ts", "the host never bundles the provider factory"],
   [(_path, pkg) => pkg !== null && !HOST_PACKAGES.has(pkg), "the host's only package is vscode-jsonrpc"],

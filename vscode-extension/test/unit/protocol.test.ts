@@ -11,6 +11,7 @@ import {
   type ProviderDescription,
   type QueryPage,
   type TestConnectionResult,
+  type WireConnection,
 } from "../../src/protocol";
 
 describe("the backend protocol", () => {
@@ -88,6 +89,12 @@ describe("the backend protocol", () => {
     const result: TestConnectionResult = degraded;
     assert.equal(page.resultSetCount, 2);
     assert.equal(result.success, true);
+  });
+
+  it("a wire connection carries any text type", () => {
+    // A compile-time case: before the type is text, the typecheck refuses this id as no DatabaseType.
+    const wire: WireConnection = { id: "w1", name: "w", type: "acmestore", createdAt: "2026-10-20T00:00:00.000Z" };
+    assert.deepEqual(JSON.parse(JSON.stringify(wire)), wire);
   });
 
   it("types an error's data.code as the route's ApiErrorCode or one of the six the extension adds", () => {

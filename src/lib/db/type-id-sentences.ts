@@ -1,11 +1,14 @@
 /**
- * The sentences a connection's `type` is refused with (FND-1), stated once for the server and the browser.
+ * The sentences a connection's `type` is refused with (FND-1), stated once for the server, the browser and the VS Code
+ * extension's host.
  *
  * ./type-id re-exports the absent, malformed, unknown and untyped capabilities sentences and refuses with them against
  * the `DatabaseType` union; the server's engine catalog (./server-catalog) refuses an engine only refused packages name
- * with `unavailableTypeSentence`; and the browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses
- * with the same five against the catalog the server serves. This module imports only the one-line quoting, so a module
- * the browser loads states the sentences without loading the closed union or any generated table.
+ * with `unavailableTypeSentence`; the browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses
+ * with the same five against the catalog the server serves; and the VS Code extension's host refuses a profile whose
+ * type is absent or not text with the first two, and draws one its backend's engines/list does not list unavailable
+ * with `unknownTypeSentence`. This module imports only the one-line quoting, so a module the browser or the extension's
+ * host loads states the sentences without loading the closed union or any generated table.
  */
 import { quoteOneLine } from "@/lib/one-line-quote";
 

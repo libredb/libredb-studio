@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type * as vscode from "vscode";
 import type { KindCount, ObjectKindSpec } from "@/lib/db/types";
 import type { ProfileEntry } from "../../../src/host/connections/profile";
-import { EngineIcons } from "../../../src/host/tree/icons";
+import { EngineIcons, NEUTRAL_ENGINE_ICON } from "../../../src/host/tree/icons";
 import { nodeId, type TreeNode } from "../../../src/host/tree/nodes";
 import {
   type ConnectionState,
@@ -97,7 +97,7 @@ function tooltipParts(answer: vscode.TreeItem): MarkdownString["parts"] {
 }
 
 /** How many items the cases above build, so a case that builds none fails the last one. */
-const BUILT_COUNT = 22;
+const BUILT_COUNT = 23;
 
 const SEPARATOR = { kind: "markdown", value: "\n\n" } as const;
 const text = (value: string) => ({ kind: "text", value }) as const;
@@ -142,6 +142,15 @@ describe("tree items", () => {
     it("leaves out an empty address", () => {
       const bare: ProfileEntry = { id: "b1", name: "bare", type: "mongodb", createdAt: PG.createdAt };
       assert.deepEqual(tooltipParts(item(connectionNode(bare))), [text("MongoDB"), SEPARATOR, text(NOT_CONNECTED)]);
+    });
+
+    it("draws a connection of a type the engine index does not hold with the neutral icon and its id in the tooltip", () => {
+      const answer = item(connectionNode({ ...PG, type: "acmestore" }));
+      assert.equal(answer.collapsibleState, TreeItemCollapsibleState.Collapsed);
+      assert.ok(answer.iconPath instanceof ThemeIcon);
+      assert.equal(answer.iconPath.id, NEUTRAL_ENGINE_ICON);
+      assert.equal(answer.contextValue, "libredb;node=connection");
+      assert.deepEqual(tooltipParts(answer)[0], text("acmestore"));
     });
 
     it("puts a name that looks like a command link into a text part only", () => {

@@ -5,7 +5,12 @@ import type { EngineService, RunningEngine } from "./containers";
 
 export interface EngineFixture {
   readonly service: EngineService;
-  connection(engine: RunningEngine, id: string, over?: Partial<WireConnection>): WireConnection;
+  /** Its type is the fixture's service, an engine Studio ships, so a case may read Studio's tables by it. */
+  connection(
+    engine: RunningEngine,
+    id: string,
+    over?: Partial<Omit<WireConnection, "type">>,
+  ): WireConnection & { readonly type: EngineService };
   /** Run one by one with query/run: a table it_four holding n = 1..4. */
   readonly setup: readonly string[];
   /** it_four's rows in order. */
