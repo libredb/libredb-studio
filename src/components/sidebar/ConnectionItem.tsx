@@ -1,9 +1,9 @@
 import React from "react";
 import { DatabaseConnection, ENVIRONMENT_LABELS } from "@/lib/types";
 import { Lock, Trash2, Pencil, Copy, Star, GripVertical, FolderInput, Check } from "lucide-react";
-import { getDBIcon } from "@/lib/db-ui-config";
-import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ReadOnlyMarker, showsReadOnlyMarker } from "@/components/read-only-marker";
-import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { cn } from "@/lib/utils";
 
 const NO_GROUPS: { id: string; name: string }[] = [];
@@ -70,16 +69,18 @@ export const ConnectionItem = React.memo(function ConnectionItem({
   onDragEnd,
   onDrop,
 }: ConnectionItemProps) {
-  // A stored connection whose type names no provider (FND-1) is drawn with no per-engine lookup: the unavailable icon,
-  // a marker that carries the refusal's sentence, and no Edit or Duplicate, since the dialog cannot draw an engine this
-  // Studio does not have and a duplicate would copy an unusable record. A click still reaches onSelect: in Studio that
-  // is the connection hook's selectConnection, which refuses it by name; in the embedded StudioWorkspace it is the
-  // adapter's setActiveConnection, which refuses it on a line of the workspace's own. The row is not marked
-  // aria-disabled: a disabled row reads its Delete button as disabled too, and the marker's screen-reader text already
-  // says why it cannot be opened.
-  const refusal = typeIdRefusal(conn.type);
-  const unavailable = refusal !== null;
+  // A stored connection whose type no served engine has (FND-1, or an engine only refused packages name) is drawn with
+  // the unavailable icon, a marker that carries the refusal's sentence, and no Edit or Duplicate, since the dialog
+  // cannot draw an engine this Studio does not serve and a duplicate would copy an unusable record. A click still
+  // reaches onSelect: in Studio that is the connection hook's selectConnection, which refuses it by name; in the
+  // embedded StudioWorkspace it is the adapter's setActiveConnection, which refuses it on a line of the workspace's
+  // own. The row is not marked aria-disabled: a disabled row reads its Delete button as disabled too, and the marker's
+  // screen-reader text already says why it cannot be opened. A served engine, a provider package's included, is drawn
+  // with its presentation's icon (src/lib/engine-presentation.ts).
   const engineCatalog = useEngineCatalog();
+  const engine = engineOf(engineCatalog, conn.type);
+  const refusal = engine === null ? engineRefusal(engineCatalog, conn.type) : null;
+  const unavailable = engine === null;
   return (
     <div
       // A real `<button>` cannot wrap the edit/duplicate/delete buttons below (nested
@@ -139,7 +140,7 @@ export const ConnectionItem = React.memo(function ConnectionItem({
           isActive ? "bg-brand-tint/20" : "bg-muted group-hover:bg-accent",
         )}
       >
-        {React.createElement(unavailable ? UNAVAILABLE_CONNECTION_ICON : getDBIcon(conn.type), {
+        {React.createElement(engine === null ? UNAVAILABLE_CONNECTION_ICON : enginePresentation(engine).icon, {
           className: "w-3 h-3",
         })}
       </div>

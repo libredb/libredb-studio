@@ -63,26 +63,15 @@ mock.module("@/lib/storage", () => ({
   },
 }));
 
-// Mock db-ui-config
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    const MockDBIcon = (props: Record<string, unknown>) =>
-      React.createElement("span", { ...props, "data-testid": "db-icon" });
-    MockDBIcon.displayName = "MockDBIcon";
-    return MockDBIcon;
-  },
-  getDBConfig: () => ({ icon: () => null, color: "text-hue-blue", label: "PostgreSQL", defaultPort: "5432" }),
-  getDBColor: () => "text-hue-blue",
-}));
-
 import { describe, test, expect, afterEach } from "bun:test";
-import { render, fireEvent, cleanup, waitFor } from "@testing-library/react";
+import { fireEvent, cleanup, waitFor } from "@testing-library/react";
 import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { storage } from "@/lib/storage";
+import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import {
   mockPostgresConnection,
   mockMySQLConnection,
@@ -601,14 +590,19 @@ describe("CommandPalette", () => {
         mockOracleConnection,
       ],
     });
-    const { getAllByTestId } = render(<CommandPalette {...props} />);
+    const { getByTestId } = render(<CommandPalette {...props} />);
 
     // Open dialog
     fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
 
-    // Each connection should render a db-icon via the mocked getDBIcon
-    const dbIcons = getAllByTestId("db-icon");
-    expect(dbIcons.length).toBe(6);
+    // Each connection draws its engine's own icon, read from the real presentation rows.
+    const items = getByTestId("command-group-Connections").querySelectorAll('[role="option"]');
+    expect(items.length).toBe(6);
+    props.connections.forEach((connection, index) => {
+      expect(items[index].querySelector("svg")?.outerHTML).toBe(
+        renderToStaticMarkup(React.createElement(DB_UI_CONFIG[connection.type].icon, { className: "w-3.5 h-3.5" })),
+      );
+    });
   });
 
   test('"No results found" is shown in empty command state', () => {

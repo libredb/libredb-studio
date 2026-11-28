@@ -44,20 +44,6 @@ mock.module("framer-motion", () => {
   };
 });
 
-// Mock db-ui-config
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    const MockDBIcon = (props: Record<string, unknown>) =>
-      React.createElement("span", { ...props, "data-testid": "db-icon" });
-    MockDBIcon.displayName = "MockDBIcon";
-    return MockDBIcon;
-  },
-  getDBConfig: () => ({ icon: () => null, color: "text-hue-blue", label: "PostgreSQL", defaultPort: "5432" }),
-  getDBColor: () => "text-hue-blue",
-}));
-
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { fireEvent, cleanup } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";

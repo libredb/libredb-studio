@@ -2,7 +2,8 @@
 
 import React, { type RefObject } from "react";
 import type { DatabaseConnection } from "@/lib/types";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { connectionPulseTitle, type ConnectionPulse } from "@/hooks/use-connection-pulse";
 import type { QueryEditorRef } from "@/components/QueryEditor";
 import { CancelQueryButton, type CancelControlMode } from "./QueryToolbar";
@@ -177,9 +178,9 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
               ) : (
                 <>
                   {connections.map((c) => {
-                    // Marked as every list marks a connection whose type names no provider (FND-1); the pick goes to
-                    // the shell's setter, which refuses it by name.
-                    const refusal = typeIdRefusal(c.type);
+                    // Marked as every list marks a connection whose type no served engine has; the pick goes to the
+                    // shell's setter, which refuses it by name.
+                    const refusal = engineRefusal(engineCatalog, c.type);
                     return (
                       <DropdownMenuItem
                         key={c.id}

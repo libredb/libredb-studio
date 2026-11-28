@@ -59,11 +59,19 @@ mock.module("cmdk", () => {
 // Mock storage
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { CommandPalette } from "@/components/CommandPalette";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
+import { PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
 import type { DatabaseConnection } from "@/lib/types";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockToastError } from "../helpers/mock-sonner";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 const postgres: DatabaseConnection = {
   id: "pg-1",
@@ -78,12 +86,16 @@ const unknown = { ...postgres, id: "u-1", name: "Acme Store", type: "acmefoo" } 
 function renderPalette(
   onSelectConnection = mock<(conn: DatabaseConnection) => void>(() => {}),
   onLoadSavedQuery = mock<(query: string) => void>(() => {}),
+  listed: { connections: DatabaseConnection[]; active: DatabaseConnection; catalog?: ClientCatalog } = {
+    connections: [postgres, unknown],
+    active: postgres,
+  },
 ) {
   const noop = () => {};
   const view = render(
     <CommandPalette
-      connections={[postgres, unknown]}
-      activeConnection={postgres}
+      connections={listed.connections}
+      activeConnection={listed.active}
       schema={[]}
       onSelectConnection={onSelectConnection}
       onTableClick={noop}
@@ -98,6 +110,7 @@ function renderPalette(
       onShowShortcuts={noop}
       onLogout={noop}
     />,
+    { catalog: listed.catalog },
   );
   fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
   return { ...view, onSelectConnection, onLoadSavedQuery };
@@ -212,5 +225,86 @@ describe("the command palette and a saved query whose type names no provider (FN
 
     await waitFor(() => expect(onLoadSavedQuery).toHaveBeenCalledWith("SELECT 1"));
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+});
+
+describe("the command palette and a served package engine", () => {
+  const planted = plantedClientCatalog(["acmeview"], ["acmeviewgone"]);
+  const acmeview = {
+    ...postgres,
+    id: "acme-1",
+    name: `Acme ${randomUUID()}`,
+    type: "acmeview",
+  } as unknown as DatabaseConnection;
+
+  beforeEach(() => {
+    mockToastError.mockClear();
+  });
+
+  test("a planted package engine's active connection renders the palette: its neutral icon, Active, no Unavailable, and a pick selects it", async () => {
+    const { getByTestId, onSelectConnection } = renderPalette(undefined, undefined, {
+      connections: [postgres, acmeview],
+      active: acmeview,
+      catalog: planted.client,
+    });
+    const group = within(getByTestId("command-group-Connections"));
+    const item = group.getByText(acmeview.name).closest('[role="option"]') as HTMLElement;
+
+    expect(within(item).getByText("Active")).toBeTruthy();
+    expect(within(item).queryByText("Unavailable")).toBeNull();
+    expect(item.querySelector("svg")?.outerHTML).toBe(
+      renderToStaticMarkup(createElement(PACKAGE_ENGINE_ICON, { className: "w-3.5 h-3.5" })),
+    );
+
+    fireEvent.click(group.getByText(acmeview.name));
+
+    await waitFor(() => expect(onSelectConnection).toHaveBeenCalledWith(acmeview));
+  });
+
+  test("a saved query of a served package engine loads, and one of an engine only refused packages name is marked and refused with the server's sentence", async () => {
+    const sentence = unavailableTypeSentence("acmeviewgone", [PLANTED_REFUSAL_CODE]);
+    localStorage.setItem(
+      "libredb_saved_queries",
+      JSON.stringify([
+        {
+          id: "served",
+          name: "Served query",
+          query: "FIND served",
+          connectionType: "acmeview",
+          createdAt: "2026-11-21T10:00:00.000Z",
+          updatedAt: "2026-11-21T10:00:00.000Z",
+        },
+        {
+          id: "gone",
+          name: "Gone query",
+          query: "FIND gone",
+          connectionType: "acmeviewgone",
+          createdAt: "2026-11-21T10:00:00.000Z",
+          updatedAt: "2026-11-21T10:00:00.000Z",
+        },
+      ]),
+    );
+    const { getByTestId, onLoadSavedQuery } = renderPalette(undefined, undefined, {
+      connections: [acmeview],
+      active: acmeview,
+      catalog: planted.client,
+    });
+    const savedGroup = () => within(getByTestId("command-group-Saved Queries"));
+
+    expect(savedGroup().getByText("FIND served")).toBeTruthy();
+    expect(savedGroup().getByTitle(sentence).textContent).toBe("Unavailable");
+    for (const refused of planted.refused) expect(document.body.innerHTML).not.toContain(refused.name);
+
+    fireEvent.click(savedGroup().getByText("Served query"));
+    await waitFor(() => expect(onLoadSavedQuery).toHaveBeenCalledWith("FIND served"));
+
+    fireEvent.keyDown(document, { key: "k", code: "KeyK", metaKey: true });
+    fireEvent.click(savedGroup().getByText("Gone query"));
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith("Saved query unavailable", {
+        description: `Gone query: ${sentence}`,
+      }),
+    );
+    expect(onLoadSavedQuery).toHaveBeenCalledTimes(1);
   });
 });

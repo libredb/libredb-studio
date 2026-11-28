@@ -11,7 +11,8 @@ import { downloadText } from "@/lib/export/download";
 import { jsonText } from "@/lib/export/json";
 import { parseSavedQueries } from "@/lib/saved-query-import";
 import { unavailableSavedQueryNotice } from "@/lib/connection-availability";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { toast } from "sonner";
 
 interface SavedQueriesProps {
@@ -21,6 +22,7 @@ interface SavedQueriesProps {
 }
 
 export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: SavedQueriesProps) {
+  const engineCatalog = useEngineCatalog();
   const [queries, setQueries] = useState<SavedQuery[]>(() => storage.getSavedQueries());
   const [search, setSearch] = useState("");
   const [isImporting, setIsImporting] = useState(false);
@@ -61,7 +63,7 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
     setImportRefusals(null);
     setIsImporting(true);
     try {
-      const { queries: incoming, refused } = parseSavedQueries(await file.text());
+      const { queries: incoming, refused } = parseSavedQueries(engineCatalog, await file.text());
       const result = storage.importSavedQueries(incoming);
       setQueries(storage.getSavedQueries());
       const added =
@@ -160,9 +162,9 @@ export function SavedQueries({ onSelectQuery, connectionType, refreshTrigger }: 
         {filteredQueries.length > 0 && (
           <div className="grid grid-cols-1 gap-px bg-fill">
             {filteredQueries.map((q) => {
-              // A saved query whose type names no provider (FND-1) is listed with the reason and offers no control
-              // that would load it into the editor; it can still be deleted.
-              const refusal = typeIdRefusal(q.connectionType);
+              // A saved query whose type no served engine has is listed with the reason and offers no control that
+              // would load it into the editor; it can still be deleted.
+              const refusal = engineRefusal(engineCatalog, q.connectionType);
               return (
                 <div
                   key={q.id}
