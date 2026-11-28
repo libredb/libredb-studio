@@ -45,6 +45,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { splitStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection } from "@/lib/types";
 import { type LiveArguments, liveSecrets, mask, readLiveArguments } from "../helpers/snowflake-live";
+import { generatorEngine } from "../helpers/generator-engine";
 
 const read = readLiveArguments(process.env);
 if ("exitCode" in read) {
@@ -260,7 +261,7 @@ const CHECKS: readonly (readonly [string, () => Promise<string | void>])[] = [
           rows: source.rows,
           fields: source.fields,
           tabName: REPLAY_TABLE,
-          dialect: "snowflake",
+          engine: generatorEngine("snowflake"),
           columnTypes: source.columnTypes,
         });
         // Split as the editor splits, since a VARIANT, OBJECT or text literal may carry a newline inside its string.

@@ -431,9 +431,11 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       ...CONNECTION_FLAG_MEMBERS,
       "connection.tls",
       ...STATEMENT_LANGUAGE_MEMBERS,
+      ...SQL_GENERATOR_MEMBERS,
+      ...SQL_WRITING_MEMBERS,
     ],
     reason:
-      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes and its statement language data, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and SQL writing it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
+      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes, its statement language data and, for its client facts, its SQL generator forms and SQL writing, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and its record's SQL writing row it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
   },
   {
     path: "src/lib/provider-host/sql-writing-names.ts",

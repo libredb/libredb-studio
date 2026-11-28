@@ -43,6 +43,7 @@ import {
   sparkLiveSecrets,
 } from "../helpers/spark-live";
 import { SPARK_EVERY_TYPE_SELECT, SPARK_SAMPLE_STATEMENTS } from "./spark-evidence-plan";
+import { generatorEngine } from "../helpers/generator-engine";
 
 const read = readSparkLiveArguments(process.env);
 if ("exitCode" in read) {
@@ -787,7 +788,7 @@ await item(15, "the SQL INSERT export replays into Spark cell for cell", async (
       rows: whole.rows,
       fields: whole.fields,
       tabName: "live_export",
-      dialect: "spark",
+      engine: generatorEngine("spark"),
       columnTypes: whole.columnTypes,
     }).content;
     const inserts = wholeFile.split("\n").filter((line) => line.startsWith("INSERT"));
@@ -809,7 +810,7 @@ await item(15, "the SQL INSERT export replays into Spark cell for cell", async (
       rows: source.rows,
       fields: source.fields,
       tabName: "live_export",
-      dialect: "spark",
+      engine: generatorEngine("spark"),
       columnTypes: source.columnTypes,
     }).content;
     const table = "spark_catalog.studio.live_export";

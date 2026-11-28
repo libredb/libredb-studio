@@ -30,7 +30,6 @@ import {
   STANDARD_TYPE_VOCABULARY,
 } from "@/lib/db/sql-writing/shared";
 import type { ExportSpec, InferredKind, SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import { buildResultExport } from "@/lib/export/result-export";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { TYPED_LITERAL_MODULES } from "./engine-modules";
@@ -315,20 +314,6 @@ describe("SQL export census", () => {
       }
     },
   );
-
-  // Spec 5.3 [T14]: the export reaches the registry through `sqlWritingFor`, so a key the
-  // registry does not own is refused by name before any format is written (FND-1). Before the
-  // registry each of these threw or wrote `[object Object]`; before FND-1 they wrote the
-  // unknown-type defaults.
-  test.each(
-    OUTSIDE_THE_UNION.flatMap(([label, value]) =>
-      (["sql-insert", "csv"] as const).map((format) => [label, format, value] as const),
-    ),
-  )("the export refuses %s by name, whatever the format (%s)", (_label, format, value) => {
-    const call = () =>
-      buildResultExport(format, { rows: [{ c: 1 }], fields: ["c"], dialect: value as DatabaseType, tabName: "t" });
-    expect(refusalThrownBy(call)).toEqual(refusalOf(value));
-  });
 
   // The hooks nothing reads until the export path does: each answers what today's code in
   // `result-export.ts` writes for the same cell or column.

@@ -110,7 +110,8 @@ const NOT_OFFERED = Object.freeze({
  *   More, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
  *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
  *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
- *   and Studio writes no SQL for a package engine, so its SQL writing facts are absent too.
+ *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
+ *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
  * It reads nothing of `engine.source` and branches on no engine id. A member a provider answers per connection or
  * refines once it connects is not composed. It answers a new frozen object holding no `undefined` member, so the answer

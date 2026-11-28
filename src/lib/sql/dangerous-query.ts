@@ -18,6 +18,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { heldSqlText } from "@/lib/sql/held-grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
+import type { DatabaseType } from "@/lib/types";
 import {
   type CteListRuns,
   cteListRuns,
@@ -701,9 +702,11 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
  * (`readingOfEngine`) reads it, and so does the client catalog's composer (`clientCatalogOf` in
  * src/lib/catalog/client-catalog-of.ts), which every caller hands it and which serves the granted exempt forms only
  * where it holds, so the two cannot drift. It is `heldSqlText`'s test, so every browser reader of a served engine's
- * statement text holds a grammar exactly where the gate does.
+ * statement text holds a grammar exactly where the gate does. The result export reads it too, reading a statement's
+ * table only in a grammar it holds (`exportTableName` in src/lib/export/result-export.ts). A type predicate, since the
+ * table is keyed by `DatabaseType`.
  */
-export function gateHoldsGrammar(id: string): boolean {
+export function gateHoldsGrammar(id: string): id is DatabaseType {
   return heldSqlText(id) !== null;
 }
 

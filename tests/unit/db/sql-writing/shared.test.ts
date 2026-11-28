@@ -51,6 +51,7 @@ import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
 import { IDENTIFIER_NAMES, LITERAL_VALUES, PLACEHOLDER_POSITIONS, RAW_LITERALS } from "./fixtures";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 /**
  * Each shared building block answers what today's public function answers for one engine
@@ -161,7 +162,12 @@ const BINARY_FORMS: ReadonlyArray<readonly [DatabaseType, (bytes: Uint8Array) =>
 
 /** The literal today's INSERT export writes for a one-cell binary row on `dialect`. */
 function exportedBinary(dialect: DatabaseType, bytes: Uint8Array): string | undefined {
-  const { content } = buildResultExport("sql-insert", { rows: [{ b: bytes }], fields: ["b"], tabName: "t", dialect });
+  const { content } = buildResultExport("sql-insert", {
+    rows: [{ b: bytes }],
+    fields: ["b"],
+    tabName: "t",
+    engine: generatorEngine(dialect),
+  });
   return /VALUES \((.*)\);$/.exec(content)?.[1];
 }
 

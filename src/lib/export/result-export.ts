@@ -1,14 +1,19 @@
-import type { DatabaseType } from "@/lib/types";
-import { isBareIdentifier, quoteIdentifier } from "@/lib/sql/identifier";
-import { quoteLiteral } from "@/lib/sql/values";
+import { isBareIdentifier } from "@/lib/sql/identifier";
 import { asBytes } from "./binary";
 import { cellOf, resolveColumns, toCsv, type CsvDelimiter } from "./csv";
 import { htmlTable } from "./html";
 import { binaryCellsAsHex, jsonText } from "./json";
 import { markdownTable } from "./markdown";
-import { resolveUpdateTarget } from "@/lib/sql/update-target";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
-import type { ColumnWriter, ExportSpec, ExportTypeVocabulary, InferredKind } from "@/lib/db/sql-writing/types";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import { resolveUpdateTarget, type UpdateTarget } from "@/lib/sql/update-target";
+import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
+import type {
+  ColumnWriter,
+  ExportSpec,
+  ExportTypeVocabulary,
+  InferredKind,
+  SqlWritingSpec,
+} from "@/lib/db/sql-writing/types";
 import { typedLiteral, UnwritableValue } from "./typed-literals";
 import { isNonFiniteWord, nonFiniteWord, type NonFiniteWord } from "@/lib/non-finite";
 
@@ -36,8 +41,11 @@ export interface ResultExportSource {
    * exactly one table names that table for the SQL forms, ahead of the tab's title.
    */
   query?: string;
-  /** The connected engine, whose literal and identifier grammars the SQL forms use. */
-  dialect: DatabaseType | undefined;
+  /**
+   * The connected engine as the page's catalog serves it, whose SQL writing the CSV's numeric columns and the SQL forms
+   * read; undefined for no connection, which reads Studio's no-connection writing.
+   */
+  engine: SqlWritingEngine | undefined;
   /**
    * The type each column was declared with, spelled the way the engine spells it
    * (`QueryResult.columnTypes`). Absent when the source declared none, which is the
@@ -52,6 +60,21 @@ export interface ResultExportFile {
   content: string;
   mimeType: string;
   extension: string;
+}
+
+/** Why Studio writes no SQL form for an engine whose catalog entry states no SQL writing. */
+export const SQL_EXPORT_REFUSED_SENTENCE =
+  "Studio writes no SQL for this engine's results: its provider states no SQL writing.";
+
+/**
+ * The SQL INSERT or CREATE TABLE export of an engine whose catalog entry states no SQL writing, refused before anything
+ * is written, with `SQL_EXPORT_REFUSED_SENTENCE`: Studio spells no literal or name in a grammar the engine never stated.
+ */
+export class SqlExportRefusedError extends Error {
+  constructor() {
+    super(SQL_EXPORT_REFUSED_SENTENCE);
+    this.name = "SqlExportRefusedError";
+  }
 }
 
 /** The table name used when the tab's own name cannot safely be one. */
@@ -188,7 +211,7 @@ function inferKind(sample: unknown): InferredKind {
  * A declared type, spelled so the target dialect can parse it without narrowing it.
  *
  * The target dialect is the ACTIVE connection's, not necessarily the one that declared
- * the type: both shells pass `conn.activeConnection?.type` beside the tab's own result
+ * the type: both shells pass the active connection's engine beside the tab's own result
  * (`src/components/Studio.tsx`, `src/workspace/StudioWorkspace.tsx`), so running a
  * query on Oracle, switching connections and then exporting hands this module Oracle's
  * `VARCHAR2` and `BINARY_DOUBLE` under Postgres's dialect. Written verbatim those are
@@ -327,13 +350,8 @@ function unwrappedNumericType(declared: string, wrapper: RegExp): string {
  * `columnWriters` answers for its column's cells before the binary and quoting
  * branches.
  */
-function sqlValue(
-  value: unknown,
-  dialect: DatabaseType | undefined,
-  exportSpec: ExportSpec,
-  writer?: ColumnWriter,
-  floatColumn = false,
-): string {
+function sqlValue(value: unknown, writing: SqlWritingSpec, writer?: ColumnWriter, floatColumn = false): string {
+  const exportSpec = writing.export;
   if (value === null || value === undefined) return "NULL";
   if (typeof value === "bigint") return String(value);
   if (typeof value === "number") {
@@ -346,7 +364,7 @@ function sqlValue(
   if (typeof value === "boolean") return String(value);
   const written = writer?.(value);
   if (written !== undefined) return written;
-  if (value instanceof Date) return quoteLiteral(value.toISOString(), dialect);
+  if (value instanceof Date) return writing.escapeLiteral(value.toISOString());
   // Before the object branch, which used to write a `bytea`/`BLOB` cell as the quoted
   // text `{"type":"Buffer","data":[…]}`. Replayed into Postgres 18.4 that INSERT
   // stored 46 bytes of that JSON where six bytes belonged, and it stored them
@@ -355,8 +373,8 @@ function sqlValue(
   if (bytes !== undefined) return exportSpec.binaryLiteral(bytes);
   // `jsonText`, not `JSON.stringify`: a bigint or a cycle inside the value would
   // otherwise throw out of the click handler and produce no file at all.
-  if (typeof value === "object") return quoteLiteral(jsonText(value), dialect);
-  return quoteLiteral(String(value), dialect);
+  if (typeof value === "object") return writing.escapeLiteral(jsonText(value));
+  return writing.escapeLiteral(String(value));
 }
 
 /**
@@ -368,7 +386,7 @@ function sqlValue(
  * can carry engine output too (a Databend type is the server's own text), so it gets the
  * same replacement.
  */
-function skippedRow(rowIndex: number, column: string, what: string, dialect: DatabaseType | undefined): string {
+function skippedRow(rowIndex: number, column: string, what: string, dialect: string | undefined): string {
   const name = JSON.stringify(column).replace(/[^\x20-\x7e]/g, "?");
   const held = what.replace(/[^\x20-\x7e]/g, "?");
   return `-- Row ${rowIndex + 1} skipped: column ${name} holds ${held}, which ${dialect ?? "this dialect"} has no literal for.`;
@@ -379,20 +397,33 @@ function skippedRow(rowIndex: number, column: string, what: string, dialect: Dat
  * exactly one (`resolveUpdateTarget`, the same reader inline editing trusts with a write),
  * and otherwise the tab's title. Either way only a bare, optionally dotted, identifier is
  * accepted, for the reason `deriveTableName` gives.
+ *
+ * The statement is read only in a grammar Studio holds: the no-connection grammar for no connection, and the engine's
+ * own where `gateHoldsGrammar` holds it. An engine whose grammar Studio does not hold, a provider package's, names its
+ * table from the tab, since no grammar it never stated is read for it.
  */
 function exportTableName(source: ResultExportSource): string {
-  if (source.query !== undefined) {
-    const target = resolveUpdateTarget(source.query, source.dialect);
-    if (target.kind === "table" && isBareIdentifier(target.table)) return target.table;
-  }
+  const target = statementTarget(source);
+  if (target?.kind === "table" && isBareIdentifier(target.table)) return target.table;
   return deriveTableName(source.tabName);
 }
 
-/** Build the file for `format`. The caller owns naming it and handing it to the browser. */
+/** What the producing statement updates, read in a grammar Studio holds, or undefined where none is read. */
+function statementTarget({ query, engine }: ResultExportSource): UpdateTarget | undefined {
+  if (query === undefined) return undefined;
+  if (engine === undefined) return resolveUpdateTarget(query);
+  return gateHoldsGrammar(engine.id) ? resolveUpdateTarget(query, engine.id) : undefined;
+}
+
+/**
+ * Build the file for `format`. The caller owns naming it and handing it to the browser.
+ *
+ * Markdown, HTML and JSON read no SQL writing; the CSV and the SQL forms read the engine's (`sqlWritingOf`).
+ *
+ * @throws {SqlExportRefusedError} For a SQL form, where the engine's catalog entry states no SQL writing.
+ */
 export function buildResultExport(format: ResultExportFormat, source: ResultExportSource): ResultExportFile {
-  const { rows, dialect } = source;
-  const exportSpec = sqlWritingFor(dialect).export;
-  const vocabulary = exportSpec.typeVocabulary;
+  const { rows, engine } = source;
   const columns = resolveColumns(rows, source.fields);
 
   if (format === "markdown") {
@@ -407,11 +438,17 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
     return { content: jsonText(rows.map(binaryCellsAsHex), 2), mimeType: "application/json", extension: "json" };
   }
 
+  const writing = sqlWritingOf(engine);
+
   if (format === "csv") {
     // The charset is stated even though the download layer's byte order mark is what
-    // Excel actually reads, because every other consumer reads the type.
+    // Excel actually reads, because every other consumer reads the type. An engine stating
+    // no SQL writing states no type vocabulary, so no column is numeric and every cell keeps
+    // the formula guard.
     const numericColumns = new Set(
-      columns.filter((column) => isNumericColumn(declaredTypeOf(source, column), vocabulary)),
+      writing === null
+        ? []
+        : columns.filter((column) => isNumericColumn(declaredTypeOf(source, column), writing.export.typeVocabulary)),
     );
     return {
       content: toCsv(rows, columns, source.csvDelimiter, numericColumns),
@@ -420,6 +457,9 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
     };
   }
 
+  if (writing === null) throw new SqlExportRefusedError();
+  const exportSpec = writing.export;
+  const vocabulary = exportSpec.typeVocabulary;
   const sql = (content: string): ResultExportFile => ({ content, mimeType: "text/sql", extension: "sql" });
   // A statement with no column list parses nowhere: `CREATE TABLE t ()` and
   // `INSERT INTO t () VALUES ()` are both errors, and a 0-byte file says nothing
@@ -430,7 +470,7 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
   // A result field IS a name read from the engine, so quoting it is exactly right —
   // and it is the only thing standing between an aliased column (`count(*) AS "n, m"`)
   // and a statement that no longer parses.
-  const quotedColumns = columns.map((column) => quoteIdentifier(column, dialect));
+  const quotedColumns = columns.map((column) => writing.quoteIdentifier(column));
 
   if (format === "sql-insert") {
     if (rows.length === 0) return sql(NOTHING_TO_EXPORT.rows);
@@ -439,7 +479,7 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
     const declaredTypes = columns.map((column) => declaredTypeOf(source, column));
     const writers = exportSpec.columnWriters?.(declaredTypes);
     const floatColumns = declaredTypes.map((declared) => isFloatColumn(declared, vocabulary));
-    const scalar = (value: unknown) => sqlValue(value, dialect, exportSpec);
+    const scalar = (value: unknown) => sqlValue(value, writing);
     const statements = rows.map((row, rowIndex) => {
       const values: string[] = [];
       for (const [index, column] of columns.entries()) {
@@ -448,12 +488,12 @@ export function buildResultExport(format: ResultExportFormat, source: ResultExpo
           // The cells whose literal depends on the declared type first (#1386): an array,
           // an interval, a map, a BIT. Everything else is written as it always was.
           values.push(
-            typedLiteral(cell, declaredTypes[index], dialect, scalar) ??
-              sqlValue(cell, dialect, exportSpec, writers?.[index], floatColumns[index]),
+            typedLiteral(cell, declaredTypes[index], exportSpec, scalar) ??
+              sqlValue(cell, writing, writers?.[index], floatColumns[index]),
           );
         } catch (error) {
           if (!(error instanceof UnwritableValue)) throw error;
-          return skippedRow(rowIndex, column, error.message, dialect);
+          return skippedRow(rowIndex, column, error.message, engine?.id);
         }
       }
       if (exportSpec.insertForm === "select") {

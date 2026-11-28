@@ -1,19 +1,43 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   buildResultExport,
   deriveTableName,
   FALLBACK_TABLE_NAME,
+  type ResultExportFormat,
+  type ResultExportSource,
   resultExportFileName,
+  SQL_EXPORT_REFUSED_SENTENCE,
+  SqlExportRefusedError,
 } from "@/lib/export/result-export";
 import { UnwritableValue } from "@/lib/export/typed-literals";
+import type { DatabaseType } from "@/lib/types";
+import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
+import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
-const source = (over: Partial<Parameters<typeof buildResultExport>[1]> = {}) => ({
-  rows: [{ id: 1, name: "Ada" }],
-  fields: ["id", "name"],
-  tabName: "users",
-  dialect: "postgres" as const,
-  ...over,
-});
+/** The bundled engine a case exports from, by its id, or undefined for no connection. */
+type Dialect = DatabaseType | undefined;
+
+/** The served engine of `dialect` in the browser's copy of the bundled catalog, or undefined for no connection. */
+const engineOf = (dialect: Dialect): ClientEngine | undefined =>
+  dialect === undefined ? undefined : generatorEngine(dialect);
+
+/**
+ * An export source: Ada's row of `users` on postgres's served engine, with `over` on top. A case names a bundled engine
+ * by its id as `dialect`, and the source hands the export that engine as the page's catalog serves it (`engineOf`);
+ * `dialect: undefined` is no connection.
+ */
+const source = (over: Partial<ResultExportSource> & { dialect?: Dialect } = {}): ResultExportSource => {
+  const { dialect, ...rest } = over;
+  return {
+    rows: [{ id: 1, name: "Ada" }],
+    fields: ["id", "name"],
+    tabName: "users",
+    engine: engineOf("dialect" in over ? dialect : "postgres"),
+    ...rest,
+  };
+};
 
 describe("deriveTableName", () => {
   test("keeps a tab name that is already a bare identifier", () => {
@@ -751,7 +775,7 @@ describe("buildResultExport — a binary column in the DDL", () => {
   const binaryRow = { rows: [{ payload: { type: "Buffer", data: [1, 2] } }], fields: ["payload"] };
 
   test("types a binary column as the dialect's own binary type", () => {
-    const spellings: [Parameters<typeof buildResultExport>[1]["dialect"], string][] = [
+    const spellings: [Dialect, string][] = [
       ["postgres", '"payload" BYTEA'],
       ["mysql", "`payload` BLOB"],
       ["sqlite", '"payload" BLOB'],
@@ -787,7 +811,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
   // and SQL Server PARSES it and then reports length 1 for `nvarchar`, `varchar` and
   // `varbinary` and precision 18 scale 0 for `decimal` — a silent narrowing, which is
   // worse than a refusal.
-  const ddl = (columnTypes: Record<string, string>, dialect: Parameters<typeof buildResultExport>[1]["dialect"]) =>
+  const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
     buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
 
   test("spells MySQL's bare character and byte types as its unbounded ones", () => {
@@ -953,7 +977,7 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
 // TABLE probe (c <name>)` per candidate name read back out of that engine's own
 // catalog — the same method the first four rows used.
 describe("buildResultExport — the bare names the remaining reachable dialects stand behind", () => {
-  const ddl = (columnTypes: Record<string, string>, dialect: Parameters<typeof buildResultExport>[1]["dialect"]) =>
+  const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
     buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
 
   // Measured through `bun:sqlite`: every candidate name parses except `set` (`near
@@ -1461,11 +1485,8 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
   // result takes to the browser, and the declared type is what the provider reports in
   // `columnTypes`. The literal is the one replayed into the engine's own copy of the table
   // on 2026-10-04.
-  const insert = (
-    dialect: Parameters<typeof buildResultExport>[1]["dialect"],
-    row: Record<string, unknown>,
-    columnTypes: Record<string, string>,
-  ) => buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
+  const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
+    buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
   test("writes a Postgres array as an array literal, not as JSON", () => {
     expect(insert("postgres", { a: [1, 2, 3] }, { a: "integer[]" })).toContain(`VALUES ('{"1","2","3"}');`);
@@ -1593,11 +1614,8 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
 describe("buildResultExport: Trino, DuckDB and Cassandra literals (#1386)", () => {
   // Each value is the shape the provider hands over after the trip through JSON, and each
   // literal replayed into the engine's own copy of the table on 2026-10-04.
-  const insert = (
-    dialect: Parameters<typeof buildResultExport>[1]["dialect"],
-    row: Record<string, unknown>,
-    columnTypes: Record<string, string>,
-  ) => buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
+  const insert = (dialect: Dialect, row: Record<string, unknown>, columnTypes: Record<string, string>) =>
+    buildResultExport("sql-insert", source({ rows: [row], fields: Object.keys(row), dialect, columnTypes })).content;
 
   test("writes each Trino type by its own literal, since INSERT coerces no varchar into it", () => {
     const content = insert(
@@ -2239,5 +2257,78 @@ describe("buildResultExport: Apache Spark", () => {
     ).content;
     expect(content).not.toContain("POINT (1 2)'");
     expect(content).toContain('-- Row 1 skipped: column "g" holds a geometry(4326) value');
+  });
+});
+
+describe("buildResultExport: an engine's SQL writing from its catalog entry (#2677)", () => {
+  /** A planted package engine of the browser's catalog, its id generated at run time, stating no SQL writing if `none`. */
+  const plantedEngine = (none = false): ClientEngine => {
+    const id = plantedEngineId();
+    const edits = none
+      ? {
+          [id]: (engine: object) => {
+            (engine as Record<string, unknown>).sqlWriting = null;
+          },
+        }
+      : {};
+    const engine = plantedClientCatalog([id], [], edits).client.engines.find((candidate) => candidate.id === id);
+    if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+    return engine;
+  };
+  const row = { rows: [{ id: 1, name: "it's" }], fields: ["id", "name"] };
+  const content = (format: ResultExportFormat, over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
+    buildResultExport(format, source({ ...row, ...over })).content;
+
+  test("a provider package engine's results export writes every format from its entry's SQL writing", () => {
+    const engine = plantedEngine();
+    for (const format of ["markdown", "html", "json", "csv"] as const) {
+      expect([format, content(format, { engine })]).toEqual([format, content(format, { dialect: "postgres" })]);
+    }
+    expect(content("sql-insert", { engine })).toBe(`INSERT INTO users ("id", "name") VALUES (1, 'it''s');`);
+    expect(content("sql-ddl", { engine })).toBe(`CREATE TABLE users (\n  "id" BIGINT,\n  "name" TEXT\n);`);
+    const cells = { rows: [{ b: Uint8Array.from([0xde, 0xad]), f: Number.NaN }], fields: ["b", "f"], engine };
+    expect(buildResultExport("sql-insert", source(cells)).content).toBe(
+      `INSERT INTO users ("b", "f") VALUES (X'dead', NULL);`,
+    );
+  });
+
+  test("a package engine's SQL export names its table from the tab, never from a grammar Studio does not hold", () => {
+    const engine = plantedEngine();
+    const query = "SELECT id FROM orders";
+    const table = (over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
+      buildResultExport("sql-insert", source({ ...row, query, ...over })).content.split(" (")[0];
+    expect(table({ tabName: "audit", dialect: "postgres" })).toBe("INSERT INTO orders");
+    expect(table({ tabName: "audit", engine })).toBe("INSERT INTO audit");
+    expect(table({ tabName: "Query 1", engine })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
+    expect(table({ tabName: "audit", dialect: undefined })).toBe("INSERT INTO orders");
+  });
+
+  test("an engine whose entry states no SQL writing writes every format but SQL, and refuses the SQL forms by name", () => {
+    const engine = plantedEngine(true);
+    expect(engine.client.sqlWriting).toBeNull();
+    for (const format of ["markdown", "html", "json", "csv"] as const) {
+      expect([format, content(format, { engine })]).toEqual([format, content(format, { dialect: "postgres" })]);
+    }
+    // No column is numeric for an engine stating no type vocabulary, so the formula guard holds on every cell.
+    const infinity = { rows: [{ f: "-Infinity" }], fields: ["f"], columnTypes: { f: "FLOAT" } };
+    expect(content("csv", { ...infinity, engine })).toBe(`f\n"'-Infinity"`);
+    expect(content("csv", { ...infinity, dialect: "postgres" })).toBe("f\n-Infinity");
+    const marker = randomUUID();
+    for (const format of ["sql-insert", "sql-ddl"] as const) {
+      for (const over of [{ rows: [{ id: 1, name: marker }] }, { rows: [], fields: [] }]) {
+        let raised: unknown;
+        try {
+          buildResultExport(format, source({ ...row, ...over, engine }));
+        } catch (error) {
+          raised = error;
+        }
+        expect(raised).toBeInstanceOf(SqlExportRefusedError);
+        expect([format, (raised as Error).message, (raised as Error).name]).toEqual([
+          format,
+          SQL_EXPORT_REFUSED_SENTENCE,
+          "SqlExportRefusedError",
+        ]);
+      }
+    }
   });
 });

@@ -63,6 +63,7 @@ import { DATABEND_OBJECT_SENTENCES } from "@/lib/db/providers/sql/databend/objec
 import { TRANSACTION_ENDED, USE_NOT_CARRIED } from "@/lib/db/providers/sql/databend/session";
 import { buildResultExport } from "@/lib/export/result-export";
 import type { DatabaseConnection } from "@/lib/types";
+import { generatorEngine } from "../helpers/generator-engine";
 
 // ============================================================================
 // Arguments and credentials
@@ -886,7 +887,7 @@ async function replay(
     rows: source.rows,
     fields: source.fields,
     tabName: table,
-    dialect: "databend",
+    engine: generatorEngine("databend"),
     columnTypes: source.columnTypes,
   });
   const skipped: string[] = [];

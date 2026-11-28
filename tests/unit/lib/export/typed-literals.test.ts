@@ -1,6 +1,13 @@
 import { describe, test, expect } from "bun:test";
 import { cqlFrozenNested } from "@/lib/db/providers/sql/cassandra/typed-literals";
-import { typedLiteral, UnwritableValue } from "@/lib/export/typed-literals";
+import { sqlWritingFor } from "@/lib/db/sql-writing";
+import type { ScalarLiteral } from "@/lib/db/sql-writing/types";
+import { typedLiteral as typedLiteralOf, UnwritableValue } from "@/lib/export/typed-literals";
+import type { DatabaseType } from "@/lib/types";
+
+// Each case names a bundled engine, or none, whose export row the function reads.
+const typedLiteral = (value: unknown, declared: unknown, dialect: DatabaseType | undefined, scalar: ScalarLiteral) =>
+  typedLiteralOf(value, declared, sqlWritingFor(dialect).export, scalar);
 
 // The generic writer stands in for `result-export.ts`'s own, so every fallback is visible
 // as `<...>` and cannot be mistaken for a typed literal.

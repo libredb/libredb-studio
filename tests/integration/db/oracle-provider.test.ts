@@ -1611,7 +1611,7 @@ describe("OracleProvider", () => {
             rows,
             fields: result.fields,
             tabName: "tz_probe",
-            dialect: "oracle",
+            engine: generatorEngine("oracle"),
             columnTypes: result.columnTypes,
           });
         });
@@ -1756,7 +1756,7 @@ describe("OracleProvider", () => {
           rows,
           fields: result.fields,
           tabName: "vec_probe",
-          dialect: "oracle",
+          engine: generatorEngine("oracle"),
           columnTypes: result.columnTypes,
         });
         expect(file.content).toBe(

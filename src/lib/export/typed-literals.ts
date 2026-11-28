@@ -1,7 +1,5 @@
-import type { DatabaseType } from "@/lib/types";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
 import { UnwritableValue } from "@/lib/db/sql-writing/export-shared";
-import type { ScalarLiteral } from "@/lib/db/sql-writing/types";
+import type { ExportSpec, ScalarLiteral } from "@/lib/db/sql-writing/types";
 
 /**
  * The cells of an exported INSERT that need their column's DECLARED type to be written
@@ -33,21 +31,17 @@ export { UnwritableValue };
 export type { ScalarLiteral };
 
 /**
- * `value` as the literal `dialect` reads back into a column declared `declared`, or
- * `undefined` when the generic writer's form is already the right one. Throws
- * `UnwritableValue` for a cell the dialect has no literal for.
+ * `value` as the literal the engine whose export row is `exportSpec` reads back into a column
+ * declared `declared`, or `undefined` when the generic writer's form is already the right one.
+ * Throws `UnwritableValue` for a cell the engine has no literal for.
  */
 export function typedLiteral(
   value: unknown,
   declared: unknown,
-  dialect: DatabaseType | undefined,
+  exportSpec: ExportSpec,
   scalar: ScalarLiteral,
 ): string | undefined {
-  if (value === null || value === undefined || dialect === undefined) return undefined;
+  if (value === null || value === undefined) return undefined;
   // `columnTypes` is the host's data until checked, so only a string is a declaration.
-  return sqlWritingFor(dialect).export.typedLiteral?.(
-    value,
-    typeof declared === "string" ? declared : undefined,
-    scalar,
-  );
+  return exportSpec.typedLiteral?.(value, typeof declared === "string" ? declared : undefined, scalar);
 }

@@ -81,6 +81,7 @@ import {
   runInChild,
 } from "../../helpers/special-files";
 import { errorKind } from "@/lib/db/error-record";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 // ============================================================================
 // Helpers
@@ -5534,7 +5535,7 @@ describe("SQL export of a SQLite result (#273)", () => {
         rows: result.rows,
         fields: result.fields,
         tabName: "zz",
-        dialect: "sqlite" as const,
+        engine: generatorEngine("sqlite"),
         ...(result.columnTypes === undefined ? {} : { columnTypes: result.columnTypes }),
       };
       const ddl = buildResultExport("sql-ddl", source).content;
@@ -5584,7 +5585,7 @@ describe("SQL export of a SQLite result (#273)", () => {
         rows: result.rows,
         fields: result.fields,
         tabName: "zc",
-        dialect: "sqlite",
+        engine: generatorEngine("sqlite"),
       }).content;
       expect(ddl).toContain('"n" BIGINT');
     } finally {
@@ -6061,7 +6062,7 @@ describe("a BLOB survives the wire, the export and a replay", () => {
     const wire = JSON.parse(JSON.stringify(read.rows)) as Record<string, unknown>[];
     expect(wire[0]?.bin).toEqual({ type: "Buffer", data: [0xde, 0xad, 0xbe, 0xef, 0x00, 0xff] });
 
-    const source = { rows: wire, fields: read.fields, tabName: "dst", dialect: "sqlite" as const };
+    const source = { rows: wire, fields: read.fields, tabName: "dst", engine: generatorEngine("sqlite") };
     expect(buildResultExport("csv", source).content).toContain("1,\\xdeadbeef00ff");
     const insert = buildResultExport("sql-insert", source).content;
     expect(insert.split("\n")).toEqual([

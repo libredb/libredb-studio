@@ -63,6 +63,7 @@ import { errorKind } from "@/lib/db/error-record";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const statementRead = legacyRegisterTable("statementRead");
 
@@ -673,7 +674,7 @@ describe("LibSQLProvider query", () => {
       rows: wire,
       fields: read.fields,
       tabName: "t",
-      dialect: "libsql",
+      engine: generatorEngine("libsql"),
     });
     expect(exported.content).toBe(`INSERT INTO t ("bin", "empty") VALUES (X'deadbeef00ff', X'');`);
     await provider.disconnect();
