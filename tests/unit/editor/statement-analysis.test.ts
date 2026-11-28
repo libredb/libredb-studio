@@ -7,6 +7,7 @@ import {
   confirmationVerdict,
   escalatedAsk,
   type OffsetRange,
+  runsAsScript as entryRunsAsScript,
   type StatementAnalysis,
   type StatementAnalysisInput,
   type StatementRoute,
@@ -18,6 +19,7 @@ import { editorLanguageOf } from "@/lib/editor/tab-language";
 import type { GateGrants } from "@/lib/db/statement-language-row";
 import {
   grantsWithoutGrammarDefect,
+  readingOfEngine,
   type StatementReading,
   statementAsks,
   unreadableRun,
@@ -39,6 +41,7 @@ import {
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 
 /**
@@ -640,6 +643,15 @@ describe("runsAsScript", () => {
   test("a text in a query language other than SQL never runs as a script", () => {
     expect(runsAsScript("SELECT 1; SELECT 2", "mongodb", "json")).toBe(false);
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
+  });
+
+  test("an engine whose grammar the browser does not hold is never cut into a script in the browser", () => {
+    // A package engine states SQL text, and the browser holds none of its grammar, so its whole text goes to the
+    // single-statement route rather than to a split under a grammar it was not declared with.
+    const planted = plantedGateCatalog();
+    expect(readingOfEngine(planted.entry("sql")).grammar).toBeNull();
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sql"), "sql")).toBe(false);
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(false);
   });
 });
 
