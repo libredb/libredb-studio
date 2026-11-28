@@ -400,6 +400,39 @@ describe("GET /api/engines", () => {
       forgetServerCatalog();
     }
 
+    // A package engine stating no language data is never served a bundled declared language's words. The register
+    // admits a package row granting kafkaread only under the digest of language data it reviewed (its
+    // package-language-unreviewed rule), and an engine stating none was not reviewed under any digest, so it is granted
+    // no language and carries null: no case serves a package engine words it did not declare.
+    const kafka = entryOf(bundled, "kafka");
+    expect(kafka.grants.statementLanguage).toBe("kafkaread");
+    expect(kafka.agentRail).not.toBeNull();
+    const speaking = markedPackage(
+      "kafkaread",
+      admittedManifest("acmecatkafkaread", (engine) => {
+        engine.agent = { statementLanguage: "kafkaread", overlay: { dialect: null, grounding: null } };
+      }),
+    );
+    installServerCatalog(
+      composeServerCatalog(
+        [speaking],
+        [],
+        parseGrantRegister(
+          [
+            packageRow(speaking, "acmecatkafkaread", {
+              statementLanguage: "kafkaread",
+              languageSha256: createHash("sha256").update(randomUUID()).digest("hex"),
+            }),
+          ],
+          LEGACY_ENGINE_IDS,
+        ),
+      ),
+    );
+    const borrowed = entryOf((await catalogOf(await get())).catalog, "acmecatkafkaread");
+    expect(borrowed.grants.statementLanguage).toBeNull();
+    expect(borrowed.agentRail).toBeNull();
+    forgetServerCatalog();
+
     // A package engine granted a module language carries null: its words are Studio's code.
     installServerCatalog(agentPackageCatalog());
     const executing = entryOf((await catalogOf(await get())).catalog, AGENT_PACKAGE_ENGINES.EXECUTING);
