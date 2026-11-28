@@ -2627,6 +2627,7 @@ describe("the census", () => {
         label: form.label,
         defaultPort: form.defaultPort,
         showConnectionStringToggle: form.showConnectionStringToggle,
+        tlsModes: form.tlsModes,
         connectionFields: d.connection.fields as readonly ConnectionField[],
         fieldShownWhen: byField(d.connection.dialog.shownWhen, ({ when }) => ({
           field: when.field as ConnectionField,
@@ -2742,6 +2743,7 @@ describe("the census", () => {
         label: form.label,
         defaultPort: form.defaultPort,
         showConnectionStringToggle: form.showConnectionStringToggle,
+        tlsModes: form.tlsModes,
         connectionFields: d.connection.fields as readonly ConnectionField[],
         fieldShownWhen: byField(d.connection.dialog.shownWhen, ({ when }) => ({
           field: when.field as ConnectionField,
@@ -2910,6 +2912,7 @@ describe("the census", () => {
       fieldShownWhen: "connection.dialog.shownWhen",
       fieldDefaults: "connection.dialog.absentValues",
       showSslPanel: "connection.tls",
+      tlsModes: "connection.tls.modes",
       hostAcceptsUri: "connection.hostUriSchemes",
       credentialWarnings: "connection.credentialWarnings",
       connectionImport: "connection.import",

@@ -36,7 +36,14 @@ function spec(
   connectionFields: readonly ConnectionField[],
   extra: Partial<ConnectionFormSpec> = {},
 ): ConnectionFormSpec {
-  return { label: "Probe", defaultPort: "", showConnectionStringToggle: false, connectionFields, ...extra };
+  return {
+    label: "Probe",
+    defaultPort: "",
+    showConnectionStringToggle: false,
+    tlsModes: [],
+    connectionFields,
+    ...extra,
+  };
 }
 
 describe("the descriptor registry", () => {

@@ -320,6 +320,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
         fieldShownWhen: recordOf(dialog.shownWhen, ({ when }) => when),
         fieldDefaults: recordOf(dialog.absentValues, ({ value }) => value),
         showSslPanel: connection.tls.modes.length === 0 ? false : undefined,
+        tlsModes: connection.tls.modes,
         hostAcceptsUri: connection.hostUriSchemes.length === 0 ? undefined : connection.hostUriSchemes,
       };
       const rules = recordOf(connection.fieldRules, (rule) => rule);
