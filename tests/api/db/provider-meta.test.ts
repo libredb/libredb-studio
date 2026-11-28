@@ -20,7 +20,15 @@ import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, servedEngineRecord } from "@/lib/db/server-catalog";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { randomUUID } from "node:crypto";
+import { withCatalog } from "../../helpers/package-catalog";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
 
 const { createDatabaseProvider, readProviderDeclarations: realReadProviderDeclarations } = await import(
   "@/lib/db/factory"
@@ -261,6 +269,55 @@ describe("POST /api/db/provider-meta", () => {
     } finally {
       declaring.mockRestore();
     }
+  });
+
+  test("a package engine's body carries capabilities composed from its record, not offered where its declaration states nothing", async () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const bodies = await withCatalog(catalog, async () => {
+      const answered: [string, number, unknown][] = [];
+      for (const id of Object.values(PLANTED_CAPABILITY_ENGINES)) {
+        clearRateLimitState();
+        const connection = { id: `conn-${id}`, name: "Acme", type: id, host: "acme.local", password: randomUUID() };
+        const res = await POST(
+          createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection } }) as never,
+        );
+        answered.push([id, res.status, await parseResponseJSON(res)]);
+      }
+      return answered;
+    });
+    for (const [id, status, body] of bodies) {
+      const engine = plantedRecord(catalog, id);
+      const model = declaredSessionModel(engine);
+      expect([id, status, body]).toStrictEqual([
+        id,
+        200,
+        {
+          engine: { id, displayName: engine.displayName },
+          objectModel: model,
+          capabilities: JSON.parse(JSON.stringify(recordCapabilities(engine, model))),
+        },
+      ]);
+    }
+    // Where the declaration states nothing, nothing is offered: no explain, no cancel, no maintenance, no model.
+    const plain = bodies.find(([id]) => id === PLANTED_CAPABILITY_ENGINES.plain)?.[2];
+    expect(plain).toStrictEqual({
+      engine: { id: PLANTED_CAPABILITY_ENGINES.plain, displayName: expect.any(String) },
+      objectModel: null,
+      capabilities: {
+        queryLanguage: "sql",
+        supportsExplain: false,
+        supportsExternalQueryLimiting: false,
+        supportsMaintenance: false,
+        maintenanceOperations: [],
+        supportsConnectionString: false,
+        defaultPort: null,
+        schemaRefreshPattern: "(?!)",
+        supportsColumnProfiling: false,
+        supportsSqlFormat: false,
+        supportsQueryCancel: false,
+      },
+    });
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 
   test("returns 400 when body is empty", async () => {

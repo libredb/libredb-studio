@@ -1,0 +1,406 @@
+/**
+ * The capabilities Studio composes for an engine from its record (`recordCapabilities` in
+ * src/lib/db/client-capabilities.ts), which `POST /api/db/provider-meta` answers the browser for a provider package's
+ * engine: the editor and dialect facts the record states, the masking exemption Studio grants it, its declared object
+ * model in the capability form, and every other member at the value under which its reader offers nothing.
+ *
+ * The census holds the same function, applied to each legacy record and its provider's declared model, to what
+ * provider-meta answers that engine today on every member it composes, so the function is engine-neutral and not a
+ * second table: each provider is read before it connects (tests/helpers/census-capabilities.ts), the answer
+ * provider-meta gives. The classification of every `ProviderCapabilities` member is keyed by member, never by engine.
+ * Every planted package engine is built in memory (tests/helpers/package-engine-capabilities.ts), its ids neutral.
+ */
+import { describe, expect, test } from "bun:test";
+import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { clientCapabilities, recordCapabilities } from "@/lib/db/client-capabilities";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { declaredSessionModel, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import type { ProviderCapabilities } from "@/lib/db/types";
+import { shouldRefreshSchema } from "@/lib/query-generators";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { declaredObjectModel } from "@/lib/provider-host/legacy-object-model";
+import type { DatabaseType } from "@/lib/types";
+import { readCensusCapabilities } from "../../helpers/census-capabilities";
+import {
+  heldDialect,
+  PLANTED_BARE_MODEL,
+  PLANTED_CAPABILITY_ENGINES,
+  PLANTED_MASKING_EXEMPTION,
+  PLANTED_RICH_MODEL,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
+
+/** Every shipped engine's capabilities as its provider declares them before it connects. */
+const CENSUS = await readCensusCapabilities();
+
+/** How the composer answers a member: from the record, from the model, written not offered, or left out. */
+type Source = "record" | "model" | "written" | "absent";
+
+interface Classification {
+  readonly source: Source;
+  /** Whether a provider answers the member per connection or refines it after it connects. */
+  readonly perConnection: boolean;
+  readonly reason: string;
+}
+
+const record = (reason: string): Classification => ({ source: "record", perConnection: false, reason });
+const model = (reason: string): Classification => ({ source: "model", perConnection: false, reason });
+const written = (reason: string, perConnection = false): Classification => ({
+  source: "written",
+  perConnection,
+  reason,
+});
+const absent = (reason: string, perConnection = false): Classification => ({ source: "absent", perConnection, reason });
+
+/** The model reading every model member is composed by. */
+const MODEL_READING = "the declared object model, written where it states other than its absence reads as";
+
+/**
+ * Every member of `ProviderCapabilities`, classified once by how the composer answers it, with the reason. Typed so a
+ * member added to the interface does not compile until it is classified here.
+ */
+const CLASSIFICATION = {
+  queryLanguage: record("the record's editor facts state the query language"),
+  queryDialect: record("the record's editor facts state the query dialect's name, absent where none"),
+  supportsExplain: record("the record offers an explain and its editor facts state an explain format"),
+  explainFormat: record("present exactly where an explain is supported, the record's explain format"),
+  maskingExemptColumns: record("Studio's grant on the record, never the declaration's request"),
+  containerLevels: model(MODEL_READING),
+  containerPathShapes: model(MODEL_READING),
+  containerNameSpelling: model(MODEL_READING),
+  objectKinds: model(MODEL_READING),
+  rowActions: model(MODEL_READING),
+  containersNameKinds: model(MODEL_READING),
+  tablesNeedContainer: model(MODEL_READING),
+  tablesAreDerivedGroupings: model(MODEL_READING),
+  agentWalkScope: model(MODEL_READING),
+  schemaDiffScope: model(MODEL_READING),
+  machineRedaction: model("the declared object model's masked name kinds"),
+  supportsExternalQueryLimiting: written("required; false offers no external limit"),
+  supportsMaintenance: written("required; false offers no maintenance, refined after a connect", true),
+  maintenanceOperations: written("required; an empty list offers no operation, refined after a connect", true),
+  supportsConnectionString: written("required; false offers no connection string"),
+  defaultPort: written("required; null states no port"),
+  schemaRefreshPattern: written("required; a pattern matching no text refreshes no tree"),
+  supportsColumnProfiling: written("absence keeps the language rule, so false withholds the profiler"),
+  supportsSqlFormat: written("absence lets the tab's language decide, so false withholds Format"),
+  supportsQueryCancel: written("absence keeps the Cancel control, so false reads Stop waiting", true),
+  createTable: absent("absence offers no Create action"),
+  supportsInlineRowEdit: absent("absence offers no inline edit"),
+  inlineEditRefusedColumns: absent("absence refuses no column, and no inline edit is offered"),
+  supportsTestDataGeneration: absent("absence offers no test data"),
+  supportsResultPagination: absent("absence offers no Load More"),
+  supportsTransactions: absent("absence offers no transaction"),
+  blocksServerWhileRunning: absent("absence claims no blocking; answered per connection", true),
+  implicitCommitStatements: absent("absence names none beyond the universal three"),
+  implicitCommitExceptions: absent("absence names none"),
+  declaresForeignKeys: absent("absence keeps the hedge, the weaker claim"),
+  maintenanceOperationSpecs: absent("absence states no specification; refined after a connect", true),
+  catalogSessions: absent("absence declares no catalog sessions; answered per connection", true),
+  keyScan: absent("absence offers no key browser"),
+  metadataOnly: absent("absence: the answer is as read"),
+  agentReadings: absent("absence answers none"),
+  writeReach: absent("no browser module reads it; the server's gates read the record's grants"),
+  readsFileAccessPosture: absent("no browser module reads it; the server's gates read the record's grants"),
+  singleWriterFile: absent("no browser module reads it; the server's gates read the record's grants"),
+  agentCredential: absent("no browser module reads it; the server reads the record's grants"),
+  resumesBilledCompute: absent("answered per connection, which a package record states none of", true),
+  identifierQuoting: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  maxIdentifierBytes: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  statementTerminator: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  supportsConstantPredicate: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  supportsMultiRowInsert: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  previewProjection: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+  previewTimeWindow: absent("a fact of the SQL Studio writes, which it writes none of for a package"),
+} as const satisfies Record<keyof ProviderCapabilities, Classification>;
+
+/** Each member by its classification, as a typed entry list. */
+const CLASSIFIED = Object.entries(CLASSIFICATION) as [keyof ProviderCapabilities, Classification][];
+
+/** The members the composer reads from the record, compared strictly against provider-meta's answer. */
+const RECORD_MEMBERS = CLASSIFIED.filter(([, { source }]) => source === "record").map(([member]) => member);
+
+/** The members written at the value under which their reader offers nothing, with that value. */
+const NOT_OFFERED = {
+  supportsExternalQueryLimiting: false,
+  supportsMaintenance: false,
+  maintenanceOperations: [],
+  supportsConnectionString: false,
+  defaultPort: null,
+  schemaRefreshPattern: "(?!)",
+  supportsColumnProfiling: false,
+  supportsSqlFormat: false,
+  supportsQueryCancel: false,
+};
+
+/** Statements the not-offered refresh pattern is tried against, schema changes among them. */
+const STATEMENTS = ["", "SELECT 1", "CREATE TABLE t (a int)", "DROP TABLE t", "alter table t add b int", "(?!)"];
+
+/** The record provider-meta reads of each legacy engine, with its census capabilities. */
+function legacyEngines(): [string, EngineRecord, ProviderCapabilities][] {
+  return [...LEGACY_ENGINES.keys()].map((id) => [id, servedEngineRecord(id), CENSUS[id as DatabaseType]]);
+}
+
+/** Each planted package record with the model its session declares. */
+function plantedEngines(): [string, EngineRecord, ObjectModel | null][] {
+  const catalog = plantedCapabilitiesCatalog();
+  return Object.values(PLANTED_CAPABILITY_ENGINES).map((id) => {
+    const planted = plantedRecord(catalog, id);
+    return [id, planted, declaredSessionModel(planted)];
+  });
+}
+
+/** The words of `text`, for the test that no reason names an engine. */
+const wordsOf = (text: string) => new Set(text.split(/[^A-Za-z0-9_-]+/));
+
+describe("record capabilities", () => {
+  test("the composed capabilities of each legacy record equal its provider's declared capabilities on every composed member", () => {
+    expect(Object.keys(CENSUS).sort()).toEqual([...LEGACY_ENGINES.keys()].sort());
+    const differing: string[] = [];
+    for (const [id, engine, provider] of legacyEngines()) {
+      const composed = recordCapabilities(engine, declaredObjectModel(provider));
+      const expected = clientCapabilities(id as DatabaseType, provider);
+      for (const member of RECORD_MEMBERS) {
+        const same =
+          Object.hasOwn(composed, member) === Object.hasOwn(expected, member) &&
+          Bun.deepEquals(composed[member], expected[member], true);
+        if (!same) differing.push(`${id}: ${member}`);
+      }
+      if (!Bun.deepEquals(declaredObjectModel(composed), declaredObjectModel(provider), true)) {
+        differing.push(`${id}: object model`);
+      }
+    }
+    expect(differing).toEqual([]);
+    // Vacuity: the census reads each composed fact on both sides of its value.
+    const answers = Object.values(CENSUS);
+    expect(answers.some((caps) => caps.queryDialect !== undefined)).toBe(true);
+    expect(answers.some((caps) => caps.queryDialect === undefined)).toBe(true);
+    expect(answers.some((caps) => caps.supportsExplain)).toBe(true);
+    expect(answers.some((caps) => !caps.supportsExplain)).toBe(true);
+    expect(legacyEngines().some(([, engine]) => engine.grants.maskingExemptColumns !== null)).toBe(true);
+    expect(answers.some((caps) => (caps.containerLevels ?? []).length === 2)).toBe(true);
+    expect(answers.some((caps) => caps.agentWalkScope !== undefined)).toBe(true);
+    expect(answers.some((caps) => caps.machineRedaction !== undefined)).toBe(true);
+    expect(answers.some((caps) => caps.rowActions !== undefined)).toBe(true);
+  });
+
+  test("a member a provider refines per connection is named, never an engine", () => {
+    const engineIds = new Set([
+      ...LEGACY_ENGINES.keys(),
+      ...SHIPPED_DATABASE_TYPES,
+      ...Object.values(PLANTED_CAPABILITY_ENGINES),
+    ]);
+    const classified = new Set<string>(CLASSIFIED.map(([member]) => member));
+    // Every member any provider answers is classified, and no key is an engine.
+    const answered = new Set(Object.values(CENSUS).flatMap((caps) => Object.keys(caps)));
+    expect([...answered].filter((member) => !classified.has(member))).toEqual([]);
+    expect([...classified].filter((member) => engineIds.has(member))).toEqual([]);
+    // No reason names an engine.
+    const naming = CLASSIFIED.flatMap(([member, { reason }]) =>
+      [...wordsOf(reason)].filter((word) => engineIds.has(word)).map((word) => `${member}: ${word}`),
+    );
+    expect(naming).toEqual([]);
+    // The members a provider answers per connection or after it connects are not composed.
+    const perConnection = CLASSIFIED.filter(([, entry]) => entry.perConnection);
+    expect(perConnection.map(([member]) => member).sort()).toEqual([
+      "blocksServerWhileRunning",
+      "catalogSessions",
+      "maintenanceOperationSpecs",
+      "maintenanceOperations",
+      "resumesBilledCompute",
+      "supportsMaintenance",
+      "supportsQueryCancel",
+    ]);
+    expect(perConnection.filter(([, { source }]) => source === "record" || source === "model")).toEqual([]);
+    // Every answer, legacy and planted, holds each member as its classification says.
+    const answers: [string, ProviderCapabilities][] = [
+      ...legacyEngines().map(([id, engine, caps]): [string, ProviderCapabilities] => [
+        id,
+        recordCapabilities(engine, declaredObjectModel(caps)),
+      ]),
+      ...plantedEngines().map(([id, engine, declared]): [string, ProviderCapabilities] => [
+        id,
+        recordCapabilities(engine, declared),
+      ]),
+    ];
+    const misplaced: string[] = [];
+    for (const [id, answer] of answers) {
+      for (const [member, { source }] of CLASSIFIED) {
+        if (source === "written") {
+          if (!Bun.deepEquals(answer[member], NOT_OFFERED[member as keyof typeof NOT_OFFERED], true)) {
+            misplaced.push(`${id}: ${member}`);
+          }
+        } else if (source === "absent" && Object.hasOwn(answer, member)) {
+          misplaced.push(`${id}: ${member}`);
+        }
+      }
+    }
+    expect(misplaced).toEqual([]);
+    expect(Object.keys(NOT_OFFERED).sort()).toEqual(
+      CLASSIFIED.filter(([, { source }]) => source === "written")
+        .map(([member]) => member)
+        .sort(),
+    );
+  });
+
+  test("a package record's capabilities are its record's editor and dialect facts, its masking grant and its declared model in the capability form, every other member not offered", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const ids = PLANTED_CAPABILITY_ENGINES;
+    const answerOf = (id: string) => {
+      const planted = plantedRecord(catalog, id);
+      return recordCapabilities(planted, declaredSessionModel(planted));
+    };
+    const sql = { queryLanguage: "sql", supportsExplain: false, ...NOT_OFFERED };
+
+    expect(answerOf(ids.plain)).toStrictEqual(sql as ProviderCapabilities);
+    expect(answerOf(ids.nosql)).toStrictEqual(sql as ProviderCapabilities);
+    expect(answerOf(ids.masked)).toStrictEqual({
+      ...sql,
+      maskingExemptColumns: PLANTED_MASKING_EXEMPTION,
+    } as ProviderCapabilities);
+    // The dialect's name is read from its record; the explain format it declares is not offered, since a package
+    // record offers no explain.
+    const dialect = plantedRecord(catalog, ids.dialect);
+    expect(dialect.client.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
+    expect(dialect.offers.explain).toBe(false);
+    expect(answerOf(ids.dialect)).toStrictEqual({
+      ...sql,
+      queryLanguage: "json",
+      queryDialect: heldDialect().name,
+    } as ProviderCapabilities);
+    expect(answerOf(ids.tree)).toStrictEqual({
+      ...sql,
+      containerLevels: [{ id: "schema", label: "Acme folder", labelPlural: "Acme folders" }],
+      objectKinds: [
+        {
+          id: "item",
+          role: "relation",
+          label: "Acme item",
+          labelPlural: "Acme items",
+          hasColumns: true,
+          acceptsRowWrites: true,
+        },
+      ],
+    } as ProviderCapabilities);
+    const modelled = answerOf(ids.modelled);
+    expect(modelled).toStrictEqual({
+      ...sql,
+      containerLevels: [
+        { id: "catalog", label: "Acme vault", labelPlural: "Acme vaults" },
+        { id: "schema", label: "Acme shelf", labelPlural: "Acme shelves" },
+      ],
+      containerPathShapes: "prefixes",
+      containerNameSpelling: "engine",
+      objectKinds: [
+        {
+          id: "item",
+          role: "relation",
+          label: "Acme item",
+          labelPlural: "Acme items",
+          hasColumns: true,
+          childKinds: ["mark"],
+          acceptsRowWrites: true,
+        },
+        {
+          id: "mark",
+          role: "attached",
+          label: "Acme mark",
+          labelPlural: "Acme marks",
+          attachedTo: "item",
+          countIsListing: true,
+        },
+        {
+          id: "recipe",
+          role: "routine",
+          label: "Acme recipe",
+          labelPlural: "Acme recipes",
+          hasSource: true,
+          sourceLanguage: "sql",
+          acceptsSourceEdits: true,
+          machineNames: "withheld",
+          group: { id: "code", label: "Acme code" },
+        },
+        {
+          id: "note",
+          role: "config",
+          label: "Acme note",
+          labelPlural: "Acme notes",
+          hasSource: true,
+          sourceLanguage: "json",
+          enumeratedBy: "key-browser",
+        },
+      ],
+      rowActions: [
+        { id: "peek", label: "Peek", kinds: ["item"] },
+        { id: "open", label: "Open", kinds: ["mark"], activates: true },
+      ],
+      containersNameKinds: true,
+      tablesNeedContainer: true,
+      tablesAreDerivedGroupings: true,
+      agentWalkScope: {
+        mode: "session-default",
+        alsoWalk: [["vault", "shelf"]],
+        whenNoDefault: { walk: "parent-default-children", skip: ["trash"] },
+      },
+      schemaDiffScope: "agent-walk",
+      machineRedaction: { maskedNameKinds: ["recipe"] },
+    } as ProviderCapabilities);
+    // The capability form reads back as the declared model.
+    expect(declaredObjectModel(modelled)).toStrictEqual(PLANTED_RICH_MODEL);
+
+    for (const id of Object.values(ids)) {
+      const answer = answerOf(id);
+      expect([id, Object.isFrozen(answer)]).toEqual([id, true]);
+      expect(JSON.parse(JSON.stringify(answer))).toStrictEqual(answer);
+      expect([
+        id,
+        STATEMENTS.filter((statement) => shouldRefreshSchema(statement, answer.schemaRefreshPattern)),
+      ]).toEqual([id, []]);
+    }
+  });
+
+  test("a package engine whose declared model states no object kinds gets capabilities with no objectKinds member, its absence reading as no kinds", () => {
+    const planted = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.bare);
+    // The SDK admits the model, and the session declares it: the model is stated, not absent.
+    const declared = declaredSessionModel(planted);
+    expect(declared).toStrictEqual(PLANTED_BARE_MODEL);
+    expect(declared?.objectKinds).toEqual([]);
+    const answer = recordCapabilities(planted, declared);
+    expect(Object.hasOwn(answer, "objectKinds")).toBe(false);
+    expect(answer).toStrictEqual({
+      queryLanguage: "sql",
+      supportsExplain: false,
+      ...NOT_OFFERED,
+    } as ProviderCapabilities);
+    // The capability form reads back as the declared model.
+    expect(declaredObjectModel(answer)).toStrictEqual(PLANTED_BARE_MODEL);
+  });
+
+  test("a record whose query language, dialect or explain format Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const plain = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.plain);
+    const withEditor = (change: Partial<EngineRecord["client"]["editor"]>): EngineRecord => ({
+      ...plain,
+      client: { ...plain.client, editor: { ...plain.client.editor, ...change } },
+    });
+    // The record as it stands composes: each refusal below is the one fact changed.
+    expect(recordCapabilities(plain, null).queryLanguage).toBe("sql");
+    expect(() => recordCapabilities(withEditor({ queryLanguage: "acmenolanguage" }), null)).toThrow(
+      'The engine "acmecapsplain" declares the query language "acmenolanguage", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
+    );
+    expect(() => recordCapabilities(withEditor({ queryDialect: "acmenodialect" }), null)).toThrow(
+      'The engine "acmecapsplain" declares the query dialect "acmenodialect", which LibreDB Studio holds no dialect row for and admission refuses: a host defect.',
+    );
+    // The format is held whether or not the record offers an explain.
+    expect(() => recordCapabilities(withEditor({ explainFormat: "acme-plan" }), null)).toThrow(
+      'The engine "acmecapsplain" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
+    );
+    const level = { id: "schema", label: "Acme level", labelPlural: "Acme levels" } as const;
+    const threeLevels = { ...PLANTED_RICH_MODEL, containerLevels: [level, level, level] };
+    expect(() => recordCapabilities(plain, threeLevels)).toThrow(
+      'The engine "acmecapsplain" declares 3 container levels, more than the 2 LibreDB Studio\'s object tree draws, which admission refuses: a host defect.',
+    );
+  });
+});

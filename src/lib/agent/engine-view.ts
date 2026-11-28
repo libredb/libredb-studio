@@ -4,7 +4,8 @@
  *
  * The agent owns this view, rather than taking a legacy provider's `ProviderCapabilities` and `ProviderLabels`,
  * because a provider package's engine has no legacy provider: what it states is its admitted declaration, read here
- * from the record's package (`servedPackage`), and Studio never builds a `ProviderCapabilities` for it. Every member
+ * from the record's package (`servedPackage`), not the capabilities provider-meta composes for the browser from the
+ * engine's record (`recordCapabilities` in src/lib/db/client-capabilities.ts), whose name guards it shares. Every member
  * of the view is one `ProviderCapabilities` or `ProviderLabels` states, under the same type, so a legacy provider's own
  * objects are views as they are and are handed on unchanged: a legacy run reads exactly what its provider declared.
  *
@@ -13,12 +14,11 @@
 import type { EngineDeclaration, ObjectModel } from "@libredb/provider-sdk/manifest";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import { readProviderDeclarations } from "@/lib/db";
-import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { heldExplainFormat, heldQueryLanguage } from "@/lib/db/client-capabilities";
 import type { ObjectModelView } from "@/lib/db/object-kinds";
 import { type EngineConnection, type EngineRecord, legacyConnection, servedPackage } from "@/lib/db/server-catalog";
 import type { ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import { quoteTypeId } from "@/lib/db/type-id";
-import { EXPLAIN_FORMATS } from "@/lib/explain";
 
 /**
  * The engine facts an agent run reads: the object model the grounding walk reads, and beside it the members of
@@ -77,7 +77,9 @@ export async function agentEngineDeclarations(
     const { capabilities, labels } = await readProviderDeclarations(legacyConnection(engine, connection), execution);
     return { capabilities, labels };
   }
-  const declaration = servedPackage(engine).manifest.engines.find((declared) => declared.id === engine.id);
+  const declaration: EngineDeclaration | undefined = servedPackage(engine).manifest.engines.find(
+    (declared) => declared.id === engine.id,
+  );
   if (declaration === undefined) {
     throw new Error(
       `The provider package ${engine.source.name} serving the engine ${quoteTypeId(engine.id)} declares no engine of that id: a host defect.`,
@@ -124,41 +126,4 @@ function modelMembers(model: ObjectModel): Omit<AgentEngineCapabilities, "queryL
 function relationNoun(model: ObjectModel | undefined): AgentEngineLabels {
   const relation = model?.objectKinds.find((kind) => kind.role === "relation");
   return relation === undefined ? OBJECT_NOUN : { entityName: relation.label, entityNamePlural: relation.labelPlural };
-}
-
-/** Whether `language` is a query language Studio holds a tab type for. */
-function isHeldQueryLanguage(language: string): language is ProviderCapabilities["queryLanguage"] {
-  return Object.hasOwn(QUERY_LANGUAGE_TAB_TYPES, language);
-}
-
-/**
- * `language` as Studio's query language.
- *
- * @throws {Error} A host defect, naming the engine and the language, when Studio holds no tab type for it.
- */
-function heldQueryLanguage(
-  engine: EngineRecord,
-  language: EngineDeclaration["editor"]["language"]["queryLanguage"],
-): ProviderCapabilities["queryLanguage"] {
-  if (isHeldQueryLanguage(language)) return language;
-  throw new Error(
-    `The engine ${quoteTypeId(engine.id)} declares the query language ${JSON.stringify(language)}, which LibreDB Studio holds no tab type for and admission refuses: a host defect.`,
-  );
-}
-
-/**
- * `format` as Studio's explain format, or undefined where the engine declares none.
- *
- * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for it.
- */
-function heldExplainFormat(
-  engine: EngineRecord,
-  format: EngineDeclaration["editor"]["explainFormat"],
-): ProviderCapabilities["explainFormat"] {
-  if (format === null) return undefined;
-  const held = EXPLAIN_FORMATS.find((candidate) => candidate === format);
-  if (held !== undefined) return held;
-  throw new Error(
-    `The engine ${quoteTypeId(engine.id)} declares the explain format ${JSON.stringify(format)}, which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.`,
-  );
 }

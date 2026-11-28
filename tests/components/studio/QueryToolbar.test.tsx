@@ -15,6 +15,7 @@ import {
 import { mockPostgresConnection } from "../../fixtures/connections";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ProviderLabels } from "@/lib/db/types";
+import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 // =============================================================================
 // QueryToolbar Tests
@@ -146,6 +147,26 @@ describe("QueryToolbar", () => {
       expect(button.parentElement?.getAttribute("title") ?? null).toBeNull();
       unmount();
     }
+  });
+
+  test("a provider package's engine's composed capabilities render the toolbar with a Stop waiting control while it runs", () => {
+    const onCancelQuery = mock(() => {});
+    const metadata: ProviderMetadata = { capabilities: packageEngineCapabilities() };
+    const idle = render(<QueryToolbar {...createDefaultProps({ metadata })} />);
+    expect(idle.queryByText("RUN")).not.toBeNull();
+    idle.unmount();
+
+    const { getByText, queryByText } = render(
+      <QueryToolbar {...createDefaultProps({ isExecuting: true, metadata, onCancelQuery })} />,
+    );
+    // The answer offers no cancel and claims no blocking, so the control ends the editor's wait.
+    expect(cancelControlMode(metadata)).toBe("stop-waiting");
+    expect(queryByText("CANCEL")).toBeNull();
+    const button = getByText("STOP WAITING").closest("button")!;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("title")).toBe(STOP_WAITING_HINT);
+    fireEvent.click(button);
+    expect(onCancelQuery).toHaveBeenCalledTimes(1);
   });
 
   test("cancelControlMode: unavailable beats stop-waiting, and no metadata is cancel", () => {

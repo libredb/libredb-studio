@@ -209,6 +209,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "Studio's grant reader: each engine's policy, MCP, connection and agent mode claim requests, read from the claim requests, and each legacy engine's readsSqlText and exempt forms, read from the SQL text, each granted against Studio's review of the claim for the engine",
   },
   {
+    path: "src/lib/db/client-capabilities.ts",
+    members: ["editor.explainFormat", "editor.language", "editor.dialect"],
+    reason:
+      "the capabilities provider-meta answers a provider package's engine, composed from its record's client facts: its query language, query dialect and explain format, each held to Studio's tables; none a claim",
+  },
+  {
     path: "src/lib/db/compatibility.ts",
     members: [
       "id",

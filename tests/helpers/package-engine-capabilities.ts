@@ -1,0 +1,239 @@
+/**
+ * Planted provider package engines for the tests of the capabilities Studio composes for a package engine's record
+ * (`recordCapabilities` in src/lib/db/client-capabilities.ts), which `POST /api/db/provider-meta` answers the browser.
+ *
+ * Every engine is built in memory through tests/helpers/package-catalog.ts, its id a neutral fixture id and every name
+ * Studio must hold read at run time from Studio's own tables, so no engine id, driver or dialect name of Studio's is
+ * written here:
+ * - `acmecapsplain`: the SDK's minimal declaration, SQL with no dialect, no explain format and no object model;
+ * - `acmecapsdialect`: the first query dialect Studio holds, its row, tab editor and editor language copied from
+ *   Studio's catalog so the composition admits it, and the first explain format Studio holds;
+ * - `acmecapsmodelled`: an object model stating two container levels, kinds with source, a group, a row action, a walk
+ *   scope and a masked kind;
+ * - `acmecapstree`: an object model of one container level and one writable relation kind with columns, the one the
+ *   component tests render;
+ * - `acmecapsbare`: an object model stating no container level and no object kind, every member at its absence;
+ * - `acmecapsmasked`: a masking exemption, requested by its declaration and granted by its register row;
+ * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL.
+ *
+ * It imports none of the modules the component tests mock (`@/lib/auth`, `@/lib/storage`, the hooks), so a test that
+ * mocks them may import it after its mocks.
+ */
+import { parseGrantRegister } from "@libredb/grant-register";
+import type { ObjectModel, ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import {
+  BUNDLED_DIALECT_EDITORS,
+  BUNDLED_EDITOR_LANGUAGES,
+  BUNDLED_QUERY_DIALECTS,
+} from "@/lib/db/engine-catalog/query-editor.generated";
+import { declaredSessionModel, type EngineRecord, type ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import type { ProviderCapabilities } from "@/lib/db/types";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  rawManifest,
+  VALIDATOR,
+} from "./package-catalog";
+
+/** The planted engines' ids. */
+export const PLANTED_CAPABILITY_ENGINES = Object.freeze({
+  plain: "acmecapsplain",
+  dialect: "acmecapsdialect",
+  modelled: "acmecapsmodelled",
+  tree: "acmecapstree",
+  bare: "acmecapsbare",
+  masked: "acmecapsmasked",
+  nosql: "acmecapsnosql",
+});
+
+/** The masking exemption `acmecapsmasked` requests and its register row grants. */
+export const PLANTED_MASKING_EXEMPTION = Object.freeze({
+  column: "^acme_id$",
+  reason: "An opaque id no rule needs to mask.",
+});
+
+/** One object kind of a planted model, every member at the value its absence reads as but those `members` name. */
+function kindOf(id: string, role: string, members: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id,
+    role,
+    label: `Acme ${id}`,
+    labelPlural: `Acme ${id}s`,
+    hasSource: false,
+    sourceLanguage: null,
+    hasColumns: false,
+    acceptsSourceEdits: false,
+    childKinds: [],
+    attachedTo: null,
+    acceptsRowWrites: false,
+    enumeratedBy: null,
+    countIsListing: false,
+    machineNames: null,
+    group: null,
+    ...members,
+  };
+}
+
+/** An object model, every member at the value its absence reads as but those `members` name. */
+function modelOf(members: Record<string, unknown>): ObjectModel {
+  return {
+    containerLevels: [],
+    containerPathShapes: "exact",
+    containerNameSpelling: null,
+    objectKinds: [],
+    rowActions: [],
+    containersNameKinds: false,
+    tablesNeedContainer: false,
+    tablesAreDerivedGroupings: false,
+    agentWalkScope: null,
+    schemaDiffScope: null,
+    maskedNameKinds: [],
+    ...members,
+  } as ObjectModel;
+}
+
+/** The model `acmecapsmodelled` declares: two levels and a member of every kind the composer converts. */
+export const PLANTED_RICH_MODEL: ObjectModel = modelOf({
+  containerLevels: [
+    { id: "catalog", label: "Acme vault", labelPlural: "Acme vaults" },
+    { id: "schema", label: "Acme shelf", labelPlural: "Acme shelves" },
+  ],
+  containerPathShapes: "prefixes",
+  containerNameSpelling: "engine",
+  objectKinds: [
+    kindOf("item", "relation", { hasColumns: true, acceptsRowWrites: true, childKinds: ["mark"] }),
+    kindOf("mark", "attached", { attachedTo: "item", countIsListing: true }),
+    kindOf("recipe", "routine", {
+      hasSource: true,
+      sourceLanguage: "sql",
+      acceptsSourceEdits: true,
+      machineNames: "withheld",
+      group: { id: "code", label: "Acme code" },
+    }),
+    kindOf("note", "config", { hasSource: true, sourceLanguage: "json", enumeratedBy: "key-browser" }),
+  ],
+  rowActions: [
+    { id: "peek", label: "Peek", kinds: ["item"], activates: false },
+    { id: "open", label: "Open", kinds: ["mark"], activates: true },
+  ],
+  containersNameKinds: true,
+  tablesNeedContainer: true,
+  tablesAreDerivedGroupings: true,
+  agentWalkScope: {
+    mode: "session-default",
+    alsoWalk: [["vault", "shelf"]],
+    whenNoDefault: { walk: "parent-default-children", skip: ["trash"] },
+  },
+  schemaDiffScope: "agent-walk",
+  maskedNameKinds: ["recipe"],
+});
+
+/** The model `acmecapstree` declares: one folder level and one writable relation kind with columns. */
+export const PLANTED_TREE_MODEL: ObjectModel = modelOf({
+  containerLevels: [{ id: "schema", label: "Acme folder", labelPlural: "Acme folders" }],
+  objectKinds: [kindOf("item", "relation", { hasColumns: true, acceptsRowWrites: true })],
+});
+
+/** The model `acmecapsbare` declares: no container level and no object kind, every member at its absence. */
+export const PLANTED_BARE_MODEL: ObjectModel = modelOf({});
+
+/** The name and row of the first query dialect Studio holds, read at run time. */
+export function heldDialect() {
+  const name = STUDIO_HELD_NAMES.queryDialects[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
+  return { name, row: BUNDLED_QUERY_DIALECTS[name] };
+}
+
+/** `engine` stating the first query dialect Studio holds, with Studio's row, tab editor and editor language for it. */
+function withHeldDialect(engine: EditableEngine): void {
+  const { name, row } = heldDialect();
+  const { monacoId } = BUNDLED_DIALECT_EDITORS[name];
+  const language = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
+  engine.editor.dialect = {
+    name,
+    offersColumnProfiling: row.offersColumnProfiling,
+    offersCodeGeneration: row.offersCodeGeneration,
+    offersCountQuery: row.offersCountQuery,
+    offersSqlExport: row.offersSqlExport,
+    historyMask: row.historyMask,
+    generators: row.generators,
+  };
+  engine.editor.language = { queryLanguage: "json", monacoId, accent: language.accent, console: language.console };
+  engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
+}
+
+/** `engine` declaring `model`, a copy of it. */
+const declaring = (model: ObjectModel) => (engine: EditableEngine) => {
+  (engine as Record<string, unknown>).objects = structuredClone(model);
+};
+
+/**
+ * The minimal manifest for engine `id` declaring `model`, its package offering the object tree and object source calls
+ * the model's kinds with source need, admitted by the host's validator.
+ *
+ * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
+ */
+function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
+  const raw = rawManifest(id);
+  declaring(model)(raw.engines[0] as EditableEngine);
+  (raw.calls as Record<string, unknown>).objects = { tree: "offered", source: "offered" };
+  const verdict = VALIDATOR.validate(raw);
+  if (!verdict.admitted) {
+    throw new Error(`the fixture manifest of ${id} is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
+  }
+  return verdict.manifest;
+}
+
+/** The catalog of the planted engines beside the legacy records, `acmecapsmasked` granted its exemption by its row. */
+export function plantedCapabilitiesCatalog(): ServerCatalog {
+  const ids = PLANTED_CAPABILITY_ENGINES;
+  const masked = admittedFor(
+    "acme-caps-masked",
+    admittedManifest(ids.masked, (engine) => {
+      engine.policy = { ...engine.policy, maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } };
+    }),
+  );
+  const admitted = [
+    admittedFor("acme-caps-plain", admittedManifest(ids.plain)),
+    admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
+    admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL)),
+    admittedFor("acme-caps-tree", admittedManifest(ids.tree, declaring(PLANTED_TREE_MODEL))),
+    admittedFor("acme-caps-bare", admittedManifest(ids.bare, declaring(PLANTED_BARE_MODEL))),
+    masked,
+    admittedFor(
+      "acme-caps-nosql",
+      admittedManifest(ids.nosql, (engine) => {
+        const members = engine as Record<string, unknown>;
+        members.sqlText = null;
+        members.sqlWriting = null;
+        members.migrationDdl = null;
+      }),
+    ),
+  ];
+  const register = parseGrantRegister(
+    [packageRow(masked, ids.masked, { maskingExemptColumns: { ...PLANTED_MASKING_EXEMPTION } })],
+    LEGACY_ENGINE_IDS,
+  );
+  return composeServerCatalog(admitted, [], register);
+}
+
+/** The record `catalog` holds of `id`. */
+export function plantedRecord(catalog: ServerCatalog, id: string): EngineRecord {
+  const record = catalog.engines.get(id);
+  if (record === undefined) throw new Error(`the catalog holds no record of ${id}`);
+  return record;
+}
+
+/**
+ * The capabilities provider-meta answers `acmecapstree`, as the browser reads them: composed from its record and its
+ * declared session model, after a JSON round trip.
+ */
+export function packageEngineCapabilities(): ProviderCapabilities {
+  const record = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.tree);
+  return JSON.parse(JSON.stringify(recordCapabilities(record, declaredSessionModel(record)))) as ProviderCapabilities;
+}
