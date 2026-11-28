@@ -256,9 +256,9 @@ describe("renderProse code hand-off to the editor", () => {
 
     expect(passing.map(({ file }) => file)).toEqual(["components/agent/AgentRail.tsx"]);
     expect(railHosts.map(({ file }) => file)).toEqual(["components/Studio.tsx"]);
-    expect(railHosts[0]?.text).toMatch(
-      /export default function Studio\(\) \{\n(?:.*\n){0,20}?\s+const \w+ = useEngineCatalog\(\);/,
-    );
+    // Studio's component body runs from its head to the first closing brace at column zero.
+    const studioBody = /^export default function Studio\(\) \{\n[\s\S]*?^\}$/m.exec(railHosts[0]?.text ?? "")?.[0];
+    expect(studioBody).toMatch(/\buseEngineCatalog\(\)/);
 
     const error = spyOn(console, "error").mockImplementation(() => undefined);
     try {
