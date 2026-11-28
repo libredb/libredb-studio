@@ -55,6 +55,7 @@ const CLIENT_KEYS = [
   "location",
   "monitoring",
   "objectModel",
+  "sqlGenerators",
 ];
 
 /** The members of the client facts' connection. */
@@ -208,7 +209,6 @@ const FORBIDDEN_CONTAINER_KEYS = [
   "grammar",
   "sqlWriting",
   "migrationDdl",
-  "sqlGenerators",
   "policy",
   "mcp",
   "safeguards",
@@ -254,6 +254,8 @@ describe("client engine facts", () => {
     expect(offered.some((panels) => panels.length === panelCount)).toBe(true);
     expect(offered.some((panels) => panels.length === 0)).toBe(true);
     expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
+    expect(clients.some(({ sqlGenerators }) => sqlGenerators === null)).toBe(true);
+    expect(clients.some(({ sqlGenerators }) => sqlGenerators !== null)).toBe(true);
     // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.
     for (const { editor } of clients) {
       expect(editor.queryDialect === null).toBe(editor.dialect === null);
@@ -393,6 +395,7 @@ describe("client engine facts", () => {
       fenceAliases: [],
       binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
       queryEditor,
+      sqlGenerators: null,
       statementLanguageData: null,
       monitoring: declaration.facets.monitoring,
       objectModel: null,

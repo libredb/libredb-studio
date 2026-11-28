@@ -23,7 +23,7 @@ import {
 } from "@/lib/catalog/client-catalog";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { connectionTypeRefusal, typeIdRefusal } from "@/lib/db/type-id";
+import { typeIdRefusal } from "@/lib/db/type-id";
 import {
   UNTYPED_CAPABILITIES_SENTENCE,
   unavailableTypeSentence,
@@ -153,11 +153,18 @@ describe("client catalog store", () => {
     expect(connectionEngineRefusal(catalog, "acmestoregone", capabilities)?.reason).toBe("unavailable");
 
     // Over the bundled catalog it answers what the closed union's gate answers, for every value, with capabilities or
-    // without.
+    // without: no type is no connection, or the untyped refusal beside capabilities, and any other value is
+    // `typeIdRefusal`'s answer.
     const bundled = bundledClientCatalog();
     for (const value of [...refusedValues(), ...SHIPPED_DATABASE_TYPES]) {
       for (const handed of [undefined, capabilities]) {
-        expect(connectionEngineRefusal(bundled, value, handed)).toStrictEqual(connectionTypeRefusal(value, handed));
+        const closed =
+          value !== undefined
+            ? typeIdRefusal(value)
+            : handed === undefined
+              ? null
+              : { reason: "absent" as const, sentence: UNTYPED_CAPABILITIES_SENTENCE };
+        expect(connectionEngineRefusal(bundled, value, handed)).toStrictEqual(closed);
       }
     }
   });

@@ -57,6 +57,7 @@ import { providerAuthor } from "@/lib/db/operations/provider-text";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const statementRead = legacyRegisterTable("statementRead");
 
@@ -1257,7 +1258,7 @@ describe("ClickHouseProvider query preparation", () => {
    * one. The second is the point of the change; the first is its price.
    */
   test("the generated preview plus a user FORMAT clause runs unbounded and cannot be paged", () => {
-    const generated = generateTableQuery(["events"], "clickhouse", provider().getCapabilities());
+    const generated = generateTableQuery(["events"], generatorEngine("clickhouse"), provider().getCapabilities());
     expect(generated).toBe("SELECT * FROM events;");
 
     const edited = "SELECT * FROM events FORMAT TSV";

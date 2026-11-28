@@ -644,7 +644,7 @@ export function createHandlers(
           }
           try {
             return {
-              statement: generateTableQuery(object.path, provider.type, capabilities, columns, {
+              statement: generateTableQuery(object.path, servedEngineRecord(provider.type), capabilities, columns, {
                 readRanges: object.readRanges,
               }),
             };

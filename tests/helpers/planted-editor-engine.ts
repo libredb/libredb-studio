@@ -15,8 +15,10 @@ import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { bundledClientCatalog } from "./engine-catalog";
+import { composedCapabilities } from "./generator-engine";
 import { admittedFor, admittedManifest } from "./package-catalog";
 
 /** The planted engine's id: a fixture id, never one the bundled catalog serves. */
@@ -30,6 +32,8 @@ export interface PlantedEditorEngine {
   readonly engine: ClientEngine;
   /** The bundled engine whose dialect row the planted one states. */
   readonly source: ClientEngine;
+  /** What provider-meta answers the planted engine: its record's composed capabilities. */
+  readonly capabilities: ProviderCapabilities;
   readonly commitKeyword: string;
   readonly consentDeadline: { readonly chip: string; readonly sentence: string };
 }
@@ -82,8 +86,11 @@ export function plantedEditorEngine(): PlantedEditorEngine {
     canonicalJsonText(clientCatalogOf(server.engines, server.unavailable), "planted editor catalog"),
   );
   const engine = catalog.engines.find(({ id }) => id === PLANTED_EDITOR_ENGINE_ID);
-  if (engine === undefined) throw new Error(`the planted catalog serves no ${PLANTED_EDITOR_ENGINE_ID}`);
-  return { catalog, engine, source, commitKeyword, consentDeadline };
+  const planted = server.engines.get(PLANTED_EDITOR_ENGINE_ID);
+  if (engine === undefined || planted === undefined) {
+    throw new Error(`the planted catalog serves no ${PLANTED_EDITOR_ENGINE_ID}`);
+  }
+  return { catalog, engine, source, capabilities: composedCapabilities(planted), commitKeyword, consentDeadline };
 }
 
 /** `T` with every member, at every depth, writable: what a crafted copy's edit changes. */

@@ -19,13 +19,29 @@ import type { DatabaseType } from "@/lib/types";
 export type FunctionTable<Bound> = Readonly<Partial<Record<DatabaseType, Readonly<Record<string, Bound>>>>>;
 
 /**
+ * The slots `table` holds for engine `id`, read as an own key. `id` is any engine's id: a provider package's is never a
+ * key of Studio's tables, so it reads none.
+ */
+function slotsOf<Bound>(table: FunctionTable<Bound>, id: string): Readonly<Record<string, Bound>> | undefined {
+  return Object.hasOwn(table, id)
+    ? (table as Readonly<Record<string, Readonly<Record<string, Bound>>>>)[id]
+    : undefined;
+}
+
+/** Whether `table` holds a function for engine `id` under `name`, as `boundFunction` reads it. */
+export function holdsFunction(table: FunctionTable<unknown>, id: string, name: string): boolean {
+  const slots = slotsOf(table, id);
+  return slots !== undefined && Object.hasOwn(slots, name);
+}
+
+/**
  * The function `table` holds for engine `id` under `name`.
  *
  * @throws {Error} Naming the engine and the name, where the table holds no function for that engine under that name,
  * including a name it holds only under another slot kind: there is no default and no slot is skipped.
  */
-export function boundFunction<Bound>(id: DatabaseType, table: FunctionTable<Bound>, name: string): Bound {
-  const slots = Object.hasOwn(table, id) ? table[id] : undefined;
+export function boundFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound {
+  const slots = slotsOf(table, id);
   if (slots === undefined || !Object.hasOwn(slots, name)) {
     throw new Error(`${id} names the function ${JSON.stringify(name)}, which Studio holds no function for.`);
   }

@@ -1,8 +1,9 @@
 /**
- * Studio's SQL engine generator forms are composed when their module loads (docs/providers/CONTRACT.md, clause M-81):
- * each SQL engine's row from the generator forms its declaration authors, projected into
- * src/lib/db/engine-catalog/sql-generators.generated.ts, and Studio's SQL generator function table,
- * `SQL_GENERATOR_FUNCTIONS`, which binds each function name the declaration gives.
+ * Studio's SQL engine generator forms are composed from an engine's catalog entry (docs/providers/CONTRACT.md, clause
+ * M-81): each SQL engine's row from the generator forms its declaration authors, which a bundled engine's entry holds as
+ * projected into src/lib/db/engine-catalog/sql-generators.generated.ts, and Studio's SQL generator function table,
+ * `SQL_GENERATOR_FUNCTIONS`, which binds each function name the declaration gives. `sqlFormsOf` composes each row once
+ * per entry.
  *
  * tests/isolated/query-generator-parity.test.ts holds what every reader answers from the rows; this file holds the
  * composition itself: no row for an engine whose declaration states no forms, a form stated null left out, the count
@@ -22,17 +23,21 @@ import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 import {
   composeSqlEngineGenerators,
-  SQL_ENGINE_GENERATORS,
   SQL_GENERATOR_FUNCTIONS,
   type SqlGeneratorFunctions,
-  sqlEngineGenerators,
+  sqlFormsOf,
 } from "@/lib/db/query-generators";
+import type { SqlEngineGenerators } from "@/lib/db/query-generators/types";
 import type { DatabaseType } from "@/lib/types";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const IDS = Object.keys(BUNDLED_SQL_GENERATORS) as DatabaseType[];
 
 /** The engines whose declaration states generator forms of their own, in id order. */
 const STATED = IDS.filter((id) => BUNDLED_SQL_GENERATORS[id] !== null);
+
+/** Engine `id`'s SQL forms, read from its entry in the browser's copy of the bundled catalog. */
+const rowOf = (id: DatabaseType): SqlEngineGenerators | undefined => sqlFormsOf(generatorEngine(id));
 
 /** Whether `value` is frozen with every object under it, a function left as it is. */
 function frozenThrough(value: unknown): boolean {
@@ -57,28 +62,28 @@ const SLOT_NAMES: Readonly<Record<keyof SqlGeneratorFunctions, (entry: SqlGenera
 
 /** Each slot kind of the table, with the function a composed row holds at that slot. */
 const ROW_FUNCTIONS: Readonly<Record<keyof SqlGeneratorFunctions, (id: DatabaseType) => unknown>> = {
-  quotes: (id) => SQL_ENGINE_GENERATORS[id]?.quote,
-  tables: (id) => SQL_ENGINE_GENERATORS[id]?.table,
-  selects: (id) => SQL_ENGINE_GENERATORS[id]?.select,
-  selectLists: (id) => SQL_ENGINE_GENERATORS[id]?.selectList,
+  quotes: (id) => rowOf(id)?.quote,
+  tables: (id) => rowOf(id)?.table,
+  selects: (id) => rowOf(id)?.select,
+  selectLists: (id) => rowOf(id)?.selectList,
 };
 
 describe("Studio's SQL engine generator forms, composed from the declarations", () => {
   test("each SQL engine's generator row is its declaration's forms composed with Studio's SQL generator function table", () => {
-    expect(Object.keys(SQL_ENGINE_GENERATORS)).toEqual(STATED);
+    expect(IDS.filter((id) => rowOf(id) !== undefined)).toEqual(STATED);
     expect(STATED).toEqual(["couchbase", "druid", "mssql", "mysql", "oracle"]);
     for (const id of STATED) {
-      const row = SQL_ENGINE_GENERATORS[id];
+      const row = rowOf(id);
       expect({ id, row }).toEqual({ id, row: composeSqlEngineGenerators(id, stated(id), SQL_GENERATOR_FUNCTIONS) });
-      expect(sqlEngineGenerators(id)).toBe(row);
+      expect(rowOf(id)).toBe(row as SqlEngineGenerators);
     }
-    expect(SQL_ENGINE_GENERATORS.couchbase).toEqual({
+    expect(rowOf("couchbase")).toEqual({
       quote: COUCHBASE_GENERATOR_QUOTE,
       table: COUCHBASE_GENERATOR_TABLE,
       select: COUCHBASE_GENERATOR_SELECT,
       countExpression: "COUNT(*)",
     });
-    expect(SQL_ENGINE_GENERATORS.mssql).toEqual({
+    expect(rowOf("mssql")).toEqual({
       quote: MSSQL_GENERATOR_QUOTE,
       selectList: MSSQL_GENERATOR_SELECT_LIST,
       countExpression: "COUNT_BIG(*)",
@@ -88,18 +93,17 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
   test("an engine whose declaration states no generator forms has no row", () => {
     const none = IDS.filter((id) => BUNDLED_SQL_GENERATORS[id] === null);
     expect(none.length).toBeGreaterThan(30);
-    expect(none.filter((id) => Object.hasOwn(SQL_ENGINE_GENERATORS, id))).toEqual([]);
-    expect(sqlEngineGenerators("postgres")).toBeUndefined();
-    expect(sqlEngineGenerators(undefined)).toBeUndefined();
+    expect(none.filter((id) => rowOf(id) !== undefined)).toEqual([]);
+    expect(rowOf("postgres")).toBeUndefined();
   });
 
   test("a form the declaration states as null is left out, and the count expression is the declared one", () => {
-    expect(Object.keys(SQL_ENGINE_GENERATORS.mysql ?? {})).toEqual(["quote", "countExpression"]);
-    expect(SQL_ENGINE_GENERATORS.mysql?.countExpression).toBe("COUNT(*)");
-    expect(Object.keys(SQL_ENGINE_GENERATORS.oracle ?? {})).toEqual(["quote", "selectList", "countExpression"]);
-    expect(Object.keys(SQL_ENGINE_GENERATORS.couchbase ?? {})).toEqual(["quote", "table", "select", "countExpression"]);
+    expect(Object.keys(rowOf("mysql") ?? {})).toEqual(["quote", "countExpression"]);
+    expect(rowOf("mysql")?.countExpression).toBe("COUNT(*)");
+    expect(Object.keys(rowOf("oracle") ?? {})).toEqual(["quote", "selectList", "countExpression"]);
+    expect(Object.keys(rowOf("couchbase") ?? {})).toEqual(["quote", "table", "select", "countExpression"]);
     for (const id of STATED) {
-      expect({ id, count: SQL_ENGINE_GENERATORS[id]?.countExpression }).toEqual({
+      expect({ id, count: rowOf(id)?.countExpression }).toEqual({
         id,
         count: stated(id).countExpression,
       });
@@ -115,9 +119,8 @@ describe("Studio's SQL engine generator forms, composed from the declarations", 
   });
 
   test("the rows are frozen", () => {
-    expect(Object.isFrozen(SQL_ENGINE_GENERATORS)).toBe(true);
     for (const id of STATED) {
-      expect({ id, frozen: frozenThrough(SQL_ENGINE_GENERATORS[id]) }).toEqual({ id, frozen: true });
+      expect({ id, frozen: frozenThrough(rowOf(id)) }).toEqual({ id, frozen: true });
     }
   });
 

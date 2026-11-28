@@ -21,7 +21,7 @@
  * `menuPlacement` below is what keeps it from doing so.
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useRef } from "react";
 import { TREE_ROW_HEIGHT } from "./TreeRow";
 import type { TreeRowAction } from "./row-actions";
 
@@ -115,6 +115,7 @@ function itemsOf(menu: HTMLElement | null): HTMLElement[] {
 
 export function RowMenu({ actions, anchor, label, onClose }: RowMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const refusalId = useId();
 
   // The first item takes focus on open, which is what makes the menu operable by the
   // keyboard that opened it and what gives Escape somewhere to return from.
@@ -205,17 +206,41 @@ export function RowMenu({ actions, anchor, label, onClose }: RowMenuProps) {
           data-action-id={action.id}
           // Not tabbable: the menu moves focus itself, and Tab closes it.
           tabIndex={-1}
+          // A refused item stays in the walk, as a disabled menu item is announced, and says why: its sentence is its
+          // title and its description. It is not drawn on a second line, because every item is exactly one row tall,
+          // which is what keeps `menuPlacement`'s arithmetic exact.
+          {...(action.refusal === undefined
+            ? {}
+            : {
+                "aria-disabled": true,
+                title: action.refusal,
+                "aria-describedby": `${refusalId}-${action.id}`,
+              })}
           onClick={() => {
+            if (action.refusal !== undefined) return;
             action.run();
             onClose(true);
           }}
-          className="flex w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-muted focus-visible:bg-muted"
+          className={
+            action.refusal === undefined
+              ? "flex w-full items-center gap-2 rounded-sm px-2 text-left text-xs outline-none hover:bg-muted focus-visible:bg-muted"
+              : "flex w-full cursor-not-allowed items-center gap-2 rounded-sm px-2 text-left text-xs text-muted-foreground outline-none focus-visible:bg-muted"
+          }
           style={{ height: TREE_ROW_HEIGHT }}
         >
           <action.icon aria-hidden="true" strokeWidth={1.5} className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
           {action.label}
         </button>
       ))}
+      {actions.flatMap((action) =>
+        action.refusal === undefined
+          ? []
+          : [
+              <span key={`${action.id}-refusal`} id={`${refusalId}-${action.id}`} className="sr-only">
+                {action.refusal}
+              </span>,
+            ],
+      )}
     </div>
   );
 }

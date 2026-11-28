@@ -316,8 +316,8 @@ export class CassandraProvider extends SQLBaseProvider {
       // pastes.
       supportsConnectionString: false,
       defaultPort: CASSANDRA_DEFAULT_PORT,
-      // `identifierQuoting` is deliberately ABSENT: Cassandra has no row of its own in
-      // `SQL_ENGINE_GENERATORS`, and the generators' default branch is already
+      // `identifierQuoting` is deliberately ABSENT: Cassandra's declaration states no SQL
+      // generator forms of its own, and the generators' default branch is already
       // measured-correct here - `SELECT "id"
       // FROM probe.customers` returns the column and the bare form works too.
       //

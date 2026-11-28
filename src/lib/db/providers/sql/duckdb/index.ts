@@ -502,8 +502,8 @@ export class DuckDBProvider extends SQLBaseProvider {
       // single-writer borrow split DuckDB handles by posture because of it, through
       // Studio's grant of `policy.readsFileAccessPosture`, never a `connection.type` branch.
       readsFileAccessPosture: true,
-      // Declared explicitly rather than left to the query generators' default: DuckDB
-      // has no row of its own in `SQL_ENGINE_GENERATORS`, and the declaration pins its
+      // Declared explicitly rather than left to the query generators' default: DuckDB's
+      // declaration states no SQL generator forms of its own, and the declaration pins its
       // quoting against a later edit of that default.
       identifierQuoting: "double",
       // Only what a live probe accepted. `REINDEX` is a parser error on this engine,

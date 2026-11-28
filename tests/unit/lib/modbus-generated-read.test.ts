@@ -12,13 +12,14 @@ import { describe, expect, test } from "bun:test";
 import { parseReadRequest } from "@/lib/db/providers/industrial/modbus/request";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const caps = { queryLanguage: "json", queryDialect: "modbus" } as ProviderCapabilities;
 const NAMES: ReadonlySet<string> = new Set(["volts"]);
 
 describe("a click on a point", () => {
   test("writes a read of that point by name, and the provider parses it as one", () => {
-    const text = generateTableQuery(["1", "volts"], "modbus", caps);
+    const text = generateTableQuery(["1", "volts"], generatorEngine("modbus"), caps);
 
     expect(JSON.parse(text)).toEqual({ read: ["volts"] });
     expect(parseReadRequest(text, NAMES)).toEqual({ kind: "points", names: ["volts"] });
@@ -27,7 +28,7 @@ describe("a click on a point", () => {
 
 describe("a click on a unit, where there is no point to name", () => {
   test("writes the one shape that needs no map: a range by address, with the unit filled in", () => {
-    const text = generateTableQuery(["10"], "modbus", caps);
+    const text = generateTableQuery(["10"], generatorEngine("modbus"), caps);
 
     expect(JSON.parse(text)).toEqual({ unit: 10, table: "holding_register", address: 0, count: 1 });
     expect(parseReadRequest(text, NAMES)).toEqual({
@@ -43,11 +44,13 @@ describe("a click on a unit, where there is no point to name", () => {
     // An empty segment, a word and a fraction are the three ways the segment can fail to be a unit
     // id, and a request carrying `NaN` would not be JSON at all.
     for (const segment of ["", "all", "1.5"]) {
-      expect(JSON.parse(generateTableQuery([segment], "modbus", caps)).unit).toBe(1);
+      expect(JSON.parse(generateTableQuery([segment], generatorEngine("modbus"), caps)).unit).toBe(1);
     }
   });
 
   test("the select generator answers the same line, because the line is correct wherever it lands", () => {
-    expect(generateSelectQuery(["10"], [], "modbus", caps)).toBe(generateTableQuery(["10"], "modbus", caps));
+    expect(generateSelectQuery(["10"], [], generatorEngine("modbus"), caps)).toBe(
+      generateTableQuery(["10"], generatorEngine("modbus"), caps),
+    );
   });
 });

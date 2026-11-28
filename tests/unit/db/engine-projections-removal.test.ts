@@ -73,12 +73,18 @@ import {
   type SqlWritingEntry,
 } from "@/lib/db/engine-catalog/projection";
 import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, migrationDdlFor } from "@/lib/db/migration-ddl";
-import { composeSqlEngineGenerators, SQL_GENERATOR_FUNCTIONS, sqlEngineGenerators } from "@/lib/db/query-generators";
+import {
+  composeSqlEngineGenerators,
+  GeneratorRefusedError,
+  SQL_GENERATOR_FUNCTIONS,
+  sqlFormsOf,
+} from "@/lib/db/query-generators";
 import { declaredLanguageDataRequest, declaredSqlTextRequest } from "@/lib/db/server-catalog-compose";
 import { composeSqlGrammar, SQL_GRAMMAR_FUNCTIONS, sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { composeSqlWriting, SQL_WRITING_FUNCTIONS, sqlWritingFor } from "@/lib/db/sql-writing";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
 
@@ -453,9 +459,10 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.hasOwn(removed, FIXTURE.id)).toBe(false);
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(renderSqlGenerators(removed)).toBe(readFileSync(path.join(ROOT, ENGINE_SQL_GENERATORS_MODULE), "utf8"));
-    // Nothing is kept on purpose: the generator forms composed from the committed module refuse the fixture's id by
-    // name.
-    expect(() => sqlEngineGenerators(FIXTURE.id as DatabaseType)).toThrow(unknownTypeSentence(FIXTURE.id));
+    // Nothing is kept on purpose: the catalog composed from the committed modules serves no engine of the fixture's id,
+    // so it is refused by name before any form is read, and its stated forms are refused where they would be read.
+    expect(() => servedEngine(bundledClientCatalog(), FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
+    expect(() => sqlFormsOf({ id: FIXTURE.id, client: { sqlGenerators: entry } })).toThrow(GeneratorRefusedError);
   });
 
   test("the SQL generator forms are the same whatever order the declarations are admitted in", () => {

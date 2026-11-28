@@ -35,6 +35,7 @@ import {
 import { InfluxDB3Provider } from "@/lib/db/providers/timeseries/influxdb/index";
 import { generateTableQuery } from "@/lib/query-generators";
 import { type DatabaseConnection } from "@/lib/types";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 const fixed = (key: string): string => INFLUX_ERROR_SENTENCES[key] as string;
 const template = (key: string) => INFLUX_ERROR_SENTENCES[key] as (...parts: string[]) => string;
@@ -870,7 +871,7 @@ describe("the InfluxDB 3 sentences over committed answers", () => {
   });
 
   test("the table preview carries no LIMIT, and a file-limit answer is worded with the file-limit sentence", async () => {
-    const table = generateTableQuery(["home"], "influxdb3", capabilities);
+    const table = generateTableQuery(["home"], generatorEngine("influxdb3"), capabilities);
     expect(table).not.toMatch(/\bLIMIT\b/);
     expect(wordedCapture("filelimit-sql")).toBe(sentence("fileLimit"));
   });

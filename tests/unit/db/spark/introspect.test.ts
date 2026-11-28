@@ -21,6 +21,7 @@ import {
 import { parseNamespaceSpelling, spellNamespace } from "@/lib/db/providers/sql/spark/namespace";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateCountQuery, quoteObjectPath } from "@/lib/query-generators";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 type Row = Record<string, unknown>;
 type Answer = Row[] | SparkStatementResult | Error;
@@ -1055,9 +1056,9 @@ describe("every listed name round-trips to the statement that reads it", () => {
     expect(nameParts(tail("SHOW TABLES IN "))).toStrictEqual(["lake", ...parts]);
     expect(nameParts(tail("DESCRIBE TABLE "))).toStrictEqual(expected);
     expect(nameParts(tail("SHOW CREATE TABLE "))).toStrictEqual(expected);
-    const path = quoteObjectPath(object.path, "spark", SPARK_CAPS);
+    const path = quoteObjectPath(object.path, generatorEngine("spark"), SPARK_CAPS);
     expect(nameParts(path)).toStrictEqual(expected);
-    expect(generateCountQuery(object.path, "spark", SPARK_CAPS)).toContain(`FROM ${path}`);
+    expect(generateCountQuery(object.path, generatorEngine("spark"), SPARK_CAPS)).toContain(`FROM ${path}`);
     // The session's USE NAMESPACE writes the connection's namespace with the same spelling.
     expect(parseNamespaceSpelling(spellNamespace(parts))).toStrictEqual(parts);
   });

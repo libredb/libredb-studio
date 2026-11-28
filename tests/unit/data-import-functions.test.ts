@@ -14,6 +14,7 @@ import {
 } from "@/components/DataImportModal";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
+import { generatorEngine } from "../helpers/generator-engine";
 
 // ---------------------------------------------------------------------------
 // parseCSV
@@ -300,7 +301,7 @@ describe("generateImportSQL", () => {
       createTable: TEST_CREATE_TABLE_SPEC,
     } as unknown as ProviderCapabilities;
     const target: ImportTarget = { kind: "existing", path: ["shop", "dbo", "order details"] };
-    const sql = generateImportSQL(sampleData, target, { name: "name" }, "mssql", mssql);
+    const sql = generateImportSQL(sampleData, target, { name: "name" }, generatorEngine("mssql"), mssql);
     expect(sql).toContain("INSERT INTO shop.dbo.[order details]");
   });
 
@@ -316,11 +317,17 @@ describe("generateImportSQL", () => {
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables" }],
     } as unknown as ProviderCapabilities;
     expect(() =>
-      generateImportSQL(sampleData, { kind: "existing", path: ["APP", "ORDERS"] }, {}, "db2", db2Shaped),
+      generateImportSQL(
+        sampleData,
+        { kind: "existing", path: ["APP", "ORDERS"] },
+        {},
+        generatorEngine("db2"),
+        db2Shaped,
+      ),
     ).toThrow(IMPORT_NO_TARGET);
-    expect(() => generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, "db2", db2Shaped)).toThrow(
-      IMPORT_NO_TARGET,
-    );
+    expect(() =>
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), db2Shaped),
+    ).toThrow(IMPORT_NO_TARGET);
     expect(importRefusal(db2Shaped)).toBe(IMPORT_NO_TARGET);
     expect(importRefusal(undefined)).toBeNull();
   });
@@ -339,11 +346,17 @@ describe("generateImportSQL", () => {
       queryLanguage: "sql",
       objectKinds: [{ id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true }],
     } as unknown as ProviderCapabilities;
-    expect(() => generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, "db2", writableNoCreate)).toThrow(
-      "declares no create-table",
-    );
+    expect(() =>
+      generateImportSQL(sampleData, { kind: "new", name: "T" }, {}, generatorEngine("db2"), writableNoCreate),
+    ).toThrow("declares no create-table");
     expect(
-      generateImportSQL(sampleData, { kind: "existing", path: ["T"] }, { name: "name" }, "db2", writableNoCreate),
+      generateImportSQL(
+        sampleData,
+        { kind: "existing", path: ["T"] },
+        { name: "name" },
+        generatorEngine("db2"),
+        writableNoCreate,
+      ),
     ).toContain("INSERT INTO");
     expect(importRefusal(writableNoCreate)).toBeNull();
     expect(offersNewTableImport(writableNoCreate)).toBe(false);
@@ -399,7 +412,13 @@ describe("generateImportSQL", () => {
     ];
     for (const [engine, capabilities, create, insert, type] of cases) {
       test(engine, () => {
-        const sql = generateImportSQL(reserved, { kind: "new", name: "imp_csv" }, mapping, type, capabilities);
+        const sql = generateImportSQL(
+          reserved,
+          { kind: "new", name: "imp_csv" },
+          mapping,
+          generatorEngine(type),
+          capabilities,
+        );
         expect(sql).toContain(create);
         expect(sql).toContain(insert);
       });
@@ -409,10 +428,10 @@ describe("generateImportSQL", () => {
       const declaring = (defaultPort: number) =>
         ({ queryLanguage: "sql", defaultPort, createTable: TEST_CREATE_TABLE_SPEC }) as unknown as ProviderCapabilities;
       const target = { kind: "new", name: "imp_csv" } as const;
-      expect(generateImportSQL(reserved, target, mapping, "mysql", declaring(5432))).toContain(
+      expect(generateImportSQL(reserved, target, mapping, generatorEngine("mysql"), declaring(5432))).toContain(
         "CREATE TABLE `imp_csv`",
       );
-      expect(generateImportSQL(reserved, target, mapping, "postgres", declaring(3306))).toContain(
+      expect(generateImportSQL(reserved, target, mapping, generatorEngine("postgres"), declaring(3306))).toContain(
         'CREATE TABLE "imp_csv"',
       );
     });
@@ -450,7 +469,7 @@ describe("generateImportSQL", () => {
       totalRows: 1,
     };
 
-    const sql = generateImportSQL(withBackslash, existing("files"), {}, "mysql");
+    const sql = generateImportSQL(withBackslash, existing("files"), {}, generatorEngine("mysql"));
 
     expect(sql).toContain("('C:\\\\Users\\\\''; DROP TABLE users; --')");
   });
@@ -636,7 +655,7 @@ describe("generateImportSQL", () => {
       totalRows: 2,
     };
     const target: ImportTarget = { kind: "existing", path: ["shop", "e2e_t"] };
-    expect(generateImportSQL(data, target, {}, "cassandra", cql)).toBe(
+    expect(generateImportSQL(data, target, {}, generatorEngine("cassandra"), cql)).toBe(
       "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (10, 'on');\n\n" +
         "INSERT INTO shop.e2e_t (id, v)\nVALUES\n  (11, 'on bir, x');",
     );
@@ -651,7 +670,7 @@ describe("generateImportSQL", () => {
       createTable: TEST_CREATE_TABLE_SPEC,
       supportsMultiRowInsert: true,
     } as unknown as ProviderCapabilities;
-    const sql = generateImportSQL(data, existing("items"), { id: "id" }, "postgres", caps);
+    const sql = generateImportSQL(data, existing("items"), { id: "id" }, generatorEngine("postgres"), caps);
     expect((sql.match(/INSERT INTO/g) || []).length).toBe(2);
   });
 

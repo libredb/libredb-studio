@@ -4,6 +4,7 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { generateTableQuery } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
 import type { PreparedQuery } from "@/lib/db/types";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 /**
  * `supportsResultPagination` against what each provider's own `prepareQuery` does (#816).
@@ -219,7 +220,11 @@ describe("supportsResultPagination (#816)", () => {
   test.each(TYPES)("%s: the statement a tree click generates is bounded at the preview page size", async (type) => {
     const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
     const capabilities = provider.getCapabilities();
-    const generated = generateTableQuery(TREE_CLICK_PATH[type] ?? DEFAULT_TREE_CLICK_PATH, type, capabilities);
+    const generated = generateTableQuery(
+      TREE_CLICK_PATH[type] ?? DEFAULT_TREE_CLICK_PATH,
+      generatorEngine(type),
+      capabilities,
+    );
     const pageOne = prepare(provider, 0, generated);
     expect(pageOne.threw).toBe(false);
     if (pageOne.threw) return;

@@ -602,6 +602,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "M-50": {
     tests: {
+      "tests/unit/lib/query-generators-from-entry.test.ts": [
+        "Generate Query writes a package dialect's template from its entry",
+      ],
+      "tests/hooks/use-tab-manager.test.ts": [
+        "a package engine's tree click and Generate Query write its dialect's template",
+      ],
       "packages/provider-sdk/tests/manifest/schema.test.ts": [
         "the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id",
         "a dialect's generators admit only a JSON request template",
@@ -1774,7 +1780,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an engine declaration's SQL generators are refused at their own pointer under validateEngine",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
-        "sqlGenerators is null exactly where the engine has no SQL_ENGINE_GENERATORS row, and states the row's count expression, COUNT(*) where it has none",
+        "sqlGenerators is null exactly where the engine has no SQL forms of its own, and states the row's count expression, COUNT(*) where it has none",
         "every name an SQL generator declaration states is its member's slot, and Studio's SQL generator function table binds it there to the function the engine's row runs",
         "every function an SQL generator row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named",
         "every member of an SQL generator row has its member in the declaration",
@@ -3262,6 +3268,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-106": {
     tests: {
+      "tests/unit/lib/query-generators-from-entry.test.ts": ["an entry with no generator offers none, by name"],
+      "tests/hooks/use-tab-manager.test.ts": [
+        "an engine whose SQL forms Studio does not run opens no tab, and says why",
+      ],
+      "tests/components/object-tree/row-menu.test.tsx": [
+        "Generate Query and Generate Count Query are drawn disabled with Studio's sentence where the engine's statements are refused",
+      ],
+      "tests/components/schema-explorer/TableItem.test.tsx": [
+        "the mobile menu draws the refused generators disabled with the sentence (%s)",
+      ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "an admitted engine is a known type to the server and its connection fields come from its declaration",
         "the library's DatabaseType guard is unchanged",
@@ -3714,6 +3730,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-116": {
     tests: {
+      "tests/unit/lib/query-generators-from-entry.test.ts": [
+        "every bundled engine's SQL forms from its entry are its composed row",
+      ],
       "tests/api/engines.test.ts": [
         "the engine catalog answers 401 without a session",
         "it lists every served engine and every unavailable id with its codes and no package name",
@@ -3722,6 +3741,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part",
       ],
       "tests/unit/db/client-engine-facts.test.ts": [
+        "every legacy record's client facts equal the projection of its committed declaration",
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
         "an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels",

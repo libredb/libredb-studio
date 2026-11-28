@@ -228,12 +228,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
       "engine declaration: migrationDdl, authored in each declaration and composed with Studio's migration DDL function table",
   },
   {
-    module: "src/lib/db/query-generators/index.ts",
-    name: "SQL_ENGINE_GENERATORS",
-    destination:
-      "engine declaration: sqlGenerators, authored in each declaration and composed with Studio's SQL generator function table",
-  },
-  {
     module: "src/lib/db/sql-grammar/index.ts",
     name: "SQL_GRAMMAR",
     destination:

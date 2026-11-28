@@ -59,11 +59,10 @@
  *   row's list and a package engine's declared one, which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data
  *   (`ClientFactsEntry` in ./engine-catalog/projection): its display name, location, connection form, connection
- *   tables, connection string, editor facts, explain format, its statement language's confirmation part, its
- *   monitoring panels and its object model, composed by one composer (`clientFactsOf`) for a legacy engine from
- *   Studio's generated modules and its engine facets row and for a package engine from its declaration
- *   (`projectClientFacts`). It holds no grant, claim
- *   request, grammar, SQL text or language agent part;
+ *   tables, connection string, editor facts, explain format, its SQL generator forms, its statement language's
+ *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) for a
+ *   legacy engine from Studio's generated modules and its engine facets row and for a package engine from its
+ *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
  * - `offers`: what the engine offers each server path that tells a legacy engine from a package's today, one member
  *   per difference, each true for a legacy engine and false for a package's (`EngineOffers`).
  *

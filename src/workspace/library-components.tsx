@@ -12,6 +12,10 @@
 import { forwardRef } from "react";
 import { type ConnectionModalProps, ConnectionModal as StudioConnectionModal } from "@/components/ConnectionModal";
 import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
+import {
+  TestDataGenerator as StudioTestDataGenerator,
+  type TestDataGeneratorProps,
+} from "@/components/TestDataGenerator";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 
@@ -30,6 +34,15 @@ export function ConnectionModal(props: ConnectionModalProps) {
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
       <StudioConnectionModal {...props} />
+    </EngineCatalogValue>
+  );
+}
+
+/** The published `TestDataGenerator`, inside the catalog the library serves. */
+export function TestDataGenerator(props: TestDataGeneratorProps) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioTestDataGenerator {...props} />
     </EngineCatalogValue>
   );
 }

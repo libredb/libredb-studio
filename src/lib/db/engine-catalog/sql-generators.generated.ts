@@ -3,7 +3,7 @@
 import type { DatabaseType } from "@/lib/types";
 import type { SqlGeneratorsEntry } from "./projection";
 
-/** Each engine's SQL generator forms, null where it writes the shared ones, read by `SQL_ENGINE_GENERATORS` (M-81). */
+/** Each engine's SQL generator forms, null where it writes the shared ones, held in its client facts (M-81). */
 export const BUNDLED_SQL_GENERATORS: Readonly<Record<DatabaseType, SqlGeneratorsEntry>> = Object.freeze({
   bigquery: null,
   cassandra: null,

@@ -1,8 +1,7 @@
 import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
-import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
-import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
+import { boundFunction, type FunctionTable, holdsFunction, slotFunctionTable } from "@/lib/db/function-table";
 import { CYPHER_GENERATORS } from "@/lib/db/graph/cypher/generators";
 import { MONGODB_JSON_GENERATORS } from "@/lib/db/providers/document/mongodb/generators";
 import {
@@ -36,17 +35,15 @@ import { QDRANT_GENERATORS } from "@/lib/db/providers/vector/qdrant/generators";
 import { WEAVIATE_GENERATORS } from "@/lib/db/providers/vector/weaviate/generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { QueryDialect } from "@/lib/db/query-dialects";
-import { typeIdRow } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
-import type { DialectGenerators, LanguageGenerators, SqlEngineGenerators } from "./types";
+import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineGenerators } from "./types";
 
 /**
  * The query generators' registry: every text one engine writes for a tree click, Generate Query, Generate Count Query
  * or a row action is a dialect's request templates its row states, a dialect's or a language's row declared beside its
- * provider, or an SQL engine's own forms composed from its declaration, and `src/lib/query-generators.ts` reads it
- * here, by what the declaration says or, for an SQL engine's own forms, by the connection's type id, and names no
- * engine itself.
+ * provider, or an SQL engine's own forms composed from the forms its catalog entry states, and
+ * `src/lib/query-generators.ts` reads it here, by what the declaration says or, for an SQL engine's own forms, by the
+ * engine's entry (`sqlFormsOf`), never by a type, and names no engine itself.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
@@ -173,9 +170,9 @@ export interface SqlGeneratorFunctions {
  * tests/unit/lib/query-generators-compose.test.ts holds the table to exactly the names the committed declarations give.
  *
  * Studio runs a row's name quoting in the browser and on its server, and its statement forms in the browser, so only
- * Studio's own functions are bound here: a name this table does not hold, a package's included, is refused when the row
- * is composed. Where a package's own generator function runs is decided with the first package that fills a slot
- * (clause S-22).
+ * Studio's own functions are bound here, under bundled engines' ids: a name this table does not hold under the engine's
+ * id, which is every name a package's forms give, is refused by `sqlGeneratorRefusal` before any row is composed. Where
+ * a package's own generator function runs is decided with the first package that fills a slot (clause S-22).
  */
 export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
   quotes: slotFunctionTable("generatorQuote", {
@@ -206,7 +203,7 @@ export const SQL_GENERATOR_FUNCTIONS: SqlGeneratorFunctions = Object.freeze({
  * holds only at another slot included.
  */
 export function composeSqlEngineGenerators(
-  id: DatabaseType,
+  id: string,
   entry: NonNullable<SqlGeneratorsEntry>,
   functions: SqlGeneratorFunctions,
 ): SqlEngineGenerators {
@@ -220,23 +217,75 @@ export function composeSqlEngineGenerators(
   });
 }
 
+/** Each form a declaration may name a function at, with the kind of Studio's table that binds it. */
+const SQL_FORM_KINDS = [
+  ["quote", "quotes"],
+  ["table", "tables"],
+  ["select", "selects"],
+  ["selectList", "selectLists"],
+] as const satisfies readonly (readonly [keyof NonNullable<SqlGeneratorsEntry>, keyof SqlGeneratorFunctions])[];
+
 /**
- * The SQL forms and identifier quoting each SQL engine writes apart from the shared ones, keyed by type id, composed
- * when this module loads (docs/providers/CONTRACT.md, clause M-81) from the generator forms each engine's declaration
- * authors, projected into src/lib/db/engine-catalog/sql-generators.generated.ts as `BUNDLED_SQL_GENERATORS`, and
- * Studio's SQL generator function table, so a connection's forms follow its type and never the port its declaration
- * names, and a committed module naming a function Studio holds none for fails every importer by that sentence. A
- * `Partial` over `DatabaseType`: an engine whose declaration states no forms has no row and writes the shared forms.
- * Read only through `sqlEngineGenerators`.
+ * The sentence an engine whose SQL generator forms name a function Studio does not run is refused with. Only a provider
+ * package's forms can: Studio's table holds Studio's own functions, under bundled engines' ids alone.
  */
-export const SQL_ENGINE_GENERATORS: Readonly<Partial<Record<DatabaseType, SqlEngineGenerators>>> = Object.freeze(
-  Object.fromEntries(
-    (Object.keys(BUNDLED_SQL_GENERATORS) as DatabaseType[]).flatMap((id) => {
-      const entry = BUNDLED_SQL_GENERATORS[id];
-      return entry === null ? [] : [[id, composeSqlEngineGenerators(id, entry, SQL_GENERATOR_FUNCTIONS)]];
-    }),
-  ),
-);
+export const SQL_GENERATORS_REFUSED_SENTENCE =
+  "Studio writes no statement for this engine's objects: its provider names SQL generator functions of its own, which Studio does not run.";
+
+/** A statement Studio writes no form for: an engine whose SQL generator forms name a function Studio does not run. */
+export class GeneratorRefusedError extends Error {
+  constructor(sentence: string) {
+    super(sentence);
+    this.name = "GeneratorRefusedError";
+  }
+}
+
+/**
+ * Why Studio writes no SQL form for `engine`, or null: `SQL_GENERATORS_REFUSED_SENTENCE` where a form its entry states
+ * names a function `SQL_GENERATOR_FUNCTIONS` holds none for under the engine's id at that form's kind, and null where
+ * every named function is held or the entry states no forms (Studio's shared forms). Pure, and it binds nothing, so it
+ * is asked before `sqlFormsOf` composes a row and never by catching a composition's error.
+ */
+export function sqlGeneratorRefusal(engine: GeneratorEngine): string | null {
+  const forms = engine.client.sqlGenerators;
+  if (forms === null) return null;
+  const unheld = SQL_FORM_KINDS.some(([form, kind]) => {
+    const name = forms[form];
+    return name !== null && !holdsFunction(SQL_GENERATOR_FUNCTIONS[kind], engine.id, name);
+  });
+  return unheld ? SQL_GENERATORS_REFUSED_SENTENCE : null;
+}
+
+/**
+ * Each entry's composed SQL forms, keyed by the frozen forms object its catalog entry holds and then by the engine's
+ * id, so an engine's row is composed once per entry, and a later catalog holding other forms for the same id never
+ * reads a row composed from earlier ones.
+ */
+const COMPOSED_FORMS = new WeakMap<object, Map<string, SqlEngineGenerators>>();
+
+/**
+ * `engine`'s own SQL forms: undefined where its catalog entry states none, so it writes the shared forms, and otherwise
+ * its row, composed by `composeSqlEngineGenerators` from the forms its entry states and Studio's SQL generator function
+ * table under the engine's id, once per entry. This is the one reader of an engine's SQL forms (docs/providers/CONTRACT.md,
+ * clause M-81): a connection's forms follow its engine's entry, never a type or the port its declaration names. Studio's
+ * table holds only Studio's own functions, so a provider package's forms naming any are refused by name (clauses C-106
+ * and S-22); the browser, the server and the VS Code extension's backend all read them here.
+ *
+ * @throws {GeneratorRefusedError} With `sqlGeneratorRefusal`'s sentence, where it answers one.
+ */
+export function sqlFormsOf(engine: GeneratorEngine): SqlEngineGenerators | undefined {
+  const forms = engine.client.sqlGenerators;
+  if (forms === null) return undefined;
+  const composed = COMPOSED_FORMS.get(forms) ?? new Map<string, SqlEngineGenerators>();
+  const known = composed.get(engine.id);
+  if (known !== undefined) return known;
+  const refusal = sqlGeneratorRefusal(engine);
+  if (refusal !== null) throw new GeneratorRefusedError(refusal);
+  const row = composeSqlEngineGenerators(engine.id, forms, SQL_GENERATOR_FUNCTIONS);
+  composed.set(engine.id, row);
+  COMPOSED_FORMS.set(forms, composed);
+  return row;
+}
 
 /** The generators of the language a declaration names, looked up as an own key; undefined for SQL. */
 export function languageGenerators(
@@ -246,14 +295,4 @@ export function languageGenerators(
   return Object.hasOwn(LANGUAGE_GENERATORS, language)
     ? LANGUAGE_GENERATORS[language as EngineQueryLanguage]
     : undefined;
-}
-
-/**
- * The SQL forms of `type`'s engine: none for `undefined`, which is no connection, and for a type id with no row; its
- * row otherwise, read through `typeIdRow`, so any other value is refused by name before the table is read.
- *
- * @throws {UnknownProviderError} When `type` is defined and not a type id.
- */
-export function sqlEngineGenerators(type: DatabaseType | undefined): SqlEngineGenerators | undefined {
-  return type === undefined ? undefined : typeIdRow(SQL_ENGINE_GENERATORS, type);
 }

@@ -21,6 +21,12 @@ mock.module("@/lib/db/query-dialects", () => ({
 
 const { generateSelectQuery, generateTableQuery } = await import("@/lib/query-generators");
 
+/**
+ * An engine whose entry states no SQL forms of its own, named `id`. Written here rather than read from the bundled
+ * catalog, whose records load the dialect registry this file replaces; the dialect arm never reads the forms.
+ */
+const generatorEngine = (id: string) => ({ id, client: { sqlGenerators: null } });
+
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
     queryLanguage: "promql",
@@ -38,7 +44,7 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
 
 describe("the generators take a dialect's text from its DIALECT_GENERATORS record", () => {
   test("a tree click writes the record's read, ahead of the language's own arm", () => {
-    expect(JSON.parse(generateTableQuery(["orders"], "prometheus", makeCaps()))).toEqual({
+    expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("prometheus"), makeCaps()))).toEqual({
       topic: "orders",
       from: "latest",
       limit: 50,
@@ -46,7 +52,7 @@ describe("the generators take a dialect's text from its DIALECT_GENERATORS recor
   });
 
   test("Generate Query writes the record's text, ahead of the language's own arm", () => {
-    expect(JSON.parse(generateSelectQuery(["orders"], [], "prometheus", makeCaps()))).toEqual({
+    expect(JSON.parse(generateSelectQuery(["orders"], [], generatorEngine("prometheus"), makeCaps()))).toEqual({
       topic: "orders",
       partition: 0,
       from: "earliest",
@@ -58,12 +64,12 @@ describe("the generators take a dialect's text from its DIALECT_GENERATORS recor
 describe("the record comes ahead of the InfluxQL arm too (InfluxDB spec 6.7)", () => {
   test("a tree click and Generate Query write the record's text, never the InfluxQL preview", () => {
     const caps = makeCaps({ queryLanguage: "influxql" });
-    expect(JSON.parse(generateTableQuery(["orders"], "influxdb", caps))).toEqual({
+    expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("influxdb"), caps))).toEqual({
       topic: "orders",
       from: "latest",
       limit: 50,
     });
-    expect(JSON.parse(generateSelectQuery(["orders"], [], "influxdb", caps))).toEqual({
+    expect(JSON.parse(generateSelectQuery(["orders"], [], generatorEngine("influxdb"), caps))).toEqual({
       topic: "orders",
       partition: 0,
       from: "earliest",

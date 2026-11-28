@@ -106,6 +106,7 @@ import { providerConsoleTarget } from "@/lib/api/session-target";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const statementRead = legacyRegisterTable("statementRead");
 
@@ -1715,7 +1716,7 @@ describe("Db2Provider: prepareQuery", () => {
   });
 
   test("the preview the object browser generates reads each column through the projection", () => {
-    const preview = generateTableQuery(["APP", "ALLTYPES"], "db2", provider.getCapabilities(), [
+    const preview = generateTableQuery(["APP", "ALLTYPES"], generatorEngine("db2"), provider.getCapabilities(), [
       { name: "ID", type: "INTEGER", nullable: false, isPrimary: true },
       { name: "C_BIG", type: "BIGINT", nullable: true, isPrimary: false },
       { name: "C_VCHAR", type: "VARCHAR(50)", nullable: true, isPrimary: false },

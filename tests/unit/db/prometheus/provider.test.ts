@@ -90,6 +90,7 @@ import { capture, captureBody, captureVm } from "../../../helpers/prometheus-fix
 import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { connectionFieldHint, connectionFieldLabel, DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 // ============================================================================
 // The fake network, answering from what a live server answered
@@ -767,7 +768,7 @@ describe("query", () => {
     const generated = generateSelectQuery(
       ["prometheus_http_requests_total"],
       columns,
-      "prometheus",
+      generatorEngine("prometheus"),
       provider.getCapabilities(),
     );
 

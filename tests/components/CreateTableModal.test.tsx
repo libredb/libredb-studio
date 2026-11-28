@@ -15,6 +15,7 @@ import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table"
 import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
 import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
+import { generatorEngine } from "../helpers/generator-engine";
 
 /** The eight engines whose providers declare a `createTable` grammar, the only ones that reach this form. */
 type Engine = "postgres" | "mysql" | "mssql" | "oracle" | "sqlite" | "libsql" | "duckdb" | "trino";
@@ -36,13 +37,13 @@ const CAPS = {
 } as unknown as Record<Engine, ProviderCapabilities>;
 
 /**
- * The name quoting the shell binds for one engine's connection: its type and the capabilities the form is handed, as
- * `StudioOverlays` binds the active connection's.
+ * The name quoting the shell binds for one engine's connection: its served engine and the capabilities the form is
+ * handed, as `StudioOverlays` binds the active connection's.
  */
 function namesOf(engine: Engine, capabilities: ProviderCapabilities): CreateTableNames {
   return {
-    typed: (name) => quoteTypedName(name, engine, capabilities),
-    container: (path) => quoteObjectPath(path, engine, capabilities),
+    typed: (name) => quoteTypedName(name, generatorEngine(engine), capabilities),
+    container: (path) => quoteObjectPath(path, generatorEngine(engine), capabilities),
   };
 }
 

@@ -16,6 +16,7 @@ import {
   registerSQLCompletionProvider,
   type SchemaCompletionCache,
 } from "@/lib/editor/sql-completions";
+import { generatorEngine } from "../helpers/generator-engine";
 
 // ---------------------------------------------------------------------------
 // Mock Monaco
@@ -923,6 +924,7 @@ describe("Completion of a container name the engine spells itself", () => {
 
   /** The suggestions at the end of `line`, from the cache QueryEditor builds for `caps`, outside the default container. */
   function complete(caps: ProviderCapabilities, line: string, dialect?: DatabaseType) {
+    const engine = dialect === undefined ? undefined : generatorEngine(dialect);
     const monaco = createMockMonaco();
     const tables = [
       { container: ["lake", "a.b"], segment: "trips" },
@@ -937,8 +939,8 @@ describe("Completion of a container name the engine spells itself", () => {
         segment,
         qualify: true,
       })),
-      quoteSegment: (segment) => quoteIdentifier(segment, dialect, caps),
-      containerSpelling: containerSpellingOf(dialect, caps),
+      quoteSegment: (segment) => quoteIdentifier(segment, engine, caps),
+      containerSpelling: containerSpellingOf(engine, caps),
     });
     registerSQLCompletionProvider(monaco, cache, dialect);
     return monaco._getProvider()!.provideCompletionItems(createMockModel(line), createPosition(1, line.length + 1))

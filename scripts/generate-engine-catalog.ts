@@ -856,13 +856,14 @@ export function renderMigrationDdl(ddls: MigrationDdls): string {
 
 /**
  * The text of the generated SQL generator module for `forms`: a header, type imports only, and one frozen record, read
- * by src/lib/db/query-generators/index.ts.
+ * by the legacy adapter's records (src/lib/provider-host/legacy-adapter/records.ts) into each bundled engine's client
+ * facts.
  */
 export function renderSqlGenerators(forms: SqlGeneratorForms): string {
   return renderedEntryModule(
     ENGINE_SQL_GENERATORS_MODULE,
     "SqlGeneratorsEntry",
-    "Each engine's SQL generator forms, null where it writes the shared ones, read by `SQL_ENGINE_GENERATORS` (M-81).",
+    "Each engine's SQL generator forms, null where it writes the shared ones, held in its client facts (M-81).",
     "export const BUNDLED_SQL_GENERATORS",
     forms,
   );
