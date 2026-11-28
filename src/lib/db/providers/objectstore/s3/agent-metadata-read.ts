@@ -29,7 +29,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { QueryResult, QueryWarning, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { S3AgentOperation, S3AgentPlan } from "./agent-statement";
 import type { ObjectHead, S3AgentClient, S3CallOptions, VersioningState } from "./client";

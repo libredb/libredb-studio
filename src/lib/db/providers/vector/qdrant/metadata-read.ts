@@ -19,8 +19,8 @@
  *   a key in a JWT's shape is read for its claims and admitted only when its access is `r`, globally or on each
  *   collection it names, beside `exp`, `iat`, `nbf`, `sub` and `value_exists`; a key with no claims to read is left to
  *   the server's answers alone.
- * - **Metadata only.** Every answer is projected through `src/lib/db/redaction/metadata-only.ts`: per route a
- *   declared list of columns, each a name, a count or a flag read from a fixed place in the server's answer, so no
+ * - **Metadata only.** Every answer is projected through `packages/provider-sdk/src/calls/metadata-only.ts`: per route
+ *   a declared list of columns, each a name, a count or a flag read from a fixed place in the server's answer, so no
  *   stored payload or vector, and no configuration value the projection does not name, reaches a row, a column name
  *   or a nested cell.
  * - **Failures without the server's words.** A refusal is worded by its HTTP status and category alone, since the
@@ -49,7 +49,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { type QdrantAnswer, QdrantError, type QdrantOp, type QdrantProbe } from "./client";

@@ -2568,7 +2568,13 @@ const AGENT_IMPORTS: Readonly<Record<string, readonly string[] | "any">> = {
   "@/lib/db/errors": "any",
   "@/lib/db/object-kinds": ["findKind"],
   "@/lib/db/read-only-budget": "any",
-  "@/lib/db/redaction/metadata-only": "any",
+  "@libredb/provider-sdk/calls": [
+    "declareMetadataOnly",
+    "MetadataOnlyDeclaration",
+    "MetadataProjection",
+    "MetadataProjectionError",
+    "projectMetadata",
+  ],
   "@/lib/db/types": "any",
   "@libredb/provider-sdk/values": ["repeatsAKey"],
   "./client": [

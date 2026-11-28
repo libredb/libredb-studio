@@ -23,7 +23,7 @@ import type { XmlElement } from "@/lib/db/providers/network/netconf/reader-port"
 import { netconfXmlPort } from "@/lib/db/providers/network/netconf/xml";
 import { READER_LIMITS } from "@/lib/db/providers/network/netconf/reader-port";
 import { YangTextError } from "@/lib/db/providers/network/netconf/yangtree";
-import { MetadataProjectionError } from "@/lib/db/redaction/metadata-only";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
 
 const CRYPT_HASH = `module iana-crypt-hash { prefix ianach; typedef crypt-hash { type string; } }`;
 const CRYPTO_TYPES = `module ietf-crypto-types {

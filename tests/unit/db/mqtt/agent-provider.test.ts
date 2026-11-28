@@ -25,7 +25,7 @@ import {
 import { MqttProvider } from "@/lib/db/providers/keyvalue/mqtt/index";
 import { encodeString, encodeVariableByteInteger } from "@/lib/db/providers/keyvalue/mqtt/encoder";
 import type { MqttReadOutcome } from "@/lib/db/providers/keyvalue/mqtt/session";
-import { MetadataProjectionError } from "@/lib/db/redaction/metadata-only";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
 import type { ProviderExecutionContext, QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { type FakeBrokerScript, fakeBroker, packet, publishPacket, subscribeFilters } from "./fake-broker";

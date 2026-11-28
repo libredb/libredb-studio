@@ -32,7 +32,9 @@
  * signal aborted, and `awaitWithin`, the host's wait on an answer, ended by that signal, which hands an abandoned
  * answer's late outcome to the host; and `cleanupContext`, the context of a cleanup call of its own,
  * `CLEANUP_DEADLINE_MS` ahead; and `DEFAULT_CONNECT_BUDGET_MS`, how long the host waits for an open of an engine that
- * declares no connect budget of its own.
+ * declares no connect budget of its own; and the metadata-only answer mode (clause M-62): `projectMetadata`, which
+ * builds a metadata-only answer's rows from a projection's reads, each cell held to its column's kind, and
+ * `declareMetadataOnly`, the statement of a set of projections without their readers.
  */
 export {
   checkProviderModule,
@@ -68,6 +70,18 @@ export {
 } from "./answers";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export { freezeContext, freezeData } from "./freeze";
+export {
+  declareMetadataOnly,
+  type MetadataCell,
+  type MetadataColumn,
+  type MetadataField,
+  type MetadataKind,
+  type MetadataOnlyDeclaration,
+  type MetadataProjection,
+  MetadataProjectionError,
+  type MetadataRows,
+  projectMetadata,
+} from "./metadata-only";
 export {
   CALL_REFUSAL_RULES,
   type CallRefusal,

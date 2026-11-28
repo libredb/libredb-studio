@@ -4,7 +4,7 @@ import {
   MetadataProjectionError,
   type MetadataProjection,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 
 interface Shard {
   readonly name?: unknown;

@@ -23,7 +23,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { OxiaAgentOperation } from "@/lib/languages/oxiacli/agent-statement";
 import type { OxiaRecordView, OxiaSnapshot } from "./client";
