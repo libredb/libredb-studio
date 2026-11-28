@@ -16,4 +16,9 @@ export const MYSQL_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["analyze", "optimize", "check", "kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "mysql-json",
+  },
 };

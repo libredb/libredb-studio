@@ -47,9 +47,10 @@ import type { EngineFacets } from "./types";
 
 /**
  * What each engine offers, one row per type id, each declared beside its provider (FND-4). A missing id is a compile
- * error here, and a row missing a panel or its maintenance list is a compile error in its own module, so a new engine
- * cannot ship without stating each monitoring panel as offered or not and the maintenance operations it offers. Each
- * engine's declaration authors the same monitoring and maintenance, and tests/unit/db/engine-facets/census.test.ts
+ * error here, and a row missing a panel, its maintenance list or its editor binding is a compile error in its own
+ * module, so a new engine cannot ship without stating each monitoring panel as offered or not, the maintenance
+ * operations it offers and its editor binding. Each engine's declaration authors the same monitoring and maintenance
+ * and states the same query language, query dialect and explain format, and tests/unit/db/engine-facets/census.test.ts
  * holds each row equal to them.
  */
 export const ENGINE_FACETS: Readonly<Record<DatabaseType, EngineFacets>> = Object.freeze({

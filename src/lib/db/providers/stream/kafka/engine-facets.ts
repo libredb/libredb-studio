@@ -23,4 +23,9 @@ export const KAFKA_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "kafka",
+    explainFormat: null,
+  },
 };

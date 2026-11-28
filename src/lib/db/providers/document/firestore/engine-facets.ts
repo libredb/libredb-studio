@@ -24,4 +24,9 @@ export const FIRESTORE_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "firestore",
+    explainFormat: "firestore-explain",
+  },
 };

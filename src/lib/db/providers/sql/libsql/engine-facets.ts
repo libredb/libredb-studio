@@ -21,4 +21,9 @@ export const LIBSQL_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["reindex", "check"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "sqlite-queryplan",
+  },
 };

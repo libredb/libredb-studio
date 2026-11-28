@@ -16,4 +16,9 @@ export const MONGODB_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["vacuum", "analyze", "check", "kill"],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

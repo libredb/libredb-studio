@@ -24,4 +24,9 @@ export const S3_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "s3",
+    explainFormat: null,
+  },
 };

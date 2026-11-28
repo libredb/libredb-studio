@@ -22,4 +22,9 @@ export const CASSANDRA_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

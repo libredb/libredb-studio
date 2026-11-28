@@ -22,4 +22,9 @@ export const LIBREDB_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "libredb",
+    explainFormat: null,
+  },
 };

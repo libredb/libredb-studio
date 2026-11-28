@@ -16,4 +16,9 @@ export const ORACLE_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["analyze", "optimize", "kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

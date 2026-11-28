@@ -22,4 +22,9 @@ export const OPENSEARCH_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

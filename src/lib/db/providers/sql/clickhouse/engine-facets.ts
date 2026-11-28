@@ -16,4 +16,9 @@ export const CLICKHOUSE_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["optimize", "analyze", "kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "clickhouse-json",
+  },
 };
