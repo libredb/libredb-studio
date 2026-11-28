@@ -85,9 +85,9 @@ function sets(connection: EngineConnection, field: string): boolean {
 
 /**
  * Refuse an engine the enabled set leaves out (./enabled-providers), before anything is built, loaded or dialled. Set
- * membership of the record's id: `LIBREDB_ENABLED_PROVIDERS` names only legacy ids, so a set variable refuses every
- * package's engine, while the in-process list the VS Code backend sets holds the served engine ids it enables. No set
- * refuses nothing; a variable that names something other than a type id raises the reader's `DatabaseConfigError`.
+ * membership of the record's id: `LIBREDB_ENABLED_PROVIDERS` and the in-process list the VS Code backend sets both hold
+ * served engine ids, bundled or from an admitted provider package. No set refuses nothing; a variable with an entry that
+ * names no served engine raises the reader's `DatabaseConfigError`.
  */
 export function assertProviderEnabled(engine: EngineRecord): void {
   const enabled = enabledProviderTypes();

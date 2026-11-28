@@ -36,9 +36,25 @@ mock.module("@/lib/ssh/tunnel", () => ({
 
 const { createDatabaseProvider, getOrCreateProvider, acquireExecutionProfileProvider, withOneShotTunnel } =
   await import("@/lib/db/factory");
-const { enabledProviderTypes, forgetEnabledProviders, readEnabledProviders, setEnabledProviders } = await import(
-  "@/lib/db/enabled-providers"
-);
+const {
+  EnabledProvidersBootUnfinishedError,
+  EnabledProvidersOrderError,
+  enabledProviderTypes,
+  forgetEnabledProviders,
+  readEnabledProviders,
+  setEnabledProviders,
+} = await import("@/lib/db/enabled-providers");
+const { assertProviderEnabled } = await import("@/lib/db/open-check");
+const {
+  beginServerCatalogBoot,
+  endServerCatalogBootUnfinished,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} = await import("@/lib/db/server-catalog");
+const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
+const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
+const { admittedFor, admittedManifest } = await import("../../../helpers/package-catalog");
 
 const VSCODE_LIST = "postgres,mssql,mysql,mongodb";
 
@@ -251,6 +267,79 @@ describe("the in-process enabled set", () => {
     expect(readEnabledProviders()).toEqual({ kind: "every" });
     process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
     expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["mysql"] });
+  });
+});
+
+describe("an entry naming an engine the installed catalog serves", () => {
+  afterEach(() => {
+    forgetServerCatalog();
+    forgetEnabledProviders();
+  });
+
+  /** Installs a catalog serving the planted package engine `acmeenabled`, and one only a refused package names. */
+  function installPlanted(): void {
+    installServerCatalog(
+      composeServerCatalog(
+        [admittedFor("acme-enabled", admittedManifest("acmeenabled"))],
+        [{ name: "acme-gone", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_LOAD_FAILED" }],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+  }
+
+  test("an entry naming a served package engine enables it, alone or beside a bundled one, and one naming nothing served refuses the list by name", () => {
+    installPlanted();
+    const planted = servedEngineRecord("acmeenabled");
+    const postgres = servedEngineRecord("postgres");
+
+    process.env.LIBREDB_ENABLED_PROVIDERS = "acmeenabled";
+    expect(enabledProviderTypes()).toEqual(["acmeenabled"]);
+    expect(() => assertProviderEnabled(planted)).not.toThrow();
+    expect(() => assertProviderEnabled(postgres)).toThrow(
+      "The postgres provider is not available in this distribution of LibreDB Studio.",
+    );
+
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmeenabled";
+    expect(enabledProviderTypes()).toEqual(["postgres", "acmeenabled"]);
+    expect(() => assertProviderEnabled(planted)).not.toThrow();
+    expect(() => assertProviderEnabled(postgres)).not.toThrow();
+
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmenone";
+    const read = readEnabledProviders();
+    expect(read.kind).toBe("refused");
+    const error = read.kind === "refused" ? read.error : undefined;
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error?.message).toBe(
+      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio serves, bundled or from an admitted provider package. List served engine ids such as postgres, separated by commas.',
+    );
+    expect(() => enabledProviderTypes()).toThrow(error as DatabaseConfigError);
+  });
+
+  test("an entry naming an engine only refused packages name refuses the list by name", () => {
+    installPlanted();
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmegone";
+    expect(() => enabledProviderTypes()).toThrow(/LIBREDB_ENABLED_PROVIDERS names "acmegone", which names no engine/);
+  });
+
+  test("a read while boot has begun, or after it ended unfinished, throws by name, and the in-process set is still read", () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = "postgres";
+    beginServerCatalogBoot();
+    expect(() => readEnabledProviders()).toThrow(EnabledProvidersOrderError);
+    expect(() => readEnabledProviders()).toThrow(
+      "LIBREDB_ENABLED_PROVIDERS was read while the server's engine catalog was still being composed at boot. Boot installs the catalog before the server serves any request, so this read is a defect of Studio's own composition order.",
+    );
+    endServerCatalogBootUnfinished();
+    expect(() => readEnabledProviders()).toThrow(EnabledProvidersBootUnfinishedError);
+    expect(() => readEnabledProviders()).toThrow(
+      "LIBREDB_ENABLED_PROVIDERS was read after the server's engine catalog's boot began and did not finish: the boot ended by an error before it installed the catalog, so no engine is served.",
+    );
+
+    delete process.env.LIBREDB_ENABLED_PROVIDERS;
+    setEnabledProviders(["postgres"]);
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres"] });
+    forgetServerCatalog();
+    beginServerCatalogBoot();
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres"] });
   });
 });
 

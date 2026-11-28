@@ -24,7 +24,12 @@ import {
   assertProviderEnabled,
   assertReadOnlyHonoured,
 } from "@/lib/db/open-check";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import {
+  type EngineConnection,
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+} from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
@@ -46,12 +51,15 @@ const LEGACY = [...LEGACY_ENGINES.values()].find(
 /** Another legacy engine's id, for a `LIBREDB_ENABLED_PROVIDERS` that leaves `LEGACY` out. */
 const OTHER_LEGACY_ID = [...LEGACY_ENGINES.keys()].find((id) => id !== LEGACY.id) as string;
 
-/** A package record, composed in memory: it offers no legacy provider, tunnel or host file. */
-const PACKAGE = composeServerCatalog(
+/** The catalog serving the package record below, composed in memory. */
+const PACKAGE_CATALOG = composeServerCatalog(
   [admittedFor("acme-open-check", admittedManifest("acmeopencheck"))],
   [],
   STUDIO_GRANT_REGISTER,
-).engines.get("acmeopencheck") as EngineRecord;
+);
+
+/** A package record, composed in memory: it offers no legacy provider, tunnel or host file. */
+const PACKAGE = PACKAGE_CATALOG.engines.get("acmeopencheck") as EngineRecord;
 
 /** The two records every row runs against. */
 const SOURCES: readonly (readonly ["legacy" | "package", EngineRecord])[] = [
@@ -162,10 +170,17 @@ describe("the one ordered open check", () => {
       expect(openRefusal(engine, connectionOf(engine))).toEqual(
         refusal(engine, `The ${id} provider is not available in this distribution of LibreDB Studio.`),
       );
-      // The list names only legacy ids, so it can name only the legacy record's.
+      // The list names any engine the installed catalog serves, so the package record's id passes once it is served.
+      process.env.LIBREDB_ENABLED_PROVIDERS = id;
       if (source === "legacy") {
-        process.env.LIBREDB_ENABLED_PROVIDERS = id;
         expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
+      } else {
+        installServerCatalog(PACKAGE_CATALOG);
+        try {
+          expect(() => assertOpenable(engine, connectionOf(engine), {}, "connect")).not.toThrow();
+        } finally {
+          forgetServerCatalog();
+        }
       }
       delete process.env.LIBREDB_ENABLED_PROVIDERS;
 

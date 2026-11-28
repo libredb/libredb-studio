@@ -9,24 +9,62 @@
  * Docker, Helm, npx and the desktop launchers leave unset. The two never meet: a set variable refuses the in-process
  * set by name, and the VS Code host forks its backend without the variable.
  *
+ * Each entry of a set variable is checked against the engines the server's installed catalog serves, bundled or from an
+ * admitted provider package, so an operator names a package's engine exactly as a bundled one; an entry naming no
+ * served engine, an id only refused packages name included, refuses the whole list by name. With nothing installed and
+ * no boot begun (a unit test, the library) the bundled engines are served, each a type id (`isDatabaseType`), as
+ * `servedEngines` in ./server-catalog answers then. The catalog is read from the process's slot
+ * (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
+ * reads the boot's state first, as every composition from the catalog does: a read while boot has begun and not
+ * installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a read after
+ * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer from the
+ * bundled set.
+ *
  * The in-process list lives in a global under a registered symbol, as the host core does
  * (src/lib/provider-host/instance.ts), so every module instance of one process reads one slot.
  */
 
 import { DatabaseConfigError } from "./errors";
+import { installedServerCatalog, serverCatalogBooting, serverCatalogBootUnfinished } from "./server-catalog-slot";
 import { isDatabaseType } from "./type-id";
 
 /**
  * The enabled set as it stands: `listed` with the in-process list where one is set, its engine ids as set. Otherwise
  * what `LIBREDB_ENABLED_PROVIDERS` says: `every` when it is unset or blank, which enables every provider; `listed` with
- * the connection types it names, trimmed, with empty entries dropped and each type kept once in first-seen order; or
- * `refused` with the `DatabaseConfigError` that names why the value cannot be read, an entry that is not a connection
- * type id or a set value that lists none.
+ * the served engine ids it names, trimmed, with empty entries dropped and each id kept once in first-seen order; or
+ * `refused` with the `DatabaseConfigError` that names why the value cannot be read, an entry that names no engine the
+ * server's catalog serves or a set value that lists none.
  */
 export type EnabledProviders =
   | { readonly kind: "every" }
   | { readonly kind: "listed"; readonly types: readonly string[] }
   | { readonly kind: "refused"; readonly error: DatabaseConfigError };
+
+/**
+ * A read of `LIBREDB_ENABLED_PROVIDERS` while boot has begun and not yet installed the server's engine catalog: a defect
+ * of Studio's own composition order, never an answer from the bundled set.
+ */
+export class EnabledProvidersOrderError extends Error {
+  constructor() {
+    super(
+      "LIBREDB_ENABLED_PROVIDERS was read while the server's engine catalog was still being composed at boot. Boot installs the catalog before the server serves any request, so this read is a defect of Studio's own composition order.",
+    );
+    this.name = "EnabledProvidersOrderError";
+  }
+}
+
+/**
+ * A read of `LIBREDB_ENABLED_PROVIDERS` after the server's engine catalog's boot ended by an error before it installed
+ * the catalog: the boot's failure, never an answer from the bundled set.
+ */
+export class EnabledProvidersBootUnfinishedError extends Error {
+  constructor() {
+    super(
+      "LIBREDB_ENABLED_PROVIDERS was read after the server's engine catalog's boot began and did not finish: the boot ended by an error before it installed the catalog, so no engine is served.",
+    );
+    this.name = "EnabledProvidersBootUnfinishedError";
+  }
+}
 
 /** The registered symbol the in-process enabled set is kept under. */
 const ENABLED_PROVIDERS_KEY = Symbol.for("libredb-studio.enabled-providers");
@@ -68,7 +106,14 @@ export function forgetEnabledProviders(): void {
   delete holder()[ENABLED_PROVIDERS_KEY];
 }
 
-/** The enabled set as it stands, read on every call and never cached. */
+/**
+ * The enabled set as it stands, read on every call and never cached.
+ *
+ * @throws {EnabledProvidersOrderError} For a set variable read while boot has begun and not yet installed the server's
+ *   engine catalog.
+ * @throws {EnabledProvidersBootUnfinishedError} For a set variable read after a boot that ended by an error before it
+ *   installed the catalog.
+ */
 export function readEnabledProviders(): EnabledProviders {
   const set = holder()[ENABLED_PROVIDERS_KEY];
   if (set !== undefined) return { kind: "listed", types: set };
@@ -90,12 +135,17 @@ export function readEnabledProviders(): EnabledProviders {
       ),
     };
   }
-  const unknown = entries.find((entry) => !isDatabaseType(entry));
+  if (serverCatalogBootUnfinished()) throw new EnabledProvidersBootUnfinishedError();
+  if (serverCatalogBooting()) throw new EnabledProvidersOrderError();
+  const catalog = installedServerCatalog();
+  const unknown = entries.find((entry) =>
+    catalog === undefined ? !isDatabaseType(entry) : !catalog.engines.has(entry),
+  );
   if (unknown !== undefined) {
     return {
       kind: "refused",
       error: new DatabaseConfigError(
-        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which is not a connection type id. List type ids such as postgres, separated by commas.`,
+        `LIBREDB_ENABLED_PROVIDERS names ${JSON.stringify(unknown)}, which names no engine this LibreDB Studio serves, bundled or from an admitted provider package. List served engine ids such as postgres, separated by commas.`,
       ),
     };
   }
@@ -105,7 +155,11 @@ export function readEnabledProviders(): EnabledProviders {
 /**
  * The engine ids this process may open, or `null` when every provider is enabled (`readEnabledProviders`).
  *
- * @throws DatabaseConfigError naming the entry when an entry is not a connection type id, or when a set value lists none.
+ * @throws DatabaseConfigError naming the entry when an entry names no engine the server's catalog serves, or when a set
+ *   value lists none.
+ * @throws {EnabledProvidersOrderError} As `readEnabledProviders` does, while boot has begun and not installed the
+ *   catalog.
+ * @throws {EnabledProvidersBootUnfinishedError} As `readEnabledProviders` does, after a boot that ended unfinished.
  */
 export function enabledProviderTypes(): readonly string[] | null {
   const enabled = readEnabledProviders();
