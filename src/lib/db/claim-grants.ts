@@ -112,13 +112,12 @@
  * only where the record's grant at the choice of database, `serverLevelAtCatalogChoice`, holds.
  *
  * Each legacy engine's grants are granted once, when this module loads, from its bundled request and its legacy row,
- * and read through `legacyEngineGrants`, which every legacy record holds and the browser's confirmation gate reads by
- * id, until M7. The browser reads every other grant from the engine's entry in the page's engine catalog
- * (src/lib/catalog/client-catalog.ts), never from this module. The server catalog's composer grants an admitted provider
- * package's engine through the same `grantEngineClaims`. The module holds literals, generated data and the register's
- * rows only, and the register's reader compiles no code, so the two browser modules that still load it, the
- * confirmation gate and the published library's records (src/lib/provider-host/legacy-adapter/records.ts, composed when the
- * library's bundle loads), load it as they load the records.
+ * and read through `legacyEngineGrants`, which every legacy record holds. The browser reads every grant from the
+ * engine's entry in the page's engine catalog (src/lib/catalog/client-catalog.ts), never from this module. The server
+ * catalog's composer grants an admitted provider package's engine through the same `grantEngineClaims`. The module holds
+ * literals, generated data and the register's rows only, and the register's reader compiles no code, so the one browser
+ * module that still loads it, the published library's records (src/lib/provider-host/legacy-adapter/records.ts,
+ * composed when the library's bundle loads), loads it as it loads the records.
  */
 import type {
   AgentCredentialFormClaim,

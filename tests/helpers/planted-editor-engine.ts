@@ -17,6 +17,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { bundledClientCatalog } from "./engine-catalog";
 import { composedCapabilities } from "./generator-engine";
 import { admittedFor, admittedManifest } from "./package-catalog";
@@ -83,7 +84,7 @@ export function plantedEditorEngine(): PlantedEditorEngine {
     STUDIO_GRANT_REGISTER,
   );
   const catalog: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable), "planted editor catalog"),
+    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted editor catalog"),
   );
   const engine = catalog.engines.find(({ id }) => id === PLANTED_EDITOR_ENGINE_ID);
   const planted = server.engines.get(PLANTED_EDITOR_ENGINE_ID);
