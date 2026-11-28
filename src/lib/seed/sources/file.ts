@@ -49,7 +49,7 @@ async function loadFile(context: OperatorLoadContext): Promise<OperatorSourceRes
   }
   missingPathsLogged.delete(path);
 
-  const config = parseSeedConfigText(raw, path, seedConfigFormatOf(path));
+  const config = parseSeedConfigText(raw, path, seedConfigFormatOf(path), context.literalValues);
   logger.info("Seed config loaded", {
     route: ROUTE,
     connectionCount: config.connections.length,

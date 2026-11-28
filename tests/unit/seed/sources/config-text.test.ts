@@ -86,7 +86,7 @@ describe("describeIssues", () => {
 
 describe("parseSeedConfigText", () => {
   it("parses and validates a YAML config", () => {
-    const config = parseSeedConfigText(fixtureText("valid-config.yaml"), "/seed/valid.yaml", "yaml");
+    const config = parseSeedConfigText(fixtureText("valid-config.yaml"), "/seed/valid.yaml", "yaml", false);
 
     expect(config.version).toBe("1");
     expect(config.connections.map((conn) => conn.id)).toEqual([
@@ -98,7 +98,7 @@ describe("parseSeedConfigText", () => {
   });
 
   it("parses and validates a JSON config", () => {
-    const config = parseSeedConfigText(fixtureText("valid-config.json"), "/seed/valid.json", "json");
+    const config = parseSeedConfigText(fixtureText("valid-config.json"), "/seed/valid.json", "json", false);
 
     expect(config.connections.map((conn) => conn.id)).toEqual(["test-postgres"]);
   });
@@ -106,7 +106,9 @@ describe("parseSeedConfigText", () => {
   // A parser's message quotes the line it failed on, and in a seed file that line can hold a plaintext password.
   it("says where YAML fails to parse, with the code, the line and the column, and quotes none of it", () => {
     const origin = fixturePath("malformed-secret-config.yaml");
-    const error = sourceErrorOf(() => parseSeedConfigText(fixtureText("malformed-secret-config.yaml"), origin, "yaml"));
+    const error = sourceErrorOf(() =>
+      parseSeedConfigText(fixtureText("malformed-secret-config.yaml"), origin, "yaml", false),
+    );
 
     expect(error.code).toBe("unparseable");
     expect(error.message).toBe(`Failed to parse seed config at ${origin}: BAD_SCALAR_START at line 8, column 15`);
@@ -131,7 +133,7 @@ describe("parseSeedConfigText", () => {
         `    password: !${TEST_PASSWORD}`,
         "",
       ].join("\n");
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/tagged.yaml", "yaml"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/tagged.yaml", "yaml", false));
 
       expect(error.code).toBe("unparseable");
       expect(error.message).toBe(
@@ -148,7 +150,9 @@ describe("parseSeedConfigText", () => {
 
   it("says YAML fails to load without quoting an alias it names", () => {
     const origin = fixturePath("malformed-alias-config.yaml");
-    const error = sourceErrorOf(() => parseSeedConfigText(fixtureText("malformed-alias-config.yaml"), origin, "yaml"));
+    const error = sourceErrorOf(() =>
+      parseSeedConfigText(fixtureText("malformed-alias-config.yaml"), origin, "yaml", false),
+    );
 
     expect(error.code).toBe("unparseable");
     expect(error.message).toBe(`Failed to parse seed config at ${origin}: the file is not valid YAML`);
@@ -157,7 +161,9 @@ describe("parseSeedConfigText", () => {
 
   it("says JSON fails to parse without quoting it", () => {
     const origin = fixturePath("malformed-secret-config.json");
-    const error = sourceErrorOf(() => parseSeedConfigText(fixtureText("malformed-secret-config.json"), origin, "json"));
+    const error = sourceErrorOf(() =>
+      parseSeedConfigText(fixtureText("malformed-secret-config.json"), origin, "json", false),
+    );
 
     expect(error.code).toBe("unparseable");
     expect(error.message).toBe(`Failed to parse seed config at ${origin}: the file is not valid JSON`);
@@ -166,7 +172,7 @@ describe("parseSeedConfigText", () => {
 
   it("names the origin of a config the schema refuses", () => {
     const origin = fixturePath("invalid-config.yaml");
-    const error = sourceErrorOf(() => parseSeedConfigText(fixtureText("invalid-config.yaml"), origin, "yaml"));
+    const error = sourceErrorOf(() => parseSeedConfigText(fixtureText("invalid-config.yaml"), origin, "yaml", false));
 
     expect(error.code).toBe("invalid");
     expect(error.message.startsWith(`Invalid seed config at ${origin}: `)).toBe(true);
@@ -174,7 +180,7 @@ describe("parseSeedConfigText", () => {
 
   it("writes every schema issue with the issue format of describeIssues", () => {
     const text = JSON.stringify({ version: "2", connections: [] });
-    const error = sourceErrorOf(() => parseSeedConfigText(text, "SEED_CONFIG_INLINE", "json"));
+    const error = sourceErrorOf(() => parseSeedConfigText(text, "SEED_CONFIG_INLINE", "json", false));
 
     expect(error.message).toBe(
       'Invalid seed config at SEED_CONFIG_INLINE: version: Invalid input: expected "1"; connections: At least one connection is required',
@@ -183,7 +189,7 @@ describe("parseSeedConfigText", () => {
 
   it("refuses two connections with one id inside one config", () => {
     const text = JSON.stringify({ version: "1", connections: [connection("dup"), connection("dup")] });
-    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/dup.json", "json"));
+    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/dup.json", "json", false));
 
     expect(error.code).toBe("invalid");
     expect(error.message).toBe(
@@ -208,7 +214,7 @@ describe("parseSeedConfigText", () => {
         },
       ],
     });
-    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/refused.json", "json"));
+    const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/refused.json", "json", false));
 
     expect(error.code).toBe("invalid");
     for (const field of ["connections.0.id", "connections.0.type", "connections.0.password", "connections.0.color"]) {
@@ -237,7 +243,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["team-data"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toContain('requires NEXT_PUBLIC_AUTH_PROVIDER="oidc" and OIDC_ROLE_PREFIX to be set');
     });
@@ -250,7 +256,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["team-data"] })],
       });
-      expect(() => parseSeedConfigText(text, "/seed/custom.json", "json")).toThrow(
+      expect(() => parseSeedConfigText(text, "/seed/custom.json", "json", false)).toThrow(
         "NEXT_PUBLIC_AUTH_PROVIDER must be local, oidc or openshift",
       );
     });
@@ -263,7 +269,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["team-data"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toContain('connection "analytics" declares custom role "team-data"');
       expect(error.message).toContain("/seed/custom.json");
@@ -277,19 +283,19 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("pg"), connection("acme", { type: "acmefoo", roles: ["team-data"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toContain('connection "acme" declares custom role "team-data"');
 
       process.env.NEXT_PUBLIC_AUTH_PROVIDER = "oidc";
-      const admitted = parseSeedConfigText(text, "/seed/custom.json", "json");
+      const admitted = parseSeedConfigText(text, "/seed/custom.json", "json", false);
       expect(admitted.unavailable.map((entry) => entry.roles)).toEqual([["team-data"]]);
 
       const reserved = JSON.stringify({
         version: "1",
         connections: [connection("acme", { type: "acmefoo", roles: ["Admin"] })],
       });
-      expect(sourceErrorOf(() => parseSeedConfigText(reserved, "/seed/custom.json", "json")).message).toContain(
+      expect(sourceErrorOf(() => parseSeedConfigText(reserved, "/seed/custom.json", "json", false)).message).toContain(
         'connection "acme" declares reserved role "Admin"',
       );
     });
@@ -302,7 +308,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["team-data"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toContain('connection "analytics" declares custom role "team-data"');
     });
@@ -315,7 +321,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["group-data"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toContain(
         'connection "analytics" declares role "group-data", which does not start with OIDC_ROLE_PREFIX "team-"',
@@ -330,7 +336,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["ADMIN"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toBe(
         'Invalid seed config at /seed/custom.json: connection "analytics" declares reserved role "ADMIN"',
@@ -345,7 +351,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["User"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toBe(
         'Invalid seed config at /seed/custom.json: connection "analytics" declares reserved role "User"',
@@ -360,7 +366,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["admin", "USER"] })],
       });
-      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json"));
+      const error = sourceErrorOf(() => parseSeedConfigText(text, "/seed/custom.json", "json", false));
       expect(error.code).toBe("invalid");
       expect(error.message).toBe(
         'Invalid seed config at /seed/custom.json: connection "analytics" declares reserved role "USER"',
@@ -375,7 +381,7 @@ describe("parseSeedConfigText", () => {
         version: "1",
         connections: [connection("analytics", { roles: ["team-data", "admin"] })],
       });
-      const config = parseSeedConfigText(text, "/seed/custom.json", "json");
+      const config = parseSeedConfigText(text, "/seed/custom.json", "json", false);
       expect(config.connections[0].roles).toEqual(["team-data", "admin"]);
     });
   });
@@ -391,11 +397,13 @@ describe("entriesFromConfig", () => {
       }),
       "/seed/one.json",
       "json",
+      false,
     );
     const withoutDefaults = parseSeedConfigText(
       JSON.stringify({ version: "1", connections: [connection("c")] }),
       "/seed/two.json",
       "json",
+      false,
     );
 
     const shape = (entries: ReturnType<typeof entriesFromConfig>) =>
@@ -418,7 +426,7 @@ describe("entriesFromConfig", () => {
   });
 
   it("leaves every ${ENV} reference for the loader to resolve", () => {
-    const config = parseSeedConfigText(fixtureText("valid-config.yaml"), "/seed/valid.yaml", "yaml");
+    const config = parseSeedConfigText(fixtureText("valid-config.yaml"), "/seed/valid.yaml", "yaml", false);
 
     expect(entriesFromConfig(config, "/seed/valid.yaml", false)[0]?.connection.password).toBe("${TEST_PG_PASSWORD}");
   });
@@ -435,7 +443,7 @@ describe("unavailableFromConfig", () => {
         connection("zeta", { type: "zetadb", environment: "production" }),
       ],
     });
-    const config = parseSeedConfigText(text, "/seed/one.json", "json");
+    const config = parseSeedConfigText(text, "/seed/one.json", "json", false);
 
     expect(entriesFromConfig(config, "/seed/one.json", false).map((entry) => entry.connection.id)).toEqual(["pg"]);
     expect(unavailableFromConfig(config, "/seed/one.json")).toEqual([
@@ -455,6 +463,7 @@ describe("unavailableFromConfig", () => {
       JSON.stringify({ version: "1", connections: [connection("acme", { type: "acmefoo" })] }),
       "/seed/two.json",
       "json",
+      false,
     );
     expect(unavailableFromConfig(config, "/seed/two.json")).toEqual([
       { entry: { id: "acme", name: "Connection acme", type: "acmefoo", roles: ["admin"] }, origin: "/seed/two.json" },

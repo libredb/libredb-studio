@@ -26,6 +26,7 @@ import {
   refuseMcpWithoutAgentCredential,
   refuseMcpWithoutReadRoots,
   refuseReadOnlyWhereOpen,
+  LiteralSeedConfigSchema,
   SeedCatalogBootUnfinishedError,
   SeedCompositionOrderError,
   SeedConnectionSchema,
@@ -2328,6 +2329,51 @@ describe("SeedConfigSchema: a seed of a provider package's engine", () => {
     expect(issues([{ ...ruled, host: "Not A Host!" }])).toEqual([
       ["connections.0.host", 'Seed connection "acme": host is refused: Host is letters, digits, dots and hyphens.'],
     ]);
+  });
+
+  it("a reference is left to resolution only in a field the resolver resolves, and every value is judged whole in literal mode", () => {
+    install("acmeseedliteral", (engine) => {
+      withFieldRules(engine);
+      engine.connection.fields = [...(engine.connection.fields as string[]), "serviceName"];
+      (engine.connection.dialog as Record<string, unknown>).placement = [{ field: "serviceName", where: "advanced" }];
+      (engine.connection.fieldRules as unknown[]).push({
+        field: "serviceName",
+        required: null,
+        format: { pattern: { source: "^[a-z]+$", flags: "" }, sentence: "Service name is lowercase letters." },
+        charRange: null,
+        check: null,
+      });
+    });
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedliteral",
+      host: "acme.internal",
+      user: "acmeuser",
+      roles: ["admin"],
+    };
+    const serviceNameRefusal = [
+      "connections.0.serviceName",
+      'Seed connection "acme": serviceName is refused: Service name is lowercase letters.',
+    ];
+    // serviceName is not a field the resolver resolves (RESOLVABLE_FIELDS in src/lib/seed/credential-resolver.ts), so
+    // reference text there is the literal value the package receives, judged whole as any other literal.
+    expect(issues([{ ...entry, serviceName: "${ACME_SERVICE}" }])).toEqual([serviceNameRefusal]);
+    expect(issues([{ ...entry, serviceName: "${vault:secret/acme#service}" }])).toEqual([serviceNameRefusal]);
+    expect(issues([{ ...entry, serviceName: "acme" }])).toEqual([]);
+    expect(issues([{ ...entry, host: "${ACME_HOST}" }])).toEqual([]);
+
+    // A file read in literal mode (SEED_LITERAL_VALUES) resolves no reference, so every value is judged as written.
+    const literal = (connections: readonly Record<string, unknown>[]) =>
+      (LiteralSeedConfigSchema.safeParse({ version: "1", connections }).error?.issues ?? []).map((issue) => [
+        issue.path.join("."),
+        issue.message,
+      ]);
+    expect(literal([{ ...entry, host: "${ACME_HOST}" }])).toEqual([
+      ["connections.0.host", 'Seed connection "acme": host is refused: Host is letters, digits, dots and hyphens.'],
+    ]);
+    expect(literal([{ ...entry, serviceName: "${ACME_SERVICE}" }])).toEqual([serviceNameRefusal]);
+    expect(literal([entry])).toEqual([]);
   });
 
   it("a field rule's check and a seed check of a package refuse at load, since Studio binds no package function", () => {

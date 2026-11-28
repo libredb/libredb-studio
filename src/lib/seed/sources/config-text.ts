@@ -6,7 +6,7 @@ import { parseDocument, YAMLError } from "yaml";
 import type { ZodError } from "zod";
 import { authProvider } from "@/lib/config/auth-provider";
 import { mergeDefaults } from "../connection-filter";
-import { SeedConfigSchema, type SeedConfig } from "../types";
+import { LiteralSeedConfigSchema, SeedConfigSchema, type SeedConfig } from "../types";
 import { OperatorSourceError, type OperatorEntry, type OperatorUnavailableEntry } from "./types";
 
 export type SeedConfigFormat = "json" | "yaml";
@@ -83,8 +83,16 @@ function validateCustomRoles(config: SeedConfig, origin: string): void {
   }
 }
 
-/** Parses and validates one config text; throws OperatorSourceError("unparseable" | "invalid"). */
-export function parseSeedConfigText(text: string, origin: string, format: SeedConfigFormat): SeedConfig {
+/**
+ * Parses and validates one config text, read in literal mode (SEED_LITERAL_VALUES) or not as `literalValues` says, the
+ * mode the fill reads it in; throws OperatorSourceError("unparseable" | "invalid").
+ */
+export function parseSeedConfigText(
+  text: string,
+  origin: string,
+  format: SeedConfigFormat,
+  literalValues: boolean,
+): SeedConfig {
   let parsed: unknown;
   try {
     parsed = format === "json" ? JSON.parse(text) : parseYAMLText(text);
@@ -92,7 +100,7 @@ export function parseSeedConfigText(text: string, origin: string, format: SeedCo
     const message = `Failed to parse seed config at ${origin}: ${parseFailure(err, format)}`;
     throw new OperatorSourceError("unparseable", message, { cause: err });
   }
-  const result = SeedConfigSchema.safeParse(parsed);
+  const result = (literalValues ? LiteralSeedConfigSchema : SeedConfigSchema).safeParse(parsed);
   if (!result.success) {
     throw new OperatorSourceError("invalid", `Invalid seed config at ${origin}: ${describeIssues(result.error)}`);
   }

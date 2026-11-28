@@ -12,6 +12,9 @@ mock.module("@/lib/logger", () => ({
   logger: { debug, info, warn, error },
 }));
 
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import {
   createFileSource,
   DEFAULT_SEED_CONFIG_PATH,
@@ -19,6 +22,7 @@ import {
   seedConfigPath,
 } from "@/lib/seed/sources/file";
 import { OperatorSourceError } from "@/lib/seed/sources/types";
+import { admittedFor, admittedManifest, withFieldRules } from "../../../helpers/package-catalog";
 
 const FIXTURES = path.resolve(__dirname, "../../../fixtures/seed-connections");
 const NOT_FOUND = "Seed config file not found, seed connections disabled";
@@ -150,6 +154,41 @@ describe("the SEED_CONFIG_PATH source", () => {
 
     expect(result.entries.map((entry) => entry.literal)).toEqual([true, true, true, true]);
     expect(result.entries[0]?.connection.password).toBe("${TEST_PG_PASSWORD}");
+  });
+
+  it("reads a provider package engine's entry in the fill's mode: in literal mode a reference text is judged as written", async () => {
+    const engine = "acmefileliteral";
+    installServerCatalog(
+      composeServerCatalog(
+        [admittedFor(`acme-${engine}`, admittedManifest(engine, withFieldRules))],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const dir = mkdtempSync(path.join(tmpdir(), "libredb-file-source-literal-"));
+    const file = path.join(dir, "seed.json");
+    try {
+      const entry = {
+        id: "acme",
+        name: "Acme",
+        type: engine,
+        host: "${ACME_HOST}",
+        user: "acmeuser",
+        roles: ["admin"],
+      };
+      writeFileSync(file, JSON.stringify({ version: "1", connections: [entry] }));
+      process.env.SEED_CONFIG_PATH = file;
+
+      expect((await load(false)).entries.map((loaded) => loaded.connection)).toEqual([entry]);
+      const error = await sourceErrorOf(() => load(true));
+      expect(error.code).toBe("invalid");
+      expect(error.message).toBe(
+        `Invalid seed config at ${file}: connections.0.host: Seed connection "acme": host is refused: Host is letters, digits, dots and hyphens.`,
+      );
+    } finally {
+      forgetServerCatalog();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("keeps no cache of its own: every load reads the file again", async () => {

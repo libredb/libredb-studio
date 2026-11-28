@@ -17,7 +17,7 @@ import {
   readOnlySeedRefusalIn,
 } from "@/lib/db/credential-warnings";
 import { SEED_ONLY_FIELDS, type SeedOnlyFields, seedOnlyRefusal } from "@/lib/db/connection-fields";
-import { isCredentialReference } from "./credential-resolver";
+import { isCredentialReference, isResolvableSeedField } from "./credential-resolver";
 import { connectionStringFor } from "@/lib/db/connection-string";
 
 // SSLMode matches the union in src/lib/types.ts — NO 'prefer'. Kept in step BY HAND: a zod
@@ -756,16 +756,19 @@ function refuseUnboundSeedCheck(engine: EngineRecord) {
  * The load's refusal of the first field the engine's field rules refuse (docs/providers/CONTRACT.md, clause M-33), read
  * by the dialog's own evaluator over the record's rules (`connectionFieldRuleRefusal` in
  * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, with its sentence framed as
- * the seed check's and the "Nothing was sent." ending cut. A field written as a credential reference names a value the
- * file does not hold: it counts as set for `required` and is matched by no format or length range, while a named check
- * still reads it, and a package's check is one Studio cannot run, which refuses any value. Names the field, never the
- * value.
+ * the seed check's and the "Nothing was sent." ending cut. A credential reference written in a field the resolver
+ * resolves (`isResolvableSeedField`), in a file not read in literal mode (`literalValues`, SEED_LITERAL_VALUES), names a
+ * value the file does not hold: it counts as set for `required` and is matched by no format or length range, while a
+ * named check still reads it, and a package's check is one Studio cannot run, which refuses any value. Every other
+ * value, reference text in a field the resolver never resolves or any value of a file read in literal mode, is the
+ * value the package receives and is judged whole. Names the field, never the value.
  */
-function refuseByFieldRules(engine: EngineRecord) {
+function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
     const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, (field) => {
       const value = values[field];
+      if (literalValues || !isResolvableSeedField(field)) return true;
       return typeof value !== "string" || !isCredentialReference(value);
     });
     if (refusal === undefined) return;
@@ -789,17 +792,23 @@ interface PackageSeedSchema {
   readonly members: ReadonlySet<string>;
 }
 
-/** Each provider package engine's seed schema, composed once per record. */
-const PACKAGE_SEED_SCHEMAS = new WeakMap<EngineRecord, PackageSeedSchema>();
+/**
+ * Each provider package engine's seed schema, composed once per record for a file whose references are resolved and
+ * once for a file read in literal mode.
+ */
+const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<EngineRecord, PackageSeedSchema>>> = {
+  resolved: new WeakMap(),
+  literal: new WeakMap(),
+};
 
 /**
- * The seed schema of `engine`, a provider package's engine, composed from its record when an entry of it is first
- * parsed and kept for the record's life, so a catalog installed later is never answered from an earlier composition:
+ * The seed schema of `engine`, a provider package's engine, for a file read in literal mode or not (`literalValues`),
+ * composed from its record when an entry of it is first parsed in that mode and kept for the record's life, so a catalog installed later is never answered from an earlier composition:
  * - `members`: the common members (`COMMON_SEED_MEMBERS`), the declared connection fields (`connection.fields`) and the
  *   declared seed-only names (`connection.seedOnly.fields`, which need not be among the fields, clause M-11); every
- *   other key an entry writes is refused by its name (`SeedEntrySchema`);
+ *   other key an entry writes is refused by its name (`seedEntrySchema`);
  * - `fields`: `PackageSeedFieldsSchema`, each member checked as `SeedConnectionSchema` checks it;
- * - `entry`: `fields` with the engine's own rules, in this order: its field rules (`refuseByFieldRules`), its seed
+ * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its seed
  *   check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
@@ -808,10 +817,11 @@ const PACKAGE_SEED_SCHEMAS = new WeakMap<EngineRecord, PackageSeedSchema>();
  *   src/lib/mcp/context.ts): a seed of an engine no register row offers to MCP is listed with the exposure refusal, as
  *   the out-of-tree acceptance's MCP step holds (scripts/out-of-tree-acceptance.ts), rather than failing the file.
  */
-function packageSeedSchema(engine: EngineRecord): PackageSeedSchema {
-  const known = PACKAGE_SEED_SCHEMAS.get(engine);
+function packageSeedSchema(engine: EngineRecord, literalValues: boolean): PackageSeedSchema {
+  const schemas = PACKAGE_SEED_SCHEMAS[literalValues ? "literal" : "resolved"];
+  const known = schemas.get(engine);
   if (known !== undefined) return known;
-  const entry = PackageSeedFieldsSchema.superRefine(refuseByFieldRules(engine))
+  const entry = PackageSeedFieldsSchema.superRefine(refuseByFieldRules(engine, literalValues))
     .superRefine(refuseUnboundSeedCheck(engine))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))
@@ -825,7 +835,7 @@ function packageSeedSchema(engine: EngineRecord): PackageSeedSchema {
       ...(engine.connection.seedOnly?.fields ?? []),
     ]),
   });
-  PACKAGE_SEED_SCHEMAS.set(engine, schema);
+  schemas.set(engine, schema);
   return schema;
 }
 
@@ -847,8 +857,9 @@ const isSeedConnection = (entry: SeedEntry): entry is SeedFileConnection =>
 const SeedConnectionFieldsSchema = z.object(SeedConnectionSchema.shape);
 
 /**
- * One entry of `connections`, parsed by the schema its type chooses before any other field is read: an engine an
- * admitted provider package serves (`servedSeedEngine`) by that engine's seed schema (`packageSeedSchema`), a type that
+ * One entry of `connections` of a file read in literal mode or not (`literalValues`), parsed by the schema its type
+ * chooses before any other field is read: an engine an admitted provider package serves (`servedSeedEngine`) by that
+ * engine's seed schema for that mode (`packageSeedSchema`), a type that
  * is text, names no provider and has the shape `UNAVAILABLE_TYPE_SHAPE` allows by `UnavailableSeedEntrySchema`, every
  * other entry by `SeedConnectionSchema`, so a missing, empty, non-text or otherwise shaped type still fails the file
  * with the enum's message. A package engine's entry whose fields parse is also refused for each key it writes that its
@@ -863,99 +874,111 @@ const SeedConnectionFieldsSchema = z.object(SeedConnectionSchema.shape);
  * issues are forwarded with `continue: true` and its fields are what the file's refinements read. Any other refusal
  * stops the parse there, as a field of the wrong type always did.
  */
-const SeedEntrySchema = z.unknown().transform((value, ctx): SeedEntry => {
-  const type = typeof value === "object" && value !== null ? (value as { readonly type?: unknown }).type : undefined;
-  const engine = servedSeedEngine(type);
-  if (engine !== undefined) {
-    const schema = packageSeedSchema(engine);
-    const fields = schema.fields.safeParse(value);
-    const written = typeof value === "object" && value !== null ? Object.keys(value) : [];
-    const undeclared = fields.success ? written.filter((key) => !schema.members.has(key)) : [];
-    if (fields.success) {
-      for (const key of undeclared) {
-        const message = undeclaredMemberRefusal(fields.data.id, engine.id, key);
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key], continue: true });
+const seedEntrySchema = (literalValues: boolean) =>
+  z.unknown().transform((value, ctx): SeedEntry => {
+    const type = typeof value === "object" && value !== null ? (value as { readonly type?: unknown }).type : undefined;
+    const engine = servedSeedEngine(type);
+    if (engine !== undefined) {
+      const schema = packageSeedSchema(engine, literalValues);
+      const fields = schema.fields.safeParse(value);
+      const written = typeof value === "object" && value !== null ? Object.keys(value) : [];
+      const undeclared = fields.success ? written.filter((key) => !schema.members.has(key)) : [];
+      if (fields.success) {
+        for (const key of undeclared) {
+          const message = undeclaredMemberRefusal(fields.data.id, engine.id, key);
+          ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: [key], continue: true });
+        }
       }
+      const connection = schema.entry.safeParse(value);
+      if (connection.success && undeclared.length === 0) return connection.data;
+      for (const issue of connection.error?.issues ?? []) ctx.addIssue({ ...issue, continue: fields.success });
+      return fields.success ? fields.data : z.NEVER;
     }
-    const connection = schema.entry.safeParse(value);
-    if (connection.success && undeclared.length === 0) return connection.data;
-    for (const issue of connection.error?.issues ?? []) ctx.addIssue({ ...issue, continue: fields.success });
+    if (isUnavailableType(type)) {
+      const unavailable = UnavailableSeedEntrySchema.safeParse(value);
+      if (unavailable.success) return unavailable.data;
+      for (const issue of unavailable.error.issues) ctx.addIssue({ ...issue });
+      return z.NEVER;
+    }
+    const connection = SeedConnectionSchema.safeParse(value);
+    if (connection.success) return connection.data;
+    const fields = SeedConnectionFieldsSchema.safeParse(value);
+    for (const issue of connection.error.issues) ctx.addIssue({ ...issue, continue: fields.success });
     return fields.success ? fields.data : z.NEVER;
-  }
-  if (isUnavailableType(type)) {
-    const unavailable = UnavailableSeedEntrySchema.safeParse(value);
-    if (unavailable.success) return unavailable.data;
-    for (const issue of unavailable.error.issues) ctx.addIssue({ ...issue });
-    return z.NEVER;
-  }
-  const connection = SeedConnectionSchema.safeParse(value);
-  if (connection.success) return connection.data;
-  const fields = SeedConnectionFieldsSchema.safeParse(value);
-  for (const issue of connection.error.issues) ctx.addIssue({ ...issue, continue: fields.success });
-  return fields.success ? fields.data : z.NEVER;
-});
+  });
 
-export const SeedConfigSchema = z
-  .object({
-    version: z.literal("1"),
-    defaults: SeedDefaultsSchema.optional(),
-    connections: z.array(SeedEntrySchema).min(1, "At least one connection is required"),
-  })
-  // One issue per repeated id, at the path of its first repeat, so the error names the id. A seed id is a name, not
-  // a value, so naming it is allowed.
-  .superRefine((cfg, ctx) => {
-    const seen = new Set<string>();
-    const reported = new Set<string>();
-    cfg.connections.forEach((conn, index) => {
-      if (!seen.has(conn.id)) {
-        seen.add(conn.id);
-        return;
-      }
-      if (reported.has(conn.id)) return;
-      reported.add(conn.id);
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Connection id "${conn.id}" is declared more than once`,
-        path: ["connections", index, "id"],
+/**
+ * A seed file, its entries parsed by `seedEntrySchema` for a file read in literal mode or not (`literalValues`): the
+ * mode decides only which values a package engine's field rules judge whole (`refuseByFieldRules`).
+ */
+const seedConfigSchema = (literalValues: boolean) =>
+  z
+    .object({
+      version: z.literal("1"),
+      defaults: SeedDefaultsSchema.optional(),
+      connections: z.array(seedEntrySchema(literalValues)).min(1, "At least one connection is required"),
+    })
+    // One issue per repeated id, at the path of its first repeat, so the error names the id. A seed id is a name, not
+    // a value, so naming it is allowed.
+    .superRefine((cfg, ctx) => {
+      const seen = new Set<string>();
+      const reported = new Set<string>();
+      cfg.connections.forEach((conn, index) => {
+        if (!seen.has(conn.id)) {
+          seen.add(conn.id);
+          return;
+        }
+        if (reported.has(conn.id)) return;
+        reported.add(conn.id);
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Connection id "${conn.id}" is declared more than once`,
+          path: ["connections", index, "id"],
+        });
       });
-    });
-  })
-  // Here and not on SeedConnectionSchema, because `defaults.managed` is merged only after parsing
-  // (connection-filter.ts): the effective value is the connection's own, else the default, else true,
-  // the precedence mergeDefaults and filterByRoles apply.
-  .superRefine((cfg, ctx) => {
-    cfg.connections.forEach((conn, index) => {
-      if (!isSeedConnection(conn) || conn.readOnly !== true) return;
-      if ((conn.managed ?? cfg.defaults?.managed ?? true) === true) return;
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: unmanagedReadOnlyMessage(conn.managed === undefined),
-        path: ["connections", index, "readOnly"],
+    })
+    // Here and not on SeedConnectionSchema, because `defaults.managed` is merged only after parsing
+    // (connection-filter.ts): the effective value is the connection's own, else the default, else true,
+    // the precedence mergeDefaults and filterByRoles apply.
+    .superRefine((cfg, ctx) => {
+      cfg.connections.forEach((conn, index) => {
+        if (!isSeedConnection(conn) || conn.readOnly !== true) return;
+        if ((conn.managed ?? cfg.defaults?.managed ?? true) === true) return;
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: unmanagedReadOnlyMessage(conn.managed === undefined),
+          path: ["connections", index, "readOnly"],
+        });
       });
-    });
-  })
-  // Here for the reason the read-only refusal above is: the effective managed value needs `defaults`.
-  .superRefine((cfg, ctx) => {
-    cfg.connections.forEach((conn, index) => {
-      if (!isSeedConnection(conn)) return;
-      const field = AGENT_FIELDS.find((name) => conn[name] !== undefined);
-      if (field === undefined) return;
-      if ((conn.managed ?? cfg.defaults?.managed ?? true) === true) return;
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: unmanagedAgentCredentialMessage(conn.managed === undefined),
-        path: ["connections", index, field],
+    })
+    // Here for the reason the read-only refusal above is: the effective managed value needs `defaults`.
+    .superRefine((cfg, ctx) => {
+      cfg.connections.forEach((conn, index) => {
+        if (!isSeedConnection(conn)) return;
+        const field = AGENT_FIELDS.find((name) => conn[name] !== undefined);
+        if (field === undefined) return;
+        if ((conn.managed ?? cfg.defaults?.managed ?? true) === true) return;
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: unmanagedAgentCredentialMessage(conn.managed === undefined),
+          path: ["connections", index, field],
+        });
       });
-    });
-  })
-  // The parsed entries, split: `connections` holds every entry whose type is a bundled type id or an engine an admitted
-  // provider package serves, in file order, and `unavailable` every entry whose type names no provider (FND-1), in file
-  // order, so no consumer of `connections` meets an entry it cannot open.
-  .transform(({ connections, ...config }) => ({
-    ...config,
-    connections: connections.filter(isSeedConnection),
-    unavailable: connections.filter((entry): entry is UnavailableSeedEntry => !isSeedConnection(entry)),
-  }));
+    })
+    // The parsed entries, split: `connections` holds every entry whose type is a bundled type id or an engine an admitted
+    // provider package serves, in file order, and `unavailable` every entry whose type names no provider (FND-1), in file
+    // order, so no consumer of `connections` meets an entry it cannot open.
+    .transform(({ connections, ...config }) => ({
+      ...config,
+      connections: connections.filter(isSeedConnection),
+      unavailable: connections.filter((entry): entry is UnavailableSeedEntry => !isSeedConnection(entry)),
+    }));
+
+/** A seed file whose `${ENV}` and `${vault:...}` references are resolved, as it is read while SEED_LITERAL_VALUES is off. */
+export const SeedConfigSchema = seedConfigSchema(false);
+
+/** A seed file read in literal mode (SEED_LITERAL_VALUES): no reference in it is resolved, so every value is judged as written. */
+export const LiteralSeedConfigSchema = seedConfigSchema(true);
 
 export type SeedConnection = z.infer<typeof SeedConnectionSchema>;
 export type SeedDefaults = z.infer<typeof SeedDefaultsSchema>;

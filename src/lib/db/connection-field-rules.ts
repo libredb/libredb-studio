@@ -73,9 +73,9 @@ export function connectionFieldRefusal(
 /**
  * The first refusal of the engine's `fieldRules` for `values`, as `connectionFieldRefusal` reads it, with the field it
  * refuses, or `undefined` when every declared check passes. A field `judged` answers false for is checked by its
- * `required` and its named check only, never by its format or its length range: the seed load hands it a field written
- * as a credential reference, which names a value the file does not hold (src/lib/seed/types.ts). Every field is judged
- * whole when `judged` is left out.
+ * `required` and its named check only, never by its format or its length range: the seed load hands it a credential
+ * reference in a field the resolver resolves, in a file not read in literal mode, which names a value the file does not
+ * hold (`refuseByFieldRules` in src/lib/seed/types.ts). Every field is judged whole when `judged` is left out.
  */
 export function connectionFieldRuleRefusal(
   config: FieldRuleSpec,
