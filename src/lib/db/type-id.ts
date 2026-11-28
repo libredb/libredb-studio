@@ -21,6 +21,10 @@
  * sentence. Other reads are still by bare index, of other per-engine tables and of some of these (the VS Code backend's
  * `CONNECTION_FORM` reads), so a new per-engine lookup is not covered by this module unless it calls it.
  *
+ * The refusal sentences live in ./type-id-sentences, which this module re-exports, so the browser's engine catalog store
+ * (src/lib/catalog/client-catalog.ts) states the same sentences against the catalog the server serves without loading
+ * this module's closed set.
+ *
  * `compatibility.ts` never imports this module: the set below is built from `SHIPPED_DATABASE_TYPES` as this module
  * loads, so a value import back would throw a `ReferenceError` whenever `compatibility.ts` loads first. So no checked
  * accessor can live there: its tables are checked where they are read, through `typeIdRow`.
@@ -29,40 +33,15 @@
  * catalog's generated `Record<DatabaseType, CatalogEntry>`, so this module has no list of its own. Membership is a
  * `Set` lookup, so a prototype key such as `"constructor"` is unknown rather than answered by `Object.prototype`.
  */
-import { quoteOneLine } from "@/lib/one-line-quote";
 import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
 import { type TypeIdRefusal, UnknownProviderError } from "./errors";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "./type-id-sentences";
 
 export type { TypeIdRefusal } from "./errors";
+export { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, quoteTypeId, unknownTypeSentence } from "./type-id-sentences";
 
 const TYPE_IDS: ReadonlySet<string> = new Set(SHIPPED_DATABASE_TYPES);
-
-/** The refusal of a connection whose `type` is missing, `null` or empty. */
-export const ABSENT_TYPE_SENTENCE = "This connection names no type, so no provider in this LibreDB Studio can open it.";
-
-/**
- * The refusal of a connection whose `type` is present and not a string: a number, a boolean, an array or an object.
- * It quotes nothing, so a value that is not text is never repeated in a sentence or a log line.
- */
-export const MALFORMED_TYPE_SENTENCE =
-  "This connection's type is not text, so it is not a type id, and no provider in this LibreDB Studio can open it.";
-
-/**
- * A type value quoted for a sentence or a log line by `quoteOneLine` (src/lib/one-line-quote.ts): one line, in reading
- * order, not truncated.
- */
-export function quoteTypeId(typeId: string): string {
-  return quoteOneLine(typeId);
-}
-
-/**
- * The refusal of a connection whose `type` names no provider, with the value quoted by `quoteTypeId`. The error that
- * carries it keeps the value as given in `typeId`.
- */
-export function unknownTypeSentence(typeId: string): string {
-  return `No provider for the connection type ${quoteTypeId(typeId)} is installed in this LibreDB Studio.`;
-}
 
 /** Whether `value` is exactly one of the type ids this Studio has a provider for. */
 export function isDatabaseType(value: unknown): value is DatabaseType {
