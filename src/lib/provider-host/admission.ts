@@ -15,9 +15,10 @@
  *    declarations by (`PROVIDER_SCHEMA_INVALID`, the first refusal's rule and pointer and the count of the rest, never
  *    a key), then the names only Studio's tables give meaning to, each engine's explain format, query dialect, query
  *    language, Monaco language and, where the engine states SQL text, formatter language held to the tables the caller
- *    hands in (`./held-names`): a name none holds is `PROVIDER_SCHEMA_INVALID`, `value-not-allowed` at its pointer with
- *    the count of the other unheld names, the answer the schema gave while it listed Studio's names, never the name;
- *    the manifest admitted is deep-frozen;
+ *    hands in (`./held-names`), and each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL
+ *    writing functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
+ *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
+ *    listed Studio's names, never the name; the manifest admitted is deep-frozen;
  * 4. its engine ids and its name: an engine id the legacy adapter serves (`LEGACY_ENGINE_IDS`, the ids of Studio's
  *    bundled engines), the package name the legacy adapter serves them under (`LEGACY_SOURCE_NAME`,
  *    `legacy-package`), an engine id that is an own key of `Object.prototype` (a table keyed by plain object would
@@ -60,7 +61,8 @@
  * (C-93). Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
  * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It binds
  * no named function through any of Studio's function tables and reads no table keyed by engine id: a function name is
- * read for its form by the schema only, and the held names are tables keyed by name that boot hands in.
+ * read for its form by the schema only, but a name in `sqlWriting`, which is also read against the SDK's vocabulary of
+ * Studio's shared SQL writing functions, and the held names are tables keyed by name that boot hands in.
  *
  * A host defect is thrown, never answered as a refusal: a validator for another contract than `HOST_CONTRACT`, a
  * loader option out of its range (the loader's TypeError), and a filesystem error without an errno code.
@@ -76,6 +78,7 @@ import {
   type ProviderManifest,
 } from "@libredb/provider-sdk/manifest";
 import { type HeldNames, unheldNamePointers } from "./held-names";
+import { unsharedSqlWritingPointers } from "./sql-writing-names";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "./legacy-adapter/identity";
 import {
   type ArtifactFile,
@@ -230,7 +233,8 @@ function listed(pkg: VerifiedPackage, relative: string): ArtifactFile | undefine
 }
 
 /**
- * The package's manifest, read, bound to the listing, admitted by the validator and by `heldNames`, deep-frozen.
+ * The package's manifest, read, bound to the listing, admitted by the validator, by `heldNames` and by the shared SQL
+ * writing vocabulary, deep-frozen.
  */
 function admitManifest(pkg: VerifiedPackage, validator: ManifestValidator, heldNames: HeldNames): ProviderManifest {
   const file = listed(pkg, MANIFEST_FILE_NAME);
@@ -253,8 +257,11 @@ function admitManifest(pkg: VerifiedPackage, validator: ManifestValidator, heldN
     if (first.code === "PROVIDER_CONTRACT_UNSUPPORTED") throw new Refused(contractRefusal(pkg, HOST_CONTRACT));
     throw new Refused(schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1));
   }
+  // Per engine, its unheld names, then its SQL writing names outside Studio's shared functions.
   const unheld = verdict.manifest.engines.flatMap((engine, index) =>
-    unheldNamePointers(engine, heldNames).map((pointer) => `/engines/${index}${pointer}`),
+    [...unheldNamePointers(engine, heldNames), ...unsharedSqlWritingPointers(engine)].map(
+      (pointer) => `/engines/${index}${pointer}`,
+    ),
   );
   const [pointer] = unheld;
   if (pointer !== undefined) throw new Refused(schemaRefusal(pkg, "value-not-allowed", pointer, unheld.length - 1));

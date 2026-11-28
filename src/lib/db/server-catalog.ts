@@ -33,6 +33,10 @@
  *   declaration with the projections Studio's generator projects its own declarations with, the grammar null where
  *   the declaration states no SQL text, and for a legacy engine from Studio's committed tables, never from a
  *   declaration read at run time;
+ * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
+ *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
+ *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
+ *   readers move to it as the browser and the server read SQL writing from the engine catalog;
  * - `grants`: Studio's grant of each claim, the agent overlay's claim that its catalog read is a command among them,
  *   and of the four host facts it reads from no declaration, `grantEngineClaims` (./claim-grants) against the
  *   engine's row of the grant register: a legacy engine's legacy row, a package engine's row keyed by its
@@ -147,6 +151,7 @@ import type {
   TlsMode,
 } from "@libredb/provider-sdk/manifest";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { StatementReading } from "@/lib/sql/dangerous-query";
@@ -301,8 +306,8 @@ export interface EngineOffers {
 
 /**
  * Studio's record of one engine the server serves, legacy or package alike; see the module's docblock for each
- * member. It holds the connection form and the connection string only as declared data in `client`, and no SQL
- * writing, migration DDL or SQL generator form.
+ * member. It holds the connection form and the connection string only as declared data in `client`, SQL writing only
+ * as `sqlWriting` states, and no migration DDL or SQL generator form.
  */
 export interface EngineRecord {
   readonly id: EngineId;
@@ -324,6 +329,14 @@ export interface EngineRecord {
    * (`buildQueryEvent` in src/lib/query-events/build.ts).
    */
   readonly statementGrammar: SqlGrammar | null;
+  /**
+   * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): for a legacy engine, its row of Studio's
+   * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's
+   * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names, so it equals a
+   * legacy engine's composition of the same names; null for a package whose declaration states `sqlWriting` as null.
+   * No server reader reads it yet: the readers that read SQL writing by type move to it with the engine catalog.
+   */
+  readonly sqlWriting: SqlWritingSpec | null;
   /**
    * The engine's statement language row, or null where its statements are SQL, or where it states no SQL text and no
    * statement language data: what the confirmation gate reads beside the statement grammar, through the reading of the

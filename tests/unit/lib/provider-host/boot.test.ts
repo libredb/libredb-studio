@@ -239,6 +239,40 @@ describe("boot admission", () => {
     });
   });
 
+  test("a package naming an SQL writing function outside Studio's shared functions is logged with PROVIDER_SCHEMA_INVALID and serves no engine", async () => {
+    const providers = freshProviders();
+    // A generated name of the function name's form, so it is no engine id and none of Studio's shared functions.
+    const own = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const [unshared] = writePackages(providers, [
+      {
+        engine: (engine) => {
+          (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = own;
+        },
+      },
+    ]) as [Written];
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.filter(([message]) => message.includes(unshared.name));
+      expect(lines).toEqual([
+        [
+          `${named("PROVIDER_SCHEMA_INVALID", unshared)}its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlWriting/quoteIdentifier`,
+          { route: "provider-boot" },
+        ],
+      ]);
+      expect(JSON.stringify(lines).includes(own)).toBe(false);
+    } finally {
+      logs.restore();
+    }
+    expect<unknown>(serverEngine(unshared.id)).toEqual({
+      kind: "unavailable",
+      id: unshared.id,
+      codes: ["PROVIDER_SCHEMA_INVALID"],
+    });
+    expect(admitted().map((entry) => entry.name)).not.toContain(unshared.name);
+  });
+
   test("an unreadable lock exits 1 with a named line", async () => {
     const cases: [string, (providers: string) => void, string][] = [
       [
