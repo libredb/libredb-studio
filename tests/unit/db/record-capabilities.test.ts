@@ -24,6 +24,7 @@ import type { DatabaseType } from "@/lib/types";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import {
   heldDialect,
+  PLANTED_BARE_MODEL,
   PLANTED_CAPABILITY_ENGINES,
   PLANTED_MASKING_EXEMPTION,
   PLANTED_RICH_MODEL,
@@ -358,6 +359,23 @@ describe("record capabilities", () => {
         STATEMENTS.filter((statement) => shouldRefreshSchema(statement, answer.schemaRefreshPattern)),
       ]).toEqual([id, []]);
     }
+  });
+
+  test("a package engine whose declared model states no object kinds gets capabilities with no objectKinds member, its absence reading as no kinds", () => {
+    const planted = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.bare);
+    // The SDK admits the model, and the session declares it: the model is stated, not absent.
+    const declared = declaredSessionModel(planted);
+    expect(declared).toStrictEqual(PLANTED_BARE_MODEL);
+    expect(declared?.objectKinds).toEqual([]);
+    const answer = recordCapabilities(planted, declared);
+    expect(Object.hasOwn(answer, "objectKinds")).toBe(false);
+    expect(answer).toStrictEqual({
+      queryLanguage: "sql",
+      supportsExplain: false,
+      ...NOT_OFFERED,
+    } as ProviderCapabilities);
+    // The capability form reads back as the declared model.
+    expect(declaredObjectModel(answer)).toStrictEqual(PLANTED_BARE_MODEL);
   });
 
   test("a record whose query language, dialect or explain format Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {

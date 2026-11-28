@@ -12,6 +12,7 @@
  *   scope and a masked kind;
  * - `acmecapstree`: an object model of one container level and one writable relation kind with columns, the one the
  *   component tests render;
+ * - `acmecapsbare`: an object model stating no container level and no object kind, every member at its absence;
  * - `acmecapsmasked`: a masking exemption, requested by its declaration and granted by its register row;
  * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL.
  *
@@ -46,6 +47,7 @@ export const PLANTED_CAPABILITY_ENGINES = Object.freeze({
   dialect: "acmecapsdialect",
   modelled: "acmecapsmodelled",
   tree: "acmecapstree",
+  bare: "acmecapsbare",
   masked: "acmecapsmasked",
   nosql: "acmecapsnosql",
 });
@@ -138,6 +140,9 @@ export const PLANTED_TREE_MODEL: ObjectModel = modelOf({
   objectKinds: [kindOf("item", "relation", { hasColumns: true, acceptsRowWrites: true })],
 });
 
+/** The model `acmecapsbare` declares: no container level and no object kind, every member at its absence. */
+export const PLANTED_BARE_MODEL: ObjectModel = modelOf({});
+
 /** The name and row of the first query dialect Studio holds, read at run time. */
 export function heldDialect() {
   const name = STUDIO_HELD_NAMES.queryDialects[0] as keyof typeof BUNDLED_QUERY_DIALECTS;
@@ -198,6 +203,7 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
     admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
     admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL)),
     admittedFor("acme-caps-tree", admittedManifest(ids.tree, declaring(PLANTED_TREE_MODEL))),
+    admittedFor("acme-caps-bare", admittedManifest(ids.bare, declaring(PLANTED_BARE_MODEL))),
     masked,
     admittedFor(
       "acme-caps-nosql",
