@@ -10,6 +10,16 @@
  * And the app's own pages and components never reach the published library's catalog, composed when its bundle loads
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
+ * And no client module composes a statement language declared as data (issue #2678): none reaches a language's agent,
+ * MCP or request-form data, that is the statement language data (src/lib/db/engine-catalog/
+ * statement-language.generated.ts) or a composer of a declared language's facets or registries (src/lib/agent/
+ * languages/declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts, and
+ * src/lib/db/operations/declared-request-form.ts), but
+ * through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
+ * only shrinks, as the grant crossings' is. A declared language's words reach the browser composed by the server in
+ * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
+ * compiles a confirmation part the catalog entry serves, and holds no language's agent, MCP or request-form data.
+ *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
  * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
  * module that wraps a published catalog reader, and that module imports the library's catalog itself, to render the
@@ -66,6 +76,26 @@ const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
   "src/lib/provider-host/legacy-adapter/records.ts": {
     reason: "the published library's catalog is composed from the legacy records when its bundle loads",
     removedBy: "M6, which composes the library's catalog when the library is built",
+    onlyImporter: LIBRARY_CATALOG,
+  },
+};
+
+/** A language's agent, MCP or request-form data, and the composers of a declared language's facets from it. */
+const LANGUAGE_DATA_MODULES: readonly string[] = [
+  "src/lib/db/engine-catalog/statement-language.generated.ts",
+  "src/lib/agent/languages/declared-client.ts",
+  "src/lib/agent/languages/declared-registry.ts",
+  "src/lib/agent/languages/declared-server.ts",
+  "src/lib/agent/languages/declared-mcp.ts",
+  "src/lib/db/operations/declared-request-form.ts",
+];
+
+/** The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it. */
+const PENDING_LANGUAGE_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
+  "src/lib/provider-host/legacy-adapter/records.ts": {
+    reason: "the published library's catalog is composed from the legacy records, which compile each row from the data",
+    removedBy:
+      "M6, which composes the library's catalog when the library is built, or item 9, which deletes the data module",
     onlyImporter: LIBRARY_CATALOG,
   },
 };
@@ -223,6 +253,41 @@ function grantCrossings(
   return findings.sort();
 }
 
+/**
+ * Every crossing of the walk from `entries` that `pending` does not allow, sorted: an unlisted importer of a module of
+ * `targets`, a listed importer the walk does not reach or that imports none of them, and a listed module with an only
+ * importer imported by any module but its one.
+ */
+function languageCrossings(
+  tree: Tree,
+  workspace: Workspace,
+  entries: readonly string[],
+  targets: readonly string[],
+  pending: Readonly<Record<string, PendingCrossing>>,
+): string[] {
+  const reached = walk(tree, workspace, entries);
+  const findings: string[] = [];
+  for (const target of targets) {
+    for (const importer of importersOf(reached, (file) => file === target)) {
+      if (Object.hasOwn(pending, importer)) continue;
+      findings.push(`${importer} imports ${target}, reached by ${pathTo(reached, importer)}`);
+    }
+  }
+  const crossing = importersOf(reached, (file) => targets.includes(file));
+  for (const [listed, entry] of Object.entries(pending)) {
+    if (!crossing.includes(listed)) {
+      findings.push(`${listed} is a pending crossing the walk does not find: delete its entry`);
+      continue;
+    }
+    if (entry.onlyImporter === undefined) continue;
+    const importers = importersOf(reached, (file) => file === listed);
+    if (importers.join() !== entry.onlyImporter) {
+      findings.push(`${listed} is imported by ${importers.join(", ")}, not by ${entry.onlyImporter} alone`);
+    }
+  }
+  return findings.sort();
+}
+
 /** Every module under src/app and src/components that reaches the library's catalog, with its path, sorted. */
 function libraryCatalogReaches(tree: Tree, workspace: Workspace): string[] {
   const entries = clientEntries(tree).filter(
@@ -314,6 +379,27 @@ describe("the browser's import graph", () => {
     const tree = repositoryTree();
     expect(libraryCatalogReaches(tree, repositoryWorkspace())).toEqual([]);
     expect(tree.has(LIBRARY_CATALOG)).toBe(true);
+  }, 60_000);
+
+  test("no client module reaches a language's agent, MCP or request-form data", () => {
+    const tree = repositoryTree();
+    const workspace = repositoryWorkspace();
+    const entries = clientEntries(tree);
+    expect(languageCrossings(tree, workspace, entries, LANGUAGE_DATA_MODULES, PENDING_LANGUAGE_CROSSINGS)).toEqual([]);
+    // Vacuity: every target is a tracked module, and the walk reaches the listed crossing and through it the data.
+    for (const target of LANGUAGE_DATA_MODULES) expect([target, tree.has(target)]).toEqual([target, true]);
+    const reached = walk(tree, workspace, entries);
+    for (const listed of Object.keys(PENDING_LANGUAGE_CROSSINGS)) expect(reached.parent.has(listed)).toBe(true);
+    expect(reached.parent.has("src/lib/db/engine-catalog/statement-language.generated.ts")).toBe(true);
+    // With the library's entries set apart, the app's pages reach none of the targets: they compose no declared
+    // language. The statement language row module is allowed, and the app reaches it.
+    const app = walk(
+      tree,
+      workspace,
+      entries.filter((entry) => !entry.startsWith("src/workspace/")),
+    );
+    expect(LANGUAGE_DATA_MODULES.filter((target) => app.parent.has(target))).toEqual([]);
+    expect(app.parent.has("src/lib/db/statement-language-row.ts")).toBe(true);
   }, 60_000);
 
   test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {
@@ -408,6 +494,66 @@ describe("the walk reads value imports the way the build does", () => {
       "src/components/r.ts is imported by src/components/b.ts, src/components/c.ts, not by src/components/b.ts alone",
     ]);
     expect(crossings({ ...library, "src/components/c.ts": "export {};" }, only)).toEqual([]);
+  });
+
+  test("a client module that reaches a language's data by value is a crossing by name; a type import, the row module and a listed crossing are none", () => {
+    const DATA = "src/lib/db/engine-catalog/statement-language.generated.ts";
+    const COMPOSER = "src/lib/agent/languages/declared-client.ts";
+    const ROW = "src/lib/db/statement-language-row.ts";
+    const base = {
+      [DATA]: "export const BUNDLED_STATEMENT_LANGUAGE_DATA = {};",
+      [COMPOSER]: "export const clientPacksOf = 1;",
+      [ROW]: "export const statementLanguageRow = 1;",
+    };
+    const language = (modules: Record<string, string>, pending: Readonly<Record<string, PendingCrossing>> = {}) => {
+      const tree = planted({ ...base, ...modules });
+      return languageCrossings(tree, WORKSPACE, clientEntries(tree), [DATA, COMPOSER], pending);
+    };
+    // A client module that imports the data or a composer by value, directly or through a module, is a finding.
+    expect(
+      language({
+        "src/components/a.tsx": '"use client";\nimport { b } from "../lib/b";',
+        "src/lib/b.ts":
+          'export { BUNDLED_STATEMENT_LANGUAGE_DATA as b } from "./db/engine-catalog/statement-language.generated";',
+        "src/components/c.tsx":
+          '"use client";\nimport { declaredAgentLanguages } from "@/lib/agent/languages/declared-client";',
+      }),
+    ).toEqual([
+      `src/components/c.tsx imports ${COMPOSER}, reached by src/components/c.tsx`,
+      `src/lib/b.ts imports ${DATA}, reached by src/components/a.tsx -> src/lib/b.ts`,
+    ]);
+    // A type-only import is erased, and the row module is no target.
+    expect(
+      language({
+        "src/components/a.tsx": '"use client";\nimport type { X } from "@/lib/agent/languages/declared-client";',
+        "src/components/b.tsx":
+          '"use client";\nimport { statementLanguageRow } from "@/lib/db/statement-language-row";',
+      }),
+    ).toEqual([]);
+    // A listed crossing passes; a listed one the walk does not find is stale.
+    const entry = { "src/components/a.tsx": '"use client";\nimport "@/lib/agent/languages/declared-client";' };
+    const listed = { "src/components/a.tsx": { reason: "planted", removedBy: "planted" } };
+    expect(language(entry, listed)).toEqual([]);
+    expect(language({ "src/components/a.tsx": '"use client";' }, listed)).toEqual([
+      "src/components/a.tsx is a pending crossing the walk does not find: delete its entry",
+    ]);
+    // A listed crossing with an only importer imported by a second module fails.
+    const only = {
+      "src/components/r.ts": { reason: "planted", removedBy: "planted", onlyImporter: "src/components/b.ts" },
+    };
+    expect(
+      language(
+        {
+          "src/components/a.tsx": '"use client";\nimport "./b";\nimport "./c";',
+          "src/components/b.ts": 'import "./r";',
+          "src/components/c.ts": 'import "./r";',
+          "src/components/r.ts": 'import "@/lib/db/engine-catalog/statement-language.generated";',
+        },
+        only,
+      ),
+    ).toEqual([
+      "src/components/r.ts is imported by src/components/b.ts, src/components/c.ts, not by src/components/b.ts alone",
+    ]);
   });
 
   test("the grant reader's import of the register and the register's own imports are no crossing", () => {
