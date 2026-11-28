@@ -229,7 +229,7 @@ describe("planted violations fail by name", () => {
   });
 
   test.each([
-    ["an alias", "@/lib/db/providers/stream/kafka/client"],
+    ["an alias", "@/lib/db/providers/stream/acmequeue/client"],
     ["a relative path", "../../providers/sql/postgres"],
   ])("a graph file importing a provider through %s", (_, specifier) => {
     const found = violations(`${GRAPH}/bolt/uri.ts`, `import x from "${specifier}";`);
@@ -308,7 +308,7 @@ describe("planted violations fail by name", () => {
   });
 
   test("the Neo4j provider importing another provider", () => {
-    expect(violations(provider, 'import { x } from "../../stream/kafka/client";')).toEqual([
+    expect(violations(provider, 'import { x } from "../../stream/acmequeue/client";')).toEqual([
       expect.stringContaining("another provider directory"),
     ]);
     expect(violations(provider, 'import { x } from "@/lib/db/providers/base-provider";')).toEqual([

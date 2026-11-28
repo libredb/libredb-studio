@@ -57,15 +57,6 @@ import {
 } from "@/lib/db/providers/keyvalue/etcd/objects";
 import { prefixRangeEnd } from "@/lib/db/providers/keyvalue/etcd/keys";
 import { MODBUS_NO_MAP_INVENTORY_SENTENCE, ModbusProvider } from "@/lib/db/providers/industrial/modbus/index";
-import {
-  countObjects as countKafkaObjects,
-  describeObjects as describeKafkaObjects,
-  KAFKA_CONTAINER_LEVELS,
-  KAFKA_OBJECT_KINDS,
-  KAFKA_TOPIC_LIST_CAP,
-  listObjects as listKafkaObjects,
-  type ObjectsClient as KafkaObjectsClient,
-} from "@/lib/db/providers/stream/kafka/objects";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
@@ -2375,93 +2366,90 @@ describe("captureContextSnapshot — the object surface that says what each entr
   });
 
   /**
-   * KM1 of the Kafka provider (#1088, spec 4.3 and 11). Its topic listing is capped at 2,000
-   * names, and past the cap its bulk read reports the cap as `truncated`, as the contract
-   * requires. This walk stops at the first truncated batch, so past the cap plan mode grounds
-   * topics and nothing else: a stated limit, not one the declaration order can fix without
-   * reordering the tree. Both arms run through the real walk over the Kafka module's own
-   * declaration, counts, listings and bulk reads, since no live fixture reaches 2,000 topics.
+   * A provider whose listing of its first kind is capped, and whose bulk read past the cap reports the cap as
+   * `truncated`, as the contract requires. This walk stops at the first truncated batch, so past the cap plan mode
+   * grounds that kind and nothing else: a stated limit, not one the declaration order can fix without reordering the
+   * tree. The provider is planted: its kinds, cap and columns are this file's, its sentences generated at run time.
    */
-  async function kafkaHarness(topicCount: number): Promise<ObjectHarness> {
-    const names = Array.from({ length: topicCount }, (_unused, index) => `topic_${String(index).padStart(5, "0")}`);
-    const unread = async (): Promise<never> => {
-      throw new Error("the inventory walk reads no offsets, configs or group descriptions");
+  const CAPPED_KINDS: readonly ObjectKindSpec[] = [
+    { id: "acmeitem", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true },
+    { id: "acmegroup", role: "group", label: "Group", labelPlural: "Groups" },
+    { id: "acmenode", role: "config", label: "Node", labelPlural: "Nodes" },
+  ];
+  const LISTING_CAP = 5;
+  const ITEM_COLUMNS: readonly ColumnSchema[] = [
+    { name: "acmeseq", type: "integer", nullable: false, isPrimary: false },
+    { name: "acmebody", type: "json", nullable: true, isPrimary: false },
+  ];
+
+  function cappedHarness(objectCount: number): {
+    readonly harness: ObjectHarness;
+    readonly sampledFrom: string;
+    readonly reason: string;
+  } {
+    const sampledFrom = `one listing capped ${crypto.randomUUID()}`;
+    const reason = `the listing is ${sampledFrom}`;
+    const names = Array.from({ length: objectCount }, (_unused, index) => `acmeitem_${String(index).padStart(3, "0")}`);
+    const capped = names.length > LISTING_CAP;
+    const items = names.slice(0, LISTING_CAP);
+    const listed: Record<string, readonly DatabaseObject[]> = {
+      acmeitem: items.map((name) => ({ path: [name], name, kind: "acmeitem" })),
+      acmegroup: [{ path: ["acmegroup-a"], name: "acmegroup-a", kind: "acmegroup" }],
+      // Addressed by its id, listed under a name that is its label.
+      acmenode: ["1", "2"].map((id) => ({ path: [id], name: `${id} acme-host-${id}`, kind: "acmenode" })),
     };
-    const client: KafkaObjectsClient = {
-      listTopics: async () => names,
-      metadata: async (topics) => ({
-        clusterId: "c",
-        controllerId: 1,
-        brokers: [
-          { nodeId: 1, host: "b1", port: 9092, rack: null },
-          { nodeId: 2, host: "b2", port: 9092, rack: null },
-        ],
-        topics: (topics ?? names).map((name) => ({ name, id: name, partitions: [] })),
+    const harness = objectHarness({
+      kinds: CAPPED_KINDS,
+      containerLevels: [],
+      counts: () => ({
+        acmeitem: capped ? { count: items.length, sampledFrom } : { count: items.length },
+        acmegroup: { count: 1 },
+        acmenode: { count: 2 },
       }),
-      listGroups: async () => [{ groupId: "billing", state: "Stable", groupType: "classic", protocolType: "consumer" }],
-      offsets: unread,
-      topicConfigs: unread,
-      brokerConfigs: unread,
-      describeGroup: unread,
-      committedOffsets: unread,
-    };
-    const counts = await countKafkaObjects(client, []);
-    const listed = new Map(
-      await Promise.all(
-        KAFKA_OBJECT_KINDS.map(async (kind) => [kind.id, await listKafkaObjects(client, [], kind.id)] as const),
-      ),
-    );
-    return objectHarness({
-      kinds: KAFKA_OBJECT_KINDS,
-      containerLevels: KAFKA_CONTAINER_LEVELS,
-      counts: () => counts,
-      objects: (_container, kind) => listed.get(kind) ?? [],
-      describeObjects: (container, kind, limit) => describeKafkaObjects(client, container, kind, limit),
+      objects: (_container, kind) => listed[kind] ?? [],
+      describeObjects: async (_container, kind) => {
+        if (kind !== "acmeitem") return { details: [] };
+        const details = items.map((name) => ({
+          path: [name],
+          columns: [...ITEM_COLUMNS],
+          indexes: [],
+          foreignKeys: [],
+        }));
+        return capped ? { details, truncated: { limit: items.length, reason } } : { details };
+      },
     });
+    return { harness, sampledFrom, reason };
   }
 
-  test("Kafka past its topic cap: the walk grounds topics only and says why, in the provider's sentence", async () => {
-    const harness = await kafkaHarness(KAFKA_TOPIC_LIST_CAP + 1);
+  test("past its listing cap: the walk grounds the first kind only and says why, in the provider's sentence", async () => {
+    const { harness, sampledFrom, reason } = cappedHarness(LISTING_CAP + 1);
 
     const snapshot = await inventoryOf(harness);
 
-    expect(snapshot.objects).toHaveLength(KAFKA_TOPIC_LIST_CAP);
-    expect(new Set(snapshot.objects.map((object) => object.kind))).toEqual(new Set(["topic"]));
-    expect(snapshot.truncated).toEqual({
-      limit: KAFKA_TOPIC_LIST_CAP,
-      reason: "the listing is one topic listing capped at 2,000 names",
-    });
-    expect(snapshot.kinds?.find((kind) => kind.id === "topic")?.sampledFrom).toBe(
-      "one topic listing capped at 2,000 names",
-    );
-    // The walk stopped at the topic folder: the groups and brokers were counted but never listed.
-    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["topic"]);
+    expect(snapshot.objects).toHaveLength(LISTING_CAP);
+    expect(new Set(snapshot.objects.map((object) => object.kind))).toEqual(new Set(["acmeitem"]));
+    expect(snapshot.truncated).toEqual({ limit: LISTING_CAP, reason });
+    expect(snapshot.kinds?.find((kind) => kind.id === "acmeitem")?.sampledFrom).toBe(sampledFrom);
+    // The walk stopped at the first kind's folder: the other kinds were counted but never listed.
+    expect(harness.listObjects.mock.calls.map((call) => call[1])).toEqual(["acmeitem"]);
   });
 
-  test("Kafka below its topic cap: the walk also grounds the consumer groups and the brokers", async () => {
-    const harness = await kafkaHarness(7);
+  test("below its listing cap: the walk also grounds the other kinds, each object addressed by its name and shown by its label", async () => {
+    const { harness } = cappedHarness(3);
 
     const snapshot = await inventoryOf(harness);
 
     expect(snapshot.truncated).toBeUndefined();
     const byKind = Object.groupBy(snapshot.objects, (object) => object.kind ?? "");
-    expect(byKind.topic).toHaveLength(7);
-    expect(byKind.consumer_group?.map((object) => object.name)).toEqual(["billing"]);
-    // Addressed by node id, labelled with host and port.
-    expect(byKind.broker?.map((object) => [object.name, object.label])).toEqual([
-      ["1", "1 b1:9092"],
-      ["2", "2 b2:9092"],
+    expect(byKind.acmeitem).toHaveLength(3);
+    expect(byKind.acmegroup?.map((object) => object.name)).toEqual(["acmegroup-a"]);
+    expect(byKind.acmenode?.map((object) => [object.name, object.label])).toEqual([
+      ["1", "1 acme-host-1"],
+      ["2", "2 acme-host-2"],
     ]);
-    expect(snapshot.objects.find((object) => object.kind === "topic")?.columns.map((column) => column.name)).toEqual([
-      "partition",
-      "offset",
-      "timestamp",
-      "key",
-      "key_encoding",
-      "value",
-      "value_encoding",
-      "headers",
-    ]);
+    expect(snapshot.objects.find((object) => object.kind === "acmeitem")?.columns.map((column) => column.name)).toEqual(
+      ITEM_COLUMNS.map((column) => column.name),
+    );
   });
 
   /**

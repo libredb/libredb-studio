@@ -145,10 +145,10 @@ describe("the import guard", () => {
   test("no module imports from another provider's directory, by alias or by a relative path out of this one", () => {
     expect(ALL.flatMap((module) => foreignProviderImports(module, code(module)))).toEqual([]);
     expect(
-      foreignProviderImports("render.ts", 'import { x } from "@/lib/db/providers/stream/kafka/decode";\n'),
-    ).toEqual(["render.ts imports @/lib/db/providers/stream/kafka/decode"]);
-    expect(foreignProviderImports("amqp/codec.ts", 'import type { y } from "../../kafka/types";\n')).toEqual([
-      "amqp/codec.ts imports ../../kafka/types",
+      foreignProviderImports("render.ts", 'import { x } from "@/lib/db/providers/stream/acmequeue/decode";\n'),
+    ).toEqual(["render.ts imports @/lib/db/providers/stream/acmequeue/decode"]);
+    expect(foreignProviderImports("amqp/codec.ts", 'import type { y } from "../../acmequeue/types";\n')).toEqual([
+      "amqp/codec.ts imports ../../acmequeue/types",
     ]);
     expect(
       foreignProviderImports("render.ts", 'import { z } from "@/lib/db/providers/stream/rabbitmq/limits";\n'),
