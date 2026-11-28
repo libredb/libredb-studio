@@ -4,7 +4,7 @@ import { createErrorResponse } from "@/lib/api/errors";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { assertOpenable } from "@/lib/db/open-check";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
-import { declaredSessionModel, legacyConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import { declaredSessionModel, legacyConnection, legacyProviderType, servedPackage } from "@/lib/db/server-catalog";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { editorExecutionContext } from "@/lib/api/execution-context";
@@ -20,9 +20,10 @@ export const dynamic = "force-dynamic";
  * connection declarations (`EngineOffers.connectionDeclarations`), a legacy engine's, answers its provider's
  * capabilities and labels. Any other, a provider package's engine, answers its record's body instead,
  * `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
- * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record and
- * that model, every member its record does not state at the value under which its reader offers nothing, cancel among
- * them, with no labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
+ * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record,
+ * that model and its session's declared calls: its cancel, transaction and object tree offers as those calls state
+ * them, and every other member its record does not state at the value under which its reader offers nothing, with no
+ * labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open. The browser reads a package's engine,
  * its client facts and the grants it reads, from `GET /api/engines` (src/app/api/engines/route.ts), not from this body.
  */
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
-        capabilities: recordCapabilities(engine, objectModel),
+        capabilities: recordCapabilities(engine, objectModel, servedPackage(engine).session.calls),
       });
     }
     const connection = legacyConnection(engine, named);

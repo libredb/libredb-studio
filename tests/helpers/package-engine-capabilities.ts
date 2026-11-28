@@ -14,7 +14,14 @@
  *   component tests render;
  * - `acmecapsbare`: an object model stating no container level and no object kind, every member at its absence;
  * - `acmecapsmasked`: a masking exemption, requested by its declaration and granted by its register row;
- * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL.
+ * - `acmecapsnosql`: no SQL text, SQL writing or migration DDL;
+ * - `acmecapscancel`, `acmecapstx` and `acmecapsconsole`: the minimal declaration, its session offering console cancel,
+ *   console transactions, or both;
+ * - `acmecapsnotree`: the object model `acmecapstree` declares, its session offering object source and no object tree.
+ *
+ * The session of `acmecapsmodelled`, `acmecapstree` and `acmecapsbare` offers the object tree and object source; every
+ * other engine's session offers the calls the SDK's minimal manifest declares, no tree, no source, no cancel and no
+ * transaction, but those its description above names.
  *
  * It imports none of the modules the component tests mock (`@/lib/auth`, `@/lib/storage`, the hooks), so a test that
  * mocks them may import it after its mocks.
@@ -27,7 +34,7 @@ import {
   BUNDLED_EDITOR_LANGUAGES,
   BUNDLED_QUERY_DIALECTS,
 } from "@/lib/db/engine-catalog/query-editor.generated";
-import { declaredSessionModel, type EngineRecord, type ServerCatalog } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -50,6 +57,10 @@ export const PLANTED_CAPABILITY_ENGINES = Object.freeze({
   bare: "acmecapsbare",
   masked: "acmecapsmasked",
   nosql: "acmecapsnosql",
+  cancel: "acmecapscancel",
+  transaction: "acmecapstx",
+  console: "acmecapsconsole",
+  noTree: "acmecapsnotree",
 });
 
 /** The masking exemption `acmecapsmasked` requests and its register row grants. */
@@ -172,21 +183,37 @@ const declaring = (model: ObjectModel) => (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(model);
 };
 
+/** The console and objects calls a planted session declares, each member the minimal manifest's but those named. */
+interface PlantedCalls {
+  readonly console?: Readonly<Record<string, string>>;
+  readonly objects?: Readonly<Record<string, string>>;
+}
+
 /**
- * The minimal manifest for engine `id` declaring `model`, its package offering the object tree and object source calls
- * the model's kinds with source need, admitted by the host's validator.
+ * The minimal manifest for engine `id`, declaring `model` where one is given, its package's console and objects calls
+ * changed by `calls`, admitted by the host's validator.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
-function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
+function callsManifest(id: string, calls: PlantedCalls, model?: ObjectModel): ProviderManifest {
   const raw = rawManifest(id);
-  declaring(model)(raw.engines[0] as EditableEngine);
-  (raw.calls as Record<string, unknown>).objects = { tree: "offered", source: "offered" };
+  if (model !== undefined) declaring(model)(raw.engines[0] as EditableEngine);
+  const declared = raw.calls as Record<string, Record<string, unknown>>;
+  declared.console = { ...declared.console, ...calls.console };
+  declared.objects = { ...declared.objects, ...calls.objects };
   const verdict = VALIDATOR.validate(raw);
   if (!verdict.admitted) {
     throw new Error(`the fixture manifest of ${id} is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);
   }
   return verdict.manifest;
+}
+
+/**
+ * The minimal manifest for engine `id` declaring `model`, its package offering the object tree and object source calls
+ * the model's kinds with source need, admitted by the host's validator.
+ */
+function modelledManifest(id: string, model: ObjectModel): ProviderManifest {
+  return callsManifest(id, { objects: { tree: "offered", source: "offered" } }, model);
 }
 
 /** The catalog of the planted engines beside the legacy records, `acmecapsmasked` granted its exemption by its row. */
@@ -202,8 +229,8 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
     admittedFor("acme-caps-plain", admittedManifest(ids.plain)),
     admittedFor("acme-caps-dialect", admittedManifest(ids.dialect, withHeldDialect)),
     admittedFor("acme-caps-modelled", modelledManifest(ids.modelled, PLANTED_RICH_MODEL)),
-    admittedFor("acme-caps-tree", admittedManifest(ids.tree, declaring(PLANTED_TREE_MODEL))),
-    admittedFor("acme-caps-bare", admittedManifest(ids.bare, declaring(PLANTED_BARE_MODEL))),
+    admittedFor("acme-caps-tree", modelledManifest(ids.tree, PLANTED_TREE_MODEL)),
+    admittedFor("acme-caps-bare", modelledManifest(ids.bare, PLANTED_BARE_MODEL)),
     masked,
     admittedFor(
       "acme-caps-nosql",
@@ -213,6 +240,16 @@ export function plantedCapabilitiesCatalog(): ServerCatalog {
         members.sqlWriting = null;
         members.migrationDdl = null;
       }),
+    ),
+    admittedFor("acme-caps-cancel", callsManifest(ids.cancel, { console: { cancel: "offered" } })),
+    admittedFor("acme-caps-tx", callsManifest(ids.transaction, { console: { transaction: "offered" } })),
+    admittedFor(
+      "acme-caps-console",
+      callsManifest(ids.console, { console: { cancel: "offered", transaction: "offered" } }),
+    ),
+    admittedFor(
+      "acme-caps-notree",
+      callsManifest(ids.noTree, { objects: { tree: "not-offered", source: "offered" } }, PLANTED_TREE_MODEL),
     ),
   ];
   const register = parseGrantRegister(
@@ -230,10 +267,11 @@ export function plantedRecord(catalog: ServerCatalog, id: string): EngineRecord 
 }
 
 /**
- * The capabilities provider-meta answers `acmecapstree`, as the browser reads them: composed from its record and its
- * declared session model, after a JSON round trip.
+ * The capabilities provider-meta answers the planted engine `id`, `acmecapstree` by default, as the browser reads them:
+ * composed from its record, its declared session model and its session's declared calls, after a JSON round trip.
  */
-export function packageEngineCapabilities(): ProviderCapabilities {
-  const record = plantedRecord(plantedCapabilitiesCatalog(), PLANTED_CAPABILITY_ENGINES.tree);
-  return JSON.parse(JSON.stringify(recordCapabilities(record, declaredSessionModel(record)))) as ProviderCapabilities;
+export function packageEngineCapabilities(id: string = PLANTED_CAPABILITY_ENGINES.tree): ProviderCapabilities {
+  const record = plantedRecord(plantedCapabilitiesCatalog(), id);
+  const composed = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+  return JSON.parse(JSON.stringify(composed)) as ProviderCapabilities;
 }

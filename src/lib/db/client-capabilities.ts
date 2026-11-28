@@ -5,18 +5,19 @@
  *
  * - `clientCapabilities`, a built provider's own capabilities, for an engine whose record offers connection
  *   declarations (a legacy engine's);
- * - `recordCapabilities`, composed from an engine's record and its session's declared object model, for an engine that
- *   has no provider to build: `POST /api/db/provider-meta` answers it for a provider package's engine, read without
+ * - `recordCapabilities`, composed from an engine's record, its session's declared object model and its session's
+ *   declared calls, for an engine that has no provider to build: `POST /api/db/provider-meta` answers it for a provider package's engine, read without
  *   opening a session. A package states its capabilities as declarations Studio admits, never as a built provider's
  *   answer, so the composition reads only those and Studio's grants. It never tells a legacy record from a package's,
- *   and tests/unit/db/record-capabilities.test.ts holds it, applied to each legacy record and its provider's declared
- *   model, equal to that provider's answer on every member it composes.
+ *   and tests/unit/db/record-capabilities.test.ts holds it, applied to each legacy record, its provider's declared
+ *   model and its bridged session's calls, equal to provider-meta's answer for that engine on every member it composes.
  *
  * The held-name guards below are Studio's one set for a declared query language, query dialect and explain format read
  * outside admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too.
  */
 import type {
   AgentWalkScope,
+  Calls,
   ContainerLevel,
   KindRowAction as DeclaredRowAction,
   ObjectKind,
@@ -71,7 +72,6 @@ const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
  * - `schemaRefreshPattern`: `NO_SCHEMA_REFRESH_PATTERN`, no tree refreshed on a statement.
  * - `supportsColumnProfiling`: false, since its absence keeps the language's rule; false withholds the profiler.
  * - `supportsSqlFormat`: false, since its absence lets the tab's language decide; false withholds Format.
- * - `supportsQueryCancel`: false, since its absence keeps the Cancel control; false reads "Stop waiting".
  */
 const NOT_OFFERED = Object.freeze({
   supportsExternalQueryLimiting: false,
@@ -82,13 +82,13 @@ const NOT_OFFERED = Object.freeze({
   schemaRefreshPattern: NO_SCHEMA_REFRESH_PATTERN,
   supportsColumnProfiling: false,
   supportsSqlFormat: false,
-  supportsQueryCancel: false,
 } as const);
 
 /**
- * The capabilities of `engine`, a served record, composed from the record and `model`, the object model a session of
- * the engine declares (null where it declares none): provider-meta passes `declaredSessionModel(engine)`, the model its
- * body's `objectModel` answers, so the body states one model in two forms.
+ * The capabilities of `engine`, a served record, composed from the record, `model`, the object model a session of the
+ * engine declares (null where it declares none), and `calls`, the calls a session of the engine is declared to answer:
+ * provider-meta passes `declaredSessionModel(engine)`, the model its body's `objectModel` answers, so the body states
+ * one model in two forms, and `servedPackage(engine).session.calls`, the calls the host core checks each call against.
  *
  * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), each name held to
  *   Studio's tables; the dialect absent where the record states none, and the explain format present, with
@@ -99,9 +99,14 @@ const NOT_OFFERED = Object.freeze({
  *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
  *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
+ * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
+ *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
+ *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
+ *   that narrows a call once the session opens is answered by the route that refuses the call (C-30, C-111). The model
+ *   members are composed whatever the tree offer, since the body states one model.
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data, Load
- *   More, transaction, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
+ *   More, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
  *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
  *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and Studio writes no SQL for a package engine, so its SQL writing facts are absent too.
@@ -114,7 +119,11 @@ const NOT_OFFERED = Object.freeze({
  * format is one Studio holds no table entry for, or when `model` states more container levels than the tree draws,
  * each of which admission refuses.
  */
-export function recordCapabilities(engine: EngineRecord, model: ObjectModel | null): ProviderCapabilities {
+export function recordCapabilities(
+  engine: EngineRecord,
+  model: ObjectModel | null,
+  calls: Calls,
+): ProviderCapabilities {
   const { editor } = engine.client;
   const explainFormat = heldExplainFormat(engine, editor.explainFormat);
   const supportsExplain = engine.offers.explain && explainFormat !== undefined;
@@ -127,6 +136,9 @@ export function recordCapabilities(engine: EngineRecord, model: ObjectModel | nu
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
     ...NOT_OFFERED,
     maintenanceOperations: [...NOT_OFFERED.maintenanceOperations],
+    supportsQueryCancel: calls.console.cancel === "offered",
+    supportsTransactions: calls.console.transaction === "offered",
+    ...(calls.objects.tree === "offered" ? {} : { supportsObjectTree: false as const }),
     ...(model === null ? {} : capabilityModel(engine, model)),
   });
 }

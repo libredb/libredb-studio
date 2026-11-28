@@ -20,7 +20,7 @@ import { mapDatabaseError } from "@/lib/db/map-database-error";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
-import { declaredSessionModel, servedEngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { randomUUID } from "node:crypto";
 import { withCatalog } from "../../helpers/package-catalog";
@@ -294,11 +294,14 @@ describe("POST /api/db/provider-meta", () => {
         {
           engine: { id, displayName: engine.displayName },
           objectModel: model,
-          capabilities: JSON.parse(JSON.stringify(recordCapabilities(engine, model))),
+          capabilities: JSON.parse(
+            JSON.stringify(recordCapabilities(engine, model, servedPackage(engine).session.calls)),
+          ),
         },
       ]);
     }
-    // Where the declaration states nothing, nothing is offered: no explain, no cancel, no maintenance, no model.
+    // Where the declaration states nothing, nothing is offered: no explain, no cancel, no transaction, no object tree, no
+    // maintenance, no model.
     const plain = bodies.find(([id]) => id === PLANTED_CAPABILITY_ENGINES.plain)?.[2];
     expect(plain).toStrictEqual({
       engine: { id: PLANTED_CAPABILITY_ENGINES.plain, displayName: expect.any(String) },
@@ -315,6 +318,8 @@ describe("POST /api/db/provider-meta", () => {
         supportsColumnProfiling: false,
         supportsSqlFormat: false,
         supportsQueryCancel: false,
+        supportsTransactions: false,
+        supportsObjectTree: false,
       },
     });
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();

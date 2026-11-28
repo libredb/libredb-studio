@@ -1,6 +1,12 @@
 import { describe, test, expect, spyOn } from "bun:test";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
-import { maintenanceControl, offersCodeGeneration, offersColumnProfiling, offersSchemaDiagram } from "@/lib/db/types";
+import {
+  maintenanceControl,
+  offersCodeGeneration,
+  offersColumnProfiling,
+  offersObjectTree,
+  offersSchemaDiagram,
+} from "@/lib/db/types";
 import { AuthenticationError, ConnectionError, DatabaseConfigError, DatabaseError } from "@/lib/db/errors";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { MONITORING_PANELS } from "@/lib/db/engine-facets/types";
@@ -1101,5 +1107,21 @@ describe("offersSchemaDiagram", () => {
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(true);
     expect(offersSchemaDiagram(languageCaps({ queryLanguage: "promql" }))).toBe(true);
     expect(offersSchemaDiagram(undefined)).toBe(true);
+  });
+
+  test("offersObjectTree reads absence as offered and false as withheld", () => {
+    expect(offersObjectTree(languageCaps({ queryLanguage: "sql" }))).toBe(true);
+    expect(offersObjectTree(undefined)).toBe(true);
+    expect(offersObjectTree(languageCaps({ queryLanguage: "sql", supportsObjectTree: false }))).toBe(false);
+  });
+
+  test("the schema diagram is not offered for an engine whose session offers no object tree", () => {
+    // Every language that keeps the diagram loses it once the tree is withheld: the diagram draws the object list.
+    for (const queryLanguage of ["sql", "json", "promql"] as const) {
+      expect([queryLanguage, offersSchemaDiagram(languageCaps({ queryLanguage, supportsObjectTree: false }))]).toEqual([
+        queryLanguage,
+        false,
+      ]);
+    }
   });
 });
