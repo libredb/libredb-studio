@@ -16,6 +16,7 @@ const ROW: DialectOffers = {
   offersCodeGeneration: false,
   offersCountQuery: false,
   offersSqlExport: true,
+  generators: null,
 };
 
 describe("offersSqlExport", () => {

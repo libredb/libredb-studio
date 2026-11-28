@@ -127,5 +127,8 @@ describe("a provider package's engine in the object tree", () => {
     expect(await crateMenu({})).toEqual(["Generate Query"]);
     cleanup();
     expect(await crateMenu({ offersCodeGeneration: true })).toEqual(["Generate Query", "Generate Code"]);
+    cleanup();
+    // A row stating request templates writes no count, so its offer of one draws nothing a click would fail on.
+    expect(await crateMenu({ offersCountQuery: true })).toEqual(["Generate Query"]);
   });
 });

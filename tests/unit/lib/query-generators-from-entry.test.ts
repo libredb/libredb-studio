@@ -26,6 +26,7 @@ import {
   sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
+import { offersCountQuery } from "@/lib/db/types";
 import {
   containerSpellingOf,
   generateCountQuery,
@@ -100,6 +101,18 @@ describe("the generators read the engine's catalog entry", () => {
     const language = LANGUAGE_GENERATORS.json;
     expect(generateTableQuery(["orders"], plain, named)).toBe(language.table(["orders"], undefined, named));
     expect(generateSelectQuery(["orders"], [ID], plain, named)).toBe(language.select(["orders"], [ID], named));
+  });
+
+  test("a dialect row stating request templates offers no count, whatever its offersCountQuery states", () => {
+    // A template writes a tree click's request and Generate Query's, and no count: a row that also offers the count
+    // would draw Generate Count Query that no generator writes, so the offer and the writer both answer none.
+    const { engine, capabilities } = plantedEditorEngine({ offers: { offersCountQuery: true } });
+    const row = engine.client.editor.dialect;
+    if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+    expect(row.offersCountQuery).toBe(true);
+    expect(offersCountQuery(capabilities, row)).toBe(false);
+    expect(generateCountQuery(["orders"], engine, capabilities)).toBeNull();
+    expect(generatorRefusalFor(engine, capabilities)).toBeNull();
   });
 
   test("an own dialect stating no request templates writes nothing, by Studio's sentence", () => {

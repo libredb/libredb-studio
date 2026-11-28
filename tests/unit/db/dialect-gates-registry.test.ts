@@ -20,12 +20,14 @@ const OFFERS_EVERYTHING: DialectOffers = {
   offersCodeGeneration: true,
   offersCountQuery: true,
   offersSqlExport: true,
+  generators: null,
 };
 const OFFERS_NOTHING: DialectOffers = {
   offersColumnProfiling: false,
   offersCodeGeneration: false,
   offersCountQuery: false,
   offersSqlExport: true,
+  generators: null,
 };
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
@@ -43,7 +45,7 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
   };
 }
 
-/** Every row of the four booleans, each a crafted row no shipped dialect need state. */
+/** Every row of the four booleans, stating no request templates, each a crafted row no shipped dialect need state. */
 function everyRow(): DialectOffers[] {
   const rows: DialectOffers[] = [];
   for (let bits = 0; bits < 16; bits++) {
@@ -52,6 +54,7 @@ function everyRow(): DialectOffers[] {
       offersCodeGeneration: (bits & 2) !== 0,
       offersCountQuery: (bits & 4) !== 0,
       offersSqlExport: (bits & 8) !== 0,
+      generators: null,
     });
   }
   return rows;

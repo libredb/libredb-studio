@@ -27,6 +27,7 @@ import type {
   ForeignKeySchema,
   ExclusionConstraintSchema,
 } from "../types";
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
 import type { RunReadAllowance } from "./read-allowance";
 import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
@@ -493,16 +494,18 @@ export type TypedConfirmationAsk =
   | { readonly type: "connection-name"; readonly targets: readonly string[] };
 
 /**
- * The four answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
+ * The answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
  * entry's `client.editor.dialect` (docs/providers/CONTRACT.md, clause M-50), or null where the engine states no
  * dialect. A served engine's entry and a server record both carry it, and each reader passes its engine's; no reader
- * looks a dialect up by name.
+ * looks a dialect up by name. The four offers, and the row's request templates, which `offersCountQuery` reads because
+ * a template writes no count.
  */
 export interface DialectOffers {
   readonly offersColumnProfiling: boolean;
   readonly offersCodeGeneration: boolean;
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
+  readonly generators: DialectRequests;
 }
 
 /**
@@ -589,7 +592,9 @@ export function offersCodeGeneration(
  * PromQL counts series at an instant, which is not the row count this action promises.
  *
  * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
- * catalog entry) says so, which Firestore's alone does.
+ * catalog entry) says so, which Firestore's alone does, and its row states no request templates: a template writes a
+ * tree click's request and Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating
+ * templates is offered no count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses.
  *
  * A derived grouping is refused on top of the language, because a Redis `user:*` row is a
  * summary this server built and there is no object to address (#427).
@@ -602,7 +607,7 @@ export function offersCountQuery(
 ): boolean {
   if (capabilities === undefined) return false;
   if (capabilities.tablesAreDerivedGroupings === true) return false;
-  if (dialect !== null && !dialect.offersCountQuery) return false;
+  if (dialect !== null && (!dialect.offersCountQuery || dialect.generators !== null)) return false;
   return capabilities.queryLanguage === "sql" || capabilities.queryLanguage === "json";
 }
 
