@@ -1,8 +1,8 @@
-import { describe, it, expect } from "bun:test";
+import { afterEach, describe, it, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { type EngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -10,6 +10,8 @@ import { CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/com
 import { CREDENTIAL_WARNINGS } from "@/lib/db/credential-warnings";
 import { ETCD_MCP_ROOT_REFUSAL } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import {
+  beginServerCatalogBoot,
+  endServerCatalogBootUnfinished,
   forgetServerCatalog,
   installServerCatalog,
   type ServerCatalog,
@@ -24,6 +26,8 @@ import {
   refuseMcpWithoutAgentCredential,
   refuseMcpWithoutReadRoots,
   refuseReadOnlyWhereOpen,
+  SeedCatalogBootUnfinishedError,
+  SeedCompositionOrderError,
   SeedConnectionSchema,
   SeedConfigSchema,
   SeedDefaultsSchema,
@@ -37,7 +41,9 @@ import {
   admittedFor,
   admittedManifest,
   packageRow,
+  type EditableEngine,
   withEngineRecord,
+  withFieldRules,
   withLoosestClaims,
 } from "../../helpers/package-catalog";
 
@@ -2228,5 +2234,218 @@ describe("SeedConnectionSchema: the grants it reads", () => {
       forgetServerCatalog();
     }
     expect(serverCatalogInstalled()).toBe(false);
+  });
+});
+
+/**
+ * A seed entry whose type is an engine an admitted provider package serves is parsed by that engine's record: its
+ * declared connection fields and seed-only names, its field rules (M-33) and seed check (M-43) as the dialog's are,
+ * its credential warnings (M-30) and its grants, so a package's engine is configured in a seed file as a bundled one
+ * is. Each case installs a catalog composed in memory (tests/helpers/package-catalog.ts) and forgets it after.
+ */
+describe("SeedConfigSchema: a seed of a provider package's engine", () => {
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  /** Installs a catalog serving engine `id` of the minimal manifest changed by `edit`, its register row granting `grants`. */
+  const install = (
+    id: string,
+    edit: (engine: EditableEngine) => void = () => undefined,
+    grants: Partial<RegisterGrants> | null = null,
+  ): void => {
+    const pkg = admittedFor(`acme-${id}`, admittedManifest(id, edit));
+    const register =
+      grants === null ? STUDIO_GRANT_REGISTER : parseGrantRegister([packageRow(pkg, id, grants)], LEGACY_ENGINE_IDS);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  };
+  /** The file holding `connections` parsed, its issues as path and message. */
+  const parsed = (connections: readonly Record<string, unknown>[]) =>
+    SeedConfigSchema.safeParse({ version: "1", connections });
+  const issues = (connections: readonly Record<string, unknown>[]) =>
+    (parsed(connections).error?.issues ?? []).map((issue) => [issue.path.join("."), issue.message]);
+
+  it("a seed of an admitted package's engine is parsed by its declared fields and rules", () => {
+    install("acmeseedfields");
+    const password = randomUUID();
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedfields",
+      host: "acme.internal",
+      port: 7000,
+      user: "reader",
+      password,
+      roles: ["admin"],
+    };
+    const result = parsed([entry]);
+    expect(result.success).toBe(true);
+    expect(result.data?.connections).toEqual([entry]);
+    expect(result.data?.unavailable).toEqual([]);
+
+    // A field its declaration does not name is refused by name, one issue per key, never by value.
+    const apiKeyId = randomUUID();
+    const undeclared = issues([{ ...entry, apiKeyId, zzz: "zzz-value" }]);
+    expect(undeclared).toEqual(
+      ["apiKeyId", "zzz"].map((key) => [
+        `connections.0.${key}`,
+        `Seed connection "acme": ${key} is refused: the acmeseedfields engine's provider package declares no such connection field, so its provider would never read it. Remove ${key} from this connection.`,
+      ]),
+    );
+    expect(JSON.stringify(undeclared)).not.toContain(apiKeyId);
+    expect(JSON.stringify(undeclared)).not.toContain("zzz-value");
+
+    // A seed-only name the declaration states is taken, though it is not one of the dialog's fields.
+    forgetServerCatalog();
+    install("acmeseedonly", (engine) => {
+      engine.connection.seedOnly = {
+        fields: ["agentReadRoots"],
+        scope: "each",
+        refusal: "{field} is read only by the Acme engine.",
+        projectionRefusal: null,
+      };
+    });
+    const roots = { ...entry, type: "acmeseedonly", agentReadRoots: ["acme-root"] };
+    expect(parsed([roots]).data?.connections).toEqual([roots]);
+
+    // A type no package serves is listed unavailable, as before.
+    expect(parsed([{ ...entry, type: "acmenone" }]).data?.unavailable).toEqual([
+      { id: "acme", name: "Acme", type: "acmenone", roles: ["admin"] },
+    ]);
+
+    // Field rules, the dialog's, in declared order, the first refusal only, at the field.
+    forgetServerCatalog();
+    install("acmeseedrules", withFieldRules);
+    const ruled = { id: "acme", name: "Acme", type: "acmeseedrules", user: "acmeuser", roles: ["admin"] };
+    expect(issues([ruled])).toEqual([
+      ["connections.0.host", 'Seed connection "acme": host is refused: Enter the host.'],
+    ]);
+    expect(issues([{ ...ruled, host: "acme.internal", user: "ab" }])).toEqual([
+      ["connections.0.user", 'Seed connection "acme": user is refused: User is 3 to 16 characters.'],
+    ]);
+    // A reference is the name of a value, which the file does not hold: set for required, never matched by format.
+    expect(issues([{ ...ruled, host: "${ACME_HOST}" }])).toEqual([]);
+    expect(issues([{ ...ruled, host: "Not A Host!" }])).toEqual([
+      ["connections.0.host", 'Seed connection "acme": host is refused: Host is letters, digits, dots and hyphens.'],
+    ]);
+  });
+
+  it("a field rule's check and a seed check of a package refuse at load, since Studio binds no package function", () => {
+    install("acmeseedcheck", withFieldRules);
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedcheck",
+      host: "acme.internal",
+      user: "acmeuser",
+      roles: ["admin"],
+    };
+    for (const password of [randomUUID(), "${ACME_SEED_PASSWORD}"]) {
+      const refused = issues([{ ...entry, password }]);
+      expect(refused).toEqual([
+        [
+          "connections.0.password",
+          'Seed connection "acme": password is refused: This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.',
+        ],
+      ]);
+      expect(JSON.stringify(refused)).not.toContain(password);
+    }
+
+    forgetServerCatalog();
+    install("acmeseedfn", (engine) => {
+      (engine.connection.connectionString as Record<string, unknown>).seedCheck = "acmeseedcheck";
+    });
+    expect(issues([{ ...entry, type: "acmeseedfn" }])).toEqual([
+      [
+        "connections.0.type",
+        'Seed connection "acme" is refused: the acmeseedfn engine\'s provider package names a seed check, and this LibreDB Studio runs no function of a provider package, so it cannot check the connection before it opens and does not load it.',
+      ],
+    ]);
+  });
+
+  it("a read-only seed of a package's engine is refused for a credential its declaration warns about", () => {
+    const published = randomUUID();
+    const message = "This user and password are the Acme engine's published default.";
+    install(
+      "acmeseedwarn",
+      (engine) => {
+        withLoosestClaims(engine);
+        engine.connection.credentialWarnings = [{ kind: "pair", user: "acmeroot", password: published, message }];
+      },
+      { exposable: true, agentCredentialRequired: false, readRootsRequired: false, writeReach: "none" },
+    );
+    const entry = {
+      id: "acme",
+      name: "Acme",
+      type: "acmeseedwarn",
+      host: "acme.internal",
+      user: "acmeroot",
+      roles: ["admin"],
+      readOnly: true,
+      managed: true,
+    };
+    const refused = issues([{ ...entry, password: published }]);
+    expect(refused).toEqual([
+      [
+        "connections.0.password",
+        `Seed connection "acme": Credential warning: ${message} readOnly: true is refused with this credential, because the mode would promise a boundary the server does not keep. Give this connection a credential of its own, or remove readOnly.`,
+      ],
+    ]);
+    expect(JSON.stringify(refused)).not.toContain(published);
+    expect(issues([{ ...entry, password: randomUUID() }])).toEqual([]);
+  });
+
+  it("a package seed's readOnly and agent credential are decided at load by its record's grants, its MCP opt-in kept for MCP to decide", () => {
+    const entry = { id: "acme", name: "Acme", type: "acmeseedgrants", host: "acme.internal", roles: ["admin"] };
+    install("acmeseedgrants", withLoosestClaims);
+    // No register row: MCP lists the connection with the exposure refusal (src/lib/mcp/availability.ts), so the opt-in
+    // loads as written.
+    expect(parsed([{ ...entry, mcp: true }]).data?.connections).toEqual([{ ...entry, mcp: true }]);
+    expect(issues([{ ...entry, readOnly: true }])).toEqual([
+      [
+        "connections.0.readOnly",
+        "readOnly is not offered for acmeseedgrants: its provider does not enforce a read-only mode, so the connection would be listed as read-only and still write. Remove readOnly from this connection, or connect with a database role that cannot write.",
+      ],
+    ]);
+    expect(issues([{ ...entry, agentUser: "agent" }])).toEqual([
+      [
+        "connections.0.agentUser",
+        'Seed connection "acme": agentUser is refused: a acmeseedgrants seed takes no agent credential, so the agent and MCP could not run under one. Remove agentUser from this connection.',
+      ],
+    ]);
+
+    forgetServerCatalog();
+    install("acmeseedgrants", withLoosestClaims, {
+      exposable: true,
+      agentCredentialRequired: false,
+      readRootsRequired: false,
+      writeReach: "none",
+    });
+    expect(issues([{ ...entry, mcp: true }])).toEqual([]);
+    expect(issues([{ ...entry, readOnly: true }])).toEqual([]);
+    // The file-level managed rule holds a package's entry as it holds a bundled one's.
+    expect(issues([{ ...entry, readOnly: true, managed: false }])).toEqual([
+      [
+        "connections.0.readOnly",
+        "readOnly: true needs a managed connection, and this one has managed: false: an unmanaged seed is copied into the browser of every user its roles admit, with its password and TLS client key, and Duplicate turns that copy into a connection of the user's own whose readOnly can be cleared. Set managed: true on this connection, or remove readOnly.",
+      ],
+    ]);
+  });
+
+  it("a seed file naming a non-bundled type, read while boot has begun or after it ended unfinished, throws by name", () => {
+    const bundled = { id: "pg", name: "PG", type: "postgres", host: "db.internal", roles: ["admin"] };
+    const packaged = { id: "acme", name: "Acme", type: "acmeseedorder", roles: ["admin"] };
+    beginServerCatalogBoot();
+    expect(parsed([bundled]).success).toBe(true);
+    expect(() => parsed([bundled, packaged])).toThrow(SeedCompositionOrderError);
+    expect(() => parsed([packaged])).toThrow(
+      "A seed file was read while the server's engine catalog was still being composed at boot. Boot installs the catalog before the server serves any request, so this read is a defect of Studio's own composition order.",
+    );
+    endServerCatalogBootUnfinished();
+    expect(parsed([bundled]).success).toBe(true);
+    expect(() => parsed([packaged])).toThrow(SeedCatalogBootUnfinishedError);
+    expect(() => parsed([packaged])).toThrow(
+      "A seed file was read after the server's engine catalog's boot began and did not finish: the boot ended by an error before it installed the catalog, so no engine of a provider package is served.",
+    );
   });
 });

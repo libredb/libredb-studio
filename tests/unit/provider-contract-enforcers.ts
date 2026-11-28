@@ -280,6 +280,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "connection.credentialWarnings is the engine's CREDENTIAL_WARNINGS row, and the form reads that same row",
       ],
       "tests/unit/lib/db/credential-warnings.test.ts": ["refuses the declared pair with the dialog's own sentence"],
+      "tests/unit/seed/types.test.ts": [
+        "a read-only seed of a package's engine is refused for a credential its declaration warns about",
+      ],
     },
     schema: ["/$defs/credentialWarning"],
   },
@@ -373,6 +376,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/api/test-connection.test.ts": [
         "a connection its engine's field rules refuse is refused with the rule's sentence before the tunnel opens or anything is built, and its statement was not sent",
+      ],
+      "tests/unit/seed/types.test.ts": [
+        "a seed of an admitted package's engine is parsed by its declared fields and rules",
+        "a field rule's check and a seed check of a package refuse at load, since Studio binds no package function",
       ],
     },
     schema: ["/$defs/fieldRule"],
@@ -528,6 +535,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "refuses an account connect() refuses, naming the entry and the field and never the value",
         "leaves root, and a user written as a reference, to the editor and to the check at open",
         "refuses anything but a list of strings in the table's words, not zod's",
+        "a seed of an admitted package's engine is parsed by its declared fields and rules",
+        "a field rule's check and a seed check of a package refuse at load, since Studio binds no package function",
       ],
     },
     schema: ["/$defs/connectionStringOffer/properties/seedCheck"],
@@ -3494,6 +3503,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "list_connections lists it with the exposure refusal",
         "inspect_schema and every statement tool answer that refusal and acquire nothing",
       ],
+      "tests/integration/seed/seed-pipeline.test.ts": [
+        "a package engine's seed whose package was refused at boot is listed unavailable and refused as PROVIDER_UNAVAILABLE",
+      ],
       "tests/api/db/query-package-engine.test.ts": [
         "a query on an admitted engine answers the package's rows through the host core",
         "the query route runs one gate and one run for a legacy and a package engine, told apart only by the record's offers",
@@ -3538,6 +3550,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the pool is core's default for a shared session and the owner's share for an owned one",
         "the pool is the metadata session's smaller pool when the open asks for it, shared and owned",
         "the policy is a read-only statement session's exactly where the caller's execution context asks for both readOnly and sendsStatements",
+        "the open context carries the seed's id exactly where the connection is the operator's seed of that id",
+      ],
+      "tests/integration/seed/seed-pipeline.test.ts": [
+        "a package engine's seed lists, resolves and opens through its package",
       ],
       "tests/unit/lib/provider-host/core/contract-session.test.ts": [
         "a refinement narrows the calls and the maintenance; a widening one is refused and the handle is closed under a cleanup context",

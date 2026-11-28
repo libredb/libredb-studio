@@ -1,5 +1,5 @@
 import { logger } from "@/lib/logger";
-import type { SeedConnection } from "./types";
+import type { SeedFileConnection } from "./types";
 import { readVaultSecret, VaultError, type VaultDeps } from "./vault-client";
 
 const ENV_VAR_PATTERN = /^\$\{([A-Z_][A-Z0-9_]*)\}$/;
@@ -250,7 +250,7 @@ function resolveField(value: string | undefined, fieldName: string, connId: stri
   return envValue;
 }
 
-export function resolveConnectionCredentials(conn: SeedConnection): SeedConnection {
+export function resolveConnectionCredentials<T extends SeedFileConnection>(conn: T): T {
   const resolved = { ...conn };
   for (const field of RESOLVABLE_FIELDS) {
     const value = fieldValue(resolved, field);

@@ -4,8 +4,11 @@
  * execution context, and from nothing else.
  *
  * `packageOpenContext` answers:
- * - `engine` and `connectionId`: the engine's id and the connection's id. No `seedId`: a seed of a package's engine is
- *   refused before it resolves (clause C-107), so no package connection is a seed.
+ * - `engine` and `connectionId`: the engine's id and the connection's id, and `seedId`, the seed's id, exactly where the
+ *   connection is the operator's seed of that id (its id is `seed:` and its `seedId`). Every request that names a
+ *   `seed:` id is resolved from the operator's seed file (`resolveServedConnection` in src/lib/seed/resolve-connection.ts),
+ *   so a caller's own record never reaches the open with such an id, and a `seedId` an inline record carries is not
+ *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
  *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
  *   tunnel, no agent credential and no field the declaration does not name is handed on. A value outside the
@@ -166,6 +169,11 @@ function poolOf(
   return { ...DEFAULT_POOL_CONFIG, min: 0, max: execution.ownerPoolMax as number };
 }
 
+/** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
+function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
+  return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
+}
+
 /**
  * The open context core hands `request.engine`'s package for `request.connection`; see the module's docblock.
  *
@@ -182,6 +190,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext {
   return {
     engine: engine.id,
     connectionId: connection.id,
+    ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
     connection: declaredValues(connection, engine),
     ...(tls !== undefined && { tls }),
     egress: egressDecision(),

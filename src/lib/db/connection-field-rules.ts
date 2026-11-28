@@ -4,7 +4,8 @@
  * test-connection path both post to reads it again, over the engine record's field rules, before it opens a tunnel or
  * anything else (`connectionFieldRefusal`, read by `testConnection` in src/lib/api/test-connection.ts), and the open
  * check reads it before any session of any engine opens to connect, for the required secrets (`requiredSecretOf`, read
- * by `assertOpenable` in ./open-check).
+ * by `assertOpenable` in ./open-check). The seed load reads it over a seed entry of a provider package's engine
+ * (`connectionFieldRuleRefusal`, read in src/lib/seed/types.ts), so a seed file is refused what the dialog refuses.
  * The rules themselves are data, the projection of each engine's declaration; this module only reads them, so every
  * reader answers the same refusal with the same sentence (docs/providers/CONTRACT.md, clause M-33).
  *
@@ -66,24 +67,45 @@ export function connectionFieldRefusal(
   config: FieldRuleSpec,
   values: Readonly<Partial<Record<ConnectionField, unknown>>>,
 ): string | undefined {
+  return connectionFieldRuleRefusal(config, values)?.sentence;
+}
+
+/**
+ * The first refusal of the engine's `fieldRules` for `values`, as `connectionFieldRefusal` reads it, with the field it
+ * refuses, or `undefined` when every declared check passes. A field `judged` answers false for is checked by its
+ * `required` and its named check only, never by its format or its length range: the seed load hands it a field written
+ * as a credential reference, which names a value the file does not hold (src/lib/seed/types.ts). Every field is judged
+ * whole when `judged` is left out.
+ */
+export function connectionFieldRuleRefusal(
+  config: FieldRuleSpec,
+  values: Readonly<Partial<Record<ConnectionField, unknown>>>,
+  judged: (field: ConnectionField) => boolean = () => true,
+): { readonly field: ConnectionField; readonly sentence: string } | undefined {
   for (const field of config.connectionFields) {
     const rule = config.fieldRules?.[field];
     if (rule === undefined || !connectionFieldShown(config, field, values)) continue;
-    const refusal = ruleRefusal(rule, field, values[field]);
-    if (refusal !== undefined) return refusal;
+    const sentence = ruleRefusal(rule, field, values[field], judged(field));
+    if (sentence !== undefined) return { field, sentence };
   }
   return undefined;
 }
 
 /**
  * The refusal of `rule` for `field` holding `value`, or `undefined` when every check of the rule passes: `required`
- * on a blank value (`blankForRequired`) first; then, on a value that holds one, its format, its length range and its
- * named check, in that order.
+ * on a blank value (`blankForRequired`) first; then, on a value that holds one, its format and its length range where
+ * the value is `judged`, and its named check, in that order.
  */
-function ruleRefusal(rule: ConnectionFieldRule, field: ConnectionField, value: unknown): string | undefined {
+function ruleRefusal(
+  rule: ConnectionFieldRule,
+  field: ConnectionField,
+  value: unknown,
+  judged: boolean,
+): string | undefined {
   if (rule.required !== undefined && blankForRequired(field, value)) return rule.required;
   if (holdsNoValue(value)) return undefined;
   const text = String(value);
+  if (!judged) return rule.check?.(text);
   if (rule.format !== undefined && !rule.format.pattern.test(text)) return rule.format.sentence;
   if (rule.charRange !== undefined && (text.length < rule.charRange.min || text.length > rule.charRange.max)) {
     return rule.charRange.sentence;

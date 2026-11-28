@@ -1,7 +1,20 @@
-import { describe, it, expect, beforeEach, afterEach } from "bun:test";
+import { describe, it, expect, beforeEach, afterEach, afterAll, beforeAll } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import path from "path";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { ProviderUnavailableError } from "@/lib/db/errors";
+import { clearProviderCache, getOrCreateEditorSession } from "@/lib/db/factory";
+import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
+import { resolveServedConnection } from "@/lib/seed/resolve-connection";
+import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 const FIXTURES = path.resolve(__dirname, "../../fixtures/seed-connections");
 
@@ -147,5 +160,124 @@ describe("seed pipeline integration", () => {
     await expect(getManagedConnections(["admin"])).rejects.toThrow(
       `Invalid seed config at ${file}: defaults.readOnly: readOnly is set per connection and never in defaults: add readOnly: true to each seed connection that must refuse writes`,
     );
+  });
+});
+
+/**
+ * A seed entry of an engine an admitted provider package serves, end to end: listed with the fields its declaration
+ * names, resolved with the package engine's record, opened through the package's own `open` with exactly those fields
+ * and the seed's id; and, with the package refused at boot, listed unavailable and refused as `PROVIDER_UNAVAILABLE`
+ * naming the code (docs/providers/CONTRACT.md, clauses C-107 and C-109). The package is written into a scratch
+ * providers directory and admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); the catalog and
+ * the host core are forgotten after, so the cases above run as before. The password is generated at run time.
+ */
+describe("a provider package engine's seed", () => {
+  const ENGINE = "acmeseedpipe";
+  const ADMIN = { role: "admin", username: "test" } as const;
+  const variable = `ACME_SEED_PASSWORD_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+  const password = randomUUID();
+  const providers = scratchDirectory("studio-seed-pipeline-package-");
+  const seedFile = path.join(providers, "seed-connections.json");
+  let engine: EngineRecord;
+
+  beforeAll(async () => {
+    engine = (await admitSessionPackages(providers, [{ name: "acme-seed-pipe", engine: ENGINE }])).get(
+      ENGINE,
+    ) as EngineRecord;
+    installHostCore(createHostCore(), "test");
+    writeFileSync(
+      seedFile,
+      JSON.stringify({
+        version: "1",
+        connections: [
+          {
+            id: "acme",
+            name: "Acme",
+            type: ENGINE,
+            host: "acme.internal",
+            port: 7001,
+            user: "reader",
+            password: `\${${variable}}`,
+            roles: ["admin"],
+          },
+        ],
+      }),
+    );
+  });
+
+  beforeEach(() => {
+    process.env.SEED_CONFIG_PATH = seedFile;
+    process.env[variable] = password;
+    resetCache();
+  });
+
+  afterEach(() => {
+    delete process.env[variable];
+    delete process.env.SEED_CONFIG_PATH;
+  });
+
+  afterAll(async () => {
+    await clearProviderCache();
+    forgetHostCore();
+    forgetServerCatalog();
+    resetCache();
+    removeScratch(providers);
+  });
+
+  it("a package engine's seed lists, resolves and opens through its package", async () => {
+    const listed = await getManagedConnections(["admin"]);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      id: "seed:acme",
+      name: "Acme",
+      type: ENGINE,
+      host: "acme.internal",
+      port: 7001,
+      user: "reader",
+      password,
+      managed: true,
+      roles: ["admin"],
+      seedId: "acme",
+    });
+
+    const resolved = await resolveServedConnection({ connectionId: "seed:acme" }, ADMIN);
+    expect(resolved.engine).toBe(engine);
+    expect(resolved.connection).toMatchObject({ id: "seed:acme", type: ENGINE, password });
+
+    const opens: OpenContext[] = [];
+    setHooks(ENGINE, {
+      open: (ctx) => {
+        opens.push(ctx as OpenContext);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      close: () => Promise.resolve(),
+    });
+    await getOrCreateEditorSession(resolved.connection, resolved.engine, { allowExternalFileAccess: true });
+    expect(opens).toHaveLength(1);
+    expect(opens[0]?.connection).toEqual({ host: "acme.internal", port: 7001, user: "reader", password });
+    expect(opens[0]?.seedId).toBe("acme");
+    expect(opens[0]?.connectionId).toBe("seed:acme");
+  });
+
+  // Last in the describe: it replaces the admitted catalog with one that refuses the package, which afterAll forgets.
+  it("a package engine's seed whose package was refused at boot is listed unavailable and refused as PROVIDER_UNAVAILABLE", async () => {
+    forgetServerCatalog();
+    installServerCatalog(
+      composeServerCatalog(
+        [],
+        [{ name: "acme-seed-pipe", version: "1.0.0", engines: [ENGINE], code: "PROVIDER_DIGEST_MISMATCH" }],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const listed = await getManagedConnections(["admin"]);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ id: "seed:acme", type: ENGINE, managed: true, seedId: "acme" });
+    expect(JSON.stringify(listed)).not.toContain(password);
+
+    const refusal = await resolveServedConnection({ connectionId: "seed:acme" }, ADMIN).catch(
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(ProviderUnavailableError);
+    expect((refusal as ProviderUnavailableError).codes).toEqual(["PROVIDER_DIGEST_MISMATCH"]);
   });
 });

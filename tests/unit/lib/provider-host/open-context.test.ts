@@ -300,3 +300,26 @@ describe("the open context of a provider package's engine", () => {
     }
   });
 });
+
+describe("the seed id a package's open is handed", () => {
+  test("the open context carries the seed's id exactly where the connection is the operator's seed of that id", () => {
+    const open = (id: string) =>
+      packageOpenContext({
+        connection: { ...connectionOf(plain), id, seedId: "acme" },
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + packageConnectBudget(plain),
+        signal,
+      });
+
+    const seeded = open("seed:acme");
+    expect(seeded.seedId).toBe("acme");
+    expect(seeded.connectionId).toBe("seed:acme");
+    // An inline record's own seedId, and a seed id that is not the connection's, never reach the package.
+    for (const id of ["user-conn", "seed:other"]) {
+      const ctx = open(id);
+      expect(Object.hasOwn(ctx, "seedId")).toBe(false);
+      expect(ctx.connectionId).toBe(id);
+    }
+  });
+});
