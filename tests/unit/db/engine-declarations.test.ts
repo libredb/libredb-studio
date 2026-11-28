@@ -4632,7 +4632,9 @@ describe("the vocabularies", () => {
       "",
       crypto.randomUUID(),
     ];
-    expect(sorted(corpus.filter(isGenericFenceTag))).toEqual(sorted(enumOf("genericFenceTag").map(String)));
+    expect(sorted(corpus.filter((tag) => isGenericFenceTag(tag)))).toEqual(
+      sorted(enumOf("genericFenceTag").map(String)),
+    );
     expect(GENERIC_FENCE_TAGS.length).toBeGreaterThan(0);
   });
 });

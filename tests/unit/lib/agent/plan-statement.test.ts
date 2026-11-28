@@ -509,7 +509,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         });
       }
     }
-    expect(closings.filter(isPlanRefusal).length).toBe(7);
+    expect(closings.filter((closing) => isPlanRefusal(closing)).length).toBe(7);
   });
 });
 

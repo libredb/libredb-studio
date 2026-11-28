@@ -306,7 +306,7 @@ function verifyPlanningGoal(run: VerifiableAgentRun, packs: AgentClientPacks): r
   // variant whose plan is prose is never failed for drafting no statement.
   if (planDeliverableOf(run.statementLanguage, run.workflowType, packs).kind === "prose") return [];
   if (run.events.some((event) => event.kind === "plan-statement-drafted")) return [];
-  if (closing.some(isPlanRefusal)) return [];
+  if (closing.some((text) => isPlanRefusal(text))) return [];
   return run.status === "cancelled" ? ["cancelled"] : ["no-statement"];
 }
 
