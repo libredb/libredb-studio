@@ -1259,9 +1259,9 @@ The lock command refuses a package one of whose modules does any of these, namin
 Core calls it only for a kind whose model states source and with a path of at least one segment, no deeper, for a kind it lists under its container levels, than the deepest container path plus the object's name and, for an attached kind, its parent's.
 A part the engine cannot read is answered as unavailable with the engine's sentence, never as an empty part.
 
-### C-116 (normative): A signed-in browser is served each admitted package's engine as declared data
+### C-116 (normative): The signed-in browser and the VS Code extension's Add Connection are served each admitted package's engine as declared data
 
-Studio serves a signed-in browser every engine of the server's catalog (C-106), an admitted package's included: its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, object model and its statement language's confirmation part, beside Studio's grants of the claims the browser reads.
+Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, object model and its statement language's confirmation part, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
 It never serves a package's name, version, digest or code, a register row, a claim request, a grammar or SQL text, or a language's agent, MCP or request parts.
 Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 

@@ -3672,6 +3672,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
       ],
+      "vscode-extension/test/unit/backend/engine-catalog.test.ts": [
+        "engines/list lists the backend's served engines from their records",
+        "a package engine of the served catalog is listed with its declared form",
+      ],
     },
   },
 };
