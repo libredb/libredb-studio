@@ -120,6 +120,7 @@ describe("the MCP readers of a grant", () => {
     expect(mcpStatementEngines("sql").map((engine) => engine.id)).toEqual(expect.arrayContaining(["duckdb", "mysql"]));
     expect(mcpStatementToolFor("mysql")).toBe("run_read_query");
     expect(mcpWithholdsDatabase("mqtt")).toBe(true);
+    expect(mcpWithholdsDatabase("mysql")).toBe(false);
 
     const catalog = craftedCatalog({
       sqlite: { deniedFileAccessRefusal: null },
@@ -137,7 +138,9 @@ describe("the MCP readers of a grant", () => {
       expect(served).not.toContain("duckdb");
       expect(served).not.toContain("mysql");
       expect(mcpStatementToolFor("mysql")).toBeNull();
-      expect(mcpWithholdsDatabase("mqtt")).toBe(false);
+      // An engine granted no statement language has its database withheld, whatever its language's facet said.
+      expect(mcpWithholdsDatabase("mqtt")).toBe(true);
+      expect(mcpWithholdsDatabase("mysql")).toBe(true);
       // Vacuity: an engine the crafted catalog leaves as it is reads its own grant.
       expect(served).toContain("postgres");
       expect(mcpStatementToolFor("postgres")).toBe("run_read_query");
@@ -171,14 +174,14 @@ describe("the MCP readers of a grant", () => {
     await withCatalog(catalog, () => {
       // The register row's grant.
       expect(metadataReadAnnotations(new Set(["acmerowed" as DatabaseType]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
-      // No module language reaches a package engine (M-87), so its database is withheld by no arm.
-      expect(mcpWithholdsDatabase("acmerowed" as DatabaseType)).toBe(false);
+      // The row grants the engine no statement language, so its database setting is withheld.
+      expect(mcpWithholdsDatabase("acmerowed" as DatabaseType)).toBe(true);
       // The row grants the engine no statement language, so no arm serves it.
       expect(mcpStatementToolFor("acmerowed" as DatabaseType)).toBeNull();
 
       // No row: each claim's restrictive value.
       expect(metadataReadAnnotations(new Set(["acmebare" as DatabaseType]))).toEqual(STATE_CHANGING);
-      expect(mcpWithholdsDatabase("acmebare" as DatabaseType)).toBe(false);
+      expect(mcpWithholdsDatabase("acmebare" as DatabaseType)).toBe(true);
       expect(mcpStatementToolFor("acmebare" as DatabaseType)).toBeNull();
 
       // Both open checks and availability: the row's grant opens the rowed engine to MCP.
