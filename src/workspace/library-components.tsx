@@ -10,6 +10,7 @@
  * src/exports/components.ts re-exports from here every published component that reads the catalog.
  */
 import { forwardRef } from "react";
+import { type ConnectionModalProps, ConnectionModal as StudioConnectionModal } from "@/components/ConnectionModal";
 import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
@@ -23,3 +24,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(function
   );
 });
 QueryEditor.displayName = "QueryEditor";
+
+/** The published `ConnectionModal`, inside the catalog the library serves. */
+export function ConnectionModal(props: ConnectionModalProps) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioConnectionModal {...props} />
+    </EngineCatalogValue>
+  );
+}

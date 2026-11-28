@@ -17,8 +17,8 @@
  * - the same closures hold the `clientCatalogOf` function and load no `node:crypto`, so `StudioWorkspace` composes the
  *   engine catalog it serves when the bundle loads (src/workspace/library-catalog.ts) in the browser it runs in;
  * - the closure of `dist/components.js` and of `dist/components.mjs` holds the `clientCatalogOf` function and loads no
- *   `node:crypto`, so the published `ConnectionModal` (src/exports/connection-modal.tsx) composes the same catalog for
- *   the dialog's readers in the browser it runs in;
+ *   `node:crypto`, so the published `ConnectionModal` (src/workspace/library-components.tsx) composes the same catalog
+ *   for the dialog's readers in the browser it runs in;
  * - the eager closure of `dist/components.js` and of `dist/components.mjs`, its static requires and imports alone,
  *   holds neither the kubeconfig importer nor a load of the `yaml` package, while the whole closure, dynamic imports
  *   included, holds the importer: the dialog's import loads both only when it opens.

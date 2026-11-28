@@ -1,6 +1,6 @@
 // src/exports/components.ts
 // Re-export UI components for npm consumers
-export { QueryEditor } from "../workspace/library-components";
+export { ConnectionModal, QueryEditor } from "../workspace/library-components";
 export type { QueryEditorRef } from "../components/QueryEditor";
 export { ResultsGrid } from "../components/ResultsGrid";
 export { SchemaDiagram } from "../components/SchemaDiagram";
@@ -10,5 +10,4 @@ export { TestDataGenerator } from "../components/TestDataGenerator";
 export { VisualExplain } from "../components/VisualExplain";
 export { DataProfiler } from "../components/DataProfiler";
 export { QuerySafetyDialog } from "../components/QuerySafetyDialog";
-export { ConnectionModal } from "./connection-modal";
 export { SchemaExplorer } from "../components/schema-explorer";

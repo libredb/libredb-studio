@@ -11,10 +11,11 @@
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
  * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
- * engine catalog (src/hooks/use-client-catalog.ts) imports the library's catalog itself, to render its readers inside
- * it: the package exports no catalog value, so a host renders the component inside none, and a reader under it with no
- * catalog served throws. tests/components/ConnectionModal.published.test.tsx renders the one such component as a host
- * does.
+ * engine catalog (src/hooks/use-client-catalog.ts) is exported from src/workspace/library-components.tsx, the one
+ * module that wraps a published catalog reader, and that module imports the library's catalog itself, to render the
+ * readers inside it: the package exports no catalog value, so a host renders the component inside none, and a reader
+ * under it with no catalog served throws. tests/components/ConnectionModal.published.test.tsx renders such a component
+ * as a host does.
  *
  * The walk reads value imports the way the bundler does:
  * - its entries are every tracked `.ts` and `.tsx` module under src whose directive prologue holds `"use client"`,
@@ -49,6 +50,8 @@ const LIBRARY_CATALOG = "src/workspace/library-catalog.ts";
 const ENGINE_CATALOG_HOOK = "src/hooks/use-client-catalog.ts";
 /** The package's components entry, whose exports a host renders inside no engine catalog of its own. */
 const COMPONENTS_ENTRY = "src/exports/components.ts";
+/** The one module that wraps each published component that reads the engine catalog in the library's catalog. */
+const LIBRARY_COMPONENTS = "src/workspace/library-components.tsx";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -234,8 +237,8 @@ function libraryCatalogReaches(tree: Tree, workspace: Workspace): string[] {
 }
 
 /**
- * Every module the components entry exports from that reaches the page's engine catalog but does not itself import the
- * library's catalog, with its path, sorted.
+ * Every module the components entry exports from that reaches the page's engine catalog but is not
+ * `LIBRARY_COMPONENTS`, or is and does not itself import the library's catalog, with its path, sorted.
  */
 function unservedComponentReaders(tree: Tree, workspace: Workspace): string[] {
   const findings: string[] = [];
@@ -246,10 +249,13 @@ function unservedComponentReaders(tree: Tree, workspace: Workspace): string[] {
     if (exportedModule === null) continue;
     const reached = walk(tree, workspace, [exportedModule]);
     if (!reached.parent.has(ENGINE_CATALOG_HOOK)) continue;
+    const path_ = pathTo(reached, ENGINE_CATALOG_HOOK);
+    if (exportedModule !== LIBRARY_COMPONENTS) {
+      findings.push(`${exportedModule} reads the engine catalog outside ${LIBRARY_COMPONENTS}, reached by ${path_}`);
+      continue;
+    }
     if (reached.edges.get(exportedModule)?.has(LIBRARY_CATALOG)) continue;
-    findings.push(
-      `${exportedModule} reads the engine catalog with none served, reached by ${pathTo(reached, ENGINE_CATALOG_HOOK)}`,
-    );
+    findings.push(`${exportedModule} reads the engine catalog with none served, reached by ${path_}`);
   }
   return findings.sort();
 }
@@ -465,24 +471,39 @@ describe("the walk reads value imports the way the build does", () => {
     ).toEqual([]);
   });
 
-  test("an exported component that reads the engine catalog with none served is found by its path", () => {
+  test("an exported component that reads the engine catalog outside the library's wrappers, or with none served, is found by its path", () => {
     const tree = planted({
-      [COMPONENTS_ENTRY]:
-        'export { A } from "../components/a";\nexport { S } from "./s";\nexport { P } from "../components/p";',
+      [COMPONENTS_ENTRY]: [
+        'export { A } from "../components/a";',
+        'export { S } from "./s";',
+        'export { W } from "../workspace/library-components";',
+        'export { P } from "../components/p";',
+      ].join("\n"),
       "src/components/a.tsx": '"use client";\nimport { b } from "./b";',
       "src/components/b.ts": 'export { useEngineCatalog as b } from "@/hooks/use-client-catalog";',
       [ENGINE_CATALOG_HOOK]: "export const useEngineCatalog = 1;",
       "src/exports/s.tsx": 'import "../components/a";\nimport "@/workspace/library-catalog";',
+      [LIBRARY_COMPONENTS]: 'import "../components/a";',
       [LIBRARY_CATALOG]: "export const LIBRARY_CATALOG = 1;",
       "src/components/p.tsx": "export const P = 1;",
     });
+    const viaA = `src/components/a.tsx -> src/components/b.ts -> ${ENGINE_CATALOG_HOOK}`;
     expect(unservedComponentReaders(tree, WORKSPACE)).toEqual([
-      `src/components/a.tsx reads the engine catalog with none served, reached by src/components/a.tsx -> src/components/b.ts -> ${ENGINE_CATALOG_HOOK}`,
+      `src/components/a.tsx reads the engine catalog outside ${LIBRARY_COMPONENTS}, reached by ${viaA}`,
+      `src/exports/s.tsx reads the engine catalog outside ${LIBRARY_COMPONENTS}, reached by src/exports/s.tsx -> ${viaA}`,
+      `${LIBRARY_COMPONENTS} reads the engine catalog with none served, reached by ${LIBRARY_COMPONENTS} -> ${viaA}`,
     ]);
-    // Exported through the module that serves the library's catalog, the same component is no finding.
+    // Exported through the library's wrappers, which serve the library's catalog, the same component is no finding.
     expect(
       unservedComponentReaders(
-        new Map([...tree, [COMPONENTS_ENTRY, 'export { S } from "./s";\nexport { P } from "../components/p";']]),
+        new Map([
+          ...tree,
+          [
+            COMPONENTS_ENTRY,
+            'export { W } from "../workspace/library-components";\nexport { P } from "../components/p";',
+          ],
+          [LIBRARY_COMPONENTS, 'import "../components/a";\nimport "./library-catalog";'],
+        ]),
         WORKSPACE,
       ),
     ).toEqual([]);
