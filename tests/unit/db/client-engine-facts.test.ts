@@ -28,6 +28,7 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { type EngineRecord, type ServerCatalog, servedPackage } from "@/lib/db/server-catalog";
@@ -56,6 +57,7 @@ const CLIENT_KEYS = [
   "monitoring",
   "objectModel",
   "sqlGenerators",
+  "sqlWriting",
 ];
 
 /** The members of the client facts' connection. */
@@ -207,7 +209,6 @@ function unfrozen(value: unknown): string[] {
 const FORBIDDEN_CONTAINER_KEYS = [
   "sqlText",
   "grammar",
-  "sqlWriting",
   "migrationDdl",
   "policy",
   "mcp",
@@ -256,10 +257,17 @@ describe("client engine facts", () => {
     expect(offered.some((panels) => panels.length > 0 && panels.length < panelCount)).toBe(true);
     expect(clients.some(({ sqlGenerators }) => sqlGenerators === null)).toBe(true);
     expect(clients.some(({ sqlGenerators }) => sqlGenerators !== null)).toBe(true);
+    // Every bundled declaration states its SQL writing; a package's may state none (the planted nosql engine below).
+    expect(clients.every(({ sqlWriting }) => sqlWriting !== null)).toBe(true);
     // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.
     for (const { editor } of clients) {
       expect(editor.queryDialect === null).toBe(editor.dialect === null);
       if (editor.queryDialect !== null) expect(editor.tabType).toBe(editor.queryDialect);
+    }
+    // A legacy engine's SQL writing is the generated entry, by reference.
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect([id, record.client.sqlWriting]).toEqual([id, BUNDLED_SQL_WRITING[id as keyof typeof BUNDLED_SQL_WRITING]]);
+      expect(record.client.sqlWriting).toBe(BUNDLED_SQL_WRITING[id as keyof typeof BUNDLED_SQL_WRITING]);
     }
     // A legacy engine's confirmation part is its declared data's, and nothing else of it.
     for (const [id, record] of LEGACY_ENGINES) {
@@ -315,6 +323,10 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client).toStrictEqual(
       projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration]).acmeclientnosql,
     );
+    // The SQL writing the declaration states, each function as its name, and null where it states none.
+    expect(plain.sqlWriting).toStrictEqual(manifests.plain.engines[0].sqlWriting);
+    expect(plain.sqlWriting).not.toBeNull();
+    expect(recordOf(catalog, "acmeclientnosql").client.sqlWriting).toBeNull();
   });
 
   test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
@@ -396,6 +408,7 @@ describe("client engine facts", () => {
       binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
       queryEditor,
       sqlGenerators: null,
+      sqlWriting: null,
       statementLanguageData: null,
       monitoring: declaration.facets.monitoring,
       objectModel: null,
