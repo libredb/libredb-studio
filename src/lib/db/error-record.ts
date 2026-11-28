@@ -17,7 +17,7 @@
  * The record holds no text of the error: no message, detail, statement or identifier. The full record is built only
  * by `errorRecord` in src/lib/db/operations/provider-text.ts, which applies the core scrub first, so its string
  * fields are never a credential of the connection; a withheld error's record keeps its kind, code and outcome and
- * leaves out its SQLSTATE. `readErrorRecord` reads one from the wire and refuses anything
+ * leaves out its SQLSTATE and engine code. `readErrorRecord` reads one from the wire and refuses anything
  * else by naming the field, never its value.
  *
  * A provider package raises a kind as data (docs/providers/CONTRACT.md, clause E-9): the `Error` that the SDK's

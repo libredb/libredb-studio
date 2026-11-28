@@ -17,9 +17,10 @@ import { redactError, redactErrorMessage } from "./serializer";
  *
  * An error answer built from a failure, `engineError`, `providerTextError` and `ownWordsFailure`, carries the failure's
  * error record (`errorRecord` in src/lib/db/operations/provider-text.ts) as `structuredContent.error`: its kind, code
- * and outcome, and its SQLSTATE when the driver reported one and its text was not withheld. A refusal in this server's
- * words with no failure behind it, `ownWordsError`, carries none. The record holds closed vocabularies and that
- * SQLSTATE only, never message text. It is not the tool's output schema: an MCP client validates `structuredContent`
+ * and outcome, and, when its text was not withheld, its SQLSTATE when the driver reported one and the engine code a
+ * provider package's raised kind carries on an engine whose words are granted. A refusal in this server's words with
+ * no failure behind it, `ownWordsError`, carries none. The record holds closed vocabularies, that SQLSTATE and that
+ * engine code only, never message text. It is not the tool's output schema: an MCP client validates `structuredContent`
  * against that schema only on a result that is not an error.
  *
  * C bounds every result a handler returns, measured as byte_size is: the UTF-8 length of the

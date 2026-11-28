@@ -913,10 +913,10 @@ export type AgentToolRefusal =
       readonly refusedBy?: "studio" | "provider";
       /**
        * The failure's error record (src/lib/db/error-record.ts): its kind, code, outcome and, where its text was not
-       * withheld, its SQLSTATE, as closed fields with no text of the error. Built by `errorRecord` with the call's own
-       * scrub, and what the tool layer decides a failure by; `message` stays beside it for the model's repair and
-       * decides nothing. Absent on every refusal recorded before this field existed, which a reader treats as an
-       * unknown class, never as any kind.
+       * withheld, its SQLSTATE and the engine code a provider package's raised kind carries, as fields with no message
+       * text of the error. Built by `errorRecord` with the call's own scrub, and what the tool layer decides a failure
+       * by; `message` stays beside it for the model's repair and decides nothing. Absent on every refusal recorded
+       * before this field existed, which a reader treats as an unknown class, never as any kind.
        */
       readonly record?: ErrorRecord;
     }
