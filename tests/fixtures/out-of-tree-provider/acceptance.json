@@ -40,10 +40,13 @@
   },
   "agent": {
     "objective": "Which names does the store hold?",
-    "prose": "A list read answers every name the store holds. Plan mode sends no statement.",
+    "prose": "A list read answers every name the store holds; run it in the editor:\n\n```\nlist\n```",
     "notReviewed": "Agent mode runs statements only on the engines whose read-only statement path Studio has reviewed, and In-memory key-value fixture is not one of them, so a run whose workflow sends a statement is not opened on it. Plan mode drafts here."
   },
   "mcp": {
     "notOffered": "This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed."
+  },
+  "tree": {
+    "names": ["alpha", "beta"]
   }
 }

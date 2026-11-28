@@ -1411,7 +1411,9 @@ jobs:
   # under Node.js, and its build output step runs the build output check over
   # the payload. The payload is downloaded and extracted under the runner's
   # temporary directory, outside the checkout, because the script's clean-tree
-  # step asserts that the checkout is unchanged. After bun install
+  # step asserts that the checkout is unchanged. The payload records the
+  # commit it was built from, and the script refuses one built from another
+  # commit than this checkout's HEAD before its first step. After bun install
   # nothing reaches a registry: the SDK's dependencies are packed from this
   # checkout's install and npm installs offline. A required check on main.
   out-of-tree-acceptance:

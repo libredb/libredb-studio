@@ -2,14 +2,15 @@
  * The out-of-tree acceptance (scripts/out-of-tree-acceptance.ts) without a server: its command line, its run of the
  * acceptance's eleven steps, its checks over captured output, the children it starts, the stand-in model endpoint its
  * agent leg runs (scripts/out-of-tree-model-endpoint.ts), the fixture provider it packs
- * (tests/fixtures/out-of-tree-provider/) and the CI job that runs it.
+ * (tests/fixtures/out-of-tree-provider/) with its tree admitted and read in process through the host core, the payload's
+ * provenance it refuses a payload of another commit by, and the CI job that runs it.
  *
  * The script's IO (spawning, fetching) is exercised by the "Out-of-tree Provider Acceptance" job itself; scripts/ is
  * outside the merged coverage gate, so these tests are what hold the script's logic. The fixture's engine id and its
  * statement language's name are read from its manifest and never spelled here.
  */
 import { describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   cpSync,
   mkdirSync,
@@ -33,6 +34,7 @@ import {
   buildNeedles,
   CHILD_TIMEOUTS_MS,
   childSpec,
+  commitOf,
   dependencyClosure,
   describeChild,
   type Expectation,
@@ -54,7 +56,9 @@ import {
   planRunProblems,
   platformProblem,
   porcelainProblems,
+  provenanceProblem,
   readFixture,
+  readRecordedCommit,
   refusalLines,
   refusedProblems,
   rowsProblems,
@@ -87,10 +91,32 @@ import {
   startModelEndpoint,
 } from "../../../scripts/out-of-tree-model-endpoint";
 import { notReviewedSentence } from "@/lib/agent/agent-manifest";
+import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
+import { metadataTreeTarget } from "@/lib/api/editor-provider";
+import { objectTree } from "@/lib/api/object-tree";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { clearProviderCache } from "@/lib/db/factory";
+import {
+  type EngineConnection,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { MCP_ENGINE_NOT_OFFERED_TEXT } from "@/lib/mcp/availability";
+import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { chatTextStream } from "../../isolated/fixtures/agent-transport";
 import { packProviders } from "../../../scripts/providers-pack";
-import { artifactDirectoryOf, lockEntryOf, writeArtifact } from "../../helpers/provider-artifacts";
+import { placeOutOfTreeFixture } from "../../helpers/out-of-tree-fixture";
+import {
+  artifactDirectoryOf,
+  lockEntryOf,
+  removeScratch,
+  scratchDirectory,
+  writeArtifact,
+} from "../../helpers/provider-artifacts";
 import { regularFiles } from "../../../scripts/check-build-output";
 import { moduleSpecifiers } from "../lib/db/provider-imports/scan";
 
@@ -462,6 +488,47 @@ describe("the out-of-tree acceptance's command line", () => {
     expect(stderr).toContain("Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]");
     expect(stdout).not.toContain("step 1");
   });
+
+  // Windows is refused by `platformProblem` before the payload is read, so the refusal below is reached on Linux and
+  // macOS only. The payload is planted under the temporary directory's real path, so macOS's /var link changes nothing.
+  test.skipIf(process.platform === "win32")(
+    "a standalone payload built from another commit is refused before any step",
+    async () => {
+      const read = Bun.spawnSync(["git", "rev-parse", "HEAD"], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+      expect(read.exitCode).toBe(0);
+      const head = new TextDecoder().decode(read.stdout).trim();
+      let other = randomBytes(20).toString("hex");
+      while (other === head) other = randomBytes(20).toString("hex");
+      const standalone = mkdtempSync(path.join(realpathSync(tmpdir()), "out-of-tree-provenance-"));
+      try {
+        mkdirSync(path.join(standalone, ".next"));
+        writeFileSync(path.join(standalone, "server.js"), "");
+        writeFileSync(path.join(standalone, ".next", "BUILD_ID"), `${randomUUID()}\n`);
+        writeFileSync(path.join(standalone, STUDIO.payloadCommitFile), `${other}\n`);
+        const child = Bun.spawn([process.execPath, SCRIPT, "--standalone", standalone], {
+          cwd: ROOT,
+          stdin: "ignore",
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 30_000,
+        });
+        const [stdout, stderr, exitCode] = await Promise.all([
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
+        ]);
+        expect(exitCode).toBe(1);
+        expect(stderr).toContain("refused before step 1");
+        expect(stderr).toContain(other);
+        expect(stderr).toContain(head);
+        expect(stdout).not.toContain("step 1");
+        expect(stdout).not.toContain("out-of-tree acceptance of");
+      } finally {
+        rmSync(standalone, { recursive: true, force: true });
+      }
+    },
+    40_000,
+  );
 
   test("the run is refused on Windows by name, since it stops each child by its process group", () => {
     expect(platformProblem("linux")).toBeNull();
@@ -927,6 +994,142 @@ describe("the out-of-tree fixture", () => {
     // The refused statement is none of the statements the fixture answers with rows.
     expect(statements.map((expected) => expected.statement)).not.toContain(refused.statement);
     expect(statements.length).toBeGreaterThan(0);
+  });
+
+  test("its object model is one level of one kind, read from the manifest with the names acceptance.json lists, and one the tree could prove nothing with is refused", () => {
+    type Kind = Record<string, unknown> & { id: string };
+    type Model = Record<string, unknown> & { objectKinds: Kind[] };
+    type Manifest = {
+      calls: { objects: Record<string, unknown> };
+      engines: (Record<string, unknown> & { objects: Model })[];
+    };
+    const manifest = JSON.parse(manifestText) as Manifest;
+    const model = (manifest.engines[0] as Manifest["engines"][number]).objects;
+    expect(model.containerLevels).toEqual([]);
+    expect(model.objectKinds.map((kind) => kind.id)).toEqual([fixture.objectKind]);
+    const acceptanceText = readText(path.join(FIXTURE, "acceptance.json"));
+    const listed = JSON.parse(acceptanceText) as { tree: { names: string[] } };
+    expect(fixture.acceptance.tree.names).toEqual(listed.tree.names);
+    expect(fixture.acceptance.tree.names.length).toBeGreaterThan(0);
+
+    const files: Record<string, string> = {
+      "package.json": readText(path.join(FIXTURE, "package.json")),
+      "libredb-provider.json": manifestText,
+      "acceptance.json": acceptanceText,
+    };
+    const reading = (overrides: Record<string, string>) => () =>
+      readFixture("/fixture", (file) => {
+        const text = { ...files, ...overrides }[path.basename(file)];
+        if (text === undefined) throw new Error(`no ${file}`);
+        return text;
+      });
+    const withManifest = (change: (changed: Manifest) => void) => {
+      const changed = JSON.parse(manifestText) as Manifest;
+      change(changed);
+      return reading({ "libredb-provider.json": JSON.stringify(changed) });
+    };
+    const engineOf = (changed: Manifest) => changed.engines[0] as Manifest["engines"][number];
+    const kindOf = (changed: Manifest) => engineOf(changed).objects.objectKinds[0] as Kind;
+    expect(reading({})).not.toThrow();
+    expect(withManifest((changed) => (changed.calls.objects.tree = "not-offered"))).toThrow("objects.tree");
+    expect(withManifest((changed) => (engineOf(changed).objects = null as unknown as Model))).toThrow("object model");
+    expect(
+      withManifest((changed) => (engineOf(changed).objects.containerLevels = [{ id: "schema", label: "Group" }])),
+    ).toThrow("container level");
+    expect(
+      withManifest((changed) => engineOf(changed).objects.objectKinds.push({ ...kindOf(changed), id: "other" })),
+    ).toThrow("one object kind");
+    expect(withManifest((changed) => (engineOf(changed).objects.objectKinds = []))).toThrow("one object kind");
+    expect(withManifest((changed) => (kindOf(changed).enumeratedBy = "key-browser"))).toThrow("key browser");
+    expect(withManifest((changed) => (kindOf(changed).machineNames = "withheld"))).toThrow("withheld");
+
+    const withTree = (tree: unknown) =>
+      reading({ "acceptance.json": JSON.stringify({ ...JSON.parse(acceptanceText), tree }) });
+    expect(withTree(undefined)).toThrow("tree object");
+    expect(withTree({ names: [] })).toThrow("tree.names");
+    expect(withTree({ names: ["alpha", ""] })).toThrow("tree.names");
+    expect(withTree({ names: ["alpha", 7] })).toThrow("tree.names");
+    expect(withTree({ names: ["alpha", "alpha"] })).toThrow("alpha");
+  });
+
+  test("its object model names no engine: no word of it is an engine id of Studio's or the fixture's", () => {
+    const engine = (JSON.parse(manifestText) as { engines: Record<string, unknown>[] }).engines[0] as Record<
+      string,
+      unknown
+    >;
+    expect(engine.objects).toBeObject();
+    const declared = readdirSync(path.join(ROOT, "src", "lib", "db", "engine-declarations"))
+      .filter((file) => file.endsWith(".json"))
+      .map((file) => path.basename(file, ".json"));
+    const packaged = readdirSync(path.join(ROOT, "packages"))
+      .filter((directory) => directory.startsWith("provider-") && directory !== "provider-sdk")
+      .map((directory) => directory.slice("provider-".length));
+    const ids = [...declared, ...packaged, engineId].map((id) => id.toLowerCase());
+    expect(declared.length).toBeGreaterThan(10);
+    const words = new Set(wordsOf(JSON.stringify(engine.objects)));
+    expect(words.has(fixture.objectKind.toLowerCase())).toBe(true);
+    expect(ids.filter((id) => words.has(id))).toEqual([]);
+  });
+
+  test("the fixture's tree lists its store's names", async () => {
+    // Admitted under Studio's own register, where no row names the fixture, read through the host core and the facade
+    // the object routes read, by an admin: the engine opens a local file, so the manifest's refusal stands for a user.
+    const providers = scratchDirectory("out-of-tree-tree-");
+    try {
+      installHostCore(createHostCore(), "test");
+      await placeOutOfTreeFixture(providers, fixture);
+      const answer = await bootAdmission(
+        providers,
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
+      if (!answer.read) throw new Error(`the fixture's lock was refused: ${answer.refusal.sentence}`);
+      expect([answer.admitted.length, answer.refused]).toEqual([1, []]);
+      installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER));
+      const record = servedEngineRecord(engineId);
+      expect(record.grants).toMatchObject({ statementLanguage: null, exposable: false });
+      const connection = {
+        id: randomUUID(),
+        name: fixture.acceptance.connection.name,
+        type: engineId,
+      } as unknown as EngineConnection;
+
+      const tree = objectTree(
+        await metadataTreeTarget({ role: "admin" }, connection, record),
+        new AbortController().signal,
+        "out-of-tree-tree",
+      );
+      const { names } = fixture.acceptance.tree;
+      const kind = fixture.objectKind;
+      expect(tree.objectModel.containerLevels).toEqual([]);
+      expect(tree.objectModel.objectKinds.map((objectKind) => objectKind.id)).toEqual([kind]);
+      expect(await tree.listContainers()).toEqual([]);
+      expect(await tree.countObjects([])).toEqual({ [kind]: { count: names.length } });
+      expect(await tree.listObjects([], kind)).toEqual(names.map((name) => ({ path: [name], name, kind })));
+      // The tree and the console agree: the names are the first column of the rows the statement listing every entry
+      // answers, which step 5 asserts through the API.
+      const listing = fixture.acceptance.statements[0] as Expectation;
+      expect(listing.rows.map((row) => row[0])).toEqual([...names]);
+      expect(await tree.describeObject([names[0] as string], kind)).toMatchObject({ columns: [] });
+      await expect(tree.describeObject([names.join("")], kind)).rejects.toThrow();
+      const described = await tree.describeObjects([], kind, names.length);
+      expect([described.details.map((detail) => detail.path), described.truncated]).toEqual([
+        names.map((name) => [name]),
+        undefined,
+      ]);
+      const cut = await tree.describeObjects([], kind, 1);
+      expect([cut.details.map((detail) => detail.path), cut.truncated?.limit]).toEqual([[[names[0]]], 1]);
+
+      const manifest = JSON.parse(manifestText) as { engines: { policy: { deniedFileAccessRefusal: string } }[] };
+      const refusal = (manifest.engines[0] as (typeof manifest.engines)[number]).policy.deniedFileAccessRefusal;
+      await expect(metadataTreeTarget({ role: "user" }, connection, record)).rejects.toThrow(refusal);
+    } finally {
+      await clearProviderCache();
+      forgetServerCatalog();
+      forgetHostCore();
+      removeScratch(providers);
+    }
   });
 });
 
@@ -2149,6 +2352,88 @@ describe("the out-of-tree acceptance's pack, lock and build output steps", () =>
       );
     } finally {
       rmSync(standalone, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("the payload's provenance", () => {
+  const commit = () => randomBytes(20).toString("hex");
+
+  test("the payload's recorded commit is read from an opened descriptor, and a payload naming none, a path that is not a regular file and a text that is no commit are refused by name", () => {
+    const standalone = mkdtempSync(path.join(realpathSync(tmpdir()), "out-of-tree-recorded-"));
+    const file = path.join(standalone, STUDIO.payloadCommitFile);
+    try {
+      expect(() => readRecordedCommit(standalone)).toThrow(file);
+      expect(() => readRecordedCommit(standalone)).toThrow("scripts/build-standalone-payload.sh");
+      mkdirSync(path.dirname(file));
+      const recorded = commit();
+      writeFileSync(file, `${recorded}\n`);
+      expect(readRecordedCommit(standalone)).toBe(recorded);
+      for (const text of ["abc\n", `${recorded.toUpperCase()}\n`, `${recorded}\n${commit()}\n`, ""]) {
+        writeFileSync(file, text);
+        expect(() => readRecordedCommit(standalone)).toThrow(file);
+      }
+      // A directory at the path: POSIX opens it and the descriptor's fstat refuses it, Windows refuses the open itself
+      // (EISDIR); both errors name the file.
+      rmSync(file);
+      mkdirSync(file);
+      expect(() => readRecordedCommit(standalone)).toThrow(file);
+    } finally {
+      rmSync(standalone, { recursive: true, force: true });
+    }
+
+    // What is read is what was judged (CodeQL js/file-system-race): one descriptor, opened and fstat'ed, and no check of
+    // the path before it.
+    const source = readText(SCRIPT);
+    const start = source.indexOf("export function readRecordedCommit(");
+    expect(start).toBeGreaterThan(-1);
+    const body = source.slice(start, source.indexOf("\n}\n", start));
+    expect(body).toContain("openSync(");
+    expect(body).toContain("fstatSync(");
+    expect(body).not.toContain("existsSync(");
+    expect(body).not.toMatch(/[^f]statSync\(/);
+  });
+
+  test("a recorded commit other than HEAD is refused naming both, and HEAD's own passes", () => {
+    const [recorded, head] = [commit(), commit()];
+    const problem = provenanceProblem(recorded, head, "/payload");
+    expect(problem).toContain(recorded);
+    expect(problem).toContain(head);
+    expect(problem).toContain("/payload");
+    expect(provenanceProblem(head, head, "/payload")).toBeNull();
+
+    const sha256 = randomBytes(32).toString("hex");
+    for (const text of [head, `${head}\n`, sha256, `${sha256}\n`]) expect(commitOf(text, "where")).toBe(text.trim());
+    for (const text of [head.slice(1), `${head}0`, head.toUpperCase(), `${head}\r\nmore`, `${head}\n\n`, ""]) {
+      expect(() => commitOf(text, "the planted text")).toThrow("the planted text");
+    }
+  });
+
+  test("the payload script records the commit it was built from beside the build id, at the path the acceptance reads, before it packs", () => {
+    expect(STUDIO.payloadCommitFile).toBe(".next/SOURCE_COMMIT");
+    expect(path.posix.dirname(STUDIO.payloadCommitFile)).toBe(".next");
+    const lines = readText(path.join(ROOT, "scripts", "build-standalone-payload.sh")).split("\n");
+    const record = `git rev-parse HEAD > "$PAYLOAD_DIR/${STUDIO.payloadCommitFile}"`;
+    expect(lines.filter((line) => line.trim() === record)).toHaveLength(1);
+    const at = lines.findIndex((line) => line.trim() === record);
+    const staticCopy = lines.findIndex((line) => line.trim() === 'cp -R .next/static "$PAYLOAD_DIR/.next/static"');
+    const packing = lines.findIndex((line) => line.trim() === 'echo "==> Packing $ARCHIVE"');
+    expect(staticCopy).toBeGreaterThan(-1);
+    expect(packing).toBeGreaterThan(-1);
+    expect(at).toBeGreaterThan(staticCopy);
+    expect(at).toBeLessThan(packing);
+  });
+
+  test("the payload job and the acceptance job check out the run's one commit, so the payload's recorded commit is the acceptance's HEAD", () => {
+    const workflow = parseYaml(readText(path.join(ROOT, ".github/workflows/ci.yml"))) as {
+      jobs: Record<string, { needs?: string[]; steps: { uses?: string; with?: Record<string, unknown> }[] }>;
+    };
+    const acceptanceJob = workflow.jobs["out-of-tree-acceptance"];
+    expect(acceptanceJob?.needs).toContain("engine-payload");
+    for (const name of ["engine-payload", "out-of-tree-acceptance"]) {
+      const checkouts = (workflow.jobs[name]?.steps ?? []).filter((step) => step.uses?.startsWith("actions/checkout@"));
+      expect([name, checkouts.length]).toEqual([name, 1]);
+      expect([name, checkouts.map((step) => step.with?.ref)]).toEqual([name, [undefined]]);
     }
   });
 });

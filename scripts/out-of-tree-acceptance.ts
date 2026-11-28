@@ -13,15 +13,15 @@
  * The provider is the fixture under tests/fixtures/out-of-tree-provider/, a template that is copied and never imported
  * or built in place. This script holds no knowledge of it: the engine id, the package identity, the connection, the
  * statements and the rows each statement must answer, the statement language's name, text bound and MCP tool, the
- * statements at and over that bound, the agent leg's objective, prose and refusal, and the MCP leg's sentence are read
- * from the fixture's package.json, its manifest and its acceptance.json, so the clean-tree step can assert that neither
- * an engine id of the fixture nor its language's name is named under Studio's source, this script and
- * scripts/out-of-tree-model-endpoint.ts included.
+ * statements at and over that bound, the agent leg's objective, prose and refusal, the MCP leg's sentence, and the
+ * engine's one object kind with the names its tree lists are read from the fixture's package.json, its manifest and
+ * its acceptance.json, so the clean-tree step can assert that neither an engine id of the fixture nor its language's
+ * name is named under Studio's source, this script and scripts/out-of-tree-model-endpoint.ts included.
  *
  * The eleven steps, each asserting its own output, so a missing provider can never pass as "no rows":
  * 1. Build Studio's standalone output (`DOCKER_BUILD=true bun run build`, credentials for build-time page data drawn
  *    at run time), or take an existing one with `--standalone <dir>`; assert its server.js and .next and print its
- *    BUILD_ID.
+ *    BUILD_ID and the commit it was built from: the checkout's HEAD, or the one the payload recorded.
  * 2. Pack the SDK with `bun run sdk:pack -- --out <tmp>/sdk`; assert the one absolute .tgz path it printed.
  * 3. Copy the fixture to <tmp>/provider and install the SDK tarball there with npm; assert that the installed SDK is
  *    the packed one (a directory of its own whose calls entry points under dist/, at the repository SDK's version).
@@ -101,6 +101,11 @@
  * 127.0.0.1, so step 7 needs no model credential and no network: it answers the server's chat completions request with
  * the prose step 7 scripted and records every request, and step 7 stops it once its server stopped.
  *
+ * A payload given with `--standalone` must have been built from the checkout's HEAD, so every step proves this
+ * checkout's Studio: scripts/build-standalone-payload.sh records the commit it built (`git rev-parse HEAD`) at
+ * `STUDIO.payloadCommitFile`, beside .next/BUILD_ID. A payload recording no commit is refused naming that file, and one
+ * recording another commit is refused naming both commits, before step 1 and before the working tree is checked.
+ *
  * The working tree must be clean before step 1, so the clean-tree step measures this run alone: a dirty tree is refused
  * by name before the build. The temporary root, created under the system temporary directory, must lie outside the
  * repository with no node_modules above it, so nothing resolves from Studio's install. Its layout: sdk/ (the SDK
@@ -122,25 +127,32 @@
  * and refuses Windows by name.
  *
  * Output: one line per step, `ok   step N <title>: <evidence>` or `FAIL step N <title>: <reason>` followed by the
- * captured output, and no later step. A pass removes the temporary root and ends with
- * `out-of-tree acceptance passed: 11 of 11 steps`, exit 0; a failure keeps the root, prints its path, and exits 1.
+ * captured output, and no later step. A pass removes the temporary root and ends with `out-of-tree acceptance passed:
+ * 11 of 11 steps`, exit 0; a failure keeps the root, prints its path, and exits 1. A run refused before step 1 prints
+ * `refused before step 1: <problem>` (or, for a dirty tree, `refused before the build: <problem>`) on standard error,
+ * runs no step, and exits 1.
  *
  * CI runs it in the "Out-of-tree Provider Acceptance" job of .github/workflows/ci.yml against the engine smoke
- * payload, extracted under the runner's temporary directory. Its logic is held by
+ * payload, extracted under the runner's temporary directory; the payload job and this job check out the run's one
+ * commit, so the payload's recorded commit is this job's HEAD. Its logic is held by
  * tests/unit/scripts/out-of-tree-acceptance.test.ts.
  *
- * Local run, from a clean tree (one Next.js build and five server starts):
+ * Local run, from a clean tree (one Next.js build and five server starts), or against a payload
+ * scripts/build-standalone-payload.sh built from this checkout's HEAD, extracted:
  *   heavy bun scripts/out-of-tree-acceptance.ts [--standalone <dir>]
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  closeSync,
   copyFileSync,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -167,12 +179,13 @@ const USAGE = "Usage: heavy bun scripts/out-of-tree-acceptance.ts [--standalone 
 
 /**
  * Studio's side of the run, every interface the run relies on in one place: the pack step, the lock command's wrapper
- * and module and the lock file, the build output check, the manifest file a package carries, the providers directory's
- * variable, the refusal and answer codes, the session cookie, the admin's sign-in, the routes, the line the
- * confirmation gate logs for each statement it lets run unconfirmed, what the agent leg starts and reads (the run
- * modes, the workflow, the refusal of an engine not reviewed, the drive's failure line and the model provider the
- * stand-in endpoint is served as), and what the MCP leg sends and reads (the protocol version and accepted types, the
- * tools it calls, the SDK's unknown-tool code and the audit lines). The predicates beside it (`refusalLines`,
+ * and module and the lock file, the build output check, the manifest file a package carries, the file a payload
+ * records its commit in (written by scripts/build-standalone-payload.sh), the providers directory's variable, the
+ * refusal and answer codes, the session cookie, the admin's sign-in, the routes, the line the confirmation gate logs
+ * for each statement it lets run unconfirmed, what the agent leg starts and reads (the run modes, the workflow, the
+ * refusal of an engine not reviewed, the drive's failure line and the model provider the stand-in endpoint is served
+ * as), and what the MCP leg sends and reads (the protocol version and accepted types, the tools it calls, the SDK's
+ * unknown-tool code and the audit lines). The predicates beside it (`refusalLines`,
  * `unavailableProblems`, `notOfferedProblems`, `rowsProblems`, `unconfirmedProblems`, `saveProblems`,
  * `textBoundProblems`, `gateLineProblems`, `planRunProblems`, `notReviewedProblems`, `agentRunLineProblems`,
  * `toolListProblems`, `listedConnectionProblems`, `toolRefusalProblems`, `unknownToolProblems`, `mcpAuditProblems`)
@@ -185,6 +198,7 @@ export const STUDIO = Object.freeze({
   buildCheckScript: "scripts/check-build-output.ts",
   lockFile: "providers.lock.json",
   manifestFile: "libredb-provider.json",
+  payloadCommitFile: ".next/SOURCE_COMMIT",
   providersDirVariable: "LIBREDB_PROVIDERS_DIR",
   digestMismatch: "PROVIDER_DIGEST_MISMATCH",
   unavailable: "PROVIDER_UNAVAILABLE",
@@ -282,6 +296,60 @@ export function platformProblem(platform: string): string | null {
   return platform === "win32"
     ? "the out-of-tree acceptance stops each child by its process group, which Windows does not offer; run it on Linux or macOS"
     : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The payload's provenance.
+
+/** The payload script that records a payload's commit, named in a refusal of a payload that records none. */
+const PAYLOAD_SCRIPT = "scripts/build-standalone-payload.sh";
+const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * The commit `text` names, as `git rev-parse HEAD` prints it: 40 lowercase hex digits (64 in a SHA-256 repository)
+ * and at most one trailing LF, which git prints on every platform. Anything else is refused naming `where` and the
+ * text, cut to 80 characters.
+ */
+export function commitOf(text: string, where: string): string {
+  const line = text.endsWith("\n") ? text.slice(0, -1) : text;
+  if (!COMMIT.test(line)) throw new Error(`${where} names no commit: ${JSON.stringify(text.slice(0, 80))}`);
+  return line;
+}
+
+/**
+ * The commit the payload `standalone` was built from, which the payload script recorded at `STUDIO.payloadCommitFile`.
+ * The file is opened once and read through that descriptor once its fstat confirms a regular file, so what is read is
+ * what was judged and no path is checked and then read. A payload with no such file is refused naming the payload
+ * script that writes it; any other open error, a path that is not a regular file (POSIX opens a directory and its
+ * fstat refuses it, Windows refuses the open with EISDIR) and a text that is no commit are refused naming the file.
+ */
+export function readRecordedCommit(standalone: string): string {
+  const file = path.join(standalone, ...STUDIO.payloadCommitFile.split("/"));
+  let descriptor: number;
+  try {
+    descriptor = openSync(file, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new Error(
+        `${standalone} names no commit it was built from: ${file} does not exist; build the payload with ${PAYLOAD_SCRIPT}`,
+        { cause: error },
+      );
+    }
+    throw new Error(`${file} could not be opened: ${failureOf(error).message}`, { cause: error });
+  }
+  try {
+    if (!fstatSync(descriptor).isFile()) throw new Error(`${file} is not a regular file`);
+    return commitOf(readFileSync(descriptor, "utf8"), file);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/** Why the payload `standalone`, built from `recorded`, cannot stand for this checkout at `head`; null when it can. */
+export function provenanceProblem(recorded: string, head: string, standalone: string): string | null {
+  return recorded === head
+    ? null
+    : `the payload ${standalone} was built from commit ${recorded}, not this checkout's HEAD ${head}; build it from this checkout with ${PAYLOAD_SCRIPT}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -443,6 +511,8 @@ export interface Fixture {
    * `agent.mcp.tool`, the MCP statement tool it names, which step 8 asserts Studio does not know.
    */
   readonly language: { readonly name: string; readonly maxTextBytes: number; readonly mcpTool: string };
+  /** The id of the engine's one object kind, which its tree lists every name the store holds as. */
+  readonly objectKind: string;
   /** The manifest's `runtime.entry`, where the bundle is written. */
   readonly entry: string;
   readonly acceptance: {
@@ -457,6 +527,8 @@ export interface Fixture {
     readonly agent: AgentLeg;
     /** Step 8's sentence: Studio's, for a connection of an engine no MCP client is offered. */
     readonly mcp: { readonly notOffered: string };
+    /** The names the engine's tree lists, the names its store holds, in the order it lists them. */
+    readonly tree: { readonly names: readonly string[] };
   };
 }
 
@@ -588,6 +660,54 @@ function agentLeg(value: unknown, displayName: string, file: string): AgentLeg {
   return leg;
 }
 
+/**
+ * The engine's one object kind, refused when a tree could show none of the store's names by it: a manifest that does
+ * not offer `objects.tree`, an engine with no object model, with a container level or with not exactly one object
+ * kind, or a kind only the key browser enumerates or whose names are withheld.
+ */
+function objectKindOf(
+  manifest: Record<string, unknown>,
+  engine: Record<string, unknown>,
+  manifestFile: string,
+): string {
+  const calls = manifest.calls;
+  const objects = isRecord(calls) ? calls.objects : undefined;
+  if (!isRecord(objects) || objects.tree !== "offered") throw new Error(`${manifestFile} does not offer objects.tree`);
+  const model = engine.objects;
+  if (!isRecord(model)) throw new Error(`${manifestFile} states no object model for its engine`);
+  if (!Array.isArray(model.containerLevels) || model.containerLevels.length > 0) {
+    throw new Error(`${manifestFile}'s object model has a container level, so its tree is not one level`);
+  }
+  const kinds = model.objectKinds;
+  if (!Array.isArray(kinds) || kinds.length !== 1) {
+    throw new Error(`${manifestFile}'s object model states not exactly one object kind`);
+  }
+  const kind = kinds[0] as unknown;
+  if (!isRecord(kind) || !isText(kind.id)) throw new Error(`${manifestFile}'s object kind has no id`);
+  if (kind.enumeratedBy !== null) {
+    throw new Error(`${manifestFile}'s object kind ${kind.id} is enumerated by the key browser alone, not by the tree`);
+  }
+  if (kind.machineNames !== null) {
+    throw new Error(`${manifestFile}'s object kind ${kind.id} has its names withheld from a machine reader`);
+  }
+  return kind.id;
+}
+
+/**
+ * The tree's member of acceptance.json, refused when it is no object, or its names are none, or one is no non-empty
+ * text, or one is listed twice.
+ */
+function treeOf(value: unknown, file: string): Fixture["acceptance"]["tree"] {
+  if (!isRecord(value)) throw new Error(`${file} holds no tree object`);
+  const names = value.names;
+  if (!Array.isArray(names) || names.length === 0 || !names.every(isText)) {
+    throw new Error(`${file} tree.names is not a list of one or more names`);
+  }
+  const repeated = names.filter((name, index) => names.indexOf(name) !== index);
+  if (repeated.length > 0) throw new Error(`${file} tree.names lists ${repeated.join(", ")} more than once`);
+  return { names };
+}
+
 /** Step 8's member of acceptance.json, refused when it is no object or its sentence is no non-empty text. */
 function mcpLeg(value: unknown, file: string): Fixture["acceptance"]["mcp"] {
   if (!isRecord(value)) throw new Error(`${file} holds no mcp object`);
@@ -652,6 +772,7 @@ export function readFixture(directory: string, read: (file: string) => string): 
   const runtime = manifest.runtime;
   if (!isRecord(runtime) || !isText(runtime.entry)) throw new Error(`${manifestFile} names no runtime.entry`);
   const language = languageOf(engine, manifestFile);
+  const objectKind = objectKindOf(manifest, engine, manifestFile);
 
   const acceptanceFile = path.join(directory, "acceptance.json");
   const acceptance = jsonObject(read(acceptanceFile), acceptanceFile);
@@ -664,6 +785,7 @@ export function readFixture(directory: string, read: (file: string) => string): 
     version: pkg.version,
     engines: [{ id: engine.id, displayName: engine.displayName }],
     language,
+    objectKind,
     entry: runtime.entry,
     acceptance: {
       entrySource: acceptance.entrySource,
@@ -673,6 +795,7 @@ export function readFixture(directory: string, read: (file: string) => string): 
       textBound: textBound(acceptance.textBound, language.maxTextBytes, acceptanceFile),
       agent: agentLeg(acceptance.agent, engine.displayName, acceptanceFile),
       mcp: mcpLeg(acceptance.mcp, acceptanceFile),
+      tree: treeOf(acceptance.tree, acceptanceFile),
     },
   };
 }
@@ -1958,6 +2081,10 @@ function assertNone(problems: readonly string[], output = ""): void {
 interface Context {
   readonly fixture: Fixture;
   readonly standaloneArgument: string | null;
+  /** The checkout's HEAD, read before step 1. */
+  readonly head: string;
+  /** The commit the `--standalone` payload recorded, equal to `head`; null when step 1 builds. */
+  readonly recordedCommit: string | null;
   readonly temp: string;
   readonly callerPath: string;
   readonly callerHome: string;
@@ -2012,7 +2139,11 @@ async function buildStandalone(ctx: Context): Promise<string> {
   }
   const buildId = readFileSync(path.join(standalone, ".next", "BUILD_ID"), "utf8").trim();
   ctx.standalone = standalone;
-  return `${standalone}, build ${buildId}`;
+  const commit =
+    ctx.recordedCommit === null
+      ? `commit ${ctx.head}, the clean checkout it built`
+      : `commit ${ctx.recordedCommit} recorded by the payload`;
+  return `${standalone}, build ${buildId}, ${commit}`;
 }
 
 async function packSdk(ctx: Context): Promise<string> {
@@ -2545,6 +2676,41 @@ export async function main(argv: readonly string[]): Promise<number> {
     return 1;
   }
 
+  const head = await runChild(
+    childSpec(
+      "git rev-parse",
+      ["git", "rev-parse", "HEAD"],
+      REPO_ROOT,
+      { PATH: callerPath, HOME: callerHome },
+      CHILD_TIMEOUTS_MS.git,
+    ),
+  );
+  let headCommit: string;
+  try {
+    if (head.exitCode !== 0 || head.timedOut) throw new Error(`git rev-parse HEAD exited ${head.exitCode}`);
+    headCommit = commitOf(head.stdout, "git rev-parse HEAD");
+  } catch (error) {
+    console.error(`refused before step 1: ${failureOf(error).message}; output: ${head.output.slice(0, 500)}`);
+    return 1;
+  }
+  // The payload's provenance before the clean tree: it reads only the argument and HEAD, and a payload of another
+  // commit is refused whatever the tree.
+  let recordedCommit: string | null = null;
+  if (args.standalone !== null) {
+    const standalone = path.resolve(args.standalone);
+    let problem: string | null;
+    try {
+      recordedCommit = readRecordedCommit(standalone);
+      problem = provenanceProblem(recordedCommit, headCommit, standalone);
+    } catch (error) {
+      problem = failureOf(error).message;
+    }
+    if (problem !== null) {
+      console.error(`refused before step 1: ${problem}`);
+      return 1;
+    }
+  }
+
   const status = await runChild(
     childSpec(
       "git status",
@@ -2587,6 +2753,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const ctx: Context = {
     fixture,
     standaloneArgument: args.standalone,
+    head: headCommit,
+    recordedCommit,
     temp,
     callerPath,
     callerHome,

@@ -15,6 +15,10 @@
  * instead: one JSON object, `{"read": "list"}` or `{"read": "get", "name": "<1 to 32 letters a to z>"}`, with no other
  * key and no key written twice; anything else is refused before the store is read. It runs no estimating mode, since
  * the store has no plan, and it refuses an answer past its budget's rows or bytes rather than cutting it.
+ *
+ * Its object model is one level: no container, and one kind, every name the store holds being one object of that kind,
+ * with no columns and no source. `objects.tree` lists and counts those names in the order the store holds them, and
+ * describes one name it holds; a path naming no name it holds is refused.
  */
 import {
   defineProvider,
@@ -22,7 +26,10 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type ObjectDetail,
   rowsSource,
+  type TreeAnswer,
+  type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import manifest from "../libredb-provider.json" with { type: "json" };
@@ -41,6 +48,9 @@ const COLUMNS = Object.freeze([
   Object.freeze({ name: "name", type: "text" }),
   Object.freeze({ name: "value", type: "text" }),
 ]);
+
+/** The manifest's one object kind: every name the store holds is one object of it. */
+const KIND = "entry";
 
 const GET = /^get\s+(\S+)$/;
 /** A name a read-only request's get read takes, as the language's request form states it. */
@@ -91,6 +101,43 @@ function readOnlyAnswer(session: Session, request: ExecuteRequest): ExecuteAnswe
   return answerOf(rows);
 }
 
+/** The detail of the entry `name`: an entry has no columns, indexes or foreign keys. */
+function detailOf(name: string): ObjectDetail {
+  return { path: [name], columns: [], indexes: [], foreignKeys: [] };
+}
+
+/** The answer of a tree request, read from the session's entries in the order the store holds them. */
+function treeAnswer(session: Session, request: TreeRequest): TreeAnswer {
+  const names = [...session.entries.keys()];
+  switch (request.action) {
+    case "containers":
+      return { containers: [] };
+    case "count":
+      return { counts: { [KIND]: { count: names.length } } };
+    case "list":
+      return { objects: names.map((name) => ({ path: [name], name, kind: KIND })) };
+    case "describe": {
+      const [name, ...rest] = request.path;
+      if (name === undefined || rest.length > 0 || !session.entries.has(name)) {
+        throw new Error(`The store holds no entry at ${JSON.stringify(request.path)}.`);
+      }
+      return { detail: detailOf(name) };
+    }
+    case "describeMany": {
+      const limit = request.limit;
+      if (limit === undefined || names.length <= limit) return { details: names.map(detailOf) };
+      return {
+        details: names.slice(0, limit).map(detailOf),
+        truncated: { limit, reason: `The store holds ${names.length} entries, more than the ${limit} asked for.` },
+      };
+    }
+    default: {
+      const unknown: never = request;
+      throw new Error(`No tree action ${JSON.stringify(unknown)}.`);
+    }
+  }
+}
+
 export default defineProvider<Session>(manifest, {
   async open() {
     return { handle: { entries: ENTRIES } };
@@ -103,6 +150,11 @@ export default defineProvider<Session>(manifest, {
       slowQueries: [],
       activeSessions: [],
     };
+  },
+  objects: {
+    async tree(session, request) {
+      return treeAnswer(session, request);
+    },
   },
   console: {
     async execute(session, request) {
