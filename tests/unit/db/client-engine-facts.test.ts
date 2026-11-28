@@ -1,0 +1,412 @@
+/**
+ * The client facts of every record of the server's engine catalog (`EngineRecord.client` in
+ * src/lib/db/server-catalog.ts): the data the browser reads of an engine, composed by one engine-neutral composer
+ * (`clientFactsOf` in src/lib/db/engine-catalog/projection.ts) at both places a record is built, the legacy adapter's
+ * records (src/lib/provider-host/legacy-adapter/records.ts) and `composeServerCatalog`
+ * (src/lib/db/server-catalog-compose.ts).
+ *
+ * The legacy census reads the committed declarations here, in the test only, and holds each legacy record's client
+ * facts equal to their projection (`projectClientFacts`), so the facts the browser reads of a bundled engine are its
+ * declaration's own. Every planted package engine is built in memory (tests/helpers/package-catalog.ts), its ids and
+ * texts neutral.
+ */
+import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import {
+  type ClientDeclaration,
+  type ClientFactsSource,
+  clientFactsOf,
+  projectCatalog,
+  projectClientFacts,
+  projectConnectionForms,
+  projectConnectionStrings,
+  projectConnectionTables,
+  projectEditorFacts,
+  projectQueryEditorFacts,
+  QUERY_LANGUAGE_TAB_TYPES,
+} from "@/lib/db/engine-catalog/projection";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { acmereadData } from "../../helpers/declared-agent-language";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  packageRow,
+  withFieldRules,
+  withStatementLanguageData,
+} from "../../helpers/package-catalog";
+
+const DECLARATIONS_DIR = path.resolve(import.meta.dir, "../../../src/lib/db/engine-declarations");
+
+/** Every committed declaration, read whole from its file. */
+function committedDeclarations(): ClientDeclaration[] {
+  return readdirSync(DECLARATIONS_DIR)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIR, file), "utf8")) as ClientDeclaration);
+}
+
+/** The top-level members of an engine's client facts. */
+const CLIENT_KEYS = [
+  "connection",
+  "connectionString",
+  "displayName",
+  "editor",
+  "languageConfirmation",
+  "location",
+  "objectModel",
+];
+
+/** The members of the client facts' connection. */
+const CONNECTION_KEYS = [
+  "connectionStringAccepted",
+  "credentialWarnings",
+  "dialogOffersUri",
+  "fields",
+  "form",
+  "refused",
+];
+
+/** The members of the client facts' editor. */
+const EDITOR_KEYS = [
+  "dialect",
+  "executionUi",
+  "explainFormat",
+  "fenceAliases",
+  "language",
+  "queryLanguage",
+  "tabEditor",
+  "tabType",
+];
+
+/** The model the rich planted engine declares: one folder level and one kind of item. */
+const PLANTED_MODEL = {
+  containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
+  containerPathShapes: "exact",
+  containerNameSpelling: null,
+  objectKinds: [
+    {
+      id: "item",
+      role: "relation",
+      label: "Item",
+      labelPlural: "Items",
+      hasSource: false,
+      sourceLanguage: null,
+      hasColumns: true,
+      acceptsSourceEdits: false,
+      childKinds: [],
+      attachedTo: null,
+      acceptsRowWrites: false,
+      enumeratedBy: null,
+      countIsListing: false,
+      machineNames: null,
+      group: null,
+    },
+  ],
+  rowActions: [],
+  containersNameKinds: false,
+  tablesNeedContainer: false,
+  tablesAreDerivedGroupings: false,
+  agentWalkScope: null,
+  schemaDiffScope: null,
+  maskedNameKinds: [],
+};
+
+/** The texts the rich planted engine declares, each carrying a marker generated at run time. */
+function plantedTexts() {
+  const marker = randomUUID();
+  return {
+    displayName: `Acme Client ${marker}`,
+    chip: `Acme deadline ${marker}`,
+    sentence: `An Acme read past its deadline stops there ${marker}.`,
+    warning: `This Acme connection takes no secret ${marker}.`,
+  };
+}
+
+/**
+ * The rich planted engine: a declared display name, a fence alias, a consent deadline, query language `json` with no
+ * dialect in the bundled `json` editor language, an explain format Studio holds, an object model, statement language
+ * data with an agent part, field rules and a credential warning.
+ */
+function richManifest(texts: ReturnType<typeof plantedTexts>, data: NonNullable<StatementLanguageData>) {
+  return admittedManifest("acmeclientrich", (engine: EditableEngine) => {
+    (engine as Record<string, unknown>).displayName = texts.displayName;
+    engine.editor.fenceAliases = ["acmeclientfence"];
+    engine.editor.consentDeadline = { chip: texts.chip, sentence: texts.sentence };
+    engine.editor.explainFormat = STUDIO_HELD_NAMES.explainFormats[0];
+    engine.editor.language = {
+      queryLanguage: "json",
+      monacoId: "json",
+      accent: BUNDLED_EDITOR_LANGUAGES.json.accent,
+      console: BUNDLED_EDITOR_LANGUAGES.json.console,
+    };
+    (engine as Record<string, unknown>).objects = structuredClone(PLANTED_MODEL);
+    engine.connection.credentialWarnings = [{ kind: "no-secret", message: texts.warning }];
+    withFieldRules(engine);
+    // An agent part is admitted only for the language the engine's agent segment speaks.
+    engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+    withStatementLanguageData(engine, data);
+  });
+}
+
+/** The planted engine whose `sqlText` is null, with no SQL writing or migration DDL. */
+function noSqlManifest(): ProviderManifest {
+  return admittedManifest("acmeclientnosql", (engine) => {
+    const members = engine as Record<string, unknown>;
+    members.sqlText = null;
+    members.sqlWriting = null;
+    members.migrationDdl = null;
+  });
+}
+
+/**
+ * A catalog with the three planted engines composed beside the legacy records. No register row grants them a claim:
+ * the client facts read no grant.
+ */
+function plantedCatalog(texts: ReturnType<typeof plantedTexts>, data: NonNullable<StatementLanguageData>) {
+  const manifests = {
+    plain: admittedManifest("acmeclientplain"),
+    rich: richManifest(texts, data),
+    nosql: noSqlManifest(),
+  };
+  const catalog = composeServerCatalog(
+    [
+      admittedFor("acme-client-plain", manifests.plain),
+      admittedFor("acme-client-rich", manifests.rich),
+      admittedFor("acme-client-nosql", manifests.nosql),
+    ],
+    [],
+    STUDIO_GRANT_REGISTER,
+  );
+  return { catalog, manifests };
+}
+
+/** The record `catalog` holds of `id`. */
+function recordOf(catalog: ServerCatalog, id: string): EngineRecord {
+  const record = catalog.engines.get(id);
+  if (record === undefined) throw new Error(`the catalog holds no record of ${id}`);
+  return record;
+}
+
+/** Every object or array `value` holds, itself included, with its path. */
+function containers(value: unknown, at = "client"): [string, object][] {
+  if (typeof value !== "object" || value === null) return [];
+  return [[at, value], ...Object.entries(value).flatMap(([member, inner]) => containers(inner, `${at}.${member}`))];
+}
+
+/** Every container of `value` that is not frozen, by path. */
+function unfrozen(value: unknown): string[] {
+  return containers(value)
+    .filter(([, container]) => !Object.isFrozen(container))
+    .map(([at]) => at);
+}
+
+/** A marker generated at run time by `randomUUID`. */
+const MARKER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+
+/** Every string leaf of `value`. */
+function stringsOf(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (typeof value !== "object" || value === null) return [];
+  return Object.values(value).flatMap((inner) => stringsOf(inner));
+}
+
+/**
+ * Every string leaf of `value` of at least four words: a sentence. A shorter leaf of a language's text is a noun phrase
+ * or a fill fragment ("the broker", " rows and "), which a connection form may state in its own words.
+ */
+function sentencesOf(value: unknown): string[] {
+  return stringsOf(value).filter((text) => text.trim().split(/\s+/).length >= 4);
+}
+
+/** The container and register names no client facts entry holds at any level. */
+const FORBIDDEN_CONTAINER_KEYS = [
+  "sqlText",
+  "grammar",
+  "sqlWriting",
+  "migrationDdl",
+  "sqlGenerators",
+  "policy",
+  "mcp",
+  "safeguards",
+  "agent",
+  "request",
+  "facets",
+  "maintenanceSpecs",
+  "seedOnly",
+  "readsTrustMaterial",
+  "connectBudgetMs",
+  "sshTunnel",
+  "hostPathFields",
+  "opensLocalFile",
+  "serverLevelWithoutDatabase",
+  "agentCredential",
+];
+
+describe("client engine facts", () => {
+  test("every legacy record's client facts equal the projection of its committed declaration", () => {
+    const projected = projectClientFacts(committedDeclarations());
+    expect(Object.keys(projected).sort()).toEqual([...LEGACY_ENGINES.keys()].sort());
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect([id, record.client]).toStrictEqual([id, projected[id]]);
+      expect([id, record.client.displayName, record.client.connection.form.displayName]).toEqual([
+        id,
+        record.displayName,
+        record.displayName,
+      ]);
+      expect([id, unfrozen(record.client)]).toEqual([id, []]);
+    }
+    // Vacuity: the census reads facts that differ across engines, each kind on both sides of its value.
+    const clients = [...LEGACY_ENGINES.values()].map(({ client }) => client);
+    expect(clients.some(({ editor }) => editor.dialect === null)).toBe(true);
+    expect(clients.some(({ editor }) => editor.dialect !== null)).toBe(true);
+    expect(clients.some(({ editor }) => editor.explainFormat === null)).toBe(true);
+    expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
+    expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
+    expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
+    expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(true);
+    expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
+    // A legacy engine's confirmation part is its declared data's, and nothing else of it.
+    for (const [id, record] of LEGACY_ENGINES) {
+      const data = BUNDLED_STATEMENT_LANGUAGE_DATA[id as keyof typeof BUNDLED_STATEMENT_LANGUAGE_DATA];
+      expect([id, record.client.languageConfirmation]).toEqual([
+        id,
+        data === null ? null : { name: data.name, confirmation: data.confirmation },
+      ]);
+    }
+  });
+
+  test("a package record's client facts are its declaration's projection", () => {
+    const texts = plantedTexts();
+    const data = acmereadData("acmeclientql");
+    const { catalog, manifests } = plantedCatalog(texts, data);
+    for (const [id, manifest] of [
+      ["acmeclientplain", manifests.plain],
+      ["acmeclientrich", manifests.rich],
+      ["acmeclientnosql", manifests.nosql],
+    ] as const) {
+      const record = recordOf(catalog, id);
+      const declaration = manifest.engines[0] as ClientDeclaration;
+      expect(record.client).toStrictEqual(projectClientFacts([declaration])[id]);
+      expect([id, unfrozen(record.client)]).toEqual([id, []]);
+      expect(record.client.displayName).toBe(record.displayName);
+    }
+    const rich = recordOf(catalog, "acmeclientrich").client;
+    expect(rich.displayName).toBe(texts.displayName);
+    expect(rich.connection.form.displayName).toBe(texts.displayName);
+    expect(rich.editor.fenceAliases).toEqual(["acmeclientfence"]);
+    expect(rich.editor.executionUi.consentDeadline).toEqual({ chip: texts.chip, sentence: texts.sentence });
+    expect(rich.editor.queryLanguage).toBe("json");
+    expect(rich.editor.dialect).toBeNull();
+    expect(rich.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.json);
+    expect(rich.editor.tabEditor).toEqual({ monacoId: "json" });
+    expect(rich.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.json);
+    expect(rich.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
+    expect(rich.languageConfirmation).toEqual({ name: data.name, confirmation: data.confirmation });
+    expect(Object.keys(rich.languageConfirmation ?? {}).sort()).toEqual(["confirmation", "name"]);
+    expect(rich.objectModel).toEqual(PLANTED_MODEL as never);
+    expect(rich.connection.credentialWarnings).toEqual([{ kind: "no-secret", message: texts.warning }]);
+    expect(rich.connection.form.fieldRules.map(({ field, check }) => [field, check])).toEqual([
+      ["host", null],
+      ["user", null],
+      ["password", "acmepasswordcheck"],
+      ["database", null],
+    ]);
+    const plain = recordOf(catalog, "acmeclientplain").client;
+    expect([plain.objectModel, plain.languageConfirmation, plain.editor.explainFormat]).toEqual([null, null, null]);
+    expect(plain.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.sql);
+    expect(recordOf(catalog, "acmeclientnosql").client).toStrictEqual(
+      projectClientFacts([manifests.nosql.engines[0] as ClientDeclaration]).acmeclientnosql,
+    );
+  });
+
+  test("the client facts hold no grammar, no claim request and no language part but the confirmation part", () => {
+    const texts = plantedTexts();
+    const data = acmereadData("acmeclientql");
+    const { catalog } = plantedCatalog(texts, data);
+    const grantKeys = Object.keys(packageRow({ name: "acme", version: "1.0.0", digest: "none" }, "acme").grants);
+    expect(grantKeys).toContain("statementLanguage");
+    const forbidden = new Set([...FORBIDDEN_CONTAINER_KEYS, ...grantKeys.filter((key) => key !== "decidesAlone")]);
+    // The planted language's every text carries a marker generated at run time, so each is read whatever its length.
+    const planted = stringsOf(data.agent).filter((text) => MARKER.test(text));
+    const bundled = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).flatMap((declared) =>
+      declared === null ? [] : sentencesOf(declared.agent),
+    );
+    const sentences = [...planted, ...bundled];
+    // Vacuity: a bundled language and the planted one each state agent sentences.
+    expect(bundled.length).toBeGreaterThan(0);
+    expect(planted.length).toBeGreaterThan(0);
+    expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
+    for (const [id, { client }] of catalog.engines) {
+      expect([id, Object.keys(client).sort()]).toEqual([id, CLIENT_KEYS]);
+      expect([id, Object.keys(client.connection).sort()]).toEqual([id, CONNECTION_KEYS]);
+      expect([id, Object.keys(client.editor).sort()]).toEqual([id, EDITOR_KEYS]);
+      if (client.languageConfirmation !== null) {
+        expect([id, Object.keys(client.languageConfirmation).sort()]).toEqual([id, ["confirmation", "name"]]);
+      }
+      const stray = containers(client).flatMap(([at, container]) =>
+        Object.keys(container)
+          .filter((key) => forbidden.has(key))
+          .map((key) => `${at}.${key}`),
+      );
+      expect([id, stray]).toEqual([id, []]);
+      const text = JSON.stringify(client);
+      expect([id, sentences.filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)))]).toEqual([
+        id,
+        [],
+      ]);
+      expect(JSON.parse(text)).toStrictEqual(client);
+    }
+  });
+
+  test("a client facts entry whose dialect, tab type or editor language its keyed records lack is refused by name", () => {
+    const declaration = admittedManifest("acmeclientkeys").engines[0] as ClientDeclaration;
+    const declarations = [declaration];
+    const { id } = declaration;
+    const tables = projectConnectionTables(declarations);
+    const editor = projectEditorFacts(declarations);
+    const queryEditor = projectQueryEditorFacts(declarations);
+    const source: ClientFactsSource = {
+      id,
+      catalog: projectCatalog(declarations)[id],
+      form: projectConnectionForms(declarations)[id],
+      fields: tables.fields[id],
+      refused: tables.refused[id],
+      credentialWarnings: [],
+      connectionStringAccepted: tables.connectionStringAccepted[id],
+      dialogOffersUri: tables.dialogOffersUri[id],
+      connectionString: projectConnectionStrings(declarations)[id],
+      executionUi: editor.executionUi[id],
+      fenceAliases: [],
+      binding: { queryLanguage: "sql", queryDialect: null, explainFormat: null },
+      queryEditor,
+      statementLanguageData: null,
+      objectModel: null,
+    };
+    // The source as it stands composes: each refusal below is the one key it lacks.
+    expect(clientFactsOf(source).editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.sql);
+    expect(() => clientFactsOf({ ...source, binding: { ...source.binding, queryDialect: "acmenodialect" } })).toThrow(
+      'acmeclientkeys: the query dialect "acmenodialect" is not one its query editor facts hold a row for.',
+    );
+    expect(() => clientFactsOf({ ...source, queryEditor: { ...queryEditor, dialectEditors: {} } })).toThrow(
+      'acmeclientkeys: the tab type "sql" is not one its query editor facts hold an editor for.',
+    );
+    expect(() => clientFactsOf({ ...source, queryEditor: { ...queryEditor, editorLanguages: {} } })).toThrow(
+      `acmeclientkeys: the editor language ${JSON.stringify(declaration.editor.language.monacoId)} is not one its query editor facts hold.`,
+    );
+    expect(() => clientFactsOf({ ...source, binding: { ...source.binding, queryLanguage: "acmenolanguage" } })).toThrow(
+      'acmeclientkeys: the query language "acmenolanguage" is not one Studio holds a tab type for.',
+    );
+    expect(() => projectClientFacts([declaration, declaration])).toThrow(
+      'The engine id "acmeclientkeys" is declared twice.',
+    );
+  });
+});

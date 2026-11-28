@@ -98,6 +98,7 @@ const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 /** Every member of an engine record, legacy or package. */
 const RECORD_KEYS = [
   "catalog",
+  "client",
   "connection",
   "displayName",
   "explainReading",
@@ -864,7 +865,7 @@ describe("one engine record for every engine", () => {
 });
 
 describe("what the catalog composes", () => {
-  test("the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, connection form, connection string, grammar, migration DDL or generator row", () => {
+  test("the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-keys", admittedManifest("acmekeys"))], [], STUDIO_GRANT_REGISTER),
     );

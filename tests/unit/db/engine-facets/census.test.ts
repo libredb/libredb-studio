@@ -232,6 +232,26 @@ function facetRowDifferences(
   ];
 }
 
+/**
+ * Where a provider's editor binding and its engine's declaration disagree: `<id> <member>` for each of the query
+ * language, the query dialect's name (null where the declaration states no dialect) and the explain format that the
+ * row states otherwise than the declaration.
+ */
+function editorBindingDifferences(
+  id: DatabaseType,
+  binding: EngineFacets["editor"],
+  editor: EngineDeclaration["editor"],
+): string[] {
+  const declared = {
+    queryLanguage: editor.language.queryLanguage,
+    queryDialect: editor.dialect?.name ?? null,
+    explainFormat: editor.explainFormat,
+  };
+  return (["queryLanguage", "queryDialect", "explainFormat"] as const)
+    .filter((member) => binding[member] !== declared[member])
+    .map((member) => `${id} ${member}`);
+}
+
 /** Compile-time: every panel is a key of the payload. */
 type PanelsMissingFromPayload = Exclude<MonitoringPanel, keyof MonitoringData>;
 const NO_PANEL_MISSING: PanelsMissingFromPayload[] = [];
@@ -249,9 +269,9 @@ describe("engine facets registry census", () => {
 
   test("every row states each of the seven monitoring panels as offered or not offered", () => {
     for (const id of ALL) {
-      // A row holds its monitoring panels and maintenance operations only: Studio's review of the agent readings is
-      // the engine's legacy row in the grant register.
-      expect(Object.keys(ENGINE_FACETS[id]), id).toEqual(["monitoring", "maintenance"]);
+      // A row holds its monitoring panels, its maintenance operations and its editor binding only: Studio's review of
+      // the agent readings is the engine's legacy row in the grant register.
+      expect(Object.keys(ENGINE_FACETS[id]), id).toEqual(["monitoring", "maintenance", "editor"]);
       const monitoring = ENGINE_FACETS[id].monitoring;
       expect(Object.keys(monitoring).sort(), id).toEqual([...MONITORING_PANELS].sort());
       for (const panel of MONITORING_PANELS) {
@@ -308,6 +328,29 @@ describe("engine facets registry census", () => {
     const { overview, ...rest } = declaration.monitoring;
     const reordered = { ...declaration, monitoring: { ...rest, overview } };
     expect(facetRowDifferences("postgres", postgres, reordered)).toEqual(["postgres monitoring"]);
+  });
+
+  test("each provider's editor binding equals its declaration's query language, dialect and explain format", () => {
+    expect(
+      SHIPPED_DATABASE_TYPES.flatMap((id) =>
+        editorBindingDifferences(id, ENGINE_FACETS[id].editor, committedDeclaration(id).editor),
+      ),
+    ).toEqual([]);
+    expect(SHIPPED_DATABASE_TYPES.map((id) => [id, Object.keys(ENGINE_FACETS[id].editor)])).toEqual(
+      SHIPPED_DATABASE_TYPES.map((id) => [id, ["queryLanguage", "queryDialect", "explainFormat"]]),
+    );
+    // Vacuity: a row with one fact changed fails by name, each fact on its own.
+    const postgres = ENGINE_FACETS.postgres.editor;
+    const declaration = committedDeclaration("postgres").editor;
+    expect(editorBindingDifferences("postgres", { ...postgres, queryLanguage: "json" }, declaration)).toEqual([
+      "postgres queryLanguage",
+    ]);
+    expect(editorBindingDifferences("postgres", { ...postgres, queryDialect: "redis" }, declaration)).toEqual([
+      "postgres queryDialect",
+    ]);
+    expect(editorBindingDifferences("postgres", { ...postgres, explainFormat: null }, declaration)).toEqual([
+      "postgres explainFormat",
+    ]);
   });
 
   test("no row lists a maintenance operation twice", () => {

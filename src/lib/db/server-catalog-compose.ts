@@ -46,8 +46,9 @@
  * (`declaredLanguageDataRequest`), so a row grants them only for the data it reviewed, compiles its statement language
  * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
  * data itself by reference, reads its
- * grammar's explain claim under either value, and gives each the package's source, its digest and the session its
- * declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
+ * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
+ * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, and gives each the
+ * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
  * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The boot
  * hands it Studio's register, `STUDIO_GRANT_REGISTER`; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -68,6 +69,7 @@ import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
 import {
   projectCatalog,
   projectClaimRequests,
+  projectClientFacts,
   projectConnectionForms,
   projectConnectionTables,
   projectQueryEditorFacts,
@@ -413,6 +415,7 @@ export function composeServerCatalog(
   const catalog = projectCatalog(declarations);
   const tables = projectConnectionTables(declarations);
   const forms = projectConnectionForms(declarations);
+  const clientFacts = projectClientFacts(declarations);
   const engines = new Map<string, EngineRecord>(LEGACY_ENGINES);
   for (const claim of claims) {
     const { pkg, engine } = claim;
@@ -474,6 +477,7 @@ export function composeServerCatalog(
         explainReading: "either",
         // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
         maintenance: engine.facets.maintenance,
+        client: clientFacts[id],
         offers: packageOffers(pkg.manifest.calls),
       }) as EngineRecord,
     );

@@ -16,4 +16,9 @@ export const POSTGRES_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["vacuum", "analyze", "reindex", "kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "postgres-json",
+  },
 };

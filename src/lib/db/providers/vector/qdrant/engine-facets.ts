@@ -22,4 +22,9 @@ export const QDRANT_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "qdrant",
+    explainFormat: null,
+  },
 };

@@ -23,4 +23,9 @@ export const DB2_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: ["analyze", "optimize"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

@@ -21,4 +21,9 @@ export const DUCKDB_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["vacuum", "analyze", "optimize"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "duckdb-json",
+  },
 };

@@ -24,4 +24,9 @@ export const SPARKPLUG_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "sparkplug",
+    explainFormat: null,
+  },
 };

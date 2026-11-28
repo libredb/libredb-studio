@@ -4,13 +4,15 @@
  * read a row before they call a provider member, so none of them calls a member the engine does not offer, and a legacy
  * engine's record copies its maintenance list (src/lib/provider-host/legacy-adapter/records.ts), which the two
  * maintenance routes read before they open a session, so neither opens a connection for an operation the engine does
- * not offer. Studio grants the agent readings from the engine's legacy row in the grant register
- * (src/lib/db/claim-grants.ts), never from a row here.
+ * not offer. A legacy engine's record also composes its client facts' query language, query dialect and explain format
+ * from its row's editor binding (`EngineFacets.editor`), the three editor facts no generated module holds by engine.
+ * Studio grants the agent readings from the engine's legacy row in the grant register (src/lib/db/claim-grants.ts),
+ * never from a row here.
  *
  * This module loads nothing: a row module imports it only as types, and the one value here is the panel vocabulary.
  */
 
-import type { MaintenanceOperation } from "@/lib/db/types";
+import type { ExplainFormat, MaintenanceOperation, ProviderCapabilities } from "@/lib/db/types";
 
 /**
  * The seven monitoring panels, in the order the dashboard draws them. Each is the key of `MonitoringData` its read
@@ -52,4 +54,19 @@ export interface EngineFacets {
    * `narrowMaintenance`), never more.
    */
   readonly maintenance: readonly MaintenanceOperation[];
+  /**
+   * The engine's editor binding: the query language its tabs are written in, its query dialect or null where it
+   * declares none, and the format of its query plans before Studio connects or null where it offers no explain, each as
+   * its provider's capabilities answer them unconnected. The engine's legacy record composes its client facts from it
+   * (`clientFactsOf` in src/lib/db/engine-catalog/projection.ts), and the facets census holds it equal to the engine's
+   * declaration. A connected provider may refine its explain format; the binding states the declared one.
+   */
+  readonly editor: EditorBinding;
+}
+
+/** One engine's editor binding, each fact typed by Studio's capability unions, so a misspelt value does not compile. */
+export interface EditorBinding {
+  readonly queryLanguage: ProviderCapabilities["queryLanguage"];
+  readonly queryDialect: NonNullable<ProviderCapabilities["queryDialect"]> | null;
+  readonly explainFormat: ExplainFormat | null;
 }

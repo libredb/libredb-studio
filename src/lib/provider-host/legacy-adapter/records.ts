@@ -23,6 +23,14 @@
  * - `explainReading`: `"declared"`, the explain value its grammar declares;
  * - `maintenance`: a frozen copy of its engine facets row's maintenance list (`ENGINE_FACETS`), which the facets census
  *   holds equal to its declaration's;
+ * - `client`: its client facts, composed by `clientFactsOf` (src/lib/db/engine-catalog/projection.ts), the composer of a
+ *   package engine's too, from its rows of the generated catalog, connection form, connection string and execution
+ *   UI modules, the record's own connection tables, the fence aliases the generated alias table maps to it in its
+ *   declaration's order, the generated query editor records, its declaration's statement language data as projected,
+ *   no object model (no bundled declaration states one), and its engine facets row's editor binding (`ENGINE_FACETS`),
+ *   the query language, query dialect and explain format no generated module holds by engine, which the facets census
+ *   holds equal to its declaration's. tests/unit/db/client-engine-facts.test.ts holds the whole of it equal to the
+ *   client facts projection of its committed declaration;
  * - `source`: the legacy identity (./identity), with no digest and no package;
  * - `offers`: `LEGACY_OFFERS`, every offer a legacy provider makes today, the per-connection declarations among them.
  * The records are kept in one `Map`, typed read-only and keyed in the engine catalog's order, each record and every
@@ -41,6 +49,14 @@ import {
   BUNDLED_READS_TRUST_MATERIAL,
 } from "@/lib/db/engine-catalog/connection-flags.generated";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
+import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
+import { BUNDLED_EXECUTION_UI, BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
+import { clientFactsOf, type QueryEditorFacts } from "@/lib/db/engine-catalog/projection";
+import {
+  BUNDLED_DIALECT_EDITORS,
+  BUNDLED_EDITOR_LANGUAGES,
+  BUNDLED_QUERY_DIALECTS,
+} from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import {
@@ -75,6 +91,18 @@ export const LEGACY_OFFERS: EngineOffers = Object.freeze({
 /** Each engine's credential warnings, read by id as text: the generated table holds a row only for an engine with one. */
 const CREDENTIAL_WARNINGS: Readonly<Record<string, readonly CredentialWarning[]>> = BUNDLED_CREDENTIAL_WARNINGS;
 
+/** The generated query editor records, keyed by dialect, tab type and editor language, each engine's editor read from. */
+const BUNDLED_QUERY_EDITOR: QueryEditorFacts = Object.freeze({
+  queryDialects: BUNDLED_QUERY_DIALECTS,
+  dialectEditors: BUNDLED_DIALECT_EDITORS,
+  editorLanguages: BUNDLED_EDITOR_LANGUAGES,
+});
+
+/** The fence aliases the generated alias table maps to engine `id`, in its declaration's order. */
+function fenceAliasesOf(id: DatabaseType): readonly string[] {
+  return Object.keys(BUNDLED_FENCE_ALIASES).filter((alias) => BUNDLED_FENCE_ALIASES[alias] === id);
+}
+
 /** The legacy identity every legacy engine is served under. */
 const LEGACY_SOURCE = Object.freeze({
   name: LEGACY_SOURCE_NAME,
@@ -96,21 +124,22 @@ function fieldRulesOf(id: DatabaseType): FieldRuleSpec {
 
 /** The record of legacy engine `id`, composed from Studio's committed tables. */
 function legacyRecord(id: DatabaseType): EngineRecord {
+  const connection = Object.freeze({
+    fields: BUNDLED_CONNECTION_FIELDS[id],
+    seedOnly: BUNDLED_SEED_ONLY[id],
+    refused: BUNDLED_REFUSED_FIELDS[id],
+    credentialWarnings: CREDENTIAL_WARNINGS[id] ?? Object.freeze([]),
+    tlsModes: BUNDLED_CONNECTION_FORMS[id].tls.modes,
+    readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
+    connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
+    dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
+  });
   return Object.freeze({
     id: id as string as EngineId,
     displayName: CONNECTION_FORM[id].label,
     source: LEGACY_SOURCE,
     catalog: BUNDLED_CATALOG[id],
-    connection: Object.freeze({
-      fields: BUNDLED_CONNECTION_FIELDS[id],
-      seedOnly: BUNDLED_SEED_ONLY[id],
-      refused: BUNDLED_REFUSED_FIELDS[id],
-      credentialWarnings: CREDENTIAL_WARNINGS[id] ?? Object.freeze([]),
-      tlsModes: BUNDLED_CONNECTION_FORMS[id].tls.modes,
-      readsTrustMaterial: BUNDLED_READS_TRUST_MATERIAL[id],
-      connectionStringAccepted: BUNDLED_CONNECTION_STRING_ACCEPTED[id],
-      dialogOffersUri: BUNDLED_DIALOG_OFFERS_URI[id],
-    }),
+    connection,
     fieldRules: fieldRulesOf(id),
     grants: legacyEngineGrants(id),
     statementGrammar: sqlGrammarFor(id).grammar,
@@ -118,6 +147,23 @@ function legacyRecord(id: DatabaseType): EngineRecord {
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",
     maintenance: Object.freeze([...ENGINE_FACETS[id].maintenance]),
+    client: clientFactsOf({
+      id,
+      catalog: BUNDLED_CATALOG[id],
+      form: BUNDLED_CONNECTION_FORMS[id],
+      fields: connection.fields,
+      refused: connection.refused,
+      credentialWarnings: connection.credentialWarnings,
+      connectionStringAccepted: connection.connectionStringAccepted,
+      dialogOffersUri: connection.dialogOffersUri,
+      connectionString: BUNDLED_CONNECTION_STRINGS[id],
+      executionUi: BUNDLED_EXECUTION_UI[id],
+      fenceAliases: fenceAliasesOf(id),
+      binding: ENGINE_FACETS[id].editor,
+      queryEditor: BUNDLED_QUERY_EDITOR,
+      statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
+      objectModel: null,
+    }),
     offers: LEGACY_OFFERS,
   });
 }

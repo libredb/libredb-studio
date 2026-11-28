@@ -21,4 +21,9 @@ export const SQLITE_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["vacuum", "analyze", "reindex", "check"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "sqlite-queryplan",
+  },
 };

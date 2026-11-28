@@ -24,4 +24,9 @@ export const MODBUS_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "modbus",
+    explainFormat: null,
+  },
 };

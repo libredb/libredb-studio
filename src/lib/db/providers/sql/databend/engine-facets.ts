@@ -19,4 +19,9 @@ export const DATABEND_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "databend-text",
+  },
 };

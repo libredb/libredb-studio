@@ -22,4 +22,9 @@ export const ETCD_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["compact", "defragment", "disarm"],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "etcd",
+    explainFormat: null,
+  },
 };

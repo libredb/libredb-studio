@@ -24,4 +24,9 @@ export const INFLUXDB_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "influxql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

@@ -24,4 +24,9 @@ export const OPCUA_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "opcua",
+    explainFormat: null,
+  },
 };

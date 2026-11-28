@@ -16,4 +16,9 @@ export const COUCHBASE_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["analyze", "reindex", "kill"],
+  editor: {
+    queryLanguage: "sql",
+    queryDialect: null,
+    explainFormat: "couchbase-json",
+  },
 };

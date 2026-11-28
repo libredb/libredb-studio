@@ -21,4 +21,9 @@ export const NEO4J_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "cypher",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

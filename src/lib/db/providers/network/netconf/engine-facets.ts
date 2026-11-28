@@ -24,4 +24,9 @@ export const NETCONF_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "netconf",
+    explainFormat: null,
+  },
 };

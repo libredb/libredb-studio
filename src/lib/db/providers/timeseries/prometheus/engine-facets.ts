@@ -22,4 +22,9 @@ export const PROMETHEUS_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: [],
+  editor: {
+    queryLanguage: "promql",
+    queryDialect: null,
+    explainFormat: null,
+  },
 };

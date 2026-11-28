@@ -20,4 +20,9 @@ export const REDIS_ENGINE_FACETS: EngineFacets = {
     storage: "offered",
   },
   maintenance: ["analyze"],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "redis",
+    explainFormat: null,
+  },
 };

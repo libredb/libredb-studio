@@ -22,4 +22,9 @@ export const MILVUS_ENGINE_FACETS: EngineFacets = {
     storage: "not-offered",
   },
   maintenance: ["load", "release"],
+  editor: {
+    queryLanguage: "json",
+    queryDialect: "milvus",
+    explainFormat: null,
+  },
 };
