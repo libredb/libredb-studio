@@ -72,6 +72,7 @@ const EDITOR_KEYS = [
   "explainFormat",
   "fenceAliases",
   "language",
+  "queryDialect",
   "queryLanguage",
   "tabEditor",
   "tabType",
@@ -246,6 +247,11 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
     expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(true);
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
+    // The dialect's name is stated beside its row, null exactly where the row is, and its tabs open under it.
+    for (const { editor } of clients) {
+      expect(editor.queryDialect === null).toBe(editor.dialect === null);
+      if (editor.queryDialect !== null) expect(editor.tabType).toBe(editor.queryDialect);
+    }
     // A legacy engine's confirmation part is its declared data's, and nothing else of it.
     for (const [id, record] of LEGACY_ENGINES) {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[id as keyof typeof BUNDLED_STATEMENT_LANGUAGE_DATA];
@@ -278,6 +284,7 @@ describe("client engine facts", () => {
     expect(rich.editor.executionUi.consentDeadline).toEqual({ chip: texts.chip, sentence: texts.sentence });
     expect(rich.editor.queryLanguage).toBe("json");
     expect(rich.editor.dialect).toBeNull();
+    expect(rich.editor.queryDialect).toBeNull();
     expect(rich.editor.tabType).toBe(QUERY_LANGUAGE_TAB_TYPES.json);
     expect(rich.editor.tabEditor).toEqual({ monacoId: "json" });
     expect(rich.editor.language).toEqual(BUNDLED_EDITOR_LANGUAGES.json);

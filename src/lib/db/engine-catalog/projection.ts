@@ -892,8 +892,8 @@ export interface LanguageConfirmationEntry {
  * - `connection`: its connection form (`ConnectionFormEntry`) and its data-only connection tables a browser reads, the
  *   fields, the refused fields with their sentences, the credential warnings and the connection string flags;
  * - `connectionString`: its connection string offer, each function as its name;
- * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's row or
- *   null, the tab type its tabs open under (the dialect's name, else its query language's tab type,
+ * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's name and
+ *   row or null for each, the tab type its tabs open under (the dialect's name, else its query language's tab type,
  *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
@@ -918,6 +918,7 @@ export interface ClientFactsEntry {
     readonly fenceAliases: readonly string[];
     readonly queryLanguage: string;
     readonly explainFormat: string | null;
+    readonly queryDialect: string | null;
     readonly dialect: QueryDialectEntry | null;
     readonly tabType: string;
     readonly tabEditor: DialectEditorEntry;
@@ -989,6 +990,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
       fenceAliases: Object.freeze([...source.fenceAliases]),
       queryLanguage: binding.queryLanguage,
       explainFormat: binding.explainFormat,
+      queryDialect: binding.queryDialect,
       dialect,
       tabType,
       tabEditor,
