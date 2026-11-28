@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { PencilLine } from "lucide-react";
 import { CopyButton } from "@/components/copy-button";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { clientFenceTags } from "@/lib/catalog/client-fence-tags";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 
 /**
@@ -76,6 +78,12 @@ export interface ProseOptions {
    * Puts a fenced statement into the host's editor. Absent where the host has no
    * editor to put one in, and the control is then not rendered — the rule every
    * affordance in the agent rail follows.
+   *
+   * The control is offered for a block whose tag the page's engine catalog reads as a
+   * query tag (`clientFenceTags` of `useEngineCatalog()`), so a provider package's id and
+   * its declared aliases offer it the moment the catalog serves the package. A host that
+   * passes this renders inside the engine catalog value every Studio page and the
+   * library render; a host that passes none reads no catalog.
    */
   readonly onApplySql?: (sql: string) => void;
   /**
@@ -130,20 +138,40 @@ function CodeBlock({
         {code}
       </pre>
       <div className="mt-0.5 flex items-center gap-1">
-        {onApplySql !== undefined && isQueryFenceTag(tag) && (
-          <button
-            type="button"
-            data-testid="prose-code-apply"
-            onClick={() => onApplySql(code)}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
-          >
-            <PencilLine strokeWidth={1.5} className="w-3 h-3" />
-            Apply to editor
-          </button>
-        )}
+        {onApplySql !== undefined && <ApplyControl code={code} tag={tag} onApplySql={onApplySql} />}
         <CopyButton text={code} testId="prose-code-copy" />
       </div>
     </div>
+  );
+}
+
+/**
+ * A block's "Apply to editor" control, rendered only where the host offers an editor: offered when the page's engine
+ * catalog reads the block's tag as a query tag, and nothing otherwise.
+ *
+ * @throws {EngineCatalogOutsideProviderError} Rendered outside an engine catalog value.
+ */
+function ApplyControl({
+  code,
+  tag,
+  onApplySql,
+}: {
+  readonly code: string;
+  readonly tag: string | undefined;
+  readonly onApplySql: (sql: string) => void;
+}) {
+  const catalog = useEngineCatalog();
+  if (!isQueryFenceTag(tag, clientFenceTags(catalog))) return null;
+  return (
+    <button
+      type="button"
+      data-testid="prose-code-apply"
+      onClick={() => onApplySql(code)}
+      className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.625rem] text-fg-tertiary hover:bg-fill hover:text-fg transition-colors"
+    >
+      <PencilLine strokeWidth={1.5} className="w-3 h-3" />
+      Apply to editor
+    </button>
   );
 }
 

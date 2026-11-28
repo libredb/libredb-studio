@@ -10,7 +10,8 @@
  * src/lib/db/engine-catalog/connection-string.generated.ts, the connection strings (clause M-74), which only
  * src/lib/db/connection-string/index.ts reads, so neither the paste parser nor the seed loader loads the forms; and
  * src/lib/db/engine-catalog/editor.generated.ts, each engine's execution UI and the fence aliases (clause M-75), which
- * src/lib/db/execution-ui/index.ts and src/lib/sql/fence-tags.ts read, so no connection reader loads them; and
+ * src/lib/db/execution-ui/index.ts, the legacy adapter's records and the catalog's set rules read, so no connection
+ * reader loads them; and
  * src/lib/db/engine-catalog/query-editor.generated.ts, the query dialects, the tab type editors and the editor languages
  * (clause M-77), which src/lib/db/query-dialects.ts, src/lib/editor/dialect-editors.ts,
  * src/lib/db/editor-language/index.ts and src/lib/db/studio-held-names.ts read, so neither the server routes that read a dialect row nor the execution UI's
@@ -139,7 +140,8 @@ export const ENGINE_CONNECTION_STRING_MODULE = "src/lib/db/engine-catalog/connec
 
 /**
  * The generated editor module in the repository: each engine's execution UI, which src/lib/db/execution-ui/index.ts
- * reads, and the fence aliases, which src/lib/sql/fence-tags.ts reads.
+ * reads, and the fence aliases, which the legacy adapter's records (src/lib/provider-host/legacy-adapter/records.ts) and
+ * the catalog's set rules (src/lib/db/server-catalog-compose.ts) read.
  */
 export const ENGINE_EDITOR_MODULE = "src/lib/db/engine-catalog/editor.generated.ts";
 
@@ -750,8 +752,8 @@ export function renderConnectionStrings(strings: ConnectionStrings): string {
 
 /**
  * The text of the generated editor module for `facts`: a header, type imports only, and two frozen records, each
- * engine's execution UI, read by src/lib/db/execution-ui/index.ts, and the fence aliases, read by
- * src/lib/sql/fence-tags.ts.
+ * engine's execution UI, read by src/lib/db/execution-ui/index.ts, and the fence aliases, read by the legacy adapter's
+ * records and the catalog's set rules.
  */
 export function renderEditorFacts(facts: EditorFacts): string {
   return [
@@ -768,7 +770,7 @@ export function renderEditorFacts(facts: EditorFacts): string {
     "",
     ...renderedRecord(
       ENGINE_EDITOR_MODULE,
-      "Each fence alias, `editor.fenceAliases`, mapped to its engine, read by `ALIAS_ENGINES` (M-75).",
+      "Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75).",
       "export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, DatabaseType>> =",
       facts.fenceAliases,
     ),

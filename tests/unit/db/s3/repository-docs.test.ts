@@ -507,7 +507,8 @@ describe("the repository's documents name S3 and count the engines", () => {
     expect(prose).toContain(`On the other ${word(provided)} it is **one**`);
     // Matched from "other", since the sentence that says it opens with "The" now that it stands on its own line.
     expect(prose).toContain(`other ${word(noStatistics)} hold no statistics this run`);
-    expect(prose).toContain(`so all ${word(ids)} ids pass it`);
+    // The fence tags `isQueryFenceTag` accepts are named by the rule that serves them, never counted.
+    expect(prose).toContain("where every served engine's id is a tag naming it, so every id passes it");
     expect(prose).toContain(`Collapsing the other ${word(provided)} onto the composed one`);
     // The engines composed SQL serves are named by the resolver that answers them, never counted (#1821).
     expect(agent).toContain('the engines `enginesSupporting("catalogRead", "planEstimate")` answers');

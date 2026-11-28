@@ -3725,6 +3725,21 @@ describe("rules the schema cannot state", () => {
     }
   });
 
+  test("an engine id that is a generic fence tag is refused as engine-id-generic", () => {
+    for (const tag of ["sql", "cql"]) {
+      const changed = manifest((m) => {
+        m.engines[0].id = tag;
+        m.compatibility[0].engine = tag;
+      });
+
+      expect(refusalsFor(changed)).toEqual([refusal("engine-id-generic", "/engines/0/id")]);
+      expect(validator.validateEngine(changed.engines[0])).toEqual({
+        admitted: false,
+        refusals: [refusal("engine-id-generic", "/id")],
+      });
+    }
+  });
+
   test("a request template naming a member twice, or its object member again, is refused as request-member-duplicate at the later name", () => {
     const template = (...names: string[]) => ({
       objectMember: "topic",

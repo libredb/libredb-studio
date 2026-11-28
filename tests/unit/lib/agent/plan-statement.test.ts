@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "@/lib/agent/plan-draft";
+import { isPlanRefusal, PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "@/lib/agent/plan-draft";
 import { readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
+import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -81,25 +82,28 @@ describe("the drafted statement is read out of the closing prose", () => {
         "",
         "It reads one table.",
       ].join("\n"),
+      BUNDLED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
   });
 
   test("an untagged fence still carries a statement", () => {
-    const draft = readPlanStatement(["```", "SELECT 1", "```"].join("\n"));
+    const draft = readPlanStatement(["```", "SELECT 1", "```"].join("\n"), BUNDLED_FENCE_TAGS);
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 1", tag: undefined });
   });
 
   test("prose with no fence at all drafts nothing", () => {
-    expect(readPlanStatement("I would start by inspecting the indexes on the orders table.")).toEqual({
+    expect(
+      readPlanStatement("I would start by inspecting the indexes on the orders table.", BUNDLED_FENCE_TAGS),
+    ).toEqual({
       kind: "absent",
     });
   });
 
   test("an empty fence drafts nothing, rather than an empty statement", () => {
-    expect(readPlanStatement(["```sql", "   ", "```"].join("\n"))).toEqual({ kind: "absent" });
+    expect(readPlanStatement(["```sql", "   ", "```"].join("\n"), BUNDLED_FENCE_TAGS)).toEqual({ kind: "absent" });
   });
 
   /*
@@ -110,7 +114,9 @@ describe("the drafted statement is read out of the closing prose", () => {
     nothing.
   */
   test("a whole fence written on one line is not an opener, and swallows nothing", () => {
-    expect(readPlanStatement("```sql SELECT 1```\nand then check the plan.")).toEqual({ kind: "absent" });
+    expect(readPlanStatement("```sql SELECT 1```\nand then check the plan.", BUNDLED_FENCE_TAGS)).toEqual({
+      kind: "absent",
+    });
   });
 
   /*
@@ -122,6 +128,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("the first fenced block is the deliverable when a run writes several", () => {
     const draft = readPlanStatement(
       ["```sql", "SELECT title FROM film;", "```", "compare that with", "```sql", "SELECT 1;", "```"].join("\n"),
+      BUNDLED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "sql" });
@@ -150,6 +157,7 @@ describe("the drafted statement is read out of the closing prose", () => {
         "SELECT title FROM film;",
         "```",
       ].join("\n"),
+      BUNDLED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT title FROM film;", tag: "postgres" });
@@ -162,7 +170,9 @@ describe("the drafted statement is read out of the closing prose", () => {
     shortfall it is rather than as a success.
   */
   test("a run whose only block is not a query language drafted no statement", () => {
-    expect(readPlanStatement(["```bash", "pg_dump dvdrental", "```"].join("\n"))).toEqual({ kind: "absent" });
+    expect(readPlanStatement(["```bash", "pg_dump dvdrental", "```"].join("\n"), BUNDLED_FENCE_TAGS)).toEqual({
+      kind: "absent",
+    });
   });
 
   /*
@@ -172,7 +182,7 @@ describe("the drafted statement is read out of the closing prose", () => {
     showing a block the ledger does not record.
   */
   test("a fence the run never closed still carries what it holds", () => {
-    expect(readPlanStatement(["```sql", "SELECT title", "FROM film"].join("\n"))).toEqual({
+    expect(readPlanStatement(["```sql", "SELECT title", "FROM film"].join("\n"), BUNDLED_FENCE_TAGS)).toEqual({
       kind: "statement",
       sql: "SELECT title\nFROM film",
       tag: "sql",
@@ -182,6 +192,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("the refusal marker is an outcome of its own, and carries what it says is missing", () => {
     const draft = readPlanStatement(
       [`${PLAN_NO_STATEMENT_MARKER} the inventory has no table of payments.`, "Which table records them?"].join("\n"),
+      BUNDLED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "refusal", detail: "the inventory has no table of payments." });
@@ -196,14 +207,14 @@ describe("the drafted statement is read out of the closing prose", () => {
     as answered when it answered nothing (#396 review).
   */
   test("a refusal marker with nothing after it is not a refusal", () => {
-    expect(readPlanStatement("NO STATEMENT:")).toEqual({ kind: "absent" });
-    expect(readPlanStatement("NO STATEMENT:   ")).toEqual({ kind: "absent" });
+    expect(readPlanStatement("NO STATEMENT:", BUNDLED_FENCE_TAGS)).toEqual({ kind: "absent" });
+    expect(readPlanStatement("NO STATEMENT:   ", BUNDLED_FENCE_TAGS)).toEqual({ kind: "absent" });
   });
 
   test("a bare marker does not suppress a statement written beside it", () => {
     // The precedence rule is refusal-beats-block, and a bare marker is not a refusal,
     // so the block is still this run's deliverable rather than being lost to a token.
-    const draft = readPlanStatement(["NO STATEMENT:", "", "```sql", "SELECT 1;", "```"].join("\n"));
+    const draft = readPlanStatement(["NO STATEMENT:", "", "```sql", "SELECT 1;", "```"].join("\n"), BUNDLED_FENCE_TAGS);
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 1;", tag: "sql" });
   });
@@ -211,7 +222,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("the bar is substance and not a question mark", () => {
     // A refusal phrased as an imperative request is a proper refusal; requiring "?"
     // would fail it for its grammar.
-    const draft = readPlanStatement("NO STATEMENT: tell me which column records the rental price.");
+    const draft = readPlanStatement("NO STATEMENT: tell me which column records the rental price.", BUNDLED_FENCE_TAGS);
 
     expect(draft).toEqual({ kind: "refusal", detail: "tell me which column records the rental price." });
   });
@@ -225,19 +236,31 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a block tagged for another engine is not this run's deliverable", () => {
     const text = ["```mysql", "SELECT 1;", "```"].join("\n");
 
-    expect(readPlanStatement(text, "postgres")).toEqual({ kind: "absent" });
-    expect(readPlanStatement(text, "mysql")).toEqual({ kind: "statement", sql: "SELECT 1;", tag: "mysql" });
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+      kind: "absent",
+    });
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "mysql", dialect: "mysql" })).toEqual({
+      kind: "statement",
+      sql: "SELECT 1;",
+      tag: "mysql",
+    });
   });
 
   test("an alias that names the connection's engine is this run's deliverable", () => {
-    const draft = readPlanStatement(["```postgresql", "SELECT 1;", "```"].join("\n"), "postgres");
+    const draft = readPlanStatement(["```postgresql", "SELECT 1;", "```"].join("\n"), BUNDLED_FENCE_TAGS, {
+      engine: "postgres",
+      dialect: "postgres",
+    });
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 1;", tag: "postgresql" });
   });
 
   test("a generic or absent tag names no engine, so it contradicts none", () => {
     for (const fence of ["```sql", "```"]) {
-      const draft = readPlanStatement([fence, "SELECT 1;", "```"].join("\n"), "postgres");
+      const draft = readPlanStatement([fence, "SELECT 1;", "```"].join("\n"), BUNDLED_FENCE_TAGS, {
+        engine: "postgres",
+        dialect: "postgres",
+      });
       expect(draft.kind).toBe("statement");
     }
   });
@@ -245,7 +268,8 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a conflicting block does not hide the run's real one", () => {
     const draft = readPlanStatement(
       ["```mysql", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
-      "postgres",
+      BUNDLED_FENCE_TAGS,
+      { engine: "postgres", dialect: "postgres" },
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 2;", tag: "postgres" });
@@ -262,8 +286,12 @@ describe("the drafted statement is read out of the closing prose", () => {
     const promql = ["```promql", "pg_replication_lag_seconds > 30", "```"].join("\n");
     const sql = ["```postgres", "SELECT client_addr, replay_lag FROM pg_stat_replication;", "```"].join("\n");
 
-    expect(readPlanStatement(promql, "postgres")).toEqual({ kind: "absent" });
-    expect(readPlanStatement([promql, "", sql].join("\n"), "postgres")).toEqual({
+    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+      kind: "absent",
+    });
+    expect(
+      readPlanStatement([promql, "", sql].join("\n"), BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" }),
+    ).toEqual({
       kind: "statement",
       sql: "SELECT client_addr, replay_lag FROM pg_stat_replication;",
       tag: "postgres",
@@ -274,9 +302,17 @@ describe("the drafted statement is read out of the closing prose", () => {
     const expression = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
     const promql = ["```promql", expression, "```"].join("\n");
 
-    expect(readPlanStatement(promql, "prometheus")).toEqual({ kind: "statement", sql: expression, tag: "promql" });
+    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, { engine: "prometheus", dialect: "prometheus" })).toEqual({
+      kind: "statement",
+      sql: expression,
+      tag: "promql",
+    });
     // With no connection to contradict, a named engine rejects nothing, the rule every tag follows.
-    expect(readPlanStatement(promql)).toEqual({ kind: "statement", sql: expression, tag: "promql" });
+    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS)).toEqual({
+      kind: "statement",
+      sql: expression,
+      tag: "promql",
+    });
   });
 
   /*
@@ -288,8 +324,14 @@ describe("the drafted statement is read out of the closing prose", () => {
     const statement = "MATCH (n:Person) RETURN n";
     const cypher = ["```cypher", statement, "```"].join("\n");
 
-    expect(readPlanStatement(cypher, "postgres")).toEqual({ kind: "absent" });
-    expect(readPlanStatement(cypher, "neo4j")).toEqual({ kind: "statement", sql: statement, tag: "cypher" });
+    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+      kind: "absent",
+    });
+    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, { engine: "neo4j", dialect: "neo4j" })).toEqual({
+      kind: "statement",
+      sql: statement,
+      tag: "cypher",
+    });
   });
 
   /*
@@ -302,11 +344,25 @@ describe("the drafted statement is read out of the closing prose", () => {
     const influxql = ["```influxql", statement, "```"].join("\n");
     const influxdb = ["```influxdb", statement, "```"].join("\n");
 
-    expect(readPlanStatement(influxql, "postgres")).toEqual({ kind: "absent" });
-    expect(readPlanStatement(influxql, "influxdb3")).toEqual({ kind: "absent" });
-    expect(readPlanStatement(influxql, "influxdb")).toEqual({ kind: "statement", sql: statement, tag: "influxql" });
-    expect(readPlanStatement(influxdb, "influxdb")).toEqual({ kind: "statement", sql: statement, tag: "influxdb" });
-    expect(readPlanStatement(influxdb, "influxdb3")).toEqual({ kind: "absent" });
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+      kind: "absent",
+    });
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "influxdb3", dialect: "influxdb3" })).toEqual({
+      kind: "absent",
+    });
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "influxdb", dialect: "influxdb" })).toEqual({
+      kind: "statement",
+      sql: statement,
+      tag: "influxql",
+    });
+    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, { engine: "influxdb", dialect: "influxdb" })).toEqual({
+      kind: "statement",
+      sql: statement,
+      tag: "influxdb",
+    });
+    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, { engine: "influxdb3", dialect: "influxdb3" })).toEqual({
+      kind: "absent",
+    });
   });
 
   /*
@@ -318,8 +374,14 @@ describe("the drafted statement is read out of the closing prose", () => {
     const request = '{"topic": "orders", "from": "latest", "limit": 50}';
     const kafka = ["```kafka", request, "```"].join("\n");
 
-    expect(readPlanStatement(kafka, "kafka")).toEqual({ kind: "statement", sql: request, tag: "kafka" });
-    expect(readPlanStatement(kafka, "mongodb")).toEqual({ kind: "absent" });
+    expect(readPlanStatement(kafka, BUNDLED_FENCE_TAGS, { engine: "kafka", dialect: "kafka" })).toEqual({
+      kind: "statement",
+      sql: request,
+      tag: "kafka",
+    });
+    expect(readPlanStatement(kafka, BUNDLED_FENCE_TAGS, { engine: "mongodb", dialect: "mongodb" })).toEqual({
+      kind: "absent",
+    });
   });
 
   /*
@@ -330,8 +392,14 @@ describe("the drafted statement is read out of the closing prose", () => {
     const command = "get /app/config/ --prefix --limit=50";
     const etcd = ["```etcd", command, "```"].join("\n");
 
-    expect(readPlanStatement(etcd, "etcd")).toEqual({ kind: "statement", sql: command, tag: "etcd" });
-    expect(readPlanStatement(etcd, "redis")).toEqual({ kind: "absent" });
+    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, { engine: "etcd", dialect: "etcd" })).toEqual({
+      kind: "statement",
+      sql: command,
+      tag: "etcd",
+    });
+    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, { engine: "redis", dialect: "redis" })).toEqual({
+      kind: "absent",
+    });
   });
 
   /*
@@ -342,6 +410,7 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a refusal outside a fence beats a block written beside it", () => {
     const draft = readPlanStatement(
       ["NO STATEMENT: no table records payments.", "", "```sql", "SELECT 1;", "```"].join("\n"),
+      BUNDLED_FENCE_TAGS,
     );
 
     expect(draft).toEqual({ kind: "refusal", detail: "no table records payments." });
@@ -352,7 +421,10 @@ describe("the drafted statement is read out of the closing prose", () => {
     so a statement that merely CONTAINS the marker text is a statement, not a refusal.
   */
   test("the marker inside a fence is part of the statement, not a refusal", () => {
-    const draft = readPlanStatement(["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"));
+    const draft = readPlanStatement(
+      ["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"),
+      BUNDLED_FENCE_TAGS,
+    );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 'NO STATEMENT: none' AS note", tag: "sql" });
   });
@@ -378,27 +450,66 @@ describe("the drafted statement is read out of the closing prose", () => {
     "after it" is allowed to be.
   */
   test("a refusal whose reason begins on the next line is still a refusal", () => {
-    expect(readPlanStatement("NO STATEMENT:\nThe inventory has no table of payments.")).toEqual({
+    expect(readPlanStatement("NO STATEMENT:\nThe inventory has no table of payments.", BUNDLED_FENCE_TAGS)).toEqual({
       kind: "refusal",
       detail: "The inventory has no table of payments.",
     });
     // Trailing space after the marker, and a blank line before the reason: both measured.
-    expect(readPlanStatement("NO STATEMENT: \n\nThe inventory has no table of payments.")).toEqual({
+    expect(readPlanStatement("NO STATEMENT: \n\nThe inventory has no table of payments.", BUNDLED_FENCE_TAGS)).toEqual({
       kind: "refusal",
       detail: "The inventory has no table of payments.",
     });
   });
 
   test("a marker with nothing after it anywhere is still not a refusal", () => {
-    expect(readPlanStatement("NO STATEMENT:")).toEqual({ kind: "absent" });
-    expect(readPlanStatement("NO STATEMENT:\n\n   \n")).toEqual({ kind: "absent" });
+    expect(readPlanStatement("NO STATEMENT:", BUNDLED_FENCE_TAGS)).toEqual({ kind: "absent" });
+    expect(readPlanStatement("NO STATEMENT:\n\n   \n", BUNDLED_FENCE_TAGS)).toEqual({ kind: "absent" });
   });
 
   test("only the first refusal line is read, so a run repeating itself says one thing", () => {
-    expect(readPlanStatement("NO STATEMENT: first.\nNO STATEMENT: second.")).toEqual({
+    expect(readPlanStatement("NO STATEMENT: first.\nNO STATEMENT: second.", BUNDLED_FENCE_TAGS)).toEqual({
       kind: "refusal",
       detail: "first.",
     });
+  });
+
+  /*
+    The timeline and the goal verifier ask only whether a run refused, and a refusal is read from the lines outside
+    every fence, so it never depends on which engine a fence tag names. Each closing of this file's refusal cases,
+    and each shape around them, is asked of both readers, under the bundled catalog's fence tags, a planted
+    catalog's and none.
+  */
+  test("isPlanRefusal is readPlanStatement's refusal under every catalog's fence tags", () => {
+    const planted = new Map([
+      ["acmefence", "acmefence"],
+      ["acmefenceql", "acmefence"],
+    ]);
+    const closings = [
+      "NO STATEMENT: tell me which column records the rental price.",
+      "NO STATEMENT:\nThe inventory has no table of payments.",
+      "NO STATEMENT: \n\nThe inventory has no table of payments.",
+      "NO STATEMENT:",
+      "NO STATEMENT:\n\n   \n",
+      "NO STATEMENT: first.\nNO STATEMENT: second.",
+      ["NO STATEMENT:", "", "```sql", "SELECT 1;", "```"].join("\n"),
+      ["NO STATEMENT: no table records payments.", "", "```sql", "SELECT 1;", "```"].join("\n"),
+      ["```sql", "SELECT 'NO STATEMENT: none' AS note", "```"].join("\n"),
+      ["```text", "NO STATEMENT: an illustration", "```", "NO STATEMENT: the real one."].join("\n"),
+      ["```mysql", "SELECT 1;", "```", "", "NO STATEMENT: written after a block."].join("\n"),
+      ["```sql", "NO STATEMENT: inside a fence never closed"].join("\n"),
+      "SELECT 1;\nThis query returns one row.",
+      "I would start by inspecting the indexes on the orders table.",
+      "",
+    ];
+    for (const closing of closings) {
+      for (const tags of [BUNDLED_FENCE_TAGS, planted, new Map<string, string>()]) {
+        expect({ closing, refused: isPlanRefusal(closing) }).toEqual({
+          closing,
+          refused: readPlanStatement(closing, tags).kind === "refusal",
+        });
+      }
+    }
+    expect(closings.filter((closing) => isPlanRefusal(closing)).length).toBe(7);
   });
 });
 
@@ -758,7 +869,7 @@ describe("a statement the model wrote without a fence", () => {
   );
 
   test("an unfenced statement is read, because the slip is the backticks and not the SQL", () => {
-    const draft = readPlanStatement(ENGINE_THEN_SQL, "sqlite");
+    const draft = readPlanStatement(ENGINE_THEN_SQL, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
 
     expect(draft.kind).toBe("statement");
     if (draft.kind !== "statement") throw new Error("expected a statement");
@@ -768,13 +879,15 @@ describe("a statement the model wrote without a fence", () => {
   });
 
   test("prose is still not a statement, however the model wrapped it", () => {
-    expect(readPlanStatement(ENGINE_THEN_PROSE, "sqlite").kind).toBe("absent");
+    expect(readPlanStatement(ENGINE_THEN_PROSE, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" }).kind).toBe(
+      "absent",
+    );
   });
 
   test("a fenced block still wins, so nothing about the normal path changes", () => {
     const both = ["Here is my plan.", "```sql", "SELECT 1;", "```", "SELECT 2;"].join("\n");
 
-    const draft = readPlanStatement(both, "sqlite");
+    const draft = readPlanStatement(both, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1;");
@@ -784,7 +897,7 @@ describe("a statement the model wrote without a fence", () => {
     // A run that declined and then illustrated has not produced a deliverable.
     const text = [`${PLAN_NO_STATEMENT_MARKER} Tell me which column records the price.`, "SELECT 1;"].join("\n");
 
-    expect(readPlanStatement(text, "sqlite").kind).toBe("refusal");
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" }).kind).toBe("refusal");
   });
 });
 
@@ -805,7 +918,10 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     because it tracks strings, comments and dollar-quoting. Whitespace does not.
   */
   test("prose on the line after the statement is not carried into the SQL", () => {
-    const draft = readPlanStatement("SELECT 1;\nThis query returns one row.", "sqlite");
+    const draft = readPlanStatement("SELECT 1;\nThis query returns one row.", BUNDLED_FENCE_TAGS, {
+      engine: "sqlite",
+      dialect: "sqlite",
+    });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1;");
@@ -816,7 +932,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     // first newline would break it, which is why the fix is the splitter and not a line rule.
     const wrapped = "SELECT name\nFROM film\nWHERE rating = 'PG';\nThat is the list.";
 
-    const draft = readPlanStatement(wrapped, "sqlite");
+    const draft = readPlanStatement(wrapped, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT name\nFROM film\nWHERE rating = 'PG';");
@@ -826,7 +942,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     // What a whitespace rule and a naive split both get wrong, and the splitter does not.
     const quoted = "SELECT 'a;b' AS pair;\nThe literal contains a semicolon.";
 
-    const draft = readPlanStatement(quoted, "sqlite");
+    const draft = readPlanStatement(quoted, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 'a;b' AS pair;");
@@ -835,7 +951,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
   test("two statements on one line cost the first its terminator, and that is the whole cost", () => {
     // No line to cut at, so the splitter's own text is the only answer left. Pinned because the
     // implementation comment promises exactly this and a promise nothing checks is a wish.
-    const draft = readPlanStatement("SELECT 1; SELECT 2;", "sqlite");
+    const draft = readPlanStatement("SELECT 1; SELECT 2;", BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1");
@@ -849,7 +965,10 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
       Narrower than the case above and not demonstrated on a real run, so it is pinned as it
       behaves rather than guessed at.
     */
-    const draft = readPlanStatement("SELECT 1\nstill part of it\n\nProse after the gap.", "sqlite");
+    const draft = readPlanStatement("SELECT 1\nstill part of it\n\nProse after the gap.", BUNDLED_FENCE_TAGS, {
+      engine: "sqlite",
+      dialect: "sqlite",
+    });
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1\nstill part of it");

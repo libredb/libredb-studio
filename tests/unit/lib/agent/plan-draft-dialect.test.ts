@@ -1,11 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { readPlanStatement } from "@/lib/agent/plan-draft";
+import { readServedPlanStatement } from "@/lib/agent/served-plan-draft";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, plantedFenceCatalog } from "../../../helpers/planted-fence-alias";
 
 /**
  * The unfenced reader's SQL cut is a dialect question, and it was asking it without one.
  *
- * `readPlanStatement(text, dialect)` already holds the connection's own dialect — it is
- * what `fencedBlock` checks a fence tag against, and its docblock talks about stamping
+ * `readPlanStatement(text, fenceTags, { engine, dialect })` holds the connection's own dialect beside its engine,
+ * which `fencedBlock` checks a fence tag against, and its docblock talks about stamping
  * "the connection's own dialect" on an untagged fence. The second cut, the one that ends
  * an unfenced statement where the SQL ends, called `splitStatements(candidate)` with no
  * grammar, so it read every model's draft under the compatibility default.
@@ -26,7 +32,7 @@ describe("the unfenced cut reads the connection's own dialect", () => {
   test("a `//` comment carrying a semicolon does not end the statement on ClickHouse", () => {
     const text = "SELECT count() FROM events // rows; not a second statement";
 
-    expect(readPlanStatement(text, "clickhouse")).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "clickhouse", dialect: "clickhouse" })).toEqual({
       kind: "statement",
       sql: "SELECT count() FROM events // rows; not a second statement",
       tag: undefined,
@@ -39,14 +45,18 @@ describe("the unfenced cut reads the connection's own dialect", () => {
   test("a wrapped statement whose comment hides a semicolon survives on Cassandra", () => {
     const text = "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers";
 
-    expect(readPlanStatement(text, "cassandra")).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "cassandra", dialect: "cassandra" })).toEqual({
       kind: "statement",
       sql: "SELECT id\nFROM probe.customers // note; DROP TABLE probe.customers",
       tag: undefined,
     });
     // What the same text answered before the dialect reached the cut, kept as the
     // contrast rather than described: a deliverable missing its FROM clause.
-    expect(readPlanStatement(text)).toEqual({ kind: "statement", sql: "SELECT id", tag: undefined });
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS)).toEqual({
+      kind: "statement",
+      sql: "SELECT id",
+      tag: undefined,
+    });
   });
 
   // The other direction, and the reason this is a per-dialect fact rather than a widened
@@ -56,7 +66,7 @@ describe("the unfenced cut reads the connection's own dialect", () => {
   test("a dialect without the form still ends the statement at that semicolon", () => {
     const text = "SELECT id FROM t // note; DROP TABLE t";
 
-    expect(readPlanStatement(text, "postgres")).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
       kind: "statement",
       sql: "SELECT id FROM t // note",
       tag: undefined,
@@ -73,10 +83,10 @@ describe("the unfenced cut reads the connection's own dialect", () => {
     // threading and what it answers after.
     const hidden = "SELECT 1 # note; SELECT 2";
 
-    expect(readPlanStatement(hidden)).toEqual({ kind: "statement", sql: hidden, tag: undefined });
+    expect(readPlanStatement(hidden, BUNDLED_FENCE_TAGS)).toEqual({ kind: "statement", sql: hidden, tag: undefined });
     // And the operator-tailed spelling, which the same default reads as code - so there
     // the `;` is a boundary and the tail is a second statement.
-    expect(readPlanStatement("SELECT meta #> '{a}'; SELECT 2")).toEqual({
+    expect(readPlanStatement("SELECT meta #> '{a}'; SELECT 2", BUNDLED_FENCE_TAGS)).toEqual({
       kind: "statement",
       sql: "SELECT meta #> '{a}'",
       tag: undefined,
@@ -89,10 +99,43 @@ describe("the unfenced cut reads the connection's own dialect", () => {
   test("threading the dialect changes nothing about the fenced path", () => {
     const fenced = "```sql\nSELECT count() FROM events // rows; tail\n```";
 
-    expect(readPlanStatement(fenced, "clickhouse")).toEqual({
+    expect(readPlanStatement(fenced, BUNDLED_FENCE_TAGS, { engine: "clickhouse", dialect: "clickhouse" })).toEqual({
       kind: "statement",
       sql: "SELECT count() FROM events // rows; tail",
       tag: "sql",
     });
+  });
+});
+
+/*
+  Plan mode reads its draft with the fence tags of the catalog the server serves the browser, so a provider package's
+  id and its declared alias name its engine in the recorded draft exactly as they do in the rail's apply control.
+*/
+describe("plan mode's draft reads the served catalog's fence tags", () => {
+  const fenced = (tag: string) => ["Here is the read.", "", `\`\`\`${tag}`, "SELECT 1;", "```"].join("\n");
+  const bundled = SHIPPED_DATABASE_TYPES[0];
+
+  test("plan mode's draft reads a package engine's fence alias from the served catalog", async () => {
+    const planted = plantedFenceCatalog();
+    const engine = planted.server.engines.get(PLANTED_FENCE_ENGINE);
+    if (engine === undefined) throw new Error("the planted catalog serves no planted engine");
+
+    await withCatalog(planted.server, () => {
+      const other = servedEngineRecord(bundled);
+      for (const tag of [PLANTED_FENCE_ALIAS, PLANTED_FENCE_ENGINE, "sql"]) {
+        expect(readServedPlanStatement(fenced(tag), engine)).toEqual({ kind: "statement", sql: "SELECT 1;", tag });
+      }
+      // A block tagged for another engine is not the package connection's draft, nor the package's block another's.
+      expect(readServedPlanStatement(fenced(bundled), engine)).toEqual({ kind: "absent" });
+      expect(readServedPlanStatement(fenced(PLANTED_FENCE_ALIAS), other)).toEqual({ kind: "absent" });
+      expect(readServedPlanStatement(fenced("acmefenceunknown"), engine)).toEqual({ kind: "absent" });
+      expect(readServedPlanStatement(fenced("sql"), other)).toEqual({
+        kind: "statement",
+        sql: "SELECT 1;",
+        tag: "sql",
+      });
+    });
+    // With nothing installed the served catalog is the bundled set, where the alias names nothing.
+    expect(readServedPlanStatement(fenced(PLANTED_FENCE_ALIAS), engine)).toEqual({ kind: "absent" });
   });
 });

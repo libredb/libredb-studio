@@ -87,6 +87,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "fence-alias-engine-id",
   "fence-alias-duplicate",
   "fence-alias-generic",
+  "engine-id-generic",
   "wrapper-group-count",
   "type-name-duplicate",
   "statement-read-unexposed",
@@ -552,13 +553,14 @@ function tlsModeRuleRefusals(
 }
 
 /**
- * The rules of one engine's editor the schema cannot state, at pointers under `at`: a fence alias is never the engine's
- * own id, which is always a fence tag naming it, and never a generic fence tag, which names no engine; and a request
- * template of its dialect names no member twice, the object member included, since the object it writes would hold
- * one member where the template lists two.
+ * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
+ * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
+ * a generic fence tag; and a request template of its dialect names no member twice, the object member included, since
+ * the object it writes would hold one member where the template lists two.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
+  if (vocabularies.genericFenceTags.has(engine.id)) refusals.push(schemaRefusal("engine-id-generic", `${at}/id`));
   engine.editor.fenceAliases.forEach((alias, index) => {
     const pointer = `${at}/editor/fenceAliases/${index}`;
     if (alias === engine.id) refusals.push(schemaRefusal("fence-alias-engine-id", pointer));
@@ -1589,6 +1591,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The fence alias at ${at} is already declared by an earlier engine of the manifest.`;
     case "fence-alias-generic":
       return `The fence alias at ${at} is a generic fence tag, which names a language several engines speak and no engine.`;
+    case "engine-id-generic":
+      return `The engine id at ${at} is a generic fence tag, which names a language several engines speak and no engine, while an engine's id is always a fence tag naming it.`;
     case "wrapper-group-count":
       return `The wrapper pattern at ${at} does not capture exactly one group, the wrapped type.`;
     case "type-name-duplicate":

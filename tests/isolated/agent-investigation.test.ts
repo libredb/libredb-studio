@@ -1540,9 +1540,9 @@ describe("planning mode runs no statement of the user's", () => {
       });
 
       /*
-        The deliverable stops assuming SQL. The fence TAG does not move with it — it is
-        the canonical type-id in both arms, because `isQueryFenceTag` is a total record
-        over `DatabaseType` and a draft the model fences as ```javascript records no
+        The deliverable stops assuming SQL. The fence TAG does not move with it: it is
+        the canonical type-id in both arms, because `isQueryFenceTag` reads every served
+        engine's id as a tag naming it and a draft the model fences as ```javascript records no
         `plan-statement-drafted` event at all.
       */
       test("a json engine is asked for its own language, in a block still tagged with its type-id", async () => {

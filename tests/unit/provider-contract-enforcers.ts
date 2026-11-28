@@ -541,17 +541,30 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a fence alias equal to an engine id of the manifest is refused as fence-alias-engine-id",
         "a fence alias an earlier engine declares is refused as fence-alias-duplicate at the later",
         "a generic fence tag declared as an alias is refused as fence-alias-generic",
+        "an engine id that is a generic fence tag is refused as engine-id-generic",
         "an engine declaration's fence aliases are held to the rules the schema cannot state, at pointers into it",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
-        "editor.fenceAliases are the aliases ALIAS_ENGINES maps to the engine",
-        "ALIAS_ENGINES and QUERY_FENCE_ALIASES are the declarations' aliases and the schema's generic fence tags",
+        "editor.fenceAliases are the aliases the bundled fence tags map to the engine",
+        "the bundled fence tags are the declarations' ids and aliases, and the generic fence tags the schema's",
         "the generic fence tags are Studio's",
         "a reader built from the declarations names and admits every fence tag as fenceTagEngine and isQueryFenceTag do",
       ],
       "tests/unit/lib/sql/fence-tags.test.ts": [
         "an alias names the engine it is an alias for",
         "a generic tag and an absent one name no engine, so they contradict none",
+        "the readers answer from the map they are handed: an id or alias it holds names its engine, anything else names none",
+      ],
+      "tests/unit/lib/catalog/client-fence-tags.test.ts": [
+        "a client catalog's fence tags are each served engine's id and aliases, naming that engine, and none of an unavailable engine",
+        "a tag two engines name, or a generic tag an engine names, is refused by name as a host defect",
+      ],
+      "tests/components/rich-text.test.tsx": ["a package engine's fence alias offers its apply control"],
+      "tests/unit/lib/agent/plan-draft-dialect.test.ts": [
+        "plan mode's draft reads a package engine's fence alias from the served catalog",
+      ],
+      "tests/isolated/agent-package-engine-grounding.test.ts": [
+        "a plan-mode run on a package engine records the block its fence alias tags as its drafted statement",
       ],
       "tests/unit/db/engine-catalog.test.ts": [
         "an alias two declarations state, or one equal to another admitted engine id, is refused by name",

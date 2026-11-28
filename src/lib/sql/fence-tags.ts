@@ -17,17 +17,23 @@
  */
 
 import type { GenericFenceTag } from "@libredb/provider-sdk/manifest";
-import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
-import { isDatabaseType } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 
 /*
- * Every engine this product speaks is a fence tag naming it, by its type-id: an engine's id names it through the
- * catalog (`isDatabaseType`, docs/providers/CONTRACT.md, clause M-70), so an engine admitted to the catalog is a fence
- * tag the moment it is, and no list here can leave one out. The other tags that name an engine are the aliases its
- * declaration states, `editor.fenceAliases` (clause M-75). Why an engine has the aliases it has, or none, is said in
- * its provider document's `Execution UI` subsection, beside the fence tags that name it.
+ * Every engine a catalog serves is a fence tag naming it, by its id, and its other tags are the aliases its declaration
+ * states, `editor.fenceAliases` (docs/providers/CONTRACT.md, clause M-46). The readers below read the map a caller
+ * composes from its engine catalog (`clientFenceTags`, src/lib/catalog/client-fence-tags.ts), never a module constant:
+ * the browser composes it from the page's engine catalog and plan mode from the catalog the server serves the browser,
+ * so an engine admitted to the catalog is a tag the moment it is served, on both sides. Why an engine has the aliases
+ * it has, or none, is said in its provider document's `Execution UI` subsection, beside the fence tags that name it.
  */
+
+/**
+ * The fence tags that name an engine, each mapped to that engine's id: every served engine's id and each of its
+ * declared aliases. An entry names the id a block's text runs on, which is not always the product the tag spells:
+ * `mariadb` names `mysql`, the type-id MariaDB connects through. A tag missing from it costs the user a button and never
+ * a wrong one: the copy control is offered on every block regardless.
+ */
+export type FenceTags = ReadonlyMap<string, string>;
 
 /**
  * The fence tags of a query language several engines speak, keyed by the schema's `genericFenceTag` vocabulary, so a
@@ -35,33 +41,17 @@ import type { DatabaseType } from "@/lib/types";
  *
  * `sql` names no engine: mapping it to the connection's would turn a generic tag into a claim the model never made.
  * `cql` names none either, for the same reason, though `cassandra` is the only type-id that runs CQL today; that is a
- * known defect rather than a design (backlog B86).
+ * known defect rather than a design (backlog B86). No engine's id or alias is one of them (clause M-46).
  */
 const GENERIC_FENCE_TAGS: Readonly<Record<GenericFenceTag, true>> = Object.freeze({ sql: true, cql: true });
 
-/**
- * The aliases that name ONE engine, and which one: each engine declaration's `editor.fenceAliases`, read from the
- * generated fence alias record, which `bun run engines:generate` projects from the admitted declarations and which
- * refuses an alias two declarations state or one equal to another engine's id (clause M-75).
- *
- * An entry names the type-id a block's text runs on, which is not always the product the tag spells: `mariadb` names
- * `mysql`, the type-id MariaDB connects through. A tag missing from it costs the user a button and never a wrong one:
- * the copy control is offered on every block regardless.
- */
-export const ALIAS_ENGINES: Readonly<Record<string, DatabaseType>> = BUNDLED_FENCE_ALIASES;
+/** Whether `tag` is a generic fence tag: one that holds a query and names no engine. */
+export function isGenericFenceTag(tag: string): boolean {
+  return Object.hasOwn(GENERIC_FENCE_TAGS, tag);
+}
 
 /**
- * The other names the same query languages go by, which is what a model actually types: the generic fence tags and
- * every alias that names an engine. An engine's own id is a query tag too, read through the catalog rather than listed
- * here.
- */
-export const QUERY_FENCE_ALIASES: ReadonlySet<string> = new Set([
-  ...Object.keys(GENERIC_FENCE_TAGS),
-  ...Object.keys(ALIAS_ENGINES),
-]);
-
-/**
- * The engine a tag NAMES, or `null` when it names none (#396 review).
+ * The engine a tag NAMES in `tags`, or `null` when it names none (#396 review).
  *
  * The distinction this draws is the one `isQueryFenceTag` cannot: that predicate asks
  * whether a block holds a query at all, and answers yes for `mysql` on a PostgreSQL
@@ -73,14 +63,11 @@ export const QUERY_FENCE_ALIASES: ReadonlySet<string> = new Set([
  * `null` for an untagged fence and for `sql` is not a gap: neither says which engine,
  * so neither can contradict the connection. Only an explicit engine can.
  */
-export const fenceTagEngine = (tag: string | undefined): DatabaseType | null => {
-  if (tag === undefined) return null;
-  if (isDatabaseType(tag)) return tag;
-  return Object.hasOwn(ALIAS_ENGINES, tag) ? ALIAS_ENGINES[tag] : null;
-};
+export const fenceTagEngine = (tag: string | undefined, tags: FenceTags): string | null =>
+  tag === undefined ? null : (tags.get(tag) ?? null);
 
 /**
- * Whether a fence holds something the editor should be offered.
+ * Whether a fence holds something the editor should be offered, read against `tags`.
  *
  * Fail-closed on an unrecognised tag, the same posture the auto-execute gate takes about
  * a dialect it has no rule for: the tag is the model saying what the block is, and
@@ -94,5 +81,5 @@ export const fenceTagEngine = (tag: string | undefined): DatabaseType | null => 
  *
  * The tag is expected lower-cased; both callers lower-case it as they read the fence.
  */
-export const isQueryFenceTag = (tag: string | undefined): boolean =>
-  tag === undefined || isDatabaseType(tag) || QUERY_FENCE_ALIASES.has(tag);
+export const isQueryFenceTag = (tag: string | undefined, tags: FenceTags): boolean =>
+  tag === undefined || isGenericFenceTag(tag) || tags.has(tag);

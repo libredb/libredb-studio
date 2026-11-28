@@ -106,8 +106,9 @@ import {
   readPromptedAction,
   readPromptedPayload,
 } from "./prompted-tools";
-import { PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "./plan-draft";
+import { PLAN_NO_STATEMENT_MARKER } from "./plan-draft";
 import { validatePlanStatement } from "./plan-statement";
+import { readServedPlanStatement } from "./served-plan-draft";
 import { packSchemaStatistics, readSchemaStatistics } from "./schema-stats";
 import {
   AGENT_MODEL_TURN_TIMEOUT_MS,
@@ -195,7 +196,7 @@ import {
 import { isStatementReadOperation } from "@/lib/db/operations/descriptors";
 import { scrubProviderText } from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
-import { type EngineConnection, legacyProviderType } from "@/lib/db/server-catalog";
+import type { EngineConnection } from "@/lib/db/server-catalog";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import type { AgentEngineCapabilities } from "./engine-view";
 
@@ -1193,9 +1194,10 @@ const PLANNING_NO_STATEMENT_RULE = [
  *
  * The fence tag is the connection's canonical type-id and not the word `sql`, because
  * something already reads that tag: `rich-text.tsx` decides from it whether to offer
- * the editor hand-off (#389), over a total record of exactly these type-ids. A tag it
- * does not know costs the user the button. The type-id is a server-side enum, so
- * nothing untrusted is spliced into a sentence the model reads as the server's own.
+ * the editor hand-off (#389), over the page's engine catalog, where every served
+ * engine's id is a fence tag naming it. A tag it does not know costs the user the
+ * button. The type-id is a server-side enum, so nothing untrusted is spliced into a
+ * sentence the model reads as the server's own.
  *
  * The closing sentence is item 6's honest limit, made where the claim is made: the
  * inventory records what EXISTS, not what this user's role may select from, so a
@@ -1205,7 +1207,7 @@ const PLANNING_NO_STATEMENT_RULE = [
  * `language` arrived with #414 and every sentence that assumed SQL is now written
  * twice. The tag does NOT vary with it and that is the point of taking the language
  * separately: the tag is the canonical type-id in both arms, because it is what
- * `isQueryFenceTag` accepts (catalog membership, so every type-id passes)
+ * `isQueryFenceTag` accepts (catalog membership, so every served engine's id passes)
  * and what `rich-text.tsx` and `readPlanStatement` key the editor hand-off on. A draft
  * a model fenced as ```` ```javascript ```` produces no `plan-statement-drafted` event
  * at all — the run would be scored as having drafted nothing while the user is looking
@@ -3646,9 +3648,10 @@ export async function runInvestigation(
      * decision (`verifyPlanningGoal` exempts it), and a run with no turn left cannot act on what
      * it is told.
      *
-     * The reading is `readPlanStatement`, the same reader `recordPlanStatement` and the verifier
-     * use, so this cannot ask for a statement the run already wrote — a disagreement between the
-     * notice and the verdict would spend a turn telling a passing run it had failed.
+     * The reading is `readServedPlanStatement`, the same reader `recordPlanStatement` uses, whose
+     * refusal is the verifier's (`isPlanRefusal` reads the same scan), so this cannot ask for a
+     * statement the run already wrote: a disagreement between the notice and the verdict would
+     * spend a turn telling a passing run it had failed.
      *
      * THE FIRST ASK IS THE SERVER'S OWN, NOT A PER-MODEL FAVOUR.
      *
@@ -3681,7 +3684,7 @@ export async function runInvestigation(
       // and asking it for one is the impossible ask this file records having paid for before.
       if (planningInventory === null || planningInventory.objects.length === 0) return false;
       if (turns >= maxTurns || resources.deadline.remainingMs() <= 0) return false;
-      if (text.length === 0 || readPlanStatement(text, legacyProviderType(runEngine(context))).kind !== "absent") {
+      if (text.length === 0 || readServedPlanStatement(text, runEngine(context)).kind !== "absent") {
         return false;
       }
       planStatementAsks += 1;
@@ -3733,13 +3736,14 @@ export async function runInvestigation(
      */
     const recordPlanStatement = async (closing: string): Promise<void> => {
       if (record.mode === "agent" || record.workflowType === "operations") return;
-      // The dialect goes IN as well as onto the event (#396 review): the reader needs it
+      // The engine goes IN as well as onto the event (#396 review): the reader needs it
       // to reject a block the model tagged for another engine, because stamping this
       // connection's type onto a fence the model labelled `mysql` would file the run as
       // having drafted for a database it explicitly did not write for. A provider package's
-      // engine hands the reader no dialect, so it reads under the compatibility grammar and
-      // no engine's fence tag contradicts the draft; its own fence tags are not read yet.
-      const draft = readPlanStatement(closing, legacyProviderType(runEngine(context)));
+      // engine is named by its own id and declared aliases, read from the served catalog's
+      // fence tags, and its unfenced draft reads under the compatibility grammar, since its
+      // record offers no legacy provider.
+      const draft = readServedPlanStatement(closing, runEngine(context));
       if (draft.kind !== "statement") return;
       await service.recordEvent(runId, {
         kind: "plan-statement-drafted",
