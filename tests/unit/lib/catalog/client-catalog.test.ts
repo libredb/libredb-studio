@@ -15,13 +15,16 @@ import { createElement, type ReactNode } from "react";
 import {
   type ClientCatalog,
   ClientCatalogShapeError,
+  connectionEngineRefusal,
   engineOf,
   engineRefusal,
   readClientCatalog,
+  servedEngine,
 } from "@/lib/catalog/client-catalog";
-import { ProviderUnavailableError } from "@/lib/db/errors";
+import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { connectionTypeRefusal, typeIdRefusal } from "@/lib/db/type-id";
+import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id-sentences";
 import { EngineCatalogOutsideProviderError, EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -92,6 +95,67 @@ describe("client catalog store", () => {
     if (refused === undefined) throw new Error("the planted catalog refused no package");
     expect(refusal?.sentence).not.toContain(refused.name);
     expect(refusal?.sentence).not.toContain(refused.version);
+  });
+
+  test("servedEngine answers a served engine and refuses every other value with engineRefusal's sentence as the error that names it", () => {
+    const planted = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
+    const catalog = planted.client;
+    for (const engine of catalog.engines) expect(servedEngine(catalog, engine.id)).toBe(engine);
+
+    const thrownBy = (value: unknown): unknown => {
+      try {
+        servedEngine(catalog, value);
+      } catch (error) {
+        return error;
+      }
+      throw new Error(`servedEngine answered ${String(value)}`);
+    };
+    for (const value of refusedValues()) {
+      const refusal = engineRefusal(catalog, value);
+      const thrown = thrownBy(value);
+      expect(thrown).toBeInstanceOf(UnknownProviderError);
+      expect((thrown as UnknownProviderError).message).toBe(refusal?.sentence as string);
+      expect((thrown as UnknownProviderError).reason).toBe(refusal?.reason as UnknownProviderError["reason"]);
+      expect((thrown as UnknownProviderError).typeId).toBe(refusal?.reason === "unknown" ? refusal.typeId : undefined);
+    }
+
+    const unavailable = thrownBy("acmestoregone");
+    expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
+    expect((unavailable as ProviderUnavailableError).message).toBe(
+      engineRefusal(catalog, "acmestoregone")?.sentence as string,
+    );
+    expect((unavailable as ProviderUnavailableError).typeId).toBe("acmestoregone");
+    expect((unavailable as ProviderUnavailableError).codes).toEqual([PLANTED_REFUSAL_CODE]);
+  });
+
+  test("connectionEngineRefusal refuses capabilities without a type and reads every type through the catalog", () => {
+    const planted = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
+    const catalog = planted.client;
+    const capabilities = { queryLanguage: "sql" };
+
+    expect(connectionEngineRefusal(catalog, undefined, undefined)).toBeNull();
+    expect(connectionEngineRefusal(catalog, undefined, capabilities)).toStrictEqual({
+      reason: "absent",
+      sentence: UNTYPED_CAPABILITIES_SENTENCE,
+    });
+    for (const engine of catalog.engines) {
+      expect([engine.id, connectionEngineRefusal(catalog, engine.id, undefined)]).toEqual([engine.id, null]);
+      expect([engine.id, connectionEngineRefusal(catalog, engine.id, capabilities)]).toEqual([engine.id, null]);
+    }
+    for (const value of refusedValues().filter((value) => value !== undefined)) {
+      expect(connectionEngineRefusal(catalog, value, capabilities)).toStrictEqual(engineRefusal(catalog, value));
+      expect(connectionEngineRefusal(catalog, value, undefined)).toStrictEqual(engineRefusal(catalog, value));
+    }
+    expect(connectionEngineRefusal(catalog, "acmestoregone", capabilities)?.reason).toBe("unavailable");
+
+    // Over the bundled catalog it answers what the closed union's gate answers, for every value, with capabilities or
+    // without.
+    const bundled = bundledClientCatalog();
+    for (const value of [...refusedValues(), ...SHIPPED_DATABASE_TYPES]) {
+      for (const handed of [undefined, capabilities]) {
+        expect(connectionEngineRefusal(bundled, value, handed)).toStrictEqual(connectionTypeRefusal(value, handed));
+      }
+    }
   });
 
   test("an id the catalog names twice, or both served and unavailable, is refused by name as a host defect", () => {

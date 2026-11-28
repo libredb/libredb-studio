@@ -1,11 +1,11 @@
 /**
  * The sentences a connection's `type` is refused with (FND-1), stated once for the server and the browser.
  *
- * ./type-id re-exports the absent, malformed and unknown sentences and refuses with them against the `DatabaseType`
- * union; the server's engine catalog (./server-catalog) refuses an engine only refused packages name with
- * `unavailableTypeSentence`; and the browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses with the
- * same four against the catalog the server serves. This module imports only the one-line quoting, so a module the
- * browser loads states the sentences without loading the closed union or any generated table.
+ * ./type-id re-exports the absent, malformed, unknown and untyped capabilities sentences and refuses with them against
+ * the `DatabaseType` union; the server's engine catalog (./server-catalog) refuses an engine only refused packages name
+ * with `unavailableTypeSentence`; and the browser's engine catalog store (src/lib/catalog/client-catalog.ts) refuses
+ * with the same five against the catalog the server serves. This module imports only the one-line quoting, so a module
+ * the browser loads states the sentences without loading the closed union or any generated table.
  */
 import { quoteOneLine } from "@/lib/one-line-quote";
 
@@ -18,6 +18,14 @@ export const ABSENT_TYPE_SENTENCE = "This connection names no type, so no provid
  */
 export const MALFORMED_TYPE_SENTENCE =
   "This connection's type is not text, so it is not a type id, and no provider in this LibreDB Studio can open it.";
+
+/**
+ * The refusal of a published component handed a connection's capabilities without the connection's type. An SQL
+ * engine's own identifier quoting and forms, and a document language's insert, are read by the type, so the
+ * declaration alone cannot say how to write for its engine.
+ */
+export const UNTYPED_CAPABILITIES_SENTENCE =
+  "This connection's capabilities were handed over without its type, and the call needs the connection's type (databaseType) to write for its engine.";
 
 /**
  * A type value quoted for a sentence or a log line by `quoteOneLine` (src/lib/one-line-quote.ts): one line, in reading

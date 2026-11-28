@@ -38,10 +38,21 @@
 import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
 import { type TypeIdRefusal, UnknownProviderError } from "./errors";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "./type-id-sentences";
+import {
+  ABSENT_TYPE_SENTENCE,
+  MALFORMED_TYPE_SENTENCE,
+  UNTYPED_CAPABILITIES_SENTENCE,
+  unknownTypeSentence,
+} from "./type-id-sentences";
 
 export type { TypeIdRefusal } from "./errors";
-export { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, quoteTypeId, unknownTypeSentence } from "./type-id-sentences";
+export {
+  ABSENT_TYPE_SENTENCE,
+  MALFORMED_TYPE_SENTENCE,
+  quoteTypeId,
+  UNTYPED_CAPABILITIES_SENTENCE,
+  unknownTypeSentence,
+} from "./type-id-sentences";
 
 const TYPE_IDS: ReadonlySet<string> = new Set(SHIPPED_DATABASE_TYPES);
 
@@ -68,14 +79,6 @@ export function assertDatabaseType(value: unknown): asserts value is DatabaseTyp
   const refusal = typeIdRefusal(value);
   if (refusal !== null) throw new UnknownProviderError(refusal);
 }
-
-/**
- * The refusal of a published component handed a connection's capabilities without the connection's type. An SQL
- * engine's own identifier quoting and forms, and a document language's insert, are read by the type, so the
- * declaration alone cannot say how to write for its engine.
- */
-export const UNTYPED_CAPABILITIES_SENTENCE =
-  "This connection's capabilities were handed over without its type, and the call needs the connection's type (databaseType) to write for its engine.";
 
 /**
  * Why a published component cannot write for the connection a host describes with `databaseType` and `capabilities`,
