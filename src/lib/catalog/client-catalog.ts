@@ -1,13 +1,33 @@
 /**
  * What the browser reads of the engines the server serves: the answer of `GET /api/engines` (src/app/api/engines/route.ts)
- * and the engine facts the login page draws. Types only, every import a type import, so a module the browser loads may
- * name them and loads nothing; the server composes both from the served records (src/lib/catalog/served-client-catalog.ts).
+ * and the engine facts the login page draws; the server composes both from the served records
+ * (src/lib/catalog/served-client-catalog.ts). Shared by the server and the browser: besides type imports, it loads only
+ * the refusal sentences (src/lib/db/type-id-sentences.ts), so a module the browser loads may import it.
  *
  * Both lists are ordered arrays rather than objects keyed by id: the order is stated by the data, and no lookup a browser
  * makes can meet an `Object.prototype` key.
+ *
+ * It is also the browser's engine catalog store: the page holds the catalog the route answered
+ * (`EngineCatalogProvider` in src/components/client-catalog-provider.tsx, read through `useEngineCatalog` in
+ * src/hooks/use-client-catalog.ts; the published library holds the catalog its bundle composes,
+ * src/workspace/library-catalog.ts), and every reader decides with the values below:
+ * - `readClientCatalog` reads the route's body, refusing by name a body that is not a client catalog;
+ * - `engineOf` answers the served engine a value names;
+ * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves, legacy or
+ *   package alike; otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
+ *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package.
+ * A value is never normalised (no trimming, no lowercasing), and each lookup is a `Map` lookup, so a value such as
+ * `"constructor"` is unknown rather than answered by `Object.prototype`.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
+import type { TypeIdRefusal } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import {
+  ABSENT_TYPE_SENTENCE,
+  MALFORMED_TYPE_SENTENCE,
+  unavailableTypeSentence,
+  unknownTypeSentence,
+} from "@/lib/db/type-id-sentences";
 
 /**
  * The grants of an engine's claims the browser reads, each Studio's grant from the engine's record (`grants`): the write
@@ -53,4 +73,132 @@ export interface LoginCatalogFacts {
   readonly agentExecutionEngines: number;
   /** The wire-compatible products' names, in their list's order. */
   readonly wireCompatibleNames: readonly string[];
+}
+
+/** Why `engineRefusal` refuses a value: one of the three FND-1 reasons, or an engine only refused packages name. */
+export type EngineRefusal =
+  | TypeIdRefusal
+  | {
+      readonly reason: "unavailable";
+      readonly typeId: string;
+      readonly codes: readonly string[];
+      readonly sentence: string;
+    };
+
+/** A catalog's engines by id, served and unavailable. */
+interface CatalogIndex {
+  readonly served: ReadonlyMap<string, ClientEngine>;
+  readonly unavailable: ReadonlyMap<string, UnavailableEngine>;
+}
+
+/** Each catalog's index, built on its first lookup; a catalog is never changed once read. */
+const INDEXES = new WeakMap<ClientCatalog, CatalogIndex>();
+
+/**
+ * `catalog`'s index.
+ *
+ * @throws {Error} For an id the catalog names twice, or both served and unavailable: a host defect.
+ */
+function indexOf(catalog: ClientCatalog): CatalogIndex {
+  const known = INDEXES.get(catalog);
+  if (known !== undefined) return known;
+  const served = new Map<string, ClientEngine>();
+  const unavailable = new Map<string, UnavailableEngine>();
+  const named = (id: string): void => {
+    if (served.has(id) || unavailable.has(id)) {
+      throw new Error(
+        `The engine catalog names ${JSON.stringify(id)} more than once, served or unavailable: a host defect, since the server's composition refuses either.`,
+      );
+    }
+  };
+  for (const engine of catalog.engines) {
+    named(engine.id);
+    served.set(engine.id, engine);
+  }
+  for (const engine of catalog.unavailable) {
+    named(engine.id);
+    unavailable.set(engine.id, engine);
+  }
+  const index = { served, unavailable };
+  INDEXES.set(catalog, index);
+  return index;
+}
+
+/** The served engine `value` names in `catalog`, or null: a value that is not exactly an id the catalog serves. */
+export function engineOf(catalog: ClientCatalog, value: unknown): ClientEngine | null {
+  return typeof value === "string" ? (indexOf(catalog).served.get(value) ?? null) : null;
+}
+
+/**
+ * null for an id `catalog` serves; otherwise why it is refused, in this order: absent (undefined, null or ""),
+ * malformed (not a string), unavailable (an id only refused packages name, with its codes and the server's sentence),
+ * unknown.
+ *
+ * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
+ */
+export function engineRefusal(catalog: ClientCatalog, value: unknown): EngineRefusal | null {
+  if (engineOf(catalog, value) !== null) return null;
+  if (value === undefined || value === null || value === "")
+    return { reason: "absent", sentence: ABSENT_TYPE_SENTENCE };
+  if (typeof value !== "string") return { reason: "malformed", sentence: MALFORMED_TYPE_SENTENCE };
+  const unavailable = indexOf(catalog).unavailable.get(value);
+  if (unavailable !== undefined) {
+    return {
+      reason: "unavailable",
+      typeId: value,
+      codes: unavailable.codes,
+      sentence: unavailableTypeSentence(value, unavailable.codes),
+    };
+  }
+  return { reason: "unknown", typeId: value, sentence: unknownTypeSentence(value) };
+}
+
+/** A body of GET /api/engines that is not a client catalog. */
+export class ClientCatalogShapeError extends Error {
+  constructor(reason: string) {
+    super(`The body GET /api/engines answered is not a client catalog: it ${reason}.`);
+    this.name = "ClientCatalogShapeError";
+  }
+}
+
+/** Whether `value` is an object and not an array. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The body of GET /api/engines as a `ClientCatalog`, the same object: it checks what the store reads (an object with an
+ * `engines` and an `unavailable` array, each engine an object with a string `id` and a `client` and a `grants` object,
+ * each unavailable engine an object with a string `id` and an array of string `codes`, no id twice) and never the
+ * client facts, which the server's census holds.
+ *
+ * @throws {ClientCatalogShapeError} Naming the first member that is not as the store reads it.
+ */
+export function readClientCatalog(body: unknown): ClientCatalog {
+  if (!isObject(body)) throw new ClientCatalogShapeError("is not an object");
+  const { engines, unavailable } = body;
+  if (!Array.isArray(engines)) throw new ClientCatalogShapeError("has no engines array");
+  if (!Array.isArray(unavailable)) throw new ClientCatalogShapeError("has no unavailable array");
+  const ids = new Set<string>();
+  const named = (id: string): void => {
+    if (ids.has(id)) throw new ClientCatalogShapeError(`names ${JSON.stringify(id)} twice`);
+    ids.add(id);
+  };
+  engines.forEach((engine: unknown, at) => {
+    if (!isObject(engine)) throw new ClientCatalogShapeError(`engine ${at} is not an object`);
+    if (typeof engine.id !== "string") throw new ClientCatalogShapeError(`engine ${at} has no string id`);
+    if (!isObject(engine.client)) throw new ClientCatalogShapeError(`engine ${at} has no client object`);
+    if (!isObject(engine.grants)) throw new ClientCatalogShapeError(`engine ${at} has no grants object`);
+    named(engine.id);
+  });
+  unavailable.forEach((engine: unknown, at) => {
+    if (!isObject(engine)) throw new ClientCatalogShapeError(`unavailable engine ${at} is not an object`);
+    if (typeof engine.id !== "string") throw new ClientCatalogShapeError(`unavailable engine ${at} has no string id`);
+    const { codes } = engine;
+    if (!Array.isArray(codes) || !codes.every((code) => typeof code === "string")) {
+      throw new ClientCatalogShapeError(`unavailable engine ${at} has no array of string codes`);
+    }
+    named(engine.id);
+  });
+  return body as unknown as ClientCatalog;
 }

@@ -35,13 +35,13 @@ const GOOD = {
   "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\n`,
   "chunk-k.js": 'const yaml = require("yaml");\nfunction importKubeconfig(text) {}\n',
   "workspace.js": "'use strict';\nrequire('./chunk-c.js');\n",
-  "chunk-c.js": "function StudioWorkspace() {}\n",
+  "chunk-c.js": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
   "components.mjs": "import { ConnectionModal } from './chunk-a.mjs';\nimport \"./chunk-b.mjs\";\n",
   "chunk-a.mjs": "function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\n",
   "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\n`,
   "chunk-k.mjs": 'import { parseDocument } from "yaml";\nfunction importKubeconfig(text) {}\n',
   "workspace.mjs": "import { StudioWorkspace } from './chunk-c.mjs';\n",
-  "chunk-c.mjs": "function StudioWorkspace() {}\n",
+  "chunk-c.mjs": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
 };
 
 describe("CREDENTIAL_WARNING_FRAME", () => {
@@ -103,6 +103,7 @@ describe("checkLibClosure", () => {
     expect(checkLibClosure(root)).toEqual([
       "dist/workspace.mjs: its import closure holds the ConnectionModal module.",
       "dist/workspace.mjs: its import closure holds the useConnectionForm module.",
+      "dist/workspace.mjs: its import closure holds no clientCatalogOf function, so StudioWorkspace composes no engine catalog to serve.",
     ]);
   });
 
@@ -129,6 +130,26 @@ describe("checkLibClosure", () => {
     ]);
   });
 
+  test("reports a workspace closure without the library's catalog composer, or one that loads node:crypto", () => {
+    const root = dist({
+      ...GOOD,
+      "chunk-c.js":
+        "function StudioWorkspace() {}\nconst { createHash } = require('node:crypto');\nfunction clientCatalogOf(engines, unavailable) {}\n",
+      "chunk-c.mjs": "function StudioWorkspace() {}\n",
+    });
+    expect(checkLibClosure(root)).toEqual([
+      "dist/workspace.js: its require closure loads node:crypto, which the browser the library runs in does not have.",
+      "dist/workspace.mjs: its import closure holds no clientCatalogOf function, so StudioWorkspace composes no engine catalog to serve.",
+    ]);
+    const bare = dist({
+      ...GOOD,
+      "chunk-c.mjs": 'import { createHash } from "crypto";\nfunction clientCatalogOf() {}\n',
+    });
+    expect(checkLibClosure(bare)).toEqual([
+      "dist/workspace.mjs: its import closure loads node:crypto, which the browser the library runs in does not have.",
+    ]);
+  });
+
   test("reports each broken claim in its own sentence", () => {
     const root = dist({
       ...GOOD,
@@ -144,6 +165,7 @@ describe("checkLibClosure", () => {
       "dist/components.js: its require closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.",
       "dist/workspace.js: its require closure holds the ConnectionModal module.",
       "dist/workspace.js: its require closure holds the useConnectionForm module.",
+      "dist/workspace.js: its require closure holds no clientCatalogOf function, so StudioWorkspace composes no engine catalog to serve.",
     ]);
   });
 });

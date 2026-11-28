@@ -538,6 +538,7 @@ describe("the error body is Next-free", () => {
       "src/lib/db/engine-catalog/connection-flags.generated.ts",
       "src/lib/db/error-record.ts",
       "src/lib/db/errors.ts",
+      "src/lib/db/type-id-sentences.ts",
       "src/lib/db/type-id.ts",
       "src/lib/one-line-quote.ts",
     ]);

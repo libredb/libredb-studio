@@ -12,15 +12,30 @@ const { default: Page } = await import("@/app/page");
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { bundledClientCatalog } from "../helpers/engine-catalog";
 
 describe("Page", () => {
   beforeEach(() => {
-    mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+    mockGlobalFetch({
+      "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      "/api/engines": { json: bundledClientCatalog() },
+    });
   });
 
   afterEach(() => {
     cleanup();
     restoreGlobalFetch();
+  });
+
+  test("renders Studio inside the engine catalog it reads from GET /api/engines", async () => {
+    const fetchMock = mockGlobalFetch({
+      "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      "/api/engines": { json: bundledClientCatalog() },
+    });
+    const { findByTestId } = render(<Page />);
+    expect(await findByTestId("studio")).not.toBeNull();
+    const engineReads = fetchMock.mock.calls.filter(([input]) => String(input) === "/api/engines");
+    expect(engineReads).toHaveLength(1);
   });
 
   test("renders Studio component", async () => {

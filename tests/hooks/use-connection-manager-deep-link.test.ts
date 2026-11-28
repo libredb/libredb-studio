@@ -3,7 +3,9 @@ import { mockToastError, mockToastSuccess } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { StrictMode } from "react";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
@@ -149,6 +151,44 @@ describe("opening the editor on a linked connection", () => {
     const { result } = renderHook(() => useConnectionManager(true));
 
     await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:billing"));
+  });
+
+  test("a link to a connection of a served package engine opens it", async () => {
+    window.history.replaceState(null, "", "/?connection=seed%3Abrowse");
+    mockGlobalFetch(
+      routes(answer([seed("orders"), seed("browse", { type: "acmebrowse" as DatabaseConnection["type"] })])),
+    );
+
+    const { result } = renderHook(() => useConnectionManager(true), {
+      catalog: plantedClientCatalog(["acmebrowse"]).client,
+    });
+
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:browse"));
+    expect(window.location.search).toBe("");
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a link left pending to a seed of a served package engine opens when the next refresh lists it, with no toast", async () => {
+    window.history.replaceState(null, "", "/?connection=seed%3Abrowse");
+    let calls = 0;
+    const browse = seed("browse", { type: "acmebrowse" as DatabaseConnection["type"] });
+    mockGlobalFetch(
+      routes(() => {
+        calls += 1;
+        return answer(calls === 1 ? [seed("orders")] : [seed("orders"), browse]);
+      }),
+    );
+
+    const { result } = renderHook(() => useConnectionManager(true), {
+      catalog: plantedClientCatalog(["acmebrowse"]).client,
+    });
+
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:orders"));
+
+    focusWindow();
+    await waitFor(() => expect(result.current.activeConnection?.id).toBe("seed:browse"));
+    expect(mockToastError).not.toHaveBeenCalled();
+    expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
   test("a link naming a connection whose type names no provider is refused with the reason, and the default opens", async () => {

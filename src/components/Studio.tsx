@@ -70,7 +70,8 @@ import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
-import { isDatabaseType } from "@/lib/db/type-id";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   type MaskingConfig,
   loadMaskingConfig,
@@ -126,6 +127,7 @@ export default function Studio() {
 
   // 2. Connection Manager + Provider Metadata
   const conn = useConnectionManager(storageReady);
+  const engineCatalog = useEngineCatalog();
   const { metadata, error: metadataError, retry: retryMetadata } = useProviderMetadata(conn.activeConnection);
   // After the metadata, because the declaration decides whether a health check may be sent at all.
   const connectionPulse = useConnectionPulse(conn.activeConnection, metadata);
@@ -1301,10 +1303,10 @@ export default function Studio() {
     // Rebuilt from storage, `updated` still holds the connections the server refuses while custom
     // connections are off, so the next selection is the first connection the lists show. The page
     // chooses it, not the person, so it is not counted as used: one whose requests resume billed
-    // compute is held until the person uses it (CL-CORE-2). A connection whose type names no provider is listed but
-    // never made active (FND-1), so the fallback is the first one listed that a provider can open.
+    // compute is held until the person uses it (CL-CORE-2). A connection whose type names no engine the page's catalog
+    // serves is listed but never made active (FND-1), so the fallback is the first one listed whose engine is served.
     const listed = connectionsUnderPolicy(updated, { customConnections: conn.customConnections });
-    const fallback = listed.find((c) => isDatabaseType(c.type)) ?? null;
+    const fallback = listed.find((c) => engineRefusal(engineCatalog, c.type) === null) ?? null;
     if (conn.activeConnection?.id === id) conn.activateFallback(fallback);
   };
 

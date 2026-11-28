@@ -3,7 +3,9 @@ import "../helpers/mock-sonner";
 import { mockRouterPush } from "../helpers/mock-navigation";
 
 import { describe, test, expect, afterEach, beforeEach, mock } from "bun:test";
-import { render, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import React from "react";
 // What `lazyRetry` throws when a split view's chunk never arrives, so the fixtures below fail the way production does.
 import { ChunkLoadError } from "@/lib/lazy";
@@ -1008,6 +1010,23 @@ describe("Studio", () => {
 
     expect(mockActivateFallback).toHaveBeenCalledWith(next);
     expect(mockActivateFallback).not.toHaveBeenCalledWith(unknown);
+  });
+
+  // The page's engine catalog decides the fallback, legacy or package alike: a served package engine's connection is
+  // made active, and one of an engine only refused packages name is skipped as an unknown one is.
+  test("deleting the active connection falls back to a connection of a served package engine listed first", () => {
+    const gone = { id: "g1", type: "acmegone", name: "Acme Gone" };
+    const served = { id: "s1", type: "acmebrowse", name: "Acme Browse" };
+    const next = { id: "c2", type: "mysql", name: "MySQL" };
+    mockStorageGetConnections.mockReturnValue([gone, served, next]);
+    connMgrOverride = { activeConnection: pgConn, connections: [pgConn, gone, served, next] };
+    render(<Studio />, { catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client });
+
+    act(() => (capturedSidebarProps.onDeleteConnection as (id: string) => void)("c1"));
+    fireEvent.click(within(document.body as HTMLElement).getByText("Delete"));
+
+    expect(mockActivateFallback).toHaveBeenCalledWith(served);
+    expect(mockActivateFallback).not.toHaveBeenCalledWith(gone);
   });
 
   /**

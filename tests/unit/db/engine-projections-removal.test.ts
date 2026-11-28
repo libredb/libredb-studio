@@ -79,6 +79,7 @@ import { composeSqlGrammar, SQL_GRAMMAR_FUNCTIONS, sqlGrammarFor } from "@/lib/d
 import { composeSqlWriting, SQL_WRITING_FUNCTIONS, sqlWritingFor } from "@/lib/db/sql-writing";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -617,9 +618,9 @@ describe("each projection of the admitted declarations, built with and without a
     const list = [postgres, removed];
 
     expect(SHIPPED_DATABASE_TYPES as readonly string[]).not.toContain(FIXTURE.id);
-    expect(shownConnection(list, removed.id, removed.id)).toBe(removed);
-    expect(defaultConnection(list, removed.id)).toBe(postgres);
-    expect(savedConnectionNotice(list, removed.id)).toEqual({
+    expect(shownConnection(bundledClientCatalog(), list, removed.id, removed.id)).toBe(removed);
+    expect(defaultConnection(bundledClientCatalog(), list, removed.id)).toBe(postgres);
+    expect(savedConnectionNotice(bundledClientCatalog(), list, removed.id)).toEqual({
       title: "Connection unavailable",
       description: `Acme Store: ${unknownTypeSentence("acmefoo")}`,
     });

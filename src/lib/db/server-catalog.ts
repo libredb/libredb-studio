@@ -170,6 +170,7 @@ import {
   UnknownProviderError,
 } from "./errors";
 import { quoteTypeId, typeIdRefusal } from "./type-id";
+import { unavailableTypeSentence } from "./type-id-sentences";
 
 declare const ENGINE: unique symbol;
 
@@ -453,11 +454,7 @@ function notServedRefusal(
   engine: Exclude<ServerEngine, { readonly kind: "served" }>,
 ): ProviderUnavailableError | UnknownProviderError {
   if (engine.kind === "unavailable") {
-    return new ProviderUnavailableError(
-      `The connection type ${quoteTypeId(engine.id)} is served by a provider package this LibreDB Studio refused when it started (${engine.codes.join(", ")}), so no provider can open it; the server's log names the package and why.`,
-      engine.id,
-      engine.codes,
-    );
+    return new ProviderUnavailableError(unavailableTypeSentence(engine.id, engine.codes), engine.id, engine.codes);
   }
   return new UnknownProviderError(engine.refusal);
 }

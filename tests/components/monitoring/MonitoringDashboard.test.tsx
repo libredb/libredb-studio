@@ -244,7 +244,8 @@ mock.module("@/components/monitoring/tabs/PoolTab", () => ({
 }));
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, act, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { act, cleanup, waitFor, fireEvent } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 

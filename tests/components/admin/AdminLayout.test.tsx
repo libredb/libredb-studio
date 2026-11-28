@@ -12,15 +12,34 @@ const { default: AdminLayout } = await import("@/app/admin/layout");
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
 
 describe("AdminLayout", () => {
   beforeEach(() => {
-    mockGlobalFetch({ "/api/storage/config": { json: { provider: "local", serverMode: false } } });
+    mockGlobalFetch({
+      "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      "/api/engines": { json: bundledClientCatalog() },
+    });
   });
 
   afterEach(() => {
     cleanup();
     restoreGlobalFetch();
+  });
+
+  test("renders the AdminDashboard shell inside the engine catalog it reads from GET /api/engines", async () => {
+    const fetchMock = mockGlobalFetch({
+      "/api/storage/config": { json: { provider: "local", serverMode: false } },
+      "/api/engines": { json: bundledClientCatalog() },
+    });
+    const { findByTestId } = render(
+      <AdminLayout>
+        <span>section content</span>
+      </AdminLayout>,
+    );
+    expect(await findByTestId("admin-shell")).not.toBeNull();
+    const engineReads = fetchMock.mock.calls.filter(([input]) => String(input) === "/api/engines");
+    expect(engineReads).toHaveLength(1);
   });
 
   test("wraps children in AdminDashboard shell", async () => {

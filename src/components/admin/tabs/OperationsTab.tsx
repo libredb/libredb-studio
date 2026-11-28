@@ -69,6 +69,7 @@ import { sessionActivityFigure } from "@/lib/session-activity";
 import { CatalogSelect } from "@/components/catalog-select";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
 import { typeIdRefusal } from "@/lib/db/type-id";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { engineFacetsFor } from "@/lib/db/engine-facets";
 import {
   savedConnectionNotice,
@@ -300,7 +301,8 @@ export function OperationsTab() {
   // with the refusal (FND-1), so the tab never moves the maintenance target to another database by itself. Only a
   // connection that leaves the list is replaced, by `defaultConnection`, which skips any whose type names no provider.
   const [shownId, setShownId] = useState<string | null>(null);
-  const selectedConnection = shownConnection(connections, shownId, savedId);
+  const engineCatalog = useEngineCatalog();
+  const selectedConnection = shownConnection(engineCatalog, connections, shownId, savedId);
   // Adjusting state during render, as SavedQueries does for its refresh trigger: the id recorded is the one drawn.
   if (selectedConnection !== null && selectedConnection.id !== shownId) setShownId(selectedConnection.id);
   const selectedRefusal = selectedConnection === null ? null : typeIdRefusal(selectedConnection.type);
@@ -313,7 +315,8 @@ export function OperationsTab() {
   // The saved active connection, when the first list names no provider for its type, is not replaced in silence: the
   // notice is decided once, on the first list, and raised by the effect below (FND-1).
   const [savedNotice, setSavedNotice] = useState<UnavailableNotice | null | undefined>(undefined);
-  if (savedNotice === undefined && connections.length > 0) setSavedNotice(savedConnectionNotice(connections, savedId));
+  if (savedNotice === undefined && connections.length > 0)
+    setSavedNotice(savedConnectionNotice(engineCatalog, connections, savedId));
   const [operationLog, setOperationLog] = useState<OperationLogEntry[]>([]);
   const [confirmKill, setConfirmKill] = useState<ActiveSessionDetails | null>(null);
   const confirmKillReturnFocus = useReturnFocus();

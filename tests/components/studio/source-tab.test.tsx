@@ -381,7 +381,8 @@ const { PREVIEW_PAGE_SIZE } = await import("@/hooks/use-tab-manager");
 const { SOURCE_BILLED_COMPUTE_HOLD } = await import("@/components/object-source/ObjectSourceView");
 
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import type { DatabaseObject } from "@/lib/db/types";
 import { StudioTabBar } from "@/components/studio/StudioTabBar";
 import type { StudioTabSummary } from "@/hooks/use-tab-summaries";

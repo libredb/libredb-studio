@@ -36,6 +36,7 @@ import { StorageTab } from "./tabs/StorageTab";
 import { PoolTab } from "./tabs/PoolTab";
 import { withConnectedMaintenance } from "@/lib/db/types";
 import { typeIdRefusal } from "@/lib/db/type-id";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { engineFacetsFor } from "@/lib/db/engine-facets";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import { ConnectionTypeLabel } from "@/components/connection-type-label";
@@ -81,6 +82,7 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
 
   // Load connections (user + managed seed connections)
   const { connections: allConns } = useAllConnections();
+  const engineCatalog = useEngineCatalog();
 
   // The id of the connection the page opened on without a pick. It is held while that connection is listed, whatever
   // its type, as a pick is; only a connection that leaves the list is replaced (FND-1).
@@ -97,8 +99,8 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
     () =>
       chosenId !== null
         ? (allConns.find((c) => c.id === chosenId) ?? null)
-        : shownConnection(allConns, shownId, savedId),
-    [allConns, chosenId, shownId, savedId],
+        : shownConnection(engineCatalog, allConns, shownId, savedId),
+    [engineCatalog, allConns, chosenId, shownId, savedId],
   );
   // Adjusting state during render, as SavedQueries does for its refresh trigger: the id recorded is the one drawn.
   if (chosenId === null && selectedConnection !== null && selectedConnection.id !== shownId) {
@@ -124,7 +126,8 @@ export function MonitoringDashboard({ isEmbedded = false }: MonitoringDashboardP
   // The saved active connection, when the first list names no provider for its type, is not replaced in silence: the
   // notice is decided once, on the first list, and raised by the effect below (FND-1).
   const [savedNotice, setSavedNotice] = useState<UnavailableNotice | null | undefined>(undefined);
-  if (savedNotice === undefined && allConns.length > 0) setSavedNotice(savedConnectionNotice(allConns, savedId));
+  if (savedNotice === undefined && allConns.length > 0)
+    setSavedNotice(savedConnectionNotice(engineCatalog, allConns, savedId));
 
   // Memoize options to prevent infinite re-renders
   const monitoringOptions = useMemo(
