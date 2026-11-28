@@ -577,7 +577,39 @@
       "offersCodeGeneration": false,
       "offersCountQuery": false,
       "offersSqlExport": true,
-      "historyMask": null
+      "historyMask": null,
+      "generators": {
+        "table": {
+          "objectMember": "topic",
+          "members": [
+            {
+              "name": "from",
+              "value": "latest"
+            },
+            {
+              "name": "limit",
+              "value": 50
+            }
+          ]
+        },
+        "select": {
+          "objectMember": "topic",
+          "members": [
+            {
+              "name": "partition",
+              "value": 0
+            },
+            {
+              "name": "from",
+              "value": "earliest"
+            },
+            {
+              "name": "limit",
+              "value": 50
+            }
+          ]
+        }
+      }
     },
     "language": {
       "queryLanguage": "json",

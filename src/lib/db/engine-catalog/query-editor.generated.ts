@@ -10,6 +10,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   firestore: Object.freeze({
     tabType: "firestore",
@@ -18,6 +19,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: true,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   kafka: Object.freeze({
     tabType: "kafka",
@@ -26,6 +28,23 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: Object.freeze({
+      table: Object.freeze({
+        objectMember: "topic",
+        members: Object.freeze([
+          Object.freeze({ name: "from", value: "latest" }),
+          Object.freeze({ name: "limit", value: 50 }),
+        ] as const),
+      }),
+      select: Object.freeze({
+        objectMember: "topic",
+        members: Object.freeze([
+          Object.freeze({ name: "partition", value: 0 }),
+          Object.freeze({ name: "from", value: "earliest" }),
+          Object.freeze({ name: "limit", value: 50 }),
+        ] as const),
+      }),
+    }),
   }),
   kubectl: Object.freeze({
     tabType: "kubectl",
@@ -43,6 +62,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
         "--docker-password",
       ] as const),
     }),
+    generators: null,
   }),
   libredb: Object.freeze({
     tabType: "libredb",
@@ -51,6 +71,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   milvus: Object.freeze({
     tabType: "milvus",
@@ -59,6 +80,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   modbus: Object.freeze({
     tabType: "modbus",
@@ -67,6 +89,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   mqtt: Object.freeze({
     tabType: "mqtt",
@@ -75,6 +98,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   mtconnect: Object.freeze({
     tabType: "mtconnect",
@@ -83,6 +107,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   netconf: Object.freeze({
     tabType: "netconf",
@@ -91,6 +116,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   opcua: Object.freeze({
     tabType: "opcua",
@@ -99,6 +125,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   oxia: Object.freeze({
     tabType: "oxia",
@@ -107,6 +134,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   qdrant: Object.freeze({
     tabType: "qdrant",
@@ -115,6 +143,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   rabbitmq: Object.freeze({
     tabType: "rabbitmq",
@@ -123,6 +152,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   redis: Object.freeze({
     tabType: "redis",
@@ -131,6 +161,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   s3: Object.freeze({
     tabType: "s3",
@@ -139,6 +170,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
   snmp: Object.freeze({
     tabType: "snmp",
@@ -147,6 +179,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   sparkplug: Object.freeze({
     tabType: "sparkplug",
@@ -155,6 +188,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: null,
+    generators: null,
   }),
   weaviate: Object.freeze({
     tabType: "weaviate",
@@ -163,6 +197,7 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   }),
 });
 

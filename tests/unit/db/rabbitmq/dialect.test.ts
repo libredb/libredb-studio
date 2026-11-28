@@ -64,6 +64,7 @@ describe("the rabbitmq dialect's records", () => {
       offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
+      generators: null,
     });
   });
 

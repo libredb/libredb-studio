@@ -245,6 +245,7 @@ function dialectRow(name: string): Record<string, unknown> {
     offersCountQuery: false,
     offersSqlExport: false,
     historyMask: null,
+    generators: null,
   };
 }
 

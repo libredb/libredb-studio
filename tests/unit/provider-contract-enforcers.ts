@@ -591,8 +591,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/schema.test.ts": [
         "the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id",
+        "a dialect's generators admit only a JSON request template",
       ],
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a request template naming a member twice, or its object member again, is refused as request-member-duplicate at the later name",
         "a history mask with no flag is refused as too-few, and a flag that is not a long option as pattern-mismatch",
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language of its form is admitted whatever it names",
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer",
@@ -620,8 +622,24 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/dialect-gates-registry.test.ts": [
         "a record that offers profiling, code generation and a count is offered all three",
       ],
+      "tests/unit/lib/query-generators-dialect-templates.test.ts": [
+        "a dialect row's generators write the object's name first and the listed members after it",
+        "each committed dialect template answers what the generator functions it replaced answered",
+        "a package engine's dialect row writes its requests through Studio's template reader, which names no engine",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect",
+      ],
     },
-    schema: ["/$defs/queryDialectRow", "/$defs/queryDialect", "/$defs/historyMask"],
+    schema: [
+      "/$defs/queryDialectRow",
+      "/$defs/queryDialect",
+      "/$defs/historyMask",
+      "/$defs/dialectRequests",
+      "/$defs/requestTemplate",
+      "/$defs/requestTemplateMember",
+      "/$defs/requestMemberName",
+    ],
   },
   "M-51": {
     tests: {

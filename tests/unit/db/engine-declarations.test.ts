@@ -322,6 +322,7 @@ function plantedEditor(dialect: boolean): AuthoredMembers["editor"] {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40", console: false },
     };
@@ -924,8 +925,9 @@ function isQueryDialect(name: string): name is QueryDialect {
 
 /**
  * The dialect table the declarations state, built here from them: each dialect's row read from the first declaration
- * that names it, its tab named by the dialect, and every member as written, a history mask null where it has none. A second
- * declaration of one dialect must state the same row, or the table is refused by name.
+ * that names it, its tab named by the dialect, and every member as written, a history mask null where it has none and
+ * request templates null where it states none. A second declaration of one dialect must state the same row, or the
+ * table is refused by name.
  */
 function derivedDialects(): Readonly<Record<QueryDialect, DialectSpec>> {
   const table: Partial<Record<QueryDialect, DialectSpec>> = {};
@@ -941,6 +943,7 @@ function derivedDialects(): Readonly<Record<QueryDialect, DialectSpec>> {
       offersCountQuery: row.offersCountQuery,
       offersSqlExport: row.offersSqlExport,
       historyMask: row.historyMask === null ? null : { credentialFlags: [...row.historyMask.credentialFlags] },
+      generators: row.generators,
     };
     const earlier = table[name];
     if (earlier !== undefined && !sameValue(earlier, spec)) {
@@ -3258,6 +3261,7 @@ describe("the census", () => {
           offersCountQuery: row.offersCountQuery,
           offersSqlExport: row.offersSqlExport,
           historyMask: row.historyMask,
+          generators: row.generators,
         });
       }),
     ).toEqual([]);
@@ -3299,6 +3303,7 @@ describe("the census", () => {
       offersCountQuery: "offersCountQuery",
       offersSqlExport: "offersSqlExport",
       historyMask: "historyMask",
+      generators: "generators",
     };
     const maskDeclaredAt: Readonly<Record<keyof NonNullable<DialectSpec["historyMask"]>, string>> = {
       credentialFlags: "credentialFlags",

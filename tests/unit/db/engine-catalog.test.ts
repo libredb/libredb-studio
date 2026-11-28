@@ -140,9 +140,21 @@ function planted(id: string, edit: (engine: EditableEngine) => void = () => unde
   return admittedManifest(id, edit).engines[0] as BundledDeclaration;
 }
 
+/** The request templates `plantedDialect` states: a click reading one bound, Generate Query naming a part and a flag. */
+const PLANTED_GENERATORS = {
+  table: { objectMember: "stream", members: [{ name: "bound", value: 10 }] },
+  select: {
+    objectMember: "stream",
+    members: [
+      { name: "part", value: "first" },
+      { name: "follow", value: false },
+    ],
+  },
+};
+
 /**
- * A planted engine stating the query dialect `acmedial`, which offers SQL export and nothing else and masks no history,
- * written in Studio's json editor language.
+ * A planted engine stating the query dialect `acmedial`, which offers SQL export and nothing else, masks no history and
+ * states request templates, written in Studio's json editor language.
  */
 function plantedDialect(): BundledDeclaration {
   return planted("acmedial", (engine) => {
@@ -155,6 +167,7 @@ function plantedDialect(): BundledDeclaration {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: structuredClone(PLANTED_GENERATORS),
       },
       language: { queryLanguage: "json", monacoId: "json", accent: "border-hue-cyan/40", console: false },
     };
@@ -682,6 +695,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: PLANTED_GENERATORS,
       },
       kubectl: {
         tabType: "kubectl",
@@ -690,6 +704,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: admitted("kubernetes").editor.dialect?.historyMask ?? null,
+        generators: null,
       },
       milvus: {
         tabType: "milvus",
@@ -698,6 +713,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
     });
     expect(Object.keys(facts.queryDialects)).toEqual(["acmedial", "kubectl", "milvus"]);
@@ -709,6 +725,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         "offersCountQuery",
         "offersSqlExport",
         "historyMask",
+        "generators",
       ]);
     }
     expect(facts.queryDialects.kubectl?.historyMask?.credentialFlags).toContain("--token");
@@ -750,6 +767,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     flags.push("--edited");
     expect(copied.queryDialects.kubectl?.historyMask?.credentialFlags).not.toContain("--edited");
     expect(copied.queryDialects.kubectl?.historyMask?.credentialFlags).not.toBe(flags);
+    const acmedial = structuredClone(plantedDialect());
+    const templated = projectQueryEditorFacts([acmedial]);
+    const members = acmedial.editor.dialect?.generators?.table.members as { name: string; value: unknown }[];
+    members.push({ name: "edited", value: 1 });
+    expect(templated.queryDialects.acmedial?.generators).toEqual(PLANTED_GENERATORS);
+    expect(templated.queryDialects.acmedial?.generators?.table.members).not.toBe(members);
   });
 
   test("the query editor facts read only the members a declaration authors", () => {

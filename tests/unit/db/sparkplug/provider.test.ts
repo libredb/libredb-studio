@@ -97,6 +97,7 @@ describe("what it declares without connecting", () => {
       offersCountQuery: false,
       offersSqlExport: true,
       historyMask: null,
+      generators: null,
     });
   });
 

@@ -206,7 +206,8 @@
           "--from-literal",
           "--docker-password"
         ]
-      }
+      },
+      "generators": null
     },
     "language": {
       "queryLanguage": "json",

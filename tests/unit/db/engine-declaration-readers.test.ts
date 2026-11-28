@@ -365,9 +365,9 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
   },
   {
     path: "src/lib/db/query-generators/index.ts",
-    members: SQL_GENERATOR_MEMBERS,
+    members: [...SQL_GENERATOR_MEMBERS, "editor.dialect"],
     reason:
-      "each SQL engine's generator row, composed from the generated SQL generator forms and Studio's SQL generator function table, which binds each named function",
+      "each SQL engine's generator row, composed from the generated SQL generator forms and Studio's SQL generator function table, which binds each named function, and each query dialect's generators, its row's request templates where the generated query dialect record states them",
   },
   {
     path: "src/lib/db/server-catalog-compose.ts",

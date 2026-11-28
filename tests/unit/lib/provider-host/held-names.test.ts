@@ -37,6 +37,7 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
               offersCountQuery: false,
               offersSqlExport: false,
               historyMask: null,
+              generators: null,
             },
       language: { queryLanguage: draft.queryLanguage, monacoId: draft.monacoId },
     },

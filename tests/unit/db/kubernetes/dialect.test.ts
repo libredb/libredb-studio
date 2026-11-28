@@ -42,6 +42,7 @@ describe("the kubectl dialect's records", () => {
           "--docker-password",
         ],
       },
+      generators: null,
     });
   });
 

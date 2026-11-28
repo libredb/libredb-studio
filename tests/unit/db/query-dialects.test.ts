@@ -63,6 +63,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       redis: {
         tabType: "redis",
@@ -71,6 +72,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       kafka: {
         tabType: "kafka",
@@ -79,6 +81,23 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: {
+          table: {
+            objectMember: "topic",
+            members: [
+              { name: "from", value: "latest" },
+              { name: "limit", value: 50 },
+            ],
+          },
+          select: {
+            objectMember: "topic",
+            members: [
+              { name: "partition", value: 0 },
+              { name: "from", value: "earliest" },
+              { name: "limit", value: 50 },
+            ],
+          },
+        },
       },
       etcd: {
         tabType: "etcd",
@@ -87,6 +106,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       milvus: {
         tabType: "milvus",
@@ -95,6 +115,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       qdrant: {
         tabType: "qdrant",
@@ -103,6 +124,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       weaviate: {
         tabType: "weaviate",
@@ -111,6 +133,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       // Oxia (SB2-4.4): records of a fixed shape, no profile, model or count statement, and no SQL export.
       oxia: {
@@ -120,6 +143,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       // S3: listings and fields of a fixed shape, no profile, model or count statement, and no
       // SQL export.
@@ -130,6 +154,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       // Kubernetes: the API server's own columns, so no profile, model or count statement, and no SQL export; history
       // masks the four credential flags the console refuses.
@@ -149,6 +174,7 @@ describe("QUERY_DIALECTS", () => {
             "--docker-password",
           ],
         },
+        generators: null,
       },
       // MQTT has no query console at all, so it offers none of the three.
       mqtt: {
@@ -158,6 +184,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       // Firestore: sampled field paths and documents, so no profile, model or SQL export; Generate Count Query writes a
       // count() statement into a tab.
@@ -168,6 +195,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: true,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       // A stream's columns are the fixed shape of a read result: no profile, model, count or SQL export.
       rabbitmq: {
@@ -177,6 +205,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: false,
         historyMask: null,
+        generators: null,
       },
       opcua: {
         tabType: "opcua",
@@ -185,6 +214,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       mtconnect: {
         tabType: "mtconnect",
@@ -193,6 +223,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       modbus: {
         tabType: "modbus",
@@ -201,6 +232,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       netconf: {
         tabType: "netconf",
@@ -209,6 +241,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
       snmp: {
         tabType: "snmp",
@@ -217,6 +250,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
 
       sparkplug: {
@@ -226,6 +260,7 @@ describe("QUERY_DIALECTS", () => {
         offersCountQuery: false,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       },
     });
   });
@@ -251,6 +286,7 @@ describe("QUERY_DIALECTS", () => {
       offersCountQuery: false,
       offersSqlExport: false,
       historyMask: null,
+      generators: null,
     };
     void declining;
     for (const [dialect, spec] of Object.entries(QUERY_DIALECTS)) {

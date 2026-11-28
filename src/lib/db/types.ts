@@ -1059,9 +1059,10 @@ export interface ProviderCapabilities {
    * a closed table of nine with GET implied, and no body on any of them.
    *
    * Those arms are now records: a member added here does not compile until it has one in each of
-   * `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`), `DIALECT_EDITORS` (`src/lib/editor/dialect-editors.ts`)
-   * and `DIALECT_GENERATORS` (`src/lib/db/query-generators/index.ts`), and every other reader of this field and of
-   * `queryLanguage` is held to a closed list by `tests/unit/lib/dialect-reader-allowlist.test.ts`.
+   * `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`) and `DIALECT_EDITORS` (`src/lib/editor/dialect-editors.ts`),
+   * and until its row states request templates or Studio holds its generator functions for `DIALECT_GENERATORS`
+   * (`src/lib/db/query-generators/index.ts`); every other reader of this field and of `queryLanguage` is held to a
+   * closed list by `tests/unit/lib/dialect-reader-allowlist.test.ts`.
    */
   queryDialect?:
     | "libredb"

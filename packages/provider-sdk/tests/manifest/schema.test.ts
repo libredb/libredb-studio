@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
+import { compileManifestValidator, type SchemaRefusal } from "@libredb/provider-sdk/manifest";
 
 const SCHEMA_BYTES = readFileSync(path.join(import.meta.dir, "../../src/manifest/manifest.schema.json"));
 const SCHEMA = JSON.parse(SCHEMA_BYTES.toString("utf8")) as unknown;
@@ -43,6 +43,9 @@ function enumValues(node: unknown, pointer: string, found: [string, unknown][]):
   }
   return found;
 }
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- a draft manifest a case bends into a shape the schema refuses.
+type Json = Record<string, any>;
 
 function fixture(name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures", name), "utf8")) as Record<string, unknown>;
@@ -141,6 +144,73 @@ describe("the manifest schema", () => {
     expect(defs.objectKind?.properties?.childKinds?.maxItems).toBe(64);
     expect(defs.kindRowAction?.properties?.kinds?.maxItems).toBe(64);
     expect(defs.agentWalkScope?.properties?.alsoWalk?.maxItems).toBe(16);
+  });
+
+  test("a dialect's generators admit only a JSON request template", () => {
+    const at = "/engines/0/editor/dialect/generators";
+    /** The Kafka-shaped fixture with its dialect row's generators replaced by `change`'s answer to its own. */
+    const manifest = (change: (generators: Json) => unknown): Record<string, unknown> => {
+      const draft = fixture("kafka-manifest.json") as Json;
+      const dialect = draft.engines[0].editor.dialect;
+      dialect.generators = change(structuredClone(dialect.generators));
+      return draft;
+    };
+    const template = (members: unknown[]) => ({ objectMember: "topic", members });
+    const pair = (table: unknown) => () => ({ table, select: template([]) });
+    const member = (value: unknown, name = "from") => template([{ name, value }]);
+    const refused = (change: (generators: Json) => unknown) => {
+      const verdict = validator.validate(manifest(change));
+      return verdict.admitted
+        ? []
+        : (verdict.refusals as SchemaRefusal[]).map(({ rule, pointer, key }) => [rule, pointer, key]);
+    };
+
+    const admitted = [
+      () => null,
+      (own: Json) => own,
+      pair(template([])),
+      pair(member("latest")),
+      pair(member(0)),
+      pair(member(Number.MAX_SAFE_INTEGER)),
+      pair(member(Number.MIN_SAFE_INTEGER)),
+      pair(member(true)),
+      pair(member(false)),
+      pair(member(null)),
+      pair(member("x".repeat(256))),
+      pair(template(Array.from({ length: 16 }, (_, index) => ({ name: `m${index}`, value: index })))),
+    ].map((change) => validator.validate(manifest(change)).admitted);
+
+    expect(admitted).toEqual(admitted.map(() => true));
+    const unstated = fixture("kafka-manifest.json") as Json;
+    delete unstated.engines[0].editor.dialect.generators;
+
+    expect(validator.validate(unstated)).toMatchObject({
+      refusals: [{ rule: "missing-key", pointer: "/engines/0/editor/dialect", key: "generators" }],
+    });
+    expect(refused((own) => ({ select: own.select }))).toEqual([["missing-key", at, "table"]]);
+    expect(refused((own) => ({ table: own.table }))).toEqual([["missing-key", at, "select"]]);
+    expect(refused((own) => ({ ...own, bogus: 1 }))).toEqual([["unknown-key", at, "bogus"]]);
+    expect(refused(pair({ ...template([]), bogus: 1 }))).toEqual([["unknown-key", `${at}/table`, "bogus"]]);
+    expect(refused(pair(template([{ name: "from", value: 1, bogus: 1 }])))).toEqual([
+      ["unknown-key", `${at}/table/members/0`, "bogus"],
+    ]);
+    expect(refused(pair({ members: [] }))).toEqual([["missing-key", `${at}/table`, "objectMember"]]);
+    expect(refused(pair({ objectMember: "topic" }))).toEqual([["missing-key", `${at}/table`, "members"]]);
+    expect(refused(pair(template([{ name: "from" }])))).toEqual([["missing-key", `${at}/table/members/0`, "value"]]);
+    expect(refused(pair(template([{ value: 1 }])))).toEqual([["missing-key", `${at}/table/members/0`, "name"]]);
+    for (const value of ["latest", 50, []]) expect(refused(() => value)).toEqual([["wrong-type", at, undefined]]);
+    for (const name of ["Topic", "1topic", "__proto__", "", `t${"x".repeat(64)}`]) {
+      expect(refused(pair({ objectMember: name, members: [] }))).toEqual([
+        ["pattern-mismatch", `${at}/table/objectMember`, undefined],
+      ]);
+      expect(refused(pair(member(1, name)))).toEqual([["pattern-mismatch", `${at}/table/members/0/name`, undefined]]);
+    }
+    for (const value of [{}, [], 0.5, Number.MAX_SAFE_INTEGER + 2, -Number.MAX_SAFE_INTEGER - 2, "x".repeat(257)]) {
+      expect(refused(pair(member(value)))).toEqual([["no-variant", `${at}/table/members/0/value`, undefined]]);
+    }
+    expect(
+      refused(pair(template(Array.from({ length: 17 }, (_, index) => ({ name: `m${index}`, value: index }))))),
+    ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {
