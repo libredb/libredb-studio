@@ -429,7 +429,22 @@ describe("record capabilities", () => {
     expect(declaredObjectModel(answer)).toStrictEqual(PLANTED_BARE_MODEL);
   });
 
-  test("a record whose query language, dialect or explain format Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {
+  test("a record's own query dialect is answered as the name its entry states", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const planted = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.dialect);
+    // Generated, of the dialect's form, so it is no engine id and no dialect Studio's catalog states.
+    const own = `x${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const record: EngineRecord = {
+      ...planted,
+      client: { ...planted.client, editor: { ...planted.client.editor, queryDialect: own } },
+    };
+
+    const answer = recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+    expect(answer.queryDialect as string | undefined).toBe(own);
+    expect(JSON.parse(JSON.stringify(answer))).toStrictEqual(answer);
+  });
+
+  test("a record whose query language or explain format Studio does not hold, or whose model states more container levels than the tree draws, is refused by name as a host defect", () => {
     const catalog = plantedCapabilitiesCatalog();
     const plain = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.plain);
     const plainCalls = servedPackage(plain).session.calls;
@@ -441,9 +456,6 @@ describe("record capabilities", () => {
     expect(recordCapabilities(plain, null, plainCalls).queryLanguage).toBe("sql");
     expect(() => recordCapabilities(withEditor({ queryLanguage: "acmenolanguage" }), null, plainCalls)).toThrow(
       'The engine "acmecapsplain" declares the query language "acmenolanguage", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
-    );
-    expect(() => recordCapabilities(withEditor({ queryDialect: "acmenodialect" }), null, plainCalls)).toThrow(
-      'The engine "acmecapsplain" declares the query dialect "acmenodialect", which LibreDB Studio holds no dialect row for and admission refuses: a host defect.',
     );
     // The format is held whether or not the record offers an explain.
     expect(() => recordCapabilities(withEditor({ explainFormat: "acme-plan" }), null, plainCalls)).toThrow(

@@ -206,7 +206,7 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     path: "src/lib/db/client-capabilities.ts",
     members: ["editor.explainFormat", "editor.language", "editor.dialect"],
     reason:
-      "the capabilities provider-meta answers a provider package's engine, composed from its record's client facts: its query language, query dialect and explain format, each held to Studio's tables; none a claim",
+      "the capabilities provider-meta answers a provider package's engine, composed from its record's client facts: its query language and explain format, each held to Studio's tables, its query dialect its own name; none a claim",
   },
   {
     path: "src/lib/db/compatibility.ts",
@@ -403,9 +403,9 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
   },
   {
     path: "src/lib/db/studio-held-names.ts",
-    members: ["editor.dialect.name", "editor.language.monacoId", "sqlText.grammar.formatterLanguage"],
+    members: ["editor.language.monacoId", "sqlText.grammar.formatterLanguage"],
     reason:
-      "the names Studio holds that admission and the declaration generator hold a declaration to: the dialects' names, read as the keys of QUERY_DIALECTS, the Monaco languages, read as the keys of the generated editor language record, and the formatter languages, read from the SQL grammar's FORMATTER_LANGUAGES",
+      "the names Studio holds that admission and the declaration generator hold a declaration to: the Monaco languages, read as the keys of the generated editor language record, and the formatter languages, read from the SQL grammar's FORMATTER_LANGUAGES",
   },
   {
     path: "src/lib/editor/dialect-editors.ts",
@@ -416,7 +416,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     path: "src/lib/provider-host/held-names.ts",
     members: [
       "editor.explainFormat",
-      "editor.dialect.name",
       "editor.language.queryLanguage",
       "editor.language.monacoId",
       "sqlText.grammar.formatterLanguage",

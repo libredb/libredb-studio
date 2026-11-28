@@ -21,8 +21,8 @@ export type { EditorLanguage };
  *
  * A dialect's tab type is its record's `tabType` in `QUERY_DIALECTS` (`src/lib/db/query-dialects.ts`), so a
  * Kafka read request (#1088) and an etcdctl command line (#1089) are never typed `mongodb`. A dialect with no
- * record there, which only a host's own declaration can name, falls to the language rungs below, as it did
- * before the registry.
+ * record there, which a host's own declaration or a provider package's own dialect (CONTRACT.md, M-50) names,
+ * falls to the language rungs below, as it did before the registry.
  *
  * `"promql"` (#1085) has a rung of its own because the fallback at the bottom is SQL: PromQL
  * declares no dialect and is not JSON, so without the rung a Prometheus tab would be typed

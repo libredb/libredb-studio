@@ -1,20 +1,20 @@
 /**
  * The names an engine declaration states that Studio must hold (src/lib/provider-host/held-names.ts): its explain
- * format, its query dialect, its query language, its Monaco language and its formatter language. The check is pure
- * and reads only the tables it is handed, so these cases hand it small tables of made-up names.
+ * format, its query language, its Monaco language and its formatter language; its query dialect is its own name. The
+ * check is pure and reads only the tables it is handed, so these cases hand it small tables of made-up names, and each
+ * engine states a dialect, which no case's answer reads.
  */
 import { describe, expect, test } from "bun:test";
 import { type HeldNames, type NamingEngine, unheldNamePointers } from "@/lib/provider-host/held-names";
 
 const HELD: HeldNames = Object.freeze({
   explainFormats: Object.freeze(["example-plan"]),
-  queryDialects: Object.freeze(["exampledialect"]),
   queryLanguages: Object.freeze(["exampleql"]),
   monacoLanguages: Object.freeze(["example-editor"]),
   formatterLanguages: Object.freeze(["exampleformat"]),
 });
 
-/** An engine stating every held name, with `change` applied. */
+/** An engine stating every held name and a dialect, with `change` applied. */
 function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
   const draft: Draft = {
     explainFormat: "example-plan",
@@ -24,7 +24,8 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
     formatterLanguage: "exampleformat",
   };
   change(draft);
-  return {
+  // Built into a local first: a dialect is a member of the declaration `NamingEngine` does not read.
+  const stated = {
     editor: {
       explainFormat: draft.explainFormat,
       dialect:
@@ -43,6 +44,7 @@ function engine(change: (draft: Draft) => void = () => {}): NamingEngine {
     },
     sqlText: { grammar: { formatterLanguage: draft.formatterLanguage } },
   };
+  return stated;
 }
 
 interface Draft {
@@ -58,10 +60,19 @@ describe("unheldNamePointers", () => {
     expect(unheldNamePointers(engine(), HELD)).toEqual([]);
   });
 
+  test("the dialect is not a held name; the Monaco language and the query language are", () => {
+    const own = engine((draft) => {
+      draft.dialect = "otherdialect";
+      draft.queryLanguage = "otherql";
+      draft.monacoId = "other-editor";
+    });
+
+    expect(unheldNamePointers(own, HELD)).toEqual(["/editor/language/queryLanguage", "/editor/language/monacoId"]);
+  });
+
   test("each member alone that names what Studio does not hold is its one pointer", () => {
     const cases: [(draft: Draft) => void, string][] = [
       [(draft) => (draft.explainFormat = "other-plan"), "/editor/explainFormat"],
-      [(draft) => (draft.dialect = "otherdialect"), "/editor/dialect/name"],
       [(draft) => (draft.queryLanguage = "otherql"), "/editor/language/queryLanguage"],
       [(draft) => (draft.monacoId = "other-editor"), "/editor/language/monacoId"],
       [(draft) => (draft.formatterLanguage = "otherformat"), "/sqlText/grammar/formatterLanguage"],
@@ -78,7 +89,6 @@ describe("unheldNamePointers", () => {
     });
     const all = engine((draft) => {
       draft.explainFormat = "other-plan";
-      draft.dialect = "otherdialect";
       draft.queryLanguage = "otherql";
       draft.monacoId = "other-editor";
       draft.formatterLanguage = "otherformat";
@@ -87,7 +97,6 @@ describe("unheldNamePointers", () => {
     expect(unheldNamePointers(two, HELD)).toEqual(["/editor/explainFormat", "/sqlText/grammar/formatterLanguage"]);
     expect(unheldNamePointers(all, HELD)).toEqual([
       "/editor/explainFormat",
-      "/editor/dialect/name",
       "/editor/language/queryLanguage",
       "/editor/language/monacoId",
       "/sqlText/grammar/formatterLanguage",
@@ -96,17 +105,16 @@ describe("unheldNamePointers", () => {
 
   test("an inherited member of an object is never a held name", () => {
     const inherited = engine((draft) => {
-      draft.dialect = "constructor";
       draft.queryLanguage = "toString";
       draft.monacoId = "constructor";
       draft.formatterLanguage = "valueOf";
       draft.explainFormat = "constructor";
     });
 
-    expect(unheldNamePointers(inherited, HELD)).toHaveLength(5);
+    expect(unheldNamePointers(inherited, HELD)).toHaveLength(4);
   });
 
-  test("a null explain format and a null dialect state no name, so neither is a pointer", () => {
+  test("a null explain format states no name, so it is no pointer", () => {
     const none = engine((draft) => {
       draft.explainFormat = null;
       draft.dialect = null;

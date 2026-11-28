@@ -12,8 +12,9 @@
  *   and tests/unit/db/record-capabilities.test.ts holds it, applied to each legacy record, its provider's declared
  *   model and its bridged session's calls, equal to provider-meta's answer for that engine on every member it composes.
  *
- * The held-name guards below are Studio's one set for a declared query language, query dialect and explain format read
- * outside admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too.
+ * The held-name guards below are Studio's one set for a declared query language and explain format read outside
+ * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too. A declared query
+ * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
 import type {
   AgentWalkScope,
@@ -24,7 +25,6 @@ import type {
   ObjectModel,
 } from "@libredb/provider-sdk/manifest";
 import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
-import { type QueryDialect, QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { type EngineRecord, servedEngineRecord } from "./server-catalog";
@@ -90,9 +90,10 @@ const NOT_OFFERED = Object.freeze({
  * provider-meta passes `declaredSessionModel(engine)`, the model its body's `objectModel` answers, so the body states
  * one model in two forms, and `servedPackage(engine).session.calls`, the calls the host core checks each call against.
  *
- * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), each name held to
- *   Studio's tables; the dialect absent where the record states none, and the explain format present, with
- *   `supportsExplain` true, exactly where the record offers an explain (`offers.explain`) and states a format.
+ * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), the query
+ *   language and the explain format held to Studio's tables and the dialect the record's own name, absent where the
+ *   record states none; the explain format present, with `supportsExplain` true, exactly where the record offers an
+ *   explain (`offers.explain`) and states a format.
  * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none,
  *   as `clientCapabilities` answers it (M-54).
  * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` in the capability
@@ -115,9 +116,9 @@ const NOT_OFFERED = Object.freeze({
  * refines once it connects is not composed. It answers a new frozen object holding no `undefined` member, so the answer
  * equals its own JSON round trip.
  *
- * @throws {Error} A host defect, naming the engine and the value: when its query language, query dialect or explain
- * format is one Studio holds no table entry for, or when `model` states more container levels than the tree draws,
- * each of which admission refuses.
+ * @throws {Error} A host defect, naming the engine and the value: when its query language or explain format is one
+ * Studio holds no table entry for, or when `model` states more container levels than the tree draws, each of which
+ * admission refuses.
  */
 export function recordCapabilities(
   engine: EngineRecord,
@@ -130,7 +131,7 @@ export function recordCapabilities(
   const exemption = engine.grants.maskingExemptColumns;
   return Object.freeze({
     queryLanguage: heldQueryLanguage(engine, editor.queryLanguage),
-    ...heldDialectMember(engine, editor.queryDialect),
+    ...dialectMember(editor.queryDialect),
     supportsExplain,
     ...(supportsExplain ? { explainFormat } : {}),
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
@@ -253,22 +254,13 @@ export function heldQueryLanguage(engine: EngineRecord, language: string): Provi
   );
 }
 
-/** Whether `dialect` is a query dialect Studio holds a row for. */
-function isHeldQueryDialect(dialect: string): dialect is QueryDialect {
-  return Object.hasOwn(QUERY_DIALECTS, dialect);
-}
-
-/**
- * The `queryDialect` member for `dialect`, Studio's query dialect: none where the engine declares no dialect.
- *
- * @throws {Error} A host defect, naming the engine and the dialect, when Studio holds no dialect row for it.
- */
-function heldDialectMember(engine: EngineRecord, dialect: string | null): Pick<ProviderCapabilities, "queryDialect"> {
+/** The `queryDialect` member for `dialect`, the engine's own dialect name: none where the engine declares no dialect. */
+function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "queryDialect"> {
   if (dialect === null) return {};
-  if (isHeldQueryDialect(dialect)) return { queryDialect: dialect };
-  throw new Error(
-    `The engine ${quoteTypeId(engine.id)} declares the query dialect ${JSON.stringify(dialect)}, which LibreDB Studio holds no dialect row for and admission refuses: a host defect.`,
-  );
+  // The published union names the bundled engines' dialects only, until the one release widens it; a package's own
+  // dialect is the text its declaration states (clause M-50), and every reader of the member reads it as text at run
+  // time (`registeredDialect` in src/lib/db/query-dialects.ts finds no row of Studio's for it).
+  return { queryDialect: dialect as ProviderCapabilities["queryDialect"] };
 }
 
 /**

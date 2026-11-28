@@ -62,10 +62,11 @@ export const QUERY_DIALECTS: Readonly<Record<QueryDialect, DialectSpec>> = BUNDL
 /**
  * The dialect a declaration names, when this registry has a record for it.
  *
- * Undefined both when no dialect is declared and when the declared one has no record. Only a host's own
- * declaration to `StudioWorkspace` can carry the second, since every shipped provider's dialect is a member of the
- * union; it is looked up as an own key, so a name such as `constructor` finds nothing either, and each reader
- * keeps the answer it gave such a declaration before the registry existed (`declaresDialect` tells the two apart).
+ * Undefined both when no dialect is declared and when the declared one has no record. A host's own declaration
+ * to `StudioWorkspace` can carry the second, and so can a provider package engine's capabilities, since a package
+ * names its own dialect (docs/providers/CONTRACT.md, clause M-50) and provider-meta answers it as that text; it is
+ * looked up as an own key, so a name such as `constructor` finds nothing either, and each reader keeps the answer
+ * it gave such a declaration before the registry existed (`declaresDialect` tells the two apart).
  * A value that is not a string finds nothing too: nothing checks a host's declaration against the union at run
  * time, and an own-key lookup would coerce `["kafka"]` to `kafka` and throw on an object whose `toString` is not
  * callable, where every per-dialect comparison before the registry simply missed.

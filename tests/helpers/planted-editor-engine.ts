@@ -1,5 +1,5 @@
 /**
- * A browser's copy of a client catalog that serves one planted package engine whose editor facts are its own: the held
+ * A browser's copy of a client catalog that serves one planted package engine whose editor facts are its own: the bundled
  * query dialect whose row states request templates, read at run time from the bundled records (the one engine whose
  * `client.editor.dialect.generators` is not null), with that dialect's tab editor and editor language copied so the
  * composition admits it, a commit keyword and a consent deadline whose texts carry markers generated at run time, and

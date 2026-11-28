@@ -1,7 +1,7 @@
 /**
  * The two generators over the inputs the dialect registry did not exist for, each answered as before it
- * (vector-family spec 3.8): an address that lost its segments, and a dialect only a host's own declaration can
- * name.
+ * (vector-family spec 3.8): an address that lost its segments, and a dialect with no record of Studio's, which a
+ * host's own declaration or a provider package's own dialect names.
  */
 import { describe, expect, test } from "bun:test";
 import type { ProviderCapabilities } from "@/lib/db/types";

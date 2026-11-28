@@ -27,6 +27,7 @@ import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import {
   BUNDLED_DIALECT_EDITORS,
   BUNDLED_EDITOR_LANGUAGES,
@@ -1225,8 +1226,8 @@ describe("the set rules", () => {
       "acme-tab 1.0.0 tab-type",
     ]);
     // A dialect Studio's catalog states is read against its row there: a package stating it with another row is
-    // refused, and one stating Studio's row is not, whatever another package states. Every dialect of the closed
-    // vocabulary is one Studio's catalog states, so Studio's row is always the reference.
+    // refused, and one stating Studio's row is not, whatever another package states. A dialect Studio's catalog does
+    // not state is read against the other packages stating it instead.
     const redis = (offersCountQuery: boolean) => (engine: EditableEngine) => {
       (engine.editor as Record<string, unknown>).dialect = {
         name: "redis",
@@ -1295,6 +1296,92 @@ describe("the set rules", () => {
       "acme-template-c 1.0.0 query-dialect",
     ]);
     expect(named([studioRow])).toEqual([]);
+  });
+
+  test("a package's dialect named as a bundled one with another row, or its tab type in another editor, is a catalog conflict", () => {
+    // Every name a package states here is read from Studio's catalog at run time or generated.
+    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+    const stating =
+      (name: string, row: Record<string, unknown>, queryLanguage: string, monacoId: MonacoId) =>
+      (engine: EditableEngine) => {
+        const facts = BUNDLED_EDITOR_LANGUAGES[monacoId];
+        (engine.editor as Record<string, unknown>).dialect = {
+          name,
+          offersColumnProfiling: false,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+          ...row,
+        };
+        (engine.editor as Record<string, unknown>).language = {
+          queryLanguage,
+          monacoId,
+          accent: facts.accent,
+          console: facts.console,
+        };
+      };
+    const editorOf = (tabType: string) =>
+      BUNDLED_DIALECT_EDITORS[tabType as keyof typeof BUNDLED_DIALECT_EDITORS].monacoId as MonacoId;
+    const refused = (packages: readonly AdmittedForCatalog[]) => {
+      expect(() => composeServerCatalog(packages, [], STUDIO_GRANT_REGISTER)).toThrow(
+        "the admitted packages still conflict",
+      );
+    };
+    const quiet = admittedFor("acme-own-quiet", admittedManifest("acmeownquiet"));
+
+    // A bundled dialect name stated with Studio's row but one offer changed: the dialect rule alone.
+    const [bundled, bundledRow] = Object.entries(BUNDLED_QUERY_DIALECTS)[0] as [
+      string,
+      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
+    ];
+    const changedRow = {
+      offersColumnProfiling: bundledRow.offersColumnProfiling,
+      offersCodeGeneration: !bundledRow.offersCodeGeneration,
+      offersCountQuery: bundledRow.offersCountQuery,
+      offersSqlExport: bundledRow.offersSqlExport,
+      historyMask: bundledRow.historyMask,
+      generators: bundledRow.generators,
+    };
+    const shadow = admittedFor(
+      "acme-own-shadow",
+      admittedManifest("acmeownshadow", stating(bundled, changedRow, "json", editorOf(bundled))),
+    );
+    expect(named([shadow, quiet])).toEqual(["acme-own-shadow 1.0.0 query-dialect"]);
+    refused([shadow, quiet]);
+
+    // A dialect of the package's own naming equal to a query language's tab type opens its tabs under that tab type,
+    // so it must render them in the editor Studio's catalog renders that tab type in.
+    const languageTab = QUERY_LANGUAGE_TAB_TYPES.sql;
+    const otherEditor = (Object.keys(BUNDLED_EDITOR_LANGUAGES) as MonacoId[]).find(
+      (monacoId) => monacoId !== editorOf(languageTab),
+    ) as MonacoId;
+    const otherTab = admittedFor(
+      "acme-own-tab",
+      admittedManifest("acmeowntab", stating(languageTab, {}, "sql", otherEditor)),
+    );
+    const sameTab = admittedFor(
+      "acme-own-same-tab",
+      admittedManifest("acmeownsametab", stating(languageTab, {}, "sql", editorOf(languageTab))),
+    );
+    expect(named([otherTab, quiet])).toEqual(["acme-own-tab 1.0.0 tab-type"]);
+    refused([otherTab, quiet]);
+    expect(named([sameTab, quiet])).toEqual([]);
+
+    // A dialect no bundled engine states: two packages stating it with two rows are both refused, with one row neither.
+    const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const ownEditor = editorOf(QUERY_LANGUAGE_TAB_TYPES.json);
+    const ownA = admittedFor("acme-own-a", admittedManifest("acmeowna", stating(own, {}, "json", ownEditor)));
+    const ownB = admittedFor(
+      "acme-own-b",
+      admittedManifest("acmeownb", stating(own, { offersSqlExport: true }, "json", ownEditor)),
+    );
+    const ownC = admittedFor("acme-own-c", admittedManifest("acmeownc", stating(own, {}, "json", ownEditor)));
+    expect(named([ownA, ownB, quiet])).toEqual(["acme-own-a 1.0.0 query-dialect", "acme-own-b 1.0.0 query-dialect"]);
+    refused([ownA, ownB, quiet]);
+    expect(named([ownA, ownC, quiet])).toEqual([]);
+    expect(named([ownA, quiet])).toEqual([]);
   });
 
   /** A statement language name generated at run time, never written here. */

@@ -30,12 +30,12 @@
  * the uncaught-exception line (./package-directories, clause C-108), compiles the manifest validator once from the SDK's
  * schema text, whose digest the validator checks, then admits each verified package in package-name order, the order
  * the lock's read answers, one at a time, each import under `deadlineMs` (`admitPackage`, ./admission), each
- * manifest's explain formats, query dialects, query languages, Monaco languages and formatter languages held to
- * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). The catalog's set rules
- * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run over every admitted package and its
- * rows of `register`, each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it
- * breaks, and only the packages they keep are registered (`registerAdmission`), so the loader's registry and the
- * server's catalog name the same packages.
+ * manifest's explain formats, query languages, Monaco languages and formatter languages held to Studio's own tables,
+ * `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). The catalog's set rules (`catalogConflicts`, and
+ * `moduleMcpToolConflicts` over `moduleMcpTools`) then run over every admitted package and its rows of `register`, each
+ * package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
+ * packages they keep are registered (`registerAdmission`), so the loader's registry and the server's catalog name the
+ * same packages.
  *
  * Every refused package is logged once, by its refusal's one-line sentence: at warn, or at error with the value the
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package

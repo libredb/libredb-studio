@@ -1,9 +1,10 @@
 /**
  * The inputs the dialect registries did not exist for, each answered as before them (vector-family spec 3.8):
- * a tab type a later release saved, and a dialect only a host's own declaration can name. The capability ladder stays
- * the server's reading; the browser reads each editor fact from the served engine's catalog entry
- * (src/lib/catalog/editor-facts.ts), and the last two describes hold that reading: a package engine's facts are its
- * entry's, and every bundled engine's entry equals what the ladder and the generated records answer today.
+ * a tab type a later release saved, and a dialect with no record of Studio's, which a host's own declaration or a
+ * provider package's own dialect names. The capability ladder stays the server's reading; the browser reads each
+ * editor fact from the served engine's catalog entry (src/lib/catalog/editor-facts.ts), and the last two describes
+ * hold that reading: a package engine's facts are its entry's, and every bundled engine's entry equals what the ladder
+ * and the generated records answer today.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -91,7 +92,7 @@ describe("the editor's facts from the served engine's catalog entry", () => {
   test("a package engine's tab type, Monaco id and accent come from its catalog entry", () => {
     const planted = plantedEditorEngine();
     const { catalog, engine, source } = planted;
-    // The planted engine states the held dialect whose row states request templates, rendered in that dialect's
+    // The planted engine states the bundled dialect whose row states request templates, rendered in that dialect's
     // language.
     expect(tabTypeOf(engine)).toBe(source.client.editor.tabType as QueryTab["type"]);
     expect(editorLanguageOfTabType(catalog, tabTypeOf(engine))).toBe(
