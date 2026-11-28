@@ -17,7 +17,10 @@
  * text has its statements decided by its language row alone only under both); every other member is the row's
  * restrictive value, so the manifest's file-posture refusal stands and the one connection is an operator's seed limited
  * to the admin role, read by an admin on all three surfaces: the query route by its seed id, an agent-mode run driven
- * from its ledger by the composition root, and the language's MCP statement tool through the real MCP context.
+ * from its ledger by the composition root, and the language's MCP statement tool through the real MCP context. One
+ * case composes it under Studio's own register instead, where no row names the fixture, as the acceptance's servers
+ * do: its plan-mode run grounds on the fixture's tree and must close in the one answer the acceptance's stand-in model
+ * endpoint scripts.
  *
  * Replaced modules: `@/lib/auth` (an admin session), `@/lib/agent/run-store` (the ledger a local world in a scratch
  * directory) and `@/lib/agent/model-adapter` (the model a scripted transport,
@@ -48,6 +51,7 @@ import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languag
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { admitDeclaredRequest } from "@/lib/db/operations/declared-request-form";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
@@ -77,6 +81,7 @@ import { packageRow } from "../../../helpers/package-catalog";
 import { placeOutOfTreeFixture } from "../../../helpers/out-of-tree-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
+  answersProse,
   callsTool,
   modelOver,
   reportCitingWhatWasOffered,
@@ -296,6 +301,44 @@ test("the out-of-tree fixture's own language, granted by a planted row, is serve
   expect(answered.content[0]).toEqual({ type: "text", text: databaseContentNotice(engineAuthor(record)) });
   const body = JSON.parse((answered.content[1] as { text: string }).text) as { rows: unknown };
   expect(body.rows).toEqual(rowsOf(read.columns, read.rows));
+});
+
+test("with no register row, a plan-mode run grounds on the fixture's tree and closes in one turn with the prose acceptance.json scripts, as the acceptance's plan step asserts", async () => {
+  // Studio's own register, where no row names the fixture: the restrictive grants the acceptance's servers serve.
+  forgetServerCatalog();
+  if (admission === null) throw new Error("the fixture was not admitted");
+  installServerCatalog(composeServerCatalog(admission.admitted, admission.refused, STUDIO_GRANT_REGISTER));
+  expect(servedEngineRecord(engine).grants).toMatchObject({ statementLanguage: null, agentExecution: false });
+  const { agent } = fixture.acceptance;
+  const service = await getAgentRunService();
+  const { runId } = await service.start({
+    mode: "planning",
+    workflowType: "investigation",
+    engine,
+    actor: { sessionId: SESSION.username, role: SESSION.role },
+    connectionId: CONNECTION_ID,
+    objective: agent.objective,
+  });
+  const script = scriptedModel(answersProse(agent.prose), answersProse(agent.prose));
+  model = modelOver(script.fetch);
+  try {
+    await driveAgentRunOutcome(runId);
+  } finally {
+    model = null;
+  }
+  const report = await service.status(runId);
+  const events: readonly AgentRunEvent[] = report?.record.events ?? [];
+  const kinds = events.map((event) => event.kind);
+  expect(kinds).toContain("context-captured");
+  expect(kinds).not.toContain("guidance-issued");
+  // The stand-in endpoint answers one request: a plan grounded on the tree must end with a statement or a refusal,
+  // or the run asks again.
+  expect(script.turns.map((turn) => turn.body.tools)).toEqual([undefined]);
+  expect(events.find((event) => event.kind === "closing-statement")).toMatchObject({ text: agent.prose });
+  expect(events.find((event) => event.kind === "run-finished")).toMatchObject({
+    status: "succeeded",
+    stopReason: "model-stopped",
+  });
 });
 
 test("with the row's digest off by one byte it is served on none", async () => {
