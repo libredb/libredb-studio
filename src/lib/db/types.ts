@@ -625,9 +625,9 @@ export function offersObjectTree(capabilities: ProviderCapabilities | undefined)
  * The diagram draws objects as tables and infers an edge from a column named like another table's
  * `_id`. A graph's relationship types are not tables and its edges are data, not columns, so on a
  * `"cypher"` connection the heuristic would invent edges and draw none of the real ones (Neo4j spec, SR20).
- * Every other language keeps the diagram it always had, and so does a connection whose capabilities have
- * not answered yet: the entry point was offered before this gate existed, and only a declared Cypher is
- * known not to fit it.
+ * Every other language keeps the diagram it always had where the tree is offered, and so does a
+ * connection whose capabilities have not answered yet: the entry point was offered before this gate
+ * existed, and only a declared Cypher is known not to fit it.
  */
 export function offersSchemaDiagram(capabilities: ProviderCapabilities | undefined): boolean {
   if (!offersObjectTree(capabilities)) return false;
