@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
-import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import { type ClientCatalog, engineRefusal, engineRefusalError } from "@/lib/catalog/client-catalog";
+import type { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import type { DatabaseType, SavedQuery } from "@/lib/types";
 
 // This schema loads in the browser. Even Zod's caught eval-capability probe
@@ -61,13 +61,8 @@ export function parseSavedQueries(catalog: ClientCatalog, text: string): SavedQu
       // `engineRefusal` answers null only for an id the catalog serves, a package's included; the type stays the
       // published `DatabaseType`, as `DatabaseConnection.type` does.
       queries.push({ ...entry, connectionType: entry.connectionType as DatabaseType });
-    } else if (refusal.reason === "unavailable") {
-      refused.push({
-        name: entry.name,
-        error: new ProviderUnavailableError(refusal.sentence, refusal.typeId, refusal.codes),
-      });
     } else {
-      refused.push({ name: entry.name, error: new UnknownProviderError(refusal) });
+      refused.push({ name: entry.name, error: engineRefusalError(refusal) });
     }
   }
   return { queries, refused };
