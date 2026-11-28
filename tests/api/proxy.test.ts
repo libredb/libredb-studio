@@ -532,6 +532,12 @@ describe("proxy", () => {
       await expectSessionRequired(res, "Authentication required");
     });
 
+    test("/api/engines without token answers 401 JSON: the engine catalog is not public", async () => {
+      const res = await proxy(createNextRequest("/api/engines"));
+
+      await expectSessionRequired(res, "Authentication required");
+    });
+
     test("/api/db/query with an expired token answers 401 JSON, not a redirect", async () => {
       const res = await proxy(createNextRequest("/api/db/query", await createToken("user", "-1h")));
 

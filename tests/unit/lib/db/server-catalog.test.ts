@@ -61,6 +61,7 @@ import {
   servedPackage,
   serverEngine,
   declaredSessionModel,
+  unavailableEngines,
 } from "@/lib/db/server-catalog";
 import {
   type AdmittedForCatalog,
@@ -408,6 +409,23 @@ describe("the accessor", () => {
     }
     forgetServerCatalog();
     expect(servedEngines()).toBe(LEGACY_ENGINES);
+  });
+
+  test("the ids only refused packages name are answered with their codes, and none with nothing installed", () => {
+    expect([...unavailableEngines()]).toEqual([]);
+    const refused: RefusedForCatalog[] = [
+      { name: "acme-two", version: "2.0.0", engines: ["acmegone", "acmelost"], code: "PROVIDER_LOAD_FAILED" },
+      { name: "acme-one", version: "1.0.0", engines: ["acmegone"], code: "PROVIDER_DIGEST_MISMATCH" },
+    ];
+    const composed = composeServerCatalog([], refused, STUDIO_GRANT_REGISTER);
+    installServerCatalog(composed);
+    expect(unavailableEngines()).toBe(composed.unavailable);
+    expect([...unavailableEngines()]).toEqual([
+      ["acmegone", ["PROVIDER_DIGEST_MISMATCH", "PROVIDER_LOAD_FAILED"]],
+      ["acmelost", ["PROVIDER_LOAD_FAILED"]],
+    ]);
+    forgetServerCatalog();
+    expect([...unavailableEngines()]).toEqual([]);
   });
 
   test("an engine record's display name is its connection form's label for a legacy engine and its declaration's for a package's", () => {
