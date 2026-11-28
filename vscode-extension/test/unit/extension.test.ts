@@ -172,10 +172,11 @@ describe("activate", () => {
     );
     assert.deepEqual([...registeredCommands.keys()], COMMANDS);
     assert.deepEqual(configurationReads, ["libredb.connections"]);
-    // The channel, its command, the setting adapter, the store, the descriptions, the tree, its view, three commands,
-    // the bindings, the runs, the crash listener, the context keys, the status bar, the document lifecycle, the five
-    // editor commands, the release, the Results view's provider, its active-editor listener and its registration.
-    assert.equal(context.subscriptions.length, 25);
+    // The channel, its command, the setting adapter, the store, the descriptions, the backend catalog, the tree, its
+    // view, three commands, the bindings, the runs, the crash listener, the context keys, the status bar, the document
+    // lifecycle, the five editor commands, the release, the Results view's provider, its active-editor listener and its
+    // registration.
+    assert.equal(context.subscriptions.length, 26);
   });
 
   it("re-reads the setting on Refresh", async () => {

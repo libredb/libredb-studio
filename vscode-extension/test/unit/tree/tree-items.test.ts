@@ -97,7 +97,7 @@ function tooltipParts(answer: vscode.TreeItem): MarkdownString["parts"] {
 }
 
 /** How many items the cases above build, so a case that builds none fails the last one. */
-const BUILT_COUNT = 23;
+const BUILT_COUNT = 24;
 
 const SEPARATOR = { kind: "markdown", value: "\n\n" } as const;
 const text = (value: string) => ({ kind: "text", value }) as const;
@@ -169,6 +169,24 @@ describe("tree items", () => {
       assert.equal(answer.label, "bad");
       assert.equal(answer.description, "invalid");
       assert.equal(answer.tooltip, "R");
+      assert.equal(answer.collapsibleState, TreeItemCollapsibleState.None);
+      assert.equal((answer.iconPath as ThemeIcon).id, "error");
+      assert.equal(answer.contextValue, "libredb;node=invalid");
+    });
+
+    it("says unavailable for a profile the backend does not list, with the reason and no twisty", () => {
+      const reason = 'No provider for the connection type "acmestore" is installed in this LibreDB Studio.';
+      const answer = item({
+        id: "i/3",
+        node: "invalid",
+        connectionId: "acme1",
+        name: "acme",
+        reason,
+        unavailable: true,
+      });
+      assert.equal(answer.label, "acme");
+      assert.equal(answer.description, "unavailable");
+      assert.equal(answer.tooltip, reason);
       assert.equal(answer.collapsibleState, TreeItemCollapsibleState.None);
       assert.equal((answer.iconPath as ThemeIcon).id, "error");
       assert.equal(answer.contextValue, "libredb;node=invalid");

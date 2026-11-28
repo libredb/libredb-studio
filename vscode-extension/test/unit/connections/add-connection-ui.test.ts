@@ -8,7 +8,6 @@ import { PORT_REFUSAL, unreadablePaste } from "../../../src/host/connections/add
 import {
   type AddConnectionDeps,
   addConnection,
-  catalogPerBackend,
   OPEN_USER_SETTINGS,
   SHOW_LOG,
 } from "../../../src/host/connections/add-connection-ui";
@@ -634,40 +633,5 @@ describe("addConnection", () => {
     assert.deepEqual(client.tests[0].params.posture, { allowExternalFileAccess: false });
     inputs.escape();
     assert.equal(await running, undefined);
-  });
-});
-
-describe("catalogPerBackend", () => {
-  it("loads once, and loads again after a failed load", async () => {
-    let loads = 0;
-    const failing = catalogPerBackend({ generation: 1 }, async () => {
-      loads += 1;
-      if (loads === 1) throw new Error("down");
-      return { generation: 1, catalog: CATALOG };
-    });
-    await assert.rejects(failing(), { message: "down" });
-    assert.equal(await failing(), CATALOG);
-    assert.equal(await failing(), CATALOG);
-    assert.equal(loads, 2);
-  });
-
-  it("a new backend's catalog replaces the cached one", async () => {
-    const link = { generation: 1 };
-    const catalogs = new Map<number, EngineCatalog>([
-      [1, { engines: [], pasteFormats: "first" }],
-      [2, { engines: [], pasteFormats: "second" }],
-    ]);
-    const loaded: number[] = [];
-    const read = catalogPerBackend(link, async () => {
-      loaded.push(link.generation);
-      return { generation: link.generation, catalog: catalogs.get(link.generation) as EngineCatalog };
-    });
-    assert.equal(await read(), catalogs.get(1));
-    assert.equal(await read(), catalogs.get(1));
-    assert.deepEqual(loaded, [1]);
-    link.generation = 2;
-    assert.equal(await read(), catalogs.get(2));
-    assert.equal(await read(), catalogs.get(2));
-    assert.deepEqual(loaded, [1, 2]);
   });
 });

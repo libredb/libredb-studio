@@ -22,6 +22,8 @@ export type TreeNode =
       readonly connectionId?: string;
       readonly name?: string;
       readonly reason: string;
+      /** Set on a valid profile whose type the current backend's engines/list does not list; absent on an entry load refused. */
+      readonly unavailable?: true;
     }
   | (NodeBase & { readonly node: "container"; readonly container: Container; readonly levelLabel: string })
   | (NodeBase & {

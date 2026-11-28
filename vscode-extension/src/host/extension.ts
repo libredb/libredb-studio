@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { newLocalId } from "@/lib/ids";
+import { BackendCatalog } from "./backend-catalog";
 import { BackendClient } from "./backend-client";
 import { BackendSupervisor } from "./backend-supervisor";
-import { type AddConnectionDeps, addConnection, catalogPerBackend } from "./connections/add-connection-ui";
+import { type AddConnectionDeps, addConnection } from "./connections/add-connection-ui";
 import { ProfileConnectionSource } from "./connections/connection-source";
 import { ConnectionStore, connectionsSetting } from "./connections/connection-store";
 import { type RemoveDeps, releaseOnChange, removeConnection } from "./connections/remove-connection";
@@ -66,12 +67,14 @@ export function activate(context: vscode.ExtensionContext): void {
     new ProfileConnectionSource({ store, window: vscode.window, workspace: vscode.workspace }),
     opened,
   );
+  const catalog = new BackendCatalog(supervisor, () => client.servedCatalog());
   const icons = new EngineIcons(context.extensionUri, index);
   const tree = new ConnectionsTree({
     store,
     client,
     opened,
     link: supervisor,
+    catalog,
     icons,
     window: vscode.window,
   });
@@ -83,7 +86,7 @@ export function activate(context: vscode.ExtensionContext): void {
   tree.attach(view);
   const adding: AddConnectionDeps = {
     client,
-    catalog: catalogPerBackend(supervisor, () => client.servedCatalog()),
+    catalog: () => catalog.read(),
     store,
     window: vscode.window,
     workspace: vscode.workspace,
@@ -161,6 +164,7 @@ export function activate(context: vscode.ExtensionContext): void {
     setting,
     store,
     opened,
+    catalog,
     tree,
     view,
     vscode.commands.registerCommand(COMMANDS.addConnection, () => addConnection(adding)),

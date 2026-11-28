@@ -14,6 +14,7 @@ import { applicableKinds, declaredLevels, enumerableKinds } from "@/lib/db/objec
 import type { KindCount } from "@/lib/db/types";
 import { quoteObjectPath } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
+import { BackendCatalog } from "../../src/host/backend-catalog";
 import { BackendClient, BackendError } from "../../src/host/backend-client";
 import type { BackendCrash, BackendLink } from "../../src/host/backend-supervisor";
 import { ENTER_CREDENTIALS, ProfileConnectionSource } from "../../src/host/connections/connection-source";
@@ -112,6 +113,7 @@ const profileId = (service: EngineService) => `it-tree-${service}`;
 const PG_SERVER = "it-tree-pg-server";
 const PG_LATER = "it-tree-pg-later";
 const HANGING = "it-tree-hanging";
+const UNSERVED = "it-tree-unserved";
 
 /** A wire connection as the setting keeps it: its password moved to secretFields and returned as its one secret. */
 function profileOf(wire: WireConnection): { entry: ProfileEntry; secrets: Record<string, string> } {
@@ -142,6 +144,8 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
   let opened: OpenConnections;
   let store: ConnectionStore;
   let icons: EngineIcons;
+  let catalog: BackendCatalog;
+  let link: BackendLink & { onDidCrash: (listener: (crash: BackendCrash) => unknown) => { dispose(): void } };
 
   const engineOf = (service: EngineService): RunningEngine => {
     const engine = engines.get(service);
@@ -283,7 +287,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     for (const fixture of ENGINES) await setUp(fixture);
 
     const connection = session.connection;
-    const link: BackendLink & { onDidCrash: (listener: (crash: BackendCrash) => unknown) => { dispose(): void } } = {
+    link = {
       connection: async () => ({ connection, generation: 1, initialized }),
       generation: 1,
       state: "ready",
@@ -301,7 +305,8 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
     const index = readEngineIndex(readFileSync(join(EXTENSION_ROOT, "media", "engines", "index.json"), "utf8"));
     icons = new EngineIcons(Uri.file(EXTENSION_ROOT), index);
-    tree = new ConnectionsTree({ store, client, opened, link, icons, window });
+    catalog = new BackendCatalog(link, () => client.servedCatalog());
+    tree = new ConnectionsTree({ store, client, opened, link, catalog, icons, window });
     for (const fixture of ENGINES) {
       await add(fixture.connection(engineOf(fixture.service), profileId(fixture.service)));
     }
@@ -312,6 +317,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     this.timeout(120_000);
     try {
       tree?.dispose();
+      catalog?.dispose();
       store?.dispose();
       opened?.dispose();
       if (session !== undefined && running(session)) {
@@ -569,6 +575,49 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
       for (const socket of sockets) socket.destroy();
       server.close();
       await once(server, "close");
+    }
+  });
+
+  it("an expand of a type the child does not serve sends no open, and the root then shows it unavailable", async () => {
+    let opens = 0;
+    // A catalogue of its own, so no earlier case's read has kept the list: the root draws the profile as a connection
+    // until the expand reads the list from the child.
+    const fresh = new BackendCatalog(link, () => client.servedCatalog());
+    const counting = new ConnectionsTree({
+      store,
+      client: {
+        ensureOpen: (id) => {
+          opens += 1;
+          return client.ensureOpen(id);
+        },
+        listContainers: (params) => client.listContainers(params),
+        countObjects: (params) => client.countObjects(params),
+        listObjects: (params) => client.listObjects(params),
+        describeObject: (params) => client.describeObject(params),
+      },
+      opened,
+      link,
+      catalog: fresh,
+      icons,
+      window,
+    });
+    await add({ id: UNSERVED, name: "it unserved", type: "nosuchdb", createdAt: new Date(0).toISOString() });
+    try {
+      const unserved = (await counting.getChildren()).find((node) => node.id === nodeId("c", [UNSERVED]));
+      assert.ok(unserved?.node === "connection", "the unserved profile is not a connection before the list is read");
+      assert.deepEqual(await counting.getChildren(unserved), []);
+      const after = (await counting.getChildren()).find(
+        (node) => node.node === "invalid" && node.connectionId === UNSERVED,
+      );
+      assert.ok(after?.node === "invalid", "the root does not show the unserved profile unavailable");
+      assert.equal(after.unavailable, true);
+      assert.equal(after.reason, 'No provider for the connection type "nosuchdb" is installed in this LibreDB Studio.');
+      assert.equal(counting.getTreeItem(after).description, "unavailable");
+      assert.equal(opens, 0);
+    } finally {
+      counting.dispose();
+      fresh.dispose();
+      await store.remove(UNSERVED);
     }
   });
 

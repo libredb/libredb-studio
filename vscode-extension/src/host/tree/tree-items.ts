@@ -81,7 +81,7 @@ export function treeItemOf(node: TreeNode, icons: EngineIcons, state: Connection
     }
     case "invalid":
       item = new vscode.TreeItem(node.name ?? "Invalid connection entry", None);
-      item.description = "invalid";
+      item.description = node.unavailable ? "unavailable" : "invalid";
       item.tooltip = node.reason;
       break;
     case "container":
