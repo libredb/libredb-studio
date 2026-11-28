@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { createErrorResponse } from "@/lib/api/errors";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DatabaseConfigError } from "@/lib/db/errors";
+import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
 import type { DatabaseConnection } from "@/lib/db/types";
 
 const evaluated: string[] = [];
@@ -310,15 +310,31 @@ describe("an entry naming an engine the installed catalog serves", () => {
     const error = read.kind === "refused" ? read.error : undefined;
     expect(error).toBeInstanceOf(DatabaseConfigError);
     expect(error?.message).toBe(
-      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio serves, bundled or from an admitted provider package. List served engine ids such as postgres, separated by commas.',
+      'LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine this LibreDB Studio knows, bundled, from an admitted provider package or from a refused one. List engine ids such as postgres, separated by commas.',
     );
     expect(() => enabledProviderTypes()).toThrow(error as DatabaseConfigError);
   });
 
-  test("an entry naming an engine only refused packages name refuses the list by name", () => {
+  test("an entry naming an engine only refused packages name keeps the list, enables nothing else, and its connection answers PROVIDER_UNAVAILABLE naming the codes", async () => {
     installPlanted();
     process.env.LIBREDB_ENABLED_PROVIDERS = "postgres,acmegone";
-    expect(() => enabledProviderTypes()).toThrow(/LIBREDB_ENABLED_PROVIDERS names "acmegone", which names no engine/);
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmegone"] });
+    expect(() => assertProviderEnabled(servedEngineRecord("postgres"))).not.toThrow();
+    expect(() => assertProviderEnabled(servedEngineRecord("acmeenabled"))).toThrow(
+      "The acmeenabled provider is not available in this distribution of LibreDB Studio.",
+    );
+
+    const refusal = await createDatabaseProvider(conn("acmegone")).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(ProviderUnavailableError);
+    expect((refusal as ProviderUnavailableError).code).toBe("PROVIDER_UNAVAILABLE");
+    expect((refusal as ProviderUnavailableError).codes).toEqual(["PROVIDER_LOAD_FAILED"]);
+    expect((refusal as Error).message).toContain("(PROVIDER_LOAD_FAILED)");
+
+    process.env.LIBREDB_ENABLED_PROVIDERS = "acmegone,acmenone";
+    expect(() => enabledProviderTypes()).toThrow(/LIBREDB_ENABLED_PROVIDERS names "acmenone", which names no engine/);
   });
 
   test("a read while boot has begun, or after it ended unfinished, throws by name, and the in-process set is still read", () => {
