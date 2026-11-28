@@ -90,7 +90,7 @@ Every gate that finds its files by a `src/` or `tests/` path also reads a packag
 
 - The test runner (`tests/runner/discover.ts`) runs `packages/<name>/tests/` beside `tests/`, and accepts a selector under either.
 - The focused-test guard (`scripts/only-check.mjs`) reads the tracked files under `packages/<name>/tests/`.
-- The coverage merge (`scripts/merge-lcov.mjs`) keeps `packages/<name>/src/` records, so a package's uncovered line fails the 100% gate, and `bun run coverage:check` passes `--packages-from=.`, so a package with a `src/` directory and no record fails it by name.
+- The coverage merge (`scripts/merge-lcov.mjs`) keeps `packages/<name>/src/` records, so a package's uncovered line counts against the coverage floor, and `bun run coverage:check` passes `--packages-from=.`, so a package with a `src/` directory and no record fails it by name.
 - SonarCloud (`sonar-project.properties`) reads a package's `src/` as source and its `tests/` as tests.
 - Biome (`biome.json` `files.includes`) formats `packages/**`.
 - oxlint and ESLint lint the whole tree, and the type-aware ESLint block also covers `packages/*/src/**/*.ts`.

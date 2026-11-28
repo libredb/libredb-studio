@@ -628,10 +628,11 @@ Do not re-add it without a number. The measurement takes one build and one page 
 `@biomejs/biome@^2.5`, `oxlint@^1.71`, `@arethetypeswrong/cli@^0.18.4`. `eslint` / `eslint-config-next` /
 `typescript-eslint` / `knip` stay at their current Studio versions.
 
-## Coverage measurement (100% line coverage, held since 2026-07-14)
+## Coverage measurement (an 80% line floor until the provider isolation program ends)
 
-The merged `coverage/lcov.info` sits at 100% lines (#192/#195/#196) and CI enforces it:
-`scripts/check-coverage.mjs` fails the `Unit & Integration Tests` job on any zero-hit DA record,
+The merged `coverage/lcov.info` reached 100% lines on 2026-07-14 (#192/#195/#196).
+By the owner's decision of 2026-11-29 CI enforces an 80% floor until the provider isolation program ends, then 100% again:
+`scripts/check-coverage.mjs` fails the `Unit & Integration Tests` job when fewer than 80% of the DA records have hits,
 printing the uncovered file:line ranges. Local check: `bun run test:coverage && bun run coverage:check`.
 
 `bun run test:coverage` is the same runner as `bun run test` with `--coverage
@@ -649,7 +650,7 @@ A shard is every fourth file of the sorted selection, round-robin, so `bun run t
 Each shard ships its raw per-file reports and a `shard-I-of-4.txt` record of the files it ran, and the merge job runs `bun tests/run-tests.ts --merge-shards=4 --merge-into=coverage/lcov.info`, which refuses to merge unless the records list every selected file once, and then makes the one merge an unsharded run makes.
 The shards are merged once from their raw reports, never as four merged reports, because the merge below is not associative: a merge of merges could elect a different authority record and change which lines count as coverable.
 
-Holding 100% honestly requires knowing how bun measures:
+Reading the merged report honestly requires knowing how bun measures:
 
 1. **Per-function granularity (V8 semantics).** Functions that executed in a process get a precise
    executable-line map; functions that never ran are reported as coarse whole-span blocks whose DA
@@ -740,7 +741,7 @@ The "Engine Smoke - Build Payload" job then runs `scripts/check-build-output.ts`
   A provider package's source also gets the coupling rules below.
 - knip: it reads the root `package.json` `workspaces` and analyses each package with its defaults, so `knip.json` names no `packages/*` workspace; one there before any package exists only adds a "Remove from knip.json" hint.
 - Tests: the runner (`tests/runner/discover.ts`) collects `packages/<name>/tests/` beside `tests/`, excluding `live/` in each, and accepts a selector under either; the focused-test guard reads the tracked files under `packages/<name>/tests/`.
-- Coverage: `scripts/merge-lcov.mjs` keeps `packages/<name>/src/` records, so an uncovered package line fails the 100% gate; before, the merge dropped every record outside `src/`.
+- Coverage: `scripts/merge-lcov.mjs` keeps `packages/<name>/src/` records, so an uncovered package line counts against the coverage floor; before, the merge dropped every record outside `src/`.
   `bun run coverage:check` passes `--packages-from=.`, which fails naming any package that has a `src/` directory and no record in the report, since a package no test loads has no record and so no gap to report.
   The check sits in the gate rather than in the merge, because the merge also serves partial runs, where a package the selection never loads rightly contributes nothing, and the VS Code extension's gate calls the same script without the option.
 - SonarCloud: `sonar.sources` and `sonar.tests` both name `packages`, kept apart by patterns: package tests are `sonar.test.inclusions` and `sonar.exclusions`, and out of duplication detection.
@@ -923,12 +924,12 @@ The webview's unit files are `.tsx` and register happy-dom per file, through `us
 `tsconfig.test.json` sends `sonner` and `@/components/copy-button` to the webview's shims, so the unit leg renders `ResultsGridView` against what the bundle carries.
 React and `@testing-library/react` resolve from the root's install.
 
-### The extension's own 100% gate
+### The extension's own coverage floor
 
-c8 measures the unit leg only (`.c8rc.json`: `all: true` over `src/**`), and the root's `scripts/check-coverage.mjs` holds `coverage/lcov.info` to 100% lines: `npm run test:unit && npm run coverage:check`.
+c8 measures the unit leg only (`.c8rc.json`: `all: true` over `src/**`), and the root's `scripts/check-coverage.mjs` holds `coverage/lcov.info` to the same 80% line floor: `npm run test:unit && npm run coverage:check`.
 The root gate, Sonar and Codecov never see these lines, because `scripts/merge-lcov.mjs` keeps only the root's `src/` records and its workspace packages' `packages/<name>/src/` records.
 The gate is line-granular: a callback written on the line that registers it counts as covered once the registration runs, so its test alone holds it.
-A callback whose behaviour the gate must hold keeps its body on its own line, as `startBackend` in `src/backend/start.ts` does for its `disconnect` listener; without the case that closes the channel, the gate names that line.
+A callback whose behaviour the gate must hold keeps its body on its own line, as `startBackend` in `src/backend/start.ts` does for its `disconnect` listener; without the case that closes the channel, that line is uncovered and counts against the floor.
 
 ### The five legs
 

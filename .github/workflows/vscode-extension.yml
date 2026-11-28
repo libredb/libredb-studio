@@ -54,7 +54,7 @@ jobs:
       - name: Build the bundles, their metafile checks, LICENSE and notices
         run: npm run build
 
-      - name: Unit leg and its 100% line coverage gate
+      - name: Unit leg and its line coverage floor
         run: npm run test:unit && npm run coverage:check
 
       - name: Install Chromium for the browser leg, through the root's Playwright

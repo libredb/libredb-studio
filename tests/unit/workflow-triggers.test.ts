@@ -300,7 +300,7 @@ describe("the sharded suite", () => {
     }
   });
 
-  test("the required check merges exactly N shards and then holds the 100% gate", () => {
+  test("the required check merges exactly N shards and then holds the coverage floor", () => {
     const steps = fanIn.steps ?? [];
     const merge = steps.findIndex(
       (step) => step.run === `bun tests/run-tests.ts --merge-shards=${count} --merge-into=coverage/lcov.info`,
