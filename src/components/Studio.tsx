@@ -527,8 +527,9 @@ export default function Studio() {
   // so keying on it too re-ran this effect a second time for the same connection and issued a
   // second identical schema read (#1402). Editing a connection keeps its `id` but produces a new
   // object (use-connection-form.ts), and that edit must still re-read the schema, so the id alone
-  // is not enough here. The tab-type update below, which does need `metadata`, is its own effect
-  // for the same reason `StudioWorkspace.tsx` splits them.
+  // is not enough here. The tab-type update below reads the active engine's catalog entry and is
+  // keyed on the connection's id and that entry's tab type, so it is its own effect, as in
+  // `StudioWorkspace.tsx`.
   useEffect(() => {
     if (conn.activeConnection) {
       txn.resetTransactionState();

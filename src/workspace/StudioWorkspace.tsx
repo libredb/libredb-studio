@@ -251,8 +251,8 @@ function StudioWorkspaceView({
    * host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
    * highlighting, SQL completions, and a Format button whose SQL formatter rewrote `up == 0` as
    * `up = = 0`. The same SQL Query 1 met every Redis, LibreDB and MongoDB host.
-   * `src/components/Studio.tsx` retypes the open tabs in its connection-change effect, and this
-   * is the same rule.
+   * `src/components/Studio.tsx` retypes the open tabs from its active engine's entry in an effect
+   * of its own, and this is the same rule.
    *
    * Keyed on the id and the entry's type, not on the objects, for the reason the effect above
    * gives: both are rebuilt from the host's `connections` prop, so a host passing a fresh array
