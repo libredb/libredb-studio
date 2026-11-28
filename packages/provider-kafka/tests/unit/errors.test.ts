@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { PROVIDER_ERROR_KINDS } from "@libredb/provider-sdk/errors";
+import { PROVIDER_ERROR_KEY, PROVIDER_ERROR_KINDS } from "@libredb/provider-sdk/errors";
 import { KafkaError, type KafkaErrorCategory } from "../../src/client";
 import { failureDecision, thrownFailure, toThrown } from "../../src/errors";
 
-const B = { host: "broker-1", port: 9092 };
 const cases: Array<[KafkaErrorCategory, string]> = [
   ["invalid-request", "query"],
   ["invalid-config", "config"],
@@ -21,76 +20,49 @@ const cases: Array<[KafkaErrorCategory, string]> = [
   ["protocol", "query"],
 ];
 
-describe("failureDecision", () => {
+/** The record a thrown value carries under the SDK's key, read as Studio's core reads it: the own property alone. */
+function recordOf(value: unknown): unknown {
+  if (!(value instanceof Error)) return undefined;
+  return Object.getOwnPropertyDescriptor(value, PROVIDER_ERROR_KEY)?.value;
+}
+
+describe("the thrown value", () => {
   for (const [category, kind] of cases) {
-    test(`${category} is decided as the ${kind} kind, with the failure's own sentence`, () => {
-      const detail = category === "advertised-unreachable" ? { host: "kafka-2.internal", port: 29092 } : {};
-      const decision = failureDecision(new KafkaError(category, "m", detail), B, 30_000);
-      expect(decision?.kind as string).toBe(kind);
-      expect(decision?.message).toBe("m");
+    test(`each category is thrown as providerError's value of its kind, with the failure's own sentence and no outcome: ${category} as ${kind}`, () => {
+      const thrown = toThrown(new KafkaError(category, "m"));
+      expect(thrown).toBeInstanceOf(Error);
+      expect(thrown).not.toBeInstanceOf(KafkaError);
+      expect((thrown as Error).message).toBe("m");
+      expect(recordOf(thrown)).toEqual({ kind });
       expect((PROVIDER_ERROR_KINDS as readonly string[]).includes(kind)).toBe(true);
     });
   }
 
-  test("only a refusal of the connection's own fields is not sent: every other failure may have reached the broker", () => {
-    const notSent = cases.filter(
-      ([category]) =>
-        failureDecision(new KafkaError(category, "m", { host: "kafka-2.internal", port: 29092 }), B, 1)?.notSent ===
-        true,
-    );
-    expect(notSent.map(([category]) => category)).toEqual(["invalid-config"]);
-  });
-
-  test("a network error carries the bootstrap host and port beside its sentence, not in it", () => {
-    const decision = failureDecision(new KafkaError("network", "unreachable"), B, 1);
-    expect(decision?.address).toEqual({ host: "broker-1", port: 9092 });
-    expect(decision?.message).not.toContain("broker-1");
-  });
-
-  test("a TLS failure carries the bootstrap host and port too", () => {
-    expect(failureDecision(new KafkaError("tls", "handshake"), B, 1)?.address).toEqual({
-      host: "broker-1",
-      port: 9092,
+  test("the broker's error name is the engine code where the driver named one, and a runtime code never is", () => {
+    const named = toThrown(new KafkaError("offset-out-of-range", "out", { apiId: "OFFSET_OUT_OF_RANGE" }));
+    expect(recordOf(named)).toEqual({ kind: "query", engineCode: "OFFSET_OUT_OF_RANGE" });
+    expect(failureDecision(new KafkaError("unknown-topic", "none"))).toEqual({ kind: "query", message: "none" });
+    expect(recordOf(toThrown(new KafkaError("network", "down", { nodeCode: "ECONNREFUSED" })))).toEqual({
+      kind: "connection",
     });
   });
 
-  test("an advertised address Studio cannot reach is carried as the advertised host and port, not the bootstrap", () => {
-    const error = new KafkaError("advertised-unreachable", "advertised", { host: "kafka-2.internal", port: 29092 });
-    expect(failureDecision(error, B, 1)?.address).toEqual({ host: "kafka-2.internal", port: 29092 });
-  });
-
-  test("an advertised-unreachable failure built without its address is a defect, thrown, never given the bootstrap's", () => {
-    expect(() => failureDecision(new KafkaError("advertised-unreachable", "advertised"), B, 1)).toThrow(
-      "An advertised-unreachable Kafka failure was built without the address it names",
-    );
-  });
-
-  test("a timeout carries the time it ran under", () => {
-    expect(failureDecision(new KafkaError("timeout", "t"), B, 12_345)?.timeoutMs).toBe(12_345);
-  });
-
-  test("anything else has no decision: an internal defect must not be dressed up as an engine sentence", () => {
-    expect(failureDecision(new TypeError("x is undefined"), B, 1)).toBeUndefined();
-  });
-});
-
-describe("the thrown value", () => {
-  test("a decision is thrown as an Error holding its sentence, with the cause it is given", () => {
-    const decision = { kind: "query", message: "The topic does not exist", notSent: false } as const;
-    const plain = thrownFailure(decision);
-    expect(plain).toBeInstanceOf(Error);
-    expect(plain.message).toBe("The topic does not exist");
-    expect("cause" in plain).toBe(false);
+  test("a cause is attached as the Error constructor attaches one, beside the record", () => {
+    const decision = failureDecision(new KafkaError("network", "The broker could not be reached"));
+    if (decision === undefined) throw new Error("a KafkaError has a decision");
     const cause = new Error("close failed");
-    expect(thrownFailure(decision, cause).cause).toBe(cause);
+    const thrown = thrownFailure(decision, cause);
+    expect(Object.getOwnPropertyDescriptor(thrown, "cause")).toEqual(
+      Object.getOwnPropertyDescriptor(new Error("x", { cause }), "cause"),
+    );
+    expect(thrown.cause).toBe(cause);
+    expect(recordOf(thrown)).toEqual({ kind: "connection" });
+    expect("cause" in thrownFailure(decision)).toBe(false);
   });
 
-  test("a KafkaError is thrown as its decision's value, and anything else as itself", () => {
-    const thrown = toThrown(new KafkaError("unknown-topic", "The topic does not exist"), B, 1);
-    expect(thrown).toBeInstanceOf(Error);
-    expect(thrown).not.toBeInstanceOf(KafkaError);
-    expect((thrown as Error).message).toBe("The topic does not exist");
+  test("anything else is thrown as itself: an internal defect must not be dressed up as an engine sentence", () => {
     const defect = new TypeError("x is undefined");
-    expect(toThrown(defect, B, 1)).toBe(defect);
+    expect(failureDecision(defect)).toBeUndefined();
+    expect(toThrown(defect)).toBe(defect);
   });
 });

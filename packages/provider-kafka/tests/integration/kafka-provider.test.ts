@@ -9,9 +9,9 @@
  * call reaches `@platformatic/kafka`'s shape and is answered from what that library answered against a live broker:
  * the compose `kafka` service, `apache/kafka:4.3.1`, as tests/fixtures/kafka/README.md lists the captures.
  *
- * Until the contract's error constructor reaches the SDK, a Kafka failure is thrown as a plain Error holding the
- * sentence the legacy provider answered, so these tests read the sentence; the kind each failure is decided as is
- * held by tests/unit/errors.test.ts.
+ * A Kafka failure is thrown as the SDK's `providerError` value of its kind, holding the sentence the legacy provider
+ * answered; the memory transport hands a thrown value over by reference, so these tests read both the sentence and the
+ * record under `PROVIDER_ERROR_KEY`, as Studio's core reads it.
  */
 import { describe, expect, test } from "bun:test";
 import {
@@ -24,6 +24,7 @@ import {
   type OpenPolicy,
   type ProviderImpl,
 } from "@libredb/provider-sdk/calls";
+import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import type { KafkaReadClient } from "../../src/client";
@@ -178,14 +179,25 @@ async function execute(provider: ProviderImpl<ServedHandle>, handle: ServedHandl
   return provider.console.execute(handle, { statement, page: { limit: 501, offset: 0 } }, callContext());
 }
 
-/** The sentence of what a call rejected with. */
-async function refusalOf(call: Promise<unknown>): Promise<string> {
+/** The provider error record a thrown value carries: the own property under the SDK's key, as Studio's core reads it. */
+function recordOf(error: unknown): unknown {
+  expect(error).toBeInstanceOf(Error);
+  return Object.getOwnPropertyDescriptor(error, PROVIDER_ERROR_KEY)?.value;
+}
+
+/** What a call rejected with: its sentence and its provider error record. */
+async function rejectionOf(call: Promise<unknown>): Promise<{ message: string; record: unknown }> {
   const error = await call.then(
     () => undefined,
     (thrown: unknown) => thrown,
   );
   expect(error).toBeInstanceOf(Error);
-  return (error as Error).message;
+  return { message: (error as Error).message, record: recordOf(error) };
+}
+
+/** The sentence of what a call rejected with. */
+async function refusalOf(call: Promise<unknown>): Promise<string> {
+  return (await rejectionOf(call)).message;
 }
 
 describe("the package's record", () => {
@@ -248,15 +260,16 @@ describe("open and close", () => {
   test("a SASL mechanism without TLS, and a credential SASL cannot carry, are refused before any client exists", async () => {
     const { provider, created, recorded } = served();
     const password = crypto.randomUUID();
-    const clear = await refusalOf(
+    const clear = await rejectionOf(
       provider.open(
         openContext({ connection: { host: "localhost", port: 9092, saslMechanism: "PLAIN", user: "u", password } }),
       ),
     );
-    expect(clear).toBe(
+    expect(clear.record).toEqual({ kind: "config" });
+    expect(clear.message).toBe(
       "PLAIN requires TLS: without it the credential or the session travels in the clear. Turn TLS on for this connection",
     );
-    const broken = await refusalOf(
+    const broken = await rejectionOf(
       provider.open(
         openContext({
           connection: { host: "localhost", port: 9092, saslMechanism: "PLAIN", user: "u", password: `${password}\n` },
@@ -264,10 +277,28 @@ describe("open and close", () => {
         }),
       ),
     );
-    expect(broken).toBe("The password contains a line break or NUL, which SASL cannot carry; nothing was sent");
-    expect(broken).not.toContain(password);
+    expect(broken.record).toEqual({ kind: "config" });
+    expect(broken.message).toBe("The password contains a line break or NUL, which SASL cannot carry; nothing was sent");
+    expect(broken.message).not.toContain(password);
     expect(created).toEqual([]);
     expect(recorded.calls).toEqual([]);
+  });
+
+  test("an open with no time left is refused as the timeout kind before any client exists", async () => {
+    // Called on the implementation itself: the SDK's transport refuses a call whose deadline has passed before it
+    // reaches the provider, so only a deadline that passes between the host's check and the open reaches this refusal.
+    const created: KafkaReadClient[] = [];
+    const impl = kafkaProviderImpl(async (options) => {
+      const client = createPlatformaticClient(options, recordedLib(BROKER_ANSWERS).lib);
+      created.push(client);
+      return client;
+    });
+    const refusal = await rejectionOf(impl.open(openContext({ deadline: Date.now() - 1 })));
+    expect(refusal).toEqual({
+      message: "The open's deadline passed before the Kafka client was built, so no broker was reached",
+      record: { kind: "timeout" },
+    });
+    expect(created).toEqual([]);
   });
 
   test("an open whose forced read fails closes the client it built and fails with the broker's failure", async () => {
@@ -279,6 +310,7 @@ describe("open and close", () => {
     const error = await provider.open(openContext()).catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain("The broker could not be reached");
+    expect(recordOf(error)).toEqual({ kind: "connection" });
     expect((error as Error).cause).toBeUndefined();
     expect(created).toHaveLength(1);
     expect(closesOf(recorded.calls)).toEqual(["admin.close", "consumer.close", "pool.close"]);
@@ -295,6 +327,13 @@ describe("open and close", () => {
     });
     const error = (await provider.open(openContext()).catch((thrown: unknown) => thrown)) as Error;
     expect(error.message).toContain("The broker could not be reached");
+    expect(recordOf(error)).toEqual({ kind: "connection" });
+    // The standard cause, as the Error constructor's cause option installs it.
+    expect(Object.getOwnPropertyDescriptor(error, "cause")).toMatchObject({
+      writable: true,
+      enumerable: false,
+      configurable: true,
+    });
     expect(error.cause).toBeInstanceOf(Error);
     expect((error.cause as Error).message).toBe("close refused");
   });
@@ -316,6 +355,7 @@ describe("open and close", () => {
     controller.abort(new Error("the open's deadline passed"));
     const error = (await opening) as Error;
     expect(error.message).toBe("The broker could not be reached (connect-timeout)");
+    expect(recordOf(error)).toEqual({ kind: "connection" });
     expect(closesOf(recorded.calls)).toEqual(["admin.close", "consumer.close", "pool.close"]);
   });
 
@@ -389,15 +429,38 @@ describe("the editor's read", () => {
   test("refusals: empty text first, an unknown key, a missing topic and an offset outside the range, in legacy's words", async () => {
     const { provider, handle, recorded } = await opened();
     const sent = recorded.calls.length;
-    expect(await refusalOf(execute(provider, handle, "  \n "))).toBe(
-      'The editor is empty: write a read request such as {"topic": "orders"}',
-    );
-    expect(await refusalOf(execute(provider, handle, '{"topic":"orders","offset":5}'))).toContain('"offset"');
+    expect(await rejectionOf(execute(provider, handle, "  \n "))).toEqual({
+      message: 'The editor is empty: write a read request such as {"topic": "orders"}',
+      record: { kind: "query" },
+    });
+    const unknownKey = await rejectionOf(execute(provider, handle, '{"topic":"orders","offset":5}'));
+    expect(unknownKey.message).toContain('"offset"');
+    expect(unknownKey.record).toEqual({ kind: "query" });
     expect(recorded.calls).toHaveLength(sent);
-    expect(await refusalOf(execute(provider, handle, '{"topic":"ghost"}'))).toBe("The topic does not exist");
-    expect(await refusalOf(execute(provider, handle, '{"topic":"orders","partition":1,"from":{"offset":1000}}'))).toBe(
-      "Offset 1000 is outside partition 1's readable range, 0 to its last stable offset 12, the end a read-committed read reaches",
+    expect(await rejectionOf(execute(provider, handle, '{"topic":"ghost"}'))).toMatchObject({
+      message: "The topic does not exist",
+      record: { kind: "query" },
+    });
+    expect(
+      await rejectionOf(execute(provider, handle, '{"topic":"orders","partition":1,"from":{"offset":1000}}')),
+    ).toEqual({
+      message:
+        "Offset 1000 is outside partition 1's readable range, 0 to its last stable offset 12, the end a read-committed read reaches",
+      record: { kind: "query" },
+    });
+  });
+
+  test("a fetch the broker refuses as out of range answers the query kind with the broker's error name as its engine code", async () => {
+    const { provider, handle } = await opened({
+      fetchV13: () => {
+        throw libError("error-offset-out-of-range");
+      },
+    });
+    const refusal = await rejectionOf(
+      execute(provider, handle, '{"topic":"orders","partition":1,"from":{"offset":5}}'),
     );
+    expect(refusal.message).toStartWith("The broker refused the fetch at offset 5 of partition 1 as out of range");
+    expect(refusal.record).toEqual({ kind: "query", engineCode: "OFFSET_OUT_OF_RANGE" });
   });
 });
 
@@ -422,9 +485,9 @@ describe("the object tree and sources", () => {
       details: [{ path: ["big"] }, { path: ["bytes"] }],
       truncated: { limit: 2, reason: "the bulk column read was bounded at 2 objects by its caller" },
     });
-    expect(await refusalOf(tree(handle, { action: "describe", path: ["ghost"], kind: "topic" }, callContext()))).toBe(
-      "The topic does not exist",
-    );
+    expect(
+      await rejectionOf(tree(handle, { action: "describe", path: ["ghost"], kind: "topic" }, callContext())),
+    ).toMatchObject({ message: "The topic does not exist", record: { kind: "query" } });
   });
 
   test("the source answers each kind's document: a topic, a consumer group and a broker", async () => {
@@ -440,9 +503,10 @@ describe("the object tree and sources", () => {
     expect(group.parts.map((part) => part.id)).toEqual(["group", "offsets"]);
     const broker = await source(handle, { path: ["1"], kind: "broker" }, callContext());
     expect(broker.parts.map((part) => part.label)).toEqual(["Broker configs"]);
-    expect(await refusalOf(source(handle, { path: ["7"], kind: "broker" }, callContext()))).toBe(
-      'Broker "7" does not exist',
-    );
+    expect(await rejectionOf(source(handle, { path: ["7"], kind: "broker" }, callContext()))).toEqual({
+      message: 'Broker "7" does not exist',
+      record: { kind: "query" },
+    });
   });
 });
 

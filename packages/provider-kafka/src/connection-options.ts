@@ -32,7 +32,7 @@ const KAFKA_TLS_MODES: Readonly<Record<TlsSettings["mode"], true>> = Object.free
   "verify-full": true,
 });
 
-export const KAFKA_DEFAULT_PORT = 9092;
+const KAFKA_DEFAULT_PORT = 9092;
 
 const CLIENT_ID = "libredb-studio";
 

@@ -37,7 +37,7 @@ import type {
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import { KafkaError, type KafkaReadClient } from "./client";
-import { KAFKA_DEFAULT_PORT, type KafkaConnectionOptions, kafkaConnectionOptions } from "./connection-options";
+import { type KafkaConnectionOptions, kafkaConnectionOptions } from "./connection-options";
 import { failureDecision, thrownFailure, toThrown } from "./errors";
 import { healthFrom, overviewFrom, storageFrom } from "./monitoring";
 import * as objects from "./objects";
@@ -48,10 +48,9 @@ import { toExecuteAnswer } from "./results";
 /** How a session gets its client: the real library's, or a recorded one in a test. */
 export type KafkaClientFactory = (options: KafkaConnectionOptions) => Promise<KafkaReadClient>;
 
-/** What a session holds: its client, and the address it was opened at, which a failure names. */
+/** What a session holds: its client. */
 export interface KafkaSession {
   readonly client: KafkaReadClient;
-  readonly bootstrap: { readonly host: string; readonly port: number };
 }
 
 /** Every read is held to the same bounds. */
@@ -64,9 +63,6 @@ const EMPTY_REQUEST_MESSAGE = 'The editor is empty: write a read request such as
 const READ_ONLY_REFUSAL =
   "This Kafka package does not serve a read-only session yet: its agent read is not ported, so no session is opened for one.";
 const NO_TIME_LEFT = "The open's deadline passed before the Kafka client was built, so no broker was reached";
-
-/** The address a failure before the connection's options exist names: none, since none was validated. */
-const NO_ADDRESS = { host: "", port: KAFKA_DEFAULT_PORT };
 
 /**
  * The forced read of the brokers, failed as a connect timeout once the open's signal aborts. The read settles on its
@@ -95,11 +91,10 @@ async function guarded<T>(
   ctx: CallContext,
   operation: (client: KafkaReadClient) => Promise<T>,
 ): Promise<T> {
-  const started = Date.now();
   try {
     return await operation(session.client);
   } catch (error) {
-    throw toThrown(error, session.bootstrap, ctx.deadline - started);
+    throw toThrown(error);
   }
 }
 
@@ -131,7 +126,7 @@ async function readBrokerConfigs(client: KafkaReadClient, nodeId: number) {
 async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise<OpenAnswer<KafkaSession>> {
   if (ctx.policy.readOnly) throw new Error(READ_ONLY_REFUSAL);
   const budgetMs = ctx.deadline - Date.now();
-  if (budgetMs <= 0) throw thrownFailure({ kind: "timeout", message: NO_TIME_LEFT, notSent: true, timeoutMs: 0 });
+  if (budgetMs <= 0) throw thrownFailure({ kind: "timeout", message: NO_TIME_LEFT });
   let options: KafkaConnectionOptions;
   try {
     options = kafkaConnectionOptions(
@@ -139,7 +134,7 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
       budgetMs,
     );
   } catch (error) {
-    throw toThrown(error, NO_ADDRESS, budgetMs);
+    throw toThrown(error);
   }
   const client = await createClient(options);
   try {
@@ -152,7 +147,7 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
       () => undefined,
       (closeError: unknown) => closeError,
     );
-    const decision = failureDecision(error, options.broker, budgetMs);
+    const decision = failureDecision(error);
     if (decision !== undefined) throw thrownFailure(decision, closeFailure);
     if (closeFailure !== undefined) {
       throw new AggregateError([error, closeFailure], "The Kafka open failed, and closing its client failed too", {
@@ -161,13 +156,13 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
     }
     throw error;
   }
-  return { handle: { client, bootstrap: options.broker } };
+  return { handle: { client } };
 }
 
 async function execute(session: KafkaSession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
   // Empty text is the provider's refusal, before anything else.
   if (request.statement.trim() === "") {
-    throw thrownFailure({ kind: "query", message: EMPTY_REQUEST_MESSAGE, notSent: true });
+    throw thrownFailure({ kind: "query", message: EMPTY_REQUEST_MESSAGE });
   }
   return guarded(session, ctx, async (client) => {
     const started = Date.now();
