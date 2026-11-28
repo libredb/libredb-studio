@@ -460,3 +460,41 @@ describe("a connection that sets a field its engine refuses is refused, to conne
     expect(refusedWith(POSTGRES, { user: "u", database: "d", apiKeyId: "k" })).toBeUndefined();
   });
 });
+
+describe("a package's host and port (clause C-109)", () => {
+  const INVALID_HOST = "Invalid host: expected a hostname, an IPv4 address or an IPv6 address";
+  const INVALID_PORT = "Invalid port: expected an integer from 1 to 65535";
+
+  test("a package's host and port are checked before its open, by name and not-sent", () => {
+    for (const host of ["a b", "[::1%eth0]", "a".repeat(300), "", 5432]) {
+      expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host }))).toEqual(unnamed(INVALID_HOST));
+    }
+    for (const port of [0, 65536, "9092x", "", true]) {
+      expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { host: "db.local", port }))).toEqual(unnamed(INVALID_PORT));
+    }
+    for (const host of ["db.local", "10.0.0.1", "[::1]", "::1", undefined, null]) {
+      for (const port of [1, 65535, "9092", undefined, null]) {
+        expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE, { host, port }), {}, "connect")).not.toThrow();
+      }
+    }
+
+    // A record whose connection fields name neither does not check them, and a legacy record's provider checks its own.
+    const unnamedFields = crafted(PACKAGE, {
+      connection: Object.freeze({ ...PACKAGE.connection, fields: Object.freeze(["user", "password", "database"]) }),
+    });
+    const malformed = { host: "a b", port: "9092x" };
+    expect(() => assertOpenable(unnamedFields, connectionOf(PACKAGE, malformed), {}, "connect")).not.toThrow();
+    expect(() => assertOpenable(LEGACY, connectionOf(LEGACY, malformed), {}, "connect")).not.toThrow();
+    // It runs to connect only, and after every other check: a blank required secret answers first.
+    expect(() => assertOpenable(PACKAGE, connectionOf(PACKAGE, malformed), {}, "declarations")).not.toThrow();
+    const secret = crafted(PACKAGE, {
+      fieldRules: Object.freeze({
+        connectionFields: ["password"],
+        fieldRules: { password: { required: "Enter the password. Nothing was sent." } },
+      }),
+    });
+    expect(openRefusal(secret, connectionOf(PACKAGE, { ...malformed, password: "" }))).toEqual(
+      refusal(PACKAGE, "Enter the password. Nothing was sent."),
+    );
+  });
+});

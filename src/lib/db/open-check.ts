@@ -32,10 +32,14 @@
  *     boot hook takes it, whatever its engine;
  * 12. to connect only: a field `connection.refused` names, set;
  * 13. to connect only: a required secret the record's field rules declare, left blank (`requiredSecretOf` in
- *     ./connection-field-rules).
+ *     ./connection-field-rules);
+ * 14. to connect only, for a record that offers no legacy provider: a `host` or a `port` its connection fields name,
+ *     set to a value the open context would hand on, neither undefined nor null, held to `validateHost` and
+ *     `validatePort` (./http/endpoint) and refused with their sentences, naming no provider (`assertHostAndPort`). A
+ *     legacy record's provider checks its own.
  *
  * `purpose` is `"connect"` for an open that may connect, a package's open always, and `"declarations"` for a legacy
- * provider built only to read what it declares (`readProviderDeclarations` in ./factory), which skips 12 and 13 and
+ * provider built only to read what it declares (`readProviderDeclarations` in ./factory), which skips 12 to 14 and
  * takes a tunnel that is on and was not opened, since it never signs in and never hands its provider out.
  *
  * Wording reads the record's offers: the read-only and owner-pool sentences name a provider for a record that offers a
@@ -54,6 +58,7 @@ import { requiredSecretOf } from "./connection-field-rules";
 import { egressDecision } from "./egress-decision";
 import { enabledProviderTypes } from "./enabled-providers";
 import { DatabaseConfigError, markNotSent } from "./errors";
+import { validateHost, validatePort } from "./http/endpoint";
 import { assertConnectionIsPlainData, assertExecutionContextIsPlainData } from "./provider-connection";
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "./server-catalog";
 import { assertProviderTunnel } from "./tunnel-decision";
@@ -193,6 +198,25 @@ function assertHostFilesOffered(engine: EngineRecord, connection: EngineConnecti
   }
 }
 
+/**
+ * The host and port step (14 in the module's docblock): for a record that offers no legacy provider, a `host` and then
+ * a `port` its connection fields name, whose own value is neither undefined nor null, the values a package's open
+ * context hands on, held to the form rules core's own HTTP endpoint applies. Their `DatabaseConfigError` is thrown as
+ * it is, with core's sentence and no provider, which is what a package record's refusal names.
+ */
+function assertHostAndPort(engine: EngineRecord, connection: EngineConnection): void {
+  if (engine.offers.legacyProvider) return;
+  const fields: readonly string[] = engine.connection.fields;
+  for (const [field, validate] of [
+    ["host", validateHost],
+    ["port", validatePort],
+  ] as const) {
+    if (!fields.includes(field) || !Object.hasOwn(connection, field)) continue;
+    const value: unknown = Reflect.get(connection, field);
+    if (value !== undefined && value !== null) validate(value);
+  }
+}
+
 /** Whether an open may connect (`"connect"`), or only reads a legacy provider's declarations (`"declarations"`). */
 export type OpenPurpose = "connect" | "declarations";
 
@@ -220,6 +244,7 @@ function runOpenChecks(
   }
   const secret = requiredSecretOf(engine.fieldRules, connection);
   if (secret !== undefined) throw refusal(engine, secret);
+  assertHostAndPort(engine, connection);
 }
 
 /**

@@ -283,8 +283,8 @@ The Module cell is the core module's path at that measurement, so a moved piece 
 | `src/lib/db/errors.ts` | `RefusedBeforeSendError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
 | `src/lib/db/errors.ts` | `TimeBudgetRefusal` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
 | `src/lib/db/errors.ts` | `TimeoutError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validateHost` | the open context's connection fields (C-109), under core's egress decision | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validatePort` | the open context's connection fields (C-109), under core's egress decision | leaves with the legacy class |
+| `src/lib/db/http/endpoint.ts` | `validateHost` | core's open check, before the open (C-109) | leaves with the legacy class |
+| `src/lib/db/http/endpoint.ts` | `validatePort` | core's open check, before the open (C-109) | leaves with the legacy class |
 | `src/lib/db/object-kinds.ts` | `applySourceBound` | `@libredb/provider-sdk/calls` (C-115) | `@libredb/provider-sdk/calls` |
 | `src/lib/db/object-kinds.ts` | `assertObjectPathShape` | core, before the call (M-89, C-115) | leaves with the legacy class |
 | `src/lib/db/object-kinds.ts` | `callerBoundTruncationReason` | none: a `describeMany` answer's truncation reason is the package's own sentence | leaves with the legacy class |
