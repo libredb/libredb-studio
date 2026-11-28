@@ -38,8 +38,7 @@ import { databendNotAppliedNotice, parseConnectionString } from "@/lib/connectio
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
-import { typeIdRefusal } from "@/lib/db/type-id";
-import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { enginePresentation } from "@/lib/engine-presentation";
@@ -770,8 +769,9 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   // effect does run on mount. Comparing on `.conn` keeps exactly the identity
   // semantics of the effect's old `[editConnection]` dependency.
   //
-  // A target whose type names no provider (FND-1), which a host application can hand the
-  // published dialog, is withdrawn to as any new target is and seeds nothing else: no
+  // A target whose type the page's engine catalog does not serve (FND-1, or an engine only
+  // refused packages name), which a host application can hand the published dialog, is
+  // withdrawn to as any new target is and seeds nothing else: no
   // type, no engine config, no field. The form keeps its defaults and `editRefusal` below
   // says why, so the dialog refuses it by name instead of throwing in render or drawing
   // the record as a new connection, which names no engine. This runs whatever `isOpen` is.
@@ -786,7 +786,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       withdrawTransientState();
       resetConnectionFields();
     }
-    if (editConnection && typeIdRefusal(editConnection.type) === null) {
+    if (editConnection && engineRefusal(engineCatalog, editConnection.type) === null) {
       setType(editConnection.type);
       setName(editConnection.name);
       setHost(editConnection.host || "localhost");
@@ -1578,10 +1578,12 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
 
   return {
     /**
-     * Why the edit target cannot be edited: its type names no provider, is missing, or is not text (FND-1). Null
-     * without a target and for a target a provider can open. Derived on every render, never stored.
+     * Why the edit target cannot be edited: the page's engine catalog does not serve its type, which is missing, not
+     * text or names no engine (FND-1), or names an engine only refused packages name, with the server's sentence. Null
+     * without a target and for a target of an engine the catalog serves, a provider package's included. Derived on
+     * every render, never stored.
      */
-    editRefusal: editConnection ? typeIdRefusal(editConnection.type) : null,
+    editRefusal: editConnection ? engineRefusal(engineCatalog, editConnection.type) : null,
     // Connection fields
     type,
     setType: chooseType,
