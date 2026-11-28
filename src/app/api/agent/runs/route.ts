@@ -385,10 +385,10 @@ export async function POST(req: Request) {
 
       An engine with no language is answered with `noAdapterSentence`, the body of the
       posture the rail's own amber card shows as its reason on a legacy engine: it names the
-      engines of the served catalog that DO have such a path, that `operations` runs here where it opens (on every
-      legacy engine with no language it does), and that plan mode drafts here, so a
-      refused user is told both ways forward rather than a third phrasing of the same
-      fact. Every refusal names the engine by its record's display name
+      engines of the served catalog that DO have such a path, that `operations` runs here
+      where it opens (on every legacy engine with no language it does), and that plan mode
+      drafts here, so a refused user is told both ways forward rather than a third phrasing
+      of the same fact. Every refusal names the engine by its record's display name
       (`startRefusalSentence`). The other three refusals carry the same marker, because they are the same kind
       of fact: the request has to change its workflow, its mode or its connection.
 

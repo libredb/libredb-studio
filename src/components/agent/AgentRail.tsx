@@ -42,7 +42,7 @@ import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage } from "@/lib/agent
   beside the posture that quotes it.
 */
 import { agentPosture } from "@/lib/agent/posture";
-import { requireEngine } from "@/lib/catalog/client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   DEFAULT_AGENT_WORKFLOW_TYPE,
@@ -1144,7 +1144,7 @@ export const AgentRail = React.memo(function AgentRail({
     const language =
       connectionType === null
         ? "sql"
-        : grantedAgentStatementLanguage(requireEngine(engineCatalog, connectionType), BUNDLED_CLIENT_PACKS);
+        : grantedAgentStatementLanguage(servedEngine(engineCatalog, connectionType), BUNDLED_CLIENT_PACKS);
     const offered =
       mode === "agent" &&
       language !== null &&
@@ -1934,7 +1934,7 @@ export const AgentRail = React.memo(function AgentRail({
   const engineUnsupported =
     mode === "agent" &&
     connectionType !== null &&
-    requireEngine(engineCatalog, connectionType).grants.statementLanguage === null;
+    servedEngine(engineCatalog, connectionType).grants.statementLanguage === null;
 
   /*
     Whether the amber card above is ALREADY saying what the refused start would say, which

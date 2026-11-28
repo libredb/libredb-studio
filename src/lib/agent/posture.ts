@@ -19,7 +19,7 @@
  *    title and the body of its arms (`AgentPostureCopy` in `languages/pack.ts`) and cannot write a
  *    tone or a headline; the arm decides both, and the arm is read here from the review record and
  *    from the language's workflow variants, so no pack ranks its own claim.
- *  - **Client-safe imports only** - types, the browser's engine catalog store (`requireEngine` in
+ *  - **Client-safe imports only** - types, the browser's engine catalog store (`servedEngine` in
  *    `src/lib/catalog/client-catalog.ts`, which reads each engine's grants from its catalog entry and refuses a type
  *    the catalog does not serve by name), the agent manifest, the language packs' client
  *    facets in the browser's composition (`languages/client.ts`, `BUNDLED_CLIENT_PACKS`, where each language's reads,
@@ -46,7 +46,7 @@ import {
   operationsWorkflowOpens,
 } from "@/lib/agent/agent-manifest";
 import { namedList } from "@/lib/agent/engine-support";
-import { type ClientCatalog, requireEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage, languageClientPack } from "@/lib/agent/languages/client";
@@ -217,9 +217,9 @@ function unsupportedPosture(engine: PostureEngine, engineLabel: string, catalog:
 /**
  * The refusal of a statement-sending run on an engine with no statement language, naming it, the engines agent mode
  * executes on, `executingEngines` (`agentExecutionEngineNames`), and the ways forward that remain on it: the operations
- * workflow only where it opens, `operationsOpens` (`operationsWorkflowOpens`), as `notReviewedSentence` names it. Every legacy engine with no language opens the operations workflow, since every
- * legacy engine opens at least one workflow in agent mode (tests/unit/lib/agent/agent-manifest.test.ts), so the
- * unsupported posture of each says it.
+ * workflow only where it opens, `operationsOpens` (`operationsWorkflowOpens`), as `notReviewedSentence` names it. Every
+ * legacy engine with no language opens the operations workflow, since every legacy engine opens at least one workflow
+ * in agent mode (tests/unit/lib/agent/agent-manifest.test.ts), so the unsupported posture of each says it.
  */
 export function noAdapterSentence(
   engineLabel: string,
@@ -378,10 +378,10 @@ function readsPosture(language: AgentStatementLanguageId): AgentPosture {
  * Whether the engine executes is its grants' answer, read from its entry in `catalog`, the page's engine catalog:
  * `statementLanguage` and then `agentExecution`, in the order the start route refuses from them
  * (`workflowAvailability`), so the strip and the refusal cannot disagree about an engine. The engines it names as
- * executing are the catalog's too (`agentExecutionEngineNames`). Both are read on every call,
- * not folded into a constant at module load, so the copy follows the catalog the page holds. The language is also what the executing arms speak
- * in, so a cluster's posture names Studio's allowlist and RBAC where a SQL engine's names
- * the database's read-only session.
+ * executing are the catalog's too (`agentExecutionEngineNames`). Both are read on every call, not folded into a
+ * constant at module load, so the copy follows the catalog the page holds. The language is also what the executing arms
+ * speak in, so a cluster's posture names Studio's allowlist and RBAC where a SQL engine's names the database's
+ * read-only session.
  *
  * Before every arm, plan mode's included, an engine the catalog does not serve is refused by name, as the start route
  * refuses it, so no arm answers for an engine that names no provider.
@@ -399,7 +399,7 @@ export function agentPosture(input: {
   /** The refusal the last run on THIS connection met for the connection itself, if it met one. */
   readonly refusedHere?: string | null;
 }): AgentPosture {
-  const engine = input.engine === null ? null : requireEngine(input.catalog, input.engine);
+  const engine = input.engine === null ? null : servedEngine(input.catalog, input.engine);
   const language = engine === null ? null : grantedAgentStatementLanguage(engine, BUNDLED_CLIENT_PACKS);
   if (input.mode === "planning") return planPosture(language);
   if (engine === null) return unresolvedPosture(input.catalog);

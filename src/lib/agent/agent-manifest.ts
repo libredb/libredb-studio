@@ -11,12 +11,13 @@
  *
  * Availability is decided over an engine, `AgentEngine`: its id and the grants of its engine record, so no table here
  * is keyed by an engine. On the server the caller hands the connection's engine record (`servedEngineRecord`), a legacy
- * engine's or a provider package's alike; the browser reads the engine's entry in its engine catalog (`requireEngine` in
- * src/lib/catalog/client-catalog.ts), which carries the grants the posture reads. The statement language an engine speaks
- * is Studio's grant of the claim its declaration requests, `grants.statementLanguage` (docs/providers/CONTRACT.md,
- * clause M-83), read through `grantedAgentStatementLanguage` of `languages/client.ts`; Studio's review of it is the
- * `statementLanguage` member of the engine's row in the grant register, and `tests/unit/lib/agent/agent-manifest.test.ts`
- * holds each legacy row to its provider: an engine has a language exactly when its provider has `queryReadOnly`.
+ * engine's or a provider package's alike; the browser reads the engine's entry in its engine catalog (`servedEngine` in
+ * src/lib/catalog/client-catalog.ts), which carries the grants the posture reads. The statement language an engine
+ * speaks is Studio's grant of the claim its declaration requests, `grants.statementLanguage`
+ * (docs/providers/CONTRACT.md, clause M-83), read through `grantedAgentStatementLanguage` of `languages/client.ts`;
+ * Studio's review of it is the `statementLanguage` member of the engine's row in the grant register, and
+ * `tests/unit/lib/agent/agent-manifest.test.ts` holds each legacy row to its provider: an engine has a language exactly
+ * when its provider has `queryReadOnly`.
  *
  * Every reader here that resolves a language is handed the registry of client facets it reads
  * (`AgentClientPacks`): the server hands its registry composed from the installed catalog (`servedClientPacks` and
@@ -24,7 +25,6 @@
  * and the browser hands its bundled composition (`BUNDLED_CLIENT_PACKS`) until it reads the server's catalog.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import type { AgentGoalVerifierId } from "./goal-verifier";
 import {

@@ -46,7 +46,7 @@ import {
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FORM, type ConnectionFormSpec } from "@/lib/db/connection-form";
-import { type ClientCatalog, requireEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { assertDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 
@@ -363,7 +363,7 @@ export function hostUriSchemes(type: DatabaseType): readonly HostUriScheme[] {
  * Whether this engine's connections may carry an SSH tunnel: true exactly where Studio's grant of its tunnel claim,
  * read from the engine's entry in the page's engine catalog (`grants.sshTunnel`), is null, so the dialog offers a
  * tunnel exactly where core takes one (FND-2 slice 5). Each other engine's grant holds the sentence that says why it
- * takes none. A type the catalog does not serve is refused by name (`requireEngine`).
+ * takes none. A type the catalog does not serve is refused by name (`servedEngine`).
  *
  * One rule, two readers, as the engine's field list is: the connection modal renders the SSH
  * toggle only when this says so, and `buildConnection` writes `sshTunnel` only when this says
@@ -372,5 +372,5 @@ export function hostUriSchemes(type: DatabaseType): readonly HostUriScheme[] {
  * never written onto a connection whose engine takes none, which core would refuse.
  */
 export function offersSshTunnel(catalog: ClientCatalog, type: string): boolean {
-  return requireEngine(catalog, type).grants.sshTunnel === null;
+  return servedEngine(catalog, type).grants.sshTunnel === null;
 }

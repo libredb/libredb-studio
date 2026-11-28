@@ -1,5 +1,5 @@
 import { LockKeyhole } from "lucide-react";
-import { type ClientCatalog, requireEngine } from "@/lib/catalog/client-catalog";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -8,7 +8,7 @@ import type { DatabaseConnection } from "@/lib/types";
  * at all. The connection form does not write `readOnly` on such an engine, so the record answers for it, and no engine
  * is named here.
  *
- * The engine's entry is read first, through `requireEngine`, so a type the catalog does not serve is refused by name
+ * The engine's entry is read first, through `servedEngine`, so a type the catalog does not serve is refused by name
  * whatever the record's `readOnly` says, never read as an engine with a write path.
  *
  * @throws {UnknownProviderError} When the type is absent, not text, or names no engine the catalog serves.
@@ -18,7 +18,7 @@ export function showsReadOnlyMarker(
   catalog: ClientCatalog,
   connection: Pick<DatabaseConnection, "type" | "readOnly">,
 ): boolean {
-  const reach = requireEngine(catalog, connection.type).grants.writeReach;
+  const reach = servedEngine(catalog, connection.type).grants.writeReach;
   return connection.readOnly === true || reach === "none";
 }
 

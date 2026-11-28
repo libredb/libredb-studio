@@ -3,7 +3,7 @@
  * read of an engine (`AgentEngine` in src/lib/agent/agent-manifest.ts), for a legacy engine Studio ships.
  *
  * Studio's source reads no engine this way: the server hands the connection's engine record (`servedEngineRecord`)
- * and the browser reads the engine's entry in its engine catalog (`requireEngine` in src/lib/catalog/client-catalog.ts).
+ * and the browser reads the engine's entry in its engine catalog (`servedEngine` in src/lib/catalog/client-catalog.ts).
  * A test that wants the agent grants of a shipped engine without composing a catalog reads them here.
  */
 import type { AgentEngine } from "@/lib/agent/agent-manifest";
