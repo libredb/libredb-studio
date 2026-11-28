@@ -99,6 +99,12 @@ const ALLOWED: readonly Reader[] = [
     text: 'if (capabilities?.queryLanguage === "json") return "mongodb";',
     owner: "resolveTabType: MongoDB's rung, below the registry record's tabType",
   },
+  {
+    path: "src/lib/db/engine-catalog/projection.ts",
+    text: "binding.queryDialect === null",
+    owner:
+      "clientFactsOf: whether an engine's client facts carry a dialect row at all, read engine-neutrally from its declared binding; the tab type of an engine with none is its query language's (QUERY_LANGUAGE_TAB_TYPES)",
+  },
 ];
 
 /**
