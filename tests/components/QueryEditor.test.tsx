@@ -258,8 +258,13 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
-import { render, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
+import { render as renderBare, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { QueryEditor } from "@/components/QueryEditor";
+import { QueryEditor as PublishedQueryEditor } from "@/exports/components";
+import { ProviderUnavailableError } from "@/lib/db/errors";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import { parseReadRequest } from "@/lib/db/providers/stream/kafka/request";
 import type { MaintenanceType } from "@/lib/db/types";
@@ -3792,7 +3797,7 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
   });
 
-  test("a type id renders the editor", () => {
+  test("a served engine renders the editor", () => {
     const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }));
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
@@ -3801,5 +3806,79 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
       expect.anything(),
       "postgres",
     );
+  });
+
+  test("an engine only refused packages name is refused as unavailable as it renders", () => {
+    const planted = plantedClientCatalog([], ["acmegone"]);
+    const { queryByTestId } = render(editorUnder({ databaseType: "acmegone" as DatabaseType }), {
+      catalog: planted.client,
+    });
+    expect(caught).toHaveLength(1);
+    expect(caught[0]).toBeInstanceOf(ProviderUnavailableError);
+    expect((caught[0] as ProviderUnavailableError).typeId).toBe("acmegone");
+    expect(queryByTestId("mock-monaco-editor")).toBeNull();
+    expect(mockRegisterSQLCompletionProvider).not.toHaveBeenCalled();
+  });
+
+  test("a planted package engine's connection renders the editor, formats its request and hands its text to the run", () => {
+    // The planted id is outside the union, so any read of the grammar, the SQL quoting or the container spelling by
+    // type would refuse it: rendering with its capabilities, formatting and running read none of them for its tab.
+    capturedCommands = [];
+    mockSelectionReturn = null;
+    mockCursorOffset = 0;
+    const planted = plantedEditorEngine();
+    const { tabType, tabEditor } = planted.engine.client.editor;
+    expect(tabEditor.monacoId).toBe("json");
+    const capabilities = { ...defaultCapabilities, queryLanguage: "json" as const, queryDialect: tabType as never };
+    const typed = '{"from":"latest","limit":5}';
+    const onChange = mock(() => {});
+    const runs: string[] = [];
+    const listener = ((event: CustomEvent<{ query: string }>) => {
+      runs.push(event.detail.query);
+    }) as unknown as EventListener;
+    window.addEventListener("execute-query", listener);
+    try {
+      const { queryByTestId, queryByText } = render(
+        editorUnder({
+          databaseType: planted.engine.id as DatabaseType,
+          capabilities,
+          language: "json",
+          value: typed,
+          onChange,
+        }),
+        { catalog: planted.catalog },
+      );
+      expect(caught).toHaveLength(0);
+      expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
+
+      fireEvent.click(queryByText("Format")!);
+      const formatted = JSON.stringify(JSON.parse(typed), null, 2);
+      expect((queryByTestId("mock-monaco-editor") as HTMLTextAreaElement).value).toBe(formatted);
+
+      act(() => {
+        capturedCommands[0]?.handler();
+      });
+      expect(runs).toEqual([formatted]);
+      expect(caught).toHaveLength(0);
+    } finally {
+      window.removeEventListener("execute-query", listener);
+    }
+  });
+
+  test("the published editor renders inside the catalog the library serves", () => {
+    // Rendered with no catalog value above it, as a host renders the published component.
+    const published = (databaseType: unknown) =>
+      React.createElement(
+        RecordingBoundary,
+        { onCaught: (error: unknown) => caught.push(error) },
+        React.createElement(PublishedQueryEditor, createDefaultProps({ databaseType: databaseType as DatabaseType })),
+      );
+    const served = renderBare(published("postgres"));
+    expect(caught).toHaveLength(0);
+    expect(served.queryByTestId("mock-monaco-editor")).not.toBeNull();
+    cleanup();
+
+    renderBare(published("acmefoo"));
+    expect(caughtRefusal()).toEqual(refusalOf("acmefoo"));
   });
 });

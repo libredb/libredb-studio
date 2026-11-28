@@ -21,7 +21,8 @@ import { defineStudioThemes, STUDIO_THEME_DARK, STUDIO_THEME_LIGHT } from "@/lib
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { useMonacoInstance } from "@/hooks/use-monaco-instance";
 import { logger } from "@/lib/logger";
-import { assertConnectionType } from "@/lib/db/type-id";
+import { connectionEngineRefusal, engineRefusalError } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { setLineNumbersPreference, useLineNumbersPreference } from "@/hooks/use-line-numbers-preference";
 import { writeToClipboard } from "@/components/copy-button";
 import { toast } from "sonner";
@@ -53,7 +54,7 @@ export interface QueryEditorRef {
   format: () => void;
 }
 
-interface QueryEditorProps {
+export interface QueryEditorProps {
   /** Initial value for the editor. Changes to this prop will update the editor content. */
   value: string;
   /**
@@ -77,16 +78,17 @@ interface QueryEditorProps {
   onExplain?: () => void;
   language?: EditorLanguage;
   /**
-   * The connected engine, whose grammar decides where a statement ends.
+   * The connected engine, whose grammar decides where a statement of an SQL tab ends.
    *
    * Optional, and a caller that omits it gets the compatibility reading - the same
    * stated default every reader in `src/lib/sql/` applies to a dialect-less call.
-   * A value outside `DatabaseType`, which only a caller outside TypeScript's checks can
-   * pass, is refused by name as the editor renders: it throws `UnknownProviderError`
-   * before any hook or reader runs with it, so the host's error boundary receives it.
-   * It also decides the SQL engine's own identifier quoting that completion writes, so `capabilities` handed without
-   * it are refused the same way, with a sentence that says the call needs the connection's type; with neither, the
-   * editor reads as with no connection open.
+   * A value the page's engine catalog does not serve (`useEngineCatalog`; the published component renders inside the
+   * catalog the library serves) is refused by name as the editor renders: it throws `UnknownProviderError`, or
+   * `ProviderUnavailableError` for an engine only refused packages name, before any hook or reader runs with it, so
+   * the host's error boundary receives it. On an SQL tab it also decides the SQL engine's own identifier quoting that
+   * completion writes, so `capabilities` handed without it are refused the same way, with a sentence that says the
+   * call needs the connection's type; with neither, the editor reads as with no connection open. A tab in another
+   * language reads no grammar and no SQL quoting by it.
    */
   databaseType?: DatabaseType;
   schemaContext?: string;
@@ -165,10 +167,16 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
     },
     ref,
   ) => {
-    // Before every hook and reader, so a refused value never reaches a grammar, a completion or a policy profile
-    // (FND-1), and capabilities without a type never reach completion's quoting. The throw is the same on every render
-    // that has the values, so the hook order never changes.
-    assertConnectionType(databaseType, capabilities);
+    // Before every other hook and reader, so a value the page's catalog does not serve never reaches a grammar, a
+    // completion or a policy profile (FND-1), and capabilities without a type never reach completion's quoting. The
+    // catalog read is the one hook before the throw, and the throw is the same on every render that has the values,
+    // so the hook order never changes.
+    const engineCatalog = useEngineCatalog();
+    const refusal = connectionEngineRefusal(engineCatalog, databaseType, capabilities);
+    if (refusal !== null) throw engineRefusalError(refusal);
+    // The SQL readers by type (the grammar, the SQL quoting and container spelling) run only for an SQL tab: no other
+    // language's completion, formatter or run target reads them.
+    const sqlTab = language === "sql";
     const monaco = useMonacoInstance();
     const editorRef = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null);
     const [hasSelection, setHasSelection] = useState(false);
@@ -353,7 +361,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
         tableItems,
         columnMap,
         allColumns,
-        ...(capabilities === undefined
+        ...(capabilities === undefined || !sqlTab
           ? {}
           : {
               quoteSegment: (segment: string) => quoteIdentifier(segment, databaseType, capabilities),
@@ -362,7 +370,7 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
               containerSpelling: containerSpellingOf(databaseType, capabilities),
             }),
       };
-    }, [parsedSchema, defaultContainer, databaseType, capabilities]);
+    }, [parsedSchema, defaultContainer, databaseType, capabilities, sqlTab]);
 
     // The formatter of the tab's language, from its editor language row: SQL's, the JSON one MongoDB and
     // Kafka share, or none, in which case the toolbar draws no Format button and the shortcut does nothing.
@@ -377,8 +385,9 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       if (formatter === undefined) return;
 
       try {
-        // The connection's grammar names the SQL formatter's language (Snowflake's keeps QUALIFY a clause, SF-041).
-        const formatted = formatter(currentValue, resolveSqlGrammar(databaseType));
+        // The connection's grammar names the SQL formatter's language (Snowflake's keeps QUALIFY a clause,
+        // SF-041); only the SQL formatter reads it.
+        const formatted = formatter(currentValue, sqlTab ? resolveSqlGrammar(databaseType) : undefined);
         editorRef.current.setValue(formatted);
         onChange?.(formatted);
       } catch (e) {
@@ -405,10 +414,12 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
       if (!model) return { query: editorValue, range: null };
 
       // The rule is `runTarget`'s, in `src/lib/sql/run-target.ts`, which the VS Code channel's `query/target` shares.
+      // `selectionTarget` and `cursorTarget` read the grammar only under the `sql` editor language, so another tab's
+      // rule carries the no-connection grammar and no engine's grammar is read for it.
       const rule = {
         editorLanguage: language,
         statementTerminator: capabilities?.statementTerminator,
-        grammar: resolveSqlGrammar(databaseType),
+        grammar: sqlTab ? resolveSqlGrammar(databaseType) : resolveSqlGrammar(),
       };
 
       // 1. A non-blank selection.

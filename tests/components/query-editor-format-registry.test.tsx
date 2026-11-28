@@ -81,7 +81,8 @@ mock.module("@monaco-editor/react", () => ({
 
 mock.module("@/hooks/use-monaco-instance", () => ({ useMonacoInstance: () => null }));
 
-const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { cleanup, fireEvent } = await import("@testing-library/react");
+const { renderWithEngineCatalog: render } = await import("../helpers/engine-catalog");
 const { QueryEditor } = await import("@/components/QueryEditor");
 
 afterEach(() => {

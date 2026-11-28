@@ -6,8 +6,9 @@
  *
  * `EngineCatalogValue` holds one catalog for the components under it, and `useEngineCatalog` reads it. Studio's
  * authenticated pages render `EngineCatalogProvider` (src/components/client-catalog-provider.tsx), which reads
- * GET /api/engines and renders this value once it answers; the published `StudioWorkspace` renders it with the catalog
- * its bundle composes (src/workspace/library-catalog.ts). The context holds no default catalog: a reader rendered
+ * GET /api/engines and renders this value once it answers; the published `StudioWorkspace`, and each published
+ * component that reads the catalog (src/workspace/library-components.tsx), renders it with the catalog its bundle
+ * composes (src/workspace/library-catalog.ts). The context holds no default catalog: a reader rendered
  * outside a value is refused by name, never answered with the bundled set, so a page that does not read the server's
  * catalog cannot pass for one that does. The catalog object is fixed for the life of its value, so an effect that lists
  * it among its dependencies runs as it did before.
