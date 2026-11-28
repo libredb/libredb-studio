@@ -1195,8 +1195,9 @@ const PLANNING_NO_STATEMENT_RULE = [
  * The fence tag is the connection's canonical type-id and not the word `sql`, because
  * something already reads that tag: `rich-text.tsx` decides from it whether to offer
  * the editor hand-off (#389), over the page's engine catalog, where every served
- * engine's id is a fence tag naming it. A tag it does not know costs the user the button. The type-id is a server-side enum, so
- * nothing untrusted is spliced into a sentence the model reads as the server's own.
+ * engine's id is a fence tag naming it. A tag it does not know costs the user the
+ * button. The type-id is a server-side enum, so nothing untrusted is spliced into a
+ * sentence the model reads as the server's own.
  *
  * The closing sentence is item 6's honest limit, made where the claim is made: the
  * inventory records what EXISTS, not what this user's role may select from, so a
@@ -3649,8 +3650,8 @@ export async function runInvestigation(
      *
      * The reading is `readServedPlanStatement`, the same reader `recordPlanStatement` uses, whose
      * refusal is the verifier's (`isPlanRefusal` reads the same scan), so this cannot ask for a
-     * statement the run already wrote: a disagreement between the
-     * notice and the verdict would spend a turn telling a passing run it had failed.
+     * statement the run already wrote: a disagreement between the notice and the verdict would
+     * spend a turn telling a passing run it had failed.
      *
      * THE FIRST ASK IS THE SERVER'S OWN, NOT A PER-MODEL FAVOUR.
      *
