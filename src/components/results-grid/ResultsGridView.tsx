@@ -167,7 +167,7 @@ export interface ResultsGridViewProps {
    * (`ProviderCapabilities.supportsResultPagination`, #816).
    *
    * Gated on `=== true`, so an absent flag hides the control: five providers cannot page
-   * at all — two throw and three answer a page request with page one — and a control that
+   * at all (two throw and three answer a page request with page one), and a control that
    * can only re-fetch what is already on screen is worse than no control (#269's rule).
    */
   supportsResultPagination?: boolean;
@@ -417,13 +417,13 @@ export function ResultsGridView({
    *
    * The table below is built over `filteredRows`, so TanStack's `row.index` is a position
    * in the FILTERED array. A `CellChange` carries that number out of this component, and
-   * `useInlineEditing` uses it to read the row's primary key out of `result.rows` — so with
+   * `useInlineEditing` uses it to read the row's primary key out of `result.rows`, so with
    * a column filter on, an edit was keyed to whatever row happened to sit at the same
    * position in the unfiltered result. The engine accepted it and nothing said a word.
    *
    * Filtering keeps the row objects themselves, so their identity is the map back. With no
    * filter the table's data IS `result.rows`, so the two numbers are the same and the map
-   * is not built at all — it is O(rows) on the thread that draws them, and this grid
+   * is not built at all: it is O(rows) on the thread that draws them, and this grid
    * advertises smooth scrolling through millions.
    */
   const sourceRowIndex = useMemo(() => {
@@ -832,11 +832,11 @@ export function ResultsGridView({
         // A pending change is addressed by its position in `result.rows`, not by the one
         // the filtered table is iterating, so the lookup and the emission below both go
         // through the map rather than through `row.index`.
-        // `row.index` only where it is provably the same number — no filter, so the table
+        // `row.index` only where it is provably the same number: no filter, so the table
         // iterates `result.rows` itself. Under a filter it is the position this map exists
         // to stop using, and falling back to it there would restore the wrong-row write in
         // the one path that reaches the database. Filtering keeps the row objects, so a
-        // miss cannot happen — and if it ever did, -1 addresses no row and the apply
+        // miss cannot happen, and if it ever did, -1 addresses no row and the apply
         // refuses rather than writing somewhere.
         const sourceIndex = resolveSourceIndex(row.original, row.index);
         const pendingChange = getCellChange(sourceIndex, column.id);
@@ -931,7 +931,7 @@ export function ResultsGridView({
 
         // No editor is opened unless editing is on: the commit paths above already
         // required it, so without this a cell offered an input whose edit was
-        // silently discarded — including where the provider declares no inline row
+        // silently discarded, including where the provider declares no inline row
         // editing at all (issue #269).
         const editRefusal = editRefusals.get(column.id);
         if (!editingEnabled || editRefusal !== undefined) {
@@ -1308,7 +1308,7 @@ export function ResultsGridView({
    * One value rather than the same three-way conjunction written out at each use, and
    * that is the whole point: the control and the ordering notice below are two statements
    * about the SAME offer, and written separately they drift. The notice is the one that
-   * goes wrong quietly — an auto-limited unordered result that fits in a single page
+   * goes wrong quietly: an auto-limited unordered result that fits in a single page
    * announces that order across pages is not guaranteed, beside no control, about a page
    * that does not exist.
    *
@@ -1323,7 +1323,7 @@ export function ResultsGridView({
    * Studio will not inject, require or suggest an `ORDER BY` to paginate: on a table of
    * millions of rows a sort can be fatal, and paying for it is the user's call. Without
    * one the engine may return rows that repeat or are skipped between pages. That is
-   * accepted, not blocked — but it must not pretend to be the ordered case.
+   * accepted, not blocked, but it must not pretend to be the ordered case.
    *
    * Unknown statement or grammar, no claim: with no `resultQuery`, or no `resultGrammar` to
    * read it under, the surface cannot read the order, and staying quiet is the guess that

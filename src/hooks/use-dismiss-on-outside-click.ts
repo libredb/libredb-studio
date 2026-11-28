@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
  * Close a popover when the next press lands outside it (#870).
  *
  * Two surfaces in the results grid open a small panel over the rows: the per-column filter
- * in `ResultsGrid` and the column visibility menu in `StatsBar`. Both were dismissed only
+ * in `ResultsGridView` and the column visibility menu in `StatsBar`. Both were dismissed only
  * by pressing their own trigger again, and both cover the rows they sit over, so the one
  * gesture that closed them was also the one gesture the panel hid.
  *

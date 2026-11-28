@@ -9,7 +9,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * WHY A BROWSER IS THE ONLY PLACE THIS CAN BE ASKED. The defect this file holds was invisible to
  * every other layer: the provider answers a column called `address` carrying the register the
  * caller asked for, and the data masking that starred it out runs in the browser
- * (`ResultsGrid` reads the rules through `src/lib/data-masking.ts`). So the provider was right,
+ * (`ResultsGridView` reads the rules through `src/lib/data-masking.ts`). So the provider was right,
  * the integration test was green, the live check was green, and a reader still could not see
  * which register answered. `tests/unit/components/results-grid-masking-exemption.test.ts` holds
  * the decision; this holds what a reader actually sees.

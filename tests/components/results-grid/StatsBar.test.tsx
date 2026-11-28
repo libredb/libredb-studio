@@ -123,7 +123,7 @@ describe("results-grid/StatsBar", () => {
   /**
    * The column count is the entry point to column visibility (#870).
    *
-   * `columnVisibilityFeature` has been registered in `ResultsGrid` with no writer, so the
+   * `columnVisibilityFeature` has been registered in `ResultsGridView` with no writer, so the
    * capability was live and unreachable. It gains its writer here rather than a control of
    * its own: the strip already prints "2 columns", and #816 turned "(more available)" into
    * the load-more button on the same reasoning, so the grid gains no chrome.
@@ -163,7 +163,7 @@ describe("results-grid/StatsBar", () => {
   });
 
   /**
-   * Escape closes it, the way the column filter popover in `ResultsGrid` does.
+   * Escape closes it, the way the column filter popover in `ResultsGridView` does.
    *
    * The menu covers the rows below it while open and is dismissed by clicking the count
    * again, which is the only way out until this listener exists. Measured in the running

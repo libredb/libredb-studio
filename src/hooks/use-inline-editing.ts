@@ -533,7 +533,7 @@ async function keyAddressesOneRow(
 /**
  * The type the engine declared for one column of this result, or `undefined`.
  *
- * `Object.hasOwn` and a `typeof` guard, the way `ResultsGrid` reads the same map: a column
+ * `Object.hasOwn` and a `typeof` guard, the way `ResultsGridView` reads the same map: a column
  * name is arbitrary SQL output, `SELECT 1 AS constructor` is legal, and the map arrives
  * here through `JSON.parse`, so a plain property read would answer `Object.prototype`'s
  * own `constructor` — a function — for a column nothing declared.

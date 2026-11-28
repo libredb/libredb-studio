@@ -792,7 +792,7 @@ The embedded workspace does not ask for the name yet (backlog U217).
 
 ### When the control appears
 
-Three things must all hold, and `ResultsGrid` checks them as one predicate so the control and the
+Three things must all hold, and `ResultsGridView` checks them as one predicate so the control and the
 ordering notice beside it cannot disagree:
 
 | Condition | Where it comes from | Why |

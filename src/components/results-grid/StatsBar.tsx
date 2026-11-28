@@ -40,7 +40,7 @@ const loadMoreLabel = (pageSize: number) => `load ${pageSize} more`;
  * A statement of fact and not a warning: an unordered query paginates, and this is what
  * paging it means. It is not styled as an error and it blocks nothing, because Studio
  * will not inject an `ORDER BY` to prevent the condition and the user may well not care
- * about it. `ResultsGrid` decides when it is shown and will not show it where no next
+ * about it. `ResultsGridView` decides when it is shown and will not show it where no next
  * page can be asked for.
  *
  * A badge rather than a sentence, with the sentence itself on the `title` and in an
@@ -129,7 +129,7 @@ export interface StatsBarProps {
   /**
    * Whether this result is pageable AND its statement carries no `ORDER BY` (#816).
    *
-   * A decision, not the inputs to one. It is made once in `ResultsGrid`, from the same
+   * A decision, not the inputs to one. It is made once in `ResultsGridView`, from the same
    * value that decides whether the load-more control renders, so the notice cannot appear
    * beside a control that is not there.
    */
@@ -137,7 +137,7 @@ export interface StatsBarProps {
   /**
    * The offer of a next page, or absent where there is none (#816).
    *
-   * A decision for the same reason `orderAcrossPagesUnspecified` is: `ResultsGrid` makes
+   * A decision for the same reason `orderAcrossPagesUnspecified` is: `ResultsGridView` makes
    * it once, from the provider's `supportsResultPagination`, the route's `hasMore` and
    * whether this surface will fetch at all. Passing the three inputs here instead would
    * be a second place for them to be combined, and the notice above is the proof that
@@ -157,7 +157,7 @@ export interface StatsBarProps {
   /**
    * The fields currently hidden from the grid, and the writer that flips one (#870).
    *
-   * `columnVisibilityFeature` was registered in `ResultsGrid` with nothing calling
+   * `columnVisibilityFeature` was registered in `ResultsGridView` with nothing calling
    * `toggleVisibility`, so the capability was live and unreachable. The entry point is
    * the column count already printed here, made clickable the way #816 made
    * "(more available)" the load-more control, so the grid gains no chrome for it.
@@ -279,7 +279,7 @@ export function StatsBar({
                 className="hover:text-fg-secondary transition-colors"
                 onClick={() => setColumnMenuOpen((open) => !open)}
                 /*
-                Escape closes it, which is what the column filter popover in `ResultsGrid`
+                Escape closes it, which is what the column filter popover in `ResultsGridView`
                 binds too. Bound on the TRIGGER and not on the wrapping span: the trigger
                 keeps focus while the menu is open so the key lands here anyway, and a
                 span carrying a handler is a `jsx-a11y(no-static-element-interactions)`
@@ -303,7 +303,7 @@ export function StatsBar({
                   editor's stacking context: visible, and with every click swallowed by
                   `.view-lines`. Measured in the running app, not reachable from jsdom,
                   where nothing is mounted above this component. Same direction and the
-                  same `z-30` as the column filter popover in `ResultsGrid`.
+                  same `z-30` as the column filter popover in `ResultsGridView`.
                 */
                   className="absolute top-full left-0 mt-1 z-30 bg-overlay border border-hairline-strong rounded-lg shadow-xl p-1 w-48 max-h-64 overflow-auto"
                 >
@@ -341,7 +341,7 @@ export function StatsBar({
               {/*
               THE COUNT, AND NOT "2 filters" BESIDE IT. Which columns carry a filter is
               already on screen: the funnel in each filtered header renders in `text-brand`
-              while an unfiltered one is invisible until hover (`ResultsGrid`), so the
+              while an unfiltered one is invisible until hover (`ResultsGridView`), so the
               number here only restated what the headers show, in the one strip whose
               width is scarce. The icon on this chip says a filter is active; the text says
               the one thing nothing else does, which is how many rows came through it.

@@ -577,7 +577,7 @@ export function DataCharts({
     [saved, analysis],
   );
 
-  // No config handed in falls back to the SAVED one, as ResultsGrid (`maskingConfig ??
+  // No config handed in falls back to the SAVED one, as ResultsGridView (`maskingConfig ??
   // loadMaskingConfig()`) and the DataProfiler already do: undefined used to read as no
   // masking, and the chart plotted numbers the grid was hiding (#1939, PR #1957 review).
   const resolvedMaskingConfig = maskingConfig ?? loadMaskingConfig();
