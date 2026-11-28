@@ -38,6 +38,7 @@ import { Db2Provider } from "@/lib/db/providers/sql/db2";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { generateImportSQL } from "@/components/DataImportModal";
+import { generatorEngine } from "../helpers/generator-engine";
 
 const CONNECTION: DatabaseConnection = {
   id: "live-db2",
@@ -355,7 +356,7 @@ async function main(): Promise<void> {
       { headers: ["ID", "NAME", "AMT"], rows: [["2", text, "98765.43"]], totalRows: 1 },
       { kind: "existing", path: [SCRATCH, "EDITS"] },
       {},
-      "db2",
+      generatorEngine("db2"),
       provider.getCapabilities(),
     ).split("\n\n");
     for (const statement of statements) await provider.query(statement);

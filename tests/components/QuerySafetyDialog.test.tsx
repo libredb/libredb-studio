@@ -17,6 +17,7 @@ import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-voc
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
+import { generatorEngine } from "../helpers/generator-engine";
 
 function createStreamResponse({
   chunks,
@@ -2035,8 +2036,8 @@ describe("isDangerousQuery", () => {
     ["Update"],
     ["DROP"],
   ])("does not prompt when the tree runs a metric named %s on prometheus", (name) => {
-    const click = generateTableQuery([name], "prometheus", prometheusCapabilities);
-    const buffer = generateSelectQuery([name], [], "prometheus", prometheusCapabilities);
+    const click = generateTableQuery([name], generatorEngine("prometheus"), prometheusCapabilities);
+    const buffer = generateSelectQuery([name], [], generatorEngine("prometheus"), prometheusCapabilities);
     // The premise: the click runs the bare name, and both texts read as a write under SQL.
     expect(click).toBe(name);
     expect(isDangerousQuery(click)).toBe(true);
@@ -2131,8 +2132,8 @@ describe("isDangerousQuery", () => {
   test.each<[string]>([["delete"], ["drop"], ["update"], ["truncate"], ["DROP"]])(
     "does not prompt when the tree reads a topic named %s on kafka",
     (name) => {
-      const click = generateTableQuery([name], "kafka", kafkaCapabilities);
-      const buffer = generateSelectQuery([name], [], "kafka", kafkaCapabilities);
+      const click = generateTableQuery([name], generatorEngine("kafka"), kafkaCapabilities);
+      const buffer = generateSelectQuery([name], [], generatorEngine("kafka"), kafkaCapabilities);
       // The premise: both texts are read requests naming the topic, and neither is a MongoDB command.
       expect(JSON.parse(click).topic).toBe(name);
       expect(JSON.parse(buffer).topic).toBe(name);

@@ -21,7 +21,7 @@ import { defineStudioThemes, STUDIO_THEME_DARK, STUDIO_THEME_LIGHT } from "@/lib
 import { useEffectiveTheme } from "@/hooks/use-effective-theme";
 import { useMonacoInstance } from "@/hooks/use-monaco-instance";
 import { logger } from "@/lib/logger";
-import { connectionEngineRefusal, engineRefusalError } from "@/lib/catalog/client-catalog";
+import { connectionEngineRefusal, engineRefusalError, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { setLineNumbersPreference, useLineNumbersPreference } from "@/hooks/use-line-numbers-preference";
 import { writeToClipboard } from "@/components/copy-button";
@@ -29,7 +29,7 @@ import { toast } from "sonner";
 import { cursorTarget, selectionTarget } from "@/lib/sql/run-target";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
-import { containerSpellingOf, quoteIdentifier } from "@/lib/query-generators";
+import { containerSpellingOf, generatorRefusalFor, quoteIdentifier } from "@/lib/query-generators";
 
 // Serve Monaco from our own origin rather than @monaco-editor/react's jsdelivr default.
 // Runs at module load so it is in place before the first <Editor> mounts.
@@ -357,20 +357,26 @@ export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(
         if (path && path.length > 1) columnMap.set(path.join(".").toLowerCase(), tableColumns);
       });
 
+      // The served engine whose entry completion quotes names by: past the gate above, capabilities come with a type the
+      // page's catalog serves.
+      const engine = capabilities === undefined || !sqlTab ? null : servedEngine(engineCatalog, databaseType);
       return {
         tableItems,
         columnMap,
         allColumns,
-        ...(capabilities === undefined || !sqlTab
+        // An engine whose SQL forms Studio does not run (only a provider package's can name such forms) gets no quoting
+        // and no container spelling, so completion writes each name as the schema spells it, as it does before the
+        // capabilities answer; every generated statement for it is refused by name elsewhere.
+        ...(engine === null || capabilities === undefined || generatorRefusalFor(engine, capabilities) !== null
           ? {}
           : {
-              quoteSegment: (segment: string) => quoteIdentifier(segment, databaseType, capabilities),
+              quoteSegment: (segment: string) => quoteIdentifier(segment, engine, capabilities),
               // Only an engine that spells a container segment itself has one; every other engine
               // keeps writing a qualified name segment by segment.
-              containerSpelling: containerSpellingOf(databaseType, capabilities),
+              containerSpelling: containerSpellingOf(engine, capabilities),
             }),
       };
-    }, [parsedSchema, defaultContainer, databaseType, capabilities, sqlTab]);
+    }, [parsedSchema, defaultContainer, databaseType, capabilities, sqlTab, engineCatalog]);
 
     // The formatter of the tab's language, from its editor language row: SQL's, the JSON one MongoDB and
     // Kafka share, or none, in which case the toolbar draws no Format button and the shortcut does nothing.

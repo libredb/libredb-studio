@@ -15,6 +15,7 @@ import {
 } from "@/lib/query-generators";
 import { rowActionsForKind } from "@/lib/db/object-kinds";
 import { CypherNameError } from "@/lib/db/graph/cypher/quote";
+import { GeneratorRefusedError } from "@/lib/db/query-generators";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -25,17 +26,19 @@ import { holdsAccountWorkspace, workspaceTabsKey } from "@/lib/storage/local-sto
 import { useStableCallback } from "@/hooks/use-stable-callback";
 
 /**
- * The statement `generate` writes, or undefined once a toast has said why there is none.
+ * What `generate` answers, or undefined once a toast has said why there is none.
  *
- * A Cypher name holding a unicode escape cannot be written safely, so the quoting refuses it with a
- * `CypherNameError` (#1295). Thrown out of a click handler, that left the user with no tab and no word;
- * the toast carries the refusal instead, and nothing opens. Any other error is not this one and is raised.
+ * Two refusals are the user's to read rather than a defect: a Cypher name holding a unicode escape cannot be written
+ * safely, so the quoting refuses it with a `CypherNameError` (#1295), and an engine whose SQL generator forms name a
+ * function Studio does not run, which only a provider package's can, is refused with `GeneratorRefusedError` and
+ * Studio's sentence. Thrown out of a click handler, either left the user with no tab and no word; the toast carries
+ * the refusal instead, and nothing opens. Any other error is neither and is raised.
  */
-function generatedOrRefused(generate: () => string): string | undefined {
+function generatedOrRefused<Answer>(generate: () => Answer): Answer | undefined {
   try {
     return generate();
   } catch (error) {
-    if (!(error instanceof CypherNameError)) throw error;
+    if (!(error instanceof CypherNameError || error instanceof GeneratorRefusedError)) throw error;
     toast.error(error.message);
     return undefined;
   }
@@ -486,7 +489,7 @@ export function useTabManager({
       // A group's readable pieces ride on its schema entry, and only the etcd arm reads them (#1089 4.7).
       const generate = (marked: boolean) =>
         capabilities
-          ? generateTableQuery(path, activeConnection?.type, capabilities, columns, {
+          ? generateTableQuery(path, activeEngine ?? undefined, capabilities, columns, {
               readRanges: table?.readRanges,
               ...(marked ? { namesKey: true } : {}),
             })
@@ -496,7 +499,8 @@ export function useTabManager({
        * (`cache:*`). Every other key the key browser opens reads the same with or without it, so it shares
        * the tree's tab, and a tab saved before the mark existed, instead of opening a second one.
        */
-      const marked = namesKey === true && generate(true) !== generate(false);
+      const marked = namesKey === true ? generatedOrRefused(() => generate(true) !== generate(false)) : false;
+      if (marked === undefined) return;
       /*
        * A data tab already open for this object, on this connection, in this database, and still
        * on the statement it was opened with, is FOCUSED and not run again: the rule
@@ -585,7 +589,7 @@ export function useTabManager({
       const scope = { readRanges: table?.readRanges, readOnly: activeConnection?.readOnly === true };
       const newQuery = generatedOrRefused(() =>
         capabilities
-          ? generateSelectQuery(path, columns, activeConnection?.type, capabilities, scope)
+          ? generateSelectQuery(path, columns, activeEngine ?? undefined, capabilities, scope)
           : `SELECT\n${columns.map((c) => `  ${c.name}`).join(",\n") || "  *"}\nFROM ${path.join(".")}\nWHERE 1=1\nLIMIT 100;`,
       );
       if (newQuery === undefined) return;
@@ -613,8 +617,8 @@ export function useTabManager({
     (path: readonly string[]) => {
       const capabilities = metadata?.capabilities;
       if (capabilities === undefined) return;
-      const query = generateCountQuery(path, activeConnection?.type, capabilities);
-      if (query === null) return;
+      const query = generatedOrRefused(() => generateCountQuery(path, activeEngine ?? undefined, capabilities));
+      if (query === undefined || query === null) return;
       const id = newLocalId();
       setTabs((prev) => [
         ...prev,
@@ -629,7 +633,7 @@ export function useTabManager({
       ]);
       setActiveTabId(id);
     },
-    [activeConnection, activeEngine, metadata],
+    [activeEngine, metadata],
   );
 
   /**

@@ -4,8 +4,12 @@ import "../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render as renderBare, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { TestDataGenerator } from "@/components/TestDataGenerator";
+import { TestDataGenerator as PublishedTestDataGenerator } from "@/exports/components";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -1863,5 +1867,51 @@ describe("TestDataGenerator and a databaseType outside the union (FND-1)", () =>
     expect(container.textContent).toContain("INSERT INTO employees");
     expect(queryByTestId("test-data-refusal")).toBeNull();
     expect(queryByTestId("test-data-copy")).not.toBeNull();
+  });
+
+  test("the published TestDataGenerator renders inside the catalog the library serves", () => {
+    // Rendered alone, as a host renders it: no catalog value above it, so it reads the bundled catalog it carries.
+    const published = (databaseType: string) => (
+      <PublishedTestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={["employees"]}
+        tableSchema={schema}
+        databaseType={databaseType}
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
+      />
+    );
+    const served = renderBare(published("postgres"));
+    expect(served.container.textContent).toContain("INSERT INTO employees (email, name, salary)");
+    expect(served.queryByTestId("test-data-refusal")).toBeNull();
+    cleanup();
+
+    const unknown = renderBare(published("acmefoo"));
+    expect(unknown.getByTestId("test-data-refusal").textContent).toBe(
+      `This connection: ${refusalOf("acmefoo").message}`,
+    );
+    expect(unknown.container.textContent).not.toContain("INSERT");
+  });
+
+  test("an engine only refused packages name is refused as unavailable", () => {
+    const { client } = plantedClientCatalog([], ["acmetestgone"]);
+    const { container, getByTestId, queryByTestId } = render(
+      <TestDataGenerator
+        isOpen
+        onClose={mock(() => {})}
+        tablePath={["employees"]}
+        tableSchema={schema}
+        databaseType="acmetestgone"
+        capabilities={postgresCaps}
+        onExecuteQuery={mock(() => {})}
+      />,
+      { catalog: client },
+    );
+    expect(getByTestId("test-data-refusal").textContent).toBe(
+      `This connection: ${unavailableTypeSentence("acmetestgone", [PLANTED_REFUSAL_CODE])}`,
+    );
+    expect(container.textContent).not.toContain("INSERT");
+    expect(queryByTestId("test-data-copy")).toBeNull();
   });
 });

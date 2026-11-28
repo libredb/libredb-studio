@@ -1,3 +1,4 @@
+import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import type { ObjectReadRange, ProviderCapabilities } from "@/lib/db/types";
 import type { ColumnSchema } from "@/lib/types";
 
@@ -88,10 +89,21 @@ export interface SqlFormContext {
 }
 
 /**
- * What one SQL engine writes apart from the shared SQL forms, its row in `SQL_ENGINE_GENERATORS` under the engine's
- * type id, so a connection's forms follow its type and never the port its declaration names. `quote` is the engine's
- * identifier quoting, read after a declared `identifierQuoting`; the forms are optional and each replaces the shared
- * one at its place.
+ * What the generators read of an engine: its id and its catalog entry's SQL generator forms. A served engine of the
+ * browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts) and a server's engine record (`EngineRecord`,
+ * src/lib/db/server-catalog.ts) are each one, so the browser, the server and the VS Code extension's backend hand the
+ * generators the same thing.
+ */
+export interface GeneratorEngine {
+  readonly id: string;
+  readonly client: { readonly sqlGenerators: SqlGeneratorsEntry };
+}
+
+/**
+ * What one SQL engine writes apart from the shared SQL forms, composed from the forms its catalog entry states
+ * (`sqlFormsOf`), so a connection's forms follow its engine and never the port its declaration names. `quote` is the
+ * engine's identifier quoting, read after a declared `identifierQuoting`; the forms are optional and each replaces the
+ * shared one at its place.
  */
 export interface SqlEngineGenerators {
   /** A name quoted for the engine, left bare where it round-trips bare and `always` is false. */

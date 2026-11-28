@@ -10,8 +10,9 @@
  * gives its path.
  *
  * An SQL writing slot is read on `SQL_WRITING`, a migration DDL slot on `MIGRATION_DDL` and an SQL generator slot on
- * `SQL_ENGINE_GENERATORS`, each row of which Studio composes from the engine's declaration, and the census holds the
- * function there to the one Studio's SQL writing, migration DDL or SQL generator function table binds at that slot. An
+ * `SQL_GENERATOR_FORMS`, an engine's SQL forms as `sqlFormsOf` composes them from its catalog entry, each row of which
+ * Studio composes from the engine's declaration, and the census holds the function there to the one Studio's SQL
+ * writing, migration DDL or SQL generator function table binds at that slot. An
  * engine's agent server overlay module is found by the agent leg's triad path,
  * `src/lib/agent/languages/<family>/engines/<type-id>.ts`, the family being the `statementLanguage` member of the
  * engine's legacy row in the grant register, and its slots sit at the same dotted path in the module's overlay and in
@@ -19,7 +20,7 @@
  */
 
 /** The registries whose rows the table names slots of. */
-export type SlotTable = "SQL_WRITING" | "MIGRATION_DDL" | "SQL_ENGINE_GENERATORS" | "AGENT_SERVER_OVERLAY";
+export type SlotTable = "SQL_WRITING" | "MIGRATION_DDL" | "SQL_GENERATOR_FORMS" | "AGENT_SERVER_OVERLAY";
 
 /** One slot: the registry whose row holds it and the dotted path of its member in that row. */
 export interface DeclaredSlot {
@@ -54,10 +55,10 @@ export const DECLARED_SLOTS = Object.freeze({
   dropColumn: { table: "MIGRATION_DDL", path: "dropColumn" },
   modifyColumn: { table: "MIGRATION_DDL", path: "modifyColumn" },
   dropTable: { table: "MIGRATION_DDL", path: "dropTable" },
-  generatorQuote: { table: "SQL_ENGINE_GENERATORS", path: "quote" },
-  generatorTable: { table: "SQL_ENGINE_GENERATORS", path: "table" },
-  generatorSelect: { table: "SQL_ENGINE_GENERATORS", path: "select" },
-  generatorSelectList: { table: "SQL_ENGINE_GENERATORS", path: "selectList" },
+  generatorQuote: { table: "SQL_GENERATOR_FORMS", path: "quote" },
+  generatorTable: { table: "SQL_GENERATOR_FORMS", path: "table" },
+  generatorSelect: { table: "SQL_GENERATOR_FORMS", path: "select" },
+  generatorSelectList: { table: "SQL_GENERATOR_FORMS", path: "selectList" },
   catalogColumns: { table: "AGENT_SERVER_OVERLAY", path: "dialect.catalogRead.compose.columns" },
   catalogRelations: { table: "AGENT_SERVER_OVERLAY", path: "dialect.catalogRead.compose.relations" },
   catalogIndexes: { table: "AGENT_SERVER_OVERLAY", path: "dialect.catalogRead.compose.indexes" },

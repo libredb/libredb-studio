@@ -5,6 +5,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 const KUBECTL: ProviderCapabilities = {
   queryLanguage: "json",
@@ -47,10 +48,12 @@ describe("the kubectl dialect's records", () => {
   });
 
   test("a tree click and Generate Command write one get, never a MongoDB document", () => {
-    expect(generateTableQuery(["shop", "widgets.probe.libredb.dev"], "kubernetes", KUBECTL)).toBe(
+    expect(generateTableQuery(["shop", "widgets.probe.libredb.dev"], generatorEngine("kubernetes"), KUBECTL)).toBe(
       "kubectl get widgets.probe.libredb.dev -n shop",
     );
-    expect(generateSelectQuery(["Cluster", "node/k3d-0"], [], "kubernetes", KUBECTL)).toBe("kubectl get node/k3d-0");
+    expect(generateSelectQuery(["Cluster", "node/k3d-0"], [], generatorEngine("kubernetes"), KUBECTL)).toBe(
+      "kubectl get node/k3d-0",
+    );
   });
 });
 

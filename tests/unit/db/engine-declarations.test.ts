@@ -167,7 +167,7 @@ import { composeStatementRedaction } from "@/lib/db/sql-grammar/statement-redact
 import type { CompletionQuoting, SqlGrammarSpec, SqlRedaction, UpdateTargetGrammar } from "@/lib/db/sql-grammar/types";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
 import type { EditorLanguageContribution } from "@/lib/db/editor-language/types";
-import { SQL_ENGINE_GENERATORS, SQL_GENERATOR_FUNCTIONS, type SqlGeneratorFunctions } from "@/lib/db/query-generators";
+import { SQL_GENERATOR_FUNCTIONS, type SqlGeneratorFunctions, sqlFormsOf } from "@/lib/db/query-generators";
 import type { SqlEngineGenerators } from "@/lib/db/query-generators/types";
 import { SQL_WRITING, SQL_WRITING_FUNCTIONS, type SqlWritingFunctions } from "@/lib/db/sql-writing";
 import type { MetadataKind } from "@/lib/db/redaction/metadata-only";
@@ -512,9 +512,14 @@ function sqlTextNames(d: BundledDeclaration): string[] {
   ];
 }
 
-/** The registry's SQL generator row of `type`, read as an own key; undefined where the engine writes the shared forms. */
+/**
+ * The SQL generator row of `type`'s legacy record, composed from its catalog entry by `sqlFormsOf`; undefined where the
+ * engine writes the shared forms.
+ */
 function sqlGeneratorRow(type: DatabaseType): SqlEngineGenerators | undefined {
-  return Object.hasOwn(SQL_ENGINE_GENERATORS, type) ? SQL_ENGINE_GENERATORS[type] : undefined;
+  const record = LEGACY_ENGINES.get(type);
+  if (record === undefined) throw new Error(`${type}: the legacy adapter serves no record of it`);
+  return sqlFormsOf(record);
 }
 
 /** The shipped engines that speak a statement language, each with the family its legacy register row names. */
@@ -564,7 +569,7 @@ function moduleRow(table: SlotTable, type: DatabaseType): object | undefined {
   const rows: Readonly<Record<SlotTable, () => object | undefined>> = {
     SQL_WRITING: () => SQL_WRITING[type],
     MIGRATION_DDL: () => MIGRATION_DDL[type],
-    SQL_ENGINE_GENERATORS: () => sqlGeneratorRow(type),
+    SQL_GENERATOR_FORMS: () => sqlGeneratorRow(type),
     AGENT_SERVER_OVERLAY: () => (MODULE_AGENT_OVERLAYS.has(type) ? moduleAgentOverlay(type) : undefined),
   };
   return rows[table]();
@@ -3746,7 +3751,7 @@ describe("the census", () => {
     expect(names.filter((name) => !SHIPPED_DATABASE_TYPES.some((type) => fills(type, name)))).toEqual([]);
     expect(names.length).toBe(42);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "MIGRATION_DDL").length).toBe(12);
-    expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_ENGINE_GENERATORS").length).toBe(4);
+    expect(names.filter((name) => DECLARED_SLOTS[name].table === "SQL_GENERATOR_FORMS").length).toBe(4);
     expect(names.filter((name) => DECLARED_SLOTS[name].table === "AGENT_SERVER_OVERLAY").length).toBe(13);
   });
 
@@ -3999,7 +4004,7 @@ describe("the census", () => {
     ).toEqual([]);
   });
 
-  test("sqlGenerators is null exactly where the engine has no SQL_ENGINE_GENERATORS row, and states the row's count expression, COUNT(*) where it has none", () => {
+  test("sqlGenerators is null exactly where the engine has no SQL forms of its own, and states the row's count expression, COUNT(*) where it has none", () => {
     expect(
       differing((type, d) => {
         const row = sqlGeneratorRow(type);
@@ -4023,15 +4028,15 @@ describe("the census", () => {
           const held = valueAt(sqlGeneratorRow(type), path);
           const kind = SQL_GENERATOR_SLOT_KINDS[path];
           const bound = kind === undefined ? undefined : SQL_GENERATOR_FUNCTIONS[kind][type]?.[name];
-          const isSlot = slots[name]?.table === "SQL_ENGINE_GENERATORS" && slots[name]?.path === path;
+          const isSlot = slots[name]?.table === "SQL_GENERATOR_FORMS" && slots[name]?.path === path;
           return isSlot && typeof bound === "function" && bound === held ? [] : [`${type}:${path}=${name}`];
         }),
       ),
     ).toEqual([]);
-    expect(sorted(Object.keys(SQL_GENERATOR_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_ENGINE_GENERATORS")));
+    expect(sorted(Object.keys(SQL_GENERATOR_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_GENERATOR_FORMS")));
     // Vacuity: the schema states every SQL generator slot of the table as a function member, and each form other than
     // the quoting is named on one row and null on another.
-    expect(sorted(SQL_GENERATORS_FUNCTION_PATHS)).toEqual(sorted(tablePaths("SQL_ENGINE_GENERATORS")));
+    expect(sorted(SQL_GENERATORS_FUNCTION_PATHS)).toEqual(sorted(tablePaths("SQL_GENERATOR_FORMS")));
     const segments = SHIPPED_DATABASE_TYPES.flatMap((type) => {
       const segment = declared(type).sqlGenerators;
       return segment === null ? [] : [segment];
@@ -4046,7 +4051,7 @@ describe("the census", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         functionPaths(sqlGeneratorRow(type), "").flatMap((path) => {
-          const name = slotNameAt("SQL_ENGINE_GENERATORS", path);
+          const name = slotNameAt("SQL_GENERATOR_FORMS", path);
           return name !== undefined && valueAt(declared(type).sqlGenerators, path) === name ? [] : [`${type}:${path}`];
         }),
       ),

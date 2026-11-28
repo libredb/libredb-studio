@@ -4,7 +4,8 @@ import "../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, within, fireEvent, act, waitFor } from "@testing-library/react";
+import { cleanup, within, fireEvent, act, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { DataImportModal, IMPORT_NO_TARGET } from "@/components/DataImportModal";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";

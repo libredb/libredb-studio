@@ -334,6 +334,7 @@ import type { QueryTab } from "@/lib/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree";
 import { generateTableQuery } from "@/lib/query-generators";
 import { DEFAULT_MASKING_CONFIG } from "@/lib/data-masking";
+import { generatorEngine } from "../helpers/generator-engine";
 
 const { StudioWorkspace, IMPORT_WITHOUT_CONNECTION_SENTENCE } = await import("@/workspace/StudioWorkspace");
 
@@ -1335,7 +1336,7 @@ describe("StudioWorkspace", () => {
       // The generator the tab manager runs, fed the metadata this shell actually
       // passed it: with `null` it fell through to `SELECT * FROM user:* LIMIT 50;`.
       const capabilities = (capturedTabManagerArgs.metadata as ProviderMetadata).capabilities;
-      const query = generateTableQuery(["user:*"], "redis", capabilities, []);
+      const query = generateTableQuery(["user:*"], generatorEngine("redis"), capabilities, []);
       expect(query.startsWith("SCAN ")).toBe(true);
       expect(query).not.toContain("SELECT");
     });

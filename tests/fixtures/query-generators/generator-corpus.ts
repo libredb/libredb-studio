@@ -31,6 +31,7 @@ import {
 } from "@/lib/query-generators";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const PATHS: readonly (readonly string[])[] = [
   [],
@@ -197,23 +198,24 @@ function attempt(generate: () => unknown): unknown {
 
 /** Every answer for one declaration read under `type`, in a fixed order. */
 function answers(type: DatabaseType | undefined, caps: ProviderCapabilities): unknown[] {
+  const engine = type === undefined ? undefined : generatorEngine(type);
   const out: unknown[] = [];
   for (const name of NAMES) {
-    out.push(attempt(() => quoteIdentifier(name, type, caps)));
-    out.push(attempt(() => quoteIdentifier(name, type, caps, { always: true })));
-    out.push(attempt(() => quoteTypedName(name, type, caps)));
+    out.push(attempt(() => quoteIdentifier(name, engine, caps)));
+    out.push(attempt(() => quoteIdentifier(name, engine, caps, { always: true })));
+    out.push(attempt(() => quoteTypedName(name, engine, caps)));
   }
   for (const path of PATHS) {
-    out.push(attempt(() => quoteObjectPath(path, type, caps)));
-    out.push(attempt(() => quoteObjectPath(path, type, caps, { always: true })));
-    out.push(attempt(() => generateCountQuery(path, type, caps)));
+    out.push(attempt(() => quoteObjectPath(path, engine, caps)));
+    out.push(attempt(() => quoteObjectPath(path, engine, caps, { always: true })));
+    out.push(attempt(() => generateCountQuery(path, engine, caps)));
     for (const columns of COLUMN_SETS) {
       for (const scope of SCOPES) {
-        out.push(attempt(() => generateTableQuery(path, type, caps, columns, scope)));
-        out.push(attempt(() => generateSelectQuery(path, columns, type, caps, scope)));
+        out.push(attempt(() => generateTableQuery(path, engine, caps, columns, scope)));
+        out.push(attempt(() => generateSelectQuery(path, columns, engine, caps, scope)));
       }
     }
-    out.push(attempt(() => generateTableQuery(path, type, caps)));
+    out.push(attempt(() => generateTableQuery(path, engine, caps)));
     for (const action of ROW_ACTIONS) {
       out.push(attempt(() => generateRowActionQuery(path, action, caps, { kind: "Pod" })));
       out.push(attempt(() => generateRowActionQuery(path, action, caps, { kind: "Deployment", readOnly: true })));

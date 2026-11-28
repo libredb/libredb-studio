@@ -477,7 +477,7 @@ export class TrinoProvider extends SQLBaseProvider {
       // well-known HTTPS port would send credentials somewhere nothing is listening.
       defaultPort: this.dialect.defaultPort,
       // Declared so a later edit of the query generators' default cannot move it:
-      // Trino has no row of its own in `SQL_ENGINE_GENERATORS`. Trino quotes identifiers
+      // Trino's declaration states no SQL generator forms of its own. Trino quotes identifiers
       // with `"` and a backtick is not a quote character at all in its grammar.
       identifierQuoting: "double",
       // Measured: `SELECT 1;` is a syntax error. The terminator is not in the

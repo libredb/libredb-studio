@@ -19,6 +19,7 @@ import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import { rabbitmqConnection } from "../../../helpers/rabbitmq-connection";
+import { generatorEngine } from "../../../helpers/generator-engine";
 
 describe("the generators", () => {
   test("the click reads the last chunk, Generate Read Request the first message, 50 rows each", () => {
@@ -69,10 +70,10 @@ describe("the rabbitmq dialect's records", () => {
   });
 
   test("a tree click and Generate Read Request reach the provider's generators through the registry", () => {
-    expect(generateTableQuery(["billing", "audit"], "rabbitmq", RABBITMQ)).toBe(
+    expect(generateTableQuery(["billing", "audit"], generatorEngine("rabbitmq"), RABBITMQ)).toBe(
       rabbitmqTableQuery(["billing", "audit"]),
     );
-    expect(generateSelectQuery(["billing", "audit"], [], "rabbitmq", RABBITMQ)).toBe(
+    expect(generateSelectQuery(["billing", "audit"], [], generatorEngine("rabbitmq"), RABBITMQ)).toBe(
       rabbitmqSelectQuery(["billing", "audit"]),
     );
   });

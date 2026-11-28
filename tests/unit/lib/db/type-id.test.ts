@@ -8,7 +8,6 @@ import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
 import {
   ABSENT_TYPE_SENTENCE,
   assertDatabaseType,
-  connectionTypeRefusal,
   isDatabaseType,
   MALFORMED_TYPE_SENTENCE,
   quoteTypeId,
@@ -166,32 +165,11 @@ describe("assertDatabaseType", () => {
   });
 });
 
-describe("connectionTypeRefusal", () => {
-  // A connection's declaration, as a host hands it to a published component beside the connection's type.
-  const CAPABILITIES = { queryLanguage: "sql" };
-
-  test("capabilities without a type are refused as absent, with the sentence that the call needs the connection's type", () => {
-    expect(connectionTypeRefusal(undefined, CAPABILITIES)).toEqual({
-      reason: "absent",
-      sentence: UNTYPED_CAPABILITIES_SENTENCE,
-    });
+describe("UNTYPED_CAPABILITIES_SENTENCE", () => {
+  test("says the call needs the connection's type beside its capabilities", () => {
     expect(UNTYPED_CAPABILITIES_SENTENCE).toBe(
       "This connection's capabilities were handed over without its type, and the call needs the connection's type (databaseType) to write for its engine.",
     );
-  });
-
-  test("neither a type nor capabilities is no connection, and is not refused", () => {
-    expect(connectionTypeRefusal(undefined, undefined)).toBeNull();
-  });
-
-  test("a type id is not refused, with capabilities or before they load", () => {
-    expect(connectionTypeRefusal("mysql", CAPABILITIES)).toBeNull();
-    expect(connectionTypeRefusal("mysql", undefined)).toBeNull();
-  });
-
-  test.each(OUTSIDE_THE_UNION)("refuses %s as typeIdRefusal does, with capabilities or without", (_label, value) => {
-    expect(connectionTypeRefusal(value, CAPABILITIES)).toEqual(typeIdRefusal(value));
-    expect(connectionTypeRefusal(value, undefined)).toEqual(typeIdRefusal(value));
   });
 });
 

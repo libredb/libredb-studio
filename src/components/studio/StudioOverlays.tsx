@@ -11,6 +11,8 @@ import { CreateTableModal } from "@/components/CreateTableModal";
 import { ChunkBoundary } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { quoteObjectPath, quoteTypedName } from "@/lib/query-generators";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { Trash2 } from "lucide-react";
 import {
   AlertDialog,
@@ -112,6 +114,9 @@ export function StudioOverlays({
   hasResult,
   onOpenAgent,
 }: StudioOverlaysProps) {
+  // The active connection's served engine, whose catalog entry the create-table names are quoted by.
+  const engineCatalog = useEngineCatalog();
+  const activeEngine = activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type);
   const deleteConnectionName =
     connections.find((connection) => connection.id === pendingDeleteConnectionId)?.name || "This connection";
 
@@ -139,11 +144,11 @@ export function StudioOverlays({
         container={createTableContainer}
         capabilities={capabilities}
         names={
-          activeConnection === null || capabilities === undefined
+          activeEngine === null || capabilities === undefined
             ? undefined
             : {
-                typed: (name) => quoteTypedName(name, activeConnection.type, capabilities),
-                container: (path) => quoteObjectPath(path, activeConnection.type, capabilities),
+                typed: (name) => quoteTypedName(name, activeEngine, capabilities),
+                container: (path) => quoteObjectPath(path, activeEngine, capabilities),
               }
         }
       />

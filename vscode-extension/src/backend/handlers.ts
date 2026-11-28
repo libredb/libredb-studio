@@ -644,9 +644,15 @@ export function createHandlers(
           }
           try {
             return {
-              statement: generateTableQuery(object.path, provider.type, capabilities, columns, {
-                readRanges: object.readRanges,
-              }),
+              statement: generateTableQuery(
+                object.path,
+                servedEngineRecord(record.connection.type),
+                capabilities,
+                columns,
+                {
+                  readRanges: object.readRanges,
+                },
+              ),
             };
           } catch (error) {
             throw refusal(500, "INTERNAL_ERROR", (error as Error).message);

@@ -24,6 +24,10 @@ import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseri
 import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
 import { CypherNameError } from "@/lib/db/graph/cypher/quote";
 import type { generateRowActionQuery } from "@/lib/query-generators";
+import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { writtenRequest } from "@/lib/db/query-generators/request-template";
+import { offersCountQuery } from "@/lib/db/types";
+import { plantedSqlEngines } from "../helpers/generator-engine";
 
 // Helper to create a minimal connection
 function makeConnection(overrides: Partial<DatabaseConnection> = {}): DatabaseConnection {
@@ -3203,5 +3207,69 @@ describe("the tab type from the engine catalog", () => {
       ...Array.from({ length: 5 }, () => other.client.editor.tabType),
     ]);
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
+  });
+});
+
+/**
+ * The generators read the active engine's catalog entry, never its type (#2677): a package engine's dialect writes its
+ * request templates whatever SQL forms its entry states, and an engine whose forms name functions Studio does not run
+ * opens no tab, and one toast carries Studio's sentence.
+ */
+describe("the generators read the active engine's catalog entry", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mockToastDefault.mockClear();
+    mockToastError.mockClear();
+  });
+
+  test("a package engine's tree click and Generate Query write its dialect's template", async () => {
+    const planted = plantedEditorEngine();
+    const row = planted.engine.client.editor.dialect;
+    if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+        }),
+      { catalog: planted.catalog },
+    );
+    act(() => result.current.handleTableClick(["c0", "orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["c0", "orders"]));
+    expect(result.current.tabs.slice(1).map((tab) => tab.query)).toEqual([
+      writtenRequest(row.generators.table, ["c0", "orders"]),
+      writtenRequest(row.generators.select, ["c0", "orders"]),
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
+  });
+
+  test("an engine whose SQL forms Studio does not run opens no tab, and says why", async () => {
+    const { catalog, named } = plantedSqlEngines();
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: named.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: named.capabilities },
+          schema: [],
+        }),
+      { catalog },
+    );
+    // Vacuity: the composed capabilities offer Generate Count Query, so the count reaches the forms as well.
+    expect(offersCountQuery(named.capabilities)).toBe(true);
+    act(() => result.current.handleTableClick(["app", "Orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["app", "Orders"]));
+    act(() => result.current.handleGenerateCount(["app", "Orders"]));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      SQL_GENERATORS_REFUSED_SENTENCE,
+      SQL_GENERATORS_REFUSED_SENTENCE,
+      SQL_GENERATORS_REFUSED_SENTENCE,
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(executeFn).not.toHaveBeenCalled();
   });
 });

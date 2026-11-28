@@ -23,7 +23,9 @@ import { rowWritableObjects, type DetailedObject } from "@/lib/db/detailed-objec
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { declaredKinds } from "@/lib/db/object-kinds";
-import { quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
+import { type GeneratorEngine, quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { quoteLiteral } from "@/lib/sql/values";
 import type { CsvDelimiter } from "@/lib/export/csv";
 
@@ -184,18 +186,14 @@ export type ImportTarget =
  */
 function targetIdentifier(
   target: ImportTarget,
-  dialect: DatabaseType | undefined,
+  engine: GeneratorEngine | undefined,
   capabilities: ProviderCapabilities | undefined,
 ): string {
   if (target.kind === "new") {
     const name = target.name || "imported_data";
-    return capabilities === undefined
-      ? name
-      : quoteObjectPath(name.split("."), dialect, capabilities, { always: true });
+    return capabilities === undefined ? name : quoteObjectPath(name.split("."), engine, capabilities, { always: true });
   }
-  return capabilities === undefined
-    ? objectPathLabel(target.path)
-    : quoteObjectPath(target.path, dialect, capabilities);
+  return capabilities === undefined ? objectPathLabel(target.path) : quoteObjectPath(target.path, engine, capabilities);
 }
 
 /**
@@ -212,10 +210,10 @@ function targetIdentifier(
  */
 function newColumnIdentifier(
   name: string,
-  dialect: DatabaseType | undefined,
+  engine: GeneratorEngine | undefined,
   capabilities: ProviderCapabilities | undefined,
 ): string {
-  return capabilities === undefined ? name : quoteIdentifier(name, dialect, capabilities, { always: true });
+  return capabilities === undefined ? name : quoteIdentifier(name, engine, capabilities, { always: true });
 }
 
 /**
@@ -257,7 +255,7 @@ export function generateImportSQL(
   parsedData: ParsedData | null,
   target: ImportTarget | null,
   columnMapping: Record<string, string>,
-  dialect?: DatabaseType,
+  engine?: GeneratorEngine,
   capabilities?: ProviderCapabilities,
 ): string {
   if (!parsedData) return "";
@@ -270,7 +268,9 @@ export function generateImportSQL(
     throw new Error("This connection's engine declares no create-table, so an import cannot create its target table.");
   }
 
-  const tableName = targetIdentifier(target, dialect, capabilities);
+  const tableName = targetIdentifier(target, engine, capabilities);
+  // The cells' literals are still written by the engine's type id: its SQL writing is not yet read from its entry.
+  const dialect = engine?.id as DatabaseType | undefined;
   const createNewTable = target.kind === "new";
 
   const statements: string[] = [];
@@ -285,7 +285,7 @@ export function generateImportSQL(
   // CREATE TABLE if new
   if (createNewTable) {
     const colDefs = parsedData.headers.map((h, idx) => {
-      const colName = newColumnIdentifier(columnMapping[h] || h, dialect, capabilities);
+      const colName = newColumnIdentifier(columnMapping[h] || h, engine, capabilities);
       return `  ${colName} ${columnTypes[idx]}`;
     });
     statements.push(`CREATE TABLE ${tableName} (\n${colDefs.join(",\n")}\n);`);
@@ -294,7 +294,7 @@ export function generateImportSQL(
   // INSERT statements, in groups of 100 rows, or one row each where the engine's INSERT takes
   // a single row (CQL, #1410).
   const mappedHeaders = parsedData.headers.map((h) =>
-    createNewTable ? newColumnIdentifier(columnMapping[h] || h, dialect, capabilities) : columnMapping[h] || h,
+    createNewTable ? newColumnIdentifier(columnMapping[h] || h, engine, capabilities) : columnMapping[h] || h,
   );
   const batchSize = capabilities?.supportsMultiRowInsert === false ? 1 : 100;
 
@@ -336,6 +336,10 @@ export function DataImportModal({
   databaseType,
   capabilities,
 }: DataImportModalProps) {
+  // The connection's served engine, whose catalog entry the import's names are quoted by: the modal opens only on an
+  // active connection, which the connection manager decided against the page's catalog before it opened.
+  const engineCatalog = useEngineCatalog();
+  const engine = databaseType === undefined ? undefined : servedEngine(engineCatalog, databaseType);
   const [step, setStep] = useState<ImportStep>("upload");
   const [parsedData, setParsedData] = useState<ParsedData | null>(null);
   const [fileName, setFileName] = useState("");
@@ -457,15 +461,8 @@ export function DataImportModal({
     : selectedTarget && { kind: "existing", path: selectedTarget.path };
 
   const generatedSQL = useMemo(
-    () =>
-      generateImportSQL(
-        parsedData,
-        importTarget,
-        columnMapping,
-        databaseType as DatabaseType | undefined,
-        capabilities,
-      ),
-    [parsedData, importTarget, columnMapping, databaseType, capabilities],
+    () => generateImportSQL(parsedData, importTarget, columnMapping, engine, capabilities),
+    [parsedData, importTarget, columnMapping, engine, capabilities],
   );
 
   /**

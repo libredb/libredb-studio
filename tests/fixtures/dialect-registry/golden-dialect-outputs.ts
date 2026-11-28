@@ -19,6 +19,7 @@ import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-langu
 import { generateCountQuery, generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 /** Two columns, so a projection has something to name and a Redis key no sampled type. */
 const COLUMNS: ColumnSchema[] = [
@@ -59,9 +60,11 @@ export async function goldenDialectOutputs(): Promise<string> {
         offersColumnProfiling: offersColumnProfiling(caps),
         offersCodeGeneration: offersCodeGeneration(caps),
         offersCountQuery: offersCountQuery(caps),
-        tableQuery: attempt(() => generateTableQuery(PATH, type, caps, COLUMNS, { readOnly: false })),
-        selectQuery: attempt(() => generateSelectQuery(PATH, COLUMNS, type, caps, { readOnly: false })),
-        countQuery: attempt(() => generateCountQuery(PATH, type, caps)),
+        tableQuery: attempt(() => generateTableQuery(PATH, generatorEngine(type), caps, COLUMNS, { readOnly: false })),
+        selectQuery: attempt(() =>
+          generateSelectQuery(PATH, COLUMNS, generatorEngine(type), caps, { readOnly: false }),
+        ),
+        countQuery: attempt(() => generateCountQuery(PATH, generatorEngine(type), caps)),
       };
     }
   } finally {

@@ -240,7 +240,7 @@ describe("DuckDBProvider capabilities", () => {
   });
 
   test("declares double-quote identifier quoting rather than relying on the generators' default", () => {
-    // DuckDB has no row of its own in `SQL_ENGINE_GENERATORS`, so the declaration is
+    // DuckDB's declaration states no SQL generator forms of its own, so the declaration is
     // what pins its quoting against a later edit of the default.
     expect(capabilities.identifierQuoting).toBe("double");
   });

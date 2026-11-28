@@ -36,6 +36,7 @@ import { errorKind, errorOutcome } from "@/lib/db/error-record";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const statementRead = legacyRegisterTable("statementRead");
 
@@ -1831,8 +1832,10 @@ describe("OracleProvider", () => {
       // The polarity of this guard is unchanged: no trailing `;`, because that is what
       // Oracle answers ORA-00933 for. What moved is the row bound, which #816 took out of
       // the generated text and into the `limit` execution option.
-      expect(generateTableQuery(["APP", "APP_CUSTOMERS"], "oracle", caps)).toBe("SELECT * FROM APP.APP_CUSTOMERS");
-      expect(generateSelectQuery(["APP", "APP_CUSTOMERS"], [], "oracle", caps)).toBe(
+      expect(generateTableQuery(["APP", "APP_CUSTOMERS"], generatorEngine("oracle"), caps)).toBe(
+        "SELECT * FROM APP.APP_CUSTOMERS",
+      );
+      expect(generateSelectQuery(["APP", "APP_CUSTOMERS"], [], generatorEngine("oracle"), caps)).toBe(
         "SELECT\n  *\nFROM APP.APP_CUSTOMERS\nWHERE 1=1\nFETCH FIRST 100 ROWS ONLY",
       );
     });

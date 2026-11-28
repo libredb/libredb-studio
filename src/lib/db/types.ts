@@ -1596,7 +1596,7 @@ export interface ProviderCapabilities {
    * How this engine quotes an identifier in what the query generators write, where it is not the default.
    *
    * The generators answer in this order: a query language that spells names its own way, this declaration, the
-   * engine's own row in `SQL_ENGINE_GENERATORS` under the connection's type id, and the default, under which an
+   * engine's own quoting from the SQL generator forms its catalog entry states, and the default, under which an
    * unquoted name folds to lower case.
    * Elasticsearch and OpenSearch share one provider and disagree about the quote character, which is why the search
    * provider declares it per product: on OpenSearch 3.8.0 a double-quoted identifier is a STRING LITERAL, so

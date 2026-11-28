@@ -23,6 +23,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
 import { admittedManifest, type EditableEngine } from "../../helpers/package-catalog";
+import { generatorEngine } from "../../helpers/generator-engine";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -136,8 +137,8 @@ describe("a dialect's request templates", () => {
         expect(generators.table(at, undefined, undefined)).toBe(table);
         expect(generators.select(at, [], undefined)).toBe(select);
         for (const engine of engines) {
-          expect(generateTableQuery([...at], engine, capabilities)).toBe(table);
-          expect(generateSelectQuery([...at], [], engine, capabilities)).toBe(select);
+          expect(generateTableQuery([...at], generatorEngine(engine), capabilities)).toBe(table);
+          expect(generateSelectQuery([...at], [], generatorEngine(engine), capabilities)).toBe(select);
         }
       }
     }
