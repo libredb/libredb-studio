@@ -1094,13 +1094,36 @@ describe("the record readers on a provider package's engine", () => {
     const plain = hooksFor(REST);
     const before = factory.getProviderCacheStats().size;
 
+    // Capabilities composed from the record: its editor facts, its declared model in the capability form, and every
+    // other member at the value under which its reader offers nothing.
+    const notOffered = {
+      queryLanguage: "sql",
+      supportsExplain: false,
+      supportsExternalQueryLimiting: false,
+      supportsMaintenance: false,
+      maintenanceOperations: [],
+      supportsConnectionString: false,
+      defaultPort: null,
+      schemaRefreshPattern: "(?!)",
+      supportsColumnProfiling: false,
+      supportsSqlFormat: false,
+      supportsQueryCancel: false,
+    };
     expect(await post("provider-meta", { connection: connectionOf(MODELLED) })).toEqual({
       status: 200,
-      body: { engine: { id: MODELLED, displayName: expect.any(String) }, objectModel: DECLARED_MODEL },
+      body: {
+        engine: { id: MODELLED, displayName: expect.any(String) },
+        objectModel: DECLARED_MODEL,
+        capabilities: {
+          ...notOffered,
+          containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
+          objectKinds: [{ id: "item", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true }],
+        },
+      },
     });
     expect(await post("provider-meta", connectionOf(REST))).toEqual({
       status: 200,
-      body: { engine: { id: REST, displayName: expect.any(String) }, objectModel: null },
+      body: { engine: { id: REST, displayName: expect.any(String) }, objectModel: null, capabilities: notOffered },
     });
     // The record's body is read without opening a session or keeping a cache entry.
     expect([names(seen), names(plain), factory.getProviderCacheStats().size]).toEqual([[], [], before]);

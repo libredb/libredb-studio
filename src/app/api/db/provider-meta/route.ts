@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readProviderDeclarations } from "@/lib/db";
 import { createErrorResponse } from "@/lib/api/errors";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { assertOpenable } from "@/lib/db/open-check";
 import { connectionTextScrub, type ProviderTextScrub } from "@/lib/db/operations/provider-text";
 import { declaredSessionModel, legacyConnection, legacyProviderType } from "@/lib/db/server-catalog";
@@ -18,11 +19,12 @@ export const dynamic = "force-dynamic";
  * The connection resolves for any engine the server serves (`resolveServedConnection`). A record that offers
  * connection declarations (`EngineOffers.connectionDeclarations`), a legacy engine's, answers its provider's
  * capabilities and labels. Any other, a provider package's engine, answers its record's body instead,
- * `{ engine: { id, displayName }, objectModel }`: the object model its declared session states, null where it states
- * none (`declaredSessionModel`), with no capabilities, labels or cancel offer, which only an opened session states
- * (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after core's open check
- * refuses by name, not-sent, a connection it could never open. The server serves the browser a package's engine at
- * `GET /api/engines` (src/app/api/engines/route.ts), not in this body.
+ * `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
+ * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record and
+ * that model, every member its record does not state at the value under which its reader offers nothing, cancel among
+ * them, with no labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
+ * core's open check refuses by name, not-sent, a connection it could never open. The server serves the browser a
+ * package's engine at `GET /api/engines` (src/app/api/engines/route.ts), not in this body.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of body parsing: an unauthenticated caller no longer gets a body parsed on its
@@ -56,9 +58,11 @@ export async function POST(req: NextRequest) {
       // Core's checks of any open, to their declarations step: a connection core could never open is refused by name
       // before anything of the engine is answered, as a legacy record's declarations read refuses it.
       assertOpenable(engine, named, editorExecutionContext(guard.session, named), "declarations");
+      const objectModel = declaredSessionModel(engine);
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
-        objectModel: declaredSessionModel(engine),
+        objectModel,
+        capabilities: recordCapabilities(engine, objectModel),
       });
     }
     const connection = legacyConnection(engine, named);

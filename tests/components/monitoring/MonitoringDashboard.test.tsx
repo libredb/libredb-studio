@@ -258,6 +258,8 @@ import type { DatabaseType } from "@/lib/types";
 // hoisted and evaluate the real tab modules, poisoning coverage with all-zero
 // records for files this test never exercises.
 const { MonitoringDashboard } = await import("@/components/monitoring/MonitoringDashboard");
+const { packageEngineCapabilities } = await import("../../helpers/package-engine-capabilities");
+const { maintenanceControl, offersSessionTermination } = await import("@/lib/db/types");
 
 // =============================================================================
 // MonitoringDashboard Tests
@@ -736,6 +738,50 @@ describe("MonitoringDashboard", () => {
 
     const capabilities = sessionsTabProps.at(-1)?.capabilities as { maintenanceOperations: string[] };
     expect(capabilities.maintenanceOperations).toEqual(["analyze"]);
+  });
+});
+
+describe("MonitoringDashboard on a provider package's engine", () => {
+  beforeEach(() => {
+    mockUseMonitoringData.mockImplementation(monitoringDataDefaults);
+    selectCallbacks.clear();
+    currentRole = "admin";
+  });
+
+  afterEach(() => {
+    cleanup();
+    currentCapabilities = mockCapabilities;
+  });
+
+  test("a provider package's engine's composed capabilities render the dashboard with no maintenance action", async () => {
+    const composed = packageEngineCapabilities();
+    currentCapabilities = composed as unknown as Record<string, unknown>;
+    const openTab = async (name: string) => {
+      const user = userEvent.setup();
+      let view: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<MonitoringDashboard />);
+      });
+      const trigger = Array.from(view!.container.querySelectorAll('[role="tab"]')).find((t) =>
+        t.textContent?.includes(name),
+      ) as HTMLElement;
+      await user.click(trigger);
+      cleanup();
+    };
+    sessionsTabProps.length = 0;
+    tablesTabProps.length = 0;
+    await openTab("Sessions");
+    await openTab("Tables");
+
+    for (const props of [sessionsTabProps.at(-1), tablesTabProps.at(-1)]) {
+      const handed = props?.capabilities as typeof composed;
+      expect(handed).toEqual(composed);
+      // No session is offered Terminate, and no maintenance control is offered anywhere.
+      expect(offersSessionTermination(handed)).toBe(false);
+      for (const placement of ["perEntity", "global"] as const) {
+        expect(maintenanceControl(handed, "analyze", placement).offered).toBe(false);
+      }
+    }
   });
 });
 
