@@ -378,7 +378,7 @@ A gate or a proof names a module by its path from the package root, under `src/`
 ### M-62 (normative): The metadata-only answer and the inline edit refusal
 
 `metadataOnly` lists each operation the metadata-only read permits, once, in the provider's order, with its columns, each once within its operation, and the kind of fact each holds; it is null where the provider answers as it reads.
-Where `metadataOnly` is not null, core refuses a read-only execute answer whose columns are not one stated operation's columns in order, or whose cell is neither null nor of its column's kind, as the package's defect.
+Where `metadataOnly` is not null, core refuses a read-only execute answer whose columns are not one stated operation's columns in order, or whose cell is neither null nor of its column's kind, as the package's defect, and answers an admitted one under the stated operation's column names with no column type.
 `inlineEditRefusedColumns` is a type pattern that compiles with no flag and the reason a refused cell shows, or null.
 
 ### M-63 (informative): Facts a provider answers per connection

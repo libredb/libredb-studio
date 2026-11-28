@@ -829,7 +829,33 @@ describe("a package's metadata-only answer (clause M-62)", () => {
     expect(Object.isFrozen(held.page.rows[0])).toBe(true);
     first[0] = marker();
     expect(held.page.rows[0]).toEqual(["a", 1, true]);
+    // The record names the declared operation's columns, never the package's column objects.
+    expect(held.metadataColumns).toEqual(names);
+    expect(Object.isFrozen(held.metadataColumns)).toBe(true);
     held.release();
+
+    // A package that renames its column during the pump, after the column check, is answered the declared names.
+    const renamed = rowPerPull(names, [["a", 1, true]]);
+    const pull = renamed.source.next;
+    const renamedName = marker();
+    const renaming: ResultSource = {
+      ...renamed.source,
+      next: (limit) => {
+        (renamed.source.columns[0] as { name: string }).name = renamedName;
+        return pull(limit);
+      },
+    };
+    const late = await run(
+      session(() => answerOf([renaming])),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    if (late.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(late)}`);
+    expect(renamed.source.columns[0]?.name).toBe(renamedName);
+    expect(late.metadataColumns).toEqual(names);
+    late.release();
 
     const planted = marker();
     const columnCases: readonly (readonly string[])[] = [
@@ -900,7 +926,10 @@ describe("a package's metadata-only answer (clause M-62)", () => {
     );
     for (const record of [unheld, plain]) {
       expect(record.kind).toBe("page");
-      if (record.kind === "page") record.release();
+      if (record.kind === "page") {
+        expect("metadataColumns" in record).toBe(false);
+        record.release();
+      }
     }
   });
 });

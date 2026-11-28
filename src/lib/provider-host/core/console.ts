@@ -33,7 +33,8 @@
  * stated operation is refused as a `refusedAnswer`; right after the pump, `checkMetadataOnlyRows` reads every cell of
  * the page against that operation's kinds, and a cell outside them is refused as a record, `called` true, the slot
  * released and the other results closed once, a close that fails riding on the record as `closeFailures`. The page
- * record then carries the fresh frozen rows the check read, never the package's own row arrays.
+ * record then carries the fresh frozen rows the check read, never the package's own row arrays, and the operation's
+ * column names as `metadataColumns`, never the package's own column objects.
  *
  * A cancel call answers whether its session stopped the run, read by `checkCancelAnswer`, and an endScope call the
  * outcome its session answered, read by `checkEndScopeAnswer` (clause C-112), for every session, a provider package's
@@ -179,6 +180,12 @@ export interface PageRecord {
   readonly explainPlan?: unknown;
   /** The session state the execute answered, present exactly when the request was sent with `transaction`. */
   readonly sessionState?: SessionState;
+  /**
+   * The column names of the metadata-only operation the answer was held to (clause M-62), frozen, present exactly when
+   * it was held to one: the names a caller answers the page under, never the package's own column objects, which the
+   * package may change after the check and which carry types the declaration does not state.
+   */
+  readonly metadataColumns?: readonly string[];
   /**
    * Ends the page's hold on its large-page slot, if it took one: the caller calls it exactly once, after building its
    * answer body.
@@ -505,6 +512,9 @@ async function runExecute(
     warnings: checkedWarnings(answer.warnings),
     ...(answer.explainPlan === undefined ? {} : { explainPlan: answer.explainPlan }),
     ...(inTransaction ? { sessionState: answer.sessionState as SessionState } : {}),
+    ...(operation === undefined
+      ? {}
+      : { metadataColumns: Object.freeze(operation.columns.map(({ column }) => column)) }),
     release: recordRelease(hold),
   };
 }

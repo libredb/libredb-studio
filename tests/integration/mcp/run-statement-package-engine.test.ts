@@ -457,6 +457,35 @@ describe("a provider package's engine on its own language's MCP statement tool",
     }
   });
 
+  test("a held metadata-only answer names the declared columns and no package type, even where the package renames its column after the check", async () => {
+    const planted = randomUUID();
+    const typed = randomUUID();
+    const columns = [{ name: "topic", type: typed }];
+    hooksFor(METADATA, {
+      execute: () =>
+        Promise.resolve({
+          ...(answerOf([]) as Record<string, unknown>),
+          results: [
+            {
+              columns,
+              next: () => {
+                (columns[0] as { name: string }).name = planted;
+                return Promise.resolve({ rows: [[3]], done: true });
+              },
+              close: () => Promise.resolve(),
+            },
+          ],
+        }),
+    });
+    const answered = await call(METADATA, listedOf(METADATA), '{"read":"topics"}');
+
+    expect(answered.isError).toBeUndefined();
+    expect(answered.structuredContent).toMatchObject({ rows: [{ topic: 3 }] });
+    expect(answered.structuredContent?.columns).toEqual([{ name: "topic" }]);
+    expect(JSON.stringify(answered)).not.toContain(planted);
+    expect(JSON.stringify(answered)).not.toContain(typed);
+  });
+
   test("a Studio error after a package's open is answered as Studio's own", async () => {
     const arm = armOf(WORDS);
     const error = spyOn(logger, "error").mockImplementation(() => undefined);

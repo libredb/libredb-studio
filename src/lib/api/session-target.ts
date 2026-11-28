@@ -400,7 +400,7 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
  * The page a statement on a provider package's session asks for, and its pump's limits: one row past the page
  * (#1440), whether or not the package applies the page, so a next page is known to exist; the host pumps the first
  * result within that row count and the page's 32 MiB, and the first result's columns are kept from the answer the pump
- * reads, since a page record carries none. The body is `packagePageBody`'s (src/lib/api/editor-query.ts): the page's
+ * reads, since the page record of a request without `readOnly` carries none. The body is `packagePageBody`'s (src/lib/api/editor-query.ts): the page's
  * rows as records keyed by their column names, each cell in the value codec's wire form, a next page offered only
  * where the session honours `offset`, and the warnings by how the entry's engine record grants the package its own
  * words.
@@ -462,12 +462,14 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
 /**
  * The result of a read-only statement's page on a provider package's read-only statement session (`packagePageResult`),
  * read by the read-only execute's session arm (src/lib/api/read-only-execute.ts); it carries no warnings, which the
- * facade answers by the engine's record.
+ * facade answers by the engine's record. A page the host held to a metadata-only operation (`metadataColumns`, clause
+ * M-62) is answered under that operation's column names and no column type, never under `columns`, the package's own.
  *
  * @throws {StudioByteBudgetRefusal} For a page the host cut by bytes, in Studio's sentence for a read-only statement.
  */
 export function readOnlyPageResult(record: PageRecord, columns: readonly Column[]): QueryResult {
-  return packagePageResult(record, columns, READ_ONLY_OVER_PAGE_SENTENCE);
+  const held = record.metadataColumns?.map((name) => ({ name }));
+  return packagePageResult(record, held ?? columns, READ_ONLY_OVER_PAGE_SENTENCE);
 }
 
 /**
