@@ -36,9 +36,11 @@ import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
+  "confirmExemptForms",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
+  "reviewedGrammar",
   "sshTunnel",
   "statementLanguage",
   "writeReach",
@@ -67,6 +69,8 @@ describe("served client catalog", () => {
         agentExecution: !engine.grants.agentExecution,
         decidesAlone: !engine.grants.decidesAlone,
         readsSqlText: !engine.grants.readsSqlText,
+        reviewedGrammar: !engine.grants.reviewedGrammar,
+        confirmExemptForms: Object.freeze([Object.freeze(["ACMECRAFTED", "FORM"])]),
       }),
     }));
     const catalog = clientCatalogOf(crafted.engines, crafted.unavailable);
@@ -88,10 +92,11 @@ describe("served client catalog", () => {
       expect(Object.isFrozen(engine.grants)).toBe(true);
     }
     const craftedEngine = catalog.engines[0];
-    expect([craftedEngine?.grants.writeReach, craftedEngine?.grants.statementLanguage]).toEqual([
-      "guarded",
-      "acmecatcrafted",
-    ]);
+    expect([
+      craftedEngine?.grants.writeReach,
+      craftedEngine?.grants.statementLanguage,
+      craftedEngine?.grants.confirmExemptForms,
+    ]).toEqual(["guarded", "acmecatcrafted", [["ACMECRAFTED", "FORM"]]]);
     expect(catalog.unavailable).toEqual([{ id: "acmecatgone", codes: ["PROVIDER_LOAD_FAILED"] }]);
     expect(Object.keys(catalog).sort()).toEqual(["engines", "unavailable"]);
     expect([Object.isFrozen(catalog), Object.isFrozen(catalog.engines), Object.isFrozen(catalog.unavailable)]).toEqual([

@@ -19,6 +19,8 @@ function clientGrantsOf(grants: EngineRecord["grants"]): ClientEngineGrants {
     statementLanguage: grants.statementLanguage,
     decidesAlone: grants.decidesAlone,
     readsSqlText: grants.readsSqlText,
+    reviewedGrammar: grants.reviewedGrammar,
+    confirmExemptForms: grants.confirmExemptForms,
   });
 }
 
