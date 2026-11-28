@@ -10,12 +10,12 @@ import type { McpToolCall } from "@/lib/mcp/context";
 import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import { mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const RUN_READ_QUERY_ARM = mcpStatementArm("run_read_query");
 
 export const RunReadQueryInputSchema = RUN_READ_QUERY_ARM.inputSchema;
-export const RUN_READ_QUERY_TYPES: readonly DatabaseType[] = SHIPPED_DATABASE_TYPES.filter((type) =>
+export const RUN_READ_QUERY_TYPES: readonly BundledEngineId[] = SHIPPED_DATABASE_TYPES.filter((type) =>
   RUN_READ_QUERY_ARM.types.some((id) => id === type),
 );
 export const RUN_READ_QUERY_ENGINES = RUN_READ_QUERY_ARM.engines;

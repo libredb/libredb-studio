@@ -84,6 +84,7 @@ import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/edit
 import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
  * The installed package, located through the resolver rather than by spelling out a path.
@@ -164,7 +165,7 @@ const core = extractCoreLanguageIds(
  * The unconnected connection shape the census uses, for the same reason: nothing here dials. Each field the engine
  * refuses by name is left undefined, since core refuses a connection that sets one before the build.
  */
-const unconnected = (type: DatabaseType): DatabaseConnection =>
+const unconnected = (type: BundledEngineId): DatabaseConnection =>
   ({
     id: "language-guard",
     name: "language-guard",
@@ -230,7 +231,7 @@ async function everyDeclaredSourceLanguage(): Promise<
   readonly { readonly where: string; readonly language: string }[]
 > {
   const found: { readonly where: string; readonly language: string }[] = [];
-  for (const type of [...EXTERNAL_DATABASE_TYPES, "libredb"] as readonly DatabaseType[]) {
+  for (const type of [...EXTERNAL_DATABASE_TYPES, "libredb"] as readonly BundledEngineId[]) {
     // Db2 reads a stored connection string at construction and refuses one that is not db2://
     // (#786), so it is built without the shared MongoDB string.
     // Snowflake is built with a programmatic access token, so the shared password is its token: a key-pair connection

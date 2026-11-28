@@ -1,7 +1,6 @@
 // The extension's own rules for an engine that opens a file on this machine (its engine record's opensLocalFile grant,
 // Studio's) rather than reach a server, checked by connection/test and connection/open before the factory builds anything.
 import { isAbsolute } from "node:path";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection } from "@/lib/types";
@@ -19,8 +18,9 @@ const IN_MEMORY = ":memory:";
  * read from the engine records before any rule (`servedEngineRecord`).
  */
 export function checkLocalFile(connection: DatabaseConnection, posture: Posture): void {
-  if (!servedEngineRecord(connection.type).grants.opensLocalFile) return;
-  const { label } = CONNECTION_FORM[connection.type];
+  const engine = servedEngineRecord(connection.type);
+  if (!engine.grants.opensLocalFile) return;
+  const label = engine.displayName;
   if (!posture.allowExternalFileAccess) {
     throw new DatabaseConfigError(
       `Restricted Mode: LibreDB opens no ${label} database until you trust this workspace.`,

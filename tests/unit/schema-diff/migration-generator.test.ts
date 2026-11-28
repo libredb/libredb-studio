@@ -6,6 +6,7 @@ import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 // ============================================================================
 // Helpers
@@ -1810,7 +1811,7 @@ describe("generateMigrationSQL: transaction wrapper by dialect", () => {
   So the agreement is read from the registry rows, the one place it is declared.
 */
 describe("the engines whose table DDL is declined take no wrapper either", () => {
-  const ids = Object.keys(MIGRATION_DDL) as DatabaseType[];
+  const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];
 
   test("every id whose table DDL is refused is one whose transaction wrapper is null", () => {
     const declined = ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused");

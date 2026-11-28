@@ -17,16 +17,18 @@ import {
   CONNECTION_STRING_PASTE_ORDER,
   CONNECTION_STRING_PASTE_OVERLAPS,
   CONNECTION_STRING_PASTES,
+  connectionStringFor,
   pasteRows,
 } from "@/lib/db/connection-string";
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PARSER = "src/lib/connection-string-parser.ts";
-const IDS = Object.keys(CONNECTION_STRING) as DatabaseType[];
+const IDS = Object.keys(CONNECTION_STRING) as BundledEngineId[];
 
 /** The source files whose `parseConnectionString(...)` and `detectConnectionStringType(...)` texts are the fixtures. */
 const FIXTURE_FILES = [
@@ -206,7 +208,7 @@ describe("the Paste URL box's formats", () => {
 
   test("the box's list is the rows' formats in the order the engine picker lists them, and nothing else", () => {
     const listed = inPickerOrder(LEGACY_ENGINES.values()).flatMap(
-      ({ id }) => CONNECTION_STRING[id as DatabaseType].paste?.formats ?? [],
+      ({ id }) => connectionStringFor(id).paste?.formats ?? [],
     );
     const text = pasteFormatsText(LEGACY_ENGINES.values());
     expect(text).toBe(listed.join(", "));

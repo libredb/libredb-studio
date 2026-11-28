@@ -1,5 +1,6 @@
 /**
- * The one check of a connection's `type` against the `DatabaseType` union (FND-1).
+ * The one check of a connection's `type` against the type ids of the engines this build bundles, `BundledEngineId`
+ * (FND-1).
  *
  * A record read from storage or from a request may carry any value in `type`: a connection saved by a newer Studio that
  * shares the same server storage, a hand-edited record, one with no type at all, or one whose type is not text. A value
@@ -21,9 +22,10 @@
  * `catalogChoice`, the provider's fields, the file and host path admissions, the session capacity class and the seed
  * schema's grant refusals read none of these tables: they read the grants of the engine's record (`EngineRecord` in
  * ./server-catalog), which they look up through `legacyProviderEngine` or `servedEngineRecord`, and which refuse a
- * value naming no engine with this module's sentence. Other reads are still by bare index, of other per-engine tables
- * and of some of these (the VS Code backend's `CONNECTION_FORM` reads), so a new per-engine lookup is not covered by
- * this module unless it calls it.
+ * value naming no engine with this module's sentence. `readQueryFormsOf`, `providerAuthor` and the VS Code backend's
+ * paste label read their table through `typeIdRow` too. Other reads are by a value the compiler holds to
+ * `BundledEngineId`, or by bare index of other per-engine tables, so a new per-engine lookup is not covered by this
+ * module unless it calls it.
  *
  * The refusal sentences live in ./type-id-sentences, which this module re-exports, so the browser's engine catalog
  * store (src/lib/catalog/client-catalog.ts) states the same sentences against the catalog the server serves without
@@ -33,12 +35,13 @@
  * loads, so a value import back would throw a `ReferenceError` whenever `compatibility.ts` loads first. So no checked
  * accessor can live there: its tables are checked where they are read, through `typeIdRow`.
  *
- * The set is `SHIPPED_DATABASE_TYPES`, the engine catalog's ids, which the compiler holds to the union through the
- * catalog's generated `Record<DatabaseType, CatalogEntry>`, so this module has no list of its own. Membership is a
+ * The set is `SHIPPED_DATABASE_TYPES`, the engine catalog's ids, whose type is `BundledEngineId`, the keys of the
+ * catalog's generated record, so this module has no list of its own and a value it admits indexes every table keyed by
+ * the bundled ids. Membership is a
  * `Set` lookup, so a prototype key such as `"constructor"` is unknown rather than answered by `Object.prototype`.
  */
-import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
+import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import { type TypeIdRefusal, UnknownProviderError } from "./errors";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "./type-id-sentences";
 
@@ -53,8 +56,8 @@ export {
 
 const TYPE_IDS: ReadonlySet<string> = new Set(SHIPPED_DATABASE_TYPES);
 
-/** Whether `value` is exactly one of the type ids this Studio has a provider for. */
-export function isDatabaseType(value: unknown): value is DatabaseType {
+/** Whether `value` is exactly one of the type ids of an engine this build bundles. */
+export function isDatabaseType(value: unknown): value is BundledEngineId {
   return typeof value === "string" && TYPE_IDS.has(value);
 }
 
@@ -72,7 +75,7 @@ export function typeIdRefusal(value: unknown): TypeIdRefusal | null {
  *
  * @throws {UnknownProviderError} When `value` is absent, not text, or names no provider.
  */
-export function assertDatabaseType(value: unknown): asserts value is DatabaseType {
+export function assertDatabaseType(value: unknown): asserts value is BundledEngineId {
   const refusal = typeIdRefusal(value);
   if (refusal !== null) throw new UnknownProviderError(refusal);
 }
@@ -86,10 +89,10 @@ export function assertDatabaseType(value: unknown): asserts value is DatabaseTyp
  *
  * @throws {UnknownProviderError} When `value` is absent, not text, or names no provider.
  */
-export function typeIdRow<T extends Readonly<Partial<Record<DatabaseType, unknown>>>>(
+export function typeIdRow<T extends Readonly<Partial<Record<BundledEngineId, unknown>>>>(
   table: T,
   value: unknown,
-): T[DatabaseType] {
+): T[BundledEngineId] {
   assertDatabaseType(value);
   return Object.hasOwn(table, value) ? table[value] : undefined;
 }

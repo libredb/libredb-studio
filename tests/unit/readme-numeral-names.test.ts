@@ -27,7 +27,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
 
@@ -94,7 +94,7 @@ const FLEET_LIST_THRESHOLD = 28;
 /** The agent-mode engines as the READMEs write them; LibreDB is not an external engine, so it is not one of them. */
 const AGENT_ENGINE_NAMES = AGENT_EXECUTION.filter((type) =>
   (EXTERNAL_DATABASE_TYPES as readonly string[]).includes(type),
-).map((type) => DB_UI_CONFIG[type].label.replace(/^Apache /, ""));
+).map((type) => getDBConfig(type).label.replace(/^Apache /, ""));
 
 /** Read through `namedIn` too, so a name that holds another (InfluxDB in InfluxDB 3) is counted the same way. */
 const AGENT_NAMED = namedIn(AGENT_ENGINE_NAMES.join(", "));

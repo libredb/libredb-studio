@@ -18,6 +18,7 @@
  * `sqlWritingOf`, never by its type.
  */
 import type { SharedSqlWritingFunction, SqlWritingSlot } from "@libredb/provider-sdk/sql";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
@@ -426,17 +427,17 @@ export function composeSharedSqlWriting(engine: string, entry: SqlWritingEntry):
 /**
  * Every engine's SQL writing row, composed when this module loads from `BUNDLED_SQL_WRITING` and Studio's SQL writing
  * function table, so a committed module naming a function Studio holds none for fails every importer by that sentence.
- * Keyed in the projection's ascending id order, and total over `DatabaseType`, since the generated record is typed over
- * it: a new provider cannot be added without an answer here, because the silent wrong answer is exactly the defect the
+ * Keyed in the projection's ascending id order, and total over the bundled ids, `BundledEngineId`, since the generated
+ * record is typed over them: a provider cannot be bundled without an answer here, because the silent wrong answer is exactly the defect the
  * literal rules exist to close (issue #290).
  */
-export const SQL_WRITING: Readonly<Record<DatabaseType, SqlWritingSpec>> = Object.freeze(
+export const SQL_WRITING: Readonly<Record<BundledEngineId, SqlWritingSpec>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(BUNDLED_SQL_WRITING) as DatabaseType[]).map((id) => [
+    (Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[]).map((id) => [
       id,
       composeSqlWriting(id, BUNDLED_SQL_WRITING[id], SQL_WRITING_FUNCTIONS),
     ]),
-  ) as Record<DatabaseType, SqlWritingSpec>,
+  ) as Record<BundledEngineId, SqlWritingSpec>,
 );
 
 /**

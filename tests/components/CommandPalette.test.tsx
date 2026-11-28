@@ -71,7 +71,7 @@ import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { storage } from "@/lib/storage";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { getDBConfig } from "@/lib/db-ui-config";
 import {
   mockPostgresConnection,
   mockMySQLConnection,
@@ -600,7 +600,7 @@ describe("CommandPalette", () => {
     expect(items.length).toBe(6);
     props.connections.forEach((connection, index) => {
       expect(items[index].querySelector("svg")?.outerHTML).toBe(
-        renderToStaticMarkup(React.createElement(DB_UI_CONFIG[connection.type].icon, { className: "w-3.5 h-3.5" })),
+        renderToStaticMarkup(React.createElement(getDBConfig(connection.type).icon, { className: "w-3.5 h-3.5" })),
       );
     });
   });

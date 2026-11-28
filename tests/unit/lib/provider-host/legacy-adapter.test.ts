@@ -270,7 +270,7 @@ describe("the legacy adapter's records", () => {
 
   test("the adapter's ids are the committed declarations' and its map is built once", async () => {
     const declared = declarations.map(({ id }) => id);
-    expect([...LEGACY_ENGINE_IDS].sort()).toEqual(declared);
+    expect<readonly string[]>([...LEGACY_ENGINE_IDS].sort()).toEqual(declared);
     expect([...LEGACY_ENGINES.keys()]).toEqual([...LEGACY_ENGINE_IDS]);
     expect(Object.isFrozen(LEGACY_ENGINE_IDS)).toBe(true);
     const again = await import("@/lib/provider-host/legacy-adapter/records");

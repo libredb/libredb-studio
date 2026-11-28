@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { typeIdRow } from "@/lib/db/type-id";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ICON_OUTPUT } from "../../scripts/marketplace-icon.mjs";
@@ -161,7 +162,7 @@ describe("the manifest", () => {
       "Browse and query PostgreSQL, MySQL, SQL Server, MongoDB, Redis, ClickHouse, Elasticsearch, Kafka and many more databases with LibreDB Studio.",
     );
     for (const type of Object.keys(HELD_BACK)) {
-      const label = CONNECTION_FORM[type as keyof typeof HELD_BACK].label;
+      const label = typeIdRow(CONNECTION_FORM, type).label;
       assert.ok(!manifest.description.includes(label), label);
     }
     assert.deepEqual(manifest.categories, ["Other"]);

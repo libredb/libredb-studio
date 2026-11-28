@@ -26,9 +26,9 @@ import {
   SQL_GRAMMAR_FUNCTIONS,
 } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const IDS = Object.keys(BUNDLED_SQL_TEXT) as DatabaseType[];
+const IDS = Object.keys(BUNDLED_SQL_TEXT) as BundledEngineId[];
 
 /** The facts every grammar states, which the composition never leaves out. */
 const REQUIRED_FACTS = [
@@ -200,7 +200,7 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
   });
 
   test("Studio's grammar function table holds exactly the functions the committed declarations and the legacy records' granted redactions name, each at its own slot", () => {
-    const named = (read: (id: DatabaseType) => string | null) =>
+    const named = (read: (id: BundledEngineId) => string | null) =>
       Object.fromEntries(
         IDS.flatMap((id) => {
           const name = read(id);

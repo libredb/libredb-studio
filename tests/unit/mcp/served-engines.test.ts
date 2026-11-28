@@ -112,7 +112,7 @@ describe("mcpStatementEngines", () => {
 
   test("RUN_READ_QUERY_TYPES is exactly the SQL engines every exposure record lets through", () => {
     expect<readonly string[]>(RUN_READ_QUERY_TYPES).toEqual(servedIds("sql"));
-    expect(RUN_READ_QUERY_TYPES).toEqual(
+    expect<readonly string[]>(RUN_READ_QUERY_TYPES).toEqual(
       agentExecution.filter((type) => exposable[type] && statementRead[type] && statementLanguage[type] === "sql"),
     );
   });

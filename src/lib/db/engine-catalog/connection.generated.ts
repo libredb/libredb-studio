@@ -2,7 +2,7 @@
 // Change a declaration's authored member and run: bun run engines:generate
 import type { CredentialWarning, FieldName } from "@libredb/provider-sdk/manifest";
 import type { RefusedFieldRow, SeedOnlyFields } from "@/lib/db/connection-fields";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "./catalog.generated";
 
 /** Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71). */
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
@@ -76,10 +76,10 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   sqlite: Object.freeze(["database"] as const),
   trino: Object.freeze(["host", "port", "user", "password", "database", "schema"] as const),
   weaviate: Object.freeze(["host", "port", "password"] as const),
-}) satisfies Readonly<Record<DatabaseType, readonly FieldName[]>>;
+}) satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>;
 
 /** Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71). */
-export const BUNDLED_SEED_ONLY: Readonly<Record<DatabaseType, SeedOnlyFields | null>> = Object.freeze({
+export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
   bigquery: null,
   cassandra: null,
   clickhouse: null,
@@ -158,7 +158,7 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<DatabaseType, SeedOnlyFields | n
 });
 
 /** Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71). */
-export const BUNDLED_REFUSED_FIELDS: Readonly<Record<DatabaseType, RefusedFieldRow>> = Object.freeze({
+export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
   bigquery: Object.freeze({}),
   cassandra: Object.freeze({}),
   clickhouse: Object.freeze({}),
@@ -318,4 +318,4 @@ export const BUNDLED_CREDENTIAL_WARNINGS = Object.freeze({
         "A Weaviate server with anonymous access on, its default, answers a request that carries no key and grants it every write, so a read-only seed without a key promises a boundary the server does not keep.",
     }),
   ] as const),
-}) satisfies Readonly<Partial<Record<DatabaseType, readonly CredentialWarning[]>>>;
+}) satisfies Readonly<Partial<Record<BundledEngineId, readonly CredentialWarning[]>>>;

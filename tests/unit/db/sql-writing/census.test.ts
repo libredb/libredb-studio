@@ -33,6 +33,7 @@ import type { ExportSpec, InferredKind, SqlWritingSpec } from "@/lib/db/sql-writ
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { TYPED_LITERAL_MODULES } from "./engine-modules";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** A pattern as its source and flags, the form a declaration states it in. */
 const patternOf = ({ source, flags }: RegExp) => ({ source, flags });
@@ -47,7 +48,7 @@ describe("SQL writing census", () => {
     expect(Object.isFrozen(SQL_WRITING)).toBe(true);
   });
 
-  for (const type of Object.keys(SQL_WRITING) as DatabaseType[]) {
+  for (const type of Object.keys(SQL_WRITING) as BundledEngineId[]) {
     test(`${type}: the row is its declaration's SQL writing composed with Studio's SQL writing function table`, () => {
       expect(SQL_WRITING[type]).toEqual(composeSqlWriting(type, BUNDLED_SQL_WRITING[type], SQL_WRITING_FUNCTIONS));
     });
@@ -241,7 +242,7 @@ describe("SQL export census", () => {
           .map((name) => name.trim())
           .filter((name) => name !== ""),
       );
-      const spec = SQL_WRITING[ownerId as DatabaseType];
+      const spec = sqlWritingFor(ownerId);
       for (const name of imported) {
         const used = (SHARED as Record<string, unknown>)[name];
         if (name.startsWith("literal"))

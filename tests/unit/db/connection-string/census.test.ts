@@ -18,8 +18,8 @@ import {
 } from "@/lib/db/connection-string";
 import { NO_CONNECTION_CONNECTION_STRING } from "@/lib/db/connection-string/no-connection";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
  * The module of each engine whose declaration names a connection string function: the flat placements (spec 5.3), and
@@ -47,9 +47,9 @@ function placement(id: string): string {
   return `${family}/${id}/connection-string`;
 }
 
-const ALL: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 const sorted = (values: Iterable<string>) => [...values].sort();
-const idsWhere = (has: (id: DatabaseType) => boolean) => ALL.filter(has).sort();
+const idsWhere = (has: (id: BundledEngineId) => boolean) => ALL.filter(has).sort();
 const ADMITTED: readonly EngineDeclaration[] = admittedDeclarations();
 
 /** The admitted declaration of `id`. */

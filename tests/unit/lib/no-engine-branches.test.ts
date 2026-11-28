@@ -67,8 +67,8 @@ export interface Debt extends Listed {
 const DISPLAY_ORDER = "display order only";
 const INBOUND = "an inbound mapping from an outside name to a type id";
 const STORAGE_BACKEND = "the storage backend `STORAGE_PROVIDER` names, not an engine";
-const COMPATIBILITY = "a total per-engine compatibility table, compile-enforced over the type-id union";
-const FIELDS = "the UI-free connection field table, compile-enforced over the type-id union";
+const COMPATIBILITY = "a total per-engine compatibility table, compile-enforced over the bundled ids";
+const FIELDS = "the UI-free connection field table, compile-enforced over the bundled ids";
 const CONTRACT = "an engine contract's index, which collects the row each engine declares beside its provider";
 const DEFAULT_ENGINE =
   "a view with no connection open names the product's default connection type, the one constant that names it";
@@ -93,120 +93,111 @@ export const REGISTRIES: readonly Listed[] = [
     declaration: "BUNDLED_CLAIM_REQUESTS",
     count: 1,
     reason:
-      "each engine's policy and MCP claim requests, generated from the declarations and compile-enforced over the type-id union",
-  },
-  {
-    path: "src/lib/db/engine-catalog/catalog.generated.ts",
-    declaration: "BUNDLED_CATALOG",
-    count: 1,
-    reason: "the engine catalog, generated from the declarations and compile-enforced over the type-id union",
+      "each engine's policy and MCP claim requests, generated from the declarations and compile-enforced over the bundled ids",
   },
   ...["BUNDLED_CONNECTION_FIELDS", "BUNDLED_SEED_ONLY", "BUNDLED_REFUSED_FIELDS", "BUNDLED_CREDENTIAL_WARNINGS"].map(
     (declaration) => ({
       path: "src/lib/db/engine-catalog/connection.generated.ts",
       declaration,
       count: 1,
-      reason:
-        "a data-only connection table, generated from the declarations and compile-enforced over the type-id union",
+      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
     }),
   ),
   {
     path: "src/lib/db/engine-catalog/connection-form.generated.ts",
     declaration: "BUNDLED_CONNECTION_FORMS",
     count: 1,
-    reason: "the connection forms, generated from the declarations and compile-enforced over the type-id union",
+    reason: "the connection forms, generated from the declarations and compile-enforced over the bundled ids",
   },
   ...["BUNDLED_READS_TRUST_MATERIAL", "BUNDLED_CONNECTION_STRING_ACCEPTED", "BUNDLED_DIALOG_OFFERS_URI"].map(
     (declaration) => ({
       path: "src/lib/db/engine-catalog/connection-flags.generated.ts",
       declaration,
       count: 1,
-      reason:
-        "a data-only connection table, generated from the declarations and compile-enforced over the type-id union",
+      reason: "a data-only connection table, generated from the declarations and compile-enforced over the bundled ids",
     }),
   ),
   {
     path: "src/lib/db/engine-catalog/connection-string.generated.ts",
     declaration: "BUNDLED_CONNECTION_STRINGS",
     count: 1,
-    reason: "the connection strings, generated from the declarations and compile-enforced over the type-id union",
+    reason: "the connection strings, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/connection-string/index.ts",
     declaration: "CONNECTION_STRING",
     count: 2,
     reason:
-      "each engine's connection string row, composed from the generated connection strings and typed over the type-id union",
+      "each engine's connection string row, composed from the generated connection strings and typed over the bundled ids",
   },
   ...[["src/lib/db/engine-facets/index.ts", "ENGINE_FACETS"]].map(([path, declaration]) => ({
     path,
     declaration,
-    count: 1,
+    count: 2,
     reason: CONTRACT,
   })),
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     declaration: "BUNDLED_MIGRATION_DDL",
     count: 1,
-    reason: "each engine's migration DDL, generated from the declarations and compile-enforced over the type-id union",
+    reason: "each engine's migration DDL, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/migration-ddl/index.ts",
     declaration: "MIGRATION_DDL",
     count: 2,
-    reason:
-      "each engine's migration DDL row, composed from the generated migration DDL and typed over the type-id union",
+    reason: "each engine's migration DDL row, composed from the generated migration DDL and typed over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/sql-generators.generated.ts",
     declaration: "BUNDLED_SQL_GENERATORS",
     count: 1,
     reason:
-      "each engine's SQL generator forms, generated from the declarations and compile-enforced over the type-id union",
+      "each engine's SQL generator forms, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/statement-language.generated.ts",
     declaration: "BUNDLED_STATEMENT_LANGUAGE_DATA",
     count: 1,
     reason:
-      "each engine's statement language data, generated from the declarations and compile-enforced over the type-id union",
+      "each engine's statement language data, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/sql-text.generated.ts",
     declaration: "BUNDLED_SQL_TEXT",
     count: 1,
-    reason: "each engine's SQL text, generated from the declarations and compile-enforced over the type-id union",
+    reason: "each engine's SQL text, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/sql-grammar/index.ts",
     declaration: "SQL_GRAMMAR",
     count: 2,
-    reason: "each engine's SQL grammar row, composed from the generated SQL text and typed over the type-id union",
+    reason: "each engine's SQL grammar row, composed from the generated SQL text and typed over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/sql-writing.generated.ts",
     declaration: "BUNDLED_SQL_WRITING",
     count: 1,
-    reason: "each engine's SQL writing, generated from the declarations and compile-enforced over the type-id union",
+    reason: "each engine's SQL writing, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/sql-writing/index.ts",
     declaration: "SQL_WRITING",
     count: 2,
-    reason: "each engine's SQL writing row, composed from the generated SQL writing and typed over the type-id union",
+    reason: "each engine's SQL writing row, composed from the generated SQL writing and typed over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/editor.generated.ts",
     declaration: "BUNDLED_EXECUTION_UI",
     count: 1,
-    reason: "each engine's execution UI, generated from the declarations and compile-enforced over the type-id union",
+    reason: "each engine's execution UI, generated from the declarations and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/execution-ui/index.ts",
     declaration: "EXECUTION_UI",
     count: 1,
     reason:
-      "each engine's execution UI row, read from the generated execution UI record and typed over the type-id union",
+      "each engine's execution UI row, read from the generated execution UI record and typed over the bundled ids",
   },
   {
     path: "src/lib/db/connection-string/index.ts",
@@ -243,7 +234,7 @@ export const REGISTRIES: readonly Listed[] = [
     declaration: "CONNECTION_FORM",
     count: 2,
     reason:
-      "each engine's UI-free connection form row, composed from the generated connection forms and typed over the type-id union",
+      "each engine's UI-free connection form row, composed from the generated connection forms and typed over the bundled ids",
   },
   {
     path: "src/lib/db/function-table.ts",
@@ -320,9 +311,9 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/sql/read-query-forms.ts",
     declaration: "READ_QUERY_FORMS",
-    count: 1,
+    count: 2,
     reason:
-      "the statements and paging clause run_read_query names for each engine, a total table compile-enforced over the type-id union",
+      "the statements and paging clause run_read_query names for each engine, a total table compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/governance/config.ts",

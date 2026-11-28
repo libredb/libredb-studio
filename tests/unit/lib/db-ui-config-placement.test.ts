@@ -17,7 +17,7 @@ import {
   connectionFieldPlacement,
   connectionFieldPlaceholder,
 } from "@/lib/db-ui-config";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const ADVANCED: Readonly<Record<string, string>> = { oracle: "serviceName", mssql: "instanceName" };
@@ -33,7 +33,7 @@ describe("connectionFieldPlacement", () => {
     for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) {
       for (const field of PLACEABLE_FIELDS) {
         if (!fields.includes(field) || ADVANCED[id] === field) continue;
-        const placement = connectionFieldPlacement(DB_UI_CONFIG[id as DatabaseType], field);
+        const placement = connectionFieldPlacement(DB_UI_CONFIG[id as BundledEngineId], field);
         if (placement !== "open") misplaced.push(`${id}.${field}=${placement}`);
       }
     }
@@ -44,7 +44,7 @@ describe("connectionFieldPlacement", () => {
     const declared: Record<string, string[]> = {};
     const taken: Record<string, string[]> = {};
     for (const [id, fields] of Object.entries(CONNECTION_FIELDS)) {
-      const config: DatabaseUIConfig = DB_UI_CONFIG[id as DatabaseType];
+      const config: DatabaseUIConfig = DB_UI_CONFIG[id as BundledEngineId];
       declared[id] = Object.keys(config.fieldPlacement ?? {}).sort();
       taken[id] = PLACEABLE_FIELDS.filter((field) => fields.includes(field)).sort();
     }

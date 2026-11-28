@@ -41,19 +41,20 @@ import { SPARKPLUG_ENGINE_FACETS } from "@/lib/db/providers/industrial/sparkplug
 import { SQLITE_ENGINE_FACETS } from "@/lib/db/providers/sql/sqlite-engine-facets";
 import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets";
 import { WEAVIATE_ENGINE_FACETS } from "@/lib/db/providers/vector/weaviate/engine-facets";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { typeIdRow } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 import type { EngineFacets } from "./types";
 
 /**
- * What each engine offers, one row per type id, each declared beside its provider (FND-4). A missing id is a compile
- * error here, and a row missing a panel, its maintenance list or its editor binding is a compile error in its own
+ * What each engine offers, one row per bundled engine, each declared beside its provider (FND-4). The literal is
+ * checked against the bundled ids, `BundledEngineId`, so a missing id and a row for an engine no longer bundled are
+ * each a compile error here, and a row missing a panel, its maintenance list or its editor binding is a compile error in its own
  * module, so a new engine cannot ship without stating each monitoring panel as offered or not, the maintenance
  * operations it offers and its editor binding. Each engine's declaration authors the same monitoring and maintenance
  * and states the same query language, query dialect and explain format, and tests/unit/db/engine-facets/census.test.ts
  * holds each row equal to them.
  */
-export const ENGINE_FACETS: Readonly<Record<DatabaseType, EngineFacets>> = Object.freeze({
+export const ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Object.freeze({
   bigquery: BIGQUERY_ENGINE_FACETS,
   cassandra: CASSANDRA_ENGINE_FACETS,
   clickhouse: CLICKHOUSE_ENGINE_FACETS,
@@ -97,7 +98,7 @@ export const ENGINE_FACETS: Readonly<Record<DatabaseType, EngineFacets>> = Objec
   sqlite: SQLITE_ENGINE_FACETS,
   trino: TRINO_ENGINE_FACETS,
   weaviate: WEAVIATE_ENGINE_FACETS,
-});
+} satisfies Record<BundledEngineId, EngineFacets>);
 
 /**
  * The row of a connection's type, read through `typeIdRow`, so any value that is not a type id is refused by name and

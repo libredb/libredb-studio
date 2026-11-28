@@ -28,9 +28,9 @@ import {
 import { CASSANDRA_CREATE_TABLE_REFUSAL } from "@/lib/db/providers/sql/cassandra/migration-ddl";
 import { MYSQL_DROP_INDEX, MYSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mysql-migration-ddl";
 import { ORACLE_DROP_TABLE } from "@/lib/db/providers/sql/oracle-migration-ddl";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as DatabaseType[];
+const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[];
 
 /** Whether `value` is frozen with every object under it, a function left as it is. */
 function frozenThrough(value: unknown): boolean {
@@ -67,7 +67,7 @@ const SLOT_NAMES: Readonly<Record<keyof MigrationDdlFunctions, (entry: Migration
 };
 
 /** Each slot kind of the table, with the function a composed row holds at that slot. */
-const ROW_FUNCTIONS: Readonly<Record<keyof MigrationDdlFunctions, (id: DatabaseType) => unknown>> = {
+const ROW_FUNCTIONS: Readonly<Record<keyof MigrationDdlFunctions, (id: BundledEngineId) => unknown>> = {
   createTablePrimaryKeys: (id) => {
     const row = MIGRATION_DDL[id];
     return row.tableDdl === "written" && row.createTable.kind === "written" ? row.createTable.primaryKey : undefined;
@@ -93,13 +93,13 @@ const ROW_FUNCTIONS: Readonly<Record<keyof MigrationDdlFunctions, (id: DatabaseT
   dropTables: (id) => writtenRow(id)?.dropTable,
 };
 
-function writtenRow(id: DatabaseType) {
+function writtenRow(id: BundledEngineId) {
   const row = MIGRATION_DDL[id];
   return row.tableDdl === "written" ? row : undefined;
 }
 
 /** The written entry of `id`, or a thrown error where its declaration refuses table DDL. */
-function writtenEntry(id: DatabaseType) {
+function writtenEntry(id: BundledEngineId) {
   const entry = BUNDLED_MIGRATION_DDL[id];
   if (entry.tableDdl !== "written") throw new Error(`${id}'s migration DDL writes no table DDL`);
   return entry;
@@ -249,7 +249,7 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       );
       expect({ kind, names: tableNames(MIGRATION_DDL_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
       // Each row runs, at the slot, the very function the table binds there.
-      for (const [id, slots] of Object.entries(MIGRATION_DDL_FUNCTIONS[kind]) as [DatabaseType, object][]) {
+      for (const [id, slots] of Object.entries(MIGRATION_DDL_FUNCTIONS[kind]) as [BundledEngineId, object][]) {
         expect({ kind, id, bound: ROW_FUNCTIONS[kind](id) === Object.values(slots)[0] }).toEqual({
           kind,
           id,

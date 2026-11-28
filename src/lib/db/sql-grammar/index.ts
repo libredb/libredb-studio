@@ -18,6 +18,7 @@
  * `bun run engines:generate`.
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
@@ -25,7 +26,6 @@ import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sq
 import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { typeIdRow } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
 import { NO_CONNECTION_SQL_GRAMMAR } from "./no-connection";
 import type { CommandRedactionReader, QuotedQualifierReader, SegmentFormatter, SqlGrammarSpec } from "./types";
 
@@ -141,7 +141,7 @@ export function grammarFromFacts(facts: SqlTextEntry["grammar"]): SqlGrammar {
  * holds only at another slot included.
  */
 export function composeSqlGrammar(
-  id: DatabaseType,
+  id: BundledEngineId,
   entry: SqlTextEntry,
   functions: SqlGrammarFunctions,
 ): SqlGrammarSpec {
@@ -170,15 +170,16 @@ export function composeSqlGrammar(
 /**
  * Every engine's grammar row, composed when this module loads from `BUNDLED_SQL_TEXT` and Studio's grammar function
  * table, so a committed module naming a function Studio holds none for fails every importer by that sentence. Keyed
- * in the projection's ascending id order, and total over `DatabaseType`, since the generated record is typed over it.
+ * in the projection's ascending id order, and total over the bundled ids, `BundledEngineId`, since the generated record
+ * is typed over them.
  */
-export const SQL_GRAMMAR: Readonly<Record<DatabaseType, SqlGrammarSpec>> = Object.freeze(
+export const SQL_GRAMMAR: Readonly<Record<BundledEngineId, SqlGrammarSpec>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(BUNDLED_SQL_TEXT) as DatabaseType[]).map((id) => [
+    (Object.keys(BUNDLED_SQL_TEXT) as BundledEngineId[]).map((id) => [
       id,
       composeSqlGrammar(id, BUNDLED_SQL_TEXT[id], SQL_GRAMMAR_FUNCTIONS),
     ]),
-  ) as Record<DatabaseType, SqlGrammarSpec>,
+  ) as Record<BundledEngineId, SqlGrammarSpec>,
 );
 
 /** Ascending UTF-16 code-unit order, stated rather than left to the default sort. */

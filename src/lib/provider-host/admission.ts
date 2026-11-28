@@ -282,7 +282,8 @@ function registeredEngineIds(): Set<string> {
 /** Refuses an engine id or a package name already served. */
 function checkServed(pkg: VerifiedPackage, manifest: ProviderManifest): void {
   const ids = manifest.engines.map((engine) => engine.id);
-  if (ids.some((id) => LEGACY_ENGINE_IDS.includes(id))) throw new Refused(bundledEngineRefusal(pkg));
+  const legacy: readonly string[] = LEGACY_ENGINE_IDS;
+  if (ids.some((id) => legacy.includes(id))) throw new Refused(bundledEngineRefusal(pkg));
   if (pkg.name === LEGACY_SOURCE_NAME) throw new Refused(admittedCollisionRefusal(pkg, "legacy-package"));
   if (ids.some((id) => Object.hasOwn(Object.prototype, id))) {
     throw new Refused(admittedCollisionRefusal(pkg, "inherited-name"));

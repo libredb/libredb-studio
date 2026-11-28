@@ -46,7 +46,7 @@ import type { CredentialWarning } from "@libredb/provider-sdk/manifest";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
 import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
-import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_CATALOG, type BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import {
   BUNDLED_CONNECTION_STRING_ACCEPTED,
   BUNDLED_DIALOG_OFFERS_URI,
@@ -75,7 +75,6 @@ import type { EngineId, EngineOffers, EngineRecord } from "@/lib/db/server-catal
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { sqlWritingFor } from "@/lib/db/sql-writing";
 import { statementLanguageRow } from "@/lib/db/statement-language-row";
-import type { DatabaseType } from "@/lib/types";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION } from "./identity";
 
 /** What every legacy engine offers: everything a legacy provider serves today. */
@@ -107,7 +106,7 @@ const BUNDLED_QUERY_EDITOR: QueryEditorFacts = Object.freeze({
 });
 
 /** The fence aliases the generated alias table maps to engine `id`, in its declaration's order. */
-function fenceAliasesOf(id: DatabaseType): readonly string[] {
+function fenceAliasesOf(id: BundledEngineId): readonly string[] {
   return Object.keys(BUNDLED_FENCE_ALIASES).filter((alias) => BUNDLED_FENCE_ALIASES[alias] === id);
 }
 
@@ -120,7 +119,7 @@ const LEGACY_SOURCE = Object.freeze({
 });
 
 /** The members of engine `id`'s form entry the field rule readers read, each only where the entry states it. */
-function fieldRulesOf(id: DatabaseType): FieldRuleSpec {
+function fieldRulesOf(id: BundledEngineId): FieldRuleSpec {
   const { connectionFields, fieldRules, fieldShownWhen, fieldDefaults } = CONNECTION_FORM[id];
   return Object.freeze({
     connectionFields,
@@ -131,7 +130,7 @@ function fieldRulesOf(id: DatabaseType): FieldRuleSpec {
 }
 
 /** The record of legacy engine `id`, composed from Studio's committed tables. */
-function legacyRecord(id: DatabaseType): EngineRecord {
+function legacyRecord(id: BundledEngineId): EngineRecord {
   const connection = Object.freeze({
     fields: BUNDLED_CONNECTION_FIELDS[id],
     seedOnly: BUNDLED_SEED_ONLY[id],
@@ -182,5 +181,5 @@ function legacyRecord(id: DatabaseType): EngineRecord {
 
 /** Every legacy engine's record, keyed by its id in the engine catalog's order, composed once when this module loads. */
 export const LEGACY_ENGINES: ReadonlyMap<string, EngineRecord> = new Map(
-  (LEGACY_ENGINE_IDS as readonly DatabaseType[]).map((id) => [id, legacyRecord(id)]),
+  LEGACY_ENGINE_IDS.map((id) => [id, legacyRecord(id)]),
 );

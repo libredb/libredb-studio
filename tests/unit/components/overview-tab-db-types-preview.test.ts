@@ -10,7 +10,7 @@ import type { DatabaseType } from "@/lib/types";
 describe("OverviewTab DB_TYPES_PREVIEW", () => {
   test("every previewed type-id is a real external engine", () => {
     for (const type of DB_TYPES_PREVIEW) {
-      expect(EXTERNAL_DATABASE_TYPES).toContain(type);
+      expect<readonly string[]>(EXTERNAL_DATABASE_TYPES).toContain(type);
     }
   });
 

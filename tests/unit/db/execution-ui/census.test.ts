@@ -5,10 +5,10 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_EXECUTION_UI } from "@/lib/db/engine-catalog/editor.generated";
 import { EXECUTION_UI, executionUiFor } from "@/lib/db/execution-ui";
 import { NO_CONNECTION_EXECUTION_UI } from "@/lib/db/execution-ui/no-connection";
-import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const ALL: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 /** The admitted declarations, read once: admission compiles the schema and validates every declaration. */
 const ADMITTED: readonly EngineDeclaration[] = admittedDeclarations();
@@ -20,7 +20,7 @@ function admitted(id: string): EngineDeclaration {
   return declaration;
 }
 
-const idsWhere = (has: (id: DatabaseType) => boolean) => ALL.filter(has).sort();
+const idsWhere = (has: (id: BundledEngineId) => boolean) => ALL.filter(has).sort();
 
 describe("execution UI registry census", () => {
   test("one row per shipped type id", () => {

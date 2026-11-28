@@ -4,13 +4,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { typeIdRow } from "@/lib/db/type-id";
 import {
   enginePresentation,
   PACKAGE_ENGINE_COLOR,
   PACKAGE_ENGINE_ICON,
   UNAVAILABLE_CONNECTION_ICON,
 } from "@/lib/engine-presentation";
-import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 
@@ -34,7 +34,7 @@ describe("enginePresentation", () => {
     // Vacuity, by name: the bundled catalog serves every row of the table, and only those.
     expect(engines.map((engine) => engine.id).sort()).toEqual(Object.keys(DB_UI_CONFIG).sort());
     for (const engine of engines) {
-      const row = DB_UI_CONFIG[engine.id as DatabaseType];
+      const row = typeIdRow(DB_UI_CONFIG, engine.id);
       const look = enginePresentation(engine);
       expect({ id: engine.id, label: look.label, color: look.color }).toEqual({
         id: engine.id,

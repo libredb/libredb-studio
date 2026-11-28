@@ -19,6 +19,7 @@ import {
 } from "@/lib/db/connection-form";
 import { initialFieldValues } from "@/lib/db/connection-fields";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
+import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { withDialogFacts } from "../../../helpers/package-catalog";
@@ -64,7 +65,7 @@ describe("connectionFormOf", () => {
     const engines = bundledClientCatalog().engines;
     expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(CONNECTION_FORM).sort());
     for (const engine of engines) {
-      const bundled = CONNECTION_FORM[engine.id as DatabaseType];
+      const bundled = typeIdRow(CONNECTION_FORM, engine.id);
       const served = connectionFormOf(engine);
       expect({ id: engine.id, form: dataOf(served) }).toEqual({ id: engine.id, form: dataOf(bundled) });
       expect({ id: engine.id, functions: functionsOf(served) }).toEqual({
@@ -80,7 +81,7 @@ describe("connectionFormOf", () => {
       }
       expect({ id: engine.id, tlsModes: bundled.tlsModes }).toEqual({
         id: engine.id,
-        tlsModes: [...BUNDLED_CONNECTION_FORMS[engine.id as DatabaseType].tls.modes],
+        tlsModes: [...typeIdRow(BUNDLED_CONNECTION_FORMS, engine.id).tls.modes],
       });
       expect(Object.isFrozen(served)).toBe(true);
     }

@@ -38,10 +38,11 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-form.ts");
-const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES, "libredb"] as DatabaseType[];
+const EVERY_TYPE = [...EXTERNAL_DATABASE_TYPES, "libredb"] as BundledEngineId[];
 const MOVED_READERS = [
   "offersSslPanel",
   "connectionFieldLabel",
@@ -279,12 +280,12 @@ describe("src/lib/db/connection-form.ts", () => {
 describe("CONNECTION_FORM, composed from each engine's declaration and Studio's function table", () => {
   const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
   const FORMS = projectConnectionForms(ADMITTED);
-  const declared = (type: DatabaseType): BundledDeclaration => {
+  const declared = (type: BundledEngineId): BundledDeclaration => {
     const declaration = ADMITTED.find((d) => d.id === type);
     if (declaration === undefined) throw new Error(`no declaration of ${type}`);
     return declaration;
   };
-  const formOf = (type: DatabaseType): ConnectionFormEntry => FORMS[type] as ConnectionFormEntry;
+  const formOf = (type: BundledEngineId): ConnectionFormEntry => FORMS[type] as ConnectionFormEntry;
   /** A dialog list as a record keyed by field in list order, or undefined where the list is empty. */
   const recordOf = <Entry extends { readonly field: string }, Value>(
     list: readonly Entry[],
@@ -384,12 +385,14 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const naming = { ...fixture, connection: { ...fixture.connection, hostHint: "hostHint" } };
     const fixtureForm = projectConnectionForms([naming]).acmefoo as ConnectionFormEntry;
 
-    expect(() => composeConnectionForm("acmefoo" as DatabaseType, fixtureForm, CONNECTION_FORM_FUNCTIONS)).toThrow(
+    expect(() => composeConnectionForm("acmefoo" as BundledEngineId, fixtureForm, CONNECTION_FORM_FUNCTIONS)).toThrow(
       'acmefoo names the function "hostHint", which Studio holds no function for.',
     );
     // The fixture as committed names none, so it composes.
     const plain = projectConnectionForms([fixture]).acmefoo as ConnectionFormEntry;
-    expect(composeConnectionForm("acmefoo" as DatabaseType, plain, CONNECTION_FORM_FUNCTIONS).label).toBe("Acme Foo");
+    expect(composeConnectionForm("acmefoo" as BundledEngineId, plain, CONNECTION_FORM_FUNCTIONS).label).toBe(
+      "Acme Foo",
+    );
 
     // Snowflake's account check renamed: no default, no skipped slot.
     const snowflake = formOf("snowflake");
@@ -419,7 +422,7 @@ describe("CONNECTION_FORM, composed from each engine's declaration and Studio's 
     const panelOf = (modes: readonly TlsMode[]) => {
       const listing = { ...fixture, connection: { ...fixture.connection, tls: { modes } } };
       const entry = projectConnectionForms([listing]).acmefoo as ConnectionFormEntry;
-      return composeConnectionForm("acmefoo" as DatabaseType, entry, CONNECTION_FORM_FUNCTIONS).showSslPanel;
+      return composeConnectionForm("acmefoo" as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).showSslPanel;
     };
 
     expect(panelOf([])).toBe(false);

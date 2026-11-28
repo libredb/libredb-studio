@@ -72,7 +72,7 @@ import {
   type RefusedForCatalog,
 } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
-import { assertDatabaseType, isDatabaseType, typeIdRefusal } from "@/lib/db/type-id";
+import { assertDatabaseType, isDatabaseType, typeIdRefusal, typeIdRow } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
@@ -109,6 +109,7 @@ import {
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -517,7 +518,7 @@ describe("one engine record for every engine", () => {
   test("every record carries the statement language data its declaration states, by reference: a legacy engine's projected data, a package's admitted data, null where none is stated", () => {
     let stating = 0;
     for (const [id, engine] of LEGACY_ENGINES) {
-      const projected = BUNDLED_STATEMENT_LANGUAGE_DATA[id as DatabaseType];
+      const projected = typeIdRow(BUNDLED_STATEMENT_LANGUAGE_DATA, id);
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
       if (projected !== null) stating += 1;
     }
@@ -961,7 +962,7 @@ describe("what the catalog composes", () => {
     // Every committed declaration whose SQL writing names only Studio's shared functions, found at run time.
     const sharedAt = (slot: keyof typeof SHARED_SQL_WRITING_FUNCTIONS, name: string | null) =>
       name === null || (SHARED_SQL_WRITING_FUNCTIONS[slot] as readonly string[]).includes(name);
-    const sharedOnly = (Object.keys(BUNDLED_SQL_WRITING) as DatabaseType[]).filter((id) => {
+    const sharedOnly = (Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[]).filter((id) => {
       const w = BUNDLED_SQL_WRITING[id];
       return (
         sharedAt("escapeLiteral", w.escapeLiteral) &&

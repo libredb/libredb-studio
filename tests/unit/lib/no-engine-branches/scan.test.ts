@@ -34,6 +34,12 @@ describe("keyed-table", () => {
     ["a Record keyed by DatabaseType or a word", 'const X: Record<DatabaseType | "default", string> = {} as never;'],
     ["a Record keyed by DatabaseType or any string", "const X: Record<DatabaseType | string, string> = {};"],
     ["a Set keyed by a type id or a word", 'const X: Set<"postgres" | "none"> = new Set();'],
+    ["a Record keyed by the bundled ids", "const X: Readonly<Record<BundledEngineId, string>> = {} as never;"],
+    [
+      "a Record keyed through an alias of the bundled ids",
+      "type B = BundledEngineId;\nconst X: Record<B, string> = {} as never;",
+    ],
+    ["a mapped type over the bundled ids", "const X: { [K in BundledEngineId]: string } = {} as never;"],
   ])("%s", (_name, source) => {
     expect(shapes(source)).toEqual([{ declaration: "X", shape: "keyed-table" }]);
   });

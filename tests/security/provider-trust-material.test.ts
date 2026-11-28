@@ -15,18 +15,17 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { READS_TRUST_MATERIAL } from "@/lib/db/compatibility";
+import { READS_TRUST_MATERIAL, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { trustMaterial } from "@/lib/db/trust-material";
 import type { ProviderExecutionContext, TrustMaterial } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
 import { setExtraCaCerts } from "../helpers/extra-ca-certs";
 import { markersReachableFrom, pathsToObject } from "../helpers/reachable-markers";
 
-const TYPES = Object.keys(CENSUS_CONNECTION) as DatabaseType[];
+const TYPES = SHIPPED_DATABASE_TYPES;
 
 /** A certificate block with a body made at run time, so the census can look for its text anywhere in a provider. */
 const block = (): string =>

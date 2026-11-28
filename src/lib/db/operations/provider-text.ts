@@ -51,6 +51,7 @@ import {
   isSourcePartUnavailable,
 } from "@/lib/db/object-kinds";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
@@ -513,9 +514,14 @@ export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorReco
   };
 }
 
-/** The author a fence or a notice names for a provider's own text: the engine's form label, bundled with Studio. */
+/**
+ * The author a fence or a notice names for a provider's own text: the engine's form label, bundled with Studio. The
+ * label is read through `typeIdRow`, so a type that names no bundled engine is refused by name.
+ *
+ * @throws {UnknownProviderError} When `type` names no engine this build bundles.
+ */
 export function providerAuthor(type: DatabaseType): string {
-  return bundledAuthor(CONNECTION_FORM[type].label);
+  return bundledAuthor(typeIdRow(CONNECTION_FORM, type).label);
 }
 
 /** The author of a provider bundled with Studio, named by its engine's label. */

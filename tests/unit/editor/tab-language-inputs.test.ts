@@ -11,13 +11,13 @@ import { randomUUID } from "node:crypto";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
-import { EXECUTION_UI } from "@/lib/db/execution-ui";
+import { executionUiFor } from "@/lib/db/execution-ui";
 import { dialectSpec } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import { historyMaskOf } from "@/lib/history-mask";
-import type { DatabaseType, QueryTab } from "@/lib/types";
+import type { QueryTab } from "@/lib/types";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
@@ -169,7 +169,7 @@ function editorFactPairs(
     "dialect tab type": [capabilities.queryDialect ?? null, editor.dialect === null ? null : editor.tabType],
     "query language": [capabilities.queryLanguage, editor.queryLanguage],
     "history mask": [dialect?.historyMask ?? undefined, historyMaskOf(editor.dialect)],
-    "execution UI": [EXECUTION_UI[id as DatabaseType], executionUiOf(engine)],
+    "execution UI": [executionUiFor(id), executionUiOf(engine)],
     "explain format": [capabilities.explainFormat ?? null, editor.explainFormat],
     "explain support": [capabilities.supportsExplain, editor.explainFormat !== null],
   };

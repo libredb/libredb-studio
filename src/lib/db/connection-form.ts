@@ -44,6 +44,7 @@ import {
   type PlaceableField,
 } from "@/lib/db/connection-fields";
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import type { ClientFactsEntry, ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import {
@@ -426,7 +427,7 @@ function composedForm(id: string, { entry, fields, offersUri }: FormMembers, bin
  * the engine and the field, for a dialog entry or a field rule of a field the connection dialog does not draw.
  */
 export function composeConnectionForm(
-  id: DatabaseType,
+  id: BundledEngineId,
   entry: ConnectionFormEntry,
   functions: ConnectionFormFunctions,
 ): ConnectionFormSpec {
@@ -549,13 +550,13 @@ export function packageFieldRules(id: string, entry: ConnectionFormEntry, fields
  * table, so a committed module naming a function Studio holds none for fails every importer by that sentence. Keyed in
  * the projection's ascending id order.
  */
-export const CONNECTION_FORM: Readonly<Record<DatabaseType, ConnectionFormSpec>> = Object.freeze(
+export const CONNECTION_FORM: Readonly<Record<BundledEngineId, ConnectionFormSpec>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(BUNDLED_CONNECTION_FORMS) as DatabaseType[]).map((id) => [
+    (Object.keys(BUNDLED_CONNECTION_FORMS) as BundledEngineId[]).map((id) => [
       id,
       composeConnectionForm(id, BUNDLED_CONNECTION_FORMS[id], CONNECTION_FORM_FUNCTIONS),
     ]),
-  ) as Record<DatabaseType, ConnectionFormSpec>,
+  ) as Record<BundledEngineId, ConnectionFormSpec>,
 );
 
 /**
@@ -564,7 +565,7 @@ export const CONNECTION_FORM: Readonly<Record<DatabaseType, ConnectionFormSpec>>
  * @throws {Error} Naming the engine and the member, where its entry declares none.
  */
 function declaredMember<Member extends "fieldHints" | "fieldRules">(
-  type: DatabaseType,
+  type: BundledEngineId,
   member: Member,
 ): NonNullable<ConnectionFormSpec[Member]> {
   const value = CONNECTION_FORM[type][member];
@@ -727,7 +728,7 @@ export function sslPanelOffered(config: Pick<ConnectionFormSpec, "showSslPanel">
 /**
  * Whether the dialog offers the SSL / TLS panel for bundled engine `type` (`sslPanelOffered` over its `CONNECTION_FORM`
  * entry), for the server's reader of which fields a provider is built from. The entry is read through `typeIdRow`
- * (FND-1), so a type outside the `DatabaseType` union is refused by name.
+ * (FND-1), so a type outside the bundled ids is refused by name.
  *
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no provider.
  */

@@ -39,6 +39,7 @@ import {
 } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
 import { markersReachableFrom } from "../helpers/reachable-markers";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const CORE_MARKERS: readonly symbol[] = [
   TUNNEL_ROUTE,
@@ -70,7 +71,7 @@ const FIELDS = connectionFields();
  * (tests/security/provider-tunnel-secrets.test.ts holds that no provider receives it), and the fields its engine
  * refuses by name, which core refuses before any build (the second describe below).
  */
-function plantedFields(type: DatabaseType): string[] {
+function plantedFields(type: BundledEngineId): string[] {
   const received: readonly string[] = providerFields(type);
   const refused: readonly string[] = Object.keys(REFUSED_CONNECTION_FIELDS[type]);
   return FIELDS.filter((field) => field !== "sshTunnel" && !received.includes(field) && !refused.includes(field));
@@ -83,7 +84,7 @@ interface Planted {
 }
 
 /** The census record of `type`, a generated marker in every field it does not receive and in four symbol keys. */
-function plantedRecord(type: DatabaseType): Planted {
+function plantedRecord(type: BundledEngineId): Planted {
   const run = crypto.randomUUID();
   const markers: string[] = [];
   const mark = (where: string): string => {

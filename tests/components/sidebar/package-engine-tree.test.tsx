@@ -10,6 +10,7 @@ import { OBJECT_TREE_NOT_OFFERED_SENTENCE, OBJECT_TREE_NOT_OFFERED_TITLE } from 
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
+import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
@@ -87,6 +88,8 @@ describe("a provider package's engine in the sidebar", () => {
   test("a package engine's objects are drawn from its session's model", async () => {
     installFetch();
     const connection = connectionOf(TREE);
+    // The engine has no row in any table of bundled rows: the tree draws it from its session's model alone.
+    expectNoBundledRows(TREE);
     renderSidebar(connection);
 
     // The declared kind's folder in its declared words, and its object once the folder opens.

@@ -34,7 +34,7 @@ import { MILVUS_GENERATORS } from "@/lib/db/providers/vector/milvus/generators";
 import { QDRANT_GENERATORS } from "@/lib/db/providers/vector/qdrant/generators";
 import { WEAVIATE_GENERATORS } from "@/lib/db/providers/vector/weaviate/generators";
 import { templateGenerators } from "@/lib/db/query-generators/request-template";
-import type { QueryDialect } from "@/lib/db/query-dialects";
+import type { BundledQueryDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineGenerators } from "./types";
 
@@ -54,8 +54,8 @@ import type { DialectGenerators, GeneratorEngine, LanguageGenerators, SqlEngineG
  * editor record: their generators are written from the row, so Studio holds no generator functions for them.
  */
 type TemplateDialect = {
-  [D in QueryDialect]: (typeof BUNDLED_QUERY_DIALECTS)[D]["generators"] extends null ? never : D;
-}[QueryDialect];
+  [D in BundledQueryDialect]: (typeof BUNDLED_QUERY_DIALECTS)[D]["generators"] extends null ? never : D;
+}[BundledQueryDialect];
 
 /**
  * Studio's own generator functions for every dialect whose row states no request templates, each declared beside its
@@ -82,7 +82,7 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   netconf: NETCONF_GENERATORS,
   snmp: SNMP_GENERATORS,
   sparkplug: SPARKPLUG_GENERATORS,
-} satisfies Record<Exclude<QueryDialect, TemplateDialect>, DialectGenerators>);
+} satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**
  * The generators of each dialect `rows` holds, composed from its row and `functions`: the row's request templates,
@@ -128,13 +128,13 @@ export function composeDialectGenerators<D extends string>(
  * Composed when this module loads by `composeDialectGenerators` from each dialect's row in the generated query editor
  * module, `BUNDLED_QUERY_DIALECTS`, and Studio's own generator functions: a dialect's generators are its row's request
  * templates where the row states them (docs/providers/CONTRACT.md, clause M-50), and Studio's functions beside its
- * provider otherwise. A `Record` over `QueryDialect`, so a dialect added to the union does not compile until its row
- * states templates or Studio holds its functions. The generators read it only through `dialectGeneratorsOf`, by the
- * dialect name an engine's catalog entry states, for a row stating no templates: Studio's own functions are held here
- * by dialect name.
+ * provider otherwise. A `Record` over the dialects the bundled declarations state, `BundledQueryDialect`; a bundled
+ * dialect whose row states no templates does not compile until Studio holds its functions, by the `satisfies` on
+ * `DIALECT_GENERATOR_FUNCTIONS`. The generators read it only through `dialectGeneratorsOf`, by the dialect name an
+ * engine's catalog entry states, for a row stating no templates: Studio's own functions are held here by dialect name.
  */
-export const DIALECT_GENERATORS: Readonly<Record<QueryDialect, DialectGenerators>> =
-  composeDialectGenerators<QueryDialect>(BUNDLED_QUERY_DIALECTS, DIALECT_GENERATOR_FUNCTIONS);
+export const DIALECT_GENERATORS: Readonly<Record<BundledQueryDialect, DialectGenerators>> =
+  composeDialectGenerators<BundledQueryDialect>(BUNDLED_QUERY_DIALECTS, DIALECT_GENERATOR_FUNCTIONS);
 
 /** The query languages an engine writes its own text in, every one but SQL. */
 type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">;

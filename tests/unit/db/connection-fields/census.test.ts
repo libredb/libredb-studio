@@ -21,7 +21,7 @@ import {
   seedOnlyProjectionRefusal,
   seedOnlyRefusal,
 } from "@/lib/db/connection-fields";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const MODULE = join(ROOT, "src/lib/db/connection-fields.ts");
@@ -92,7 +92,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("the dialog's table holds each engine's row by reference, never a copy", () => {
-    for (const id of EVERY_TYPE as DatabaseType[]) {
+    for (const id of EVERY_TYPE as BundledEngineId[]) {
       expect(DB_UI_CONFIG[id].connectionFields).toBe(CONNECTION_FIELDS[id]);
     }
   });
@@ -110,7 +110,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("only Elasticsearch, Modbus, NETCONF and OPC UA declare seed-only fields", () => {
-    const declared = (Object.keys(SEED_ONLY_FIELDS) as DatabaseType[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
+    const declared = (Object.keys(SEED_ONLY_FIELDS) as BundledEngineId[]).filter((id) => SEED_ONLY_FIELDS[id] !== null);
     expect(declared.sort()).toEqual(["elasticsearch", "modbus", "netconf", "opcua"]);
   });
 
@@ -160,7 +160,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("a refused field is in no row of its own engine's connection fields or seed-only fields", () => {
-    for (const id of EVERY_TYPE as DatabaseType[]) {
+    for (const id of EVERY_TYPE as BundledEngineId[]) {
       const declared: readonly string[] = [...CONNECTION_FIELDS[id], ...(SEED_ONLY_FIELDS[id]?.fields ?? [])];
       const both = Object.keys(REFUSED_CONNECTION_FIELDS[id]).filter((field) => declared.includes(field));
       expect({ id, both }).toEqual({ id, both: [] });
@@ -168,7 +168,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
   });
 
   test("the refused fields and their sentences, named per engine", () => {
-    const refusing = (EVERY_TYPE as DatabaseType[])
+    const refusing = (EVERY_TYPE as BundledEngineId[])
       .filter((id) => Object.keys(REFUSED_CONNECTION_FIELDS[id]).length > 0)
       .map((id) => [id, Object.keys(REFUSED_CONNECTION_FIELDS[id])]);
     expect(Object.fromEntries(refusing)).toEqual({
@@ -181,7 +181,7 @@ describe("the connection-field records (src/lib/db/connection-fields.ts)", () =>
       spark: ["user"],
       weaviate: ["user"],
     });
-    for (const id of EVERY_TYPE as DatabaseType[]) {
+    for (const id of EVERY_TYPE as BundledEngineId[]) {
       for (const [field, sentence] of Object.entries(REFUSED_CONNECTION_FIELDS[id])) {
         expect({ id, field, sentence: typeof sentence }).toEqual({ id, field, sentence: "string" });
         expect((sentence as string).trim().length).toBeGreaterThan(0);

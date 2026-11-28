@@ -102,6 +102,7 @@ import { setEgressFlag } from "../helpers/egress-flag";
 import { sealVersionOne } from "../helpers/storage-envelope-v1";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 const agentCredential = legacyAgentCredentialTable();
@@ -164,7 +165,7 @@ const CENSUS_LIBREDB_FILE = join(tmpdir(), "factory-census.libredb");
  * Each field the engine of `type` refuses by name, left undefined: core refuses a connection that sets one before the
  * build (FND-2 slice 6c), and makeConnection's defaults set `user` and `database`.
  */
-function withoutRefusedFields(type: DatabaseType): Partial<DatabaseConnection> {
+function withoutRefusedFields(type: BundledEngineId): Partial<DatabaseConnection> {
   return Object.fromEntries(Object.keys(REFUSED_CONNECTION_FIELDS[type]).map((field) => [field, undefined]));
 }
 

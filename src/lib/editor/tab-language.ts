@@ -1,7 +1,7 @@
 import type { EditorLanguage } from "@/lib/db/editor-language";
 import { dialectSpec } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
+import { type BundledTabType, DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import type { QueryTab } from "@/lib/types";
 
 /** The Monaco language ids a query tab renders in, `QueryEditor`'s `language` prop: the editor language registry's keys. */
@@ -62,7 +62,7 @@ export function resolveTabType(
 export function editorLanguageForTabType(type: QueryTab["type"]): EditorLanguage {
   const stored: unknown = type;
   return typeof stored === "string" && Object.hasOwn(DIALECT_EDITORS, stored)
-    ? DIALECT_EDITORS[stored as QueryTab["type"]].monacoId
+    ? DIALECT_EDITORS[stored as BundledTabType].monacoId
     : "sql";
 }
 

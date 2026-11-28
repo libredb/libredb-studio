@@ -70,6 +70,7 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
+import { refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { CONNECTION_FIELDS, SSH_TUNNEL_FIELDS, SSL_FIELDS, type FieldClass } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -1228,9 +1229,16 @@ describe("providerAuthor", () => {
   });
 
   test("names every engine by its form label", () => {
-    for (const type of Object.keys(CONNECTION_FORM) as DatabaseType[]) {
+    for (const type of SHIPPED_DATABASE_TYPES) {
       expect(providerAuthor(type)).toBe(`${CONNECTION_FORM[type].label} provider, bundled with Studio`);
     }
+  });
+
+  test("refuses by name a type that names no engine this build bundles", () => {
+    // A package engine's id: the type of a connection the legacy factory never builds.
+    const type = "acmeauthor" as DatabaseType;
+
+    expect(refusalThrownBy(() => providerAuthor(type))).toEqual(refusalOf(type));
   });
 });
 

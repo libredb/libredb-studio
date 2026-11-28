@@ -30,8 +30,9 @@ import {
 import type { SqlEngineGenerators } from "@/lib/db/query-generators/types";
 import type { DatabaseType } from "@/lib/types";
 import { generatorEngine } from "../../helpers/generator-engine";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const IDS = Object.keys(BUNDLED_SQL_GENERATORS) as DatabaseType[];
+const IDS = Object.keys(BUNDLED_SQL_GENERATORS) as BundledEngineId[];
 
 /** The engines whose declaration states generator forms of their own, in id order. */
 const STATED = IDS.filter((id) => BUNDLED_SQL_GENERATORS[id] !== null);
@@ -46,7 +47,7 @@ function frozenThrough(value: unknown): boolean {
 }
 
 /** The stated entry of `id`, or a thrown error where its declaration states no forms. */
-function stated(id: DatabaseType): NonNullable<SqlGeneratorsEntry> {
+function stated(id: BundledEngineId): NonNullable<SqlGeneratorsEntry> {
   const entry = BUNDLED_SQL_GENERATORS[id];
   if (entry === null) throw new Error(`${id}'s declaration states no SQL generator forms`);
   return entry;

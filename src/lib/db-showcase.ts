@@ -1,12 +1,14 @@
 import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
 import { isExternalDatabaseType } from "@/lib/db/compatibility";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 
 /**
  * Display rank for the marketing surfaces (the login hero's "Supported Databases"
- * block, issue #425). Typed `Record<DatabaseType, number>`, so a further member of the
- * union fails `bun run typecheck` on the missing key instead of quietly never being
- * shown.
+ * block, issue #425). Typed `Record<BundledEngineId, number>`, keyed by the bundled
+ * engine declarations, so a bundled engine with no rank fails `bun run typecheck` on the
+ * missing key instead of quietly never being shown, and a rank for an engine no longer
+ * bundled fails it at that rank.
  *
  * The order is recognisability-first: an evaluator scanning the login page should meet
  * the names they already know before the ones they do not. It is deliberately NOT the
@@ -14,7 +16,7 @@ import type { DatabaseType } from "@/lib/types";
  * lists the catalog's engines by location and display name and names no engine. The two
  * answer different questions, so they are not unified.
  */
-export const SHOWCASE_RANK: Record<DatabaseType, number> = {
+export const SHOWCASE_RANK: Record<BundledEngineId, number> = {
   postgres: 0,
   mysql: 1,
   sqlite: 2,
@@ -153,9 +155,9 @@ export const SHOWCASE_RANK: Record<DatabaseType, number> = {
  * rather than written out a second time, so an engine cannot be dropped from the page
  * by being forgotten in a literal array - only by being removed from the config.
  */
-export const SHOWCASE_DATABASE_ORDER: readonly DatabaseType[] = (Object.keys(DB_UI_CONFIG) as DatabaseType[]).sort(
-  (a, b) => SHOWCASE_RANK[a] - SHOWCASE_RANK[b],
-);
+export const SHOWCASE_DATABASE_ORDER: readonly BundledEngineId[] = (
+  Object.keys(DB_UI_CONFIG) as BundledEngineId[]
+).sort((a, b) => SHOWCASE_RANK[a] - SHOWCASE_RANK[b]);
 
 export interface ShowcaseDatabase {
   type: DatabaseType;

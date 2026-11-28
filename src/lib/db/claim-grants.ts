@@ -135,9 +135,10 @@ import {
   type RegisterRow,
   readGrantRegister,
 } from "@libredb/grant-register";
-import type { DatabaseConnection, DatabaseType, HostPathField } from "@/lib/types";
+import type { DatabaseConnection, HostPathField } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
 import { BODY_CONNECTION_FIELDS, SEED_ONLY_FIELDS, type SeedAgentCredential } from "./connection-fields";
+import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import { BUNDLED_CLAIM_REQUESTS } from "./engine-catalog/claims.generated";
 import { BUNDLED_SQL_TEXT } from "./engine-catalog/sql-text.generated";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "./engine-catalog/projection";
@@ -150,7 +151,7 @@ import type { WriteReach } from "./write-reach";
  * request equals the engine's legacy row in the grant register (tests/unit/db/engine-declarations.test.ts), so the
  * type is the engine's granted statement language.
  */
-export type StatementLanguageRequest<T extends DatabaseType> =
+export type StatementLanguageRequest<T extends BundledEngineId> =
   (typeof BUNDLED_CLAIM_REQUESTS)[T]["agent"]["statementLanguage"];
 
 /** A masking exemption as Studio's record holds it: a column pattern and a reason, or null. */
@@ -942,7 +943,7 @@ export function grantEngineClaims(
  * digest of its grammar, equal to its row's, so the request is the declaration's by construction, and a changed
  * legacy grammar fails CI until its row is reviewed again.
  */
-function legacySqlTextRequest(id: DatabaseType): SqlTextRequest {
+function legacySqlTextRequest(id: BundledEngineId): SqlTextRequest {
   const { grants } = LEGACY_GRANT_ROWS[id];
   const declared = BUNDLED_SQL_TEXT[id];
   return {
@@ -959,7 +960,7 @@ function legacySqlTextRequest(id: DatabaseType): SqlTextRequest {
  * tests/unit/db/grant-register-legacy-rows.test.ts holds every legacy row's digest equal to the digest of its
  * declaration's statement language data, null for null.
  */
-function legacyLanguageDataRequest(id: DatabaseType): LanguageDataRequest {
+function legacyLanguageDataRequest(id: BundledEngineId): LanguageDataRequest {
   return { languageSha256: LEGACY_GRANT_ROWS[id].grants.languageSha256 };
 }
 

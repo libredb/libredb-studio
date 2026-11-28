@@ -47,6 +47,7 @@ import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import { CONNECTION_FORM, type ConnectionFormSpec, connectionFormOf } from "@/lib/db/connection-form";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { assertDatabaseType } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 
@@ -97,7 +98,7 @@ function branded<F extends object>(form: F, icon: DBIcon, color: string): F & { 
   };
 }
 
-export const DB_UI_CONFIG: Readonly<Record<DatabaseType, DatabaseUIConfig>> = {
+export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> = {
   postgres: branded(CONNECTION_FORM.postgres, PostgreSQLIcon, "text-hue-blue"),
   mysql: branded(CONNECTION_FORM.mysql, MySQLIcon, "text-hue-amber"),
   sqlite: branded(CONNECTION_FORM.sqlite, SQLiteIcon, "text-hue-cyan"),
@@ -295,7 +296,7 @@ export const DB_UI_CONFIG: Readonly<Record<DatabaseType, DatabaseUIConfig>> = {
 
 /**
  * The one read of an entry by the lookups below, which the agent rail's readers reach. A
- * stored or listed connection may carry any value in `type`, so an id outside the union is refused with
+ * stored or listed connection may carry any value in `type`, so an id outside the bundled ids is refused with
  * `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`, or the prototype's own member for a
  * key such as `"constructor"`. A surface that lists connections reads no lookup here: it decides availability with the
  * catalog's `engineRefusal` and draws the served engine through `enginePresentation` (src/lib/engine-presentation.ts).

@@ -4,9 +4,11 @@
  * keeps them.
  *
  * A per-engine table is a module-level variable outside the provider directory whose declared type, a `satisfies` or
- * `as` type in its initializer, or the type arguments of a `new` expression in its initializer (`new Map<DatabaseType,
- * T>()`), is a `Record`, a mapped type or a `Map` keyed by `DatabaseType`, or a `Map` keyed by the served record's
- * `EngineId`, which a cache of engine facts filled for engines a package may serve too is keyed by. A table written as an
+ * `as` type in its initializer, or the type arguments of a `new` expression or a call in its initializer
+ * (`new Map<DatabaseType, T>()`, `Object.freeze<Record<BundledEngineId, T>>({...})`), is a `Record`, a mapped type or a `Map` keyed by `DatabaseType` or by `BundledEngineId`, the ids of the
+ * engines this build bundles, which the generated catalog states, or a `Map` keyed by the served record's
+ * `EngineId`, which a cache of engine facts filled for engines a package may serve too is keyed by; so is the generated
+ * catalog's record, whose keys `BundledEngineId` is. A table written as an
  * array of rows or as an object whose type is only inferred is not one. A new table that is in neither list fails here by module and name, so
  * the contract cannot fall behind a table without anyone deciding where it goes.
  */
@@ -18,7 +20,8 @@ import { ENGINE_TABLE_INVENTORY, type InventoryEntry } from "./engine-declaratio
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const PROVIDER_DIRECTORY = "src/lib/db/providers/";
-const KEYED_BY_TYPE = /Record<DatabaseType\b|Map<(DatabaseType|EngineId)\b|in DatabaseType\]/;
+const KEYED_BY_TYPE =
+  /Record<(DatabaseType|BundledEngineId)\b|Map<(DatabaseType|BundledEngineId|EngineId)\b|in (DatabaseType|BundledEngineId)\]/;
 
 interface SourceText {
   readonly path: string;
@@ -41,13 +44,22 @@ function sourceFiles(): SourceText[] {
 }
 
 /**
- * The per-engine tables of `files`, sorted by module and name. Only a file whose text matches the key pattern is
- * parsed, which skips none: a table's type names `DatabaseType` or `EngineId` in its own text.
+ * The declaration of the bundled engine ids as the keys of a record, `type BundledEngineId = keyof typeof <record>`,
+ * which the generated catalog states: that record is keyed by the engine ids it holds, so it is a per-engine table,
+ * though no key type can be written over it.
+ */
+const KEYS_OF_RECORD = /\btype BundledEngineId = keyof typeof (\w+);/;
+
+/**
+ * The per-engine tables of `files`, sorted by module and name. Only a file whose text matches the key pattern or
+ * declares the bundled ids as a record's keys is parsed, which skips none: a table's type names `DatabaseType`,
+ * `BundledEngineId` or `EngineId` in its own text, and the record whose keys are `BundledEngineId` is named there.
  */
 function perEngineTables(files: readonly SourceText[]): Table[] {
   const tables: Table[] = [];
   for (const file of files) {
-    if (!KEYED_BY_TYPE.test(file.text)) continue;
+    const keysOf = KEYS_OF_RECORD.exec(file.text)?.[1];
+    if (!KEYED_BY_TYPE.test(file.text) && keysOf === undefined) continue;
     const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
     for (const statement of source.statements) {
       if (!ts.isVariableStatement(statement)) continue;
@@ -55,14 +67,14 @@ function perEngineTables(files: readonly SourceText[]): Table[] {
         const types: string[] = declaration.type ? [declaration.type.getText(source)] : [];
         const visit = (node: ts.Node): void => {
           if (ts.isSatisfiesExpression(node) || ts.isAsExpression(node)) types.push(node.type.getText(source));
-          if (ts.isNewExpression(node) && node.typeArguments) {
+          if ((ts.isNewExpression(node) || ts.isCallExpression(node)) && node.typeArguments) {
             const typeArguments = node.typeArguments.map((argument) => argument.getText(source)).join(", ");
             types.push(`${node.expression.getText(source)}<${typeArguments}>`);
           }
           ts.forEachChild(node, visit);
         };
         if (declaration.initializer) visit(declaration.initializer);
-        if (types.some((type) => KEYED_BY_TYPE.test(type))) {
+        if (types.some((type) => KEYED_BY_TYPE.test(type)) || declaration.name.getText(source) === keysOf) {
           tables.push({ module: file.path, name: declaration.name.getText(source) });
         }
       }
@@ -133,11 +145,31 @@ describe("the per-engine table inventory", () => {
           "function local() { const INNER: Record<DatabaseType, boolean> = {}; return INNER; }",
         ].join("\n"),
       },
+      {
+        // Keyed only by the bundled ids, so the file is scanned for that key type alone.
+        path: "src/lib/planted-bundled.ts",
+        text: [
+          "export const BUNDLED_ROWS: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({});",
+          "const BUNDLED_OTHER = Object.freeze({} satisfies Record<BundledEngineId, string>);",
+          "const BUNDLED_MAPPED: { [T in BundledEngineId]: number } = {};",
+          "const BUNDLED_MEMO = new Map<BundledEngineId, number>();",
+          "const BUNDLED_IDS: readonly BundledEngineId[] = [];",
+          "const BUNDLED_FROZEN = Object.freeze<Record<BundledEngineId, number>>({});",
+          "export const BUNDLED_KEYS = Object.freeze({}) satisfies Readonly<Record<string, boolean>>;",
+          "export type BundledEngineId = keyof typeof BUNDLED_KEYS;",
+        ].join("\n"),
+      },
       { path: "src/lib/unrelated.ts", text: "export const X = 1;\n" },
     ];
     const plantedTables = perEngineTables(planted);
 
     expect(plantedTables.map(key)).toEqual([
+      "src/lib/planted-bundled.ts BUNDLED_FROZEN",
+      "src/lib/planted-bundled.ts BUNDLED_KEYS",
+      "src/lib/planted-bundled.ts BUNDLED_MAPPED",
+      "src/lib/planted-bundled.ts BUNDLED_MEMO",
+      "src/lib/planted-bundled.ts BUNDLED_OTHER",
+      "src/lib/planted-bundled.ts BUNDLED_ROWS",
       "src/lib/planted.ts CAST",
       "src/lib/planted.ts MAPPED",
       "src/lib/planted.ts MEMO",
@@ -152,6 +184,12 @@ describe("the per-engine table inventory", () => {
       ]),
     ).toEqual({
       unlisted: [
+        "src/lib/planted-bundled.ts BUNDLED_FROZEN",
+        "src/lib/planted-bundled.ts BUNDLED_KEYS",
+        "src/lib/planted-bundled.ts BUNDLED_MAPPED",
+        "src/lib/planted-bundled.ts BUNDLED_MEMO",
+        "src/lib/planted-bundled.ts BUNDLED_OTHER",
+        "src/lib/planted-bundled.ts BUNDLED_ROWS",
         "src/lib/planted.ts CAST",
         "src/lib/planted.ts MAPPED",
         "src/lib/planted.ts MEMO",

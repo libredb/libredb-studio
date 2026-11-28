@@ -96,10 +96,10 @@ describe("wire-compatibility registry", () => {
     // SHIPPED_DATABASE_TYPES used to be a hand-written `readonly DatabaseType[]`,
     // which made the count test below a tautology: both sides read the same
     // constant, so forgetting a newly added type-id undercounted silently. It is
-    // now derived from an exhaustive Record, so the COMPILER refuses an omission.
+    // now the generated catalog's keys, so it lists exactly the bundled declarations.
     // This test guards the other direction - a stale entry for a type-id that no
     // longer exists - by cross-checking against an independently maintained
-    // exhaustive record over the same union.
+    // exhaustive record over the published union.
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect(isQueryFenceTag(type, BUNDLED_FENCE_TAGS)).toBe(true);
     }
@@ -371,7 +371,7 @@ describe("wire-compatibility registry", () => {
 
   test("every entry names a driver we actually ship", () => {
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
-      expect(SHIPPED_DATABASE_TYPES).toContain(engine.via);
+      expect<readonly string[]>(SHIPPED_DATABASE_TYPES).toContain(engine.via);
     }
   });
 

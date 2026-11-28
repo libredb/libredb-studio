@@ -1,3 +1,4 @@
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_CONNECTION_STRINGS } from "@/lib/db/engine-catalog/connection-string.generated";
 import type { ConnectionStringEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
@@ -89,7 +90,7 @@ export const CONNECTION_STRING_FUNCTIONS: ConnectionStringFunctions = Object.fre
  * a name it holds only at another slot.
  */
 export function composeConnectionString(
-  id: DatabaseType,
+  id: BundledEngineId,
   entry: ConnectionStringEntry,
   functions: ConnectionStringFunctions,
 ): ConnectionStringSpec {
@@ -118,17 +119,17 @@ export function composeConnectionString(
  * declaration (docs/providers/CONTRACT.md, clause M-74): its `connection.connectionString` scheme, URL TLS reader,
  * paste and seed check, which src/lib/db/engine-catalog/connection-string.generated.ts holds as
  * `BUNDLED_CONNECTION_STRINGS`, each named function bound through `CONNECTION_STRING_FUNCTIONS`. The generated record
- * is typed over the type-id union, so a new engine cannot ship without a declaration that says whether it has a scheme,
+ * is typed over the bundled ids, `BundledEngineId`, so every bundled engine's declaration says whether it has a scheme,
  * URL TLS or seed checks, and a name Studio holds no function for stops this module from loading, naming the engine and
  * the name.
  */
-export const CONNECTION_STRING: Readonly<Record<DatabaseType, ConnectionStringSpec>> = Object.freeze(
+export const CONNECTION_STRING: Readonly<Record<BundledEngineId, ConnectionStringSpec>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(BUNDLED_CONNECTION_STRINGS) as DatabaseType[]).map((id) => [
+    (Object.keys(BUNDLED_CONNECTION_STRINGS) as BundledEngineId[]).map((id) => [
       id,
       composeConnectionString(id, BUNDLED_CONNECTION_STRINGS[id], CONNECTION_STRING_FUNCTIONS),
     ]),
-  ) as Record<DatabaseType, ConnectionStringSpec>,
+  ) as Record<BundledEngineId, ConnectionStringSpec>,
 );
 
 /**
@@ -141,7 +142,7 @@ export const CONNECTION_STRING: Readonly<Record<DatabaseType, ConnectionStringSp
  * other text is claimed by one row alone, which `tests/unit/db/connection-string/paste.test.ts` holds for every text
  * the parser tests paste.
  */
-export const CONNECTION_STRING_PASTE_ORDER: readonly DatabaseType[] = Object.freeze([
+export const CONNECTION_STRING_PASTE_ORDER: readonly BundledEngineId[] = Object.freeze([
   "databend",
   "spark",
   "snowflake",
@@ -159,8 +160,8 @@ export const CONNECTION_STRING_PASTE_ORDER: readonly DatabaseType[] = Object.fre
 
 /** Two rows that may both claim one text, `first` walked first and so taking it from `second`, with a text both claim. */
 export interface PasteOverlap {
-  readonly first: DatabaseType;
-  readonly second: DatabaseType;
+  readonly first: BundledEngineId;
+  readonly second: BundledEngineId;
   readonly text: string;
 }
 
@@ -177,14 +178,14 @@ export const CONNECTION_STRING_PASTE_OVERLAPS: readonly PasteOverlap[] = Object.
 
 /** One engine's paste reader, with the type it belongs to. */
 export interface PasteRow {
-  readonly type: DatabaseType;
+  readonly type: BundledEngineId;
   readonly paste: ConnectionStringPaste;
 }
 
 /** The paste reader of each type in `order`, from `rows`, in that order; a listed row that reads no paste is refused. */
 export function pasteRows(
-  order: readonly DatabaseType[],
-  rows: Readonly<Record<DatabaseType, ConnectionStringSpec>>,
+  order: readonly BundledEngineId[],
+  rows: Readonly<Record<BundledEngineId, ConnectionStringSpec>>,
 ): readonly PasteRow[] {
   return Object.freeze(
     order.map((type) => {

@@ -5,8 +5,8 @@ import ts from "typescript";
 import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import type { SeedConnection } from "@/lib/seed/types";
-import type { DatabaseType } from "@/lib/types";
 import { seedBase, seedIssues } from "../db/connection-string/fixtures";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
  * The fields only one engine's provider reads are refused on every other type, at load by the seed schema and again by
@@ -67,7 +67,7 @@ describe("seed-only fields at load", () => {
       ["securityMode"],
       ["apiKeyId"],
     ]);
-    expect(Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as DatabaseType] !== null)).toEqual([
+    expect(Object.keys(SEED_ONLY_FIELDS).filter((type) => SEED_ONLY_FIELDS[type as BundledEngineId] !== null)).toEqual([
       "elasticsearch",
       "modbus",
       "netconf",

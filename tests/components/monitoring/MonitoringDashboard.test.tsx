@@ -254,7 +254,7 @@ import { mockRouterPush } from "../../helpers/mock-navigation";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 // Dynamic import AFTER the mock.module() calls above: a static import would be
 // hoisted and evaluate the real tab modules, poisoning coverage with all-zero
@@ -870,7 +870,7 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     ["Storage", "storage"],
   ];
 
-  test.each(Object.keys(ENGINE_FACETS) as DatabaseType[])(
+  test.each(Object.keys(ENGINE_FACETS) as BundledEngineId[])(
     "a %s connection draws a tab for exactly the panels its engine offers",
     async (type) => {
       const offer = ENGINE_FACETS[type].monitoring;
@@ -882,7 +882,7 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
   );
 
   test("the engines above include Cassandra and Druid, whose offers tell the tabs apart", () => {
-    const titles = (type: DatabaseType) =>
+    const titles = (type: BundledEngineId) =>
       PANEL_OF_TAB.filter(([, panel]) => ENGINE_FACETS[type].monitoring[panel] === "offered").map(([title]) => title);
     expect(titles("cassandra")).toEqual(["Overview", "Performance", "Sessions"]);
     expect(titles("druid")).toEqual(["Overview", "Sessions", "Tables", "Storage"]);

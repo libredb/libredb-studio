@@ -1,7 +1,7 @@
 /**
- * The migration DDL registry is total over the type-id union, each row its declaration's migration DDL composed with
- * Studio's migration DDL function table (docs/providers/CONTRACT.md, clause M-80), and its reader answers no connection
- * and a type id by name and refuses every other value outside the `DatabaseType` union by name (FND-1).
+ * The migration DDL registry is total over the bundled ids, `BundledEngineId`, each row its declaration's migration DDL
+ * composed with Studio's migration DDL function table (docs/providers/CONTRACT.md, clause M-80), and its reader answers
+ * no connection and a bundled type id by name and refuses every other value by name (FND-1).
  */
 import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -17,6 +17,7 @@ import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const REFUSED: DatabaseType[] = [
   "mongodb",
@@ -49,7 +50,7 @@ const REFUSED: DatabaseType[] = [
   "sparkplug",
 ];
 
-const ids = Object.keys(MIGRATION_DDL) as DatabaseType[];
+const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];
 
 describe("migration DDL registry census", () => {
   test("one row per shipped type id", () => {
@@ -74,7 +75,9 @@ describe("migration DDL registry census", () => {
   });
 
   test("the refused ids are the REFUSED list, the engines that print no table DDL", () => {
-    expect(ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused").sort()).toEqual([...REFUSED].sort());
+    expect<readonly string[]>(ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused").sort()).toEqual(
+      [...REFUSED].sort(),
+    );
   });
 
   test("the reader answers no connection and a member by name", () => {
