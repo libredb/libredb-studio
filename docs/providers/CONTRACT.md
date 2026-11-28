@@ -192,7 +192,7 @@ A name is the schema's `functionName`, local to its engine, and a package names 
 
 A package will export its named functions in one table, checked against its manifest's names, and the host will call each by name through one fixed entry point, on Studio's server and never in a browser.
 Nothing resolves a package's names yet, and where a package's connection string readers, seed check or import run is decided with the first package that names one.
-Until then a package engine's dialog draws no hint from the package and reads a Host text's identity as the text trimmed and lower-cased.
+Until then a package engine's dialog draws no hint, Host identity, import or paste reader from the package, reads a Host text's identity as the text trimmed and lower-cased, and Test and Save answer a field rule's named check with core's sentence naming the field.
 
 ### M-33 (normative): Field rules
 

@@ -312,6 +312,22 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/functionName"],
   },
+  "M-32": {
+    tests: {
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "a package engine's dialog binds no named function",
+        "Test and Save refuse a value in a field whose rule names a check, with core's sentence naming the field, and send nothing",
+        "a package engine's declared paste is never read and its formats never named",
+      ],
+      "tests/components/ConnectionModal-package-form.test.tsx": [
+        "the Host box draws the declared static hint and no derived one, and no import is offered",
+      ],
+      "tests/api/db/test-connection-package-engine.test.ts": [
+        "Test Connection opens an admitted engine's session through its package, reads its health and closes it",
+        "Test Connection's route refuses exactly the connections the dialog refuses for a provider package's engine, its named check included",
+      ],
+    },
+  },
   "M-33": {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
