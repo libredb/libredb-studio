@@ -9,7 +9,7 @@
  * the catalog.
  *
  * The catalog is the browser's copy: the composed catalog's canonical text parsed back, as `fetch` hands the page the
- * route's body. A catalog with planted package engines is in ./planted-client-catalog.
+ * route's body (./bundled-client-catalog). A catalog with planted package engines is in ./planted-client-catalog.
  */
 import {
   type RenderHookOptions,
@@ -21,15 +21,10 @@ import {
 } from "@testing-library/react";
 import type { JSXElementConstructor, ReactElement, ReactNode } from "react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
-import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { EngineCatalogValue } from "@/hooks/use-client-catalog";
+import { bundledClientCatalog } from "./bundled-client-catalog";
 
-/** The browser's copy of the bundled catalog: the legacy records' client catalog, through its canonical text. */
-export function bundledClientCatalog(): ClientCatalog {
-  return JSON.parse(canonicalJsonText(clientCatalogOf(LEGACY_ENGINES, new Map()), "bundled client catalog"));
-}
+export { bundledClientCatalog };
 
 /** The wrapper that renders `wrapper` (or the children alone) inside `catalog`. */
 function catalogWrapper(

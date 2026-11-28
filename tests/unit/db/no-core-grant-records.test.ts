@@ -209,15 +209,8 @@ describe("the exit of M3", () => {
     expect(claimTables).toHaveLength(0);
     expect(grantedTables).toHaveLength(0);
     expect(count((removal) => "item" in removal && removal.item === 4)).toBe(0);
-    // The one M7 entry is no projection: `legacyEngineGrants`, which the browser's confirmation gate reads by id.
-    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(1);
-    expect(
-      CORE_GRANT_RECORDS.filter((entry) =>
-        entry.removedBy.some((removal) => "milestone" in removal && removal.milestone === "M7"),
-      ).map((entry) => [entry.name, readersOf(entry)]),
-    ).toEqual([
-      ["legacyEngineGrants", ["src/lib/sql/dangerous-query.ts", "src/lib/provider-host/legacy-adapter/records.ts"]],
-    ]);
+    // No M7 entry is left: the browser's confirmation gate reads its engine's catalog entry, not a grant by id.
+    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(0);
     expect(count((removal) => "milestone" in removal && removal.milestone === "M18")).toBe(1);
   });
 
@@ -227,7 +220,7 @@ describe("the exit of M3", () => {
     expect(exportsName(CLAIM_GRANTS, "legacyEngineGrants")).toBe(true);
     expect(exportsName(CLAIM_GRANTS, "grantTables")).toBe(false);
     expect(exportsName("src/lib/db/absent-module.ts", "WRITE_REACH")).toBe(false);
-    expect(importsName("src/lib/sql/dangerous-query.ts", "legacyEngineGrants")).toBe(true);
+    expect(importsName("src/lib/provider-host/legacy-adapter/records.ts", "legacyEngineGrants")).toBe(true);
     expect(importsName("src/components/read-only-marker.tsx", "legacyEngineGrants")).toBe(false);
     expect(importsName("src/components/absent.tsx", "legacyEngineGrants")).toBe(false);
   });
@@ -282,8 +275,8 @@ describe("the exit of M3", () => {
     // Vacuity: the scan over the tree finds every reader's import of its listed name, the .tsx readers included.
     const listedNames = new Set(CORE_GRANT_RECORDS.map((entry) => entry.name));
     const found = listedModuleInputs(modules).filter(({ name }) => listedNames.has(name));
-    expect(found).toHaveLength(2);
-    expect(new Set(found.map(({ file }) => file)).size).toBe(2);
+    expect(found).toHaveLength(1);
+    expect(new Set(found.map(({ file }) => file)).size).toBe(1);
     for (const entry of CORE_GRANT_RECORDS) {
       for (const reader of readersOf(entry)) {
         expect(found.some(({ file, name }) => file === reader && name === entry.name)).toBe(true);
@@ -294,12 +287,12 @@ describe("the exit of M3", () => {
   test("no module of src or vscode-extension/src re-exports a listed grant name, a reader included, so the importer set stays closed past a reader", () => {
     const modules = sourceModules();
     const from = "@/lib/db/claim-grants";
-    const reader = "src/lib/sql/dangerous-query.ts";
+    const reader = "src/lib/provider-host/legacy-adapter/records.ts";
     const readerText = modules.get(reader) ?? "";
     // A module importing the name from the reader: it reads no listed module, so the reader's re-export is what fails.
     const importer = [
       "src/lib/planted-grants.ts",
-      'import { legacyEngineGrants } from "@/lib/sql/dangerous-query";',
+      'import { legacyEngineGrants } from "@/lib/provider-host/legacy-adapter/records";',
     ] as const;
     const planted = (text: string) => unlistedImporters(new Map([[reader, text], importer]));
 
@@ -310,9 +303,9 @@ describe("the exit of M3", () => {
     expect(planted(`${readerText}\nexport { legacyEngineGrants } from "${from}";`)).toEqual([
       `${reader} re-exports legacyEngineGrants from ${from}`,
     ]);
-    expect(planted(`${readerText}\nexport { legacyEngineGrants as engineGrants } from "../db/claim-grants";`)).toEqual([
-      `${reader} re-exports legacyEngineGrants from ../db/claim-grants`,
-    ]);
+    expect(
+      planted(`${readerText}\nexport { legacyEngineGrants as engineGrants } from "../../db/claim-grants";`),
+    ).toEqual([`${reader} re-exports legacyEngineGrants from ../../db/claim-grants`]);
     expect(planted(`${readerText}\nexport { legacyEngineGrants };`)).toEqual([
       `${reader} re-exports legacyEngineGrants from ${from}`,
     ]);

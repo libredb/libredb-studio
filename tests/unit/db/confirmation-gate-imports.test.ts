@@ -43,6 +43,22 @@ const GATE_MODULES = [
   "src/lib/api/editor-query.ts",
 ] as const;
 
+/** The React readers of the browser's confirmation gate, each of which reads the engine's catalog entry. */
+const BROWSER_GATE_READERS = [
+  "src/components/QuerySafetyDialog.tsx",
+  "src/hooks/use-query-execution.ts",
+  "src/workspace/hooks/use-query-adapter.ts",
+] as const;
+
+/** The modules of the browser's confirmation gate: its readers by entry, the row module, and the React readers. */
+const BROWSER_GATE_MODULES = [
+  "src/lib/db/destructive-commands.ts",
+  "src/lib/sql/dangerous-query.ts",
+  "src/lib/editor/statement-analysis.ts",
+  "src/lib/db/statement-language-row.ts",
+  ...BROWSER_GATE_READERS,
+] as const;
+
 /** An engine that states its statement language as data, and the language's name. */
 interface DeclaredLanguage {
   readonly engine: string;
@@ -115,6 +131,24 @@ describe("the confirmation gate's imports", () => {
     expect(closure).toContain("src/lib/db/providers/keyvalue/etcd/destructive.ts");
     for (const entry of GATE_MODULES) expect(closure).toContain(entry);
   });
+
+  test("the browser's confirmation gate modules load no statement language data", () => {
+    const data = "src/lib/db/engine-catalog/statement-language.generated.ts";
+    for (const entry of BROWSER_GATE_MODULES) {
+      const closure = valueImportClosure(entry);
+      expect([entry, closure.unresolved]).toEqual([entry, []]);
+      expect([entry, closure.modules.includes(data)]).toEqual([entry, false]);
+    }
+    // Vacuity: each React reader's walk reaches the browser's catalog store, which it reads the entry from, and the
+    // legacy records, which read the data, do reach it.
+    for (const entry of BROWSER_GATE_READERS) {
+      expect([entry, valueImportClosure(entry).modules.includes("src/lib/catalog/client-catalog.ts")]).toEqual([
+        entry,
+        true,
+      ]);
+    }
+    expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
+  }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
   test("the check names a gate module of a crafted declared language", () => {
     const closure = gateClosure();

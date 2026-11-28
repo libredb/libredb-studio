@@ -42,7 +42,8 @@ mock.module("@libredb/grant-register", () => ({
   }),
 }));
 
-const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("@/lib/sql/dangerous-query");
+const gate = await import("@/lib/sql/dangerous-query");
+const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("../../helpers/browser-gate-by-type");
 const editorGate = await import("@/components/QuerySafetyDialog");
 const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/statement-analysis");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
@@ -153,10 +154,10 @@ describe("a listed claim", () => {
 
 describe("the readers of the verdict", () => {
   test("the editor's gate is the gate", () => {
-    expect(editorGate.isDangerousQuery).toBe(isDangerousQuery);
-    expect(editorGate.isDangerousQuery("DELETE FROM t", "trino")).toBe(true);
+    expect(editorGate.isDangerousQuery).toBe(gate.isDangerousQuery);
+    expect(isDangerousQuery("DELETE FROM t", "trino")).toBe(true);
     remove = installStandInVocabulary({});
-    expect(editorGate.isDangerousQuery("DROP TABLE t", STAND_IN_TYPE)).toBe(true);
+    expect(isDangerousQuery("DROP TABLE t", STAND_IN_TYPE)).toBe(true);
   });
 
   test("confirmationVerdict and analyzeStatement confirm each planted claim", async () => {

@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { statementRefusal, vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
@@ -8,22 +7,19 @@ import {
   confirmationVerdict,
   escalatedAsk,
   type OffsetRange,
-  runsAsScript,
+  runsAsScript as entryRunsAsScript,
   type StatementAnalysis,
   type StatementAnalysisInput,
   type StatementRoute,
   TYPED_NAME_MISSING_REFUSAL,
   type TypedConfirmation,
   typedConfirmationExpected,
-  typedConfirmationFor,
 } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import type { GateGrants } from "@/lib/db/statement-language-row";
 import {
   grantsWithoutGrammarDefect,
-  hasUnreadableRun,
-  isDangerousQuery,
-  readingOfType,
+  readingOfEngine,
   type StatementReading,
   statementAsks,
   unreadableRun,
@@ -33,9 +29,19 @@ import { cursorTarget, RunTargetRangeError, selectionTarget } from "@/lib/sql/ru
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseType } from "@/lib/types";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
+import {
+  hasUnreadableRun,
+  isDangerousQuery,
+  readingOfType,
+  runsAsScript,
+  statementRefusal,
+  typedConfirmationFor,
+  vocabularyTypedConfirmation,
+} from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 
 /**
@@ -637,6 +643,15 @@ describe("runsAsScript", () => {
   test("a text in a query language other than SQL never runs as a script", () => {
     expect(runsAsScript("SELECT 1; SELECT 2", "mongodb", "json")).toBe(false);
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
+  });
+
+  test("an engine whose grammar the browser does not hold is never cut into a script in the browser", () => {
+    // A package engine states SQL text, and the browser holds none of its grammar, so its whole text goes to the
+    // single-statement route rather than to a split under a grammar it was not declared with.
+    const planted = plantedGateCatalog();
+    expect(readingOfEngine(planted.entry("sql")).grammar).toBeNull();
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sql"), "sql")).toBe(false);
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(false);
   });
 });
 

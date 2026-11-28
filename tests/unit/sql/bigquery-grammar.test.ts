@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isDangerousQuery } from "@/components/QuerySafetyDialog";
+import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
 import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";

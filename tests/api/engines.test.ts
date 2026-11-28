@@ -59,9 +59,11 @@ const { GET, dynamic } = await import("@/app/api/engines/route");
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
   "agentReadings",
+  "confirmExemptForms",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
+  "reviewedGrammar",
   "sshTunnel",
   "statementLanguage",
   "writeReach",
@@ -90,7 +92,6 @@ const FORBIDDEN_KEYS = [
   "seedOnly",
   "readsTrustMaterial",
   "connectBudgetMs",
-  "reviewedGrammar",
   "requestsStatementLanguage",
 ];
 
@@ -341,6 +342,11 @@ describe("GET /api/engines", () => {
         lang.grants.decidesAlone,
         lang.grants.readsSqlText,
       ]).toEqual(reviewLanguage ? [true, data.name, true, false] : [false, null, false, true]);
+      // No row reviews a grammar of either planted engine, so neither is granted a grammar review or an exempt form.
+      for (const id of ["acmecatlang", "acmecatsql"]) {
+        const { grants } = entryOf(body, id);
+        expect([id, grants.reviewedGrammar, grants.confirmExemptForms]).toEqual([id, false, []]);
+      }
       for (const id of ["acmecatlang", "acmecatsql"]) {
         const entry = entryOf(body, id);
         expect([id, keysOf(entry).filter((at) => /\.(grammar|sqlText)$/.test(at))]).toEqual([id, []]);

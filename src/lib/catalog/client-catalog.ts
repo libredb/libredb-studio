@@ -37,9 +37,12 @@ import {
 /**
  * The grants of an engine's claims the browser reads, each Studio's grant from the engine's record (`grants`): the write
  * reach, the SSH tunnel refusal, the masking exemption, agent execution, the agent statement language, the agent
- * readings Studio grants, which decide whether the operations workflow opens, and whether the engine's statement
- * language decides the confirmation gate's answer alone and whether its text is read as SQL, which stand beside the
- * declared confirmation part of its client facts (`languageConfirmation`).
+ * readings Studio grants, which decide whether the operations workflow opens, and the confirmation gate's grants
+ * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
+ * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
+ * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
+ * served only where the browser's gate reads them, an engine whose grammar Studio's grammar table holds, and empty for
+ * every other engine (`clientCatalogOf` in ./client-catalog-of).
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -51,6 +54,8 @@ export type ClientEngineGrants = Pick<
   | "statementLanguage"
   | "decidesAlone"
   | "readsSqlText"
+  | "reviewedGrammar"
+  | "confirmExemptForms"
 >;
 
 /** One served engine as the browser reads it: its id, its client facts as its record holds them and its grants. */

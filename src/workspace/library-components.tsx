@@ -9,9 +9,10 @@
  *
  * src/exports/components.ts re-exports from here every published component that reads the catalog.
  */
-import { forwardRef } from "react";
+import { type ComponentProps, forwardRef } from "react";
 import { type ConnectionModalProps, ConnectionModal as StudioConnectionModal } from "@/components/ConnectionModal";
 import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
+import { QuerySafetyDialog as StudioQuerySafetyDialog } from "@/components/QuerySafetyDialog";
 import {
   TestDataGenerator as StudioTestDataGenerator,
   type TestDataGeneratorProps,
@@ -43,6 +44,15 @@ export function TestDataGenerator(props: TestDataGeneratorProps) {
   return (
     <EngineCatalogValue catalog={LIBRARY_CATALOG}>
       <StudioTestDataGenerator {...props} />
+    </EngineCatalogValue>
+  );
+}
+
+/** The published `QuerySafetyDialog`, inside the catalog the library serves; its props are the dialog's own. */
+export function QuerySafetyDialog(props: ComponentProps<typeof StudioQuerySafetyDialog>) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioQuerySafetyDialog {...props} />
     </EngineCatalogValue>
   );
 }

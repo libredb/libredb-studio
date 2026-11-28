@@ -112,13 +112,12 @@
  * only where the record's grant at the choice of database, `serverLevelAtCatalogChoice`, holds.
  *
  * Each legacy engine's grants are granted once, when this module loads, from its bundled request and its legacy row,
- * and read through `legacyEngineGrants`, which every legacy record holds and the browser's confirmation gate reads by
- * id, until M7. The browser reads every other grant from the engine's entry in the page's engine catalog
- * (src/lib/catalog/client-catalog.ts), never from this module. The server catalog's composer grants an admitted provider
- * package's engine through the same `grantEngineClaims`. The module holds literals, generated data and the register's
- * rows only, and the register's reader compiles no code, so the two browser modules that still load it, the
- * confirmation gate and the published library's records (src/lib/provider-host/legacy-adapter/records.ts, composed when the
- * library's bundle loads), load it as they load the records.
+ * and read through `legacyEngineGrants`, which every legacy record holds. The browser reads every grant from the
+ * engine's entry in the page's engine catalog (src/lib/catalog/client-catalog.ts), never from this module. The server
+ * catalog's composer grants an admitted provider package's engine through the same `grantEngineClaims`. The module holds
+ * literals, generated data and the register's rows only, and the register's reader compiles no code, so the one browser
+ * module that still loads it, the published library's records (src/lib/provider-host/legacy-adapter/records.ts,
+ * composed when the library's bundle loads), loads it as it loads the records.
  */
 import type {
   AgentCredentialFormClaim,
@@ -983,8 +982,8 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
  * Studio's grant of each claim of legacy engine `id`: `grantEngineClaims` with its bundled request, its SQL text
  * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`) and its legacy row, which
  * the legacy adapter's record of the engine holds (src/lib/provider-host/legacy-adapter/records.ts). The browser's
- * confirmation gate reads it by id until M7 (src/lib/sql/dangerous-query.ts and src/lib/db/destructive-commands.ts),
- * since it holds a connection type and no record.
+ * confirmation gate reads the grants the engine's catalog entry carries, composed from the record's
+ * (src/lib/catalog/client-catalog-of.ts).
  *
  * @throws {Error} Naming the id, for an id the legacy adapter does not serve: a host defect.
  */

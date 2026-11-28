@@ -63,10 +63,6 @@ interface PendingCrossing {
 
 /** The closed list of client modules that import the grant reader, each with the change that removes it. */
 const PENDING_GRANT_CROSSINGS: Readonly<Record<string, PendingCrossing>> = {
-  "src/lib/sql/dangerous-query.ts": {
-    reason: "the browser's confirmation gate reads `legacyEngineGrants` by type",
-    removedBy: "item 8 part a of M7, which reads the confirmation part from the engine's catalog entry",
-  },
   "src/lib/provider-host/legacy-adapter/records.ts": {
     reason: "the published library's catalog is composed from the legacy records when its bundle loads",
     removedBy: "M6, which composes the library's catalog when the library is built",

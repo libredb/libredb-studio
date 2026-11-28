@@ -8,6 +8,8 @@ import { useToast } from "@/hooks/use-toast";
 import { newLocalId } from "@/lib/ids";
 import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { statementRefusal } from "@/lib/db/destructive-commands";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 
 /**
@@ -94,6 +96,7 @@ export function useQueryAdapter({
   // Reserved for future use (schema refresh after DDL, feature gating)
   void _fetchSchema;
   void _features;
+  const engineCatalog = useEngineCatalog();
   const cancelledRef = useRef(false);
 
   /**
@@ -224,8 +227,11 @@ export function useQueryAdapter({
         return;
       }
 
-      // Before the gate and before anything reaches the host, which owns the fetch.
-      const refusal = statementRefusal(queryToExecute, activeConnection.type);
+      // Before the gate and before anything reaches the host, which owns the fetch. The gate reads the connection's
+      // engine as the page's catalog serves it, and a type the catalog does not serve is refused with the server's
+      // error.
+      const engine = servedEngine(engineCatalog, activeConnection.type);
+      const refusal = statementRefusal(queryToExecute, engine);
       if (refusal !== undefined) {
         refuseRun(targetTabId, refusal);
         return;
@@ -240,7 +246,7 @@ export function useQueryAdapter({
       // Read under the active connection's dialect, as the standalone path does
       // (#292): the same characters are a comment in one engine and code in
       // another, and only the connection says which.
-      if (isDangerousQuery(queryToExecute, activeConnection.type)) {
+      if (isDangerousQuery(queryToExecute, engine)) {
         setSafetyCheck({ query: queryToExecute, connectionId: activeConnection.id });
         return;
       }
@@ -358,7 +364,18 @@ export function useQueryAdapter({
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
       }
     },
-    [activeConnection, tabs, currentTab, activeTabId, toast, onQueryExecute, setTabs, beginRun, refuseRun],
+    [
+      activeConnection,
+      engineCatalog,
+      tabs,
+      currentTab,
+      activeTabId,
+      toast,
+      onQueryExecute,
+      setTabs,
+      beginRun,
+      refuseRun,
+    ],
   );
 
   // Force execute (bypass safety check)
@@ -372,7 +389,7 @@ export function useQueryAdapter({
       }
 
       // Proceed skips the gate, never this check.
-      const refusal = statementRefusal(query, activeConnection.type);
+      const refusal = statementRefusal(query, servedEngine(engineCatalog, activeConnection.type));
       if (refusal !== undefined) {
         refuseRun(activeTabId, refusal);
         return;
@@ -473,7 +490,7 @@ export function useQueryAdapter({
           toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
         });
     },
-    [activeConnection, activeTabId, toast, onQueryExecute, setTabs, beginRun, refuseRun],
+    [activeConnection, engineCatalog, activeTabId, toast, onQueryExecute, setTabs, beginRun, refuseRun],
   );
 
   /**
@@ -538,7 +555,10 @@ export function useQueryAdapter({
 
     // The statement this page would re-run, checked here because paging calls the host itself and never re-enters
     // `executeQuery`.
-    const pageRefusal = statementRefusal(currentTab.resultQuery ?? currentTab.query, activeConnection.type);
+    const pageRefusal = statementRefusal(
+      currentTab.resultQuery ?? currentTab.query,
+      servedEngine(engineCatalog, activeConnection.type),
+    );
     if (pageRefusal !== undefined) {
       refuseRun(currentTab.id, pageRefusal);
       return;
@@ -656,7 +676,7 @@ export function useQueryAdapter({
         const errorMessage = error instanceof Error ? error.message : "Unknown error";
         toast({ title: "Load More Error", description: errorMessage, variant: "destructive" });
       });
-  }, [currentTab, activeConnection, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
+  }, [currentTab, activeConnection, engineCatalog, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
 
   // Unlimited query handler
   const handleUnlimitedQuery = useCallback(() => {
@@ -665,7 +685,7 @@ export function useQueryAdapter({
 
     const { query, tabId } = pendingUnlimitedQuery;
 
-    const refusal = statementRefusal(query, activeConnection.type);
+    const refusal = statementRefusal(query, servedEngine(engineCatalog, activeConnection.type));
     if (refusal !== undefined) {
       refuseRun(tabId, refusal);
       setUnlimitedWarningOpen(false);
@@ -767,7 +787,7 @@ export function useQueryAdapter({
 
     setUnlimitedWarningOpen(false);
     setPendingUnlimitedQuery(null);
-  }, [pendingUnlimitedQuery, activeConnection, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
+  }, [pendingUnlimitedQuery, activeConnection, engineCatalog, onQueryExecute, setTabs, toast, beginRun, refuseRun]);
 
   return {
     executeQuery,

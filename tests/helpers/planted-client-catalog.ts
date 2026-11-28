@@ -14,6 +14,7 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { admittedFor, admittedManifest, type EditableEngine } from "./package-catalog";
 
 /** The code a planted refused package is refused with. */
@@ -54,7 +55,7 @@ export function plantedClientCatalog(
     STUDIO_GRANT_REGISTER,
   );
   const client: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable), "planted client catalog"),
+    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted client catalog"),
   );
   return { server, client, refused };
 }

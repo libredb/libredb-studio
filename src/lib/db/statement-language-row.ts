@@ -14,8 +14,9 @@ import type { TypedConfirmationAsk } from "@/lib/db/types";
  * `statementLanguageRow` is the one answer to which row an engine has: the row compiled from the statement language
  * data its declaration states, else Studio's code row of a legacy engine whose language is still a module of Studio's,
  * else none. Both composers of the server's engine records call it, so a record holds its row (`EngineRecord` in
- * `./server-catalog.ts`). This module imports nothing but types and names no engine and no language, so the gate reads
- * every engine's row through the same steps, in the browser and on the server.
+ * `./server-catalog.ts`), and the browser's gate compiles its own copy from the engine's catalog entry. This module
+ * imports nothing but types and names no engine and no language, so the gate reads every engine's row through the same
+ * steps, in the browser and on the server.
  */
 
 /**
@@ -27,6 +28,9 @@ const OPERATION_READERS: Readonly<Record<OperationReaderKind, OperationReader>> 
   "names-no-operation": () => [],
 });
 
+/** The confirmation part of statement language data, the one member a row is compiled from. */
+type ConfirmationPart = Pick<NonNullable<StatementLanguageData>, "confirmation">;
+
 /**
  * The row compiled from statement language data `data` engine `engine` declares: its operations as a frozen set, core's
  * reader of the kind it names, its decides-alone claim as declared, `safetyAnalysis: false` only where it declares
@@ -37,7 +41,7 @@ const OPERATION_READERS: Readonly<Record<OperationReaderKind, OperationReader>> 
  * @throws {Error} Naming the engine and the kind, a host defect, for a reader kind core does not hold: the manifest
  * schema's enum holds only core's kinds, so an admitted declaration never names another.
  */
-function compiledRow(engine: string, data: NonNullable<StatementLanguageData>): DestructiveVocabulary {
+function compiledRow(engine: string, data: ConfirmationPart): DestructiveVocabulary {
   const { operations, reader, decidesAlone, safetyAnalysis, maxTextBytes } = data.confirmation;
   if (!Object.hasOwn(OPERATION_READERS, reader)) {
     throw new Error(
@@ -54,22 +58,22 @@ function compiledRow(engine: string, data: NonNullable<StatementLanguageData>): 
 }
 
 /**
- * Engine `engine`'s statement language row: the row compiled from `declared`, the statement language data its
- * declaration states, where that is not null; else `codeRow`, Studio's code row of a legacy engine whose language is
- * still a module of Studio's (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null, where the engine's
- * statements are SQL or it states no SQL text.
+ * Engine `engine`'s statement language row: the row compiled from `declared`, the confirmation part of the statement
+ * language data its declaration states, where that is not null; else `codeRow`, Studio's code row of a legacy engine
+ * whose language is still a module of Studio's (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null,
+ * where the engine's statements are SQL or it states no SQL text.
  *
- * The legacy composer hands the data its declaration states, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, through
- * `typeStatementLanguageRow` in `./destructive-commands.ts`, and the package composer hands no code row, since Studio
- * holds none of a package's engine. What the row's claims count for is the engine's record's grants, read by the gate
- * (`rowDecidesAlone`); this grants nothing.
+ * The legacy composer hands its declared data, projected, and Studio's code row of its id; the package composer, no
+ * code row; the browser's gate, the confirmation part the engine's catalog entry carries
+ * (`engineStatementLanguageRow` in `./destructive-commands.ts`). What the row's claims count for is the engine's grants
+ * (`rowDecidesAlone`).
  *
  * @throws {Error} Naming the engine, a host defect, where both are present: Studio holds a code row only for an engine
  * whose declaration states no data. Naming the engine and the kind, for a reader kind core does not hold.
  */
 export function statementLanguageRow(
   engine: string,
-  declared: StatementLanguageData,
+  declared: ConfirmationPart | null,
   codeRow: DestructiveVocabulary | null,
 ): DestructiveVocabulary | null {
   if (declared !== null && codeRow !== null) {

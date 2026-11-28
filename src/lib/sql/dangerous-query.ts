@@ -1,8 +1,8 @@
 // The editor's confirmation gate, out of `QuerySafetyDialog.tsx` so a caller that bundles no component can ask it:
 // the VS Code extension's child answers `query/target` with its verdict.
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
-import { assertDatabaseType, quoteTypeId } from "@/lib/db/type-id";
-import { typeStatementLanguageRow } from "@/lib/db/destructive-commands";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { quoteTypeId } from "@/lib/db/type-id";
+import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { type GateGrants, rowDecidesAlone, rowNamesAsked } from "@/lib/db/statement-language-row";
@@ -14,6 +14,7 @@ import {
   hasConfirmCodeForm,
   operatingForms,
 } from "@/lib/sql/confirm-forms";
+import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
@@ -32,7 +33,6 @@ import {
 } from "@/lib/sql/spans";
 import { splitStatements } from "@/lib/sql/statement-splitter";
 import { type CodeWordIndex, type CodeWordQuery, indexCodeWords, readSqlWord } from "@/lib/sql/words";
-import type { DatabaseType } from "@/lib/types";
 
 /**
  * Statements whose own keyword is enough to want a confirmation: they change or delete rows,
@@ -648,8 +648,8 @@ export function writesUnderGrammar(statement: string, grammar: SqlGrammar): bool
 
 /**
  * What the confirmation gate reads one engine's statements with, handed to it whole, so that it never reads a type. A
- * server reader takes it from the engine's record (`readingOfRecord`), and the browser from the connection's type
- * (`readingOfType`) until it reads the record:
+ * server reader takes it from the engine's record (`readingOfRecord`), and the browser from the engine's catalog entry
+ * (`readingOfEngine`):
  *
  * - `engine`: the engine's id, named only by the host defects `grantsWithoutGrammarDefect` and `analyzeStatement`'s
  *   for a reading with no grammar. The reading of no connection names none (the empty string), and it always holds a
@@ -685,31 +685,80 @@ const NO_CONNECTION_GRANTS: GateGrants = Object.freeze({
   decidesAlone: false,
 });
 
+/** The reading of no connection: Studio's no-connection grammar, with no row and no claim that loosens the gate. */
+const NO_CONNECTION_READING: StatementReading = Object.freeze({
+  engine: "",
+  row: null,
+  grammar: resolveSqlGrammar(),
+  grants: NO_CONNECTION_GRANTS,
+  explainReading: "declared",
+});
+
+/** Studio's grammar table, read by any id: a key it does not hold answers undefined. */
+const GRAMMAR_TABLE: Readonly<Record<string, { readonly grammar: SqlGrammar } | undefined>> = SQL_GRAMMAR;
+
 /**
- * The reading of `databaseType`, a connection type the browser and the by-type readers name: the type's statement
- * language row (`typeStatementLanguageRow`), compiled from its declared data or Studio's code row, the type's grammar,
- * the grants Studio holds for the engine from its register row (`legacyEngineGrants` in `@/lib/db/claim-grants`), each
- * read on this call, and the grammar's declared explain value. No type at all reads the no-connection grammar with no
- * row and no claim that loosens the gate. A value that is not a type id is refused by name before anything is read.
- *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * Whether Studio's grammar table holds a grammar for engine `id`, the one test of whether the browser's confirmation
+ * gate reads an engine's grammar and granted exempt forms: a bundled engine's id has a row, and a package engine's id
+ * names no bundled engine (docs/providers/CONTRACT.md, C-106), so it has none. The gate's reading of a catalog entry
+ * (`readingOfEngine`) reads it, and so does the client catalog's composer (`clientCatalogOf` in
+ * src/lib/catalog/client-catalog-of.ts), which every caller hands it and which serves the granted exempt forms only
+ * where it holds, so the two cannot drift.
  */
-export function readingOfType(databaseType?: DatabaseType): StatementReading {
-  if (databaseType === undefined) {
+export function gateHoldsGrammar(id: string): boolean {
+  return Object.hasOwn(GRAMMAR_TABLE, id);
+}
+
+/** The grammar Studio's grammar table holds for engine `id`, or null where it holds none (`gateHoldsGrammar`). */
+function heldGrammar(id: string): SqlGrammar | null {
+  return gateHoldsGrammar(id) ? (GRAMMAR_TABLE[id]?.grammar ?? null) : null;
+}
+
+/**
+ * The reading the browser's confirmation gate reads `engine`'s statements with, `engine` a served engine of the
+ * browser's catalog, or the reading of no connection for undefined:
+ * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row;
+ * - `grants.decidesAlone` and `grants.readsSqlText`: the entry's grants, Studio's grants from its register row;
+ * - where Studio's grammar table holds a grammar for the engine's id (a bundled engine), that grammar, the entry's
+ *   grants of the grammar review and of the exempt forms, and the declared explain reading, as the legacy record holds
+ *   them;
+ * - otherwise Studio's default reading: no grammar, `reviewedGrammar` false and no exempt form, whatever the entry's
+ *   grants say, so the gate asks about every statement unless the entry's grants grant both that its text is not SQL
+ *   and that its row decides alone, and explain read `either`. The browser never holds a package engine's grammar, so
+ *   it asks wherever the server's verdict asks: the same verdict for an engine whose register row reviewed no grammar,
+ *   and about every statement for one whose row reviewed its grammar, where the server reads the grammar.
+ *
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
+ */
+export function readingOfEngine(engine?: ClientEngine): StatementReading {
+  if (engine === undefined) return NO_CONNECTION_READING;
+  const { grants } = engine;
+  const row = engineStatementLanguageRow(engine);
+  const grammar = heldGrammar(engine.id);
+  if (grammar === null) {
     return {
-      engine: "",
-      row: null,
-      grammar: resolveSqlGrammar(),
-      grants: NO_CONNECTION_GRANTS,
-      explainReading: "declared",
+      engine: engine.id,
+      row,
+      grammar: null,
+      grants: {
+        reviewedGrammar: false,
+        readsSqlText: grants.readsSqlText,
+        confirmExemptForms: [],
+        decidesAlone: grants.decidesAlone,
+      },
+      explainReading: "either",
     };
   }
-  assertDatabaseType(databaseType);
   return {
-    engine: databaseType,
-    row: typeStatementLanguageRow(databaseType),
-    grammar: resolveSqlGrammar(databaseType),
-    grants: legacyEngineGrants(databaseType),
+    engine: engine.id,
+    row,
+    grammar,
+    grants: {
+      reviewedGrammar: grants.reviewedGrammar,
+      readsSqlText: grants.readsSqlText,
+      confirmExemptForms: grants.confirmExemptForms,
+      decidesAlone: grants.decidesAlone,
+    },
     explainReading: "declared",
   };
 }
@@ -815,14 +864,13 @@ export function unreadableRun(text: string, reading: StatementReading): boolean 
 }
 
 /**
- * Whether part of this text could not be read on a connection of `databaseType`: `unreadableRun` over the type's
- * reading (`readingOfType`), which the web editor's safety dialog reads by type until it reads the engine's record.
- * No type at all reads as SQL.
+ * Whether part of this text could not be read on `engine`, a served engine of the browser's catalog: `unreadableRun`
+ * over its reading (`readingOfEngine`), which the web editor's safety dialog reads. No connection reads as SQL.
  *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
-export function hasUnreadableRun(text: string, databaseType?: DatabaseType): boolean {
-  return unreadableRun(text, readingOfType(databaseType));
+export function hasUnreadableRun(text: string, engine?: ClientEngine): boolean {
+  return unreadableRun(text, readingOfEngine(engine));
 }
 
 /**
@@ -869,32 +917,35 @@ export function hasUnreadableRun(text: string, databaseType?: DatabaseType): boo
  * write path (#1085 and #1088, section 2), and read as SQL a metric named `update` or
  * `delete` was a write.
  *
- * `databaseType` is the connection the statement is about to run on, and both
- * call sites hold one (#292). It decides the characters the engines read
+ * `engine` is the served engine of the connection the statement is about to run on,
+ * and both call sites hold one (#292). It decides the characters the engines read
  * differently: a write written after a `#` is commented out in MySQL and the
  * statement's own code in PostgreSQL, and a `#` comment inside a CTE list used to
  * hide the `)` that closes it - so a `DELETE` after the list ran with no
+ * confirmation at all. Omitting it reads the statement as no connection does, under
+ * Studio's no-connection grammar.
+ *
  * A row's claim that would spare a statement, that its vocabulary is the whole answer or that a form led by a shared
  * keyword does not ask, or that its text is not SQL, counts only where Studio grants it from the engine's register row
- * for the grammar that row reviewed (`legacyEngineGrants` in `@/lib/db/claim-grants`). Any other such claim is read as
- * if the row had not made it: the statement is read as SQL, and the row's own vocabulary is read beside that reading,
- * so the gate asks wherever either asks. Where the engine's register row reviewed no grammar, every statement asks, a
- * read and an empty text included, unless the engine states no SQL text and its row grants its language's claims
- * (`statementAsks`, step 1).
+ * for the grammar that row reviewed, read from the grants of the engine's catalog entry. Any other such claim is read
+ * as if the row had not made it: the statement is read as SQL, and the row's own vocabulary is read beside that
+ * reading, so the gate asks wherever either asks. Where the engine's register row reviewed no grammar, every statement
+ * asks, a read and an empty text included, unless the engine states no SQL text and its row grants its language's
+ * claims (`statementAsks`, step 1).
  *
- * It is `statementAsks` over the type's reading (`readingOfType`), which the browser reads by type until it reads the
- * engine's record: the one check the server's verdict reads too, so the two cannot disagree.
+ * It is `statementAsks` over the reading of the engine's catalog entry (`readingOfEngine`): the one check the server's
+ * verdict reads too, so the two cannot disagree.
  *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
-export function isDangerousQuery(query: string, databaseType?: DatabaseType): boolean {
-  return statementAsks(query, readingOfType(databaseType));
+export function isDangerousQuery(query: string, engine?: ClientEngine): boolean {
+  return statementAsks(query, readingOfEngine(engine));
 }
 
 /**
  * Whether the confirmation gate asks about `statement` under `reading`, the one check for every engine, whatever
- * serves it: `isDangerousQuery` composes it over a type's reading, and the run routes' verdict over the reading of the
- * engine's record (`confirmationVerdict` in `@/lib/editor/statement-analysis`). In order:
+ * serves it: `isDangerousQuery` composes it over an entry's reading, and the run routes' verdict over the reading of
+ * the engine's record (`confirmationVerdict` in `@/lib/editor/statement-analysis`). In order:
  *
  * 1. Where no register row reviewed the reading's grammar, every statement asks, a read and an empty text included,
  *    before anything is read, as for an engine that states no SQL text, which requests no grammar digest for a row to

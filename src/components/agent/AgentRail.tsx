@@ -60,7 +60,6 @@ import { AGENT_TERMINAL_STATUSES } from "@/lib/agent/types";
   bundle. The same rule `use-agent-run.ts` follows for the capability probe.
 */
 import type { AgentWorkflowClassification } from "@/lib/agent/workflow-classifier";
-import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AnswerCard, answerCardState } from "./AnswerCard";
@@ -836,7 +835,8 @@ export const AgentRail = React.memo(function AgentRail({
   onShowArtifact,
   prefill = null,
 }: AgentRailProps) {
-  // The page's engine catalog: the connection's engine's agent grants are read from its entry.
+  // The page's engine catalog: the connection's engine's agent grants are read from its entry, and it names the engine
+  // (`engineLabel`).
   const engineCatalog = useEngineCatalog();
   // Everything below asks only "is there an id"; the reason is read once, where the
   // caveat is written.
@@ -1884,7 +1884,10 @@ export const AgentRail = React.memo(function AgentRail({
 
     The two coincide whenever no run is open, which is most of the panel's life.
   */
-  const engineLabel = connectionType === null ? "this connection" : getDBConfig(connectionType).label;
+  // The engine's name is its display name as the page's catalog serves it; a type the catalog does not serve is refused
+  // with the server's error.
+  const engineLabel =
+    connectionType === null ? "this connection" : servedEngine(engineCatalog, connectionType).client.displayName;
   /*
     Both axes of the open run's posture ask `runOpen` FIRST, and read the run before they
     read any control. That order is the rule, and it is why these two lines look alike.

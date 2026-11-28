@@ -6,7 +6,10 @@ import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-voc
 import qdrantDocs from "../fixtures/vector/corpus/qdrant-docs.json";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { influxqlRefusal } from "@/lib/languages/influxql/policy";
-import { renderHook, act } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
+import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 
 import {
   CONFIRMED_ELSEWHERE_SENTENCE,
@@ -2042,5 +2045,41 @@ describe("the real influxdb row in the embedded workspace", () => {
     });
     expect(onQueryExecute).not.toHaveBeenCalled();
     expect(tabs[0].runError).toBe(sentence);
+  });
+});
+
+// =============================================================================
+// A planted package engine's connection
+// =============================================================================
+//
+// The adapter's gate reads the connection's engine from the page's catalog, so a package engine's connection is gated
+// by its entry and reaches the host's own execute: no per-engine table of Studio's is read for it.
+describe("a planted package engine's connection", () => {
+  test("a planted package engine's connection runs a read its granted language decides alone, and refuses a text past its bound", async () => {
+    const planted = plantedGateCatalog();
+    const params = makeHookParams({
+      // A package engine's id is no `DatabaseType`; a host hands it as the connection's type all the same.
+      activeConnection: makeConnection({
+        id: "conn-planted",
+        type: PLANTED_GATE_IDS.language as DatabaseConnection["type"],
+      }),
+    });
+    const { result } = renderHook(() => useQueryAdapter(params), { catalog: planted.client });
+
+    // A text past the row's 4,096-byte bound is refused before the host is called.
+    const over = "x".repeat(4097);
+    await act(async () => {
+      await result.current.executeQuery(over);
+    });
+    expect(params.tabs[0].runError).toBe(consoleTextOverLimit(over, 4096));
+    expect(params.onQueryExecute).not.toHaveBeenCalled();
+
+    // A read: the granted language's row decides alone and names no operation, so it runs with no confirmation.
+    await act(async () => {
+      await result.current.executeQuery("SELECT 1");
+    });
+    expect(result.current.safetyCheckQuery).toBeNull();
+    expect(params.onQueryExecute).toHaveBeenCalledTimes(1);
+    expect(params.onQueryExecute).toHaveBeenCalledWith("conn-planted", "SELECT 1");
   });
 });

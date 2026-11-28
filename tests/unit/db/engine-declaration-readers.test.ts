@@ -254,12 +254,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's credential warnings, read from the connection tables",
   },
   {
-    path: "src/lib/db/destructive-commands.ts",
-    members: STATEMENT_LANGUAGE_MEMBERS,
-    reason:
-      "each engine's statement language row the confirmation gate reads by type, compiled from the statement language projection where a declaration states data; its decides-alone counts only where the engine's grants grant it (rowDecidesAlone)",
-  },
-  {
     path: "src/lib/db/editor-language/index.ts",
     members: ["editor.language"],
     reason:
@@ -853,7 +847,7 @@ describe("engine declaration readers", () => {
     ]);
   });
 
-  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records, the gate's statement reader and the agent manifest's legacy engine read by id", () => {
+  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id", () => {
     const gateClaims = (member: string) =>
       CONFIRMATION_GATE_CLAIMS.filter((claim) => overlaps(member, claim)).map(
         (claim) => `${member} is authored, and it holds the claim ${claim}, ${AUTHORED_CLAIM_RULE}`,
@@ -878,9 +872,10 @@ describe("engine declaration readers", () => {
       "src/lib/db/server-catalog-compose.ts",
       "src/lib/db/sql-grammar/index.ts",
     ]);
-    // The gate counts each as its engine's grant: the browser's gate reads a legacy engine's grants by id
-    // (`legacyEngineGrants`), which only the legacy records and the gate's statement reader import, and the server's
-    // gate reads a package engine's from its record. No module imports a review record of the gate's claims.
+    // The gate counts each as its engine's grant: the server's gate reads it from the engine's record and the browser's
+    // from the engine's catalog entry, which the record's grants compose. A legacy engine's grants are read by id
+    // (`legacyEngineGrants`) only where the legacy records are composed. No module imports a review record of the
+    // gate's claims.
     const vscodeFiles = readdirSync(path.join(ROOT, "vscode-extension/src"), { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
       .map((entry) => path.relative(ROOT, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
@@ -902,7 +897,7 @@ describe("engine declaration readers", () => {
         .filter((entry) => entry.names.includes("legacyEngineGrants"))
         .map((entry) => entry.path)
         .sort(),
-    ).toEqual(["src/lib/provider-host/legacy-adapter/records.ts", "src/lib/sql/dangerous-query.ts"]);
+    ).toEqual(["src/lib/provider-host/legacy-adapter/records.ts"]);
     expect(vscodeFiles.length).toBeGreaterThan(0);
     expect(importsOf("@/lib/db/confirmation-claim-review")).toEqual([]);
   }, 60_000);

@@ -3,7 +3,8 @@
  * row as written (docs/providers/CONTRACT.md, clauses M-54 and S-8): the query event log redacts a statement by the
  * granted redaction, which the legacy record of its engine holds, and the browser's confirmation gate reads the
  * granted exempt forms, the granted text-not-SQL claim, the granted decides-alone claim and whether the engine's row
- * reviewed its grammar, each from `legacyEngineGrants`.
+ * reviewed its grammar, each from the grants of the engine's catalog entry, which the legacy record's grants
+ * (`legacyEngineGrants`) compose.
  *
  * Under tests/isolated because it replaces `@/lib/db/claim-grants` with `mock.module()` before it imports any gate or
  * the legacy records, which holds only while this file is the first in its bun process to evaluate them. The grant
@@ -36,7 +37,7 @@ const { LEGACY_KEY } = await import("@libredb/grant-register");
 const { BUNDLED_SQL_TEXT } = await import("@/lib/db/engine-catalog/sql-text.generated");
 const { NON_SQL_DESTRUCTIVE_VOCABULARY } = await import("@/lib/db/destructive-commands");
 const { redactStatement } = await import("@/lib/query-events/redact");
-const { hasUnreadableRun, isDangerousQuery } = await import("@/lib/sql/dangerous-query");
+const { hasUnreadableRun, isDangerousQuery } = await import("../helpers/browser-gate-by-type");
 
 /** The committed register's legacy row of `engine`. */
 const rowOf = (engine: string) => STUDIO_GRANT_REGISTER.rowFor({ legacy: LEGACY_KEY, engine });

@@ -12,7 +12,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { vocabularySendsToModel } from "@/lib/db/destructive-commands";
+import { vocabularySendsToModel } from "../../../helpers/browser-gate-by-type";
 import { MilvusProvider } from "@/lib/db/providers/vector/milvus/index";
 import type { DatabaseConnection } from "@/lib/db/types";
 
@@ -47,7 +47,7 @@ const SENDERS: Record<
     file: "src/components/QuerySafetyDialog.tsx",
     gate: {
       file: "src/components/QuerySafetyDialog.tsx",
-      text: "vocabularySendsToModel(databaseType as DatabaseType | undefined)",
+      text: "vocabularySendsToModel(engine)",
     },
   },
 };
