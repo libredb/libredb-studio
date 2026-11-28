@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "61bc4ff2d7143f93cb5e14d629cfb3595cde572a0dc0182ef8f81e9e4c17b30c";
+export const MANIFEST_SCHEMA_SHA256 = "d6b1b8c86d875cd1080ad87cb3619319a5faab4ea10b3948f4d3d807cf2ffd27";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -921,7 +921,7 @@ export type GenericFenceTag = "sql" | "cql";
 /** The format of the engine's query plans, as the provider declares it for a connection it has not connected: a lower-case letter, then lower-case letters, digits and single hyphens, at most 32 characters; Studio admits only a format it holds an explain strategy for, and reads a plan with that format's strategy. Null where the engine offers no explain. */
 export type ExplainFormat = string | null;
 
-/** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a dialect it holds a dialect row for. */
+/** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name. */
 export type QueryDialect = string;
 
 /** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. */

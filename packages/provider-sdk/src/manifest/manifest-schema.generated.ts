@@ -2403,7 +2403,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '      "maxLength": 32',
   "    },",
   '    "queryDialect": {',
-  '      "description": "A query dialect Studio\'s editor reads, a grammar of JSON or of a command line that is neither MongoDB\'s JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a dialect it holds a dialect row for.",',
+  '      "description": "A query dialect Studio\'s editor reads, a grammar of JSON or of a command line that is neither MongoDB\'s JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; the engine names its own dialect, and its tabs open under that name.",',
   '      "type": "string",',
   '      "pattern": "^[a-z][a-z0-9]{0,31}$"',
   "    },",
