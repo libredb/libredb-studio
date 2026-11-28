@@ -781,7 +781,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a masking exemption request equal to the record's row is granted, and any other, or one with no record, is read as null",
         "a claim value outside its vocabulary is refused by name, naming the claim and the engine",
         "each engine's readOnlyEnforced grant is true exactly where the granted write reach is not open",
-        "the granted tables are frozen, each row too, keyed exactly by the shipped engines",
+        "each legacy engine's grants are frozen to their leaves, held for exactly the shipped engines",
         "the host path fields granted are the union of the request and the record, and every host path field among the seed-only fields where no record exists",
         "a server level request is read per gate: true at governance admission where either is or no record exists, true at the choice of database only where both are: request %p, record %p",
         "a refused tunnel request keeps its own sentence, one offered against a refusing record takes the record's, and one offered where no record exists takes core's own",

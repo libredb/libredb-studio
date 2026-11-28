@@ -1,6 +1,10 @@
 import "../../../setup-dom";
 
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import {
+  renderWithEngineCatalog as render,
+  renderHookWithEngineCatalog as renderHook,
+} from "../../../helpers/engine-catalog";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { useConnectionForm } from "@/hooks/use-connection-form";

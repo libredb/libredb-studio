@@ -23,7 +23,7 @@
  *   any other request leaves the engine refused at every open with `UNGRANTED_SINGLE_WRITER_FILE_SENTENCE`, which the
  *   engine's `ungrantedRefusals` holds and the open check's `assertClaimsGranted` raises before anything is touched.
  * - `agentCredentialForm`, unordered: the row where the request equals it, the record's null row read as `pair`, and
- *   `none` otherwise or where no row exists. The granted table keeps the record's vocabulary, null for the pair.
+ *   `none` otherwise or where no row exists. The grant keeps the record's vocabulary, null for the pair.
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
  *   otherwise or where no row exists.
  * - `connection.opensLocalFile`, restrictive when true: true where the request or the row is, or no row exists.
@@ -37,7 +37,7 @@
  *   only on such an engine, restrictive when false, true only where the request and the row both are.
  * - `connection.sshTunnel`, restrictive as a refusal: a request that refuses keeps its own sentence, an offered request
  *   takes the row's sentence, or null where the row offers one, and takes `UNGRANTED_SSH_TUNNEL_SENTENCE`, core's own,
- *   where no row exists. The granted table keeps the record's vocabulary, the sentence or null.
+ *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
  * - `connection.agentCredential`, unordered: the row where the request equals it, form and superseding fields in order,
  *   and null otherwise or where no row exists.
  * - `agent.statementLanguage`, unordered: the row where the request equals it and the row reviewed the engine's
@@ -104,7 +104,7 @@
  * catalog generator reads a member named `commandShaped` and none but this module and the catalog read's admission one
  * named `catalogReadCommandShaped`, and
  * tests/unit/db/engine-declaration-readers.test.ts that no other module reads a request. For every engine Studio ships
- * each request is its review row, so each granted table equals that row there.
+ * each request is its review row, so each grant equals that row there.
  *
  * A built provider's own declaration of its write reach, its file-access posture, a single-writer file, its agent
  * credential form, its masking exemption or its catalog sessions reaches no gate (clause M-57): each gate reads the
@@ -114,11 +114,12 @@
  *
  * Each legacy engine's grants are granted once, when this module loads, from its bundled request and its legacy row,
  * and read through `legacyEngineGrants`, which every legacy record holds and the browser's confirmation gate reads by
- * id, until M7; the tables below are cut from them for the browser modules that still read a table, until M7. The
- * server catalog's composer grants an admitted provider
+ * id, until M7; `GRANTED_AGENT_EXECUTION_ENGINES` below is cut from them for the agent posture, until M7. The browser's
+ * read-only marker and connection form read an engine's grants from its entry in the page's engine catalog
+ * (src/lib/catalog/client-catalog.ts), never from this module. The server catalog's composer grants an admitted provider
  * package's engine through the same `grantEngineClaims`. The module holds literals, generated data and the register's
- * rows only, and the register's reader compiles no code, so the browser's readers, the read-only marker, the
- * connection form and the agent rail, load it as they load the records.
+ * rows only, and the register's reader compiles no code, so the browser's readers that still load it, the confirmation
+ * gate and the agent rail, load it as they load the records.
  */
 import type {
   AgentCredentialFormClaim,
@@ -705,12 +706,6 @@ function grantEngine(
   };
 }
 
-/** The members of `ClaimGrants` a browser module reads as a table, in the order their tables are built. */
-const GRANT_MEMBERS = ["writeReach", "sshTunnel"] as const;
-
-/** The tables of the members of `GRANT_MEMBERS`. */
-type BrowserGrantTables<K extends string> = Pick<ClaimGrants<K>, (typeof GRANT_MEMBERS)[number]>;
-
 /**
  * The SQL text claims of one engine as `grantEngineClaims` reads them, each checked against its claim's vocabulary:
  * `readsSqlText`, `confirmExemptForms` (`sqlText.grammar.confirmExemptForms`) and `redaction` as the declaration
@@ -983,47 +978,6 @@ export function legacyEngineGrants(id: string): EngineGrants {
   }
   return grants;
 }
-
-/**
- * Member by member over `GRANT_MEMBERS`, the grants of each engine of `engines`, `grantsOf` answering each, transposed
- * into one frozen table per member keyed by `engines` in their order: the tables below, cut from the legacy engines'
- * grants for the browser modules that read a table until M7.
- */
-function grantTables<K extends string>(
-  engines: readonly K[],
-  grantsOf: (engine: K) => EngineGrants,
-): BrowserGrantTables<K> {
-  const grants = engines.map((engine) => [engine, grantsOf(engine)] as const);
-  return Object.freeze(
-    Object.fromEntries(
-      GRANT_MEMBERS.map((member) => [
-        member,
-        Object.freeze(Object.fromEntries(grants.map(([engine, grant]) => [engine, grant[member]]))),
-      ]),
-    ),
-  ) as unknown as BrowserGrantTables<K>;
-}
-
-/** Studio's grant of every legacy engine's claims a browser module reads, as one table per member. */
-const BUNDLED_GRANTS = grantTables(SHIPPED_DATABASE_TYPES, legacyEngineGrants);
-
-/**
- * Studio's grant of `policy.writeReach`, which the connection form reads before a provider exists; the seed schema
- * reads the engine record's `grants.writeReach`. It is no MCP criterion and no MCP code reads it
- * (tests/unit/mcp/no-write-reach.test.ts): whether a machine client may read an engine is the grant of `mcp.exposable`,
- * whatever the engine's write reach.
- */
-export const GRANTED_WRITE_REACH: Readonly<Record<DatabaseType, WriteReach>> = BUNDLED_GRANTS.writeReach;
-
-/**
- * Studio's grant of `connection.sshTunnel`, in the record's vocabulary: the sentence a tunnel that is on is refused
- * with, or null where the engine takes one. The connection dialog reads it; core's tunnel decision and the provider's
- * fields read an engine's record's `grants.sshTunnel`. Core decides a tunnel in `decideTunnel` (./tunnel-decision) on
- * every entry point before any cache lookup, bastion dial or provider build, so no provider refuses a tunnel itself,
- * and the dialog offers the SSH panel, and writes `sshTunnel`, exactly where the grant is null, so the dialog and core
- * cannot disagree. No review row's sentence quotes a value of the connection.
- */
-export const GRANTED_SSH_TUNNEL_REFUSAL: Readonly<Record<DatabaseType, string | null>> = BUNDLED_GRANTS.sshTunnel;
 
 /**
  * Studio's grant of agent execution: the engines on which **agent mode** executes statements itself, Studio's review of

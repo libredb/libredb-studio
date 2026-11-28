@@ -30,21 +30,6 @@ export const CLAIM_GRANTS = "src/lib/db/claim-grants.ts";
 export const CORE_GRANT_RECORDS: readonly GrantRecordEntry[] = [
   {
     module: CLAIM_GRANTS,
-    name: "GRANTED_WRITE_REACH",
-    removedBy: [
-      {
-        milestone: "M7",
-        readers: ["src/components/read-only-marker.tsx", "src/hooks/use-connection-form.ts"],
-      },
-    ],
-  },
-  {
-    module: CLAIM_GRANTS,
-    name: "GRANTED_SSH_TUNNEL_REFUSAL",
-    removedBy: [{ milestone: "M7", readers: ["src/lib/db-ui-config.ts"] }],
-  },
-  {
-    module: CLAIM_GRANTS,
     name: "GRANTED_AGENT_EXECUTION_ENGINES",
     removedBy: [
       {

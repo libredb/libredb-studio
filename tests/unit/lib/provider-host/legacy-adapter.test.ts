@@ -106,12 +106,12 @@ const EVERY_GRAMMAR_REVIEWED = Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id
 >;
 
 /**
- * Each member of an engine's grants, for every shipped engine: the grant reader's exported table where a reader still
- * reads one, the register's legacy rows of the member where the grant is the row, and, for a member the grant reader
- * derives, that derivation written here from the rows.
+ * Each member of an engine's grants, for every shipped engine: the register's legacy rows of the member where the grant
+ * is the row, and, for a member the grant reader derives, that derivation written here from the rows.
  */
 const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Record<DatabaseType, unknown>>>> = {
-  writeReach: grants.GRANTED_WRITE_REACH,
+  // A legacy engine's request equals its row, so the write reach and the tunnel refusal granted are the row's.
+  writeReach: legacyRegisterTable("writeReach"),
   readsFileAccessPosture: legacyRegisterTable("readsFileAccessPosture"),
   deniedFileAccessRefusal: legacyRegisterTable("deniedFileAccessRefusal"),
   singleWriterFile: legacyRegisterTable("singleWriterFile"),
@@ -129,7 +129,7 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   // A legacy engine's request equals its row, so the grant restrictive when true is the row.
   serverLevelAtAdmission: legacyRegisterTable("serverLevelWithoutDatabase"),
   serverLevelAtCatalogChoice: SERVER_LEVEL_AT_CATALOG_CHOICE,
-  sshTunnel: grants.GRANTED_SSH_TUNNEL_REFUSAL,
+  sshTunnel: legacyRegisterTable("sshTunnel"),
   agentCredential: legacyAgentCredentialTable(),
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),

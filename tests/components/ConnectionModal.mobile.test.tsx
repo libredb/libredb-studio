@@ -248,7 +248,7 @@ mock.module("@/lib/db-ui-config", () => ({
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   // The real rule: the engine's legacy register row of the tunnel claim, which refuses Kafka's tunnel.
-  offersSshTunnel: (type: string) => sshTunnel[type as DatabaseType] === null,
+  offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
   offersSslPanel: () => true,
   // The modal reads its field copy through these; this table declares copy for Kafka alone, so
   // every other engine reads the modal's own words. See the same pair in ConnectionModal.test.tsx.
@@ -285,7 +285,8 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, cleanup } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { ConnectionModal } from "@/components/ConnectionModal";
 
 // =============================================================================

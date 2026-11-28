@@ -26,6 +26,7 @@ import {
   SYNTHETIC_PASSWORD,
 } from "../../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
 import path from "node:path";
 import { connectionFieldHint, DB_UI_CONFIG, hostUriSchemes, offersSshTunnel } from "@/lib/db-ui-config";
@@ -364,7 +365,7 @@ describe("the dialog, the access key ID bound, the region, the paste and the ref
   });
 
   test("the dialog offers an SSH tunnel and an http or https address paste", () => {
-    expect(offersSshTunnel("s3")).toBe(true);
+    expect(offersSshTunnel(bundledClientCatalog(), "s3")).toBe(true);
     expect(hostUriSchemes("s3")).toEqual(["http", "https"]);
   });
 

@@ -4,26 +4,46 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { bundledClientCatalog } from "../helpers/engine-catalog";
+import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 
 const writeReach = legacyRegisterTable("writeReach");
 
 /**
- * Whether a connection carries the "Read-only" marker (#1089): its own `readOnly`, or its engine's granted write reach
- * where that is `none`. The engine's row is read through the type-id check (FND-1), so a type outside the union is
- * refused by name instead of reading `undefined` or an `Object.prototype` member as "has a write path".
+ * Whether a connection carries the "Read-only" marker (#1089): its own `readOnly`, or the write reach Studio grants its
+ * engine where that is `none`, read from the engine's entry in the page's engine catalog. The entry is read first, so a
+ * type the catalog does not serve is refused by name instead of reading `undefined` or an `Object.prototype` member as
+ * "has a write path".
  */
 describe("showsReadOnlyMarker", () => {
+  test("the marker reads the write reach from the connection's catalog entry: a served package engine granted none carries it, one granted open carries it only when read-only", () => {
+    const planted = plantedClientCatalog(["acmestoreone"]).client;
+    // A package engine with no register row reads every claim at its restrictive value: an open write reach.
+    expect(planted.engines.find((engine) => engine.id === "acmestoreone")?.grants.writeReach).toBe("open");
+    expect(showsReadOnlyMarker(planted, { type: "acmestoreone" as DatabaseType, readOnly: undefined })).toBe(false);
+    expect(showsReadOnlyMarker(planted, { type: "acmestoreone" as DatabaseType, readOnly: true })).toBe(true);
+
+    const none = withGrants(planted, "acmestoreone", { writeReach: "none" });
+    expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: undefined })).toBe(true);
+    expect(showsReadOnlyMarker(none, { type: "acmestoreone" as DatabaseType, readOnly: false })).toBe(true);
+
+    // A bundled engine reads its own entry, never a table: postgres granted none in the catalog carries the marker.
+    const postgresNone = withGrants(bundledClientCatalog(), "postgres", { writeReach: "none" });
+    expect(showsReadOnlyMarker(postgresNone, { type: "postgres", readOnly: undefined })).toBe(true);
+  });
+
   test("a connection without readOnly carries it exactly where its engine has no write path", () => {
+    const catalog = bundledClientCatalog();
     const none = SHIPPED_DATABASE_TYPES.filter((type) => writeReach[type] === "none");
     // Vacuity, by name: both answers occur.
     expect(none.length).toBeGreaterThan(0);
     expect(none).not.toContain("postgres");
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect({ type, shown: showsReadOnlyMarker({ type, readOnly: undefined }) }).toEqual({
+      expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: undefined }) }).toEqual({
         type,
         shown: none.includes(type),
       });
-      expect({ type, shown: showsReadOnlyMarker({ type, readOnly: false }) }).toEqual({
+      expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: false }) }).toEqual({
         type,
         shown: none.includes(type),
       });
@@ -31,16 +51,18 @@ describe("showsReadOnlyMarker", () => {
   });
 
   test("a connection with readOnly: true carries it on every engine", () => {
+    const catalog = bundledClientCatalog();
     for (const type of SHIPPED_DATABASE_TYPES) {
-      expect({ type, shown: showsReadOnlyMarker({ type, readOnly: true }) }).toEqual({ type, shown: true });
+      expect({ type, shown: showsReadOnlyMarker(catalog, { type, readOnly: true }) }).toEqual({ type, shown: true });
     }
   });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name whatever the record's readOnly says", (_label, value) => {
-    // The row is read first, so a readOnly: true record does not answer for a type the check refuses.
+    // The entry is read first, so a readOnly: true record does not answer for a type the catalog refuses.
+    const catalog = bundledClientCatalog();
     const type = value as DatabaseType;
     for (const readOnly of [undefined, false, true]) {
-      expect({ readOnly, refusal: refusalThrownBy(() => showsReadOnlyMarker({ type, readOnly })) }).toEqual({
+      expect({ readOnly, refusal: refusalThrownBy(() => showsReadOnlyMarker(catalog, { type, readOnly })) }).toEqual({
         readOnly,
         refusal: refusalOf(value),
       });

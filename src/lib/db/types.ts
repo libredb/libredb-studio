@@ -1476,8 +1476,8 @@ export interface ProviderCapabilities {
    * and send its writes (#1089). So `readOnly: true` is accepted only where the summary is not `open`, and refused
    * everywhere else: by `assertReadOnlyHonoured` in `src/lib/db/open-check.ts`, which reads the engine record's
    * `grants.readOnlyEnforced`, by the seed schema, which reads the engine record's `grants.writeReach`, and by the
-   * connection form, which reads `GRANTED_WRITE_REACH`, each before a provider exists; all are derived in
-   * `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
+   * connection form, which reads the engine's catalog entry's `grants.writeReach`, each before a provider exists; all
+   * are derived in `src/lib/db/claim-grants.ts` from Studio's grant of the engine's write reach.
    * `tests/unit/db/read-only-enforced-capability.test.ts` holds each legacy engine's `readOnlyEnforced` grant equal to
    * this declaration's summary as well.
    *

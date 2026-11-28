@@ -212,9 +212,9 @@ describe("the exit of M3", () => {
       CORE_GRANT_RECORDS.filter((entry) => entry.removedBy.some(removed)).length;
 
     expect(claimTables).toHaveLength(0);
-    expect(grantedTables).toHaveLength(2);
+    expect(grantedTables).toHaveLength(0);
     expect(count((removal) => "item" in removal && removal.item === 4)).toBe(0);
-    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(4);
+    expect(count((removal) => "milestone" in removal && removal.milestone === "M7")).toBe(2);
     expect(count((removal) => "milestone" in removal && removal.milestone === "M18")).toBe(1);
   });
 
@@ -224,9 +224,9 @@ describe("the exit of M3", () => {
     expect(exportsName(CLAIM_GRANTS, "legacyEngineGrants")).toBe(true);
     expect(exportsName(CLAIM_GRANTS, "grantTables")).toBe(false);
     expect(exportsName("src/lib/db/absent-module.ts", "WRITE_REACH")).toBe(false);
-    expect(importsName("src/components/read-only-marker.tsx", "GRANTED_WRITE_REACH")).toBe(true);
-    expect(importsName("src/components/read-only-marker.tsx", "GRANTED_SSH_TUNNEL_REFUSAL")).toBe(false);
-    expect(importsName("src/components/absent.tsx", "GRANTED_WRITE_REACH")).toBe(false);
+    expect(importsName("src/lib/sql/dangerous-query.ts", "legacyEngineGrants")).toBe(true);
+    expect(importsName("src/components/read-only-marker.tsx", "legacyEngineGrants")).toBe(false);
+    expect(importsName("src/components/absent.tsx", "legacyEngineGrants")).toBe(false);
   });
 
   test("no module of src or vscode-extension/src imports a listed grant name unless the list names it as that entry's reader", () => {
@@ -242,8 +242,8 @@ describe("the exit of M3", () => {
     ]);
     // A relative specifier resolves, and an aliased binding is named by its exported name.
     expect(
-      planted("src/lib/sql/planted-grants.ts", 'import { GRANTED_WRITE_REACH as reach } from "../db/claim-grants";'),
-    ).toEqual(["src/lib/sql/planted-grants.ts imports GRANTED_WRITE_REACH from ../db/claim-grants"]);
+      planted("src/lib/sql/planted-grants.ts", 'import { legacyEngineGrants as grants } from "../db/claim-grants";'),
+    ).toEqual(["src/lib/sql/planted-grants.ts imports legacyEngineGrants from ../db/claim-grants"]);
     // Only a module naming a listed module's basename is parsed: a relative load names it in its text, and `.` written
     // in a directory named for it names it by the path of the module that writes it.
     expect(planted("src/lib/db/planted-grants.ts", 'const grants = require("./claim-grants");')).toEqual([
@@ -252,14 +252,14 @@ describe("the exit of M3", () => {
     expect(planted("src/lib/db/claim-grants/planted-grants.ts", 'import { legacyEngineGrants } from ".";')).toEqual([
       "src/lib/db/claim-grants/planted-grants.ts imports legacyEngineGrants from .",
     ]);
-    expect(
-      planted("vscode-extension/src/planted-grants.ts", `import { GRANTED_SSH_TUNNEL_REFUSAL } from "${from}";`),
-    ).toEqual([`vscode-extension/src/planted-grants.ts imports GRANTED_SSH_TUNNEL_REFUSAL from ${from}`]);
-    // A reader of one entry is not a reader of another.
+    expect(planted("vscode-extension/src/planted-grants.ts", `import { legacyEngineGrants } from "${from}";`)).toEqual([
+      `vscode-extension/src/planted-grants.ts imports legacyEngineGrants from ${from}`,
+    ]);
+    // A module the list names as no reader fails, whatever else it imports.
     const marker = "src/components/read-only-marker.tsx";
-    expect(
-      planted(marker, `import { GRANTED_SSH_TUNNEL_REFUSAL } from "${from}";\n${modules.get(marker) ?? ""}`),
-    ).toEqual([`${marker} imports GRANTED_SSH_TUNNEL_REFUSAL from ${from}`]);
+    expect(planted(marker, `import { legacyEngineGrants } from "${from}";\n${modules.get(marker) ?? ""}`)).toEqual([
+      `${marker} imports legacyEngineGrants from ${from}`,
+    ]);
     expect(planted("src/lib/planted-grants.ts", `export { legacyEngineGrants } from "${from}";`)).toEqual([
       `src/lib/planted-grants.ts re-exports legacyEngineGrants from ${from}`,
     ]);
@@ -279,8 +279,8 @@ describe("the exit of M3", () => {
     // Vacuity: the scan over the tree finds every reader's import of its listed name, the .tsx readers included.
     const listedNames = new Set(CORE_GRANT_RECORDS.map((entry) => entry.name));
     const found = listedModuleInputs(modules).filter(({ name }) => listedNames.has(name));
-    expect(found).toHaveLength(7);
-    expect(new Set(found.map(({ file }) => file)).size).toBe(7);
+    expect(found).toHaveLength(4);
+    expect(new Set(found.map(({ file }) => file)).size).toBe(4);
     for (const entry of CORE_GRANT_RECORDS) {
       for (const reader of readersOf(entry)) {
         expect(found.some(({ file, name }) => file === reader && name === entry.name)).toBe(true);

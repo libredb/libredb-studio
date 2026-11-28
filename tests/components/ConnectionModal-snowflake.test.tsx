@@ -1,7 +1,8 @@
 import "../setup-dom";
 
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { SNOWFLAKE_ERROR_SENTENCES } from "@/lib/db/providers/sql/snowflake/errors";

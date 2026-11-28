@@ -88,8 +88,12 @@ import {
 } from "../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { plantedClientCatalog, withGrants } from "../../helpers/planted-client-catalog";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
+/** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
+const CATALOG = bundledClientCatalog();
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
 /** The legacy adapter's record of `type`, whose field rules the open check reads a required secret from. */
@@ -364,8 +368,24 @@ describe("db-ui-config", () => {
       expect(kafka.fieldLabels?.saslMechanism).toBe("SASL mechanism");
       expect(kafka.fieldHints?.saslMechanism).toBe("PLAIN and SCRAM require TLS");
       // The one rule the modal and buildConnection read: Studio's grant of the engine's tunnel claim.
-      expect(offersSshTunnel("kafka")).toBe(false);
-      expect(offersSshTunnel("postgres")).toBe(true);
+      expect(offersSshTunnel(CATALOG, "kafka")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "postgres")).toBe(true);
+    });
+
+    test("offersSshTunnel answers the catalog entry's tunnel grant, never a table", () => {
+      const planted = plantedClientCatalog(["acmestoreone"]).client;
+      const refusal = planted.engines.find((engine) => engine.id === "acmestoreone")?.grants.sshTunnel;
+      // A package engine with no register row reads the tunnel claim at its restrictive value: a refusal sentence.
+      expect(typeof refusal).toBe("string");
+      expect(offersSshTunnel(planted, "acmestoreone")).toBe(false);
+      expect(offersSshTunnel(withGrants(planted, "acmestoreone", { sshTunnel: null }), "acmestoreone")).toBe(true);
+      // A bundled engine reads its own entry: postgres refused a tunnel in the catalog is offered none.
+      expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
+        false,
+      );
+      expect(offersSshTunnel(withGrants(CATALOG, "kafka", { sshTunnel: null }), "kafka")).toBe(true);
+      // A value the catalog does not serve is refused by name.
+      expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
     });
 
     test("offersSshTunnel answers the core row for every engine, so the dialog offers a tunnel exactly where core takes one", () => {
@@ -373,9 +393,9 @@ describe("db-ui-config", () => {
       // legacy register row of the tunnel claim names a reason, and the dialog offers the panel, and writes
       // `sshTunnel`, exactly where that row is null. The refused set is written out by hand, so a change to either reader fails here by name.
       for (const type of ALL_TYPES) {
-        expect({ type, offered: offersSshTunnel(type) }).toEqual({ type, offered: sshTunnel[type] === null });
+        expect({ type, offered: offersSshTunnel(CATALOG, type) }).toEqual({ type, offered: sshTunnel[type] === null });
       }
-      const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(type));
+      const refusing = ALL_TYPES.filter((type) => !offersSshTunnel(CATALOG, type));
       expect(refusing.sort()).toEqual([
         "bigquery",
         "cassandra",
@@ -391,9 +411,9 @@ describe("db-ui-config", () => {
       ]);
       // A file engine answers false now: there is no address to forward to, and a tunnel left on in the dialog's state
       // is no longer written onto it.
-      expect(offersSshTunnel("sqlite")).toBe(false);
-      expect(offersSshTunnel("cassandra")).toBe(false);
-      expect(offersSshTunnel("couchbase")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "sqlite")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "cassandra")).toBe(false);
+      expect(offersSshTunnel(CATALOG, "couchbase")).toBe(false);
     });
 
     test("only bigquery's, snowflake's, firestore's, opcua's, netconf's and snmp's connections withhold the SSL panel, and only because their entries declare it", () => {
@@ -701,7 +721,7 @@ describe("db-ui-config", () => {
       showConnectionStringToggle: false,
       connectionFields: ["host", "port", "user", "password"],
     });
-    expect(offersSshTunnel("etcd")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "etcd")).toBe(true);
     expect(etcd.fieldHints).toEqual({
       host: "A name or address only. For etcdctl's --endpoints=https://10.0.0.5:2379, type 10.0.0.5 here, 2379 in Port, and choose an SSL mode under SSL / TLS.",
       user: "Leave User and Password empty to sign in with the client certificate under SSL / TLS (shown in verify-ca and verify-full): etcd uses its Common Name as the user when the server runs with --client-cert-auth. When both are set, etcd uses the password.",
@@ -721,7 +741,7 @@ describe("db-ui-config", () => {
       connectionFields: ["host", "port", "user", "password", "database"],
     });
     // The SSL panel and the SSH tunnel are both offered: a bolt:// URI dials the one server it names.
-    expect(offersSshTunnel("neo4j")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "neo4j")).toBe(true);
     expect(neo4j.fieldHints).toEqual({ database: "Leave empty to use the server's home database." });
     expect(neo4j.fieldLabels).toBeUndefined();
     expect(neo4j.fieldOptions).toBeUndefined();
@@ -812,7 +832,7 @@ describe("declared connection-field copy (#1085)", () => {
       connectionFields: ["host", "port", "password"],
     });
     // The SSL panel and the SSH tunnel are both offered, the tunnel's far end being the TLS identity (vector-family spec 4.4).
-    expect(offersSshTunnel("qdrant")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "qdrant")).toBe(true);
     expect(takesConnectionField("qdrant", "user")).toBe(false);
     expect(takesConnectionField("qdrant", "database")).toBe(false);
     expect(qdrant.fieldLabels).toEqual({ password: "API key or JWT" });
@@ -834,7 +854,7 @@ describe("declared connection-field copy (#1085)", () => {
       showConnectionStringToggle: false,
       connectionFields: ["host", "port", "password"],
     });
-    expect(offersSshTunnel("weaviate")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "weaviate")).toBe(true);
     expect(takesConnectionField("weaviate", "user")).toBe(false);
     expect(takesConnectionField("weaviate", "database")).toBe(false);
     expect(weaviate.fieldLabels).toEqual({ password: "API key or token" });
@@ -873,7 +893,7 @@ describe("declared connection-field copy (#1085)", () => {
     expect(takesConnectionField("oxia", "user")).toBe(false);
     expect(oxia.hostAcceptsUri).toBeUndefined();
     expect(oxia.fieldOptions).toBeUndefined();
-    expect(offersSshTunnel("oxia")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "oxia")).toBe(true);
     expect(hostUriSchemes("oxia")).toEqual([]);
     expect(oxia.credentialWarnings).toBe(CREDENTIAL_WARNINGS.oxia);
   });
@@ -890,7 +910,7 @@ describe("declared connection-field copy (#1085)", () => {
     });
     expect(databend.icon).toBe(DatabendIcon);
     // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel("databend")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "databend")).toBe(true);
     expect(takesConnectionField("databend", "warehouse")).toBe(true);
     expect(takesConnectionField("postgres", "warehouse")).toBe(false);
     expect(databend.fieldLabels).toEqual({ warehouse: "Warehouse" });
@@ -925,7 +945,7 @@ describe("declared connection-field copy (#1085)", () => {
     });
     expect(s3.icon).toBe(S3Icon);
     // The SSL panel and the SSH tunnel are both offered: path style addresses one origin, which one forward carries.
-    expect(offersSshTunnel("s3")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "s3")).toBe(true);
     expect(takesConnectionField("s3", "region")).toBe(true);
     expect(takesConnectionField("databend", "region")).toBe(false);
     expect(s3.fieldLabels).toEqual({
@@ -969,7 +989,7 @@ describe("declared connection-field copy (#1085)", () => {
       connectionFields: ["host", "port", "user", "password", "database"],
     });
     // The SSL panel and the SSH tunnel are both offered (vector-family spec 5.2).
-    expect(offersSshTunnel("milvus")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "milvus")).toBe(true);
     expect(milvus.fieldLabels).toEqual({ password: "Password or token" });
     expect(milvus.fieldHints).toEqual({
       host: "A name or address, or a pasted http:// or https:// address such as a Zilliz Cloud endpoint, which is split into Host and Port. Port 9091 is Milvus's management port, which Studio never dials.",
@@ -999,7 +1019,7 @@ describe("declared connection-field copy (#1085)", () => {
     });
     expect(influxdb.icon).toBe(InfluxDBIcon);
     // The SSL panel and the SSH tunnel are both offered.
-    expect(offersSshTunnel("influxdb")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "influxdb")).toBe(true);
     expect(influxdb.fieldLabels).toEqual({ password: "Password or token" });
     expect(influxdb.fieldHints).toEqual({
       host: INFLUX_HOST_HINT,
@@ -1023,7 +1043,7 @@ describe("declared connection-field copy (#1085)", () => {
     });
     // The same generic mark as the InfluxQL type: one product, two query languages.
     expect(influxdb3.icon).toBe(InfluxDBIcon);
-    expect(offersSshTunnel("influxdb3")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "influxdb3")).toBe(true);
     expect(takesConnectionField("influxdb3", "user")).toBe(false);
     expect(influxdb3.fieldLabels).toEqual({ password: "Token" });
     expect(influxdb3.fieldHints).toEqual({
@@ -2088,7 +2108,7 @@ describe("the Apache Spark entry", () => {
       showConnectionStringToggle: false,
     });
     // No `showSslPanel` key, and a null tunnel row: the SSH tunnel and the SSL / TLS panel are both offered.
-    expect(offersSshTunnel("spark")).toBe(true);
+    expect(offersSshTunnel(CATALOG, "spark")).toBe(true);
     expect(spark.showSslPanel).toBeUndefined();
     // No User box: every request uses one fixed Spark Connect user id, and Token is the credential.
     expect(spark.connectionFields).toEqual(["host", "port", "password", "database", "schema"]);
@@ -2196,7 +2216,7 @@ describe("the Firestore connection form (Firestore spec 4.1)", () => {
     expect(config.connectionFields).toEqual(["database", "schema", "password"]);
     expect(config.defaultPort).toBe("");
     expect(config.showConnectionStringToggle).toBe(false);
-    expect(offersSshTunnel("firestore")).toBe(false);
+    expect(offersSshTunnel(CATALOG, "firestore")).toBe(false);
     expect(offersSslPanel("firestore")).toBe(false);
   });
 
@@ -2260,7 +2280,7 @@ describe("the db-ui-config lookups and an id outside the union", () => {
     ["isFileBased", isFileBased],
     ["takesConnectionField", (type) => takesConnectionField(type, "host")],
     ["hostUriSchemes", hostUriSchemes],
-    ["offersSshTunnel", offersSshTunnel],
+    ["offersSshTunnel", (type) => offersSshTunnel(CATALOG, type)],
   ];
   const OUTSIDE: readonly unknown[] = ["acmefoo", undefined, "constructor", "__proto__"];
 

@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { ReadOnlyMarker, showsReadOnlyMarker } from "@/components/read-only-marker";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 
 /** What the pulse indicator reads for each state. Only Online animates: the others are not live. */
 const PULSE_TEXT: Record<ConnectionPulse, string> = {
@@ -41,6 +42,7 @@ export const StudioDesktopHeader = React.memo(function StudioDesktopHeader({
   onLogout,
 }: StudioDesktopHeaderProps) {
   const router = useRouter();
+  const engineCatalog = useEngineCatalog();
 
   return (
     <header className="hidden md:flex h-14 border-b border-hairline items-center justify-between px-4 bg-surface/80 backdrop-blur-xl sticky top-0 z-30">
@@ -53,7 +55,7 @@ export const StudioDesktopHeader = React.memo(function StudioDesktopHeader({
             <h1 className="text-xs font-medium text-fg truncate max-w-[120px]">
               {activeConnection ? activeConnection.name : "Quick Access"}
             </h1>
-            {activeConnection && showsReadOnlyMarker(activeConnection) && <ReadOnlyMarker />}
+            {activeConnection && showsReadOnlyMarker(engineCatalog, activeConnection) && <ReadOnlyMarker />}
           </div>
           {activeConnection && (
             <p className="text-xs text-fg-muted font-mono uppercase leading-none mt-0.5">

@@ -88,13 +88,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: FIELDS,
   })),
-  ...["GRANTED_WRITE_REACH", "GRANTED_SSH_TUNNEL_REFUSAL"].map((declaration) => ({
-    path: "src/lib/db/claim-grants.ts",
-    declaration,
-    count: 1,
-    reason:
-      "Studio's grant of a claim, computed from each engine's request and Studio's review record and typed over the type-id union",
-  })),
   {
     path: "src/lib/db/engine-catalog/claims.generated.ts",
     declaration: "BUNDLED_CLAIM_REQUESTS",

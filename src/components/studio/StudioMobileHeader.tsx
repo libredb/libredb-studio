@@ -41,6 +41,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { GitHubRepoLink } from "@/components/github-repo-link";
 import { ReadOnlyMarker, showsReadOnlyMarker } from "@/components/read-only-marker";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { writeToClipboard } from "@/components/copy-button";
 import { toast } from "sonner";
@@ -138,6 +139,7 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
   onAskAgent,
 }: StudioMobileHeaderProps) {
   const router = useRouter();
+  const engineCatalog = useEngineCatalog();
   // Bundled so the three cannot be half-supplied, the rule QueryToolbar follows: an
   // item that BEGINs without one that COMMITs would strand the user inside a
   // transaction it cannot close.
@@ -213,7 +215,7 @@ export const StudioMobileHeader = React.memo(function StudioMobileHeader({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {activeConnection && showsReadOnlyMarker(activeConnection) && <ReadOnlyMarker />}
+          {activeConnection && showsReadOnlyMarker(engineCatalog, activeConnection) && <ReadOnlyMarker />}
           {activeConnection &&
             (connectionPulse === "not-checked" ? (
               <span className="text-xs text-fg-muted font-medium px-1.5 py-0.5 rounded bg-fill">Not checked</span>
