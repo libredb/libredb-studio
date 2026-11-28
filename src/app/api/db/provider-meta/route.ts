@@ -23,8 +23,8 @@ export const dynamic = "force-dynamic";
  * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record and
  * that model, every member its record does not state at the value under which its reader offers nothing, cancel among
  * them, with no labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
- * core's open check refuses by name, not-sent, a connection it could never open. The server serves the browser a
- * package's engine at `GET /api/engines` (src/app/api/engines/route.ts), not in this body.
+ * core's open check refuses by name, not-sent, a connection it could never open. The browser reads a package's engine,
+ * its client facts and the grants it reads, from `GET /api/engines` (src/app/api/engines/route.ts), not from this body.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of body parsing: an unauthenticated caller no longer gets a body parsed on its
