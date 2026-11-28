@@ -31,6 +31,7 @@ import {
 } from "@/lib/db/type-id-sentences";
 import { EngineCatalogOutsideProviderError, EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../../helpers/planted-client-catalog";
@@ -167,6 +168,49 @@ describe("client catalog store", () => {
         expect(connectionEngineRefusal(bundled, value, handed)).toStrictEqual(closed);
       }
     }
+  });
+
+  test("servedEngine refuses each value outside the union with the FND-1 refusal servedEngineRecord raises for it, and names no refused package version", () => {
+    const planted = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
+    const catalog = planted.client;
+    installServerCatalog(planted.server);
+
+    // A served bundled engine and a served planted one answer their entry, by identity.
+    for (const id of [SHIPPED_DATABASE_TYPES[0] as string, "acmestoreone"]) {
+      expect(servedEngine(catalog, id)).toBe(engineOf(catalog, id) as NonNullable<ReturnType<typeof engineOf>>);
+    }
+
+    // Every value outside the union is refused with the FND-1 error the server raises for it.
+    for (const [label, value] of OUTSIDE_THE_UNION) {
+      expect([label, refusalThrownBy(() => servedEngine(catalog, value))]).toEqual([label, refusalOf(value)]);
+      expect([label, refusalThrownBy(() => servedEngineRecord(value))]).toEqual([label, refusalOf(value)]);
+    }
+    expect(() => servedEngine(catalog, undefined)).toThrow(UnknownProviderError);
+
+    // An id only refused packages name: the server's error, its sentence and codes, naming no package.
+    const thrown = (call: () => unknown): unknown => {
+      try {
+        call();
+      } catch (error) {
+        return error;
+      }
+      throw new Error("the call threw nothing");
+    };
+    const browser = thrown(() => servedEngine(catalog, "acmestoregone"));
+    const server = thrown(() => servedEngineRecord("acmestoregone"));
+    expect(browser).toBeInstanceOf(ProviderUnavailableError);
+    expect(server).toBeInstanceOf(ProviderUnavailableError);
+    const unavailable = browser as ProviderUnavailableError;
+    expect([unavailable.message, unavailable.typeId, unavailable.codes, unavailable.code]).toEqual([
+      (server as ProviderUnavailableError).message,
+      "acmestoregone",
+      [PLANTED_REFUSAL_CODE],
+      (server as ProviderUnavailableError).code,
+    ]);
+    const [refused] = planted.refused;
+    if (refused === undefined) throw new Error("the planted catalog refused no package");
+    expect(unavailable.message).not.toContain(refused.name);
+    expect(unavailable.message).not.toContain(refused.version);
   });
 
   test("an id the catalog names twice, or both served and unavailable, is refused by name as a host defect", () => {
