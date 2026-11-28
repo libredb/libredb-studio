@@ -96,13 +96,14 @@ export const SAMPLES: ReadonlyMap<DatabaseType, SampleSpec> = new Map<DatabaseTy
 /**
  * Whether a sample is on, one rule for every row. The listings read it once, at boot, through the admissions
  * `startSampleSeeding` keeps, so what a process offers has one source for its whole life, `LIBREDB_ENABLED_PROVIDERS`
- * included. Off under governance whatever its switch says (docs/GOVERNANCE.md). Off when `LIBREDB_ENABLED_PROVIDERS`
- * does not let the provider factory open its engine: the factory would refuse every open of it, so the sample could
- * never open; the list is the factory's own reading, and a value the factory refuses as a whole leaves every sample
- * off. Otherwise its switch decides: only the exact value `false` turns it off, except that with the Kubernetes access
- * review on, a sample offered to any role but admin is on only for the exact value `true`, because it is listed to
- * every signed-in person and names no Secret, so no review gates it, and an install that promises people only the
- * databases the review allows must not list it unasked.
+ * included. Off under governance whatever its switch says (docs/GOVERNANCE.md). Off when the enabled set
+ * (`LIBREDB_ENABLED_PROVIDERS`, or the VS Code backend's in-process list) does not let the provider factory open its
+ * engine: the factory would refuse every open of it, so the sample could never open; the list is the factory's own
+ * reading, and a value the factory refuses as a whole leaves every sample off. Otherwise its switch decides: only the
+ * exact value `false` turns it off, except that with the Kubernetes access review on, a sample offered to any role but
+ * admin is on only for the exact value `true`, because it is listed to every signed-in person and names no Secret, so
+ * no review gates it, and an install that promises people only the databases the review allows must not list it
+ * unasked.
  */
 export function sampleEnabled(type: DatabaseType, spec: SampleSpec): boolean {
   if (governanceEnabled()) return false;
