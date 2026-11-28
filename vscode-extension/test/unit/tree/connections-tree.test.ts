@@ -509,6 +509,25 @@ describe("ConnectionsTree's reads", () => {
       assert.equal(unavailable.reason, unknownTypeSentence("acmestore"));
     });
 
+    it("keeps no answer for an unlisted type, so the profile redrawn as a connection after a restart reads the next backend's list", async () => {
+      const context = setup([VALID_PG, VALID_ACME]);
+      const acme = await child(context.tree, undefined, "c/acme1");
+      assert.deepEqual(await context.tree.getChildren(acme), []);
+      assert.equal((await context.tree.getChildren())[1].node, "invalid");
+      // The supervisor's restart: the child crashed, the next one has kept no list yet.
+      context.link.generation = 2;
+      context.link.crashes.fire({ exit: { exitCode: 1, signal: null }, generation: 1 });
+      context.catalog.current = undefined;
+      const redrawn = await child(context.tree, undefined, "c/acme1");
+      // The next backend lists the type, so the expand reads that list again and opens the connection.
+      context.catalog.script = () => listing("postgres", "mongodb", "acmestore");
+      context.descriptions[ACME.id] = ONE_LEVEL;
+      const children = await context.tree.getChildren(redrawn);
+      assert.deepEqual(context.catalog.readAt, [0, 0]);
+      assert.deepEqual(context.calls[0], ["ensureOpen", ACME.id]);
+      assert.deepEqual(ids(children), [nodeId("k", [ACME.id, "public"]), nodeId("k", [ACME.id, "sales"])]);
+    });
+
     it("a list that cannot be read shows one error node and opens nothing", async () => {
       const context = setup();
       context.catalog.script = () => {

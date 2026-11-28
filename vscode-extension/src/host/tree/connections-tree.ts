@@ -93,6 +93,13 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
       children: this.load(node).then((children) => {
         for (const child of children) issueNode(child);
         if (this.epochOf(node.id) !== epoch) return this.getChildren(node);
+        if (node.node === "connection" && unavailable(node.entry.type, this.deps.catalog.current())) {
+          // The root now draws the profile unavailable, so this answer is not kept: after a restart the root draws it
+          // as a connection again, and its next expand reads the next backend's list. Removing the entry raises no
+          // epoch, so no read in flight is asked again.
+          this.cache.delete(node.id);
+          return children;
+        }
         entry.settled = children;
         return children;
       }),
@@ -375,13 +382,17 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
   }
 }
 
-/** The node of one profile item at its position in the setting. */
+/** Whether the root draws a valid profile of the type unavailable: a backend's list is known and does not list it. */
+function unavailable(type: string, catalog: EngineCatalog | undefined): boolean {
+  return catalog !== undefined && !listsEngine(catalog, type);
+}
+
 /**
  * A root item's node: a valid profile is a connection unless the current backend's list, when one is known, does not
  * list its type; then it is an unavailable invalid node with Studio's FND-1 sentence, which keeps Remove.
  */
 function rootNode(item: ProfileItem, position: number, catalog: EngineCatalog | undefined): TreeNode {
-  if (item.kind === "valid" && catalog !== undefined && !listsEngine(catalog, item.entry.type)) {
+  if (item.kind === "valid" && unavailable(item.entry.type, catalog)) {
     return {
       id: nodeId("i", [String(position)]),
       node: "invalid",

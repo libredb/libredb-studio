@@ -141,14 +141,27 @@ describe("the Connections view's root in a real extension host", () => {
       }
     }
     // A text type is a connection until a backend's engines/list says otherwise; it is not expanded here, since an
-    // expand reads that list and would start a backend child.
+    // expand reads that list and would start a backend child. Whether the root already holds that list depends on what
+    // earlier files of this host did: in the full leg an earlier file's Add Connection reads it from the extension's
+    // backend, which stays the current one, so the root draws the profile unavailable; the smoke subset starts no
+    // backend, so the root holds no list and draws a connection.
     const bad = items[2];
-    assert.equal(bad.description, undefined);
-    assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
+    const listKnown = (root[2] as { id: string }).id !== "c/bad1";
+    console.log(`the nosuchdb profile's root node: ${(root[2] as { id: string }).id}, ${String(bad.description)}`);
+    if (process.env.LIBREDB_E2E_SUBSET === "smoke") assert.equal(listKnown, false);
     assert.ok(bad.iconPath instanceof vscode.ThemeIcon);
-    assert.equal(bad.iconPath.id, "database");
-    assert.ok(bad.tooltip instanceof vscode.MarkdownString);
-    assert.equal(bad.tooltip.value.split("\n\n")[0], "nosuchdb");
+    if (listKnown) {
+      assert.equal(bad.description, "unavailable");
+      assert.equal(bad.tooltip, 'No provider for the connection type "nosuchdb" is installed in this LibreDB Studio.');
+      assert.equal(bad.iconPath.id, "error");
+      assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    } else {
+      assert.equal(bad.description, undefined);
+      assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
+      assert.equal(bad.iconPath.id, "database");
+      assert.ok(bad.tooltip instanceof vscode.MarkdownString);
+      assert.equal(bad.tooltip.value.split("\n\n")[0], "nosuchdb");
+    }
     const blank = items[3];
     assert.equal(blank.description, "invalid");
     assert.equal(blank.tooltip, "This connection names no type, so no provider in this LibreDB Studio can open it.");
