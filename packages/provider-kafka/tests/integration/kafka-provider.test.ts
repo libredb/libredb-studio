@@ -139,8 +139,11 @@ function openContext(change: Partial<OpenContext> = {}): OpenContext {
   };
 }
 
-/** The package's record over the captured broker, served through the SDK's transport, with every client it built. */
-function served(overrides: Record<string, Answer> = {}) {
+/**
+ * The package's record over the captured broker, served through the SDK's transport, with every client it built. With
+ * `clientCalls`, each client method but `close` the record calls is named there, in order, before it runs.
+ */
+function served(overrides: Record<string, Answer> = {}, clientCalls?: string[]) {
   const recorded = recordedLib({ ...BROKER_ANSWERS, ...overrides });
   const created: KafkaReadClient[] = [];
   const record = defineProvider(
@@ -148,14 +151,24 @@ function served(overrides: Record<string, Answer> = {}) {
     kafkaProviderImpl(async (options) => {
       const client = createPlatformaticClient(options, recorded.lib);
       created.push(client);
-      return client;
+      if (clientCalls === undefined) return client;
+      const methods = Object.entries(client as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>);
+      return Object.fromEntries(
+        methods.map(([name, method]) => [
+          name,
+          (...args: unknown[]) => {
+            if (name !== "close") clientCalls.push(name);
+            return method(...args);
+          },
+        ]),
+      ) as unknown as KafkaReadClient;
     }),
   );
   return { provider: serve(record), recorded, created };
 }
 
-async function opened(overrides: Record<string, Answer> = {}) {
-  const setup = served(overrides);
+async function opened(overrides: Record<string, Answer> = {}, clientCalls?: string[]) {
+  const setup = served(overrides, clientCalls);
   const { handle } = await setup.provider.open(openContext());
   return { ...setup, handle };
 }
@@ -568,4 +581,115 @@ describe("monitoring", () => {
     expect(argsOf(recorded.calls, "admin.describeConfigs")).toEqual([]);
     expect(argsOf(recorded.calls, "admin.describeLogDirs")).toHaveLength(1);
   });
+});
+
+describe("the call's signal", () => {
+  /** The library calls a held session holds open, each answered as the captured broker answers it once released. */
+  const HELD = Object.keys(BROKER_ANSWERS);
+
+  /**
+   * An opened session whose library calls in `HELD` are held open once `hold()` is called: each held call waits until
+   * `release()`, then answers as the captured broker does. `reached` settles when the first held call arrives, and
+   * `clientCalls` names every client method the record called.
+   */
+  async function heldSession() {
+    const clientCalls: string[] = [];
+    let holding = false;
+    const waiting: Array<() => void> = [];
+    let reachedFirst!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      reachedFirst = resolve;
+    });
+    const overrides = Object.fromEntries(
+      HELD.map((name) => [
+        name,
+        async (...args: unknown[]) => {
+          if (holding) {
+            reachedFirst();
+            await new Promise<void>((resolve) => waiting.push(resolve));
+          }
+          return (BROKER_ANSWERS[name] as Answer)(...args);
+        },
+      ]),
+    );
+    const setup = await opened(overrides, clientCalls);
+    return {
+      ...setup,
+      clientCalls,
+      reached,
+      hold: () => {
+        holding = true;
+      },
+      release: () => {
+        holding = false;
+        for (const resolve of waiting.splice(0)) resolve();
+      },
+    };
+  }
+
+  type SignalCall = (
+    provider: ProviderImpl<ServedHandle>,
+    handle: ServedHandle,
+    ctx: CallContext,
+  ) => Promise<unknown> | undefined;
+
+  const calls: Array<[string, SignalCall]> = [
+    [
+      "execute",
+      (provider, handle, ctx) =>
+        provider.console.execute(handle, { statement: '{"topic":"orders"}', page: { limit: 501, offset: 0 } }, ctx),
+    ],
+    [
+      "tree count",
+      (provider, handle, ctx) => provider.objects?.tree?.(handle, { action: "count", container: [] }, ctx),
+    ],
+    [
+      "tree list",
+      (provider, handle, ctx) =>
+        provider.objects?.tree?.(handle, { action: "list", container: [], kind: "topic" }, ctx),
+    ],
+    [
+      "tree describe",
+      (provider, handle, ctx) =>
+        provider.objects?.tree?.(handle, { action: "describe", path: ["orders"], kind: "topic" }, ctx),
+    ],
+    [
+      "tree describeMany",
+      (provider, handle, ctx) =>
+        provider.objects?.tree?.(handle, { action: "describeMany", container: [], kind: "topic", limit: 5 }, ctx),
+    ],
+    ["source", (provider, handle, ctx) => provider.objects?.source?.(handle, { path: ["orders"], kind: "topic" }, ctx)],
+    ["the overview panel", (provider, handle, ctx) => provider.monitoring?.panel?.(handle, { panel: "overview" }, ctx)],
+    ["the storage panel", (provider, handle, ctx) => provider.monitoring?.panel?.(handle, { panel: "storage" }, ctx)],
+    ["health", (provider, handle, ctx) => provider.health(handle, ctx)],
+  ];
+
+  test.each(calls)(
+    "%s stops at its call's signal: it rejects as the timeout kind and calls no client method after the abort",
+    async (_label, call) => {
+      const session = await heldSession();
+      const controller = new AbortController();
+      session.hold();
+      const pending = call(session.provider, session.handle, { ...callContext(), signal: controller.signal });
+      if (pending === undefined) throw new Error("the call is not served");
+      const settled = pending.then(
+        (answer) => ({ answer }),
+        (error: unknown) => ({ error }),
+      );
+      await session.reached;
+      controller.abort(new Error("the call's deadline passed"));
+      const calledBeforeAbort = session.clientCalls.length;
+      session.release();
+      const outcome = await settled;
+      expect("error" in outcome).toBe(true);
+      const error = (outcome as { error: unknown }).error;
+      expect((error as Error).message).toBe("The read ran past its time limit and was stopped");
+      expect(recordOf(error)).toEqual({ kind: "timeout" });
+      // The released calls settle and the operation runs on; one macrotask later it has called no client method more.
+      // A client method in flight at the abort may still finish the requests it is made of: the library offers no way
+      // to stop one, so that request settles within the client's request timeout and its answer is dropped.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(session.clientCalls.slice(calledBeforeAbort)).toEqual([]);
+    },
+  );
 });

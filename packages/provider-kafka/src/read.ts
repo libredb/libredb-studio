@@ -210,8 +210,9 @@ function stopped(): KafkaError {
  * 5.4): a read its signal has stopped makes no call, and a read the signal stops while the answer is out
  * is refused at once, whatever it waited on. The call still settles on its own, under the client's
  * timers, and its late answer or failure goes nowhere. A fetch takes the signal itself (client.ts).
+ * provider.ts holds every call of the record to its signal with the same step.
  */
-function step<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T> {
+export function step<T>(signal: AbortSignal, call: () => Promise<T>): Promise<T> {
   if (signal.aborted) return Promise.reject(stopped());
   const answer = call();
   return new Promise<T>((resolve, reject) => {

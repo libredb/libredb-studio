@@ -20,6 +20,11 @@
  * The editor's read is one JSON read request, bounded by Kafka's own row limit of 500, its result byte budget and its
  * cell limit, never by the host's page, which the read does not apply. No cancel and no pool statistics: a read is
  * bounded by its limits and its call's signal, with no server-side evaluation to stop.
+ *
+ * Every call stops at its own context's signal (`guarded`): it rejects with the read's stop, of the timeout kind, the
+ * moment the signal aborts, and every client method it calls after that rejects at once and sends nothing
+ * (`callClient`). The client library cannot withdraw a request already sent, so such a request settles within the
+ * client's request timeout and its answer is dropped.
  */
 import type {
   CallContext,
@@ -41,7 +46,7 @@ import { type KafkaConnectionOptions, kafkaConnectionOptions } from "./connectio
 import { failureDecision, thrownFailure, toThrown } from "./errors";
 import { healthFrom, overviewFrom, storageFrom } from "./monitoring";
 import * as objects from "./objects";
-import { KAFKA_CELL_LIMIT, KAFKA_RESULT_BYTE_BUDGET, type ReadLimits, readMessages } from "./read";
+import { KAFKA_CELL_LIMIT, KAFKA_RESULT_BYTE_BUDGET, type ReadLimits, readMessages, step } from "./read";
 import { parseReadRequest } from "./request";
 import { toExecuteAnswer } from "./results";
 
@@ -85,14 +90,41 @@ async function withinOpen<T>(probe: Promise<T>, signal: AbortSignal): Promise<T>
   }
 }
 
-/** One call's read on the session's client, whose Kafka failure is thrown as its decision's value. */
+/** The session's client as one call sees it: every read method but `close`, each held to the call's signal. */
+type CallClient = Omit<KafkaReadClient, "close">;
+
+/**
+ * The client's read methods, each run through `step` on `signal`, so a method called after the signal aborted
+ * rejects at once and calls nothing. Written out one by one, so a method added to `KafkaReadClient` fails the
+ * typecheck here until it is held too. `fetch` takes the signal itself as well.
+ */
+function callClient(client: KafkaReadClient, signal: AbortSignal): CallClient {
+  return {
+    metadata: (...args) => step(signal, () => client.metadata(...args)),
+    listTopics: () => step(signal, () => client.listTopics()),
+    offsets: (...args) => step(signal, () => client.offsets(...args)),
+    offsetsForTimestamp: (...args) => step(signal, () => client.offsetsForTimestamp(...args)),
+    fetch: (...args) => step(signal, () => client.fetch(...args)),
+    topicConfigs: (...args) => step(signal, () => client.topicConfigs(...args)),
+    brokerConfigs: (...args) => step(signal, () => client.brokerConfigs(...args)),
+    listGroups: () => step(signal, () => client.listGroups()),
+    describeGroup: (...args) => step(signal, () => client.describeGroup(...args)),
+    committedOffsets: (...args) => step(signal, () => client.committedOffsets(...args)),
+    logDirs: (...args) => step(signal, () => client.logDirs(...args)),
+  };
+}
+
+/**
+ * One call's read on the session's client, stopped at the call's signal (see the file header), whose Kafka failure
+ * is thrown as its decision's value.
+ */
 async function guarded<T>(
   session: KafkaSession,
   ctx: CallContext,
-  operation: (client: KafkaReadClient) => Promise<T>,
+  operation: (client: CallClient) => Promise<T>,
 ): Promise<T> {
   try {
-    return await operation(session.client);
+    return await step(ctx.signal, () => operation(callClient(session.client, ctx.signal)));
   } catch (error) {
     throw toThrown(error);
   }
@@ -103,7 +135,7 @@ async function guarded<T>(
  * Describe on the cluster is refused them, and the panels then say N/A rather than fail. Only that refusal: any other
  * failure is a real one and propagates.
  */
-async function readLogDirs(client: KafkaReadClient) {
+async function readLogDirs(client: CallClient) {
   const metadata = await client.metadata();
   try {
     return await client.logDirs(metadata.topics);
@@ -114,7 +146,7 @@ async function readLogDirs(client: KafkaReadClient) {
 }
 
 /** A broker's configs, or none where the principal may not read them: `maxConnections` 0 is "no limit published". */
-async function readBrokerConfigs(client: KafkaReadClient, nodeId: number) {
+async function readBrokerConfigs(client: CallClient, nodeId: number) {
   try {
     return await client.brokerConfigs(nodeId);
   } catch (error) {
