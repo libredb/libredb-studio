@@ -18,7 +18,8 @@
  *
  * UI-free: nothing here imports `react`, `lucide-react` or a module under src/components/, so a bundle with no React
  * can load it. The web dialog reads it through `DB_UI_CONFIG` (src/lib/db-ui-config.ts), which adds each engine's icon
- * and colour to its entry here; the VS Code extension's child reads it through `engines/list`.
+ * and colour to its entry here; the VS Code extension's child reads only a pasted connection's label here
+ * (`connection/parse`), and its `engines/list` reads each served engine record's client facts instead.
  * tests/unit/lib/db/connection-form.test.ts holds both: the run-time import graph, and `DB_UI_CONFIG` as this table
  * plus an icon and a colour.
  */

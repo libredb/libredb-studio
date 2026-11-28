@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ConnectionField } from "@/lib/db/connection-fields";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog } from "../../../src/backend/engine-catalog";
 import {
   AddConnectionFlow,
@@ -45,7 +46,7 @@ const FIXTURE: EngineForm = {
   fields: (["host", "port", "user", "password", "allowInsecureAuth"] as const).map(field),
 };
 const CATALOG: EngineCatalog = {
-  engines: [...engineCatalog(["postgres", "mssql", "mysql", "mongodb"]).engines, FIXTURE],
+  engines: [...engineCatalog(LEGACY_ENGINES, ["postgres", "mssql", "mysql", "mongodb"]).engines, FIXTURE],
   pasteFormats: "fixture://, postgres://",
 };
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);

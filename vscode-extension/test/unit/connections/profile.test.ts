@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { typeIdRefusal } from "@/lib/db/type-id";
-import { HELD_BACK } from "../../../src/host/channel";
+import { HELD_BACK } from "../../../src/backend/channel";
 import {
   ENVIRONMENTS,
   type ProfileEntry,

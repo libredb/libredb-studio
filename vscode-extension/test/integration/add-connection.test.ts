@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ResponseError } from "vscode-jsonrpc/node";
 import type { ConnectionField } from "@/lib/db/connection-fields";
-import { CONNECTION_FORM, CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
+import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import {
   AddConnectionFlow,
   BACK_TO_REVIEW,
@@ -222,7 +224,7 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     }
   });
 
-  it("lists the enabled engines in the picker's order, and constructs no provider to list them", async () => {
+  it("lists the enabled engines in the catalog's order, and constructs no provider to list them", async () => {
     const session = openSession(forkBackend(runtime));
     fresh.push(session);
     // Every byte the child wrote to stdout has been read once its pipes close.
@@ -231,7 +233,7 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     const listed = await session.connection.sendRequest<EngineCatalog>(METHODS.listEngines, {});
     assert.deepEqual(
       listed.engines.map((engine) => [engine.type, engine.label]),
-      CONNECTION_PICKER_ORDER.filter((type) => ENABLED_PROVIDERS.includes(type)).map((type) => [
+      EXTERNAL_DATABASE_TYPES.filter((type) => channelEnabledEngines(LEGACY_ENGINES).includes(type)).map((type) => [
         type,
         CONNECTION_FORM[type].label,
       ]),

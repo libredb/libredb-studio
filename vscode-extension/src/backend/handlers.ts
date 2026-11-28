@@ -27,7 +27,7 @@ import {
   withheldProviderError,
 } from "@/lib/db/operations/provider-text";
 import { executionUiFor } from "@/lib/db/execution-ui";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import type {
   clearProviderCache,
   enabledProviderTypes,
@@ -597,10 +597,11 @@ export function createHandlers(
       return null;
     },
 
-    // No provider: the same list the factory's refusal parses keeps a type out of the catalogue.
+    // No provider: the catalog this process serves, read at each call, and the enabled set the factory's refusal
+    // reads keeps an engine out of the catalogue.
     listEngines(params) {
       if (!isEmptyObject(params)) throw invalidParams("engines/list takes an empty params object");
-      return engineCatalog(factory.enabledProviderTypes());
+      return engineCatalog(servedEngines(), factory.enabledProviderTypes());
     },
 
     // No provider and no line: the text is a credential.

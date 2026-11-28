@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { type Clock, install } from "@sinonjs/fake-timers";
 import { cancelCall } from "@/lib/provider-host/core/console";
+import { forgetEnabledProviders, readEnabledProviders } from "@/lib/db/enabled-providers";
+import { servedEngines } from "@/lib/db/server-catalog";
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import type { BackendFactory } from "../../src/backend/handlers";
 import {
   type BackendProcess,
@@ -74,14 +77,14 @@ describe("startBackend", () => {
   it("answers initialize over the IPC channel with its runtime and its enabled providers", async () => {
     const proc = new FakeProcess();
     const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0");
-    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 2 } });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
     await settle();
     assert.deepEqual(proc.sent, [
       {
         jsonrpc: "2.0",
         id: 1,
         result: {
-          protocolVersion: 2,
+          protocolVersion: 3,
           runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
           enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
         },
@@ -231,12 +234,21 @@ describe("on SIGTERM or SIGINT", () => {
 });
 
 describe("the child entry", () => {
+  // The entry refuses to set its enabled set beside a set variable, so a developer's setting is set aside here.
+  let savedEnabled: string | undefined;
+  before(() => {
+    savedEnabled = process.env.LIBREDB_ENABLED_PROVIDERS;
+    delete process.env.LIBREDB_ENABLED_PROVIDERS;
+  });
   after(() => {
     forgetHostCore();
+    forgetEnabledProviders();
+    if (savedEnabled !== undefined) process.env.LIBREDB_ENABLED_PROVIDERS = savedEnabled;
   });
 
-  it("installs the provider host core, then starts the backend on its own process, which under Mocha has no IPC channel", async () => {
+  it("installs the provider host core and sets its enabled set, then starts the backend on its own process, which under Mocha has no IPC channel", async () => {
     assert.throws(() => hostCore(), HostCoreBootOrderError);
+    assert.deepEqual(readEnabledProviders(), { kind: "every" });
 
     await assert.rejects(import("../../src/backend/main"), { message: NO_IPC_CHANNEL });
 
@@ -256,5 +268,6 @@ describe("the child entry", () => {
     ]);
     assert.equal(core.cancelCall, cancelCall);
     assert.ok(Object.isFrozen(core));
+    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(servedEngines()) });
   });
 });

@@ -3,8 +3,8 @@
 // person's answers and the backend's replies into the flow's inputs. It decides nothing the flow decides.
 import * as vscode from "vscode";
 import type { BackendApi, EngineCatalog } from "../../protocol";
-import { BackendError, BackendExitedError } from "../backend-client";
-import { BackendUnavailableError } from "../backend-supervisor";
+import { BackendError, BackendExitedError, type ServedCatalog } from "../backend-client";
+import { type BackendLink, BackendUnavailableError } from "../backend-supervisor";
 import {
   AddConnectionFlow,
   type FlowInput,
@@ -19,7 +19,7 @@ export const SHOW_LOG = "Show Log";
 
 export interface AddConnectionDeps {
   readonly client: Pick<BackendApi, "parsePastedConnection" | "testConnection">;
-  /** cachedCatalog(() => client.listEngines({})) */
+  /** catalogPerBackend(supervisor, () => client.servedCatalog()): the catalogue of the current backend process. */
   readonly catalog: () => Promise<EngineCatalog>;
   readonly store: Pick<ConnectionStore, "list" | "add">;
   readonly window: Pick<
@@ -38,12 +38,20 @@ export interface AddConnectionDeps {
   reveal(connectionId: string): Thenable<void>;
 }
 
-/** The first catalogue the backend answers, kept for the activation; a failed load is not kept (part 2: it changes only with a new VSIX). */
-export function cachedCatalog(load: () => Promise<EngineCatalog>): () => Promise<EngineCatalog> {
-  let catalog: EngineCatalog | undefined;
+/**
+ * The catalogue a backend answered, kept per backend process, since a backend's catalog can change between its starts
+ * (M6): the last answer is kept with the generation of the child that answered it and answered while `link`'s
+ * generation equals it; once the supervisor has started a new backend the next read loads again. A failed load is not
+ * kept, and concurrent reads each load.
+ */
+export function catalogPerBackend(
+  link: Pick<BackendLink, "generation">,
+  load: () => Promise<ServedCatalog>,
+): () => Promise<EngineCatalog> {
+  let kept: ServedCatalog | undefined;
   return async () => {
-    catalog ??= await load();
-    return catalog;
+    if (kept === undefined || kept.generation !== link.generation) kept = await load();
+    return kept.catalog;
   };
 }
 

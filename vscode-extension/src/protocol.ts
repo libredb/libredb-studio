@@ -18,13 +18,15 @@ import type {
   ProviderLabels,
 } from "@/lib/db/types";
 import type { EditorLanguage } from "@/lib/editor/tab-language";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 
 /**
- * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 2 carries the
- * run confirmation: a version 1 child offers none and runs a write the host never asked about.
+ * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 3: engines/list
+ * lists the backend's served records, in the catalog's order, and the backend decides its own enabled set; a version 2
+ * host would fork it with a list of its own. Version 2 carried the run confirmation: a version 1 child offers none and
+ * runs a write the host never asked about.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** A DatabaseConnection as JSON carries it; the child revives createdAt. */
 export type WireConnection = Omit<DatabaseConnection, "createdAt"> & { createdAt: string };
@@ -67,7 +69,8 @@ export interface InitializeParams {
 export interface InitializeResult {
   protocolVersion: number;
   runtime: { node: string; electron: string | null; modules: string; platform: string; arch: string };
-  enabledProviders: readonly DatabaseType[] | null;
+  /** The served engine ids the backend enables, the ids its start set in process, or null where every one is enabled. */
+  enabledProviders: readonly string[] | null;
 }
 
 export interface ProviderDescription {
@@ -180,35 +183,39 @@ export interface CancelResult {
   cancelled: boolean;
 }
 
-/** One field as the add-connection flow asks for it (part 2, "Backend methods this part adds"). */
+/**
+ * One field as the add-connection flow asks for it (part 2, "Backend methods this part adds"), read from the served
+ * record's `client.connection.form.dialog` lists.
+ */
 export interface EngineField {
   name: ConnectionField;
-  /** connectionFieldLabel(spec, name, ""), with "" sent as null. */
+  /** The `dialog.labels` entry's text for the field, with "" and none sent as null. */
   label: string | null;
-  /** connectionFieldHint(spec, name), with undefined sent as null. */
+  /** The `dialog.hints` entry's text for the field, with "" and none sent as null. */
   hint: string | null;
-  /** connectionFieldPlaceholder(spec, name, ""), with "" sent as null. */
+  /** The `dialog.placeholders` entry's text for the field, with "" and none sent as null. */
   placeholder: string | null;
-  /** connectionFieldPlacement for one of PLACEABLE_FIELDS, "open" for every other field. */
+  /** The `dialog.placement` entry's `where` for one of PLACEABLE_FIELDS, "open" for every other field. */
   placement: FieldPlacement;
 }
 
-/** One engine the add-connection flow offers. */
+/** One engine the add-connection flow offers, read from its served record's `client` facts. */
 export interface EngineForm {
-  type: DatabaseType;
-  /** CONNECTION_FORM[type].label */
+  /** The served engine's id, `record.id`. */
+  type: string;
+  /** `client.displayName` */
   label: string;
-  /** CONNECTION_FORM[type].defaultHost, null where the entry declares none. */
+  /** `client.connection.form.defaults.host`, null where the form declares none. */
   defaultHost: string | null;
-  /** CONNECTION_FORM[type].defaultPort */
+  /** `client.connection.form.defaults.port` as decimal text, "" where the form declares none. */
   defaultPort: string;
-  /** CONNECTION_STRING[type].scheme */
+  /** `client.connectionString.scheme` */
   pasteScheme: string | null;
-  /** CONNECTION_FORM_URI_MODE[type] */
+  /** `client.connection.dialogOffersUri` */
   keepsPastedString: boolean;
-  /** offersSslPanel(type) */
+  /** Whether `client.connection.form.tls.modes` lists any mode. */
   offersSsl: boolean;
-  /** CONNECTION_FIELDS[type] of src/lib/db/connection-fields.ts, in its order. */
+  /** `client.connection.fields`, in its order. */
   fields: EngineField[];
 }
 

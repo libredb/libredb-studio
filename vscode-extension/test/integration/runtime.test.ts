@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import { type BackendSession, openSession } from "../backend-session";
 import { type BackendRuntime, backendRuntime, forkBackend, runtimeName } from "./runtime";
 
@@ -46,7 +47,7 @@ describe("the backend child", () => {
       assert.equal(electron, null);
       assert.equal(node, process.versions.node);
     }
-    assert.deepEqual(answer.enabledProviders, ENABLED_PROVIDERS);
+    assert.deepEqual(answer.enabledProviders, channelEnabledEngines(LEGACY_ENGINES));
     assert.equal((await disconnect(session)).code, 0);
   });
 
