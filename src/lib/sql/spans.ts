@@ -92,6 +92,49 @@ export interface SqlSpan {
   terminated: boolean;
 }
 
+/**
+ * The grammar facts the span reader reads, in `SqlGrammar`'s member order: the six every grammar states and the nine
+ * it may leave out, whose absence is a reading of its own. `readSqlSpan` is typed over exactly these
+ * (`SqlSpanGrammar`), so a fact it read outside the list would fail the typecheck.
+ *
+ * They are also the record a reader in another process is handed as data, since every one is a boolean or a string
+ * and a whole grammar is not JSON (its trailing limit clauses are regular expressions): the VS Code Results webview
+ * reads a result's order under them (`hasResultOrder` in ./result-order.ts) from the open answer of the connection
+ * whose rows it shows.
+ */
+export const SPAN_GRAMMAR_FACTS = Object.freeze([
+  "hash",
+  "bracket",
+  "blockComment",
+  "alternateQuoting",
+  "doubleSlashComment",
+  "backslashAlwaysEscapes",
+  "tripleQuotedStrings",
+  "backtickBackslashEscapes",
+  "dollarTags",
+  "doubleQuoteBackslashEscapes",
+  "singleQuoteBackslashEscapes",
+  "rawStrings",
+  "hintsAreCode",
+  "lineCommentBackslashContinues",
+  "lineCommentEndsAtCarriageReturn",
+] as const satisfies readonly (keyof SqlGrammar)[]);
+
+/** The facts of a grammar the span reader reads (`SPAN_GRAMMAR_FACTS`). */
+export type SqlSpanGrammar = Pick<SqlGrammar, (typeof SPAN_GRAMMAR_FACTS)[number]>;
+
+/**
+ * The span facts `grammar` states, in `SPAN_GRAMMAR_FACTS`' order, each as stated, frozen: a fact `grammar` leaves out
+ * stays out, since its absence is the reading the span reader gives it. The record survives JSON unchanged.
+ */
+export function spanGrammarOf(grammar: SqlGrammar): SqlSpanGrammar {
+  const span: Record<string, unknown> = {};
+  for (const fact of SPAN_GRAMMAR_FACTS) {
+    if (Object.hasOwn(grammar, fact)) span[fact] = grammar[fact];
+  }
+  return Object.freeze(span) as unknown as SqlSpanGrammar;
+}
+
 /** Whitespace as SQL counts it - the same set `String.prototype.trim` removes. */
 function isWhitespace(ch: string): boolean {
   return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
@@ -122,7 +165,7 @@ function isHashOperatorTail(ch: string | undefined): boolean {
  * `/*` opener is read after this by the block-comment branch, which is what keeps
  * the two slash forms from taking each other's text.
  */
-function opensLineComment(sql: string, index: number, grammar: SqlGrammar): boolean {
+function opensLineComment(sql: string, index: number, grammar: SqlSpanGrammar): boolean {
   const ch = sql[index];
   if (ch === "-") return sql[index + 1] === "-";
   if (ch === "/") return grammar.doubleSlashComment && sql[index + 1] === "/";
@@ -233,7 +276,7 @@ function readBracketed(sql: string, index: number): SqlSpan {
  * span reader is asked, so the recursion is exactly one level deep and the scan
  * still advances one span or one character at a time - it cannot backtrack.
  */
-function readSubscripted(sql: string, index: number, grammar: SqlGrammar): SqlSpan {
+function readSubscripted(sql: string, index: number, grammar: SqlSpanGrammar): SqlSpan {
   let depth = 0;
   let i = index;
 
@@ -516,7 +559,7 @@ function measureDollarTag(sql: string, index: number): number {
  * or of a code `*\/`, so a slice that cuts a name in half can answer differently than the
  * same text in place. A PREFIX slice is safe, which is what the callers here take (`sql.slice(0, end)`).
  */
-export function readSqlSpan(sql: string, index: number, grammar: SqlGrammar = DEFAULT_SQL_GRAMMAR): SqlSpan | null {
+export function readSqlSpan(sql: string, index: number, grammar: SqlSpanGrammar = DEFAULT_SQL_GRAMMAR): SqlSpan | null {
   const ch = sql[index];
   if (ch === undefined) return null;
 

@@ -55,6 +55,7 @@ import { type ClipboardRegion, selectionClipboardText } from "@/components/resul
 import { gridKeyCommand, gridKeyTarget, type GridPoint } from "@/components/results-grid/keyboard";
 import { isNumericColumn, numericCellComparator } from "@/components/results-grid/numeric-sort";
 import { hasResultOrder } from "@/lib/sql/result-order";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { pageOfferFor } from "@/components/results-grid/page-offer";
 import { useDismissOnOutsideClick } from "@/hooks/use-dismiss-on-outside-click";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -1327,7 +1328,9 @@ export function ResultsGrid({
    * and staying quiet is the guess that does not reassure.
    */
   const orderAcrossPagesUnspecified =
-    pageOffer !== undefined && resultQuery !== undefined && !hasResultOrder(resultQuery, databaseType);
+    pageOffer !== undefined &&
+    resultQuery !== undefined &&
+    !hasResultOrder(resultQuery, resolveSqlGrammar(databaseType));
 
   if (!result || result.rows.length === 0) {
     // A warning here is the whole story: an engine can answer 200 with every

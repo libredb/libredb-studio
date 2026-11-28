@@ -1,7 +1,8 @@
 import { describe, test, expect } from "bun:test";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
-import { hasUnterminatedSpan, readSqlSpan } from "@/lib/sql/spans";
+import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
+import { hasUnterminatedSpan, readSqlSpan, SPAN_GRAMMAR_FACTS, spanGrammarOf } from "@/lib/sql/spans";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -1220,5 +1221,47 @@ describe("readSqlSpan: line comments a carriage return ends", () => {
     expect(spanOf("-- a\rb\nSELECT 1", 0)).toBe("line-comment|-- a\rb\n");
     const sql = "SELECT 1 -- a\rDROP TABLE t";
     expect(readSqlSpan(sql, 9)).toEqual({ kind: "line-comment", end: sql.length, terminated: true });
+  });
+});
+
+// The facts the span reader reads, named once, so a reader in another process (the VS Code Results webview) is handed
+// exactly these as data and reads a statement as the reader in this process does.
+describe("the span grammar", () => {
+  test("names the fifteen facts the span reader reads", () => {
+    expect([...SPAN_GRAMMAR_FACTS]).toEqual([
+      "hash",
+      "bracket",
+      "blockComment",
+      "alternateQuoting",
+      "doubleSlashComment",
+      "backslashAlwaysEscapes",
+      "tripleQuotedStrings",
+      "backtickBackslashEscapes",
+      "dollarTags",
+      "doubleQuoteBackslashEscapes",
+      "singleQuoteBackslashEscapes",
+      "rawStrings",
+      "hintsAreCode",
+      "lineCommentBackslashContinues",
+      "lineCommentEndsAtCarriageReturn",
+    ]);
+    expect(Object.isFrozen(SPAN_GRAMMAR_FACTS)).toBe(true);
+  });
+
+  test("spanGrammarOf keeps exactly the facts a grammar states, as it states them", () => {
+    const grammars: [string, SqlGrammar][] = [
+      ["the compatibility default", DEFAULT_SQL_GRAMMAR],
+      ...Object.entries(SQL_GRAMMAR).map(([id, row]): [string, SqlGrammar] => [id, row.grammar]),
+    ];
+    for (const [, grammar] of grammars) {
+      const span = spanGrammarOf(grammar);
+      const listed: readonly string[] = SPAN_GRAMMAR_FACTS;
+      expect(Object.keys(span).every((key) => listed.includes(key))).toBe(true);
+      const expected = SPAN_GRAMMAR_FACTS.filter((fact) => Object.hasOwn(grammar, fact));
+      expect(Object.keys(span)).toEqual(expected);
+      for (const fact of expected) expect(span[fact]).toBe(grammar[fact]);
+      expect(Object.isFrozen(span)).toBe(true);
+      expect(JSON.parse(JSON.stringify(span))).toEqual(span);
+    }
   });
 });
