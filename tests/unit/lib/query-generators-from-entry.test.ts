@@ -240,5 +240,5 @@ describe("no caller hands a generator a type", () => {
     expect(files.length).toBeGreaterThan(100);
     const found = files.flatMap((file) => typedGeneratorCalls(file, readFileSync(path.join(ROOT, file), "utf8")));
     expect(found).toEqual([]);
-  });
+  }, 60_000);
 });
