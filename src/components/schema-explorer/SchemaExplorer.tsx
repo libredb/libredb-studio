@@ -4,6 +4,8 @@ import React, { useState, useMemo, useCallback } from "react";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
+import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
+import { offersObjectTree } from "@/lib/db/types";
 import { Search, Hash, LoaderCircle, CircleAlert, Database, Plus, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -78,6 +80,12 @@ export const SchemaExplorer = React.memo(function SchemaExplorer({
       return tableNameMatch || columnMatch;
     });
   }, [schema, searchQuery]);
+
+  // A connection whose session offers no object tree has no list to read, and the connection manager reads none: that
+  // is a true statement about the engine, said before any read state, so it never reads as an empty database.
+  if (capabilities !== undefined && !offersObjectTree(capabilities)) {
+    return <ObjectTreeNotOffered />;
+  }
 
   if (isLoadingSchema) {
     return (

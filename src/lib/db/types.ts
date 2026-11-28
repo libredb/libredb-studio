@@ -606,17 +606,31 @@ export function offersSqlExport(capabilities: ProviderCapabilities | undefined):
 }
 
 /**
+ * Whether the connection's session offers the object tree (`objects.tree`), read through `supportsObjectTree`: absent
+ * reads as offered, as every legacy provider's session offers it, and so do capabilities that have not answered yet;
+ * false withholds it. Where it is withheld Studio reads none of the connection's objects, and the sidebar, the schema
+ * explorer and the flat object list say the engine lists no objects.
+ */
+export function offersObjectTree(capabilities: ProviderCapabilities | undefined): boolean {
+  return capabilities?.supportsObjectTree !== false;
+}
+
+/**
  * Whether the schema diagram (ERD) may be offered for this engine, asked by every entry point that opens
  * it: the sidebar button and the command palette item, in both shells.
+ *
+ * Never where the session offers no object tree (`offersObjectTree`): the diagram draws the object list, which Studio
+ * never reads for such an engine.
  *
  * The diagram draws objects as tables and infers an edge from a column named like another table's
  * `_id`. A graph's relationship types are not tables and its edges are data, not columns, so on a
  * `"cypher"` connection the heuristic would invent edges and draw none of the real ones (Neo4j spec, SR20).
- * Every other language keeps the diagram it always had, and so does a connection whose capabilities have
- * not answered yet: the entry point was offered before this gate existed, and only a declared Cypher is
- * known not to fit it.
+ * Every other language keeps the diagram it always had where the tree is offered, and so does a
+ * connection whose capabilities have not answered yet: the entry point was offered before this gate
+ * existed, and only a declared Cypher is known not to fit it.
  */
 export function offersSchemaDiagram(capabilities: ProviderCapabilities | undefined): boolean {
+  if (!offersObjectTree(capabilities)) return false;
   // InfluxDB spec 6.3: a measurement's columns are the union of the tag and field keys its points happened to carry,
   // read with two SHOW statements per measurement, so a diagram would cost two requests per box to draw a schema the
   // engine never declares, with no relation between boxes.
@@ -1243,6 +1257,15 @@ export interface ProviderCapabilities {
    */
   supportsSqlFormat?: false;
   /**
+   * False where the connection's session offers no object tree (`objects.tree`): Studio reads none of its objects, and
+   * the sidebar, the schema explorer and the object list say the engine lists no objects (`offersObjectTree`). Absent:
+   * the tree is offered, as every legacy provider's session offers it through the legacy bridge. Written by
+   * `recordCapabilities` (src/lib/db/client-capabilities.ts) for a provider package's engine from its session's declared
+   * calls; a provider never writes it.
+   * Only `false` is accepted, so the field can withhold the tree and never grant it to an engine whose session lacks it.
+   */
+  supportsObjectTree?: false;
+  /**
    * Whether THIS PROVIDER implements the interactive transaction session that
    * `POST /api/db/transaction` drives — `beginTransaction()` / `commitTransaction()`
    * / `rollbackTransaction()` over one held connection. It is a statement about the
@@ -1264,6 +1287,9 @@ export interface ProviderCapabilities {
    * external implementer compiling. Every provider in this repo declares it, and the
    * UI gates on `=== true`, so an absent flag — and an unresolved `metadata` — reads
    * as no transactions rather than inheriting a permissive default.
+   *
+   * For a provider package's engine, `/api/db/provider-meta` answers it from the session's declared
+   * `console.transaction` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`).
    */
   supportsTransactions?: boolean;
   /**
@@ -1273,10 +1299,13 @@ export interface ProviderCapabilities {
    * there anyway and report it as done (#1364): measured on SQLite, ClickHouse and libSQL, the
    * statement kept running and the toast said "Query Cancelled".
    *
-   * NOT declared by a provider. `/api/db/provider-meta` stamps it from the same shape check
-   * the cancel route and the query route make (`supportsQueryCancel` in
-   * `src/lib/db/query-cancel.ts`), so the declaration and the route cannot disagree, which a
-   * second, hand-written declaration of the same fact would allow.
+   * Never read from a provider's own declaration: `/api/db/provider-meta` stamps it, over any
+   * value a provider declares, from the same shape check the cancel route and the query route
+   * make (`supportsQueryCancel` in `src/lib/db/query-cancel.ts`), so the declaration and the
+   * route cannot disagree, which a second, hand-written declaration of the same fact would
+   * allow. For a provider package's engine it answers it from the session's declared
+   * `console.cancel` call (`recordCapabilities` in `src/lib/db/client-capabilities.ts`), the
+   * offer the cancel route checks.
    *
    * It says the provider CAN ask; whether one cancel worked is the route's `cancelled`
    * answer, because a provider's engine can still refuse (a PostgreSQL-wire engine that does

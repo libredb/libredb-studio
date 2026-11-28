@@ -15,7 +15,7 @@ import {
 import { mockPostgresConnection } from "../../fixtures/connections";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ProviderLabels } from "@/lib/db/types";
-import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
+import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
 
 // =============================================================================
 // QueryToolbar Tests
@@ -165,6 +165,22 @@ describe("QueryToolbar", () => {
     const button = getByText("STOP WAITING").closest("button")!;
     expect(button.disabled).toBe(false);
     expect(button.getAttribute("title")).toBe(STOP_WAITING_HINT);
+    fireEvent.click(button);
+    expect(onCancelQuery).toHaveBeenCalledTimes(1);
+  });
+
+  test("a provider package's engine whose session offers console.cancel keeps the Cancel control while it runs", () => {
+    const onCancelQuery = mock(() => {});
+    const metadata: ProviderMetadata = { capabilities: packageEngineCapabilities(PLANTED_CAPABILITY_ENGINES.cancel) };
+    const { getByText, queryByText } = render(
+      <QueryToolbar {...createDefaultProps({ isExecuting: true, metadata, onCancelQuery })} />,
+    );
+    // The session's declared cancel is the offer the cancel route checks, so the control asks the server to cancel.
+    expect(cancelControlMode(metadata)).toBe("cancel");
+    expect(queryByText("STOP WAITING")).toBeNull();
+    const button = getByText("CANCEL").closest("button")!;
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute("title")).toBeNull();
     fireEvent.click(button);
     expect(onCancelQuery).toHaveBeenCalledTimes(1);
   });

@@ -1094,8 +1094,9 @@ describe("the record readers on a provider package's engine", () => {
     const plain = hooksFor(REST);
     const before = factory.getProviderCacheStats().size;
 
-    // Capabilities composed from the record: its editor facts, its declared model in the capability form, and every
-    // other member at the value under which its reader offers nothing.
+    // Capabilities composed from the record: its editor facts, its declared model in the capability form, its cancel,
+    // transaction and object tree offers as its session's declared calls state them, and every other member at the
+    // value under which its reader offers nothing.
     const notOffered = {
       queryLanguage: "sql",
       supportsExplain: false,
@@ -1107,7 +1108,6 @@ describe("the record readers on a provider package's engine", () => {
       schemaRefreshPattern: "(?!)",
       supportsColumnProfiling: false,
       supportsSqlFormat: false,
-      supportsQueryCancel: false,
     };
     expect(await post("provider-meta", { connection: connectionOf(MODELLED) })).toEqual({
       status: 200,
@@ -1116,6 +1116,9 @@ describe("the record readers on a provider package's engine", () => {
         objectModel: DECLARED_MODEL,
         capabilities: {
           ...notOffered,
+          // Its session offers the object tree and neither cancel nor transactions.
+          supportsQueryCancel: false,
+          supportsTransactions: false,
           containerLevels: [{ id: "schema", label: "Folder", labelPlural: "Folders" }],
           objectKinds: [{ id: "item", role: "relation", label: "Item", labelPlural: "Items", hasColumns: true }],
         },
@@ -1123,7 +1126,17 @@ describe("the record readers on a provider package's engine", () => {
     });
     expect(await post("provider-meta", connectionOf(REST))).toEqual({
       status: 200,
-      body: { engine: { id: REST, displayName: expect.any(String) }, objectModel: null, capabilities: notOffered },
+      body: {
+        engine: { id: REST, displayName: expect.any(String) },
+        objectModel: null,
+        // Its session offers cancel and transactions, and no object tree.
+        capabilities: {
+          ...notOffered,
+          supportsQueryCancel: true,
+          supportsTransactions: true,
+          supportsObjectTree: false,
+        },
+      },
     });
     // The record's body is read without opening a session or keeping a cache entry.
     expect([names(seen), names(plain), factory.getProviderCacheStats().size]).toEqual([[], [], before]);

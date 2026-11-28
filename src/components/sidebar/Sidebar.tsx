@@ -2,7 +2,7 @@
 
 import React from "react";
 import { DatabaseConnection } from "@/lib/types";
-import { keyScanShape, offersSchemaDiagram, type DatabaseObject } from "@/lib/db/types";
+import { keyScanShape, offersObjectTree, offersSchemaDiagram, type DatabaseObject } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { connectionPulseTitle, type ConnectionPulse } from "@/hooks/use-connection-pulse";
 import { Plus, Zap, Layers, LoaderCircle, CircleAlert, RefreshCw } from "lucide-react";
@@ -13,6 +13,7 @@ import {
   type ObjectTreeHandle,
   type TreeRowActionHandlers,
 } from "@/components/object-tree";
+import { ObjectTreeNotOffered } from "@/components/object-tree/not-offered";
 import { KeyBrowser, type KeyPatternRequest } from "@/components/key-browser";
 import { prefixPattern } from "@/components/key-browser/tree";
 import { containerDepth, enumerableKinds } from "@/lib/db/object-kinds";
@@ -391,6 +392,8 @@ export const Sidebar = React.memo(function Sidebar({
    * every open Source tab stale, and pressing this says nothing about any definition.
    */
   const treeRef = React.useRef<ObjectTreeHandle>(null);
+  /** Whether the connection's session offers the object tree; where it does not, the sidebar reads none of its objects. */
+  const treeOffered = metadata != null && offersObjectTree(metadata.capabilities);
   const actions = React.useMemo<TreeRowActionHandlers>(
     // The panel's own item is offered only where the panel exists: the row menu's gate asks the
     // DECLARATION whether a row may be walked, and this asks whether this shell can show the walk.
@@ -415,9 +418,10 @@ export const Sidebar = React.memo(function Sidebar({
             re-reads for statements IT ran. In the header because a control pressed this rarely must
             not cost the panel a row. Drawn only while the tree is the reading on screen, and
             disabled while it is deferred, so it never starts a read the reader opted out of;
-            `Load objects` is the way in there.
+            `Load objects` is the way in there. Not drawn where the session offers no tree: there is
+            nothing to read again.
           */}
-          {activeConnection && metadata && !showingKeys && (
+          {activeConnection && treeOffered && !showingKeys && (
             <button
               type="button"
               className="p-1 rounded hover:bg-accent text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
@@ -502,10 +506,15 @@ export const Sidebar = React.memo(function Sidebar({
         measurement answering the height the tree actually has, which is the same reason the
         sidebar's own comment above refuses to nest it in a ScrollArea. The key panel keeps its
         wrapper while it is hidden, so a walk it already took survives a look at the tree.
+
+        A connection whose session offers no object tree (`offersObjectTree`) draws Studio's sentence that the engine
+        lists no objects in its place, and the tree is never mounted, so none of its objects is read.
       */}
       {activeConnection && (
         <div className="flex-1 min-h-0 px-2 pb-4 flex flex-col">
-          {metadata ? (
+          {metadata && !treeOffered ? (
+            <ObjectTreeNotOffered />
+          ) : metadata ? (
             <>
               {keyScan !== undefined && (
                 <div className="flex items-center gap-1 pb-2" role="tablist" aria-label="Sidebar view">

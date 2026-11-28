@@ -3,6 +3,7 @@ import "../setup-dom";
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { renderHook, waitFor } from "@testing-library/react";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
+import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../helpers/package-engine-capabilities";
 
 import { CONNECTION_PULSE_INTERVAL_MS, useConnectionPulse } from "@/hooks/use-connection-pulse";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -113,6 +114,24 @@ describe("useConnectionPulse", () => {
     await waitFor(() => {
       expect(healthPosts(fetchMock)).toHaveLength(2);
     });
+  });
+
+  test("a provider package's engine's composed capabilities keep the pulse checking its health", async () => {
+    const fetchMock = mockGlobalFetch({ "/api/db/health": { json: { status: "healthy" } } });
+    const type = PLANTED_CAPABILITY_ENGINES.tree;
+    const connection = makeConnection({ id: `conn-${type}`, type: type as DatabaseConnection["type"] });
+    const capabilities = packageEngineCapabilities(type);
+    // A package record states no billed compute, so nothing holds the pulse back.
+    expect(Object.hasOwn(capabilities, "resumesBilledCompute")).toBe(false);
+
+    const { result } = renderPulse({ connection, metadata: { capabilities } });
+
+    await waitFor(() => {
+      expect(result.current).toBe("healthy");
+    });
+    expect(healthPosts(fetchMock)).toHaveLength(1);
+    expect(String((healthPosts(fetchMock)[0] as [string, RequestInit])[1].body)).toContain(`"id":"conn-${type}"`);
+    expect(pulseTimers).toHaveLength(1);
   });
 
   test("a refused answer reads degraded", async () => {

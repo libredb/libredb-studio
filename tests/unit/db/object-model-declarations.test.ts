@@ -488,5 +488,6 @@ const NOT_THE_OBJECT_MODEL: Readonly<
   supportsExternalQueryLimiting: "a console fact",
   supportsTransactions: "a console fact",
   supportsQueryCancel: "a console fact",
+  supportsObjectTree: "a console session's declared objects.tree call",
   blocksServerWhileRunning: "a console fact",
 });

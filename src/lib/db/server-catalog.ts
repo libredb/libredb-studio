@@ -99,8 +99,8 @@
  * (`editorMaintenanceOpening` and `metadataMaintenanceOpening` in src/lib/api/editor-provider.ts, `providerMaintenance`
  * in src/lib/api/provider-maintenance.ts), all over the provider factory's opens of any record (`openEngineOnce`,
  * `getOrCreateEditorSession` and `getOrCreateMetadataSession` in ./factory), and the provider metadata route answers a
- * package's record its declared session's model (`declaredSessionModel`) and the capabilities composed from the record
- * and that model (`recordCapabilities` in ./client-capabilities) without any open. MCP's availability
+ * package's record its declared session's model (`declaredSessionModel`) and the capabilities composed from the record,
+ * that model and its session's declared calls (`recordCapabilities` in ./client-capabilities) without any open. MCP's availability
  * (src/lib/mcp/availability.ts), which `list_connections` and every MCP tool answer before any open, reads
  * `servedEngineRefusal`'s message and then the record's grants, and the open checks of MCP's connection context
  * (src/lib/mcp/context.ts) read the record through `servedEngineRecord`; MCP's `inspect_schema` reads a provider

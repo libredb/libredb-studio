@@ -564,6 +564,10 @@ mock.module("@/components/ui/resizable", () => {
 // The dynamic import resolves against the mock registry instead.
 
 const { default: Studio } = await import("@/components/Studio");
+// After the mocks, as Studio: it imports none of the modules mocked above.
+const { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } = await import(
+  "../helpers/package-engine-capabilities"
+);
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseObject } from "@/lib/db/types";
 import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions";
@@ -2620,6 +2624,39 @@ describe("Studio", () => {
     expect(capturedQueryToolbarProps.onTogglePlayground).toBeUndefined();
     expect(capturedMobileHeaderProps.onRollbackTransaction).toBeUndefined();
     expect(typeof capturedQueryToolbarProps.onExecuteQuery).toBe("function");
+  });
+
+  test("an active connection of a provider package's engine offers the transaction controls its session declares, and no Explain, Format or inline edit", () => {
+    const { transaction, tree } = PLANTED_CAPABILITY_ENGINES;
+    const catalog = plantedClientCatalog([transaction, tree]).client;
+    // Editing already switched on in the hook: the gate is the composed answer, not the toggle.
+    editingOverride = { editingEnabled: true };
+    for (const [type, offersTransactions] of [
+      [transaction, true],
+      [tree, false],
+    ] as const) {
+      const connection = { id: `conn-${type}`, type, name: "Acme", createdAt: new Date("2026-01-01") };
+      connMgrOverride = { activeConnection: connection, connections: [connection] };
+      metadataOverride = { metadata: { capabilities: packageEngineCapabilities(type) } };
+      const { unmount } = render(<Studio />, { catalog });
+
+      for (const props of [capturedQueryToolbarProps, capturedMobileHeaderProps]) {
+        const handlers = [
+          props.onBeginTransaction,
+          props.onCommitTransaction,
+          props.onRollbackTransaction,
+          props.onTogglePlayground,
+        ].map((handler) => typeof handler);
+        expect([type, handlers]).toEqual([type, Array(4).fill(offersTransactions ? "function" : "undefined")]);
+        expect(props.onToggleEditing).toBeUndefined();
+        expect(props.editingEnabled).toBe(false);
+        expect(typeof props.onExecuteQuery).toBe("function");
+      }
+      expect(capturedQueryEditorProps.onExplain).toBeUndefined();
+      expect(capturedMobileHeaderProps.offersFormat).toBe(false);
+      expect(capturedBottomPanelProps.editingEnabled).toBe(false);
+      unmount();
+    }
   });
 
   test("withholds the editing affordance while provider metadata is unresolved", () => {
