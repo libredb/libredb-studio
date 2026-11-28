@@ -14,8 +14,8 @@ setupRechartssMock();
 // result the grid was handed, which a bare marker element cannot show.
 let capturedResultsGridProps: Record<string, unknown> = {};
 
-mock.module("@/components/ResultsGrid", () => ({
-  ResultsGrid: (props: Record<string, unknown>) => {
+mock.module("@/components/results-grid/ResultsGridView", () => ({
+  ResultsGridView: (props: Record<string, unknown>) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const React = require("react");
     capturedResultsGridProps = props;
@@ -187,13 +187,15 @@ mock.module("@/lib/storage", () => ({
 // ---- Now import bun:test, testing-library, and the component ----
 
 import { describe, test, expect, afterEach, beforeAll, spyOn } from "bun:test";
-import { render, fireEvent, cleanup, act, within } from "@testing-library/react";
+import { fireEvent, cleanup, act, within } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import type { SavedChartConfig } from "@/lib/types";
+import { heldSqlText } from "@/lib/sql/held-grammar";
 
 // =============================================================================
 // BottomPanel Tests
@@ -672,7 +674,7 @@ describe("BottomPanel", () => {
       render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
-      expect(capturedResultsGridProps.databaseType).toBe("postgres");
+      expect(capturedResultsGridProps.resultGrammar).toBe(heldSqlText("postgres")!.grammar);
     });
 
     /**

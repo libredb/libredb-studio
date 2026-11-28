@@ -9,8 +9,7 @@ import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { detectSensitiveColumnsFromConfig, type MaskingConfig } from "@/lib/data-masking";
 import type { AgentArtifactHydration } from "@/components/agent/hydration";
-import type { CellChange } from "@/components/ResultsGrid";
-import { ResultsGrid } from "@/components/ResultsGrid";
+import { type CellChange, ResultsGridView, type ResultsGridViewProps } from "@/components/results-grid/ResultsGridView";
 import { QueryHistory } from "@/components/QueryHistory";
 import { SavedQueries } from "@/components/SavedQueries";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
@@ -49,6 +48,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { useSavedCharts } from "@/hooks/use-saved-charts";
 import { offersSqlExport } from "@/lib/db/types";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
+import { heldSqlText } from "@/lib/sql/held-grammar";
 
 /**
  * Every form a result can leave this panel in, in the order the menu offers them.
@@ -132,6 +135,21 @@ const SchemaDiff = React.lazy(
 const GraphView = React.lazy(
   lazyRetry(() => import("@/components/results-graph/GraphView").then((m) => ({ default: m.GraphView }))),
 );
+
+/**
+ * The grammar the grid reads its result's statement under: the no-connection grammar with no connection open, and
+ * otherwise Studio's grammar row for the connection's served engine, none for a provider package's engine, whose grid
+ * then claims no row order (`ResultsGridView`).
+ *
+ * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
+ */
+function resultGrammarOf(
+  catalog: ClientCatalog,
+  connection: DatabaseConnection | null,
+): ResultsGridViewProps["resultGrammar"] {
+  if (connection === null) return NO_CONNECTION_SQL_GRAMMAR.grammar;
+  return heldSqlText(servedEngine(catalog, connection.type).id)?.grammar ?? null;
+}
 
 // The saved-chart dashboard. Its module is split at the import above, along with the
 // `DataCharts` this renders; its data is read when it renders and kept current after.
@@ -301,6 +319,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   agentArtifact = null,
   onDismissAgentArtifact,
 }: BottomPanelProps) {
+  const engineCatalog = useEngineCatalog();
   const explainInput = useMemo(() => resolveExplainPlan(explainPlan), [explainPlan]);
   /*
     The Graph tab is offered by the result's shape, not by the engine: only a result
@@ -740,7 +759,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                 )}
                 {(runError === undefined || hydratedHere || displayedResult.rows.length > 0) && (
                   <div className="flex-1 min-h-0">
-                    <ResultsGrid
+                    <ResultsGridView
                       result={displayedResult}
                       onLoadMore={hydratedHere ? undefined : onLoadMore}
                       isLoadingMore={isLoadingMore}
@@ -749,7 +768,7 @@ export const BottomPanel = React.memo(function BottomPanel({
                       // for a hydrated result for the same reason `onLoadMore` is: those rows
                       // are an agent run's, and the tab's own statement did not produce them.
                       resultQuery={hydratedHere ? undefined : resultQuery}
-                      databaseType={activeConnection?.type}
+                      resultGrammar={resultGrammarOf(engineCatalog, activeConnection)}
                       maskingEnabled={maskingEnabled}
                       onToggleMasking={onToggleMasking}
                       userRole={userRole}

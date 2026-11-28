@@ -243,8 +243,9 @@ function detectIdColumn(fields: string[]): string | null {
 /**
  * The results grid drawn from data alone: the rows, the provider's capabilities and the grammar a result's statement is
  * read under (`resultGrammar`), with no type and no engine catalog read. The published `ResultsGrid`
- * (src/components/ResultsGrid.tsx) renders it under its type's grammar, and the VS Code Results webview renders it from
- * the grid context the host builds from the connection's open answer.
+ * (src/components/ResultsGrid.tsx) renders it under its type's grammar, the standalone results panel (`BottomPanel`)
+ * under the grammar Studio holds for its connection's served engine, and the VS Code Results webview from the grid
+ * context the host builds from the connection's open answer.
  */
 export function ResultsGridView({
   result,
