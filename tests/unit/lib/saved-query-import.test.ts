@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
+import { randomUUID } from "node:crypto";
+import { DatabaseConfigError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { parseSavedQueries } from "@/lib/saved-query-import";
+import { parseSavedQueries, type RefusedSavedQuery } from "@/lib/saved-query-import";
 import type { SavedQuery } from "@/lib/types";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
+
+/** The browser's copy of the bundled catalog, the one GET /api/engines answers with no package installed. */
+const BUNDLED = bundledClientCatalog();
 
 const query: SavedQuery = {
   id: "saved-1",
@@ -28,7 +35,7 @@ describe("parseSavedQueries", () => {
         construct() { evaluations++; throw new EvalError("CSP blocks eval"); },
       });
       const { parseSavedQueries } = await import(${JSON.stringify(pathToFileURL(resolve(import.meta.dir, "../../../src/lib/saved-query-import.ts")).href)});
-      const backup = parseSavedQueries(${JSON.stringify(JSON.stringify([query, { ...query, id: "acme", connectionType: "acmefoo" }]))});
+      const backup = parseSavedQueries(${JSON.stringify(BUNDLED)}, ${JSON.stringify(JSON.stringify([query, { ...query, id: "acme", connectionType: "acmefoo" }]))});
       const rows = backup.queries;
       process.stdout.write(JSON.stringify({
         evaluations,
@@ -57,8 +64,8 @@ describe("parseSavedQueries", () => {
   });
 
   test("round-trips every saved field and revives both timestamps", () => {
-    expect(parseSavedQueries(JSON.stringify([query], null, 2))).toEqual({ queries: [query], refused: [] });
-    expect(parseSavedQueries("[]")).toEqual({ queries: [], refused: [] });
+    expect(parseSavedQueries(BUNDLED, JSON.stringify([query], null, 2))).toEqual({ queries: [query], refused: [] });
+    expect(parseSavedQueries(BUNDLED, "[]")).toEqual({ queries: [], refused: [] });
   });
 
   test.each([
@@ -73,13 +80,13 @@ describe("parseSavedQueries", () => {
     JSON.stringify([{ ...query, createdAt: null }]),
     JSON.stringify([query, { ...query, id: "bad", updatedAt: "not a date" }]),
   ])("rejects the entire invalid backup %s", (text) => {
-    expect(() => parseSavedQueries(text)).toThrow();
+    expect(() => parseSavedQueries(BUNDLED, text)).toThrow();
   });
 
   test("accepts missing optional fields and strips unrecognized fields", () => {
     const { description: _description, tags: _tags, ...minimal } = query;
     expect(
-      parseSavedQueries(JSON.stringify([{ ...minimal, connectionType: "mysql", extra: "ignored" }])).queries,
+      parseSavedQueries(BUNDLED, JSON.stringify([{ ...minimal, connectionType: "mysql", extra: "ignored" }])).queries,
     ).toEqual([{ ...minimal, connectionType: "mysql" }]);
   });
 });
@@ -87,9 +94,9 @@ describe("parseSavedQueries", () => {
 describe("parseSavedQueries and an entry whose type names no provider (FND-1)", () => {
   const named = (id: string, name: string, connectionType: string) => ({ ...query, id, name, connectionType });
 
-  function expectRefusal(entry: { name: string; error: UnknownProviderError }, name: string, typeId: string) {
+  function expectRefusal(entry: RefusedSavedQuery, name: string, typeId: string) {
     expect(entry.name).toBe(name);
-    expect(entry.error).toBeInstanceOf(UnknownProviderError);
+    if (!(entry.error instanceof UnknownProviderError)) throw new Error(`${name} is not refused as an unknown type`);
     expect(entry.error).toBeInstanceOf(DatabaseConfigError);
     expect(entry.error.reason).toBe("unknown");
     expect(entry.error.typeId).toBe(typeId);
@@ -99,6 +106,7 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
 
   test("imports every entry whose type is a type id and refuses each entry whose type names no provider, by name", () => {
     const backup = parseSavedQueries(
+      BUNDLED,
       JSON.stringify([
         query,
         named("acme", "Acme report", "acmefoo"),
@@ -118,7 +126,7 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
 
   test("the refusal quotes a type with a control character on one line and keeps it verbatim in typeId", () => {
     const typeId = "acme\nfoo\u202e";
-    const [entry] = parseSavedQueries(JSON.stringify([named("ctl", "Control", typeId)])).refused;
+    const [entry] = parseSavedQueries(BUNDLED, JSON.stringify([named("ctl", "Control", typeId)])).refused;
 
     expectRefusal(entry, "Control", typeId);
     expect(entry.error.message).toContain('"acme\\nfoo\\u202e"');
@@ -126,7 +134,10 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
   });
 
   test("a backup whose every entry names no provider imports nothing and refuses each", () => {
-    const backup = parseSavedQueries(JSON.stringify([named("a", "First", "acmefoo"), named("b", "Second", "zeta")]));
+    const backup = parseSavedQueries(
+      BUNDLED,
+      JSON.stringify([named("a", "First", "acmefoo"), named("b", "Second", "zeta")]),
+    );
 
     expect(backup.queries).toEqual([]);
     expect(backup.refused.map((entry) => entry.name)).toEqual(["First", "Second"]);
@@ -144,13 +155,16 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
   ])(
     "imports the rest and refuses by itself an entry whose connection type is %s",
     (_label, connectionType, reason, sentence) => {
-      const backup = parseSavedQueries(JSON.stringify([query, { ...query, id: "bad", name: "Bad", connectionType }]));
+      const backup = parseSavedQueries(
+        BUNDLED,
+        JSON.stringify([query, { ...query, id: "bad", name: "Bad", connectionType }]),
+      );
 
       expect(backup.queries).toEqual([query]);
       expect(backup.refused).toHaveLength(1);
       const [entry] = backup.refused;
       expect(entry.name).toBe("Bad");
-      expect(entry.error).toBeInstanceOf(UnknownProviderError);
+      if (!(entry.error instanceof UnknownProviderError)) throw new Error("Bad is not refused as an unknown type");
       expect(entry.error.reason).toBe(reason);
       expect(entry.error.typeId).toBeUndefined();
       expect(entry.error.message).toBe(sentence);
@@ -162,6 +176,40 @@ describe("parseSavedQueries and an entry whose type names no provider (FND-1)", 
     ["an empty name", { name: "" }],
   ])("an entry whose type names no provider is still validated whole: %s", (_label, field) => {
     const text = JSON.stringify([query, { ...named("acme", "Acme report", "acmefoo"), ...field }]);
-    expect(() => parseSavedQueries(text)).toThrow();
+    expect(() => parseSavedQueries(BUNDLED, text)).toThrow();
+  });
+});
+
+describe("parseSavedQueries and the served engine catalog", () => {
+  test("an entry of a served package engine is imported, and one of an engine only refused packages name is refused with ProviderUnavailableError, its codes, and no package", () => {
+    const planted = plantedClientCatalog(["acmeview"], ["acmeviewgone"]);
+    const served = { ...query, id: "served", name: `Served ${randomUUID()}`, connectionType: "acmeview" };
+    const gone = { ...query, id: "gone", name: "Gone report", connectionType: "acmeviewgone" };
+
+    const backup = parseSavedQueries(planted.client, JSON.stringify([query, served, gone]));
+
+    expect(backup.queries).toEqual([query, served as unknown as SavedQuery]);
+    expect(backup.refused).toHaveLength(1);
+    const [entry] = backup.refused;
+    expect(entry.name).toBe("Gone report");
+    if (!(entry.error instanceof ProviderUnavailableError))
+      throw new Error("Gone report is not refused as unavailable");
+    expect(entry.error).toBeInstanceOf(DatabaseConfigError);
+    expect(entry.error.typeId).toBe("acmeviewgone");
+    expect(entry.error.codes).toEqual([PLANTED_REFUSAL_CODE]);
+    expect(entry.error.code).toBe(ApiErrorCode.PROVIDER_UNAVAILABLE);
+    expect(entry.error.message).toBe(unavailableTypeSentence("acmeviewgone", [PLANTED_REFUSAL_CODE]));
+    for (const refused of planted.refused) {
+      expect(entry.error.message).not.toContain(refused.name);
+      expect(entry.error.message).not.toContain(refused.version);
+    }
+
+    // The same backup against the bundled catalog: neither engine is served, so both are unknown.
+    const bundled = parseSavedQueries(BUNDLED, JSON.stringify([query, served, gone]));
+    expect(bundled.queries).toEqual([query]);
+    expect(bundled.refused.map((refused) => refused.error.message)).toEqual([
+      unknownTypeSentence("acmeview"),
+      unknownTypeSentence("acmeviewgone"),
+    ]);
   });
 });

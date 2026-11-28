@@ -44,29 +44,12 @@ mock.module("framer-motion", () => {
   };
 });
 
-// Mock db-ui-config (ConnectionItem uses it)
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    const MockDBIcon = (props: Record<string, unknown>) =>
-      React.createElement("span", { ...props, "data-testid": "db-icon" });
-    MockDBIcon.displayName = "MockDBIcon";
-    return MockDBIcon;
-  },
-  getDBConfig: () => ({ icon: () => null, color: "text-hue-blue", label: "PostgreSQL", defaultPort: "5432" }),
-  getDBColor: () => "text-hue-blue",
-  UNAVAILABLE_CONNECTION_ICON: (props: Record<string, unknown>) => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    return React.createElement("span", { ...props, "data-testid": "unavailable-icon" });
-  },
-}));
-
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { fireEvent, cleanup } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 
 import { ConnectionsList } from "@/components/sidebar/ConnectionsList";
 import {
@@ -848,7 +831,9 @@ describe("ConnectionsList: built-in samples listed unavailable", () => {
     const marker = view.getByTitle(failed.sentence);
     expect(marker.textContent).toBe(`Unavailable: ${failed.sentence}`);
     expect(row.contains(marker)).toBe(true);
-    expect(row.querySelector('[data-testid="unavailable-icon"]')).not.toBeNull();
+    expect(row.querySelector("svg")?.outerHTML).toBe(
+      renderToStaticMarkup(React.createElement(UNAVAILABLE_CONNECTION_ICON, { className: "w-3 h-3" })),
+    );
     // Not a control: no role, no focus stop, no button inside it.
     expect(row.getAttribute("role")).toBeNull();
     expect(row.getAttribute("tabindex")).toBeNull();

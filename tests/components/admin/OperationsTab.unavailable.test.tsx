@@ -168,7 +168,7 @@ describe("the Operations tab and a connection whose type names no provider (FND-
       const marker = within(getByRole("option", { name: new RegExp(`^${option}`) })).getByTitle(sentence);
       expect(marker.textContent).toBe(`Unavailable: ${sentence}`);
     }
-    expect(getByRole("option", { name: /^Orders/ }).textContent).toContain("(postgres)");
+    expect(getByRole("option", { name: /^Orders/ }).textContent).toContain("(PostgreSQL)");
   });
 
   test("a pick of it is refused by name and the selection stays", () => {
@@ -274,7 +274,7 @@ describe("the Operations tab and a connection whose type names no provider (FND-
 
   test("the trigger draws the Unavailable marker at every width, and the type of an available one only from sm up", () => {
     const { connectionTrigger, rerender } = renderTab([P, P2], "p");
-    expect(within(connectionTrigger()).getByText("(postgres)").className).toContain("hidden");
+    expect(within(connectionTrigger()).getByText("(PostgreSQL)").className).toContain("hidden");
 
     listedConnections = [{ ...P, type: "acmefoo" } as unknown as DatabaseConnection, P2];
     rerender(<OperationsTab />);

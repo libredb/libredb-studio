@@ -31,8 +31,9 @@ import { relationObjects, type DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
 import { offersSchemaDiagram, type ProviderCapabilities } from "@/lib/db/types";
 import { storage } from "@/lib/storage";
-import { getDBIcon, UNAVAILABLE_CONNECTION_ICON } from "@/lib/db-ui-config";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { enginePresentation, UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableSavedQueryNotice } from "@/lib/connection-availability";
 import { useToast } from "@/hooks/use-toast";
 
@@ -100,6 +101,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
   const { toast } = useToast();
+  const engineCatalog = useEngineCatalog();
 
   // Relations only, by the kind's declared ROLE and never by its id: an item here runs a
   // generated query the moment it is selected (#789).
@@ -205,10 +207,12 @@ export function CommandPalette({
         {connections.length > 0 && (
           <CommandGroup heading="Connections">
             {connections.map((conn) => {
-              // A connection whose type names no provider (FND-1) is listed with no per-engine lookup, and a pick of
-              // it reaches onSelectConnection, which refuses it by name.
-              const refusal = typeIdRefusal(conn.type);
-              const Icon = refusal === null ? getDBIcon(conn.type) : UNAVAILABLE_CONNECTION_ICON;
+              // A connection whose type no served engine has (FND-1, or an engine only refused packages name) is
+              // listed with the unavailable icon and the refusal, and a pick of it reaches onSelectConnection, which
+              // refuses it by name.
+              const engine = engineOf(engineCatalog, conn.type);
+              const refusal = engine === null ? engineRefusal(engineCatalog, conn.type) : null;
+              const Icon = engine === null ? UNAVAILABLE_CONNECTION_ICON : enginePresentation(engine).icon;
               return (
                 <CommandItem key={conn.id} onSelect={() => runAction(() => onSelectConnection(conn))}>
                   <Icon className="w-3.5 h-3.5" />
@@ -247,9 +251,9 @@ export function CommandPalette({
         {savedQueries.length > 0 && (
           <CommandGroup heading="Saved Queries">
             {savedQueries.map((sq: SavedQuery) => {
-              // A saved query whose type names no provider (FND-1) is listed with the reason, and a pick of it is
-              // refused by name: nothing is loaded into the active tab, which may belong to another engine.
-              const refusal = typeIdRefusal(sq.connectionType);
+              // A saved query whose type no served engine has is listed with the reason, and a pick of it is refused
+              // by name: nothing is loaded into the active tab, which may belong to another engine.
+              const refusal = engineRefusal(engineCatalog, sq.connectionType);
               return (
                 <CommandItem
                   key={sq.id}

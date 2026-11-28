@@ -4,10 +4,13 @@ import "../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import type { SavedQuery } from "@/lib/types";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { mockToastDefault, mockToastError, mockToastSuccess } from "../helpers/mock-sonner";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 const mockSavedQueries: SavedQuery[] = [
   {
@@ -274,6 +277,56 @@ describe("SavedQueries", () => {
       expect(view.queryByText("Acme query")).toBeNull();
       expect(view.queryByText("Untyped query")).toBeNull();
       expect(view.queryByText("Malformed query")).toBeNull();
+    });
+  });
+
+  describe("a saved query of a served package engine, or of an engine only refused packages name", () => {
+    const planted = plantedClientCatalog(["acmeview"], ["acmeviewgone"]);
+    const sentence = unavailableTypeSentence("acmeviewgone", [PLANTED_REFUSAL_CODE]);
+    const served = {
+      ...mockSavedQueries[0],
+      id: "served",
+      name: "Served query",
+      query: "FIND served",
+      connectionType: "acmeview",
+    } as unknown as SavedQuery;
+    const gone = {
+      ...mockSavedQueries[0],
+      id: "gone",
+      name: "Gone query",
+      query: "FIND gone",
+      connectionType: "acmeviewgone",
+    } as unknown as SavedQuery;
+
+    test("a saved query of a served package engine opens, and one of an engine only refused packages name is listed with the server's sentence and no control that loads it", () => {
+      mockGetSavedQueries.mockReturnValue([served, gone]);
+      const onSelectQuery = mock<(query: string) => void>(() => {});
+      const view = render(<SavedQueries onSelectQuery={onSelectQuery} />, { catalog: planted.client });
+
+      fireEvent.click(view.getByRole("button", { name: "Served query" }));
+      fireEvent.click(view.getByRole("button", { name: "Edit Served query" }));
+      expect(onSelectQuery.mock.calls).toEqual([["FIND served"], ["FIND served"]]);
+
+      const marker = view.getByTitle(sentence);
+      expect(marker.textContent).toBe(`Unavailable: ${sentence}`);
+      for (const refused of planted.refused) {
+        expect(view.container.innerHTML).not.toContain(refused.name);
+        expect(view.container.innerHTML).not.toContain(refused.version);
+      }
+      expect(view.queryByRole("button", { name: "Gone query" })).toBeNull();
+      expect(view.queryByRole("button", { name: "Edit Gone query" })).toBeNull();
+      expect(view.getByRole("button", { name: "Delete Gone query" })).toBeTruthy();
+      fireEvent.click(view.getByText("Gone query"));
+      expect(onSelectQuery).toHaveBeenCalledTimes(2);
+    });
+
+    test("an import names an entry of an engine only refused packages name with the server's sentence", async () => {
+      const view = render(<SavedQueries onSelectQuery={mock(() => {})} />, { catalog: planted.client });
+      importFile(view.getByLabelText("Import saved queries JSON"), JSON.stringify([served, gone]));
+      await waitFor(() => expect(mockImportSavedQueries).toHaveBeenCalledWith([served]));
+      expect(view.getByRole("status").textContent).toContain(`Added 1. Not imported: Gone query: ${sentence}`);
+      for (const refused of planted.refused) expect(view.container.innerHTML).not.toContain(refused.name);
+      expect(mockToastError).not.toHaveBeenCalled();
     });
   });
 

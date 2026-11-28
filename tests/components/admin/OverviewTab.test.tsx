@@ -50,16 +50,6 @@ mock.module("@/lib/storage", () => ({
   },
 }));
 
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    return (props: Record<string, unknown>) => React.createElement("span", { ...props, "data-testid": "db-icon" });
-  },
-  getDBColor: () => "text-hue-blue",
-  getDBConfig: () => ({ icon: () => null, color: "text-hue-blue", label: "PostgreSQL", defaultPort: "5432" }),
-}));
-
 mock.module("next/link", () => ({
   default: ({ children, href, ...props }: Record<string, unknown>) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -70,15 +60,16 @@ mock.module("next/link", () => ({
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { waitFor, act, cleanup, fireEvent } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import React from "react";
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 
 import { OverviewTab, DB_TYPES_PREVIEW } from "@/components/admin/tabs/OverviewTab";
 import { adminSectionPath } from "@/lib/admin-sections";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { getDBConfig } from "@/lib/db-ui-config";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 
 // =============================================================================
 // OverviewTab Tests
@@ -198,28 +189,68 @@ describe("OverviewTab", () => {
     expect(queryByText("Welcome to Command Center")).not.toBeNull();
   });
 
-  test("empty state DB Types card is derived from EXTERNAL_DATABASE_TYPES, not hand-typed", async () => {
+  /** The empty state rendered inside `catalog`. */
+  async function renderEmptyState(catalog: ClientCatalog) {
     mockGetConnections.mockImplementation(() => []);
-
     let renderResult: ReturnType<typeof render>;
     await act(async () => {
-      renderResult = render(<OverviewTab user={{ username: "admin", role: "admin" }} />);
+      renderResult = render(<OverviewTab user={{ username: "admin", role: "admin" }} />, { catalog });
     });
-    const { queryByText } = renderResult!;
+    return renderResult!;
+  }
 
-    // The count matches the real external-engine catalog, not a stale literal.
-    expect(queryByText(`${EXTERNAL_DATABASE_TYPES.length} DB Types`)).not.toBeNull();
+  /** The served external engines of `catalog`, and the display names of the previewed ids it serves, in order. */
+  function cardFacts(catalog: ClientCatalog) {
+    const external = catalog.engines.filter((engine) => engine.client.location === "external");
+    const preview = DB_TYPES_PREVIEW.flatMap((id) => {
+      const engine = catalog.engines.find((served) => served.id === id);
+      return engine === undefined ? [] : [engine.client.displayName];
+    });
+    return { count: external.length, preview, hidden: external.length - preview.length };
+  }
+
+  test("the empty state's DB Types card is derived from the served catalog, not hand-typed", async () => {
+    const catalog = bundledClientCatalog();
+    const { queryByText } = await renderEmptyState(catalog);
+    const { count, preview, hidden } = cardFacts(catalog);
+
+    // The count is the served catalog's external engines, not a stale literal.
+    expect(queryByText(`${count} DB Types`)).not.toBeNull();
     expect(queryByText("7 DB Types")).toBeNull();
 
-    // The description previews the hand-picked DB_TYPES_PREVIEW labels and names the rest as
-    // "+N more". getDBConfig is mocked to "PostgreSQL" for every type in this file, so this
-    // only pins the join/count mechanics; DB_TYPES_PREVIEW's real, category-spanning labels
-    // and its membership in EXTERNAL_DATABASE_TYPES are checked unmocked in
-    // tests/unit/components/overview-tab-db-types-preview.test.ts.
-    const labels = DB_TYPES_PREVIEW.map((type) => getDBConfig(type).label);
-    const hidden = EXTERNAL_DATABASE_TYPES.length - DB_TYPES_PREVIEW.length;
-    const expectedDescription = `${labels.join(", ")}, +${hidden} more`;
-    expect(queryByText(expectedDescription)).not.toBeNull();
+    // The description previews the hand-picked DB_TYPES_PREVIEW engines by their declared display names, which equal
+    // the bundled labels, read here from the real presentation rows, and names the rest as "+N more".
+    expect(preview).toEqual(DB_TYPES_PREVIEW.map((id) => DB_UI_CONFIG[id].label));
+    expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
+  });
+
+  test("the empty state counts the served catalog's external engines, a package's included, and names the previewed engines it serves", async () => {
+    const bundled = cardFacts(bundledClientCatalog());
+    const catalog = plantedClientCatalog(["acmeview"]).client;
+    const { queryByText } = await renderEmptyState(catalog);
+    const { count, preview, hidden } = cardFacts(catalog);
+
+    expect(count).toBe(bundled.count + 1);
+    expect(preview).toEqual(bundled.preview);
+    expect(hidden).toBe(bundled.hidden + 1);
+    expect(queryByText(`${count} DB Types`)).not.toBeNull();
+    expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
+  });
+
+  test("a previewed engine the served catalog does not serve is left out of the preview and of the count", async () => {
+    const bundled = bundledClientCatalog();
+    const left = DB_TYPES_PREVIEW[1];
+    const catalog: ClientCatalog = { ...bundled, engines: bundled.engines.filter((engine) => engine.id !== left) };
+    const { queryByText } = await renderEmptyState(catalog);
+    const before = cardFacts(bundled);
+    const { count, preview, hidden } = cardFacts(catalog);
+
+    expect(count).toBe(before.count - 1);
+    expect(preview).toHaveLength(DB_TYPES_PREVIEW.length - 1);
+    expect(preview).not.toContain(DB_UI_CONFIG[left].label);
+    expect(hidden).toBe(before.hidden);
+    expect(queryByText(`${count} DB Types`)).not.toBeNull();
+    expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
   });
 
   test("shows hero section when connections exist", async () => {

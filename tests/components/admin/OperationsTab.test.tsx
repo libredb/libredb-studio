@@ -124,15 +124,6 @@ mock.module("@/lib/storage", () => ({
   },
 }));
 
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    return (props: Record<string, unknown>) => React.createElement("span", { ...props, "data-testid": "db-icon" });
-  },
-  getDBColor: () => "text-hue-blue",
-}));
-
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
@@ -585,7 +576,7 @@ describe("OperationsTab", () => {
       renderResult = render(<OperationsTab />);
     });
     const { container } = renderResult!;
-    expect(container.textContent).toContain("(postgres)");
+    expect(container.textContent).toContain("(PostgreSQL)");
   });
 
   test("shows session state as Active badge", async () => {
@@ -1437,7 +1428,7 @@ describe("OperationsTab", () => {
 
     // Since savedId doesn't match any connection, the guard falls back to first connection (PG Dev)
     expect(container.textContent).toContain("PG Dev");
-    expect(container.textContent).toContain("(postgres)");
+    expect(container.textContent).toContain("(PostgreSQL)");
 
     // The component should not crash and should still render the monitoring data
     expect(container.textContent).toContain("Global Operations");
@@ -1478,7 +1469,7 @@ describe("OperationsTab", () => {
     const { container, baseElement } = renderResult!;
 
     // Initially the saved connection (PG Dev) is selected
-    expect(container.textContent).toContain("(postgres)");
+    expect(container.textContent).toContain("(PostgreSQL)");
 
     // Open the connection select via keyboard (happy-dom lacks full pointer support)
     const selectTrigger = container.querySelector('[data-slot="select-trigger"]') as HTMLElement;
@@ -1497,7 +1488,7 @@ describe("OperationsTab", () => {
 
     // handleConnectionChange found c2 and updated the selection
     expect(container.textContent).toContain("MySQL Prod");
-    expect(container.textContent).toContain("(mysql)");
+    expect(container.textContent).toContain("(MySQL)");
   });
 
   // =========================================================================

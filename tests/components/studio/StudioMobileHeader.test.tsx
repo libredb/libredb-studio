@@ -5,6 +5,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { mockToastError } from "../../helpers/mock-sonner";
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent
@@ -170,6 +171,28 @@ describe("StudioMobileHeader", () => {
     expect(getByTitle(unknownTypeSentence("acmefoo")).textContent).toBe("Unavailable");
     fireEvent.click(getByText("Acme Store"));
     expect(onSelectConnection).toHaveBeenCalledWith(unknown);
+  });
+
+  test("a planted package engine's active connection renders the mobile header and its menu lists it with no marker", () => {
+    const planted = plantedClientCatalog(["acmeview"]);
+    const acmeview = { ...conn, id: "a-1", name: "Acme View", type: "acmeview" } as unknown as typeof conn;
+    const onSelectConnection = mock<(c: unknown) => void>(() => {});
+    const { getAllByText, queryByText } = render(
+      <StudioMobileHeader
+        {...defaults}
+        connections={[conn, acmeview]}
+        activeConnection={acmeview}
+        onSelectConnection={onSelectConnection}
+      />,
+      { catalog: planted.client },
+    );
+
+    expect(getAllByText("Acme View").length).toBeGreaterThan(0);
+    expect(queryByText("Unavailable")).toBeNull();
+    const menuItem = getAllByText("Acme View").find((node) => node.closest('[role="menuitem"]') !== null);
+    expect(menuItem).toBeDefined();
+    fireEvent.click(menuItem as HTMLElement);
+    expect(onSelectConnection).toHaveBeenCalledWith(acmeview);
   });
 
   test("keeps the healthy, degraded and error pulse dots as they were", () => {

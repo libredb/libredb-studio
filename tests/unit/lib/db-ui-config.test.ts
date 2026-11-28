@@ -12,8 +12,6 @@ import {
   DATABEND_FIELD_RULES,
   DB_UI_CONFIG,
   getDBConfig,
-  getDBIcon,
-  getDBColor,
   hostUriSchemes,
   isFileBased,
   KUBERNETES_FIELD_HINTS,
@@ -31,7 +29,6 @@ import {
   S3_FIELD_HINTS,
   S3_FIELD_RULES,
   takesConnectionField,
-  UNAVAILABLE_CONNECTION_ICON,
   type ConnectionField,
   type DatabaseUIConfig,
 } from "@/lib/db-ui-config";
@@ -469,26 +466,6 @@ describe("db-ui-config", () => {
     test("every provider carries a distinct colour class", () => {
       const colors = ALL_TYPES.map((type) => getDBConfig(type).color);
       expect(new Set(colors).size).toBe(colors.length);
-    });
-  });
-
-  describe("getDBIcon", () => {
-    test("returns the icon component from the config for every type", () => {
-      for (const type of ALL_TYPES) {
-        const icon = getDBIcon(type);
-        expect(typeof icon).toBe("function");
-        expect(icon).toBe(getDBConfig(type).icon);
-      }
-    });
-  });
-
-  describe("getDBColor", () => {
-    test("returns a Tailwind text color class for every type", () => {
-      for (const type of ALL_TYPES) {
-        const color = getDBColor(type);
-        expect(color).toStartWith("text-");
-        expect(color).toBe(getDBConfig(type).color);
-      }
     });
   });
 
@@ -2275,8 +2252,6 @@ describe("the read-only control's two sentences", () => {
 describe("the db-ui-config lookups and an id outside the union", () => {
   const LOOKUPS: ReadonlyArray<readonly [string, (type: DatabaseType) => unknown]> = [
     ["getDBConfig", getDBConfig],
-    ["getDBIcon", getDBIcon],
-    ["getDBColor", getDBColor],
     ["isFileBased", isFileBased],
     ["takesConnectionField", (type) => takesConnectionField(type, "host")],
     ["hostUriSchemes", hostUriSchemes],
@@ -2305,13 +2280,6 @@ describe("the db-ui-config lookups and an id outside the union", () => {
   test("every type id answers as its entry says", () => {
     for (const type of SHIPPED_DATABASE_TYPES) {
       expect(getDBConfig(type)).toBe(DB_UI_CONFIG[type]);
-      expect(getDBIcon(type)).toBe(DB_UI_CONFIG[type].icon);
-      expect(getDBColor(type)).toBe(DB_UI_CONFIG[type].color);
     }
-  });
-
-  test("the unavailable icon is a component of its own, no engine's", () => {
-    expect(UNAVAILABLE_CONNECTION_ICON).toBeDefined();
-    for (const type of SHIPPED_DATABASE_TYPES) expect(DB_UI_CONFIG[type].icon).not.toBe(UNAVAILABLE_CONNECTION_ICON);
   });
 });

@@ -2,18 +2,6 @@ import "../../setup-dom";
 
 import { mock } from "bun:test";
 
-mock.module("@/lib/db-ui-config", () => ({
-  getDBIcon: () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const React = require("react");
-    const MockDBIcon = (props: Record<string, unknown>) => React.createElement("span", { ...props });
-    MockDBIcon.displayName = "MockDBIcon";
-    return MockDBIcon;
-  },
-  getDBConfig: () => ({ icon: () => null, color: "text-hue-blue", label: "PostgreSQL", defaultPort: "5432" }),
-  getDBColor: () => "text-hue-blue",
-}));
-
 // Radix's menu opens on pointer events, which happy-dom does not drive; render the items inline.
 mock.module("@/components/ui/dropdown-menu", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
