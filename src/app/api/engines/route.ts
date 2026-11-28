@@ -13,10 +13,10 @@ export const dynamic = "force-dynamic";
  *
  * The body holds every engine the server serves, legacy or package alike and in the catalog's order, each with its id,
  * its client facts as its record holds them (declared data: display name, location, connection form and tables,
- * connection string, editor facts, its statement language's confirmation part, its object model) and the grants the
- * browser reads, each Studio's grant from the record; then every id only refused packages name, with the codes they
- * were refused with. It never holds a package's name, version, digest or code, a register row, a claim request, a
- * grammar or SQL text, or a language's agent, MCP or request-form text.
+ * connection string, editor facts, SQL generator forms, its statement language's confirmation part, monitoring panels,
+ * its object model) and the grants the browser reads, each Studio's grant from the record; then every id only refused
+ * packages name, with the codes they were refused with. It never holds a package's name, version, digest or code, a
+ * register row, a claim request, a grammar or SQL text, or a language's agent, MCP or request-form text.
  *
  * The body is the same for every session and every request of the process, since boot composes the catalog once, so a
  * browser's private cache shared by two accounts holds nothing a sign-in does not show either. It is the catalog's
