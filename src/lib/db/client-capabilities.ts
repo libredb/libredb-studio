@@ -138,8 +138,12 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
     ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
     ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
     ...(model.containerNameSpelling === null ? {} : { containerNameSpelling: model.containerNameSpelling }),
-    ...(model.objectKinds.length === 0 ? {} : { objectKinds: Object.freeze(model.objectKinds.map(capabilityKind)) }),
-    ...(model.rowActions.length === 0 ? {} : { rowActions: Object.freeze(model.rowActions.map(capabilityRowAction)) }),
+    ...(model.objectKinds.length === 0
+      ? {}
+      : { objectKinds: Object.freeze(model.objectKinds.map((kind) => capabilityKind(kind))) }),
+    ...(model.rowActions.length === 0
+      ? {}
+      : { rowActions: Object.freeze(model.rowActions.map((action) => capabilityRowAction(action))) }),
     ...(model.containersNameKinds ? { containersNameKinds: true } : {}),
     ...(model.tablesNeedContainer ? { tablesNeedContainer: true } : {}),
     ...(model.tablesAreDerivedGroupings ? { tablesAreDerivedGroupings: true } : {}),
