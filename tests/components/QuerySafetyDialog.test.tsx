@@ -2638,7 +2638,8 @@ describe("QuerySafetyDialog and the page's engine catalog", () => {
         connectionName="Acme"
         onClose={() => {}}
         onProceed={() => {}}
-        onAnalyzeSafety={async () => {}}
+        // An analysis that never answers: the test reads only what the dialog draws before one would.
+        onAnalyzeSafety={() => new Promise(() => {})}
       />,
     );
     // A bundled type gates as the internal dialog does: its unclosed literal could not be read.

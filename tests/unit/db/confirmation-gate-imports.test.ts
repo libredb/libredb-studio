@@ -148,8 +148,7 @@ describe("the confirmation gate's imports", () => {
       ]);
     }
     expect(valueImportClosure("src/lib/provider-host/legacy-adapter/records.ts").modules).toContain(data);
-  }, // Seven walks of the browser's module graph, each a few hundred modules read and scanned.
-  30_000);
+  }, 30_000); // Eleven walks of the browser's module graph, each a few hundred modules read and scanned.
 
   test("the check names a gate module of a crafted declared language", () => {
     const closure = gateClosure();
