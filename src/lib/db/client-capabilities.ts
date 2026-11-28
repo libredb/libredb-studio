@@ -1,5 +1,33 @@
-import { servedEngineRecord } from "./server-catalog";
-import type { ProviderCapabilities } from "./types";
+/**
+ * The capabilities Studio hands the browser, from either of its two producers, each reading the masking exemption from
+ * Studio's grant on the engine's record, so a client never reads the grant itself, and a client with no answer yet
+ * exempts nothing:
+ *
+ * - `clientCapabilities`, a built provider's own capabilities, for an engine whose record offers connection
+ *   declarations (a legacy engine's);
+ * - `recordCapabilities`, composed from an engine's record and its session's declared object model, for an engine that
+ *   has no provider to build: `POST /api/db/provider-meta` answers it for a provider package's engine, read without
+ *   opening a session. A package states its capabilities as declarations Studio admits, never as a built provider's
+ *   answer, so the composition reads only those and Studio's grants. It never tells a legacy record from a package's,
+ *   and tests/unit/db/record-capabilities.test.ts holds it, applied to each legacy record and its provider's declared
+ *   model, equal to that provider's answer on every member it composes.
+ *
+ * The held-name guards below are Studio's one set for a declared query language, query dialect and explain format read
+ * outside admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too.
+ */
+import type {
+  AgentWalkScope,
+  ContainerLevel,
+  KindRowAction as DeclaredRowAction,
+  ObjectKind,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
+import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
+import { type QueryDialect, QUERY_DIALECTS } from "@/lib/db/query-dialects";
+import { quoteTypeId } from "@/lib/db/type-id";
+import { EXPLAIN_FORMATS } from "@/lib/explain";
+import { type EngineRecord, servedEngineRecord } from "./server-catalog";
+import type { ContainerLevels, ContainerLevelSpec, KindRowAction, ObjectKindSpec, ProviderCapabilities } from "./types";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -11,9 +39,8 @@ import type { DatabaseType } from "@/lib/types";
  * and a strict comparison read it as exempting nothing, exactly as a provider that declares none reads. Every other
  * member is the provider's, and the provider's object is never changed, since a provider may return a frozen constant.
  *
- * Read by `readProviderDeclarations` (./factory), which `POST /api/db/provider-meta` answers the browser with, and by
- * the VS Code backend's `openConnection`. It reads the grant by the connection's type, so a client never reads the
- * grant itself, and a client with no answer yet exempts nothing.
+ * Read by `readProviderDeclarations` (./factory), which `POST /api/db/provider-meta` answers the browser with for an
+ * engine whose record offers connection declarations, and by the VS Code backend's `openConnection`.
  *
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no engine the server knows.
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
@@ -24,4 +51,220 @@ export function clientCapabilities(type: DatabaseType, capabilities: ProviderCap
   delete answered.maskingExemptColumns;
   if (row !== null) answered.maskingExemptColumns = row;
   return answered;
+}
+
+/**
+ * The schema refresh pattern of an engine whose record states no refresh rule: a pattern that matches no text, so Studio
+ * refreshes no tree on a statement of it (`shouldRefreshSchema` in src/lib/query-generators.ts).
+ */
+const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
+
+/**
+ * The members `recordCapabilities` writes at the value under which their reader offers nothing, each one a record does
+ * not state:
+ *
+ * - `supportsExternalQueryLimiting`: false, so Studio sends no external limit.
+ * - `supportsMaintenance`: false, which `offersSessionTermination` and `maintenanceControl` read as no maintenance.
+ * - `maintenanceOperations`: an empty list, no operation offered.
+ * - `supportsConnectionString`: false, no connection string offered.
+ * - `defaultPort`: null, no port stated.
+ * - `schemaRefreshPattern`: `NO_SCHEMA_REFRESH_PATTERN`, no tree refreshed on a statement.
+ * - `supportsColumnProfiling`: false, since its absence keeps the language's rule; false withholds the profiler.
+ * - `supportsSqlFormat`: false, since its absence lets the tab's language decide; false withholds Format.
+ * - `supportsQueryCancel`: false, since its absence keeps the Cancel control; false reads "Stop waiting".
+ */
+const NOT_OFFERED = Object.freeze({
+  supportsExternalQueryLimiting: false,
+  supportsMaintenance: false,
+  maintenanceOperations: Object.freeze([]),
+  supportsConnectionString: false,
+  defaultPort: null,
+  schemaRefreshPattern: NO_SCHEMA_REFRESH_PATTERN,
+  supportsColumnProfiling: false,
+  supportsSqlFormat: false,
+  supportsQueryCancel: false,
+} as const);
+
+/**
+ * The capabilities of `engine`, a served record, composed from the record and `model`, the object model a session of
+ * the engine declares (null where it declares none): provider-meta passes `declaredSessionModel(engine)`, the model its
+ * body's `objectModel` answers, so the body states one model in two forms.
+ *
+ * - `queryLanguage`, `queryDialect` and `explainFormat`: the record's editor facts (`client.editor`), each name held to
+ *   Studio's tables; the dialect absent where the record states none, and the explain format present, with
+ *   `supportsExplain` true, exactly where the record offers an explain (`offers.explain`) and states a format.
+ * - `maskingExemptColumns`: Studio's grant on the record (`grants.maskingExemptColumns`), absent where it grants none,
+ *   as `clientCapabilities` answers it (M-54).
+ * - The model members (`containerLevels` through `machineRedaction`, from `maskedNameKinds`): `model` in the capability
+ *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
+ *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
+ *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
+ * - `NOT_OFFERED`'s members at its values.
+ * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data, Load
+ *   More, transaction, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
+ *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
+ *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
+ *   and Studio writes no SQL for a package engine, so its SQL writing facts are absent too.
+ *
+ * It reads nothing of `engine.source` and branches on no engine id. A member a provider answers per connection or
+ * refines once it connects is not composed. It answers a new frozen object holding no `undefined` member, so the answer
+ * equals its own JSON round trip.
+ *
+ * @throws {Error} A host defect, naming the engine and the value: when its query language, query dialect or explain
+ * format is one Studio holds no table entry for, or when `model` states more container levels than the tree draws,
+ * each of which admission refuses.
+ */
+export function recordCapabilities(engine: EngineRecord, model: ObjectModel | null): ProviderCapabilities {
+  const { editor } = engine.client;
+  const explainFormat = heldExplainFormat(engine, editor.explainFormat);
+  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
+  const exemption = engine.grants.maskingExemptColumns;
+  return Object.freeze({
+    queryLanguage: heldQueryLanguage(engine, editor.queryLanguage),
+    ...heldDialectMember(engine, editor.queryDialect),
+    supportsExplain,
+    ...(supportsExplain ? { explainFormat } : {}),
+    ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
+    ...NOT_OFFERED,
+    maintenanceOperations: [...NOT_OFFERED.maintenanceOperations],
+    ...(model === null ? {} : capabilityModel(engine, model)),
+  });
+}
+
+/** The model members of `model` in the capability form; see `recordCapabilities`. */
+function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<ProviderCapabilities> {
+  const { containerPathShapes } = model;
+  return {
+    ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
+    ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
+    ...(model.containerNameSpelling === null ? {} : { containerNameSpelling: model.containerNameSpelling }),
+    ...(model.objectKinds.length === 0 ? {} : { objectKinds: Object.freeze(model.objectKinds.map(capabilityKind)) }),
+    ...(model.rowActions.length === 0 ? {} : { rowActions: Object.freeze(model.rowActions.map(capabilityRowAction)) }),
+    ...(model.containersNameKinds ? { containersNameKinds: true } : {}),
+    ...(model.tablesNeedContainer ? { tablesNeedContainer: true } : {}),
+    ...(model.tablesAreDerivedGroupings ? { tablesAreDerivedGroupings: true } : {}),
+    ...(model.agentWalkScope === null ? {} : { agentWalkScope: capabilityWalkScope(model.agentWalkScope) }),
+    ...(model.schemaDiffScope === null ? {} : { schemaDiffScope: model.schemaDiffScope }),
+    ...(model.maskedNameKinds.length === 0
+      ? {}
+      : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
+  };
+}
+
+/**
+ * `levels` as Studio's container levels, the tuple of none to two the tree draws.
+ *
+ * @throws {Error} A host defect, naming the engine and the count, when `levels` states more than two.
+ */
+function capabilityLevels(engine: EngineRecord, levels: readonly ContainerLevel[]): ContainerLevels {
+  const specs = levels.map(
+    (level): ContainerLevelSpec => Object.freeze({ id: level.id, label: level.label, labelPlural: level.labelPlural }),
+  );
+  const [outer, inner, ...beyond] = specs;
+  if (beyond.length > 0) {
+    throw new Error(
+      `The engine ${quoteTypeId(engine.id)} declares ${specs.length} container levels, more than the 2 LibreDB Studio's object tree draws, which admission refuses: a host defect.`,
+    );
+  }
+  if (outer === undefined) return Object.freeze([] as const);
+  return inner === undefined ? Object.freeze([outer] as const) : Object.freeze([outer, inner] as const);
+}
+
+/** `kind` as Studio's object kind, each member written where it states other than its absence reads as. */
+function capabilityKind(kind: ObjectKind): ObjectKindSpec {
+  return Object.freeze({
+    id: kind.id,
+    role: kind.role,
+    label: kind.label,
+    labelPlural: kind.labelPlural,
+    ...(kind.hasSource ? { hasSource: true } : {}),
+    ...(kind.sourceLanguage === null ? {} : { sourceLanguage: kind.sourceLanguage }),
+    ...(kind.hasColumns ? { hasColumns: true } : {}),
+    ...(kind.acceptsSourceEdits ? { acceptsSourceEdits: true } : {}),
+    ...(kind.childKinds.length === 0 ? {} : { childKinds: Object.freeze([...kind.childKinds]) }),
+    ...(kind.attachedTo === null ? {} : { attachedTo: kind.attachedTo }),
+    ...(kind.acceptsRowWrites ? { acceptsRowWrites: true } : {}),
+    ...(kind.enumeratedBy === null ? {} : { enumeratedBy: kind.enumeratedBy }),
+    ...(kind.countIsListing ? { countIsListing: true as const } : {}),
+    ...(kind.machineNames === null ? {} : { machineNames: kind.machineNames }),
+    ...(kind.group === null ? {} : { group: Object.freeze({ id: kind.group.id, label: kind.group.label }) }),
+  });
+}
+
+/** `action` as Studio's row action, `activates` written only where it is true. */
+function capabilityRowAction(action: DeclaredRowAction): KindRowAction {
+  return Object.freeze({
+    id: action.id,
+    label: action.label,
+    kinds: Object.freeze([...action.kinds]),
+    ...(action.activates ? { activates: true as const } : {}),
+  });
+}
+
+/** `scope` as Studio's walk scope, `alsoWalk`, `whenNoDefault` and its `skip` written only where they state any. */
+function capabilityWalkScope(scope: AgentWalkScope): NonNullable<ProviderCapabilities["agentWalkScope"]> {
+  const { whenNoDefault } = scope;
+  return Object.freeze({
+    mode: scope.mode,
+    ...(scope.alsoWalk.length === 0
+      ? {}
+      : { alsoWalk: Object.freeze(scope.alsoWalk.map((path) => Object.freeze([...path]))) }),
+    ...(whenNoDefault === null
+      ? {}
+      : {
+          whenNoDefault: Object.freeze({
+            walk: whenNoDefault.walk,
+            ...(whenNoDefault.skip.length === 0 ? {} : { skip: Object.freeze([...whenNoDefault.skip]) }),
+          }),
+        }),
+  });
+}
+
+/** Whether `language` is a query language Studio holds a tab type for. */
+function isHeldQueryLanguage(language: string): language is ProviderCapabilities["queryLanguage"] {
+  return Object.hasOwn(QUERY_LANGUAGE_TAB_TYPES, language);
+}
+
+/**
+ * `language` as Studio's query language.
+ *
+ * @throws {Error} A host defect, naming the engine and the language, when Studio holds no tab type for it.
+ */
+export function heldQueryLanguage(engine: EngineRecord, language: string): ProviderCapabilities["queryLanguage"] {
+  if (isHeldQueryLanguage(language)) return language;
+  throw new Error(
+    `The engine ${quoteTypeId(engine.id)} declares the query language ${JSON.stringify(language)}, which LibreDB Studio holds no tab type for and admission refuses: a host defect.`,
+  );
+}
+
+/** Whether `dialect` is a query dialect Studio holds a row for. */
+function isHeldQueryDialect(dialect: string): dialect is QueryDialect {
+  return Object.hasOwn(QUERY_DIALECTS, dialect);
+}
+
+/**
+ * The `queryDialect` member for `dialect`, Studio's query dialect: none where the engine declares no dialect.
+ *
+ * @throws {Error} A host defect, naming the engine and the dialect, when Studio holds no dialect row for it.
+ */
+function heldDialectMember(engine: EngineRecord, dialect: string | null): Pick<ProviderCapabilities, "queryDialect"> {
+  if (dialect === null) return {};
+  if (isHeldQueryDialect(dialect)) return { queryDialect: dialect };
+  throw new Error(
+    `The engine ${quoteTypeId(engine.id)} declares the query dialect ${JSON.stringify(dialect)}, which LibreDB Studio holds no dialect row for and admission refuses: a host defect.`,
+  );
+}
+
+/**
+ * `format` as Studio's explain format, or undefined where the engine declares none.
+ *
+ * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for it.
+ */
+export function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
+  if (format === null) return undefined;
+  const held = EXPLAIN_FORMATS.find((candidate) => candidate === format);
+  if (held !== undefined) return held;
+  throw new Error(
+    `The engine ${quoteTypeId(engine.id)} declares the explain format ${JSON.stringify(format)}, which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.`,
+  );
 }

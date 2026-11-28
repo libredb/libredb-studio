@@ -1150,8 +1150,8 @@ export interface ProviderCapabilities {
    * IP rule, so an exemption written for one column of one engine crosses into a second rule.
    * Studio reads it from the engine record's `maskingExemptColumns` grant, its grant against the
    * engine's row of the grant register, never from the
-   * provider: its producers of client capabilities answer that grant (`clientCapabilities`,
-   * docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
+   * provider: its producers of client capabilities answer that grant (`clientCapabilities` and
+   * `recordCapabilities`, docs/providers/CONTRACT.md clauses M-54 and M-57), and `tests/unit/db/masking-exemption-guard.test.ts`
    * holds the review rows equal to this declaration and measures the protected names each row reaches.
    * The embedded workspace and the published grid components take it from their embedder instead,
    * as the record's own docblock says, so the record does not bind them.
