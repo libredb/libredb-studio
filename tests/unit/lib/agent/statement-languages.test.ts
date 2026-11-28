@@ -75,7 +75,7 @@ import {
 } from "@/lib/db/operations/rabbitread-admission";
 import { RABBITMQ_AGENT_SENTENCES } from "@/lib/db/providers/stream/rabbitmq/agent-statement";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { KAFKA_AGENT_SENTENCES } from "@/lib/db/providers/stream/kafka/agent-metadata-read";
+import { shippedLanguageData } from "../../../helpers/declared-language-census";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import {
   admitS3apiStatement,
@@ -1102,6 +1102,13 @@ describe("the kafkaread language's server adapter and admission", () => {
   // Kafka's language is declared as data: its adapter and its descriptor are composed from its declaration's data, and
   // its sentences are the provider reader's, which the declared form states word for word.
   const KAFKAREAD = shippedDeclaredLanguage("kafkaread");
+  // The sentences of the request form the shipped declaration states, which the census holds equal to the reader's.
+  const KAFKAREAD_SENTENCES = (() => {
+    const form = shippedLanguageData().find(({ name }) => name === "kafkaread")?.agent?.request;
+    if (form === undefined) throw new Error("no shipped declaration states kafkaread's agent request form");
+    if (form.selector === null) throw new Error("kafkaread's declared request form names no read");
+    return { empty: form.refusals.empty.sentence, notARead: form.selector.refusal.sentence };
+  })();
   const READ = '{"read": "offsets", "topic": "orders", "limit": 5}';
   const MAX_STATEMENT_CHARS = 4096;
   const fingerprintKafkaread = (text: string) => languageServer(KAFKAREAD).fingerprint(text);
@@ -1138,10 +1145,10 @@ describe("the kafkaread language's server adapter and admission", () => {
 
   test("the admission is the provider's reader, plus a length the agent's contract names", () => {
     expect(admitKafkareadStatement(READ)).toBeNull();
-    expect(admitKafkareadStatement("")).toEqual({ code: "request", message: KAFKA_AGENT_SENTENCES.empty });
+    expect(admitKafkareadStatement("")).toEqual({ code: "request", message: KAFKAREAD_SENTENCES.empty });
     expect(admitKafkareadStatement('{"read": "fetch"}')).toEqual({
       code: "metadata-only",
-      message: KAFKA_AGENT_SENTENCES.notARead,
+      message: KAFKAREAD_SENTENCES.notARead,
     });
     const long = JSON.stringify({ read: "topics", after: "a".repeat(MAX_STATEMENT_CHARS) });
     expect(admitKafkareadStatement(long)).toEqual({

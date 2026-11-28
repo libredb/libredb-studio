@@ -31,7 +31,6 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { OPCUA_CAPABILITIES } from "@/lib/db/providers/industrial/opcua/capabilities";
 import { OPCUA_LABELS } from "@/lib/db/providers/industrial/opcua/labels";
 import { languageServerPack } from "@/lib/agent/languages/server";
@@ -1626,33 +1625,27 @@ describe("planning mode runs no statement of the user's", () => {
       });
 
       /*
-        #1088: Kafka declares `"json"`, so it takes the same neutral arm, and the one fact about how
-        its statement is written is its provider's `statementLanguage` label, stated verbatim after
-        that arm's opening: the read request's schema, which is this product's own, with its keys as
-        the label quotes them. The labels are the ones the provider ships, so the sentence that
-        reaches the model is the one under test. The non-SQL name rule stays beside it, and the
-        label's clause is what answers it: the inventory's columns are not keys of the request.
+        An engine that declares `"json"` takes the same neutral arm, and the one fact about how its
+        statement is written is its provider's `statementLanguage` label, stated verbatim after that
+        arm's opening. The label is planted, with keys generated at run time, so the sentence that
+        reaches the model is the one this case wrote. The non-SQL name rule stays beside it.
       */
-      test("a Kafka engine is told its read request's keys, after the neutral contract", async () => {
-        const labels = new KafkaProvider({
-          id: "kafka-plan",
-          name: "Kafka",
-          type: "kafka",
-          host: "localhost",
-          port: 9092,
-          createdAt: new Date(0),
-        }).getLabels();
+      test("a JSON engine is told its declared statement language verbatim, after the neutral contract", async () => {
+        const keys = [`"k${crypto.randomUUID()}"`, `"k${crypto.randomUUID()}"`];
+        const labels: ProviderLabels = {
+          ...TABLE_LABELS,
+          statementLanguage: `the request object whose keys are ${keys[0]} and ${keys[1]}`,
+        };
         const { rules } = await planOnProvider("json", labels);
 
         expect(rules).toContain("database's own query language");
-        expect(rules).toContain("Write it in the JSON read request this editor executes");
-        for (const key of ['"topic"', '"partition"', '"from"', '"limit"', '{"offset"', '{"timestamp"']) {
-          expect(rules, key).toContain(key);
-        }
+        expect(rules).toContain(`Write it in ${labels.statementLanguage}.`);
+        for (const key of keys) expect(rules, key).toContain(key);
         expect(rules).toContain("Use no name that is not in that inventory");
-        expect(rules).toContain("not keys of the request");
         // The label adds to the contract rather than replacing it: the neutral opening comes first.
-        expect(rules.indexOf("own query language")).toBeLessThan(rules.indexOf("Write it in the JSON read request"));
+        expect(rules.indexOf("own query language")).toBeLessThan(
+          rules.indexOf(`Write it in ${labels.statementLanguage}`),
+        );
         // The SQL arm's opening and its SQL-only name rule, neither of which may also be present.
         expect(rules).not.toContain("Produce ONE runnable statement: the statement that answers the question.");
         expect(rules).not.toContain("and no column name that is not in that inventory");

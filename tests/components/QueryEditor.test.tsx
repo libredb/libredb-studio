@@ -258,17 +258,16 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { render as renderBare, cleanup, fireEvent, act, waitFor } from "@testing-library/react";
 import { QueryEditor } from "@/components/QueryEditor";
 import { QueryEditor as PublishedQueryEditor } from "@/exports/components";
 import { ProviderUnavailableError } from "@/lib/db/errors";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
-import { parseReadRequest } from "@/lib/db/providers/stream/kafka/request";
 import type { MaintenanceType } from "@/lib/db/types";
-import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { UnknownProviderError } from "@/lib/db/errors";
 import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id";
 import { logger } from "@/lib/logger";
@@ -693,13 +692,11 @@ describe("QueryEditor", () => {
   });
 
   /*
-    #1088. A Kafka tab formats through the same JSON branch, and that is correct as is: Format
-    writes `JSON.stringify(JSON.parse(text), null, 2)` and the read request's parser reads nothing
-    but `JSON.parse`'s value, so a formatted request reads what the typed one reads. A digit-string
-    offset stays a string, and a JSON-number offset past 2^53, which the first parse has already
-    rounded, is refused before formatting and after it, with the advice to write it as a string.
+    Format writes `JSON.stringify(JSON.parse(text), null, 2)` for a JSON tab, whatever the engine's request
+    language. So a digit string stays the string it was, and a JSON number past 2^53, which `JSON.parse` has
+    already rounded, is written back rounded: why a request language takes a large number as a digit string.
   */
-  describe("FORMAT on a Kafka read request (#1088)", () => {
+  describe("FORMAT on a JSON request of an engine's own language", () => {
     const formatted = (typed: string): string => {
       const { queryByText, queryByTestId } = render(
         React.createElement(QueryEditor, createDefaultProps({ value: typed, language: "json" })),
@@ -709,33 +706,30 @@ describe("QueryEditor", () => {
     };
 
     test.each([
-      ['{"topic":"orders"}'],
-      ['{"topic":"orders","from":"earliest","limit":20}'],
-      ['{"topic":"orders","partition":0,"from":{"offset":120}}'],
-      ['{"topic":"orders","partition":2,"from":{"offset":"9007199254740993"}}'],
-      ['{"topic":"orders","from":{"timestamp":"2026-09-23T03:00:00+03:00"}}'],
-    ])("leaves %s a request the parser reads as the typed one", (typed) => {
+      ['{"acmeobject":"orders"}'],
+      ['{"acmeobject":"orders","acmefrom":"earliest","limit":20}'],
+      ['{"acmeobject":"orders","acmepart":0,"acmefrom":{"acmeoffset":120}}'],
+      ['{"acmeobject":"orders","acmepart":2,"acmefrom":{"acmeoffset":"9007199254740993"}}'],
+      ['{"acmeobject":"orders","acmefrom":{"acmetime":"2026-09-23T03:00:00+03:00"}}'],
+    ])("leaves %s formatted as JSON.stringify writes it", (typed) => {
       const text = formatted(typed);
       // It did format: the typed text is on one line, and Format writes two-space indentation.
       expect(text).toBe(JSON.stringify(JSON.parse(typed), null, 2));
       expect(text).not.toBe(typed);
-      expect(parseReadRequest(text, DEFAULT_QUERY_LIMIT)).toEqual(parseReadRequest(typed, DEFAULT_QUERY_LIMIT));
     });
 
-    test("keeps a digit-string offset past 2^53 the offset it names", () => {
-      const text = formatted('{"topic":"orders","partition":0,"from":{"offset":"9007199254740993"}}');
-      expect(parseReadRequest(text, DEFAULT_QUERY_LIMIT).from).toEqual({
-        kind: "offset",
-        offset: BigInt("9007199254740993"),
-      });
-    });
-
-    test("cannot make a JSON-number offset past 2^53 readable: it is refused typed and formatted", () => {
-      const typed = '{"topic":"orders","partition":0,"from":{"offset":9007199254740993}}';
+    test("keeps a digit string past 2^53 the string it was", () => {
+      const typed = '{"acmeobject":"orders","acmepart":0,"acmefrom":{"acmeoffset":"9007199254740993"}}';
       const text = formatted(typed);
-      expect(text).not.toBe(typed);
-      expect(() => parseReadRequest(typed, DEFAULT_QUERY_LIMIT)).toThrow("write it as a digit string");
-      expect(() => parseReadRequest(text, DEFAULT_QUERY_LIMIT)).toThrow("write it as a digit string");
+      expect(text).toContain('"acmeoffset": "9007199254740993"');
+      expect(JSON.parse(text)).toEqual(JSON.parse(typed));
+    });
+
+    test("rewrites a JSON number past 2^53 as JSON.parse rounded it", () => {
+      const typed = '{"acmeobject":"orders","acmepart":0,"acmefrom":{"acmeoffset":9007199254740993}}';
+      const text = formatted(typed);
+      expect(text).toContain('"acmeoffset": 9007199254740992');
+      expect(text).not.toContain("9007199254740993");
     });
   });
 
@@ -1656,16 +1650,37 @@ describe("QueryEditor", () => {
   });
 
   /*
-    #1088. A Kafka tab renders in Monaco's json mode, and the MongoDB completion provider registers
-    for that mode: its snippets are MongoDB documents (`find`, `aggregate`, `insertOne`, keyed by
-    `collection` and `operation`), which the read request's parser refuses, and its field items
-    offer a topic's result columns as if they were keys of the request. So it registers only where
-    the declared capabilities name no JSON dialect, and, for the published component's callers,
-    where none are passed.
+    #1088. A tab of an engine whose JSON is a dialect of its own renders in Monaco's json mode, and
+    the MongoDB completion provider registers for that mode: its snippets are MongoDB documents
+    (`find`, `aggregate`, `insertOne`, keyed by `collection` and `operation`), which that dialect's
+    reader refuses, and its field items offer the engine's result columns as if they were keys of
+    its request. So it registers only where the declared capabilities name no JSON dialect, and, for
+    the published component's callers, where none are passed. The engine with a dialect of its own
+    is a planted package engine with a json editor, served by a planted catalog.
   */
   describe("the MongoDB completion provider registers for MongoDB's JSON only (#1088)", () => {
     const jsonCapabilities = { ...defaultCapabilities, queryLanguage: "json" as const, supportsExplain: false };
-    const kafkaCapabilities = { ...jsonCapabilities, queryDialect: "kafka" as const };
+    const plantedId = "acmejsonown";
+    // A dialect name outside the published union, so the cast; generated, so no row of Studio's answers it.
+    const plantedCapabilities = { ...jsonCapabilities, queryDialect: `acmedialect${randomUUID()}` as never };
+    const plantedCatalog = () => {
+      // The json editor language's accent as the bundled catalog states it for a json tab editor, not written here.
+      const json = bundledClientCatalog().engines.find((engine) => engine.client.editor.tabEditor.monacoId === "json");
+      if (json === undefined) throw new Error("the bundled catalog serves no engine with a json tab editor");
+      return plantedClientCatalog([plantedId], [], {
+        [plantedId]: (engine) => {
+          engine.editor = {
+            ...engine.editor,
+            language: {
+              queryLanguage: "json",
+              monacoId: "json",
+              accent: json.client.editor.language.accent,
+              console: false,
+            },
+          };
+        },
+      }).client;
+    };
 
     beforeEach(() => {
       mockUseMonacoReturn = { Range: class {} };
@@ -1673,12 +1688,17 @@ describe("QueryEditor", () => {
       mockMongoDBCompletionDisposals.length = 0;
     });
 
-    test("a json editor on a Kafka connection registers none", () => {
+    test("a json editor on a package engine declaring its own dialect registers none", () => {
       render(
         React.createElement(
           QueryEditor,
-          createDefaultProps({ language: "json", databaseType: "kafka", capabilities: kafkaCapabilities }),
+          createDefaultProps({
+            language: "json",
+            databaseType: plantedId as DatabaseType,
+            capabilities: plantedCapabilities,
+          }),
         ),
+        { catalog: plantedCatalog() },
       );
       expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
     });
@@ -1698,9 +1718,9 @@ describe("QueryEditor", () => {
       expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
     });
 
-    test("the rule is any declared dialect, not Kafka's name: a json editor on another dialect registers none", () => {
+    test("the rule is any declared dialect, not one dialect's name: a json editor on another dialect registers none", () => {
       // Reachable for a render while a tab is retyped after a connection switch, and the shape a
-      // JSON dialect added later arrives in: MongoDB's snippets are no more its grammar than Kafka's.
+      // JSON dialect added later arrives in: MongoDB's snippets are no more its grammar than any other's.
       render(
         React.createElement(
           QueryEditor,
@@ -1740,12 +1760,18 @@ describe("QueryEditor", () => {
       expect(mockRegisterMongoDBCompletionProvider).not.toHaveBeenCalled();
     });
 
-    test("a switch from MongoDB to Kafka takes the registration down, and registers none in its place", () => {
+    test("a switch from MongoDB to a package engine's dialect takes the registration down, and registers none in its place", () => {
       const props = createDefaultProps({ language: "json", databaseType: "mongodb", capabilities: jsonCapabilities });
-      const { rerender } = render(React.createElement(QueryEditor, props));
+      const { rerender } = render(React.createElement(QueryEditor, props), { catalog: plantedCatalog() });
       expect(mockRegisterMongoDBCompletionProvider).toHaveBeenCalledTimes(1);
 
-      rerender(React.createElement(QueryEditor, { ...props, databaseType: "kafka", capabilities: kafkaCapabilities }));
+      rerender(
+        React.createElement(QueryEditor, {
+          ...props,
+          databaseType: plantedId as DatabaseType,
+          capabilities: plantedCapabilities,
+        }),
+      );
 
       expect(mockMongoDBCompletionDisposals).toHaveLength(1);
       expect(mockMongoDBCompletionDisposals[0]).toHaveBeenCalledTimes(1);

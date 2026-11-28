@@ -33,7 +33,7 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
-import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
+import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -357,9 +357,9 @@ interface Driven {
 }
 
 /**
- * A run planted in the ledger as the start route would record it on `on`, with the engine's id, and `catalog` and
- * `statementLanguage` where one is named, then driven from its ledger by the composition root with `turns` as its
- * model.
+ * A run planted in the ledger as the start route would record it on `on`, with the engine's id, and `catalog`,
+ * `statementLanguage` and `toolProtocol` where one is named, then driven from its ledger by the composition root with
+ * `turns` as its model.
  */
 async function drive(
   on: EngineConnection,
@@ -368,6 +368,7 @@ async function drive(
   turns: readonly ScriptedTurn[],
   catalog?: string,
   statementLanguage?: string,
+  toolProtocol?: AgentToolProtocol,
 ): Promise<Driven> {
   const service = await getAgentRunService();
   const { runId } = await service.start({
@@ -378,6 +379,7 @@ async function drive(
     connectionId: on.id,
     ...(catalog === undefined ? {} : { catalog }),
     ...(statementLanguage === undefined ? {} : { statementLanguage: statementLanguage as never }),
+    ...(toolProtocol === undefined ? {} : { toolProtocol }),
     objective: "Is the engine healthy?",
   });
   const script = scriptedModel(...turns);
@@ -697,6 +699,71 @@ describe("an agent run's drive on a provider package's engine", () => {
     // One metadata session, opened once through the package, for the walk and the reading alike; no legacy acquisition.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(acquired).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["native", callsTool("inspect_operations", { kind: "sessions" })],
+    ["prompted", answersProse('{"action": "inspect_operations", "arguments": {"kind": "sessions"}}')],
+  ] as const)(
+    "an operations run on a package engine is refused a reading its row does not grant as READING_NOT_OFFERED, settled as a refused step, with nothing acquired (%s)",
+    async (toolProtocol, turn) => {
+      const seen = hooksFor(READS);
+      const run = await drive(connectionOf(READS), "agent", "operations", [turn], undefined, undefined, toolProtocol);
+      const detail = `"sessions" is not a reading the ${servedEngineRecord(READS).displayName} connection offers agent mode; it offers health.`;
+
+      const invoked = run.events.find((event) => event.kind === "tool-invoked" && event.tool === "inspect_operations");
+      expect(invoked).toBeDefined();
+      const refused = run.events.find((event) => event.kind === "tool-refused");
+      expect(refused?.kind === "tool-refused" && refused.refusal).toEqual({
+        class: "not-sent",
+        reasonCode: "READING_NOT_OFFERED",
+        detail,
+      });
+      expect(refused?.kind === "tool-refused" && refused.stepId).toBe(
+        invoked?.kind === "tool-invoked" ? invoked.stepId : "none",
+      );
+      expect(run.events.some((event) => event.kind === "tool-completed")).toBe(false);
+      // Neither the package's readings nor a legacy acquisition was reached: only the walk's open and tree reads.
+      expect(seen.filter((call) => call === "health" || call === "panel")).toEqual([]);
+      expect(acquired).not.toHaveBeenCalled();
+      // The model hears the refusal, naming the kind and the readings offered, on its next turn.
+      expect(promptText(run.turns[1] as Turn)).toContain(detail);
+    },
+  );
+
+  test("the operations run on a package engine is offered inspect_operations with only the readings its row grants", async () => {
+    hooksFor(READS);
+    const run = await drive(connectionOf(READS), "agent", "operations", []);
+    const tools = (run.turns[0]?.body.tools ?? []) as {
+      readonly function: { readonly name: string; readonly parameters: { properties: { kind: { enum: unknown } } } };
+    }[];
+    const inspect = tools.find((tool) => tool.function.name === "inspect_operations");
+
+    expect(inspect?.function.parameters.properties.kind.enum).toEqual(["health"]);
+  });
+
+  test("the no-reading notice on a package engine names only the readings its row grants", async () => {
+    // A report resting on the captured inventory alone, which is what earns `no-reading`.
+    const reportsOffTheInventory: ScriptedTurn = (turn) => {
+      const fingerprint = /ctx_[0-9a-f]+/.exec(turn.transcript)?.[0];
+      if (fingerprint === undefined) throw new Error("no inventory was offered");
+      return callsTool("compose_report", {
+        claims: [
+          { claim: "The engine holds two collections.", evidence: [{ source: "context-snapshot", fingerprint }] },
+        ],
+      })(turn);
+    };
+    hooksFor(READS);
+    const run = await drive(connectionOf(READS), "agent", "operations", [reportsOffTheInventory]);
+
+    const held = run.events.find((event) => event.kind === "call-held");
+    expect(held?.kind === "call-held" && held.reason).toContain(
+      "Your compose_report call was not run. Call inspect_operations first (health), then cite the artifact id it returns in a claim, and then call compose_report.",
+    );
+    // The run's rules name no kind: the tool definition carries the list.
+    expect(promptText(run.turns[0] as Turn)).toContain(
+      "Take the readings your objective needs, of the kinds inspect_operations offers on this engine, one call each",
+    );
   });
 
   test("a package engine's reading failure is answered by its record and logged once, and an agent credential is refused by name before its package opens", async () => {
