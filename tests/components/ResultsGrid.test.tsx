@@ -262,6 +262,9 @@ mock.module("lucide-react", () => {
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { render, fireEvent, createEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { ResultsGrid, type CellChange } from "@/components/ResultsGrid";
+import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
+import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import {
   getContentFitColumnSize,
   getHeaderFitColumnSize,
@@ -3478,5 +3481,41 @@ describe("ResultsGrid and a databaseType outside DatabaseType (FND-1)", () => {
     expect(caught).toHaveLength(0);
     expect(queryByTestId("page-offer")).not.toBeNull();
     expect(queryByTestId("order-notice")).not.toBeNull();
+  });
+});
+
+/**
+ * The grid's body, which the VS Code Results webview renders from data: it reads a result's order under the grammar it
+ * is handed and checks no type, so the same statement reads as the grammar's facts say, with no engine named.
+ */
+describe("the grid view reads the grammar it is handed", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  /** A pageable, unordered result read under `resultGrammar`. */
+  function viewUnder(resultGrammar: SqlSpanGrammar | null) {
+    return React.createElement(ResultsGridView, {
+      result: mockPaginatedResult,
+      onLoadMore: mock(() => {}),
+      supportsResultPagination: true,
+      resultQuery: "SELECT * FROM users # ORDER BY id",
+      resultGrammar,
+    });
+  }
+
+  test("reads a result's order under the grammar it is handed, with no engine named", () => {
+    const hashComments = spanGrammarOf({ ...DEFAULT_SQL_GRAMMAR, hash: "comment" });
+    expect(render(viewUnder(hashComments)).queryByTestId("order-notice")).not.toBeNull();
+    cleanup();
+    const hashCode = spanGrammarOf({ ...DEFAULT_SQL_GRAMMAR, hash: "code" });
+    expect(render(viewUnder(hashCode)).queryByTestId("order-notice")).toBeNull();
+  });
+
+  test("a null grammar makes no claim about order", () => {
+    const { container, queryByTestId } = render(viewUnder(null));
+    expect(queryByTestId("page-offer")).not.toBeNull();
+    expect(queryByTestId("order-notice")).toBeNull();
+    expect(container.textContent).toContain(String(mockPaginatedResult.rows[0].name));
   });
 });

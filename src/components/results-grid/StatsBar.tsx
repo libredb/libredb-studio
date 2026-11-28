@@ -18,7 +18,7 @@ import {
   WrapText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { CellChange } from "@/components/ResultsGrid";
+import type { CellChange } from "@/components/results-grid/ResultsGridView";
 import { describeWarning } from "@/components/results-grid/utils";
 
 const MASKED_LABEL = "masked";
@@ -62,7 +62,7 @@ const ORDER_NOTICE = "Without an ORDER BY the engine may return rows that repeat
 /**
  * What a filtered count counted, said only where it is not the whole story (#870).
  *
- * The filter runs over `result.rows` (`ResultsGrid.tsx`), the rows loaded so far. While
+ * The filter runs over `result.rows` (`ResultsGridView.tsx`), the rows loaded so far. While
  * another page can still be fetched that is a strict subset of the object, so "1 shown"
  * is read as a count over the table and nothing on screen contradicts it.
  *

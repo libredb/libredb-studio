@@ -52,7 +52,7 @@ export function describeWarning(warning: QueryWarning): string {
 /**
  * The render context of one result column: its vector declaration, when the result made one.
  *
- * Own-key check rather than a direct lookup, for the reason `declaredTypeOf` in `ResultsGrid.tsx` gives: a column
+ * Own-key check rather than a direct lookup, for the reason `declaredTypeOf` in `ResultsGridView.tsx` gives: a column
  * name is arbitrary query output, and `SELECT 1 AS constructor` would otherwise find `Object.prototype`'s member.
  */
 export function renderContextFor(

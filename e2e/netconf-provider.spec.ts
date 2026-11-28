@@ -221,7 +221,7 @@ test.describe("a read of the fixture, as a reader sees it", () => {
      * By the editor's own shape, not by a grid role this grid does not use. A first writing of the
      * Modbus spec looked for `[role='gridcell'] input, td input`, which matches nothing here
      * whatever the product does - an absence true for the selector's reason rather than the
-     * engine's. The cell editor is an `<input autoFocus>` (`ResultsGrid` in `ResultsGrid.tsx`), so if one had
+     * engine's. The cell editor is an `<input autoFocus>` (`ResultsGridView` in `ResultsGridView.tsx`), so if one had
      * opened it would be THE focused input on the page; the query editor is Monaco, whose own
      * field is a textarea.
      */

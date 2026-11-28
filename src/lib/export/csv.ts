@@ -166,7 +166,7 @@ export function resolveColumns(
  * hands back rows that do not share a shape — resolved to an INHERITED member when
  * the name happened to be one. A column called `constructor` wrote
  * "function Object() { [native code] }" into every row that lacked the field. Same
- * guard, and the same reason, as `declaredTypeOf` in `src/components/ResultsGrid.tsx`.
+ * guard, and the same reason, as `declaredTypeOf` in `src/components/results-grid/ResultsGridView.tsx`.
  */
 export function cellOf(row: Record<string, unknown>, column: string): unknown {
   return Object.hasOwn(row, column) ? row[column] : undefined;
