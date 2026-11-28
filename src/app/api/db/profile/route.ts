@@ -380,9 +380,10 @@ export async function POST(req: NextRequest) {
       // SQL profiling
       // Quote the ADDRESS once for the target dialect, per segment and never by splitting a
       // string: two containers may hold one label, and a name may itself contain a dot.
-      // The names are quoted by the forms the engine's record states (`quoteObjectPath` reads its catalog entry).
-      const engine = servedEngineRecord(provider.type);
-      const safeTable = quoteObjectPath(path, engine, capabilities);
+      // The names are quoted by the forms the record of the provider's own type states, `providerEngine`
+      // (`quoteObjectPath` reads its catalog entry).
+      const providerEngine = servedEngineRecord(provider.type);
+      const safeTable = quoteObjectPath(path, providerEngine, capabilities);
 
       // The run is recorded with the quoted path as its statement, never the reads Studio built around it
       // (docs/GOVERNANCE.md#query-events).
@@ -401,7 +402,7 @@ export async function POST(req: NextRequest) {
               connectionScrub,
               safeTable,
               col,
-              quoteIdentifier(col, engine, capabilities, { always: true }),
+              quoteIdentifier(col, providerEngine, capabilities, { always: true }),
               totalRows,
             ),
           );
@@ -411,7 +412,9 @@ export async function POST(req: NextRequest) {
         // the console session's page of five: `LIMIT 5` written here was a syntax error on Oracle,
         // SQL Server and Db2. The provider is asked one row past the page, and five are kept.
         const topCols = profiled.slice(0, 5);
-        const safeCols = topCols.map((c) => quoteIdentifier(c, engine, capabilities, { always: true })).join(", ");
+        const safeCols = topCols
+          .map((c) => quoteIdentifier(c, providerEngine, capabilities, { always: true }))
+          .join(", ");
         try {
           const sampleRows = await reads.sample(`SELECT ${safeCols} FROM ${safeTable}`, 5);
           for (const profile of columnProfiles) {
