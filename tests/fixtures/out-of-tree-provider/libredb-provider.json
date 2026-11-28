@@ -15,7 +15,7 @@
       "transaction": "not-offered"
     },
     "objects": {
-      "tree": "not-offered",
+      "tree": "offered",
       "source": "not-offered"
     },
     "maintenance": {
@@ -333,6 +333,37 @@
         },
         "metadataOnly": null,
         "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "entry",
+            "role": "config",
+            "label": "Entry",
+            "labelPlural": "Entries",
+            "hasSource": false,
+            "sourceLanguage": null,
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": false,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": null,
+        "schemaDiffScope": null,
+        "maskedNameKinds": []
       }
     }
   ],

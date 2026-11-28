@@ -1052,7 +1052,7 @@ An optional member, or a member of another form of a union, present with no valu
 ### C-63 (informative): A provider honours every member of a tree request
 
 A provider's `objects.tree` honours every member of the request its action names: it lists the containers under the `parent` it is sent, and stops a `describeMany` read at the `limit` it is sent, saying so in `truncated`, never at a cap of its own it does not state.
-No package in this repository implements `objects.tree` yet, and no kit case checks this of a package; the host's check reads the answer's form, not what the provider honoured.
+No provider package under packages/ implements `objects.tree` yet, and no kit case checks this of a package; the host's check reads the answer's form, not what the provider honoured.
 
 ### C-66 (normative): The metadata session and the host's session capacity class
 

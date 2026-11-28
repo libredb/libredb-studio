@@ -45,5 +45,8 @@
   },
   "mcp": {
     "notOffered": "This connection is not available to MCP: LibreDB Studio does not offer its engine to MCP clients, so an operator removes mcp from this seed."
+  },
+  "tree": {
+    "names": ["alpha", "beta"]
   }
 }

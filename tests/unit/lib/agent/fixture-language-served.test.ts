@@ -3,11 +3,10 @@
  * composers when a register row planted here grants it, and by none of them when that row's language digest is one
  * byte off.
  *
- * The fixture's own source is bundled in process with esbuild's API and the options of its own build (build.mjs:
- * bundle, esm, platform node, target node24), against the workspace's SDK, and placed as the pack step places it: its
- * package.json and manifest copied beside the bundle at the manifest's `runtime.entry`, in a scratch providers
- * directory with a lock written by Studio's serializer. Nothing imports a file of the fixture: the bundle is a scratch
- * file, read by Studio's boot admission and, for the provider's own reader, by a dynamic import of that scratch file.
+ * The fixture's own source is bundled in process with the options of its own build and placed as the pack step places
+ * it, in a scratch providers directory with a lock written by Studio's serializer, by `placeOutOfTreeFixture`
+ * (tests/helpers/out-of-tree-fixture.ts). Nothing imports a file of the fixture: the bundle is a scratch file, read by
+ * Studio's boot admission and, for the provider's own reader, by a dynamic import of that scratch file.
  * The package, its engine, its language and the connection's name are read from the fixture's own files
  * (`readFixture` in scripts/out-of-tree-acceptance.ts and its manifest), so no engine id or language name is written
  * here.
@@ -70,20 +69,13 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
-import { build } from "esbuild";
 import { readFixture } from "../../../../scripts/out-of-tree-acceptance";
 import { configureAgentModel, restoreAgentModel } from "../../../helpers/agent-model-env";
 import { mcpPackageLanguageRow, offByOneByte } from "../../../helpers/agent-package-catalog";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../../helpers/mcp-fixtures";
 import { packageRow } from "../../../helpers/package-catalog";
-import {
-  artifactDirectoryOf,
-  type FixturePackage,
-  lockEntryOf,
-  removeScratch,
-  scratchDirectory,
-  writeLock,
-} from "../../../helpers/provider-artifacts";
+import { placeOutOfTreeFixture } from "../../../helpers/out-of-tree-fixture";
+import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   callsTool,
   modelOver,
@@ -136,7 +128,6 @@ const [listed, read] = fixture.acceptance.statements as readonly [
 const readName = read.statement.split(/\s+/)[1] as string;
 const SEED = "fixture";
 const CONNECTION_ID = `seed:${SEED}`;
-const pkg: FixturePackage = { name: fixture.name, version: fixture.version, engines: [engine], entry: fixture.entry };
 
 const providers = scratchDirectory("fixture-language-served-providers-");
 const seeds = scratchDirectory("fixture-language-served-seeds-");
@@ -170,24 +161,9 @@ const rowsOf = (columns: readonly string[], rows: readonly (readonly unknown[])[
 
 beforeAll(async () => {
   installHostCore(createHostCore(), "test");
-  const artifact = artifactDirectoryOf(providers, pkg);
-  fs.mkdirSync(artifact, { recursive: true });
-  for (const file of ["package.json", MANIFEST_FILE_NAME]) {
-    fs.copyFileSync(path.join(FIXTURE, file), path.join(artifact, file));
-  }
-  bundle = path.join(artifact, ...fixture.entry.split("/"));
-  await build({
-    entryPoints: [path.join(FIXTURE, fixture.acceptance.entrySource)],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    target: "node24",
-    outfile: bundle,
-    logLevel: "silent",
-  });
-  const lock = lockEntryOf(providers, pkg);
-  packageDigest = lock.digest;
-  writeLock(providers, [lock]);
+  const placed = await placeOutOfTreeFixture(providers, fixture);
+  packageDigest = placed.digest;
+  bundle = placed.bundle;
   const answer = await bootAdmission(
     providers,
     PROVIDER_IMPORT_DEADLINE_MS,
@@ -295,8 +271,16 @@ test("the out-of-tree fixture's own language, granted by a planted row, is serve
   const report = await service.status(runId);
   const events: readonly AgentRunEvent[] = report?.record.events ?? [];
   const kinds = events.map((event) => event.kind);
-  expect(kinds.indexOf("context-unavailable")).toBeGreaterThan(-1);
-  expect(kinds.indexOf("context-unavailable")).toBeLessThan(kinds.indexOf("tool-completed"));
+  expect(kinds.indexOf("context-captured")).toBeGreaterThan(-1);
+  expect(kinds.indexOf("context-captured")).toBeLessThan(kinds.indexOf("tool-completed"));
+  expect(kinds).not.toContain("context-unavailable");
+  // The run grounds on the fixture's tree: its inventory is the names the store holds, each of the fixture's kind.
+  const captured = events.find((event) => event.kind === "context-captured");
+  const snapshot = captured?.kind === "context-captured" ? captured.snapshot : undefined;
+  expect(snapshot?.readVia).toBe("provider-inventory");
+  expect(snapshot?.objects.map((object) => [object.name, object.kind])).toEqual(
+    fixture.acceptance.tree.names.map((name) => [name, fixture.objectKind]),
+  );
   const completed = events.find((event) => event.kind === "tool-completed");
   expect(completed).toMatchObject({
     artifact: { operationId: `${language}.query.read`, summary: { rowCount: listed.rows.length } },

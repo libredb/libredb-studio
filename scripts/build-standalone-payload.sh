@@ -3,10 +3,15 @@
 # Build the standalone Next.js server payload for the current platform.
 #
 # Single source of truth for release tarballs: used locally and by
-# .github/workflows/release-artifacts.yml. The payload mirrors EXACTLY what
-# the Dockerfile runner stage copies (keep the two in sync):
+# .github/workflows/release-artifacts.yml. The payload mirrors what the
+# Dockerfile runner stage copies (keep the two in sync), plus the commit it was
+# built from, which the image does not record (its build context holds no .git):
 #   - .next/standalone/*            -> payload root (server.js + traced deps)
 #   - .next/static                  -> .next/static
+#   - git rev-parse HEAD            -> .next/SOURCE_COMMIT, beside BUILD_ID:
+#                                      the commit the payload was built from,
+#                                      which scripts/out-of-tree-acceptance.ts
+#                                      compares with its checkout's HEAD
 #   - public                        -> public
 #   - node_modules/better-sqlite3   -> native binding for server storage
 #                                      (self-contained since v13: N-API
@@ -305,6 +310,12 @@ for asset in seed-assets/sqlite/employee.db seed-assets/libredb/sample.libredb; 
 done
 rm -rf "$PAYLOAD_DIR/seed-assets"
 cp -R seed-assets "$PAYLOAD_DIR/seed-assets"
+
+# The commit this payload was built from, one line beside .next/BUILD_ID: the
+# out-of-tree acceptance (scripts/out-of-tree-acceptance.ts --standalone)
+# refuses a payload whose commit is not its checkout's HEAD. Run outside a git
+# checkout, the script stops here with git's own message.
+git rev-parse HEAD > "$PAYLOAD_DIR/.next/SOURCE_COMMIT"
 
 echo "==> Packing $ARCHIVE"
 if [ "$OS" = "win32" ]; then
