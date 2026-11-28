@@ -14,7 +14,8 @@ import { storage } from "@/lib/storage";
 import type { UnavailableSample } from "@/lib/seed/types";
 import { logger } from "@/lib/logger";
 import { startManagedListRefresh } from "@/lib/connection-refresh";
-import { isDatabaseType, typeIdRefusal } from "@/lib/db/type-id";
+import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
 import {
   connectionAllowed,
@@ -31,13 +32,14 @@ import {
 } from "./use-connection-payload";
 
 /**
- * The connections of `list` this Studio has a provider for (FND-1). Every selection the hook makes by itself chooses
- * among these: a stored connection whose type names no provider is listed, marked unavailable by each list, and never
- * made active, so no per-engine table, editor or agent surface is ever handed its type. Availability is derived here
- * and never written into the record, so a later save cannot change what was stored.
+ * The connections of `list` whose type names an engine `catalog` serves, legacy or package alike (FND-1,
+ * `engineRefusal`). Every selection the hook makes by itself chooses among these: a stored connection whose type names
+ * no served engine is listed, marked unavailable by each list, and never made active, so no per-engine table, editor or
+ * agent surface is ever handed its type. Availability is derived here and never written into the record, so a later
+ * save cannot change what was stored.
  */
-function availableConnections(list: readonly DatabaseConnection[]): DatabaseConnection[] {
-  return list.filter((connection) => isDatabaseType(connection.type));
+function availableConnections(catalog: ClientCatalog, list: readonly DatabaseConnection[]): DatabaseConnection[] {
+  return list.filter((connection) => engineRefusal(catalog, connection.type) === null);
 }
 
 /** Pending-seed poll: 1s ticks, give up after 30. NEXT_PUBLIC_MANAGED_POLL_MS
@@ -131,6 +133,7 @@ async function scopedContainers(payload: object, depth: 0 | 1 | 2): Promise<Scop
 }
 
 export function useConnectionManager(storageReady = false) {
+  const engineCatalog = useEngineCatalog();
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
   const [activeConnection, setActiveConnection] = useState<DatabaseConnection | null>(null);
   /**
@@ -516,7 +519,7 @@ export function useConnectionManager(storageReady = false) {
    */
   const selectConnection = useCallback(
     (next: DatabaseConnection | null): boolean => {
-      const refusal = next === null ? null : typeIdRefusal(next.type);
+      const refusal = next === null ? null : engineRefusal(engineCatalog, next.type);
       if (next !== null && refusal !== null) {
         refuseUnavailable(next, refusal.sentence);
         return false;
@@ -529,7 +532,7 @@ export function useConnectionManager(storageReady = false) {
       }
       return true;
     },
-    [fetchSchema, markUsed, refuseUnavailable],
+    [engineCatalog, fetchSchema, markUsed, refuseUnavailable],
   );
 
   /**
@@ -613,7 +616,7 @@ export function useConnectionManager(storageReady = false) {
       for (const mc of managedConns) {
         // A seed whose type names no provider is listed managed whatever the file says (FND-1), so a dismissal the
         // user recorded by deleting their copy of it is kept while it is listed so.
-        if (mc.seedId && dismissed.has(mc.seedId) && !isDatabaseType(mc.type)) continue;
+        if (mc.seedId && dismissed.has(mc.seedId) && engineRefusal(engineCatalog, mc.type) !== null) continue;
         if (mc.managed) {
           merged.push({ ...mc, createdAt: new Date(mc.createdAt) });
         } else {
@@ -738,7 +741,7 @@ export function useConnectionManager(storageReady = false) {
               setActiveConnection((prev) =>
                 prev !== null && connectionAllowed(prev, currentPolicy)
                   ? prev
-                  : (availableConnections(connectionsUnderPolicy(merged, currentPolicy))[0] ?? null),
+                  : (availableConnections(engineCatalog, connectionsUnderPolicy(merged, currentPolicy))[0] ?? null),
               );
             }
             if (failed) return; // transient HTTP failure — keep polling until the attempt budget runs out
@@ -778,7 +781,7 @@ export function useConnectionManager(storageReady = false) {
       if (linked !== undefined) {
         pendingLinkIdRef.current = null;
         // Listed now but no provider can open it: decided at once by name, as the first load decides it (FND-1).
-        const refusal = typeIdRefusal(linked.type);
+        const refusal = engineRefusal(engineCatalog, linked.type);
         if (refusal === null) setActiveConnection(linked);
         else refuseUnavailable(linked, refusal.sentence);
         return;
@@ -813,9 +816,9 @@ export function useConnectionManager(storageReady = false) {
     */
     const applyManagedRefresh = (next: DatabaseConnection[]) => {
       const active = activeConnectionRef.current;
-      const selectable = availableConnections(connectionsUnderPolicy(next, currentPolicy));
+      const selectable = availableConnections(engineCatalog, connectionsUnderPolicy(next, currentPolicy));
       const refreshed = active === null ? undefined : next.find((c) => c.id === active.id);
-      const refusal = refreshed === undefined ? null : typeIdRefusal(refreshed.type);
+      const refusal = refreshed === undefined ? null : engineRefusal(engineCatalog, refreshed.type);
       setConnections(
         active !== null && refreshed !== undefined && refusal === null
           ? next.map((c) => (c.id === active.id ? active : c))
@@ -866,10 +869,10 @@ export function useConnectionManager(storageReady = false) {
       { answered, sessionEnded }: { answered: boolean; sessionEnded: boolean },
     ) => {
       const listed = connectionsUnderPolicy(list, currentPolicy);
-      const selectable = availableConnections(listed);
+      const selectable = availableConnections(engineCatalog, listed);
       const linkedId = sessionEnded ? null : takeLinkedConnectionId();
       const linked = linkedId === null ? undefined : listed.find((c) => c.id === linkedId);
-      const linkRefusal = linked === undefined ? null : typeIdRefusal(linked.type);
+      const linkRefusal = linked === undefined ? null : engineRefusal(engineCatalog, linked.type);
       // A link naming a connection the list shows but no provider can open is decided now, by name, and the default
       // selection below applies: waiting for a refresh would only repeat the answer (FND-1).
       if (linked !== undefined && linkRefusal !== null) refuseUnavailable(linked, linkRefusal.sentence);
@@ -890,7 +893,7 @@ export function useConnectionManager(storageReady = false) {
       // The connection the reader had open last time, when no provider can open it, is not replaced or left closed in
       // silence, even when nothing else can be opened. A link naming that same connection has already said so above.
       const savedListed = savedId && savedId !== linkedId ? listed.find((c) => c.id === savedId) : undefined;
-      const savedRefusal = savedListed === undefined ? null : typeIdRefusal(savedListed.type);
+      const savedRefusal = savedListed === undefined ? null : engineRefusal(engineCatalog, savedListed.type);
       if (savedListed !== undefined && savedRefusal !== null) refuseUnavailable(savedListed, savedRefusal.sentence);
       if (selectable.length === 0) return;
       const saved = savedId ? selectable.find((c: DatabaseConnection) => c.id === savedId) : null;
@@ -970,7 +973,7 @@ export function useConnectionManager(storageReady = false) {
       stopPoll();
       stopRefresh?.();
     };
-  }, [storageReady, toast, refuseUnavailable]);
+  }, [storageReady, toast, refuseUnavailable, engineCatalog]);
 
   // Persist active connection ID
   useEffect(() => {

@@ -8,7 +8,8 @@ import { connectionsUnderPolicy, readConnectionPolicy, type ConnectionPolicy } f
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { startManagedListRefresh } from "@/lib/connection-refresh";
 import { reconcileConnections } from "@/lib/connection-reconcile";
-import { isDatabaseType } from "@/lib/db/type-id";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 
 /**
  * Returns all connections: user connections from localStorage + managed seed connections from server.
@@ -25,6 +26,7 @@ import { isDatabaseType } from "@/lib/db/type-id";
  * changes nothing: the last list stays.
  */
 export function useAllConnections() {
+  const engineCatalog = useEngineCatalog();
   const [connections, setConnections] = useState<DatabaseConnection[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,9 +62,9 @@ export function useAllConnections() {
             // Managed connections first. An empty answer is an answer too: the server withdrew
             // every managed entry, so what remains is the user's own list.
             for (const mc of managedConns) {
-              // A seed whose type names no provider is listed managed whatever the file says (FND-1), so a
-              // dismissal the user recorded by deleting their copy of it is kept while it is listed so.
-              const dismissible = mc.managed === false || !isDatabaseType(mc.type);
+              // A seed whose type names no engine the catalog serves is listed managed whatever the file says
+              // (FND-1), so a dismissal the user recorded by deleting their copy of it is kept while it is listed so.
+              const dismissible = mc.managed === false || engineRefusal(engineCatalog, mc.type) !== null;
               if (dismissible && mc.seedId && dismissed.has(mc.seedId)) continue;
               merged.push({ ...mc, createdAt: new Date(mc.createdAt) });
               addedIds.add(mc.id);
@@ -122,7 +124,7 @@ export function useAllConnections() {
       cancelled = true;
       stopRefresh?.();
     };
-  }, []);
+  }, [engineCatalog]);
 
   return { connections, loading };
 }

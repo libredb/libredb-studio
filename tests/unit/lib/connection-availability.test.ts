@@ -7,6 +7,12 @@ import {
   unavailableSavedQueryNotice,
 } from "@/lib/connection-availability";
 import type { DatabaseConnection } from "@/lib/types";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
+
+/** The bundled catalog, the one GET /api/engines answers with nothing installed. */
+const BUNDLED = bundledClientCatalog();
 
 const SENTENCE = 'No provider for the connection type "acmefoo" is installed in this LibreDB Studio.';
 
@@ -28,9 +34,15 @@ const malformed = {
   type: { id: "postgres" },
 } as unknown as DatabaseConnection;
 
+/** The bundled engines, a served package engine and an engine only refused packages name. */
+const PLANTED = plantedClientCatalog(["acmeavail"], ["acmegone"]).client;
+const served = { ...postgres, id: "s", name: "Acme Served", type: "acmeavail" } as unknown as DatabaseConnection;
+const gone = { ...postgres, id: "g", name: "Acme Gone", type: "acmegone" } as unknown as DatabaseConnection;
+const GONE_SENTENCE = unavailableTypeSentence("acmegone", [PLANTED_REFUSAL_CODE]);
+
 describe("defaultConnection (FND-1)", () => {
   test("answers the saved connection while it is listed and a provider can open it", () => {
-    expect(defaultConnection([postgres, mysql], "my")).toBe(mysql);
+    expect(defaultConnection(BUNDLED, [postgres, mysql], "my")).toBe(mysql);
   });
 
   test.each([
@@ -38,48 +50,70 @@ describe("defaultConnection (FND-1)", () => {
     ["names no type", absent],
     ["has a type that is not text", malformed],
   ])("answers the first available connection when the saved one %s", (_label, saved) => {
-    expect(defaultConnection([saved, mysql, postgres], saved.id)).toBe(mysql);
+    expect(defaultConnection(BUNDLED, [saved, mysql, postgres], saved.id)).toBe(mysql);
   });
 
   test("answers the first available connection when the saved one is not listed, or there is no saved id", () => {
-    expect(defaultConnection([unknown, postgres, mysql], "gone")).toBe(postgres);
-    expect(defaultConnection([unknown, postgres, mysql], null)).toBe(postgres);
+    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], "gone")).toBe(postgres);
+    expect(defaultConnection(BUNDLED, [unknown, postgres, mysql], null)).toBe(postgres);
   });
 
   test("answers null for an empty list and for a list with no available connection", () => {
-    expect(defaultConnection([], null)).toBeNull();
-    expect(defaultConnection([], "pg")).toBeNull();
-    expect(defaultConnection([unknown, absent, malformed], "u")).toBeNull();
+    expect(defaultConnection(BUNDLED, [], null)).toBeNull();
+    expect(defaultConnection(BUNDLED, [], "pg")).toBeNull();
+    expect(defaultConnection(BUNDLED, [unknown, absent, malformed], "u")).toBeNull();
+  });
+
+  test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {
+    expect(defaultConnection(PLANTED, [gone, served, postgres], "s")).toBe(served);
+    expect(defaultConnection(PLANTED, [gone, served, postgres], "g")).toBe(served);
+    expect(defaultConnection(PLANTED, [gone], "g")).toBeNull();
+    expect(defaultConnection(BUNDLED, [served, postgres], "s")).toBe(postgres);
   });
 });
 
 describe("shownConnection (FND-1)", () => {
   test("answers the shown connection while it is listed, whatever its type", () => {
     const shownNowUnknown = { ...postgres, type: "acmefoo" } as unknown as DatabaseConnection;
-    expect(shownConnection([mysql, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
-    expect(shownConnection([mysql, postgres], "pg", "my")).toBe(postgres);
+    expect(shownConnection(BUNDLED, [mysql, shownNowUnknown], "pg", "my")).toBe(shownNowUnknown);
+    expect(shownConnection(BUNDLED, [mysql, postgres], "pg", "my")).toBe(postgres);
   });
 
   test("answers defaultConnection when nothing is shown yet or the shown connection left the list", () => {
-    expect(shownConnection([unknown, postgres, mysql], null, "my")).toBe(mysql);
-    expect(shownConnection([unknown, postgres, mysql], "gone", "my")).toBe(mysql);
-    expect(shownConnection([unknown, postgres], "gone", null)).toBe(postgres);
-    expect(shownConnection([unknown], "gone", null)).toBeNull();
+    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], null, "my")).toBe(mysql);
+    expect(shownConnection(BUNDLED, [unknown, postgres, mysql], "gone", "my")).toBe(mysql);
+    expect(shownConnection(BUNDLED, [unknown, postgres], "gone", null)).toBe(postgres);
+    expect(shownConnection(BUNDLED, [unknown], "gone", null)).toBeNull();
+  });
+
+  test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {
+    expect(shownConnection(PLANTED, [gone, served], "gone", "g")).toBe(served);
+    expect(shownConnection(PLANTED, [gone, served], "g", "s")).toBe(gone);
+    expect(shownConnection(PLANTED, [gone], null, "g")).toBeNull();
   });
 });
 
 describe("savedConnectionNotice (FND-1)", () => {
   test("names a listed saved connection whose type names no provider", () => {
-    expect(savedConnectionNotice([postgres, unknown], "u")).toEqual({
+    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "u")).toEqual({
       title: "Connection unavailable",
       description: `Acme: ${SENTENCE}`,
     });
   });
 
   test("answers null for an available saved connection, one that is not listed, and no saved id", () => {
-    expect(savedConnectionNotice([postgres, unknown], "pg")).toBeNull();
-    expect(savedConnectionNotice([postgres, unknown], "gone")).toBeNull();
-    expect(savedConnectionNotice([postgres, unknown], null)).toBeNull();
+    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "pg")).toBeNull();
+    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], "gone")).toBeNull();
+    expect(savedConnectionNotice(BUNDLED, [postgres, unknown], null)).toBeNull();
+  });
+
+  test("reading the served catalog: a package engine's connection is available, an unavailable engine's is not", () => {
+    expect(savedConnectionNotice(PLANTED, [served, gone], "s")).toBeNull();
+    expect(savedConnectionNotice(PLANTED, [served, gone], "g")).toEqual({
+      title: "Connection unavailable",
+      description: `Acme Gone: ${GONE_SENTENCE}`,
+    });
+    expect(GONE_SENTENCE).toContain(PLANTED_REFUSAL_CODE);
   });
 });
 

@@ -4,10 +4,11 @@
  * A record read from storage may carry a `type` or a `connectionType` that names no provider this Studio has: one saved
  * by a newer Studio that shares the same storage, a hand-edited record, one with no type, or one whose type is not
  * text. Availability is derived here from that field on every read and never written into the record, so a record is
- * kept as stored. The sentences that say why come from `typeIdRefusal` in `@/lib/db/type-id`; this module only names
- * the record they refuse.
+ * kept as stored. A connection is available when its type names an engine the page's engine catalog serves, legacy or
+ * package alike, and the sentences that say why one is not come from `engineRefusal` in `@/lib/catalog/client-catalog`;
+ * this module only names the record they refuse.
  */
-import { isDatabaseType, typeIdRefusal } from "@/lib/db/type-id";
+import { type ClientCatalog, engineRefusal } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 
 /** A notice's title and the line under it, as `useToast` and sonner take them. */
@@ -21,15 +22,16 @@ function noticeName(name: unknown, fallback: string): string {
 }
 
 /**
- * The connection a picker shows by itself, before or without a pick: the one `savedId` names while it is listed and a
- * provider can open it, otherwise the first listed one a provider can open, otherwise null. A picker never opens on a
- * connection whose type names no provider; it lists that connection as unavailable.
+ * The connection a picker shows by itself, before or without a pick: the one `savedId` names while it is listed and
+ * its type names an engine `catalog` serves, otherwise the first listed one whose type does, otherwise null. A picker
+ * never opens on a connection whose type names no served engine; it lists that connection as unavailable.
  */
 export function defaultConnection(
+  catalog: ClientCatalog,
   list: readonly DatabaseConnection[],
   savedId: string | null,
 ): DatabaseConnection | null {
-  const available = list.filter((connection) => isDatabaseType(connection.type));
+  const available = list.filter((connection) => engineRefusal(catalog, connection.type) === null);
   return available.find((connection) => connection.id === savedId) ?? available[0] ?? null;
 }
 
@@ -40,24 +42,26 @@ export function defaultConnection(
  * connection that leaves the list is replaced.
  */
 export function shownConnection(
+  catalog: ClientCatalog,
   list: readonly DatabaseConnection[],
   shownId: string | null,
   savedId: string | null,
 ): DatabaseConnection | null {
-  return list.find((connection) => connection.id === shownId) ?? defaultConnection(list, savedId);
+  return list.find((connection) => connection.id === shownId) ?? defaultConnection(catalog, list, savedId);
 }
 
 /**
- * The notice a picker raises when it opens on a list in which `savedId` names a connection whose type names no
- * provider, so the saved active connection is not replaced in silence; null when `savedId` names no listed connection
- * or one a provider can open.
+ * The notice a picker raises when it opens on a list in which `savedId` names a connection whose type names no engine
+ * `catalog` serves, so the saved active connection is not replaced in silence; null when `savedId` names no listed
+ * connection or one of a served engine.
  */
 export function savedConnectionNotice(
+  catalog: ClientCatalog,
   list: readonly DatabaseConnection[],
   savedId: string | null,
 ): UnavailableNotice | null {
   const saved = list.find((connection) => connection.id === savedId);
-  const refusal = saved === undefined ? null : typeIdRefusal(saved.type);
+  const refusal = saved === undefined ? null : engineRefusal(catalog, saved.type);
   return saved === undefined || refusal === null ? null : unavailableConnectionNotice(saved, refusal.sentence);
 }
 

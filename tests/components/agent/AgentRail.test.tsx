@@ -4,7 +4,8 @@ import "../../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, renderHook, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
+import { cleanup, render, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../../helpers/engine-catalog";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import {

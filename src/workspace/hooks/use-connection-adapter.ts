@@ -10,7 +10,8 @@ import { EDIT_PLAN_EXECUTABLE_LIMIT } from "@/lib/db/object-edit";
 import { SOURCE_CHARACTER_LIMIT } from "@libredb/provider-sdk/calls";
 import { useReadGeneration } from "@/hooks/use-read-generation";
 import { defaultConnection, unavailableConnectionNotice, type UnavailableNotice } from "@/lib/connection-availability";
-import { isDatabaseType, typeIdRefusal } from "@/lib/db/type-id";
+import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { WorkspaceConnection, WorkspaceObjectReader } from "@/workspace/types";
 
 /**
@@ -199,6 +200,7 @@ export function useConnectionAdapter({
   onSchemaFetch,
   onObjectsFetch,
 }: UseConnectionAdapterParams) {
+  const engineCatalog = useEngineCatalog();
   // Stamped once, at mount: a clock read is impure, so it stays out of the render-time mapping.
   const [mountedAt] = useState(() => new Date());
   const connections: DatabaseConnection[] = useMemo(
@@ -247,12 +249,13 @@ export function useConnectionAdapter({
   // with a schema re-fetch behind it (StudioWorkspace keys that fetch on
   // `activeConnection?.id`).
   //
-  // The held id resolves only to a listed connection a provider can open (FND-1). A host is ordinary JavaScript, so a
-  // `WorkspaceConnection` may carry a type this package has no provider for, no type, or a type that is not text; such
-  // a connection is listed, and the sidebar marks it unavailable, but it is never the active one.
+  // The held id resolves only to a listed connection whose type names an engine the library's catalog serves (FND-1,
+  // `engineRefusal`). A host is ordinary JavaScript, so a `WorkspaceConnection` may carry a type this package serves no
+  // engine of, no type, or a type that is not text; such a connection is listed, and the sidebar marks it unavailable,
+  // but it is never the active one.
   const activeConnection = useMemo(
-    () => connections.find((c) => c.id === activeConnectionId && isDatabaseType(c.type)) ?? null,
-    [connections, activeConnectionId],
+    () => connections.find((c) => c.id === activeConnectionId && engineRefusal(engineCatalog, c.type) === null) ?? null,
+    [engineCatalog, connections, activeConnectionId],
   );
 
   /** The held connection while the host lists it under a type no provider can open: the host retyped it (FND-1). */
@@ -278,7 +281,7 @@ export function useConnectionAdapter({
   // the reader did not pick, and the same connection opens again when the host gives
   // its type back. The refusal line below says why nothing is open.
   if (activeConnection === null && retypedHeld === undefined) {
-    const fallbackId = defaultConnection(connections, null)?.id ?? null;
+    const fallbackId = defaultConnection(engineCatalog, connections, null)?.id ?? null;
     if (fallbackId !== activeConnectionId) setActiveConnectionId(fallbackId);
   }
 
@@ -292,7 +295,7 @@ export function useConnectionAdapter({
 
   /** The refused pick's connection as the host lists it now, while it is still listed and still refused. */
   const refusedPick = refusedPickId === null ? undefined : connections.find((c) => c.id === refusedPickId);
-  const pickRefusal = refusedPick === undefined ? null : typeIdRefusal(refusedPick.type);
+  const pickRefusal = refusedPick === undefined ? null : engineRefusal(engineCatalog, refusedPick.type);
   // The same guard, for the refused pick: once the host makes that connection openable or drops it, the fact is gone,
   // so it is forgotten rather than drawn again should the host later list it under such a type once more.
   if (refusedPickId !== null && pickRefusal === null) setRefusedPickId(null);
@@ -302,8 +305,10 @@ export function useConnectionAdapter({
    * the first listed connection whose type names no provider. Null while a connection is open, and for an empty list.
    */
   const listSubject =
-    activeConnection === null ? (retypedHeld ?? connections.find((c) => !isDatabaseType(c.type))) : undefined;
-  const listRefusal = listSubject === undefined ? null : typeIdRefusal(listSubject.type);
+    activeConnection === null
+      ? (retypedHeld ?? connections.find((c) => engineRefusal(engineCatalog, c.type) !== null))
+      : undefined;
+  const listRefusal = listSubject === undefined ? null : engineRefusal(engineCatalog, listSubject.type);
   const listNotice =
     listSubject === undefined || listRefusal === null
       ? null
@@ -331,15 +336,18 @@ export function useConnectionAdapter({
    * names no provider is refused by name on the shell's refusal line and changes nothing (FND-1). Null clears the
    * choice, and the shell then shows the first listed connection a provider can open, or none.
    */
-  const setActiveConnection = useCallback((conn: DatabaseConnection | null): boolean => {
-    if (conn !== null && typeIdRefusal(conn.type) !== null) {
-      setRefusedPickId(conn.id);
-      return false;
-    }
-    setActiveConnectionId(conn?.id ?? null);
-    setRefusedPickId(null);
-    return true;
-  }, []);
+  const setActiveConnection = useCallback(
+    (conn: DatabaseConnection | null): boolean => {
+      if (conn !== null && engineRefusal(engineCatalog, conn.type) !== null) {
+        setRefusedPickId(conn.id);
+        return false;
+      }
+      setActiveConnectionId(conn?.id ?? null);
+      setRefusedPickId(null);
+      return true;
+    },
+    [engineCatalog],
+  );
 
   /**
    * Clears the refusal line; the selection is unchanged. A refused pick's line goes first, then the list's. When the

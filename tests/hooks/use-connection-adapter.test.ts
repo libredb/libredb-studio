@@ -1,7 +1,10 @@
 import "../setup-dom";
 
 import { describe, test, expect, mock } from "bun:test";
-import { renderHook, act } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
 import type { WorkspaceConnection, WorkspaceObjectReader } from "@/workspace/types";
@@ -807,6 +810,40 @@ describe("useConnectionAdapter and a host connection whose type names no provide
     );
     return { ...hook, onSchemaFetch };
   }
+
+  test("a host connection of a served package engine is made active and its pick accepted", () => {
+    const S = hostRecord({ id: "s", name: "Acme Browse", type: "acmebrowse" });
+    const G = hostRecord({ id: "g", name: "Acme Gone", type: "acmegone" });
+    const onSchemaFetch = mock<(id: string) => Promise<DetailedObject[]>>(() => Promise.resolve([]));
+    const { result } = renderHook(
+      ({ connections }) => useConnectionAdapter({ connections, onSchemaFetch, onObjectsFetch: noObjectReads }),
+      {
+        initialProps: { connections: [G, S, P1] },
+        catalog: plantedClientCatalog(["acmebrowse"], ["acmegone"]).client,
+      },
+    );
+    expect(result.current.activeConnection?.id).toBe("s");
+
+    let answer: boolean | undefined;
+    act(() => {
+      answer = result.current.setActiveConnection(result.current.connections[2]);
+    });
+    expect([answer, result.current.activeConnection?.id]).toEqual([true, "p1"]);
+    act(() => {
+      answer = result.current.setActiveConnection(result.current.connections[1]);
+    });
+    expect([answer, result.current.activeConnection?.id]).toEqual([true, "s"]);
+    expect(result.current.connectionRefusal).toBeNull();
+
+    act(() => {
+      answer = result.current.setActiveConnection(result.current.connections[0]);
+    });
+    expect([answer, result.current.activeConnection?.id]).toEqual([false, "s"]);
+    expect(result.current.connectionRefusal).toEqual({
+      title: "Connection unavailable",
+      description: `Acme Gone: ${unavailableTypeSentence("acmegone", [PLANTED_REFUSAL_CODE])}`,
+    });
+  });
 
   test("opens on the first connection a provider can open, not on the first one listed", () => {
     expect(adapterOver([U, P1]).result.current.activeConnection?.id).toBe("p1");

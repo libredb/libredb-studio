@@ -41,7 +41,8 @@ mock.module("next/link", () => ({
 }));
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { OverviewTab } from "@/components/admin/tabs/OverviewTab";
 import { unknownTypeSentence } from "@/lib/db/type-id";

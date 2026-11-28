@@ -4,7 +4,8 @@ import "../../helpers/mock-navigation";
 
 import { mock, describe, test, expect, afterEach, beforeEach } from "bun:test";
 import React from "react";
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 
