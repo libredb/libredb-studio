@@ -5,6 +5,8 @@
  * `scripts/isolation-ratchet.ts` defines every counter and is a pure function over a file list and a reader, so most
  * cases here plant a small tree in memory; the last describe block measures the working tree and prints every counter,
  * report-only ones included.
+ * The legacy-or-package fork report (#2671) is a report, compared in no direction, whose four counts the baseline
+ * records under `reports`, so a change that adds or removes a fork regenerates the baseline and its diff shows the move.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -1013,12 +1015,123 @@ describe("exceptions", () => {
   });
 });
 
+/** The four legacy-or-package fork report counters, in the order the script prints them. */
+const FORK_COUNTERS = [
+  "legacyForks.offersLegacyProvider",
+  "legacyForks.legacyProviderType",
+  "legacyForks.legacyConnection",
+  "legacyForks.providerForm",
+] as const;
+
+/** One line of each fork pattern, the four counted by the report. */
+const ONE_OF_EACH_FORK = [
+  "if (record.offers.legacyProvider) return open(record);",
+  "const type = legacyProviderType(record);",
+  "const connection = legacyConnection(record, input);",
+  'if (opened.form === "provider") return opened.provider;',
+].join("\n");
+
+/** A planted tree of no engine at all, so no engine id of Studio's appears in it, measured with no list. */
+function measureForks(files: Files): Measurement {
+  return measure(tree(files), { inward: [], exceptions: [], nonEnginePackages: [] });
+}
+
+function forkCounts(measured: Measurement): Record<string, number> {
+  return Object.fromEntries(FORK_COUNTERS.map((name) => [name, measured.report[name]]));
+}
+
+describe("the legacy-or-package fork report", () => {
+  test("the report counts each legacy-or-package fork pattern in hand-written core source, one per line", () => {
+    const measured = measureForks({
+      "src/lib/route.ts": [
+        "if (record.offers.legacyProvider) return open(record);",
+        "const type = legacyProviderType(record) ?? legacyProviderType(other);",
+        "const connection = legacyConnection(record, input);",
+        'if (opened.form === "provider") return opened.provider;',
+        "return record.offers.legacyProvider ? legacyConnection(record, input) : undefined;",
+        "// a comment naming legacyProviderType( counts too",
+        'if (opened.form !== "provider") return;',
+        "isLegacyProviderType(record)",
+        "",
+      ].join("\n"),
+      "vscode-extension/src/backend/route.ts": "const target = legacyConnection(record, input);\n",
+    });
+
+    expect(forkCounts(measured)).toEqual({
+      "legacyForks.offersLegacyProvider": 2,
+      "legacyForks.legacyProviderType": 2,
+      "legacyForks.legacyConnection": 3,
+      "legacyForks.providerForm": 1,
+    });
+  });
+
+  test("a fork in a test file or a generated module is not counted", () => {
+    const measured = measureForks({
+      "tests/unit/route.test.ts": ONE_OF_EACH_FORK,
+      "tests/helpers/route.ts": ONE_OF_EACH_FORK,
+      "e2e/route.spec.ts": ONE_OF_EACH_FORK,
+      "vscode-extension/test/route.test.ts": ONE_OF_EACH_FORK,
+      "src/lib/db/engine-catalog/route.generated.ts": ONE_OF_EACH_FORK,
+    });
+
+    for (const name of FORK_COUNTERS) {
+      expect({ name, count: forkCounts(measured)[name] }).toEqual({ name, count: 0 });
+      expect({ name, files: measured.legacyForkFiles[name] }).toEqual({ name, files: {} });
+    }
+  });
+
+  test("a fork in a legacy provider file or in the ratchet script itself is not counted", () => {
+    const measured = measureForks({
+      "src/lib/db/providers/family/route.ts": ONE_OF_EACH_FORK,
+      "scripts/isolation-ratchet.ts": ONE_OF_EACH_FORK,
+    });
+
+    expect(forkCounts(measured)).toEqual(Object.fromEntries(FORK_COUNTERS.map((name) => [name, 0])));
+  });
+
+  test("the report lists each counted file with its lines", () => {
+    const files: Files = {
+      "src/lib/b.ts": "legacyConnection(a);\nlegacyConnection(b);\n",
+      "src/lib/a.ts": "legacyConnection(c);\n",
+    };
+    const measured = measureForks(files);
+    const listed = measured.legacyForkFiles["legacyForks.legacyConnection"];
+
+    expect(listed).toEqual({ "src/lib/a.ts": 1, "src/lib/b.ts": 2 });
+    expect(Object.keys(listed)).toEqual(["src/lib/a.ts", "src/lib/b.ts"]);
+    expect(forkCounts(measured)["legacyForks.legacyConnection"]).toBe(3);
+    expect(measured.legacyForkFiles["legacyForks.offersLegacyProvider"]).toEqual({});
+
+    const log: string[] = [];
+    const io: Io = {
+      list: () => Object.keys(files),
+      read: tree(files).read,
+      readBaseline: () => null,
+      writeBaseline: () => {
+        throw new Error("printing writes no baseline");
+      },
+      log: (line) => log.push(line),
+      error: (line) => log.push(`error ${line}`),
+    };
+
+    expect(main([], io)).toBe(0);
+    const idList = log.indexOf("report grantRegister.engineIdsNamed []");
+    expect(idList).toBeGreaterThan(-1);
+    expect(log.slice(idList + 1)).toEqual([
+      "report legacyForks.offersLegacyProvider.files {}",
+      "report legacyForks.legacyProviderType.files {}",
+      'report legacyForks.legacyConnection.files {"src/lib/a.ts":1,"src/lib/b.ts":2}',
+      "report legacyForks.providerForm.files {}",
+    ]);
+  });
+});
+
 describe("the baseline file", () => {
-  test("the baseline holds every gate counter and no report counter", () => {
+  test("the baseline holds every gate counter, the four fork report counters it records, and no other report counter", () => {
     const measured = measureFiles({});
     const parsed = JSON.parse(renderBaseline(measured.baseline)) as Record<string, unknown>;
 
-    expect(Object.keys(parsed)).toEqual(["//", "counters", "ids"]);
+    expect(Object.keys(parsed)).toEqual(["//", "counters", "ids", "reports"]);
     expect(parsed["//"]).toBe(
       "Generated by bun run isolation:baseline from scripts/isolation-ratchet.ts; never edit by hand.",
     );
@@ -1028,7 +1141,11 @@ describe("the baseline file", () => {
       "enginesInPackages.ids",
       "nonEnginePackages.engineIdsNamed",
     ]);
-    for (const name of REPORT_COUNTERS) expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
+    expect(Object.keys(parsed.reports as object)).toEqual([...FORK_COUNTERS]);
+    expect(REPORT_COUNTERS.slice(-FORK_COUNTERS.length)).toEqual([...FORK_COUNTERS]);
+    for (const name of REPORT_COUNTERS.filter((name) => !(FORK_COUNTERS as readonly string[]).includes(name))) {
+      expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
+    }
     expect(JSON.stringify(parsed)).not.toContain('"grantRegister.engineIdsNamed"');
     expect(renderBaseline(measured.baseline).endsWith("}\n")).toBe(true);
     expect(parseBaseline(renderBaseline(measured.baseline))).toEqual(measured.baseline);
@@ -1090,6 +1207,46 @@ describe("the baseline file", () => {
     expect(refusal("[]")).toBe(`${BASELINE_FILE}: the file is not an object with counters and ids${suffix}`);
     expect(refusal('{"counters": 1, "ids": {}}')).toBe(
       `${BASELINE_FILE}: the file is not an object with counters and ids${suffix}`,
+    );
+  });
+
+  test("a baseline whose fork reports are missing, unknown or malformed is refused by name", () => {
+    const valid = JSON.parse(renderBaseline(measureFiles({}).baseline)) as Record<string, unknown> & {
+      reports: Record<string, unknown>;
+    };
+    const variant = (change: (copy: typeof valid) => void) => {
+      const copy = structuredClone(valid);
+      change(copy);
+      return JSON.stringify(copy);
+    };
+    const refusal = (text: string) => {
+      try {
+        parseBaseline(text);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error("parseBaseline accepted the text");
+    };
+    const suffix = "; the file is generated by bun run isolation:baseline and never edited by hand";
+    const notAnObject = `${BASELINE_FILE}: the file's reports is not an object${suffix}`;
+
+    expect(refusal(variant((copy) => delete (copy as Record<string, unknown>).reports))).toBe(notAnObject);
+    expect(refusal(variant((copy) => Object.assign(copy, { reports: [] })))).toBe(notAnObject);
+    expect(refusal(variant((copy) => Object.assign(copy, { reports: 15 })))).toBe(notAnObject);
+    expect(refusal(variant((copy) => delete copy.reports["legacyForks.legacyConnection"]))).toBe(
+      `${BASELINE_FILE}: report legacyForks.legacyConnection is missing${suffix}`,
+    );
+    expect(refusal(variant((copy) => Object.assign(copy.reports, { "grantRegister.lines": 1 })))).toBe(
+      `${BASELINE_FILE}: report grantRegister.lines is not a recorded report counter${suffix}`,
+    );
+    expect(refusal(variant((copy) => Object.assign(copy.reports, { "legacyForks.providerForm": "19" })))).toBe(
+      `${BASELINE_FILE}: report legacyForks.providerForm is not a non-negative integer${suffix}`,
+    );
+    expect(refusal(variant((copy) => Object.assign(copy.reports, { "legacyForks.providerForm": -1 })))).toBe(
+      `${BASELINE_FILE}: report legacyForks.providerForm is not a non-negative integer${suffix}`,
+    );
+    expect(refusal(variant((copy) => Object.assign(copy.reports, { "legacyForks.providerForm": 1.5 })))).toBe(
+      `${BASELINE_FILE}: report legacyForks.providerForm is not a non-negative integer${suffix}`,
     );
   });
 });
@@ -1172,6 +1329,27 @@ describe("the command line", () => {
     expect(out.error.at(-1)).toBe("The baseline is not rewritten: remove or correct each stale entry above.");
   });
 
+  test("the baseline records each fork report counter, and --write takes a rise or a fall of one without comparing it", () => {
+    const without = withExceptionLines();
+    const withFork = { ...without, "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" };
+    const reports = (text: string) => (JSON.parse(text) as { reports: Record<string, number> }).reports;
+
+    const rise = fakeIo(withFork, renderBaseline(measureForCli(without).baseline));
+    expect(main(["--write"], rise.io)).toBe(0);
+    expect(rise.out.error).toEqual([]);
+    expect(rise.out.written).toEqual([renderBaseline(measureForCli(withFork).baseline)]);
+    expect(reports(rise.out.written[0] as string)["legacyForks.offersLegacyProvider"]).toBe(1);
+
+    const fall = fakeIo(without, renderBaseline(measureForCli(withFork).baseline));
+    expect(main(["--write"], fall.io)).toBe(0);
+    expect(fall.out.error).toEqual([]);
+    expect(fall.out.written).toEqual([renderBaseline(measureForCli(without).baseline)]);
+    expect(reports(fall.out.written[0] as string)["legacyForks.offersLegacyProvider"]).toBe(0);
+
+    expect(compareWithBaseline(measureForCli(without).baseline, measureForCli(withFork).baseline)).toEqual([]);
+    expect(compareWithBaseline(measureForCli(withFork).baseline, measureForCli(without).baseline)).toEqual([]);
+  });
+
   test("with no argument it prints every counter; any other argument prints the usage", () => {
     const { io, out } = fakeIo({ ...BASE }, null);
 
@@ -1181,14 +1359,20 @@ describe("the command line", () => {
       ...GATE_COUNTERS.map((counter) => counter.name),
       ...REPORT_COUNTERS,
       "grantRegister.engineIdsNamed",
+      "legacyForks.offersLegacyProvider.files",
+      "legacyForks.legacyProviderType.files",
+      "legacyForks.legacyConnection.files",
+      "legacyForks.providerForm.files",
     ]);
     for (const line of out.log) expect(line.split(" ").length).toBe(3);
     expect(out.log[0]).toBe("gate enginesInPackages 0");
-    expect(out.log.at(-1)).toBe("report grantRegister.engineIdsNamed []");
+    const registerIds = (log: readonly string[]) =>
+      log.find((line) => line.startsWith("report grantRegister.engineIdsNamed "));
+    expect(registerIds(out.log)).toBe("report grantRegister.engineIdsNamed []");
 
     const listed = fakeIo({ ...BASE, ...register([legacyRow("postgres"), legacyRow("alpha")]) }, null);
     expect(main([], listed.io)).toBe(0);
-    expect(listed.out.log.at(-1)).toBe('report grantRegister.engineIdsNamed ["alpha","postgres"]');
+    expect(registerIds(listed.out.log)).toBe('report grantRegister.engineIdsNamed ["alpha","postgres"]');
 
     for (const argv of [["--check"], ["--write", "x"], ["x"]]) {
       const usage = fakeIo({ ...BASE }, null);
@@ -1292,4 +1476,34 @@ describe("the working tree", () => {
       expect({ name, lines }).toEqual({ name, lines: measured.baseline.counters[name] });
     }
   }, 10_000);
+
+  test("the working tree's fork report counts only hand-written core files, each count the sum of its listed files, and the baseline records each count", () => {
+    const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
+    const measured = measure(
+      { files: io.list(), read: io.read },
+      { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
+    );
+    const committedText = io.readBaseline();
+    if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
+    const committed = parseBaseline(committedText);
+    const handwrittenCore = (file: string) =>
+      ["src/", "bin/", "scripts/", "vscode-extension/src/"].some((root) => file.startsWith(root)) &&
+      /\.(c|m)?(t|j)sx?$/.test(file) &&
+      !file.startsWith("src/lib/db/providers/") &&
+      file !== "scripts/isolation-ratchet.ts" &&
+      !path.posix.basename(file).includes(".generated.");
+
+    for (const name of FORK_COUNTERS) {
+      const files = measured.legacyForkFiles[name];
+      const count = measured.report[name];
+      console.log(`report ${name}: ${count} (baseline ${committed.reports[name]}) ${JSON.stringify(files)}`);
+
+      expect({ name, sum: Object.values(files).reduce((sum, lines) => sum + lines, 0) }).toEqual({ name, sum: count });
+      expect({ name, outsideCore: Object.keys(files).filter((file) => !handwrittenCore(file)) }).toEqual({
+        name,
+        outsideCore: [],
+      });
+      expect({ name, recorded: committed.reports[name] }).toEqual({ name, recorded: count });
+    }
+  }, 60_000);
 });
