@@ -584,7 +584,8 @@ describe("wire-compatibility registry", () => {
   });
 
   test("EXTERNAL_DATABASE_TYPES omits the embedded provider and nothing else", () => {
-    // The login hero publishes this length as "database engines", so the one thing this
+    // The login hero publishes the served external engines, this length with no package installed, as
+    // "database engines", so the one thing this
     // list may not contain is the embedded provider: libredb is a store this app carries,
     // not a database a user already runs and points us at. Every other shipped id belongs.
     expect(EXTERNAL_DATABASE_TYPES).not.toContain("libredb");

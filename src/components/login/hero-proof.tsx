@@ -1,16 +1,16 @@
-import { GRANTED_AGENT_EXECUTION_ENGINES } from "@/lib/db/claim-grants";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import type { LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "@/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/deploy-groups";
 
 /**
- * The two agent modes, in the order a user meets them.
+ * The two agent modes, in the order a user meets them, for `agentExecutionEngines` engines agent mode executes on.
  *
  * The descriptions are pinned to `docs/AGENT.md` and the split is load-bearing: plan mode
- * executes nothing on any engine, agent mode executes read-only and only on an engine Studio's
- * review record lists, each of whose providers implements `queryReadOnly`. The engine count in
- * the second line is the length of `GRANTED_AGENT_EXECUTION_ENGINES`, that record, so an engine added to
- * it updates this claim without a copy edit - and the mode count below is this array's length, never a typed "2".
+ * executes nothing on any engine, agent mode executes read-only and only on an engine whose
+ * record Studio grants agent execution. The engine count in the second line is the login page's
+ * prop, counted on the server from the served records (`loginCatalogFacts` in
+ * src/lib/catalog/served-client-catalog.ts), so an engine granted agent execution updates this
+ * claim without a copy edit - and the mode count below is this array's length, never a typed "2".
  *
  * A count rather than the engine names: the names used to be listed here, and each engine
  * that joined agent mode added a word until the hero no longer fit a 1280x800 screen
@@ -19,14 +19,12 @@ import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "@/lib/distribution/depl
  * `tests/components/LoginPage.test.tsx` pins the claim rather than the wording: dropping a
  * mode, or naming an engine agent mode cannot execute on, fails CI.
  */
-const AGENT_MODES: readonly { key: string; label: string; detail: string }[] = [
-  { key: "plan", label: "plan mode", detail: "drafts one statement, runs nothing" },
-  {
-    key: "agent",
-    label: "agent mode",
-    detail: `runs read-only on ${GRANTED_AGENT_EXECUTION_ENGINES.length} engines`,
-  },
-];
+function agentModes(agentExecutionEngines: number): readonly { key: string; label: string; detail: string }[] {
+  return [
+    { key: "plan", label: "plan mode", detail: "drafts one statement, runs nothing" },
+    { key: "agent", label: "agent mode", detail: `runs read-only on ${agentExecutionEngines} engines` },
+  ];
+}
 
 /**
  * Three claims, three derived numbers, nothing else.
@@ -37,41 +35,46 @@ const AGENT_MODES: readonly { key: string; label: string; detail: string }[] = [
  * A number, a noun and one qualifying line give each claim the same shape, and the reader
  * can compare them at a glance instead of reading four paragraphs.
  *
- * Every count is a `.length` on a derived array. That is the whole point of issue #425:
+ * Every count is derived, never typed. That is the whole point of issue #425:
  * "7+" was written when the answer was 7, and it stayed while the answer became 11.
  */
 /**
- * The three claims, shared by both login surfaces so they cannot drift: the desktop hero
- * renders them as a three-column figure, the mobile block joins the same strings into one
- * line. Every input is static, so this is computed once at module load rather than per
- * render.
+ * The three claims of `catalog`, the login page's engine facts, shared by both login surfaces
+ * so they cannot drift: the desktop hero renders them as a three-column figure, the mobile
+ * block joins the same strings into one line.
  */
-export const HERO_CLAIMS: readonly { key: string; value: number; unit: string; detail: string }[] = [
-  {
-    key: "engines",
-    // EXTERNAL_DATABASE_TYPES, not the showcase length. The two differ by one and the one is
-    // the embedded store: it is a provider this app carries, not a database anyone points us
-    // at, so counting it here claimed one external engine more than the product has and put
-    // this page one out of step with the number README.md publishes. The pill for it stays -
-    // it is a provider the connection picker offers - marked as embedded so the reader can
-    // see why the pills outnumber the claim by exactly one.
-    value: EXTERNAL_DATABASE_TYPES.length,
-    unit: "database engines",
-    detail: "one client, one workspace, every one of them",
-  },
-  {
-    key: "channels",
-    value: LIVE_CHANNELS.length,
-    unit: "install channels",
-    detail: DEPLOY_GROUP_ORDER.map((group) => DEPLOY_GROUP_LABELS[group]).join(", "),
-  },
-  {
-    key: "agent",
-    value: AGENT_MODES.length,
-    unit: "agent modes",
-    detail: AGENT_MODES.map((mode) => `${mode.label} ${mode.detail}`).join(" · "),
-  },
-];
+export function heroClaims(
+  catalog: LoginCatalogFacts,
+): readonly { key: string; value: number; unit: string; detail: string }[] {
+  const modes = agentModes(catalog.agentExecutionEngines);
+  return [
+    {
+      key: "engines",
+      // The served engines whose location is external, not the showcase length. The two
+      // differ by one and the one is the embedded store: it is a provider this app carries,
+      // not a database anyone points us at, so counting it here claimed one external engine
+      // more than the product has and put this page one out of step with the number
+      // README.md publishes. The pill for it stays - it is a provider the connection picker
+      // offers - marked as embedded so the reader can see why the pills outnumber the claim
+      // by exactly one.
+      value: catalog.databaseEngines,
+      unit: "database engines",
+      detail: "one client, one workspace, every one of them",
+    },
+    {
+      key: "channels",
+      value: LIVE_CHANNELS.length,
+      unit: "install channels",
+      detail: DEPLOY_GROUP_ORDER.map((group) => DEPLOY_GROUP_LABELS[group]).join(", "),
+    },
+    {
+      key: "agent",
+      value: modes.length,
+      unit: "agent modes",
+      detail: modes.map((mode) => `${mode.label} ${mode.detail}`).join(" · "),
+    },
+  ];
+}
 
 /**
  * The workstation and server operating systems, taken from `LIVE_PLATFORMS`.
@@ -85,8 +88,13 @@ export const HERO_CLAIMS: readonly { key: string; value: number; unit: string; d
 const OS_PLATFORM_LABELS: Record<string, string> = { linux: "Linux", macos: "macOS", windows: "Windows" };
 const OS_PLATFORMS = LIVE_PLATFORMS.filter((platform) => platform in OS_PLATFORM_LABELS);
 
-export function HeroProof() {
-  const claims = HERO_CLAIMS;
+interface HeroProofProps {
+  /** The login page's engine facts, composed on the server from the served records. */
+  catalog: LoginCatalogFacts;
+}
+
+export function HeroProof({ catalog }: HeroProofProps) {
+  const claims = heroClaims(catalog);
 
   return (
     // `space-y-1`, and no wider: the agent claim's detail names every engine agent mode

@@ -49,7 +49,7 @@ export const CORE_GRANT_RECORDS: readonly GrantRecordEntry[] = [
     removedBy: [
       {
         milestone: "M7",
-        readers: ["src/components/login/hero-proof.tsx", "src/lib/agent/posture.ts"],
+        readers: ["src/lib/agent/posture.ts"],
       },
     ],
   },

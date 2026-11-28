@@ -2659,7 +2659,7 @@ export const AgentRail = React.memo(function AgentRail({
           (`hero-proof.tsx`), which IS different information. It was not taken: that claim
           describes both modes at once, for a visitor who has selected neither, and here
           one is selected — and reusing it would mean exporting the hero's private
-          `AGENT_MODES` out of a module that also pulls in the distribution and showcase
+          `agentModes` out of a module that also pulls in the distribution and showcase
           catalogs, for a sentence about the mode the user did not pick.
         */}
 

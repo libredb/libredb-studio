@@ -1,5 +1,6 @@
 import "../setup-dom";
 import React from "react";
+import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import {
@@ -42,7 +43,7 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
 function renderLogin() {
   const user = userEvent.setup();
-  const result = render(<LoginForm authProvider="local" passkey={null} />);
+  const result = render(<LoginForm authProvider="local" passkey={null} catalog={loginCatalogFacts()} />);
   const form = result.container.querySelector("form")!;
   const emailInput = result.container.querySelector('input[type="email"]')! as HTMLInputElement;
   const passwordInput = result.container.querySelector('input[type="password"]')! as HTMLInputElement;
@@ -344,7 +345,7 @@ describe("LoginPage showcase (issue #425)", () => {
   });
 
   function renderShowcase() {
-    return render(<LoginForm authProvider="local" passkey={null} />);
+    return render(<LoginForm authProvider="local" passkey={null} catalog={loginCatalogFacts()} />);
   }
 
   test("renders every configured engine label on both surfaces", () => {

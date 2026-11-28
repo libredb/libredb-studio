@@ -1,5 +1,6 @@
 import "../setup-dom";
 import React from "react";
+import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { setMockSearchParams, resetMockSearchParams } from "../helpers/mock-navigation";
 
 // next/navigation is mocked via the preloaded shared helper; search params are driven through setMockSearchParams.
@@ -51,7 +52,11 @@ describe("LoginPage (openshift mode)", () => {
 
   test("offers one OpenShift sign-in action and no password form or passkey", () => {
     const { getByText, getAllByText, container, queryByText } = render(
-      <LoginForm authProvider="openshift" passkey={{ origin: "https://studio.apps.example.com" }} />,
+      <LoginForm
+        authProvider="openshift"
+        passkey={{ origin: "https://studio.apps.example.com" }}
+        catalog={loginCatalogFacts()}
+      />,
     );
     expect(getAllByText("OpenShift").length).toBe(1);
     expect(getByText("Sign in with your OpenShift account")).not.toBeNull();
@@ -67,13 +72,13 @@ describe("LoginPage (openshift mode)", () => {
     const navigation = captureNavigation();
     try {
       const user = userEvent.setup();
-      const first = render(<LoginForm authProvider="openshift" passkey={null} />);
+      const first = render(<LoginForm authProvider="openshift" passkey={null} catalog={loginCatalogFacts()} />);
       await user.click(first.getByText("Sign in with OpenShift"));
       expect(navigation.location.href).toBe("/api/auth/openshift/login");
       expect(first.queryByText("Redirecting...")).not.toBeNull();
       first.unmount();
       setMockSearchParams(new URLSearchParams({ next: "/admin?tab=audit" }));
-      const second = render(<LoginForm authProvider="openshift" passkey={null} />);
+      const second = render(<LoginForm authProvider="openshift" passkey={null} catalog={loginCatalogFacts()} />);
       await user.click(second.getByText("Sign in with OpenShift"));
       expect(navigation.location.href).toBe("/api/auth/openshift/login?next=%2Fadmin%3Ftab%3Daudit");
     } finally {
@@ -84,7 +89,9 @@ describe("LoginPage (openshift mode)", () => {
   test("each code shows its own sentence", () => {
     for (const [code, message] of Object.entries(MESSAGES)) {
       setMockSearchParams(new URLSearchParams(`error=${code}`));
-      const { getByText, unmount } = render(<LoginForm authProvider="openshift" passkey={null} />);
+      const { getByText, unmount } = render(
+        <LoginForm authProvider="openshift" passkey={null} catalog={loginCatalogFacts()} />,
+      );
       expect(getByText(message), code).not.toBeNull();
       unmount();
     }
@@ -93,7 +100,9 @@ describe("LoginPage (openshift mode)", () => {
   test("an unknown code shows the generic sentence and never echoes the query", () => {
     for (const code of ["oidc_failed", "constructor", "ClientError: only requests to HTTPS are allowed"]) {
       setMockSearchParams(new URLSearchParams({ error: code }));
-      const { getByText, container, unmount } = render(<LoginForm authProvider="openshift" passkey={null} />);
+      const { getByText, container, unmount } = render(
+        <LoginForm authProvider="openshift" passkey={null} catalog={loginCatalogFacts()} />,
+      );
       expect(getByText(MESSAGES.openshift_failed)).not.toBeNull();
       expect(container.textContent).not.toContain("ClientError");
       unmount();
@@ -101,7 +110,7 @@ describe("LoginPage (openshift mode)", () => {
   });
 
   test("no error, no message", () => {
-    const { queryByText } = render(<LoginForm authProvider="openshift" passkey={null} />);
+    const { queryByText } = render(<LoginForm authProvider="openshift" passkey={null} catalog={loginCatalogFacts()} />);
     expect(queryByText(MESSAGES.openshift_failed)).toBeNull();
   });
 });
