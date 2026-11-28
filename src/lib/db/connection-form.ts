@@ -33,8 +33,12 @@ import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
 import {
+  BODY_CONNECTION_FIELDS,
+  type BodyFieldValues,
+  bodyFieldDescriptor,
   CONNECTION_FIELD_DESCRIPTORS,
   CONNECTION_FIELDS,
+  initialFieldValues,
   type ConnectionField,
   type FieldPlacement,
   type PlaceableField,
@@ -693,6 +697,27 @@ export const RABBITMQ_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, stri
   "rabbitmq",
   "fieldHints",
 );
+
+/**
+ * The values a new form of `config` holds when its engine is chosen: the empty box for every field, except a select
+ * the engine takes whose control offers no None choice, which starts at a value the engine declares, its absent value
+ * (`fieldDefaults`) where it declares one, else its first choice (`fieldOptions`, which the manifest schema holds to at
+ * least one). Such a select cannot draw the empty
+ * box, so the form holds the choice the select shows, and a save writes the value the dialog draws.
+ */
+export function connectionFieldStarts(
+  config: Pick<ConnectionFormSpec, "connectionFields" | "fieldOptions" | "fieldDefaults">,
+): BodyFieldValues {
+  const starts = initialFieldValues();
+  for (const field of BODY_CONNECTION_FIELDS) {
+    const { control } = bodyFieldDescriptor(field);
+    const choices = config.fieldOptions?.[field];
+    if (control.kind !== "select" || control.offerNone || choices === undefined) continue;
+    if (!config.connectionFields.includes(field)) continue;
+    starts[field] = config.fieldDefaults?.[field] ?? choices[0].value;
+  }
+  return starts;
+}
 
 /** Whether the dialog offers the SSL / TLS panel for the form `config`: false only where it says `showSslPanel: false`. */
 export function sslPanelOffered(config: Pick<ConnectionFormSpec, "showSslPanel">): boolean {

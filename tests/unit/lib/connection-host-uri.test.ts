@@ -1,5 +1,11 @@
 import { describe, test, expect } from "bun:test";
-import { parseHostUri, tlsModeAfterScheme, type HostUriResult, type HostUriScheme } from "@/lib/connection-host-uri";
+import {
+  parseHostUri,
+  tlsModeAfterScheme,
+  withDeclaredTls,
+  type HostUriResult,
+  type HostUriScheme,
+} from "@/lib/connection-host-uri";
 import { validateHost, validatePort } from "@/lib/db/http/endpoint";
 import type { SSLMode } from "@/lib/types";
 
@@ -162,6 +168,7 @@ describe("parseHostUri against validateHost and validatePort", () => {
 });
 
 describe("tlsModeAfterScheme", () => {
+  const EVERY_MODE: readonly SSLMode[] = ["disable", "require", "verify-system", "verify-ca", "verify-full"];
   const CASES: [HostUriScheme, SSLMode | undefined, SSLMode | undefined][] = [
     ["https", undefined, "verify-system"],
     ["https", "disable", "verify-system"],
@@ -175,6 +182,43 @@ describe("tlsModeAfterScheme", () => {
     ["http", "verify-full", "verify-full"],
   ];
   test.each(CASES)("%s over %p gives %p, never a lower mode", (scheme, current, expected) => {
-    expect(tlsModeAfterScheme(scheme, current)).toBe(expected);
+    expect(tlsModeAfterScheme(scheme, current, EVERY_MODE)).toBe(expected);
+  });
+
+  test("https raises to the weakest verifying mode the engine declares, never to one it does not", () => {
+    expect(tlsModeAfterScheme("https", "disable", ["disable", "verify-full"])).toBe("verify-full");
+    expect(tlsModeAfterScheme("https", undefined, ["verify-full", "verify-ca"])).toBe("verify-ca");
+    expect(tlsModeAfterScheme("https", "disable", ["disable", "require", "verify-system"])).toBe("verify-system");
+  });
+
+  test("an engine that declares no verifying mode has no mode to raise to, which is a caller's defect", () => {
+    expect(() => tlsModeAfterScheme("https", "disable", ["disable", "require"])).toThrow(
+      "tlsModeAfterScheme: the engine declares no TLS mode that verifies the server, so an https address must have been refused (withDeclaredTls)",
+    );
+    expect(tlsModeAfterScheme("http", "disable", ["disable", "require"])).toBe("disable");
+  });
+});
+
+describe("withDeclaredTls", () => {
+  const ADDRESS = parseHostUri("https://vault.acme.example:9443", BOTH);
+
+  test("an https address is refused for an engine that declares no mode verifying the server", () => {
+    expect(withDeclaredTls(ADDRESS, ["disable", "require"])).toEqual({
+      kind: "refused",
+      reason: "tls",
+      sentence:
+        "This connection type declares no SSL mode that verifies the server, so Host takes no https:// address: enter the host and port, and choose the SSL mode under SSL / TLS.",
+    });
+    expect(withDeclaredTls(ADDRESS, [])).toMatchObject({ kind: "refused", reason: "tls" });
+  });
+
+  test("every other result is given back as it is", () => {
+    expect(withDeclaredTls(ADDRESS, ["disable", "verify-full"])).toBe(ADDRESS);
+    const plain = parseHostUri("http://vault.acme.example:9443", BOTH);
+    expect(withDeclaredTls(plain, ["disable"])).toBe(plain);
+    const host = parseHostUri("vault.acme.example", BOTH);
+    expect(withDeclaredTls(host, [])).toBe(host);
+    const refusedAddress = parseHostUri("https://u@vault.acme.example", BOTH);
+    expect(withDeclaredTls(refusedAddress, [])).toBe(refusedAddress);
   });
 });

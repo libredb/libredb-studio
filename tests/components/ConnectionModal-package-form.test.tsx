@@ -92,6 +92,24 @@ describe("ConnectionModal: a provider package's engine", () => {
     expect(screen.getByText("Realm")).toBeDefined();
   });
 
+  test("a select left at None draws the fields its declared absent value shows, as the save reads it", () => {
+    chooseAcmeForm();
+    expect((document.getElementById("saslMechanism") as HTMLSelectElement).value).toBe("");
+    expect(drawnBoxes()).toEqual(["host", "port", "saslMechanism", "user", "password", "database"]);
+  });
+
+  test("an https address in the Host box presses a TLS mode the engine declares", () => {
+    chooseAcmeForm();
+    fireEvent.input(input("host"), {
+      target: { value: "https://vault.acme.example:9443" },
+      inputType: "insertFromPaste",
+    });
+    // The panel opens for the raised mode, and its hint is the chosen mode's.
+    expect(screen.getByTestId("ssl-mode-hint").textContent).toBe(
+      "Encrypts and verifies the chain against the CA certificate below, and that it names the host you typed.",
+    );
+  });
+
   test("the SSL panel offers exactly the engine's declared TLS modes", () => {
     chooseAcmeForm();
     fireEvent.click(screen.getByRole("button", { name: /SSL \/ TLS/ }));

@@ -14,7 +14,7 @@ import { useConnectionForm } from "@/hooks/use-connection-form";
 import { engineConnectionForm } from "@/lib/db-ui-config";
 import type { DatabaseConnection } from "@/lib/types";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withDialogFacts } from "../helpers/package-catalog";
+import { type EditableEngine, withDialogFacts } from "../helpers/package-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 const PACKAGE_ENGINE = "acmeform";
@@ -22,8 +22,46 @@ const CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: w
 const UNBOUND_PASSWORD_CHECK =
   "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.";
 
+/** The two lists of the planted engine's dialog these tests add an entry to. */
+type PlantedDialog = Record<string, unknown> & { options: unknown[]; shownWhen: unknown[] };
+
+/**
+ * The planted engine with a select of its own choices on `authMethod`, whose descriptor offers no None choice, and no
+ * absent value, since no condition reads it.
+ */
+function withSignInChoices(engine: EditableEngine): void {
+  withDialogFacts(engine);
+  const { connection } = engine;
+  const dialog = connection.dialog as PlantedDialog;
+  connection.fields = [...(connection.fields as string[]), "authMethod"];
+  connection.dialog = {
+    ...dialog,
+    options: [
+      ...dialog.options,
+      {
+        field: "authMethod",
+        choices: [
+          { value: "password", label: "Password" },
+          { value: "token", label: "Token" },
+        ],
+      },
+    ],
+  };
+}
+const SIGN_IN_CATALOG = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: withSignInChoices }).client;
+
+/** `withSignInChoices` with the Sign-in select drawn only while the SASL mechanism is the key file. */
+function withConditionedSignIn(engine: EditableEngine): void {
+  withSignInChoices(engine);
+  const dialog = engine.connection.dialog as PlantedDialog;
+  engine.connection.dialog = {
+    ...dialog,
+    shownWhen: [...dialog.shownWhen, { field: "authMethod", when: { field: "saslMechanism", equals: "keyfile" } }],
+  };
+}
+
 /** The hook over the planted catalog, its probe and its save recorded. */
-function renderForm() {
+function renderForm(catalog = CATALOG) {
   const sent: DatabaseConnection[] = [];
   const saved: DatabaseConnection[] = [];
   const onTestConnection = mock(async (connection: DatabaseConnection) => {
@@ -41,7 +79,7 @@ function renderForm() {
         editConnection: null,
         onTestConnection,
       }),
-    { catalog: CATALOG },
+    { catalog },
   );
   return { ...view, sent, saved, onTestConnection };
 }
@@ -82,6 +120,48 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ type: PACKAGE_ENGINE, host: "acme.example", port: 7443 });
     expect(JSON.stringify(sent[0])).not.toContain(secret);
+  });
+
+  test("an https address raises SSL mode only to a mode the engine declares, and Test sends that mode", async () => {
+    const { result, sent } = renderForm();
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    expect(result.current.sslMode).toBe("disable");
+    act(() => result.current.setHost("https://vault.acme.example:9443"));
+    await act(async () => {
+      await result.current.handleTestConnection();
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ host: "vault.acme.example", port: 9443, ssl: { mode: "verify-full" } });
+    expect(engineConnectionForm(CATALOG, PACKAGE_ENGINE).tlsModes.some((mode) => mode === sent[0].ssl?.mode)).toBe(
+      true,
+    );
+
+    act(() => result.current.settleHost());
+    expect(result.current.sslMode).toBe("verify-full");
+  });
+
+  test("a select with no None choice starts at the engine's first declared choice, and Test sends that choice", async () => {
+    const { result, sent } = renderForm(SIGN_IN_CATALOG);
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    expect(result.current.fieldValues.authMethod).toBe("password");
+    await act(async () => {
+      await result.current.handleTestConnection();
+    });
+    expect(sent).toHaveLength(1);
+    // The connection type names only Snowflake's sign-in values, so the sent record is read as data.
+    const sentRecord: Record<string, unknown> = { ...sent[0] };
+    expect(sentRecord.authMethod).toBe("password");
+  });
+
+  test("a select with no None choice hidden by its condition goes back to its start, not to an empty box", () => {
+    const catalog = plantedClientCatalog([PACKAGE_ENGINE], [], { [PACKAGE_ENGINE]: withConditionedSignIn }).client;
+    const { result } = renderForm(catalog);
+    act(() => result.current.setType(PACKAGE_ENGINE));
+    act(() => result.current.setFieldValue("saslMechanism", "keyfile"));
+    act(() => result.current.setFieldValue("authMethod", "token"));
+    expect(result.current.fieldValues.authMethod).toBe("token");
+    act(() => result.current.setFieldValue("saslMechanism", "secret"));
+    expect(result.current.fieldValues.authMethod).toBe("password");
   });
 
   test("a package engine's declared paste is never read and its formats never named", () => {

@@ -166,6 +166,7 @@ Every placeable field an engine takes, the schema's `placeableFieldName`, is pla
 
 Every select field an engine takes, the schema's `selectFieldName`, declares its choices in the order the dialog lists them, each with the value saved and the label drawn, no two sharing a value.
 Only a select field declares choices.
+A select the dialog draws without a None choice starts at its field's declared absent value, else at its first choice.
 
 ### M-28 (normative): The dialog's order
 
@@ -176,6 +177,7 @@ Fields the order leaves out are drawn after it, and `null` keeps the dialog's ow
 
 An engine that takes a `host` field may list in `connection.hostUriSchemes` the schemes, `http` or `https`, of an address pasted into its Host box, which the dialog splits into host and port.
 The list's order is the order the box's refusal names them in.
+An `https` address raises an SSL mode that is off to the weakest verifying mode the engine declares, and the dialog refuses an `https` address where the engine declares none.
 
 ### M-30 (normative): Credential warnings
 

@@ -234,6 +234,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/engine-declarations.test.ts": [
         "the placeable fields are PLACEABLE_FIELDS and the select fields are those the descriptors draw as a select",
       ],
+      "tests/unit/lib/db/connection-form-of.test.ts": [
+        "a select with no None choice starts at its declared absent value, before its first choice",
+        "with no absent value it starts at the first declared choice",
+      ],
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "a select with no None choice starts at the engine's first declared choice, and Test sends that choice",
+      ],
     },
     schema: ["/$defs/selectFieldName", "/$defs/fieldOptions"],
   },
@@ -252,6 +259,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "URI schemes on an engine without a host field are refused as host-uri-schemes-without-host",
       ],
       "tests/unit/db/engine-declarations.test.ts": ["connection.hostUriSchemes is the form's hostAcceptsUri, in order"],
+      "tests/unit/lib/connection-host-uri.test.ts": [
+        "https raises to the weakest verifying mode the engine declares, never to one it does not",
+        "an https address is refused for an engine that declares no mode verifying the server",
+      ],
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "an https address raises SSL mode only to a mode the engine declares, and Test sends that mode",
+      ],
     },
     schema: ["/$defs/hostUriScheme"],
   },

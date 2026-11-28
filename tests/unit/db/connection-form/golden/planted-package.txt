@@ -23,6 +23,8 @@ label[for=saslMechanism] "SASL Mechanism"
 select#saslMechanism placeholder=none describedby=none
 label[for=user] "Username"
 input#user type=none placeholder="user" describedby=none
+label[for=password] "Shared secret"
+input#password type="password" placeholder="***" describedby=none
 label[for=database] "Vault"
 input#database type=none placeholder="main" describedby="database-hint"
 p#database-hint "The vault every statement opens."
@@ -56,6 +58,8 @@ label[for=saslMechanism] "SASL Mechanism"
 select#saslMechanism placeholder=none describedby=none
 label[for=user] "Username"
 input#user type=none placeholder="user" describedby=none
+label[for=password] "Shared secret"
+input#password type="password" placeholder="***" describedby=none
 label[for=database] "Vault"
 input#database type=none placeholder="main" describedby="database-hint"
 p#database-hint "The vault every statement opens."

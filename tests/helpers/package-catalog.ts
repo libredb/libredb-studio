@@ -404,7 +404,7 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
  * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
  * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
  * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
- * (on `saslMechanism`, whose descriptor offers None and holds no start of its own) and its absent value; a field shown
+ * (on `saslMechanism`, whose descriptor offers None, so a new form starts it at None) and its absent value; a field shown
  * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
  * and, by the very names Studio's own form table binds for its bundled engines, a named check on the shared secret, a
  * Host hint, a Host identity and an import, with a declared paste of the `acmeform://` form.

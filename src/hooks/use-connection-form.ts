@@ -23,7 +23,7 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import type { ConnectionFormSpec } from "@/lib/db/connection-form";
+import { connectionFieldStarts, type ConnectionFormSpec } from "@/lib/db/connection-form";
 import {
   BODY_CONNECTION_FIELDS,
   type BodyConnectionField,
@@ -36,7 +36,7 @@ import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import type { ImportedContext, ImportedField, ImportedSsl } from "@/lib/connection-import";
 import { databendNotAppliedNotice, parseConnectionString } from "@/lib/connection-string-parser";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
-import { parseHostUri, tlsModeAfterScheme, type HostUriResult } from "@/lib/connection-host-uri";
+import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
@@ -205,8 +205,9 @@ export const CONNECTION_FORM_DEFAULTS = {
   sshPassword: "",
   sshPrivateKey: "",
   sshPassphrase: "",
-  // Every field the dialog's one renderer draws, at its descriptor's start. A leftover credential, context or choice
-  // would reach the next connection, another server, as one nobody typed for it, so each is reset with the rest.
+  // Every field the dialog's one renderer draws, as the empty box; choosing an engine starts its form from
+  // `connectionFieldStarts`. A leftover credential, context or choice would reach the next connection, another server,
+  // as one nobody typed for it, so each is reset with the rest.
   ...initialFieldValues(),
 };
 
@@ -394,12 +395,13 @@ function connectionType(catalog: ClientCatalog, id: string): DatabaseType {
 }
 
 /**
- * The Host box's text read as an address, for an engine that declares `hostAcceptsUri`; a host for every other
+ * The Host box's text read as an address, for an engine that declares `hostAcceptsUri`, with an `https://` address
+ * refused where the engine declares no TLS mode verifying the server (`withDeclaredTls`); a host for every other
  * engine, whose box keeps whatever is typed, as it always has.
  */
 function readHostBox(config: ConnectionFormSpec, text: string): HostUriResult {
   const schemes = hostUriSchemes(config);
-  return schemes.length === 0 ? { kind: "host" } : parseHostUri(text, schemes);
+  return schemes.length === 0 ? { kind: "host" } : withDeclaredTls(parseHostUri(text, schemes), config.tlsModes);
 }
 
 /**
@@ -701,9 +703,13 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const applyFieldValue = useCallback(
     (forType: string, field: BodyConnectionField, value: string) => {
       setField(field, value);
-      for (const [shown, condition] of Object.entries(formOf(forType).fieldShownWhen ?? {})) {
+      const config = formOf(forType);
+      const starts = connectionFieldStarts(config);
+      for (const [shown, condition] of Object.entries(config.fieldShownWhen ?? {})) {
         if (condition.field !== field || condition.equals === value) continue;
         resetField(shown as keyof ConnectionFormDefaults);
+        // A select with no None choice goes back to its start rather than to an empty box it cannot draw.
+        if (isBodyConnectionField(shown) && starts[shown] !== "") setField(shown, starts[shown]);
       }
     },
     [setField, resetField, formOf],
@@ -793,7 +799,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       }
       // Every drawn field overwritten, not set only where the connection carries it: a connection that carries no
       // value for a field must show the field's start, or the previously edited connection's value is saved onto it.
-      const loaded = initialFieldValues();
+      const loaded = connectionFieldStarts(formOf(editConnection.type));
       for (const field of BODY_CONNECTION_FIELDS) loaded[field] = editConnection[field] ?? loaded[field];
       setFieldValues(loaded);
       revealAdvanced(editConnection.type, loaded);
@@ -890,6 +896,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const startNewTarget = useCallback(
     (next: string, nextHost: string) => {
       for (const key of TARGET_SCOPED_FIELDS) resetField(key);
+      setFieldValues(connectionFieldStarts(formOf(next)));
       setType(next);
       setHost(nextHost);
       setPort(formOf(next).defaultPort);
@@ -941,7 +948,8 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
 
   /** Fills Host, Port and SSL Mode from an accepted address, or shows the refusal of a refused one. */
   const splitHostAddress = (text: string) => {
-    const hostBox = readHostBox(formOf(chosenType(type)), text);
+    const config = formOf(chosenType(type));
+    const hostBox = readHostBox(config, text);
     if (hostBox.kind === "host") return;
     if (hostBox.kind === "refused") {
       showHostRefusal(hostBox.sentence);
@@ -949,7 +957,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     }
     setHost(hostBox.host);
     setPort(String(hostBox.port));
-    const mode = tlsModeAfterScheme(hostBox.scheme, sslMode) ?? sslMode;
+    const mode = tlsModeAfterScheme(hostBox.scheme, sslMode, config.tlsModes) ?? sslMode;
     if (mode !== sslMode) {
       setSSLMode(mode);
       setShowSSL(true);
@@ -971,7 +979,9 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     // reaches this point (`validateHostAddress`).
     const hostBox = readHostBox(config, host);
     const address = hostBox.kind === "uri" ? hostBox : undefined;
-    const effectiveSslMode = address ? (tlsModeAfterScheme(address.scheme, sslMode) ?? sslMode) : sslMode;
+    const effectiveSslMode = address
+      ? (tlsModeAfterScheme(address.scheme, sslMode, config.tlsModes) ?? sslMode)
+      : sslMode;
     const sslConfig: SSLConfig | undefined =
       effectiveSslMode !== "disable"
         ? {
@@ -1485,15 +1495,15 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       setSkipObjectScan(kept.skipObjectScan);
       setQueryTimeout(kept.queryTimeout);
       setPort(formOf(engine).defaultPort);
-      const imported = initialFieldValues();
+      const imported = connectionFieldStarts(formOf(engine));
       for (const [field, value] of entry.fields) {
         if (isBodyConnectionField(field)) {
-          setField(field, value);
           imported[field] = value;
         } else {
           importSetters[field](value);
         }
       }
+      setFieldValues(imported);
       revealAdvanced(engine, imported);
       const ssl = entry.ssl;
       if (ssl?.mode !== undefined) {
@@ -1522,7 +1532,6 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
       queryTimeout,
       resetConnectionFields,
       importSetters,
-      setField,
       revealAdvanced,
       formOf,
     ],

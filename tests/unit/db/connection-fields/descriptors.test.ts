@@ -14,6 +14,7 @@ import {
   type ConnectionField,
   initialFieldValues,
   savedFieldValue,
+  savedFieldValues,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import type { DatabaseType } from "@/lib/types";
@@ -82,13 +83,23 @@ describe("what a field's descriptor says about its value", () => {
     expect(([...BODY_CONNECTION_FIELDS] as string[]).sort()).toEqual(body);
   });
 
-  test("starts every drawn field empty, but a select that has no None choice at its first choice", () => {
+  test("starts every drawn field empty, since a select's start is the engine's (connectionFieldStarts)", () => {
     const initial = initialFieldValues();
-    expect(initial.authMethod).toBe("keypair");
     for (const field of BODY_CONNECTION_FIELDS) {
-      if (field === "authMethod") continue;
       expect({ field, value: initial[field] }).toEqual({ field, value: "" });
     }
+  });
+
+  test("reads the form's values as a save writes them, each field a save leaves out absent", () => {
+    const values = { ...initialFieldValues(), saslMechanism: "", authMethod: "", region: " ", location: " eu " };
+    expect(savedFieldValues(values)).toEqual({
+      ...Object.fromEntries(
+        BODY_CONNECTION_FIELDS.filter((field) => savedFieldValue(field, "") === "").map((field) => [field, ""]),
+      ),
+      region: " ",
+      location: "eu",
+    });
+    expect(savedFieldValues(values)).not.toHaveProperty("saslMechanism");
   });
 
   test("hands out a fresh record each time, so one form cannot change another's start", () => {

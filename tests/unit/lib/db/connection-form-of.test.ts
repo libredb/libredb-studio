@@ -13,9 +13,11 @@ import {
   type ConnectionFormFunctions,
   type ConnectionFormSpec,
   composeServedForm,
+  connectionFieldStarts,
   connectionFormOf,
   sslPanelOffered,
 } from "@/lib/db/connection-form";
+import { initialFieldValues } from "@/lib/db/connection-fields";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import type { DatabaseType } from "@/lib/types";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
@@ -175,5 +177,50 @@ describe("sslPanelOffered", () => {
   test("the panel is offered unless the form says showSslPanel: false", () => {
     expect(sslPanelOffered({})).toBe(true);
     expect(sslPanelOffered({ showSslPanel: false })).toBe(false);
+  });
+});
+
+describe("connectionFieldStarts", () => {
+  test("a select with no None choice starts at its declared absent value, before its first choice", () => {
+    expect(connectionFieldStarts(CONNECTION_FORM.snowflake)).toEqual({
+      ...initialFieldValues(),
+      authMethod: "keypair",
+    });
+    expect(
+      connectionFieldStarts({
+        connectionFields: ["authMethod"],
+        fieldOptions: {
+          authMethod: [
+            { value: "password", label: "Password" },
+            { value: "token", label: "Token" },
+          ],
+        },
+        fieldDefaults: { authMethod: "token" },
+      }).authMethod,
+    ).toBe("token");
+  });
+
+  test("with no absent value it starts at the first declared choice", () => {
+    const starts = connectionFieldStarts({
+      connectionFields: ["host", "authMethod"],
+      fieldOptions: {
+        authMethod: [
+          { value: "password", label: "Password" },
+          { value: "token", label: "Token" },
+        ],
+      },
+    });
+    expect(starts).toEqual({ ...initialFieldValues(), authMethod: "password" });
+  });
+
+  test("a select offering None, a select the engine does not take and every other field start empty", () => {
+    expect(connectionFieldStarts(connectionFormOf(plantedEngine()))).toEqual(initialFieldValues());
+    expect(
+      connectionFieldStarts({
+        connectionFields: ["host"],
+        fieldOptions: { authMethod: [{ value: "password", label: "Password" }] },
+      }),
+    ).toEqual(initialFieldValues());
+    expect(Object.values(initialFieldValues()).every((value) => value === "")).toBe(true);
   });
 });

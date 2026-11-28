@@ -39,7 +39,7 @@ import {
   sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import type { BodyConnectionField } from "@/lib/db/connection-fields";
+import { type BodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import {
   ConnectionFieldControl,
@@ -761,9 +761,10 @@ function ChosenEngineForm({ type, form }: { readonly type: string; readonly form
    * The body's rows, from the engine's declared fields and their descriptors (src/lib/db/connection-field-layout.ts):
    * the dialog draws the address row itself and maps every other field through the one renderer, so it never asks
    * whether this engine takes a given field. A field shown under a condition (`fieldShownWhen`) is drawn while the
-   * form's own values meet it, the rule `buildConnection` writes by.
+   * form's values as a save writes them meet it (`savedFieldValues`), the rule `buildConnection` writes by, so a select
+   * left at None reads as its declared absent value in the dialog as in the saved connection.
    */
-  const layout = connectionFormLayout(uiConfig, fieldValues);
+  const layout = connectionFormLayout(uiConfig, savedFieldValues(fieldValues));
   const takesInsecureAuthConsent = layout.takesInsecureAuthConsent;
   /** Whether this engine takes an SSH tunnel: Studio's grant, read from the engine's entry in the page's catalog. */
   const offersTunnel = offersSshTunnel(engineCatalog, type);
