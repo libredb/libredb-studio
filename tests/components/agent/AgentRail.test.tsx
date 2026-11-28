@@ -6231,6 +6231,24 @@ describe("AgentRail", () => {
     });
 
     describe("the engine notice", () => {
+      test("the agent rail names the engine by its catalog entry's display name", () => {
+        // A copy of the bundled catalog whose Apache Spark entry carries a display name marked at run time: the rail names
+        // the engine by what the page's catalog serves, never by a table of Studio's.
+        const marker = `Acme engine ${crypto.randomUUID()}`;
+        const bundled = bundledClientCatalog();
+        const catalog = {
+          ...bundled,
+          engines: bundled.engines.map((engine) =>
+            engine.id === "spark" ? { ...engine, client: { ...engine.client, displayName: marker } } : engine,
+          ),
+        };
+        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />, { catalog });
+        fireEvent.click(view.getByTestId("agent-mode-agent"));
+        const notice = view.getByTestId("agent-engine-unsupported-notice").textContent ?? "";
+        expect(notice).toContain(marker);
+        expect(notice).not.toContain(getDBConfig("spark").label);
+      });
+
       test("agent mode on an engine with no read-only statement path is told, before Start", () => {
         const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="spark" />);
         fireEvent.click(view.getByTestId("agent-mode-agent"));
