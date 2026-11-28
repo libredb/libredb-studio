@@ -1,6 +1,6 @@
 /**
- * The connection import a type may declare on its `CONNECTION_FORM` entry in src/lib/db/connection-form.ts
- * (`connectionImport`): the label of the connection dialog's import action and a loader of the parser that reads a
+ * The connection import an engine's connection form may hold (`connectionImport` in src/lib/db/connection-form.ts),
+ * where its declaration names an importer Studio's own function table binds for it: the label of the connection dialog's import action and a loader of the parser that reads a
  * pasted text into entries the dialog can fill the form from. The dialog calls `load` only when the import opens, so
  * the parser and what it imports reach the browser only then.
  *

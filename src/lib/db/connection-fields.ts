@@ -206,8 +206,6 @@ export type ConnectionFieldDescriptor =
       readonly slot: "body";
       /** Whether and how a save writes the field's value to the connection property of the same name. */
       readonly save: ConnectionFieldSave;
-      /** The value a new form holds; absent, the empty box. */
-      readonly initial?: string;
       readonly label: string;
       /** The dialog's own example; absent, the box has no placeholder and an engine's declared one is not read. */
       readonly placeholder?: string;
@@ -258,11 +256,11 @@ const CONNECTION_FIELD_DESCRIPTOR_ROWS = {
     icon: "key",
     control: { kind: "select", offerNone: true },
   },
-  // Always saved, so a saved connection says how it signs in; a new form offers the key pair first.
+  // Always saved, so a saved connection says how it signs in; a new form starts at the engine's declared start
+  // (`connectionFieldStarts` in ./connection-form), since the select offers no None choice.
   authMethod: {
     slot: "body",
     save: "always",
-    initial: "keypair",
     label: "Sign-in",
     icon: "key",
     control: { kind: "select", offerNone: false },
@@ -456,11 +454,13 @@ export function isBodyConnectionField(name: string): name is BodyConnectionField
 /** The value of each field the renderer draws, as the form holds it: text, whatever the control. */
 export type BodyFieldValues = { [F in BodyConnectionField]: string };
 
-/** A new form's value of every field the renderer draws, as a fresh record. */
+/**
+ * Every field the renderer draws holding the empty box, as a fresh record: the form's values with no engine chosen. A
+ * chosen engine's form starts from `connectionFieldStarts` (./connection-form), which also starts each select that
+ * offers no None choice at a value the engine declares.
+ */
 export function initialFieldValues(): BodyFieldValues {
-  return Object.fromEntries(
-    BODY_CONNECTION_FIELDS.map((field) => [field, bodyFieldDescriptor(field).initial ?? ""]),
-  ) as BodyFieldValues;
+  return Object.fromEntries(BODY_CONNECTION_FIELDS.map((field) => [field, ""])) as BodyFieldValues;
 }
 
 /** What a save writes for a field the engine takes, by the field's `save` rule, or undefined where it writes nothing. */
@@ -475,6 +475,19 @@ export function savedFieldValue(field: BodyConnectionField, value: string): stri
     case "trimmed":
       return value.trim() === "" ? undefined : value.trim();
   }
+}
+
+/**
+ * The form's values as a save writes them (`savedFieldValue`), each field a save leaves out absent: the values the
+ * dialog's layout reads, so a field shown under a condition is drawn exactly where the save writes it.
+ */
+export function savedFieldValues(values: BodyFieldValues): Partial<Record<BodyConnectionField, string>> {
+  const saved: Partial<Record<BodyConnectionField, string>> = {};
+  for (const field of BODY_CONNECTION_FIELDS) {
+    const value = savedFieldValue(field, values[field]);
+    if (value !== undefined) saved[field] = value;
+  }
+  return saved;
 }
 
 /**

@@ -24,7 +24,7 @@ import { SEED_ONLY_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { catalogChoice } from "@/lib/db/catalog-scope";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { isFileBased } from "@/lib/db-ui-config";
+import { getDBConfig, isFileBased } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
@@ -722,7 +722,7 @@ describe("the legacy rows' local-file engines", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
     "%s: the legacy row answers what the connection form's file path declares",
     (type) => {
-      expect(opensLocalFile[type]).toBe(isFileBased(type));
+      expect(opensLocalFile[type]).toBe(isFileBased(getDBConfig(type)));
     },
   );
 

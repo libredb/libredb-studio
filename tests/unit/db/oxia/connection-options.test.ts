@@ -706,7 +706,9 @@ describe("the Data servers position, the dialog's hints and labels, and the cred
   test("a token with no expiry gets the record's credential warning, and a seed without a token is not refused", () => {
     const message = CREDENTIAL_WARNINGS.oxia?.[0]?.message ?? "";
     expect(message).not.toBe("");
-    expect(credentialWarningFor("oxia", { password: noExpiryToken() })).toBe(`Credential warning: ${message}`);
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.oxia ?? [], { password: noExpiryToken() })).toBe(
+      `Credential warning: ${message}`,
+    );
     expect(readOnlySeedRefusal("oxia", { password: "" })).toBeUndefined();
   });
 });

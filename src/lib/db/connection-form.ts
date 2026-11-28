@@ -16,9 +16,14 @@
  * with is a copy of the provider's, held to it by tests/unit/lib/db-ui-config.test.ts, since the dialog may not import
  * provider modules.
  *
+ * The connection dialog draws a form composed the same way from the chosen engine's entry in the page's engine catalog
+ * (`connectionFormOf`, read through `engineConnectionForm` in src/lib/db-ui-config.ts), for a bundled engine and a
+ * provider package's engine alike; that composition binds a named function only from the row Studio's table holds for
+ * the engine (`catalogBinding`), so a package's engine binds none (docs/providers/CONTRACT.md, clause M-32).
+ *
  * UI-free: nothing here imports `react`, `lucide-react` or a module under src/components/, so a bundle with no React
- * can load it. The web dialog reads it through `DB_UI_CONFIG` (src/lib/db-ui-config.ts), which adds each engine's icon
- * and colour to its entry here; the VS Code extension's child reads only a pasted connection's label here
+ * can load it. `DB_UI_CONFIG` (src/lib/db-ui-config.ts) adds each bundled engine's icon and colour to its entry here;
+ * the VS Code extension's child reads only a pasted connection's label here
  * (`connection/parse`), and its `engines/list` reads each served engine record's client facts instead.
  * tests/unit/lib/db/connection-form.test.ts holds both: the run-time import graph, and `DB_UI_CONFIG` as this table
  * plus an icon and a colour.
@@ -28,15 +33,19 @@ import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
 import {
+  BODY_CONNECTION_FIELDS,
+  type BodyFieldValues,
+  bodyFieldDescriptor,
   CONNECTION_FIELD_DESCRIPTORS,
   CONNECTION_FIELDS,
+  initialFieldValues,
   type ConnectionField,
   type FieldPlacement,
   type PlaceableField,
 } from "@/lib/db/connection-fields";
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
-import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
+import type { ClientFactsEntry, ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
 import {
   snowflakeAccountRefusal,
   snowflakeHostHint,
@@ -44,7 +53,7 @@ import {
 } from "@/lib/db/providers/sql/snowflake/account-host";
 import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
 import { typeIdRow } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
+import type { DatabaseType, SSLMode } from "@/lib/types";
 
 /** What the connection dialog reads for one engine, apart from the icon and colour `DB_UI_CONFIG` adds. */
 export interface ConnectionFormSpec {
@@ -145,9 +154,14 @@ export interface ConnectionFormSpec {
   /**
    * `false` where the engine's declaration lists no TLS mode (`connection.tls.modes` empty), since its endpoint fixes
    * its own TLS, so an SSL mode would be read by nothing. Absent means the dialog offers the panel. Read through
-   * `offersSslPanel`, never directly.
+   * `sslPanelOffered` (or `offersSslPanel` by type), never directly.
    */
   showSslPanel?: false;
+  /**
+   * The TLS modes the engine's provider takes, in the order its declaration lists them (`connection.tls.modes`): the
+   * modes the SSL panel offers, and none where the engine offers no panel.
+   */
+  tlsModes: readonly SSLMode[];
   /**
    * The schemes the connection dialog's Host box takes as a whole address, split into Host and Port on paste
    * and at save (src/lib/connection-host-uri.ts), absent meaning the box takes a host alone, as it always has.
@@ -156,10 +170,10 @@ export interface ConnectionFormSpec {
    */
   hostAcceptsUri?: readonly HostUriScheme[];
   /**
-   * The credentials this engine warns about, taken by reference from `CREDENTIAL_WARNINGS` in
-   * src/lib/db/credential-warnings.ts through a getter every entry is given below, and never written out in an
-   * entry, so the dialog's warning and the seed loader's refusal read one record. That module holds the data in a
-   * module of its own so the seed loader reads it without this form table.
+   * The credentials this engine warns about, present only where it declares at least one. A bundled entry of
+   * `CONNECTION_FORM` takes them by reference from `CREDENTIAL_WARNINGS` in src/lib/db/credential-warnings.ts through
+   * a getter, so the seed loader's refusal reads the same record; a form composed from a catalog entry
+   * (`connectionFormOf`) takes the entry's `connection.credentialWarnings`.
    */
   credentialWarnings?: readonly CredentialWarning[];
   /**
@@ -245,7 +259,7 @@ export const CONNECTION_FORM_FUNCTIONS: ConnectionFormFunctions = Object.freeze(
  * `field` as a field of Studio's connection dialog.
  *
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, such as a seed-only field,
- * which the SDK's validator already refuses in a dialog entry or a field rule of an admitted declaration.
+ * which the SDK's validator already refuses among an admitted declaration's fields, dialog entries and field rules.
  */
 function dialogField(id: string, field: FieldName): ConnectionField {
   if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) {
@@ -266,25 +280,60 @@ function perField<Entry extends { readonly field: FieldName }, Value>(
   return Object.freeze(Object.fromEntries(list.map((entry) => [dialogField(id, entry.field), read(entry)])));
 }
 
+/** A field rule's check, as `ruleOf` takes it bound. */
+type FieldCheck = NonNullable<ConnectionFieldRule["check"]>;
+
 /**
- * The form's Host text readers: `hostHint` and `hostIdentity`, each only where the entry names one, bound through
- * `functions`.
+ * How a composed form binds each function its entry names, slot by slot: a field rule's check (for the field it rules),
+ * the Host hint, the Host identity and the import's loader. A slot answering undefined binds nothing, and the form then
+ * has no such member.
  */
-function hostReaders(
-  id: DatabaseType,
-  entry: ConnectionFormEntry,
-  functions: ConnectionFormFunctions,
-): Pick<ConnectionFormSpec, "hostHint" | "hostIdentity"> {
+interface FormBinding {
+  readonly check: (field: ConnectionField, name: string) => FieldCheck;
+  readonly hostHint: (name: string) => ConnectionFormSpec["hostHint"];
+  readonly hostIdentity: (name: string) => ConnectionFormSpec["hostIdentity"];
+  readonly importer: (name: string) => ConnectionImportDeclaration["load"] | undefined;
+}
+
+/** `composeConnectionForm`'s binding: every name through `functions`, refused by name where it holds none. */
+function strictBinding(id: DatabaseType, functions: ConnectionFormFunctions): FormBinding {
   return {
-    ...(entry.hostHint === null ? {} : { hostHint: boundFunction(id, functions.hostHints, entry.hostHint) }),
-    ...(entry.hostIdentity === null
-      ? {}
-      : { hostIdentity: boundFunction(id, functions.hostIdentities, entry.hostIdentity) }),
+    check: (_field, name) => boundFunction(id, functions.checks, name),
+    hostHint: (name) => boundFunction(id, functions.hostHints, name),
+    hostIdentity: (name) => boundFunction(id, functions.hostIdentities, name),
+    importer: (name) => boundFunction(id, functions.importers, name),
   };
 }
 
-/** A field rule's check, as `ruleOf` takes it bound. */
-type FieldCheck = NonNullable<ConnectionFieldRule["check"]>;
+/**
+ * The function `table` holds for engine `id` under `name` where the table holds a row for the engine, or undefined where
+ * it holds none. A held row that lacks the name is refused by name (`boundFunction`): the row is Studio's own, so a name
+ * it lacks is a defect, never a reason to bind nothing.
+ */
+function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound | undefined {
+  // A table is keyed by engine ids of the closed union, so an id it holds as an own key is one of them.
+  return Object.hasOwn(table, id) ? boundFunction(id as DatabaseType, table, name) : undefined;
+}
+
+/**
+ * The binding of a form composed from a catalog entry (`connectionFormOf`). A slot binds a name only from the row
+ * `functions` holds for the engine at that slot, a name the row lacks refused by name. A slot whose table holds no row
+ * for the engine binds nothing, as docs/providers/CONTRACT.md, clause M-32, says of a provider package's engine: a
+ * field rule's named check answers `unboundCheckSentence` for a field holding a value, and the Host hint, the Host
+ * identity and the import are absent, so the dialog draws the static Host hint, reads a Host text's identity as the
+ * text trimmed and lower-cased, and offers no import. The decision is by row, not by where the engine comes from: every
+ * id a table holds is a bundled engine's, which admission refuses a package (clause C-100), so an admitted package's
+ * engine never has a row; and a bundled engine that named a function its table holds no row for would fail
+ * `CONNECTION_FORM`'s strict composition when this module loads.
+ */
+function catalogBinding(id: string, functions: ConnectionFormFunctions): FormBinding {
+  return {
+    check: (field, name) => heldRowFunction(id, functions.checks, name) ?? unboundCheck(field),
+    hostHint: (name) => heldRowFunction(id, functions.hostHints, name),
+    hostIdentity: (name) => heldRowFunction(id, functions.hostIdentities, name),
+    importer: (name) => heldRowFunction(id, functions.importers, name),
+  };
+}
 
 /** One declared field rule as the dialog checks it: its pattern compiled once, its check bound by `bind`. */
 function ruleOf(rule: FieldRule, bind: (name: string) => FieldCheck): ConnectionFieldRule {
@@ -306,15 +355,72 @@ function ruleOf(rule: FieldRule, bind: (name: string) => FieldCheck): Connection
   });
 }
 
+/** What a form is composed from besides its projected connection form: its fields and its connection string toggle. */
+interface FormMembers {
+  readonly entry: ConnectionFormEntry;
+  readonly fields: readonly ConnectionField[];
+  readonly offersUri: boolean;
+}
+
+/**
+ * Engine `id`'s form, composed from `members` with every named function bound by `bind`, not yet frozen and with no
+ * credential warnings, which each caller adds from its own source: the one composer of a bundled engine's form and a
+ * served engine's.
+ */
+function composedForm(id: string, { entry, fields, offersUri }: FormMembers, bind: FormBinding): ConnectionFormSpec {
+  const { dialog, defaults } = entry;
+  const fieldLabels = perField(id, dialog.labels, ({ text }) => text);
+  const fieldHints = perField(id, dialog.hints, ({ text }) => text);
+  const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text);
+  const fieldPlacement = perField(id, dialog.placement, ({ where }) => where);
+  const fieldRules = perField(id, entry.fieldRules, (rule) =>
+    ruleOf(rule, (name) => bind.check(dialogField(id, rule.field), name)),
+  );
+  const fieldOptions = perField(id, dialog.options, ({ choices }) => choices);
+  const fieldShownWhen = perField(id, dialog.shownWhen, ({ when }) =>
+    Object.freeze({ field: dialogField(id, when.field), equals: when.equals }),
+  );
+  const fieldDefaults = perField(id, dialog.absentValues, ({ value }) => value);
+  const hostHint = entry.hostHint === null ? undefined : bind.hostHint(entry.hostHint);
+  const hostIdentity = entry.hostIdentity === null ? undefined : bind.hostIdentity(entry.hostIdentity);
+  const load = entry.import === null ? undefined : bind.importer(entry.import.importer);
+  return {
+    label: entry.displayName,
+    defaultPort: defaults.port === undefined ? "" : String(defaults.port),
+    ...(defaults.host === undefined ? {} : { defaultHost: defaults.host }),
+    showConnectionStringToggle: offersUri,
+    connectionFields: fields,
+    ...(dialog.order === null
+      ? {}
+      : { dialogOrder: Object.freeze(dialog.order.map((field) => dialogField(id, field))) }),
+    ...(fieldLabels === undefined ? {} : { fieldLabels }),
+    ...(fieldHints === undefined ? {} : { fieldHints }),
+    ...(fieldPlaceholders === undefined ? {} : { fieldPlaceholders }),
+    ...(fieldPlacement === undefined ? {} : { fieldPlacement }),
+    ...(hostHint === undefined ? {} : { hostHint }),
+    ...(hostIdentity === undefined ? {} : { hostIdentity }),
+    ...(fieldRules === undefined ? {} : { fieldRules }),
+    ...(fieldOptions === undefined ? {} : { fieldOptions }),
+    ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
+    ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
+    ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
+    tlsModes: entry.tls.modes,
+    ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
+    ...(entry.import === null || load === undefined
+      ? {}
+      : { connectionImport: Object.freeze({ label: entry.import.label, load }) }),
+  };
+}
+
 /**
  * Engine `id`'s form entry, composed from `entry`, its projected connection form, and `functions`: the label is the
  * declared `displayName`; the default port the decimal text of `defaults.port`, or empty; the default host only where
  * declared; the connection string toggle `CONNECTION_FORM_URI_MODE`'s answer; the fields `CONNECTION_FIELDS`' row, by
  * reference; each per-field record built from its dialog list, keyed in field order, and only where the list is not
- * empty; each field rule's pattern compiled once; `showSslPanel: false` only where `tls` lists no mode; the Host
- * box's schemes only where it takes any; each named function bound through `functions`; and `credentialWarnings` a
- * getter onto `CREDENTIAL_WARNINGS`, so the dialog's warning and the seed loader's refusal read one record. The entry
- * and every record in it are frozen.
+ * empty; each field rule's pattern compiled once; `showSslPanel: false` only where `tls` lists no mode, and `tlsModes`
+ * the modes it lists; the Host box's schemes only where it takes any; each named function bound through `functions`;
+ * and `credentialWarnings` a getter onto `CREDENTIAL_WARNINGS`, so the dialog's warning and the seed loader's refusal
+ * read one record. The entry and every record in it are frozen.
  *
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot; naming
  * the engine and the field, for a dialog entry or a field rule of a field the connection dialog does not draw.
@@ -324,50 +430,70 @@ export function composeConnectionForm(
   entry: ConnectionFormEntry,
   functions: ConnectionFormFunctions,
 ): ConnectionFormSpec {
-  const { dialog, defaults } = entry;
-  const fieldLabels = perField(id, dialog.labels, ({ text }) => text);
-  const fieldHints = perField(id, dialog.hints, ({ text }) => text);
-  const fieldPlaceholders = perField(id, dialog.placeholders, ({ text }) => text);
-  const fieldPlacement = perField(id, dialog.placement, ({ where }) => where);
-  const fieldRules = perField(id, entry.fieldRules, (rule) =>
-    ruleOf(rule, (name) => boundFunction(id, functions.checks, name)),
+  const spec = composedForm(
+    id,
+    { entry, fields: CONNECTION_FIELDS[id], offersUri: CONNECTION_FORM_URI_MODE[id] },
+    strictBinding(id, functions),
   );
-  const fieldOptions = perField(id, dialog.options, ({ choices }) => choices);
-  const fieldShownWhen = perField(id, dialog.shownWhen, ({ when }) =>
-    Object.freeze({ field: dialogField(id, when.field), equals: when.equals }),
-  );
-  const fieldDefaults = perField(id, dialog.absentValues, ({ value }) => value);
-  const spec: ConnectionFormSpec = {
-    label: entry.displayName,
-    defaultPort: defaults.port === undefined ? "" : String(defaults.port),
-    ...(defaults.host === undefined ? {} : { defaultHost: defaults.host }),
-    showConnectionStringToggle: CONNECTION_FORM_URI_MODE[id],
-    connectionFields: CONNECTION_FIELDS[id],
-    ...(dialog.order === null
-      ? {}
-      : { dialogOrder: Object.freeze(dialog.order.map((field) => dialogField(id, field))) }),
-    ...(fieldLabels === undefined ? {} : { fieldLabels }),
-    ...(fieldHints === undefined ? {} : { fieldHints }),
-    ...(fieldPlaceholders === undefined ? {} : { fieldPlaceholders }),
-    ...(fieldPlacement === undefined ? {} : { fieldPlacement }),
-    ...hostReaders(id, entry, functions),
-    ...(fieldRules === undefined ? {} : { fieldRules }),
-    ...(fieldOptions === undefined ? {} : { fieldOptions }),
-    ...(fieldShownWhen === undefined ? {} : { fieldShownWhen }),
-    ...(fieldDefaults === undefined ? {} : { fieldDefaults }),
-    ...(entry.tls.modes.length === 0 ? { showSslPanel: false as const } : {}),
-    ...(entry.hostUriSchemes.length === 0 ? {} : { hostAcceptsUri: entry.hostUriSchemes }),
-    ...(entry.import === null
-      ? {}
-      : {
-          connectionImport: Object.freeze({
-            label: entry.import.label,
-            load: boundFunction(id, functions.importers, entry.import.importer),
-          }),
-        }),
-  };
   Object.defineProperty(spec, "credentialWarnings", { get: () => CREDENTIAL_WARNINGS[id], enumerable: true });
   return Object.freeze(spec);
+}
+
+/**
+ * What a served engine's form is composed from: its id and the connection facts of its client facts
+ * (`ClientFactsEntry` in ./engine-catalog/projection), as an engine of the page's engine catalog (`ClientEngine` in
+ * src/lib/catalog/client-catalog.ts) holds them for a bundled engine and a provider package's engine alike. Stated
+ * here rather than imported from the catalog module, whose type graph reaches the server catalog.
+ */
+interface FormSource {
+  readonly id: string;
+  readonly client: Pick<ClientFactsEntry, "connection">;
+}
+
+/**
+ * `engine`'s connection form, composed from its catalog entry as `composeConnectionForm` composes a bundled engine's
+ * from its declaration: the fields are its `connection.fields`, each a field Studio's dialog draws; the connection
+ * string toggle its `connection.dialogOffersUri`; the label, defaults, TLS modes, dialog entries, Host URI schemes and
+ * field rules its `connection.form`; the credential warnings its `connection.credentialWarnings`, only where it
+ * declares any. Each function the entry names is bound by `catalogBinding` through `functions`. Frozen.
+ *
+ * @throws {Error} Naming the engine and the field, for a field or a dialog entry of a field Studio's dialog does not
+ * draw; naming the engine and the name, for a name a row of `functions` holds for the engine lacks at its slot.
+ */
+export function composeServedForm(engine: FormSource, functions: ConnectionFormFunctions): ConnectionFormSpec {
+  const { id } = engine;
+  const { connection } = engine.client;
+  const spec = composedForm(
+    id,
+    {
+      entry: connection.form,
+      fields: Object.freeze(connection.fields.map((field) => dialogField(id, field))),
+      offersUri: connection.dialogOffersUri,
+    },
+    catalogBinding(id, functions),
+  );
+  return Object.freeze(
+    connection.credentialWarnings.length === 0 ? spec : { ...spec, credentialWarnings: connection.credentialWarnings },
+  );
+}
+
+/** Each served engine's composed form, by the engine object the page's catalog holds. */
+const SERVED_FORMS = new WeakMap<FormSource, ConnectionFormSpec>();
+
+/**
+ * `engine`'s connection form, composed from its catalog entry with Studio's function table (`composeServedForm` over
+ * `CONNECTION_FORM_FUNCTIONS`): the form the connection dialog draws for a bundled engine and a provider package's
+ * engine alike. Composed once per engine object: a catalog is fixed for the life of its value
+ * (src/hooks/use-client-catalog.ts), so the dialog's many reads of one engine compose it once.
+ *
+ * @throws {Error} As `composeServedForm` throws.
+ */
+export function connectionFormOf(engine: FormSource): ConnectionFormSpec {
+  const known = SERVED_FORMS.get(engine);
+  if (known !== undefined) return known;
+  const form = composeServedForm(engine, CONNECTION_FORM_FUNCTIONS);
+  SERVED_FORMS.set(engine, form);
+  return form;
 }
 
 /**
@@ -380,15 +506,22 @@ function unboundCheckSentence(field: ConnectionField): string {
   return `This LibreDB Studio cannot run the check the provider package declares for the field ${field}, so it does not send this connection.`;
 }
 
+/** A field rule's check of `field` that Studio holds no function for: it answers `unboundCheckSentence` for any value. */
+function unboundCheck(field: ConnectionField): FieldCheck {
+  const unbound = unboundCheckSentence(field);
+  return () => unbound;
+}
+
 /**
  * The field rules of engine `id`, an admitted provider package's engine, composed from `entry`, its projected
- * connection form, and `fields`, its declared connection fields, as `composeConnectionForm` composes a bundled engine's:
+ * connection form, and `fields`, its declared connection fields, for the server's open and test-connection checks:
  * each rule's pattern compiled once, and `fieldShownWhen` and `fieldDefaults` from its dialog's conditions and absent
  * values. `connectionFields` is the declared fields a rule names, in declared order, which is the order the rules are
  * checked in; a field no rule names is never checked, so it is not listed. A rule that names a check answers
- * `unboundCheckSentence` for a field holding a value, since Studio binds no function of a package. Nothing else of the
- * form is composed: no label, hint, placeholder, Host reader, import or connection string toggle, which only the
- * connection dialog reads, and the dialog does not offer a package's engine yet.
+ * `unboundCheckSentence` for a field holding a value, since Studio binds no function of a package, the answer the
+ * connection dialog's form gives too (`catalogBinding`), so the dialog and the server refuse the same connections with
+ * the same sentence. Nothing else of the form is composed: the dialog composes the whole form from the engine's catalog
+ * entry (`connectionFormOf`).
  *
  * @throws {Error} Naming the engine and the field, for a field rule, condition or absent value of a field the connection
  * dialog does not draw, which the SDK's validator already refuses in an admitted declaration.
@@ -396,8 +529,8 @@ function unboundCheckSentence(field: ConnectionField): string {
 export function packageFieldRules(id: string, entry: ConnectionFormEntry, fields: readonly FieldName[]): FieldRuleSpec {
   const ruled = new Set<FieldName>(entry.fieldRules.map((rule) => rule.field));
   const fieldRules = perField(id, entry.fieldRules, (rule) => {
-    const unbound = unboundCheckSentence(dialogField(id, rule.field));
-    return ruleOf(rule, () => () => unbound);
+    const unbound = unboundCheck(dialogField(id, rule.field));
+    return ruleOf(rule, () => unbound);
   });
   const fieldShownWhen = perField(id, entry.dialog.shownWhen, ({ when }) =>
     Object.freeze({ field: dialogField(id, when.field), equals: when.equals }),
@@ -566,13 +699,40 @@ export const RABBITMQ_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, stri
 );
 
 /**
- * Whether the dialog offers the SSL / TLS panel: false only where the entry declares `showSslPanel: false`. The entry is
- * read through `typeIdRow` (FND-1), so a type outside the `DatabaseType` union is refused by name.
+ * The values a new form of `config` holds when its engine is chosen: the empty box for every field, except a select
+ * the engine takes whose control offers no None choice, which starts at a value the engine declares, its absent value
+ * (`fieldDefaults`) where it declares one, else its first choice (`fieldOptions`, which the manifest schema holds to at
+ * least one). Such a select cannot draw the empty
+ * box, so the form holds the choice the select shows, and a save writes the value the dialog draws.
+ */
+export function connectionFieldStarts(
+  config: Pick<ConnectionFormSpec, "connectionFields" | "fieldOptions" | "fieldDefaults">,
+): BodyFieldValues {
+  const starts = initialFieldValues();
+  for (const field of BODY_CONNECTION_FIELDS) {
+    const { control } = bodyFieldDescriptor(field);
+    const choices = config.fieldOptions?.[field];
+    if (control.kind !== "select" || control.offerNone || choices === undefined) continue;
+    if (!config.connectionFields.includes(field)) continue;
+    starts[field] = config.fieldDefaults?.[field] ?? choices[0].value;
+  }
+  return starts;
+}
+
+/** Whether the dialog offers the SSL / TLS panel for the form `config`: false only where it says `showSslPanel: false`. */
+export function sslPanelOffered(config: Pick<ConnectionFormSpec, "showSslPanel">): boolean {
+  return config.showSslPanel !== false;
+}
+
+/**
+ * Whether the dialog offers the SSL / TLS panel for bundled engine `type` (`sslPanelOffered` over its `CONNECTION_FORM`
+ * entry), for the server's reader of which fields a provider is built from. The entry is read through `typeIdRow`
+ * (FND-1), so a type outside the `DatabaseType` union is refused by name.
  *
  * @throws {UnknownProviderError} When `type` is absent, not text, or names no provider.
  */
 export function offersSslPanel(type: DatabaseType): boolean {
-  return typeIdRow(CONNECTION_FORM, type).showSslPanel !== false;
+  return sslPanelOffered(typeIdRow(CONNECTION_FORM, type));
 }
 
 /**

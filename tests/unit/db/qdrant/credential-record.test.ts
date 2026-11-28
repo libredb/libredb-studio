@@ -93,12 +93,14 @@ describe("the dialog's warning reads the real qdrant record", () => {
   ];
 
   test.each(CASES)("%s", (_label, password, expected) => {
-    expect(credentialWarningFor("qdrant", { password: password() })).toBe(expected);
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.qdrant ?? [], { password: password() })).toBe(expected);
   });
 
   test("the warning names no claim value and decodes with no request", () => {
     const fetchSpy = spyOn(globalThis, "fetch");
-    const sentence = credentialWarningFor("qdrant", { password: mint({ access: "m", sub: MARKER_SUB }) });
+    const sentence = credentialWarningFor(CREDENTIAL_WARNINGS.qdrant ?? [], {
+      password: mint({ access: "m", sub: MARKER_SUB }),
+    });
     expect(sentence).toBe(JWT_SENTENCE);
     expect(sentence).not.toContain(MARKER_SUB);
     for (const entry of entries) expect(entry.message).not.toMatch(/"access"|"exp"|\bm\b/);
@@ -107,7 +109,7 @@ describe("the dialog's warning reads the real qdrant record", () => {
   });
 
   test("an empty key gives no dialog warning, since no-secret is the seed refusal's alone", () => {
-    expect(credentialWarningFor("qdrant", { password: "" })).toBeUndefined();
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.qdrant ?? [], { password: "" })).toBeUndefined();
     expect(readOnlySeedRefusal("qdrant", { password: "" })).toBe(NO_SECRET_SENTENCE);
     expect(readOnlySeedRefusal("qdrant", {})).toBe(NO_SECRET_SENTENCE);
   });

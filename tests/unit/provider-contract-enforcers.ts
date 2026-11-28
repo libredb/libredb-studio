@@ -107,6 +107,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a refused field that is also declared is refused as refused-field-declared",
         "a seed-only field neither declared nor a seed-only name is refused as seed-only-field-undeclared",
+        "a seed-only field name among an engine's connection fields is refused as field-seed-only at its pointer",
         "a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared",
         "an engine declaration is held to the rules of its own connection",
       ],
@@ -233,6 +234,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/engine-declarations.test.ts": [
         "the placeable fields are PLACEABLE_FIELDS and the select fields are those the descriptors draw as a select",
       ],
+      "tests/unit/lib/db/connection-form-of.test.ts": [
+        "a select with no None choice starts at its declared absent value, before its first choice",
+        "with no absent value it starts at the first declared choice",
+      ],
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "a select with no None choice starts at the engine's first declared choice, and Test sends that choice",
+      ],
     },
     schema: ["/$defs/selectFieldName", "/$defs/fieldOptions"],
   },
@@ -251,6 +259,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "URI schemes on an engine without a host field are refused as host-uri-schemes-without-host",
       ],
       "tests/unit/db/engine-declarations.test.ts": ["connection.hostUriSchemes is the form's hostAcceptsUri, in order"],
+      "tests/unit/lib/connection-host-uri.test.ts": [
+        "https raises to the weakest verifying mode the engine declares, never to one it does not",
+        "an https address is refused for an engine that declares no mode verifying the server",
+      ],
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "an https address raises SSL mode only to a mode the engine declares, and Test sends that mode",
+      ],
     },
     schema: ["/$defs/hostUriScheme"],
   },
@@ -310,6 +325,22 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/functionName"],
+  },
+  "M-32": {
+    tests: {
+      "tests/hooks/use-connection-form-package-engine.test.ts": [
+        "a package engine's dialog binds no named function",
+        "Test and Save refuse a value in a field whose rule names a check, with core's sentence naming the field, and send nothing",
+        "a package engine's declared paste is never read and its formats never named",
+      ],
+      "tests/components/ConnectionModal-package-form.test.tsx": [
+        "the Host box draws the declared static hint and no derived one, and no import is offered",
+      ],
+      "tests/api/db/test-connection-package-engine.test.ts": [
+        "Test Connection opens an admitted engine's session through its package, reads its health and closes it",
+        "Test Connection's route refuses exactly the connections the dialog refuses for a provider package's engine, its named check included",
+      ],
+    },
   },
   "M-33": {
     tests: {

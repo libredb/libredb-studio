@@ -10,11 +10,7 @@ import {
   CREDENTIAL_WARNING_FRAME,
   moduleClosure,
 } from "../../scripts/check-lib-closure.mjs";
-import {
-  declareCredentialWarnings,
-  SYNTHETIC_PAIR,
-  SYNTHETIC_PASSWORD,
-} from "../helpers/synthetic-credential-warnings";
+import { SYNTHETIC_PAIR, SYNTHETIC_PASSWORD } from "../helpers/synthetic-credential-warnings";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -46,14 +42,9 @@ const GOOD = {
 
 describe("CREDENTIAL_WARNING_FRAME", () => {
   test("is the frame credentialWarningFor builds its sentence from, so the check looks for the string it ships", () => {
-    const restore = declareCredentialWarnings("etcd", [SYNTHETIC_PAIR]);
-    try {
-      expect(credentialWarningFor("etcd", { user: "root", password: SYNTHETIC_PASSWORD })).toBe(
-        `${CREDENTIAL_WARNING_FRAME}${SYNTHETIC_PAIR.message}`,
-      );
-    } finally {
-      restore();
-    }
+    expect(credentialWarningFor([SYNTHETIC_PAIR], { user: "root", password: SYNTHETIC_PASSWORD })).toBe(
+      `${CREDENTIAL_WARNING_FRAME}${SYNTHETIC_PAIR.message}`,
+    );
   });
 });
 

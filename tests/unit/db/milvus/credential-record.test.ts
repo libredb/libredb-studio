@@ -45,24 +45,28 @@ describe("the dialog's warning reads the real milvus record", () => {
 
   test("the declared pair warns, with the sentence the seed refusal gives", () => {
     const credential = { user: pair.user, password: pair.password };
-    expect(credentialWarningFor("milvus", credential)).toBe(PAIR_SENTENCE);
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], credential)).toBe(PAIR_SENTENCE);
     expect(readOnlySeedRefusal("milvus", credential)).toBe(PAIR_SENTENCE);
   });
 
   test("an empty user with the token user:password is read as the pair", () => {
     const credential = { user: "", password: `${pair.user}:${pair.password}` };
-    expect(credentialWarningFor("milvus", credential)).toBe(PAIR_SENTENCE);
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], credential)).toBe(PAIR_SENTENCE);
     expect(readOnlySeedRefusal("milvus", credential)).toBe(PAIR_SENTENCE);
   });
 
   test("the declared user with another password, and a user of its own, give no warning", () => {
-    expect(credentialWarningFor("milvus", { user: pair.user, password: TEST_PASSWORD })).toBeUndefined();
-    expect(credentialWarningFor("milvus", { user: "reader", password: TEST_PASSWORD })).toBeUndefined();
+    expect(
+      credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], { user: pair.user, password: TEST_PASSWORD }),
+    ).toBeUndefined();
+    expect(
+      credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], { user: "reader", password: TEST_PASSWORD }),
+    ).toBeUndefined();
     expect(readOnlySeedRefusal("milvus", { user: pair.user, password: TEST_PASSWORD })).toBeUndefined();
   });
 
   test("an empty password gives no dialog warning, since no-secret is the seed refusal's alone", () => {
-    expect(credentialWarningFor("milvus", { user: pair.user, password: "" })).toBeUndefined();
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS.milvus ?? [], { user: pair.user, password: "" })).toBeUndefined();
     expect(readOnlySeedRefusal("milvus", { user: "reader" })).toBe(NO_SECRET_SENTENCE);
   });
 

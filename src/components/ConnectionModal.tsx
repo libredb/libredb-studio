@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   DatabaseConnection,
-  DatabaseType,
   ConnectionEnvironment,
   ENVIRONMENT_COLORS,
   ENVIRONMENT_LABELS,
@@ -32,15 +31,15 @@ import { cn } from "@/lib/utils";
 import {
   connectionFieldLabel,
   connectionFieldPlaceholder,
-  getDBConfig,
+  engineConnectionForm,
   isFileBased,
   offersSshTunnel,
-  offersSslPanel,
   READ_ONLY_FIXED_HINT,
   READ_ONLY_TOGGLE_HINT,
+  sslPanelOffered,
   type ConnectionField,
 } from "@/lib/db-ui-config";
-import type { BodyConnectionField } from "@/lib/db/connection-fields";
+import { type BodyConnectionField, savedFieldValues } from "@/lib/db/connection-fields";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
 import {
   ConnectionFieldControl,
@@ -56,7 +55,6 @@ import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
-import { assertDatabaseType } from "@/lib/db/type-id";
 import type { EngineLocation } from "@libredb/provider-sdk/manifest";
 
 /** The heading of each location's group in the engine picker, where its declaration places an engine. */
@@ -147,6 +145,7 @@ export function ConnectionModal({
   onTestConnection,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
+  const engineCatalog = useEngineCatalog();
   const form = useConnectionForm({
     isOpen,
     onClose,
@@ -444,12 +443,11 @@ export function ConnectionModal({
                     <button
                       key={db.value}
                       onClick={() => {
-                        // Only a bundled engine's form is drawn so far: a provider package's engine is refused by
-                        // name here, before anything changes, until the form is drawn from the engine's catalog entry.
+                        // The chosen engine's form, from its entry in the page's catalog, for a bundled engine and a
+                        // provider package's engine alike.
                         const chosen = db.value;
-                        assertDatabaseType(chosen);
+                        const cfg = engineConnectionForm(engineCatalog, chosen);
                         setType(chosen);
-                        const cfg = getDBConfig(chosen);
                         if (cfg.defaultPort) setPort(cfg.defaultPort);
                         /*
                          * `localhost` IS NOT AN ENDPOINT URL, and this box held it. An engine whose whole
@@ -608,7 +606,7 @@ export function ConnectionModal({
                 onClick={handleConnect}
                 disabled={
                   isTesting ||
-                  (getDBConfig(type).showConnectionStringToggle &&
+                  (engineConnectionForm(engineCatalog, type).showConnectionStringToggle &&
                     mongoConnectionMode === "connectionString" &&
                     !connectionString.trim())
                 }
@@ -700,7 +698,7 @@ export function ConnectionModal({
  * connection names none until the person chooses one (docs/providers/CONTRACT.md, clause M-91); the dialog's footer
  * draws Test Connection and Establish Connection under the same condition.
  */
-function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonly form: ConnectionForm }) {
+function ChosenEngineForm({ type, form }: { readonly type: string; readonly form: ConnectionForm }) {
   const {
     host,
     setHost,
@@ -756,16 +754,17 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
   const engineCatalog = useEngineCatalog();
 
   // What an engine DECLARES for a connection field wins over this dialog's own words (#1085): an
-  // engine that names a field differently says so on `DatabaseUIConfig` instead of growing an
+  // engine that names a field differently says so in its catalog entry's connection form instead of growing an
   // `isX` branch here. An engine that declares nothing reads the dialog's own words below.
-  const uiConfig = getDBConfig(type);
+  const uiConfig = engineConnectionForm(engineCatalog, type);
   /**
    * The body's rows, from the engine's declared fields and their descriptors (src/lib/db/connection-field-layout.ts):
    * the dialog draws the address row itself and maps every other field through the one renderer, so it never asks
    * whether this engine takes a given field. A field shown under a condition (`fieldShownWhen`) is drawn while the
-   * form's own values meet it, the rule `buildConnection` writes by.
+   * form's values as a save writes them meet it (`savedFieldValues`), the rule `buildConnection` writes by, so a select
+   * left at None reads as its declared absent value in the dialog as in the saved connection.
    */
-  const layout = connectionFormLayout(uiConfig, fieldValues);
+  const layout = connectionFormLayout(uiConfig, savedFieldValues(fieldValues));
   const takesInsecureAuthConsent = layout.takesInsecureAuthConsent;
   /** Whether this engine takes an SSH tunnel: Studio's grant, read from the engine's entry in the page's catalog. */
   const offersTunnel = offersSshTunnel(engineCatalog, type);
@@ -824,7 +823,7 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
       <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <>
           {/* Connection string mode toggle */}
-          {getDBConfig(type).showConnectionStringToggle && (
+          {uiConfig.showConnectionStringToggle && (
             <div className="flex items-center gap-2 p-1 rounded-lg bg-panel border border-hairline">
               <button
                 onClick={() => setMongoConnectionMode("host")}
@@ -853,7 +852,7 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
             </div>
           )}
 
-          {getDBConfig(type).showConnectionStringToggle && mongoConnectionMode === "connectionString" ? (
+          {uiConfig.showConnectionStringToggle && mongoConnectionMode === "connectionString" ? (
             <>
               <div className="space-y-2">
                 <div className="flex items-center gap-2 mb-1">
@@ -894,7 +893,7 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
                 <DeclaredFieldHint config={uiConfig} field="database" />
               </div>
             </>
-          ) : isFileBased(type) ? (
+          ) : isFileBased(uiConfig) ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2 mb-1">
                 <Database strokeWidth={1.5} className="w-3 h-3 text-fg-muted" />
@@ -1065,9 +1064,9 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
       )}
 
       {/* SSL/TLS & SSH Panels - only for non-file-based providers, each half only where offered */}
-      {!isFileBased(type) && (offersSslPanel(type) || offersTunnel || takesInsecureAuthConsent) && (
+      {!isFileBased(uiConfig) && (sslPanelOffered(uiConfig) || offersTunnel || takesInsecureAuthConsent) && (
         <div className="space-y-2">
-          {offersSslPanel(type) && (
+          {sslPanelOffered(uiConfig) && (
             <>
               {/* SSL/TLS Toggle */}
               <button
@@ -1096,23 +1095,22 @@ function ChosenEngineForm({ type, form }: { readonly type: DatabaseType; readonl
                       <div className="space-y-2">
                         <Label className="text-xs font-medium text-fg-muted">SSL Mode</Label>
                         <div className="flex flex-wrap gap-1.5">
-                          {(["disable", "require", "verify-system", "verify-ca", "verify-full"] as SSLMode[]).map(
-                            (mode) => (
-                              <button
-                                key={mode}
-                                type="button"
-                                onClick={() => setSSLMode(mode)}
-                                className={cn(
-                                  "px-2.5 py-1.5 rounded-md text-xs font-medium transition-all border",
-                                  sslMode === mode
-                                    ? "border-hue-emerald-tint/30 bg-hue-emerald-tint/10 text-hue-emerald"
-                                    : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
-                                )}
-                              >
-                                {mode}
-                              </button>
-                            ),
-                          )}
+                          {/* The modes the engine's provider takes, in its declaration's order. */}
+                          {uiConfig.tlsModes.map((mode) => (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => setSSLMode(mode)}
+                              className={cn(
+                                "px-2.5 py-1.5 rounded-md text-xs font-medium transition-all border",
+                                sslMode === mode
+                                  ? "border-hue-emerald-tint/30 bg-hue-emerald-tint/10 text-hue-emerald"
+                                  : "border-transparent text-fg-muted hover:text-fg-secondary hover:bg-fill",
+                              )}
+                            >
+                              {mode}
+                            </button>
+                          ))}
                         </div>
                         <p data-testid="ssl-mode-hint" className="text-xs text-fg-muted">
                           {SSL_MODE_HINTS[sslMode]}

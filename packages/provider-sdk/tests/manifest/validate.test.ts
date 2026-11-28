@@ -3194,6 +3194,22 @@ describe("rules the schema cannot state", () => {
     ]);
   });
 
+  test("a seed-only field name among an engine's connection fields is refused as field-seed-only at its pointer", () => {
+    const changed = manifest((m) => {
+      m.engines[0].connection.fields.push("agentReadRoots");
+      m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] };
+    });
+    const seedOnlyOnly = manifest(
+      (m) => (m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["agentReadRoots"] }),
+    );
+
+    expect(refusalsFor(changed)).toEqual([refusal("field-seed-only", "/engines/0/connection/fields/5")]);
+    expect(refusalSentence(refusal("field-seed-only", "/engines/0/connection/fields/5"))).toBe(
+      "The connection field at /engines/0/connection/fields/5 is a seed-only field name, which no connection dialog draws.",
+    );
+    expect(refusalsFor(seedOnlyOnly)).toEqual([]);
+  });
+
   test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {
     const changed = manifest((m) => {
       m.engines[0].connection.seedOnly = { ...SEED_ONLY, fields: ["clientCertificatePath"] };

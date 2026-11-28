@@ -84,3 +84,47 @@ export function withGrants(
     }),
   );
 }
+
+/** The members `withClientConnection` writes over an engine's connection facts and over its connection form. */
+export interface ClientConnectionMembers {
+  readonly connection?: Partial<ClientCatalog["engines"][number]["client"]["connection"]>;
+  readonly form?: Partial<ClientCatalog["engines"][number]["client"]["connection"]["form"]>;
+}
+
+/**
+ * A copy of the browser's `catalog` whose engine `id` holds `members.connection` over its `client.connection` and
+ * `members.form` over its `client.connection.form`, every other engine and the unavailable ids as they are: the catalog
+ * a server would answer had the engine declared those connection facts, which the dialog cannot tell from the route's
+ * body. Never a mock, and no shared table is changed.
+ *
+ * @throws {Error} When `catalog` serves no engine `id`.
+ */
+export function withClientConnection(
+  catalog: ClientCatalog,
+  id: string,
+  members: ClientConnectionMembers,
+): ClientCatalog {
+  if (!catalog.engines.some((engine) => engine.id === id)) {
+    throw new Error(`withClientConnection was handed ${JSON.stringify(id)}, which the catalog does not serve`);
+  }
+  return JSON.parse(
+    JSON.stringify({
+      engines: catalog.engines.map((engine) => {
+        if (engine.id !== id) return engine;
+        const { connection } = engine.client;
+        return {
+          ...engine,
+          client: {
+            ...engine.client,
+            connection: {
+              ...connection,
+              ...members.connection,
+              form: { ...connection.form, ...members.form },
+            },
+          },
+        };
+      }),
+      unavailable: catalog.unavailable,
+    }),
+  );
+}

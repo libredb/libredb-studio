@@ -20,6 +20,7 @@ function spec(extra: Partial<ConnectionFormSpec> = {}): ConnectionFormSpec {
     label: "Probe",
     defaultPort: "",
     showConnectionStringToggle: false,
+    tlsModes: [],
     connectionFields: ["host", "user", "password"],
     ...extra,
   };

@@ -19,8 +19,11 @@ import type { SSLMode } from "@/lib/types";
 
 export type HostUriScheme = "http" | "https";
 
-/** Why an address was refused: the part of it the Host box does not take. */
-export type HostUriRefusal = "userinfo" | "path" | "query" | "fragment" | "scheme" | "host" | "port";
+/**
+ * Why an address was refused: the part of it the Host box does not take, or `tls` for an `https://` address of an
+ * engine that declares no TLS mode verifying the server (`withDeclaredTls`).
+ */
+export type HostUriRefusal = "userinfo" | "path" | "query" | "fragment" | "scheme" | "host" | "port" | "tls";
 
 export type HostUriResult =
   /** No scheme: a host, which the provider validates when it connects. */
@@ -52,7 +55,16 @@ const SENTENCES: Readonly<Record<Exclude<HostUriRefusal, "scheme">, string>> = {
   fragment: "Host takes a scheme, a host and a port only: remove the fragment, from # onwards.",
   host: "The address names no valid host: expected a host name, an IPv4 address or an IPv6 address in brackets.",
   port: "The address names no valid port: expected an integer from 1 to 65535.",
+  tls: "This connection type declares no SSL mode that verifies the server, so Host takes no https:// address: enter the host and port, and choose the SSL mode under SSL / TLS.",
 };
+
+/** The TLS modes that verify the server's certificate, weakest first: the modes an `https://` address raises to. */
+const VERIFYING_MODES: readonly SSLMode[] = ["verify-system", "verify-ca", "verify-full"];
+
+/** The weakest verifying mode among `declared`, an engine's TLS modes, or undefined where it declares none. */
+function raisedMode(declared: readonly SSLMode[]): SSLMode | undefined {
+  return VERIFYING_MODES.find((mode) => declared.includes(mode));
+}
 
 function refused(reason: Exclude<HostUriRefusal, "scheme">): HostUriResult {
   return { kind: "refused", reason, sentence: SENTENCES[reason] };
@@ -145,11 +157,35 @@ export function parseHostUri(text: string, accepted: readonly HostUriScheme[]): 
 }
 
 /**
- * The TLS mode after an address's scheme: `https://` raises an absent or `disable` mode to `verify-system` and
- * keeps any other, and `http://` keeps whatever the dialog holds. A scheme never lowers the mode; a secret over
- * plain `http://` meets the provider's own plaintext rule when it connects.
+ * `result` read for an engine whose declared TLS modes are `declared` (`tlsModes` of its form): an `https://` address is
+ * refused where the engine declares no mode that verifies the server, since `tlsModeAfterScheme` raises SSL Mode only
+ * to a mode the engine declares and the server refuses any other; every other result is given back as it is.
  */
-export function tlsModeAfterScheme(scheme: HostUriScheme, current: SSLMode | undefined): SSLMode | undefined {
-  if (scheme === "https" && (current === undefined || current === "disable")) return "verify-system";
-  return current;
+export function withDeclaredTls(result: HostUriResult, declared: readonly SSLMode[]): HostUriResult {
+  if (result.kind !== "uri" || result.scheme !== "https" || raisedMode(declared) !== undefined) return result;
+  return refused("tls");
+}
+
+/**
+ * The TLS mode after an address's scheme, for an engine whose declared TLS modes are `declared`: `https://` raises an
+ * absent or `disable` mode to the weakest verifying mode the engine declares (`verify-system`, else `verify-ca`, else
+ * `verify-full`) and keeps any other, and `http://` keeps whatever the dialog holds. A scheme never lowers the mode; a
+ * secret over plain `http://` meets the provider's own plaintext rule when it connects.
+ *
+ * @throws {Error} For an `https://` address that must be raised where `declared` holds no verifying mode: the caller
+ * reads the address through `withDeclaredTls` first, which refuses it.
+ */
+export function tlsModeAfterScheme(
+  scheme: HostUriScheme,
+  current: SSLMode | undefined,
+  declared: readonly SSLMode[],
+): SSLMode | undefined {
+  if (scheme !== "https" || (current !== undefined && current !== "disable")) return current;
+  const raised = raisedMode(declared);
+  if (raised === undefined) {
+    throw new Error(
+      "tlsModeAfterScheme: the engine declares no TLS mode that verifies the server, so an https address must have been refused (withDeclaredTls)",
+    );
+  }
+  return raised;
 }

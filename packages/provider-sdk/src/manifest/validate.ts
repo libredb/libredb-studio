@@ -61,6 +61,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "refused-field-declared",
   "refused-field-duplicate",
   "seed-only-field-undeclared",
+  "field-seed-only",
   "host-path-field-undeclared",
   "field-undeclared",
   "dialog-entry-duplicate",
@@ -1317,6 +1318,9 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (refusedSeen.has(field)) refusals.push(schemaRefusal("refused-field-duplicate", pointer));
     refusedSeen.add(field);
   });
+  connection.fields.forEach((field, index) => {
+    if (seedOnlyNames.has(field)) refusals.push(schemaRefusal("field-seed-only", `${at}/connection/fields/${index}`));
+  });
   const seedOnly = new Set<string>(connection.seedOnly?.fields ?? []);
   connection.seedOnly?.fields.forEach((field, index) => {
     if (!fields.has(field) && !seedOnlyNames.has(field)) {
@@ -1539,6 +1543,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The refused field at ${at} is already refused by an earlier entry.`;
     case "seed-only-field-undeclared":
       return `The seed-only field at ${at} is neither one of the engine's connection fields nor a seed-only field name.`;
+    case "field-seed-only":
+      return `The connection field at ${at} is a seed-only field name, which no connection dialog draws.`;
     case "host-path-field-undeclared":
       return `The host path field at ${at} is not one of the engine's seed-only fields.`;
     case "field-undeclared":

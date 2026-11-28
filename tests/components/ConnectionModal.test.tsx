@@ -712,21 +712,26 @@ const MOCK_SNOWFLAKE_COPY: MockFieldCopy = {
 let mockDeclaredCopy: MockFieldCopy = {};
 
 mock.module("@/lib/db-ui-config", () => ({
-  getDBConfig: (type: string) => ({
-    icon: () => null,
-    color: "text-hue-blue",
-    label: type,
-    defaultPort: type === "mysql" ? "3306" : type === "mongodb" ? "27017" : "5432",
-    // Mirrors the real config: the URI-addressed providers offer the toggle.
-    showConnectionStringToggle: type === "mongodb" || type === "couchbase",
-    connectionFields: mockFields(type),
-    ...MOCK_FIELD_COPY[type],
-    ...mockDeclaredCopy,
-  }),
+  // The form the modal reads for an engine, from the catalog it is rendered in; the mock answers by type alone.
+  engineConnectionForm: (_catalog: unknown, type: string) => {
+    const form = {
+      label: type,
+      defaultPort: type === "mysql" ? "3306" : type === "mongodb" ? "27017" : "5432",
+      // Mirrors the real config: the URI-addressed providers offer the toggle.
+      showConnectionStringToggle: type === "mongodb" || type === "couchbase",
+      connectionFields: mockFields(type),
+      ...MOCK_FIELD_COPY[type],
+      ...mockDeclaredCopy,
+    };
+    // The SSL panel's modes: all five, or none where the form offers no panel.
+    return {
+      ...form,
+      tlsModes: form.showSslPanel === false ? [] : ["disable", "require", "verify-system", "verify-ca", "verify-full"],
+    };
+  },
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   // The real rule: the engine's legacy register row of the tunnel claim.
   offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
-  offersSslPanel: (type: string) => ({ ...MOCK_FIELD_COPY[type], ...mockDeclaredCopy }).showSslPanel !== false,
   // The real pair's rule, mirrored the way `isFileBased` below mirrors its own: the modal reads
   // its field copy through these two, and the real ones run in tests/unit/lib/db-ui-config.test.ts.
   connectionFieldLabel: (config: MockFieldCopy, field: string, fallback: string) =>
@@ -755,12 +760,11 @@ mock.module("@/lib/db-ui-config", () => ({
   READ_ONLY_FIXED_HINT: "Studio has no write path on this engine, so every connection to it is read-only.",
   getDBIcon: () => () => null,
   getDBColor: () => "text-hue-blue",
-  // `isFileBased` must be mocked now that `DB_UI_CONFIG` is an exported binding (#425 made
-  // it one so the login showcase can enumerate it). The real `isFileBased` reads that
-  // binding, and this mock replaces it with `{}`, so leaving the function to the real module
-  // makes it throw on `DB_UI_CONFIG[type].connectionFields` for every render. Mirrors the
-  // real rule: a file-based provider carries only a path.
-  isFileBased: (type: string) => mockFields(type).length === 1 && mockFields(type)[0] === "database",
+  // The real rules over the form the mock hands the modal: a file-based provider carries only a path, and the SSL panel
+  // is offered unless the form says `showSslPanel: false`.
+  isFileBased: (config: { readonly connectionFields: readonly string[] }) =>
+    config.connectionFields.length === 1 && config.connectionFields[0] === "database",
+  sslPanelOffered: (config: { readonly showSslPanel?: false }) => config.showSslPanel !== false,
   DB_UI_CONFIG: {},
 }));
 

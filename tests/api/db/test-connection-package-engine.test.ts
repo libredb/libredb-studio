@@ -34,6 +34,8 @@ import {
   withFieldRules,
 } from "../../helpers/package-catalog";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -230,6 +232,52 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       expect(seen).toEqual(["open", "health", "close"]);
     }
     expect(factoryCalls).toEqual([]);
+  });
+
+  test("Test Connection's route refuses exactly the connections the dialog refuses for a provider package's engine, its named check included", async () => {
+    const type = "acmetested";
+    // The dialog's form of the same declaration, composed from the browser's copy of its catalog entry.
+    const form = engineConnectionForm(plantedClientCatalog([type], [], { [type]: withFieldRules }).client, type);
+    const corpus: Record<string, unknown>[] = [
+      {},
+      { database: "d" },
+      { host: "Bad Host", database: "d" },
+      { host: "db.local", user: "ab" },
+      { host: "db.local", user: "a".repeat(17) },
+      { host: "db.local" },
+      { host: "db.local", user: "reader" },
+      { host: "db.local", user: "writer", password: randomUUID() },
+      { host: "db.local", user: "reader", database: "d", password: randomUUID() },
+      { host: "db.local", user: "writer" },
+      { host: "db.local", user: "writer", password: "" },
+      { host: "db.local", user: "reader", database: "d", password: "" },
+      { host: "db.local", database: "d" },
+    ];
+    let refused = 0;
+    for (const fields of corpus) {
+      const connection = { type, ...fields };
+      const dialog = connectionFieldRefusal(form, fields);
+      // oxlint-disable-next-line no-await-in-loop -- one request at a time, so the package calls seen are this one's.
+      const { status, body } = await routeAnswer(connection);
+      if (dialog === undefined) {
+        expect({ fields, status, success: body.success }).toEqual({ fields, status: 200, success: true });
+      } else {
+        refused += 1;
+        expect({ fields, answer: [status, body.code, body.error, body.outcome] }).toEqual({
+          fields,
+          answer: [400, "CONFIG_ERROR", dialog, "not-sent"],
+        });
+      }
+    }
+    // The control that the corpus holds both answers, the named check's refusal among them.
+    expect(refused).toBe(9);
+    expect(
+      corpus.some(
+        (fields) =>
+          connectionFieldRefusal(form, fields) ===
+          "This LibreDB Studio cannot run the check the provider package declares for the field password, so it does not send this connection.",
+      ),
+    ).toBe(true);
   });
 
   test("a health failure answers the degraded success with Studio's sentence naming its code, and the session is still closed", async () => {

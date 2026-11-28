@@ -28,7 +28,6 @@ import {
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { loadTlsFixtures } from "../../../helpers/tls-fixtures";
-import path from "node:path";
 import { connectionFieldHint, DB_UI_CONFIG, hostUriSchemes, offersSshTunnel } from "@/lib/db-ui-config";
 import { assertNotLinkLocalLiteral, LINK_LOCAL_NETWORKS } from "@/lib/db/http/egress-policy";
 import {
@@ -38,7 +37,6 @@ import {
   S3_DEFAULT_REGION,
 } from "@/lib/db/providers/objectstore/s3/constants";
 import { DEFAULT_QUERY_TIMEOUT } from "@/lib/db/types";
-import { readFileSync } from "node:fs";
 
 const CONTEXT = { executionReadOnly: false, queryTimeout: 30_000, egress: ALLOWS_PRIVATE_HOSTS };
 const fixtures = loadTlsFixtures();
@@ -306,8 +304,6 @@ test("the patterns are the constants module's own objects", () => {
   expect(S3_REGION_PATTERN).toBe(constants.S3_REGION_PATTERN);
 });
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
 /** An unsigned connection to a loopback endpoint: every builder check passes, so an override isolates one rule. */
 const CONNECTION = {
   id: "s3-doc",
@@ -366,14 +362,12 @@ describe("the dialog, the access key ID bound, the region, the paste and the ref
 
   test("the dialog offers an SSH tunnel and an http or https address paste", () => {
     expect(offersSshTunnel(bundledClientCatalog(), "s3")).toBe(true);
-    expect(hostUriSchemes("s3")).toEqual(["http", "https"]);
+    expect(hostUriSchemes(DB_UI_CONFIG.s3)).toEqual(["http", "https"]);
   });
 
   test("the shared SSL panel declares its modes", () => {
-    const literal = read("src/components/ConnectionModal.tsx").match(/\[([^\]]*)\]\s*as SSLMode\[\]/);
-    if (!literal) throw new Error("the SSL panel's `as SSLMode[]` literal was not found in ConnectionModal.tsx");
-    const modes = [...(literal[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => m[1]);
-    expect(modes.length).toBeGreaterThan(0);
+    // The panel offers the modes the engine's form holds, its declaration's `connection.tls.modes`.
+    expect(DB_UI_CONFIG.s3.tlsModes).toEqual(["disable", "require", "verify-system", "verify-ca", "verify-full"]);
   });
 
   test("a link-local metadata address is refused before any connection", () => {

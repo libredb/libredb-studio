@@ -10,7 +10,7 @@ import { OXIA_LABELS } from "@/lib/db/providers/keyvalue/oxia/labels";
 import { OXIA_OBJECT_KINDS } from "@/lib/db/providers/keyvalue/oxia/objects";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { oxiaConnection } from "../../../helpers/oxia-connection";
-import { hostUriSchemes, offersSshTunnel } from "@/lib/db-ui-config";
+import { getDBConfig, hostUriSchemes, offersSshTunnel } from "@/lib/db-ui-config";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { summarizeWriteReach } from "@/lib/db/write-reach";
@@ -165,6 +165,6 @@ describe("the capabilities and the write reach", () => {
       summarizeWriteReach(provider.getCapabilities().writeReach) !== "open",
     );
     expect(offersSshTunnel(bundledClientCatalog(), "oxia")).toBe(true);
-    expect(hostUriSchemes("oxia")).toEqual([]);
+    expect(hostUriSchemes(getDBConfig("oxia"))).toEqual([]);
   });
 });

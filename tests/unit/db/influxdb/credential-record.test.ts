@@ -51,10 +51,15 @@ describe.each(TYPES)("the %s record", (type) => {
   });
 
   test("the dialog never warns: an empty password box is not a credential to warn about", () => {
-    expect(credentialWarningFor(asType(type), {})).toBeUndefined();
-    expect(credentialWarningFor(asType(type), { password: "" })).toBeUndefined();
-    expect(credentialWarningFor(asType(type), { password: TEST_PASSWORD })).toBeUndefined();
-    expect(credentialWarningFor(asType(type), { user: "root", password: `root:${TEST_PASSWORD}` })).toBeUndefined();
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS[asType(type)] ?? [], {})).toBeUndefined();
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS[asType(type)] ?? [], { password: "" })).toBeUndefined();
+    expect(credentialWarningFor(CREDENTIAL_WARNINGS[asType(type)] ?? [], { password: TEST_PASSWORD })).toBeUndefined();
+    expect(
+      credentialWarningFor(CREDENTIAL_WARNINGS[asType(type)] ?? [], {
+        user: "root",
+        password: `root:${TEST_PASSWORD}`,
+      }),
+    ).toBeUndefined();
   });
 
   test("the options' seed stage refuses a resolved read-only seed with no secret, before any client exists", () => {

@@ -93,7 +93,7 @@ So a connection whose secret changed is never handed a provider opened under the
 
 ### M-11 (normative): The rules of an engine's connection
 
-A refused field is never also one of the engine's fields.
+A refused field is never also one of the engine's fields, and no field of the engine is a seed-only field name of the vocabulary.
 A seed-only field is one of the engine's fields or a seed-only field name of the vocabulary.
 A host path field is one of the engine's seed-only fields.
 
@@ -166,6 +166,7 @@ Every placeable field an engine takes, the schema's `placeableFieldName`, is pla
 
 Every select field an engine takes, the schema's `selectFieldName`, declares its choices in the order the dialog lists them, each with the value saved and the label drawn, no two sharing a value.
 Only a select field declares choices.
+A select the dialog draws without a None choice starts at its field's declared absent value, else at its first choice.
 
 ### M-28 (normative): The dialog's order
 
@@ -176,6 +177,7 @@ Fields the order leaves out are drawn after it, and `null` keeps the dialog's ow
 
 An engine that takes a `host` field may list in `connection.hostUriSchemes` the schemes, `http` or `https`, of an address pasted into its Host box, which the dialog splits into host and port.
 The list's order is the order the box's refusal names them in.
+An `https` address raises an SSL mode that is off to the weakest verifying mode the engine declares, and the dialog refuses an `https` address where the engine declares none.
 
 ### M-30 (normative): Credential warnings
 
@@ -192,7 +194,7 @@ A name is the schema's `functionName`, local to its engine, and a package names 
 
 A package will export its named functions in one table, checked against its manifest's names, and the host will call each by name through one fixed entry point, on Studio's server and never in a browser.
 Nothing resolves a package's names yet, and where a package's connection string readers, seed check or import run is decided with the first package that names one.
-Until then a package engine's dialog draws no hint from the package and reads a Host text's identity as the text trimmed and lower-cased.
+Until then a package engine's dialog draws no hint, Host identity, import or paste reader from the package, reads a Host text's identity as the text trimmed and lower-cased, and Test and Save answer a field rule's named check with core's sentence naming the field.
 
 ### M-33 (normative): Field rules
 
