@@ -164,7 +164,8 @@ function editorFactPairs(
     accent: [EDITOR_LANGUAGES[monacoId].accent, languageAccent(catalog, editor.tabEditor.monacoId)],
     console: [EDITOR_LANGUAGES[monacoId].console !== undefined, editor.language.console],
     "dialect row": [dialect, editor.dialect],
-    "query dialect": [capabilities.queryDialect ?? null, editor.dialect === null ? null : editor.tabType],
+    "query dialect": [capabilities.queryDialect ?? null, editor.queryDialect],
+    "dialect tab type": [capabilities.queryDialect ?? null, editor.dialect === null ? null : editor.tabType],
     "query language": [capabilities.queryLanguage, editor.queryLanguage],
     "history mask": [dialect?.historyMask ?? undefined, historyMaskOf(editor.dialect)],
     "execution UI": [EXECUTION_UI[id as DatabaseType], executionUiOf(engine)],
@@ -210,6 +211,12 @@ describe("every bundled engine's editor facts", () => {
         engineIn(copy, first.id).client.editor.executionUi.commitKeyword = `K${randomUUID().replaceAll("-", "")}`;
       });
       expect(editorFactDifferences(crafted, capabilities)).toEqual([`${first.id}: execution UI`]);
+
+      // The stated dialect name is compared as stated, not inferred from the dialect row and the tab type.
+      const renamed = craftedCatalog(catalog, (copy) => {
+        engineIn(copy, first.id).client.editor.queryDialect = `acme-dialect-${randomUUID()}`;
+      });
+      expect(editorFactDifferences(renamed, capabilities)).toEqual([`${first.id}: query dialect`]);
     },
     { timeout: 120_000 },
   );
