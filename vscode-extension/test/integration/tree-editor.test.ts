@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { applicableKinds, declaredLevels, enumerableKinds } from "@/lib/db/object-kinds";
 import type { KindCount } from "@/lib/db/types";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import { quoteObjectPath } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
 import { BackendCatalog } from "../../src/host/backend-catalog";
@@ -748,7 +749,7 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     /** What quoteObjectPath writes for the object on its connection, and the terminator part 3's rule appends. */
     const predicted = (connectionId: string, type: DatabaseType, path: readonly string[]): string => {
       const capabilities = capabilitiesOf(connectionId);
-      return `SELECT * FROM ${quoteObjectPath(path, type, capabilities)}${capabilities.statementTerminator ?? ";"}`;
+      return `SELECT * FROM ${quoteObjectPath(path, servedEngineRecord(type), capabilities)}${capabilities.statementTerminator ?? ";"}`;
     };
 
     // Part 3 predicted every segment quoted; quoteObjectPath quotes a segment only where it does not read bare, as
