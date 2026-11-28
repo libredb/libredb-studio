@@ -10,6 +10,12 @@
  * And the app's own pages and components never reach the published library's catalog, composed when its bundle loads
  * (src/workspace/library-catalog.ts): Studio's pages read the server's catalog.
  *
+ * And every component the package's components entry (src/exports/components.ts) exports that reaches the page's
+ * engine catalog (src/hooks/use-client-catalog.ts) imports the library's catalog itself, to render its readers inside
+ * it: the package exports no catalog value, so a host renders the component inside none, and a reader under it with no
+ * catalog served throws. tests/components/ConnectionModal.published.test.tsx renders the one such component as a host
+ * does.
+ *
  * The walk reads value imports the way the bundler does:
  * - its entries are every tracked `.ts` and `.tsx` module under src whose directive prologue holds `"use client"`,
  *   read by the TypeScript parser, so a `"use client"` after a statement is no directive and its module no entry;
@@ -39,6 +45,10 @@ const GRANT_READER = "src/lib/db/claim-grants.ts";
 const GRANT_REGISTER = "packages/grant-register/";
 /** The published library's catalog, composed when its bundle loads. */
 const LIBRARY_CATALOG = "src/workspace/library-catalog.ts";
+/** The page's engine catalog, which every browser reader of an engine's facts reads through `useEngineCatalog`. */
+const ENGINE_CATALOG_HOOK = "src/hooks/use-client-catalog.ts";
+/** The package's components entry, whose exports a host renders inside no engine catalog of its own. */
+const COMPONENTS_ENTRY = "src/exports/components.ts";
 
 /** A client module that still imports the grant reader: why, which change removes it, and what alone imports it. */
 interface PendingCrossing {
@@ -224,6 +234,27 @@ function libraryCatalogReaches(tree: Tree, workspace: Workspace): string[] {
 }
 
 /**
+ * Every module the components entry exports from that reaches the page's engine catalog but does not itself import the
+ * library's catalog, with its path, sorted.
+ */
+function unservedComponentReaders(tree: Tree, workspace: Workspace): string[] {
+  const findings: string[] = [];
+  const exported = valueSpecifiers(COMPONENTS_ENTRY, tree.get(COMPONENTS_ENTRY) as string).map((specifier) =>
+    resolve(tree, workspace, COMPONENTS_ENTRY, specifier),
+  );
+  for (const exportedModule of new Set(exported)) {
+    if (exportedModule === null) continue;
+    const reached = walk(tree, workspace, [exportedModule]);
+    if (!reached.parent.has(ENGINE_CATALOG_HOOK)) continue;
+    if (reached.edges.get(exportedModule)?.has(LIBRARY_CATALOG)) continue;
+    findings.push(
+      `${exportedModule} reads the engine catalog with none served, reached by ${pathTo(reached, ENGINE_CATALOG_HOOK)}`,
+    );
+  }
+  return findings.sort();
+}
+
+/**
  * The tracked TypeScript and JSON modules under src, under the workspace packages and at the repository's root (its
  * package.json, which the legacy adapter reads its version from), with their text.
  */
@@ -281,6 +312,19 @@ describe("the browser's import graph", () => {
     const tree = repositoryTree();
     expect(libraryCatalogReaches(tree, repositoryWorkspace())).toEqual([]);
     expect(tree.has(LIBRARY_CATALOG)).toBe(true);
+  }, 60_000);
+
+  test("every component the components entry exports that reads the engine catalog serves the library's catalog", () => {
+    const tree = repositoryTree();
+    const workspace = repositoryWorkspace();
+    expect(unservedComponentReaders(tree, workspace)).toEqual([]);
+    // Vacuity: the entry exports a component that reaches the engine catalog.
+    const exported = valueSpecifiers(COMPONENTS_ENTRY, tree.get(COMPONENTS_ENTRY) as string).map((specifier) =>
+      resolve(tree, workspace, COMPONENTS_ENTRY, specifier),
+    );
+    expect(
+      exported.some((file) => file !== null && walk(tree, workspace, [file]).parent.has(ENGINE_CATALOG_HOOK)),
+    ).toBe(true);
   }, 60_000);
 });
 
@@ -418,6 +462,29 @@ describe("the walk reads value imports the way the build does", () => {
     // The library's own entry reaches it, which the rule leaves to the library.
     expect(
       libraryCatalogReaches(new Map([...tree].filter(([file]) => !file.startsWith("src/components/"))), WORKSPACE),
+    ).toEqual([]);
+  });
+
+  test("an exported component that reads the engine catalog with none served is found by its path", () => {
+    const tree = planted({
+      [COMPONENTS_ENTRY]:
+        'export { A } from "../components/a";\nexport { S } from "./s";\nexport { P } from "../components/p";',
+      "src/components/a.tsx": '"use client";\nimport { b } from "./b";',
+      "src/components/b.ts": 'export { useEngineCatalog as b } from "@/hooks/use-client-catalog";',
+      [ENGINE_CATALOG_HOOK]: "export const useEngineCatalog = 1;",
+      "src/exports/s.tsx": 'import "../components/a";\nimport "@/workspace/library-catalog";',
+      [LIBRARY_CATALOG]: "export const LIBRARY_CATALOG = 1;",
+      "src/components/p.tsx": "export const P = 1;",
+    });
+    expect(unservedComponentReaders(tree, WORKSPACE)).toEqual([
+      `src/components/a.tsx reads the engine catalog with none served, reached by src/components/a.tsx -> src/components/b.ts -> ${ENGINE_CATALOG_HOOK}`,
+    ]);
+    // Exported through the module that serves the library's catalog, the same component is no finding.
+    expect(
+      unservedComponentReaders(
+        new Map([...tree, [COMPONENTS_ENTRY, 'export { S } from "./s";\nexport { P } from "../components/p";']]),
+        WORKSPACE,
+      ),
     ).toEqual([]);
   });
 });

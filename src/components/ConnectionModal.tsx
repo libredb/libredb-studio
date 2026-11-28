@@ -115,7 +115,7 @@ function FixStatement({ statement }: { readonly statement: string }) {
   );
 }
 
-interface ConnectionModalProps {
+export interface ConnectionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConnect: (conn: DatabaseConnection) => void;

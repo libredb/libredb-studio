@@ -1,0 +1,47 @@
+import "../setup-dom";
+
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MotionGlobalConfig } from "framer-motion";
+
+import { ConnectionModal } from "@/exports/components";
+import type { DatabaseConnection } from "@/lib/types";
+
+/**
+ * The published connection dialog rendered as a host renders it: imported from the package's components entry and
+ * rendered with the testing library's own `render`, inside no engine catalog of the host's. The package exports no
+ * catalog value, so the dialog serves the library's catalog itself (src/workspace/library-catalog.ts), as the published
+ * `StudioWorkspace` does, and a reader of the catalog under it decides with that catalog.
+ */
+
+// The dialog's banners animate in; happy-dom cancels an animation still running when the test ends.
+MotionGlobalConfig.skipAnimations = true;
+
+afterEach(cleanup);
+
+function hostDialog(editConnection?: DatabaseConnection) {
+  return render(
+    <ConnectionModal
+      isOpen
+      onClose={mock(() => {})}
+      onConnect={mock<(conn: DatabaseConnection) => void>(() => {})}
+      editConnection={editConnection}
+      onTestConnection={mock(async () => ({ success: true }))}
+    />,
+  );
+}
+
+describe("the published ConnectionModal in a host that renders no engine catalog", () => {
+  test("opens its form, with the actions a new connection offers", () => {
+    hostDialog();
+
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Test Connection/ })).toBeTruthy();
+  });
+
+  test("reads an engine's grants from the library's catalog: the SSH tunnel Studio grants the edited engine is offered", () => {
+    hostDialog({ id: "p", name: "DB", type: "postgres", host: "db.internal", createdAt: new Date(0) });
+
+    expect(screen.getByText("SSH Tunnel")).toBeTruthy();
+  });
+});

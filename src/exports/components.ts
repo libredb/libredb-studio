@@ -10,5 +10,5 @@ export { TestDataGenerator } from "../components/TestDataGenerator";
 export { VisualExplain } from "../components/VisualExplain";
 export { DataProfiler } from "../components/DataProfiler";
 export { QuerySafetyDialog } from "../components/QuerySafetyDialog";
-export { ConnectionModal } from "../components/ConnectionModal";
+export { ConnectionModal } from "./connection-modal";
 export { SchemaExplorer } from "../components/schema-explorer";

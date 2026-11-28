@@ -16,6 +16,9 @@
  *   `useConnectionForm` module, so `StudioWorkspace`, which mounts no connection dialog, shows none;
  * - the same closures hold the `clientCatalogOf` function and load no `node:crypto`, so `StudioWorkspace` composes the
  *   engine catalog it serves when the bundle loads (src/workspace/library-catalog.ts) in the browser it runs in;
+ * - the closure of `dist/components.js` and of `dist/components.mjs` holds the `clientCatalogOf` function and loads no
+ *   `node:crypto`, so the published `ConnectionModal` (src/exports/connection-modal.tsx) composes the same catalog for
+ *   the dialog's readers in the browser it runs in;
  * - the eager closure of `dist/components.js` and of `dist/components.mjs`, its static requires and imports alone,
  *   holds neither the kubeconfig importer nor a load of the `yaml` package, while the whole closure, dynamic imports
  *   included, holds the importer: the dialog's import loads both only when it opens.
@@ -123,6 +126,16 @@ export function checkLibClosure(distDir) {
         `dist/${pair.components}: its ${pair.closure} closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.`,
       );
     }
+    if (!CLIENT_CATALOG_OF.test(components)) {
+      failures.push(
+        `dist/${pair.components}: its ${pair.closure} closure holds no clientCatalogOf function, so the published ConnectionModal composes no engine catalog to serve.`,
+      );
+    }
+    if (NODE_CRYPTO.test(components)) {
+      failures.push(
+        `dist/${pair.components}: its ${pair.closure} closure loads node:crypto, which the browser the library runs in does not have.`,
+      );
+    }
     const workspace = closureText(distDir, pair.workspace);
     if (CONNECTION_MODAL.test(workspace)) {
       failures.push(`dist/${pair.workspace}: its ${pair.closure} closure holds the ConnectionModal module.`);
@@ -151,7 +164,7 @@ function main(argv) {
   for (const failure of failures) console.error(failure);
   if (failures.length === 0) {
     console.log(
-      "lib closure: components carries the credential warning and the import action, and loads the kubeconfig importer lazily; workspace carries no connection dialog, and composes its engine catalog without node:crypto.",
+      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto.",
     );
   }
   process.exit(failures.length === 0 ? 0 : 1);

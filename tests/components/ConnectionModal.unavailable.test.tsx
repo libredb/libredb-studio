@@ -25,8 +25,7 @@ mock.module("@/components/ui/drawer", () => {
   };
 });
 
-import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/exports/components";
