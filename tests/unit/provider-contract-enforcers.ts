@@ -3205,7 +3205,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a refused package's engine is unavailable naming every code that refused it, and a bundled id stays bundled",
         "a type a client sends that is an Object.prototype key is unknown, never an inherited member",
         "the catalog composes once: a second install is refused by name, and nothing installed answers the bundled catalog",
-        "the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, connection form, connection string, grammar, migration DDL or generator row",
+        "the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts",
         "composing a set that still conflicts, or an engine both served and unavailable, is a host defect",
         "a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field",
         "a fence alias or an engine id two claimants state refuses every admitted claimant, whatever their order",

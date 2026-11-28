@@ -53,6 +53,12 @@
  *   `"either"` for a package's (`StatementReading` in src/lib/sql/dangerous-query.ts);
  * - `maintenance`: the maintenance operations the engine offers before Studio connects, a legacy engine's engine facets
  *   row's list and a package engine's declared one, which the maintenance routes read before any open;
+ * - `client`: the engine's client facts, what the browser reads of it, every member declared data
+ *   (`ClientFactsEntry` in ./engine-catalog/projection): its display name, location, connection form, connection
+ *   tables, connection string, editor facts, explain format, its statement language's confirmation part and its object
+ *   model, composed by one composer (`clientFactsOf`) for a legacy engine from Studio's generated modules and its
+ *   engine facets row and for a package engine from its declaration (`projectClientFacts`). It holds no grant, claim
+ *   request, grammar, SQL text or language agent part;
  * - `offers`: what the engine offers each server path that tells a legacy engine from a package's today, one member
  *   per difference, each true for a legacy engine and false for a package's (`EngineOffers`).
  *
@@ -146,7 +152,7 @@ import type { AdmittedProviderRecord } from "@/lib/provider-host/admission";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { FieldRuleSpec } from "@/lib/db/connection-form";
-import type { CatalogEntry, SeedOnlyTemplate } from "@/lib/db/engine-catalog/projection";
+import type { CatalogEntry, ClientFactsEntry, SeedOnlyTemplate } from "@/lib/db/engine-catalog/projection";
 import type { MaintenanceOperation } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import {
@@ -293,7 +299,8 @@ export interface EngineOffers {
 
 /**
  * Studio's record of one engine the server serves, legacy or package alike; see the module's docblock for each
- * member. It holds no SQL writing, connection form, connection string, migration DDL or generator row.
+ * member. It holds the connection form and the connection string only as declared data in `client`, and no SQL
+ * writing, migration DDL or SQL generator form.
  */
 export interface EngineRecord {
   readonly id: EngineId;
@@ -339,6 +346,13 @@ export interface EngineRecord {
    * (`assertMaintenanceOffered` in ./engine-facets/maintenance).
    */
   readonly maintenance: readonly MaintenanceOperation[];
+  /**
+   * The engine's client facts, frozen to its leaves and JSON-serialisable: a legacy engine's composed from Studio's
+   * generated modules and its engine facets row's editor binding, which tests/unit/db/client-engine-facts.test.ts holds
+   * equal to the projection of its committed declaration, and a package engine's projected from its declaration, both
+   * by `clientFactsOf` (./engine-catalog/projection).
+   */
+  readonly client: ClientFactsEntry;
   readonly offers: EngineOffers;
 }
 

@@ -2,9 +2,9 @@
  * Studio's engine catalog, its data-only connection tables, its connection forms, its connection strings, each
  * engine's execution UI and fence aliases, its query dialects, tab type editors and editor languages, each engine's
  * SQL text, SQL writing, migration DDL and SQL generator forms, each engine's policy, MCP, connection and agent mode
- * claim requests, and each engine's statement language data as projections of a set of admitted engine declarations
- * (docs/providers/CONTRACT.md, clauses M-70, M-71, M-72, M-74, M-75, M-77, M-78, M-79, M-80, M-81, M-82, M-83 and
- * M-85).
+ * claim requests, each engine's statement language data, and each engine's client facts, as projections of a set of
+ * admitted engine declarations (docs/providers/CONTRACT.md, clauses M-70, M-71, M-72, M-74, M-75, M-77, M-78, M-79,
+ * M-80, M-81, M-82, M-83 and M-85).
  *
  * The catalog answers which engines Studio ships, whether each is an engine the user already runs (`external`) or the
  * store Studio carries with it (`embedded`), and how long the host waits for an open of each: one entry per declaration,
@@ -83,14 +83,27 @@
  * grants: the row's decides-alone only where the record grants it, and the language only where the engine's register
  * row reviewed the digest of exactly this data (clause M-87), so a reader never reads the data as granted.
  *
+ * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
+ * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
+ * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its statement
+ * language data's name and confirmation part only, and its object model or null. `clientFactsOf` composes one entry
+ * from a `ClientFactsSource`, the one composer of a legacy engine's record's client facts
+ * (src/lib/provider-host/legacy-adapter/records.ts, from the generated modules and its engine facets row) and of a
+ * package engine's (`composeServerCatalog` in ../server-catalog-compose, through `projectClientFacts`), refusing by
+ * name a dialect, tab type or editor language its keyed records lack. No grant, claim request, grammar, SQL text or
+ * language agent part is read into it.
+ *
  * Every member a projection reads is one a declaration authors (scripts/generate-engine-catalog.ts,
  * `AUTHORED_MEMBERS`), so none reads anything the declaration generator writes but `agent.overlay`, which it writes
- * for a legacy engine from Studio's agent overlay registry, and none of them is a claim but the policy, MCP,
- * connection and agent mode claims, which only the grant reader reads, and the confirmation gate's two,
- * `sqlText.readsSqlText` and an exempt form of the grammar, which the gate counts only where Studio's review record
- * lists them (docs/providers/CONTRACT.md, clause S-8). Each takes `AuthoredDeclaration`, those members alone: an
- * admitted `EngineDeclaration` is one, and so are the authored members the catalog generator's `--write` reads from a
- * file whose generated members are not yet rewritten. The SQL text, SQL writing and migration DDL projections take
+ * for a legacy engine from Studio's agent overlay registry, and `projectClientFacts`'s `editor.explainFormat`, which it
+ * writes for a legacy engine from its provider's capabilities, and its `objects`, which no bundled declaration states;
+ * no generated module renders the client facts, so the catalog generator never calls `projectClientFacts`. None of
+ * them is a claim but the policy, MCP, connection and agent mode claims, which only the grant reader reads, and the
+ * confirmation gate's two, `sqlText.readsSqlText` and an exempt form of the grammar, which the gate counts only where
+ * Studio's review record lists them (docs/providers/CONTRACT.md, clause S-8). Each takes `AuthoredDeclaration`, those
+ * members alone: an admitted `EngineDeclaration` is one, and so are the authored members the catalog generator's
+ * `--write` reads from a file whose generated members are not yet rewritten; `projectClientFacts` takes
+ * `ClientDeclaration`, those members and the two above. The SQL text, SQL writing and migration DDL projections take
  * `SqlFamilyDeclaration`, one whose `sqlText`, `sqlWriting` and `migrationDdl` are stated, since an engine may state
  * each as null and those projections hold a row for every declaration they are handed.
  *
@@ -118,6 +131,7 @@ import type {
   HistoryMask,
   McpClaims,
   MigrationDdl,
+  ObjectModel,
   PolicyClaims,
   Safeguards,
   SqlGenerators,
@@ -813,5 +827,214 @@ export function projectClaimRequests(declarations: readonly AuthoredDeclaration[
 export function projectStatementLanguageData(declarations: readonly AuthoredDeclaration[]): StatementLanguageDatas {
   return recordOf(inIdOrder(declarations), ({ statementLanguageData }) =>
     frozenCopy<StatementLanguageEntry>(statementLanguageData),
+  );
+}
+
+/**
+ * The three editor facts of one engine no keyed record of the query editor facts holds by engine: the query language
+ * its tabs are written in, the name of its query dialect or null where it states none, and the format of its query
+ * plans or null where it offers no explain.
+ */
+export interface EditorBindingEntry {
+  readonly queryLanguage: string;
+  readonly queryDialect: string | null;
+  readonly explainFormat: string | null;
+}
+
+/**
+ * A declaration as the client facts projection reads it: its authored members, its `editor.explainFormat`, which the
+ * declaration generator writes for a bundled engine, and its `objects`, which no bundled declaration states. An admitted
+ * `EngineDeclaration` is one, and so is a committed declaration file read whole.
+ */
+export type ClientDeclaration = AuthoredDeclaration & {
+  readonly editor: { readonly explainFormat: Editor["explainFormat"] };
+  readonly objects?: ObjectModel;
+};
+
+/**
+ * What one engine's client facts are composed from, each fact as a projection or a generated module holds it, so the
+ * legacy adapter and the server catalog's composer hand `clientFactsOf` the same shape.
+ */
+export interface ClientFactsSource {
+  readonly id: string;
+  readonly catalog: CatalogEntry;
+  readonly form: ConnectionFormEntry;
+  readonly fields: readonly FieldName[];
+  readonly refused: Readonly<Partial<Record<FieldName, string>>>;
+  readonly credentialWarnings: readonly CredentialWarning[];
+  readonly connectionStringAccepted: boolean;
+  readonly dialogOffersUri: boolean;
+  readonly connectionString: ConnectionStringEntry;
+  readonly executionUi: ExecutionUiEntry;
+  /** The engine's own fence aliases, in its declaration's order. */
+  readonly fenceAliases: readonly string[];
+  readonly binding: EditorBindingEntry;
+  /** The keyed records its query dialect, its tab type's editor and its editor language are read from. */
+  readonly queryEditor: QueryEditorFacts;
+  readonly statementLanguageData: StatementLanguageEntry;
+  readonly objectModel: ObjectModel | null;
+}
+
+/** The confirmation part of an engine's statement language data: the language's name and its confirmation row's data. */
+export interface LanguageConfirmationEntry {
+  readonly name: NonNullable<StatementLanguageData>["name"];
+  readonly confirmation: NonNullable<StatementLanguageData>["confirmation"];
+}
+
+/**
+ * One engine's client facts: what the browser reads of the engine, every member declared data, frozen to its leaves and
+ * JSON-serialisable.
+ * - `displayName` and `location`: the engine's name and where it lives;
+ * - `connection`: its connection form (`ConnectionFormEntry`) and its data-only connection tables a browser reads, the
+ *   fields, the refused fields with their sentences, the credential warnings and the connection string flags;
+ * - `connectionString`: its connection string offer, each function as its name;
+ * - `editor`: its execution UI, its fence aliases, its query language, its explain format, its query dialect's row or
+ *   null, the tab type its tabs open under (the dialect's name, else its query language's tab type,
+ *   `QUERY_LANGUAGE_TAB_TYPES`), that tab type's editor and that editor's language;
+ * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
+ *   never its agent part;
+ * - `objectModel`: the object model its declaration states, or null.
+ * It holds no claim request, no grant, no grammar, no SQL text, SQL writing, migration DDL or SQL generator form, and no
+ * function.
+ */
+export interface ClientFactsEntry {
+  readonly displayName: string;
+  readonly location: EngineLocation;
+  readonly connection: {
+    readonly form: ConnectionFormEntry;
+    readonly fields: readonly FieldName[];
+    readonly refused: Readonly<Partial<Record<FieldName, string>>>;
+    readonly credentialWarnings: readonly CredentialWarning[];
+    readonly connectionStringAccepted: boolean;
+    readonly dialogOffersUri: boolean;
+  };
+  readonly connectionString: ConnectionStringEntry;
+  readonly editor: {
+    readonly executionUi: ExecutionUiEntry;
+    readonly fenceAliases: readonly string[];
+    readonly queryLanguage: string;
+    readonly explainFormat: string | null;
+    readonly dialect: QueryDialectEntry | null;
+    readonly tabType: string;
+    readonly tabEditor: DialectEditorEntry;
+    readonly language: EditorLanguageEntry;
+  };
+  readonly languageConfirmation: LanguageConfirmationEntry | null;
+  readonly objectModel: ObjectModel | null;
+}
+
+/** The client facts: one frozen entry per engine id, keyed in ascending code-unit order of the ids. */
+export type ClientFacts = Readonly<Record<string, ClientFactsEntry>>;
+
+/**
+ * `record[key]`, read as an own key.
+ *
+ * @throws {Error} Naming the engine `id` and the key, in `sentence`, when `record` holds no own `key`.
+ */
+function ownEntry<Value>(record: Readonly<Record<string, Value>>, key: string, id: string, sentence: string): Value {
+  if (!Object.hasOwn(record, key)) throw new Error(`${id}: ${sentence.replace("{key}", JSON.stringify(key))}`);
+  return record[key];
+}
+
+/**
+ * The client facts of one engine, composed from `source`: the one composer of a legacy record's and a package record's
+ * client facts. Each list and record it builds is frozen; each member `source` holds is taken by reference, frozen as
+ * its projection or generated module froze it.
+ *
+ * @throws {Error} Naming the engine and the key: when `source.queryEditor` holds no row of its query dialect, no editor
+ * of its tab type or no entry of that editor's language, and when Studio holds no tab type for its query language.
+ */
+export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
+  const { id, binding, queryEditor, statementLanguageData } = source;
+  const dialect =
+    binding.queryDialect === null
+      ? null
+      : ownEntry(
+          queryEditor.queryDialects,
+          binding.queryDialect,
+          id,
+          "the query dialect {key} is not one its query editor facts hold a row for.",
+        );
+  const tabType = binding.queryDialect ?? languageTabType(id, binding.queryLanguage);
+  const tabEditor = ownEntry(
+    queryEditor.dialectEditors,
+    tabType,
+    id,
+    "the tab type {key} is not one its query editor facts hold an editor for.",
+  );
+  const language = ownEntry(
+    queryEditor.editorLanguages,
+    tabEditor.monacoId,
+    id,
+    "the editor language {key} is not one its query editor facts hold.",
+  );
+  return Object.freeze({
+    displayName: source.form.displayName,
+    location: source.catalog.location,
+    connection: Object.freeze({
+      form: source.form,
+      fields: source.fields,
+      refused: source.refused,
+      credentialWarnings: source.credentialWarnings,
+      connectionStringAccepted: source.connectionStringAccepted,
+      dialogOffersUri: source.dialogOffersUri,
+    }),
+    connectionString: source.connectionString,
+    editor: Object.freeze({
+      executionUi: source.executionUi,
+      fenceAliases: Object.freeze([...source.fenceAliases]),
+      queryLanguage: binding.queryLanguage,
+      explainFormat: binding.explainFormat,
+      dialect,
+      tabType,
+      tabEditor,
+      language,
+    }),
+    languageConfirmation:
+      statementLanguageData === null
+        ? null
+        : Object.freeze({ name: statementLanguageData.name, confirmation: statementLanguageData.confirmation }),
+    objectModel: source.objectModel,
+  });
+}
+
+/**
+ * The client facts of `declarations`, each entry composed by `clientFactsOf` from the set's projections above and the
+ * declaration's own query language, dialect name, explain format and object model, a frozen copy of each.
+ *
+ * @throws {Error} When two declarations state the same `id`, naming it, and every refusal of the projections it reads.
+ */
+export function projectClientFacts(declarations: readonly ClientDeclaration[]): ClientFacts {
+  const ordered = inIdOrder(declarations);
+  const catalog = projectCatalog(ordered);
+  const tables = projectConnectionTables(ordered);
+  const forms = projectConnectionForms(ordered);
+  const strings = projectConnectionStrings(ordered);
+  const editorFacts = projectEditorFacts(ordered);
+  const queryEditor = projectQueryEditorFacts(ordered);
+  const languageData = projectStatementLanguageData(ordered);
+  return recordOf(ordered, ({ id, editor, objects }) =>
+    clientFactsOf({
+      id,
+      catalog: catalog[id],
+      form: forms[id],
+      fields: tables.fields[id],
+      refused: tables.refused[id],
+      // The projection holds a row only for an engine that declares a warning.
+      credentialWarnings: tables.credentialWarnings[id] ?? Object.freeze([]),
+      connectionStringAccepted: tables.connectionStringAccepted[id],
+      dialogOffersUri: tables.dialogOffersUri[id],
+      connectionString: strings[id],
+      executionUi: editorFacts.executionUi[id],
+      fenceAliases: editor.fenceAliases,
+      binding: {
+        queryLanguage: editor.language.queryLanguage,
+        queryDialect: editor.dialect?.name ?? null,
+        explainFormat: editor.explainFormat,
+      },
+      queryEditor,
+      statementLanguageData: languageData[id],
+      objectModel: objects === undefined ? null : frozenCopy(objects),
+    }),
   );
 }
