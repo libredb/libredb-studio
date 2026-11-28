@@ -35,6 +35,8 @@ import {
 } from "../../helpers/package-catalog";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { bundledProviderError } from "../../helpers/bundled-provider-error";
+import { removeScratch } from "../../helpers/provider-artifacts";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
@@ -429,6 +431,39 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       expect(JSON.stringify(error.mock.calls)).not.toContain(secret);
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test("a package's authentication kind on open answers AUTH_ERROR not-sent, and a bare health error the degraded success naming INTERNAL_ERROR, raised by a bundled copy of the SDK", async () => {
+    const { providerError, directory } = await bundledProviderError();
+    const words = `the server refused this login ${randomUUID()}`;
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooks.open = () => Promise.reject(providerError("authentication", { message: words }));
+      const open = await routeAnswer(VALID);
+      expect([open.status, open.body.code, open.body.kind, open.body.outcome, open.body.error]).toEqual([
+        401,
+        "AUTH_ERROR",
+        "authentication",
+        "not-sent",
+        "The provider package's open failed (AUTH_ERROR); the server's log holds its words.",
+      ]);
+
+      hooks = { ...healthyHooks(), health: () => Promise.reject(new Error(words)) };
+      const health = await routeAnswer(VALID);
+      expect([health.status, health.body.degraded, health.body.message]).toEqual([
+        200,
+        true,
+        "Connected, but this server answered no health data: The provider package's health failed (INTERNAL_ERROR); the server's log holds its words.",
+      ]);
+      expect(JSON.stringify([open.body, health.body])).not.toContain(words);
+      expect(error.mock.calls.map(([message, logged]) => [message, (logged as Error).message])).toEqual([
+        ["A provider package's open failed", words],
+        ["A provider package's health failed", words],
+      ]);
+    } finally {
+      error.mockRestore();
+      removeScratch(directory);
     }
   });
 

@@ -7,7 +7,8 @@
  * repository imports it; the root type check reads it, so an SDK change that breaks a provider written against the
  * published surface fails that check, and the in-process test of its granted language bundles it from its path.
  *
- * Console statements: `list` answers every row, `get <name>` the row of that name or none; anything else is refused.
+ * Console statements: `list` answers every row, `get <name>` the row of that name or none; anything else is refused
+ * as a statement fault, the `query` kind it raises as data (`providerError`).
  * A statement is read trimmed, so white space around it changes nothing. The manifest's own statement language bounds
  * a console statement's text in UTF-8 bytes, and Studio refuses one past that bound before it reaches this provider.
  *
@@ -31,6 +32,7 @@ import {
   type TreeAnswer,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import { providerError } from "@libredb/provider-sdk/errors";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import manifest from "../libredb-provider.json" with { type: "json" };
 
@@ -163,7 +165,7 @@ export default defineProvider<Session>(manifest, {
       if (statement === "list") return answerOf(rowsOf(session, null));
       const get = GET.exec(statement);
       if (get !== null) return answerOf(rowsOf(session, get[1] as string));
-      throw new Error("This engine runs two statements: list, and get followed by a name.");
+      throw providerError("query", { message: "This engine runs two statements: list, and get followed by a name." });
     },
   },
 });

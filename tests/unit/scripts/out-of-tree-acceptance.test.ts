@@ -25,6 +25,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import {
@@ -98,11 +99,15 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { clearProviderCache } from "@/lib/db/factory";
 import {
   type EngineConnection,
+  type EngineRecord,
   forgetServerCatalog,
   installServerCatalog,
   servedEngineRecord,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { packageFailureAnswer } from "@/lib/api/package-errors";
+import { errorCode } from "@/lib/db/error-record";
+import { connectionTextScrub } from "@/lib/db/operations/provider-text";
 import { MCP_ENGINE_NOT_OFFERED_TEXT } from "@/lib/mcp/availability";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -135,8 +140,9 @@ const engineId = (fixture.engines[0] as Fixture["engines"][number]).id;
  * and a probe against the same build and providers directory on 2026-11-25 (main at the package session's head);
  * `listBody`'s `confirmation: "unconfirmed"` mark is the one a green local run of the script asserted on 2026-11-27,
  * once the gate asked about every statement of an engine no register row reviews. The package name, version and engine id come from the fixture, so a sample stays true when the fixture is renamed; the
- * session cookie's value is drawn at run time. `refusedBody` is the answer to acceptance.json's refused statement, as
- * step 5's evidence printed it in a green local run of the script on 2026-11-27. `lockStdout`'s lock line is the one
+ * session cookie's value is drawn at run time. `refusedBody` is the answer to acceptance.json's refused statement once
+ * the fixture raises it as the `query` kind (clause E-9): a `QueryError`'s body as `databaseErrorBody`
+ * (src/lib/api/error-body.ts) writes it, with Studio's sentence naming its code. `lockStdout`'s lock line is the one
  * step 4's evidence printed in a green local run of the script on 2026-11-27, once a package's digest listed no file
  * mode. `overBoundBody` and `unconfirmedRunLine` were captured by a probe on 2026-11-27 against the engine smoke payload
  * of main ac11692ae, with the fixture stating its own statement language: the answer to a console statement one byte
@@ -212,9 +218,11 @@ const SAMPLES = {
     outcome: "unknown",
   },
   refusedBody: {
-    error: "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
-    code: "INTERNAL_ERROR",
-    statusCode: 500,
+    error: "The provider package's execute failed (QUERY_ERROR); the server's log holds its words.",
+    code: "QUERY_ERROR",
+    statusCode: 400,
+    kind: "query",
+    outcome: "unknown",
   },
   overBoundBody: {
     error: "The statement is 65 bytes in UTF-8, over the 64-byte limit for this connection type. Shorten it to run it.",
@@ -812,11 +820,12 @@ describe("the out-of-tree fixture", () => {
     expect(filesNaming(files, [...ids, fixture.language.name], readText)).toEqual([]);
   });
 
-  test("its entry imports only the SDK's calls and values subpaths and its own manifest", () => {
+  test("its entry imports only the SDK's calls, errors and values subpaths and its own manifest", () => {
     const entry = readText(path.join(FIXTURE, fixture.acceptance.entrySource));
     expect(moduleSpecifiers(entry).sort()).toEqual([
       "../libredb-provider.json",
       "@libredb/provider-sdk/calls",
+      "@libredb/provider-sdk/errors",
       "@libredb/provider-sdk/values",
     ]);
   });
@@ -1391,6 +1400,44 @@ describe("the out-of-tree acceptance's checks over captured output", () => {
     expect(notOfferedProblems({ status: 400, body: SAMPLES.unknownBody }, "explain").at(-1)).toContain(
       "PROVIDER_UNKNOWN",
     );
+  });
+
+  test("step 5 expects the query kind's code for the fixture's refused statement", async () => {
+    // The fixture bundled as the pack step bundles it, against the workspace's SDK, and its execute called with the
+    // refused statement: the value it throws is answered as Studio answers a package's failure where no register row
+    // grants its words, which is the record the acceptance admits it under.
+    const { refused } = fixture.acceptance;
+    const providers = scratchDirectory("out-of-tree-refused-");
+    try {
+      const placed = await placeOutOfTreeFixture(providers, fixture);
+      const record = (await import(pathToFileURL(placed.bundle).href)).default as {
+        impl: { console: { execute: (session: unknown, request: unknown) => Promise<unknown> } };
+      };
+      const thrown = await record.impl.console.execute({ entries: new Map() }, { statement: refused.statement }).then(
+        () => new Error("the refused statement was answered"),
+        (error: unknown) => error,
+      );
+      expect((thrown as Error).message).toBe(refused.packageWords);
+      // Only what `packageFailureAnswer` reads of a record: no legacy provider, and no words granted.
+      const codeOnly = {
+        offers: { legacyProvider: false },
+        grants: { ownWords: "code-only" },
+      } as unknown as EngineRecord;
+      const answer = packageFailureAnswer(
+        codeOnly,
+        "execute",
+        thrown,
+        connectionTextScrub(
+          { id: "out-of-tree", name: "Out of tree", type: engineId, createdAt: new Date(0) },
+          undefined,
+          "any",
+        ),
+        "out-of-tree-refused",
+      );
+      expect([errorCode(answer), (answer as Error).message]).toEqual([refused.code, refused.sentence]);
+    } finally {
+      removeScratch(providers);
+    }
   });
 
   test("step 5 fails when a refused statement's answer holds the package's own words or lacks Studio's code", () => {

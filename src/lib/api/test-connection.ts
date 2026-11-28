@@ -157,10 +157,10 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  *   tunnel opens: a legacy provider built and not connected, which this connects, or a provider package's connected
  *   session;
  * - the connect warnings and test-only cautions, where the record offers them (`offers.testCautions`);
- * - a failure of the open: answered by `packageFailureAnswer` (./package-errors), a package's as a not-sent connection
- *   error in its own words through core's scrub where its record grants them (`grants.ownWords` `"scrubbed"`) and in
- *   Studio's sentence naming its code where it does not, a refusal of what its open answered as the package's defect
- *   naming its rules, logged once as the package's on both grants, while a legacy provider's failure and Studio's own,
+ * - a failure of the open: answered by `packageFailureAnswer` (./package-errors), a package's as a not-sent error of
+ *   the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent connection error, in its own words
+ *   through core's scrub where its record grants them (`grants.ownWords` `"scrubbed"`) and in Studio's sentence
+ *   naming its code where it does not, a refusal of what its open answered as the package's defect naming its rules, logged once as the package's on both grants, while a legacy provider's failure and Studio's own,
  *   a `DatabaseError` or a host defect of Studio's, are raised as themselves;
  * - the words of a health failure, answered by `packageFailureAnswer` (./package-errors), which logs a package's once
  *   as the package's, and read by `grants.ownWords`: `"scrubbed"`, its sentence passes core's scrub of `connection`;

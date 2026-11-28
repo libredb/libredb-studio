@@ -89,7 +89,7 @@ import type { UserPayload } from "@/lib/auth";
  *   clause C-66). A package's session that does not offer `objects.tree` is opened and then refused by the session's
  *   offer when the route builds its tree (`objectTree` in ./object-tree), never as the route-level 501. A failure of
  *   the open, and of the run where the package's call raised it, is answered by the record through the request's one
- *   record of the engine's answers (`packageAnswers` in ./package-errors): a legacy record's as raised, a package's open failure as a not-sent `ConnectionError`, a refusal
+ *   record of the engine's answers (`packageAnswers` in ./package-errors): a legacy record's as raised, a package's open failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, a refusal
  *   of what a package answered as the package's defect, and a package's own error by its record's grant of its words,
  *   logged once there. A value the session's own functions raised is answered as the read of the member that raised
  *   it, the source read's as a source read, and a host defect as the arm's read. Every other failure of the run is

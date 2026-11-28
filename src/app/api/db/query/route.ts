@@ -387,8 +387,8 @@ export async function POST(req: NextRequest) {
  * How a failure of the editor's `call` on `engine` reaches the client: the one answer of a provider package's failure,
  * as Test Connection reads it (`packageFailureAnswer` in src/lib/api/package-errors.ts; docs/providers/CONTRACT.md,
  * clause C-112). A legacy engine's failure is answered as raised, through the connection's scrub; a package's open
- * failure as a not-sent connection error; a refusal of what a package answered as the package's defect; and a
- * package's own words only where its register row grants them, through core's `scrub`. A package's failure is logged
+ * failure as a not-sent error of the kind it raised (clause E-9) or else a not-sent connection error; a refusal of
+ * what a package answered as the package's defect; and a package's own words only where its register row grants them, through core's `scrub`. A package's failure is logged
  * there once (`isPackageFailure`), which `failure.logged` records for the route's answer, so it writes no second line.
  */
 function answeredFailure(

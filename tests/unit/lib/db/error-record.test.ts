@@ -9,7 +9,15 @@
  */
 import { describe, expect, test } from "bun:test";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { ERROR_KINDS, type ErrorKind, EXECUTE_OUTCOMES, SESSION_STATES } from "@libredb/provider-sdk/errors";
+import {
+  ERROR_KINDS,
+  type ErrorKind,
+  EXECUTE_OUTCOMES,
+  PROVIDER_ERROR_KEY,
+  PROVIDER_ERROR_KINDS,
+  providerError,
+  SESSION_STATES,
+} from "@libredb/provider-sdk/errors";
 import {
   EXECUTION_PROFILE_DENY_CODES,
   ErrorRecordError,
@@ -17,6 +25,7 @@ import {
   errorCode,
   errorKind,
   errorOutcome,
+  packageErrorKind,
   readErrorRecord,
 } from "@/lib/db/error-record";
 import * as errorsModule from "@/lib/db/errors";
@@ -471,5 +480,88 @@ describe("carries what today's branches read", () => {
         expect(errorCode(asSubclass(error))).toBe(reasonCode);
       }
     }
+  });
+});
+
+describe("a provider package's record", () => {
+  /** An `Error` carrying `record` under the registered key, as `providerError` brands one, the record left as given. */
+  function branded(record: unknown, error: object = new Error(randomMarker())): object {
+    Object.defineProperty(error, PROVIDER_ERROR_KEY, { value: record });
+    return error;
+  }
+  const randomMarker = () => `marker ${crypto.randomUUID()}`;
+
+  test("a package's thrown record is read for its kind, outcome and codes, and anything else is internal", () => {
+    // Every provider kind the SDK brands is read back as itself, and the legacy readings stay internal.
+    for (const kind of PROVIDER_ERROR_KINDS) {
+      const raised = providerError(kind, { message: randomMarker() });
+      expect({ kind, read: packageErrorKind(raised) }).toEqual({ kind, read: { kind } });
+      expect([kind, errorKind(raised), errorCode(raised), errorOutcome(raised)]).toEqual([
+        kind,
+        "internal",
+        ApiErrorCode.INTERNAL_ERROR,
+        "unknown",
+      ]);
+    }
+    // The members the record carries, and a record not frozen, which is read the same.
+    const engineCode = `E${crypto.randomUUID().slice(0, 8)}`;
+    expect(
+      packageErrorKind(
+        providerError("transaction-lost", { message: "ended", outcome: "not-sent", engineCode, sqlState: "08006" }),
+      ),
+    ).toEqual({ kind: "transaction-lost", outcome: "not-sent", engineCode, sqlState: "08006" });
+    expect(packageErrorKind(branded({ kind: "refused-before-send", outcome: "not-sent" }))).toEqual({
+      kind: "refused-before-send",
+      outcome: "not-sent",
+    });
+    expect(packageErrorKind(branded(Object.create(null, { kind: { value: "query", enumerable: true } })))).toEqual({
+      kind: "query",
+    });
+
+    // A getter anywhere is never run: the brand and each member are read as own data properties only.
+    let reads = 0;
+    const spy = () => {
+      reads += 1;
+      return "query";
+    };
+    const accessorBrand = new Error(randomMarker());
+    Object.defineProperty(accessorBrand, PROVIDER_ERROR_KEY, { get: spy });
+    const accessorKind = branded(Object.defineProperty({}, "kind", { get: spy, enumerable: true }));
+    const accessorCode = branded(
+      Object.defineProperty({ kind: "query" }, "engineCode", { get: spy, enumerable: true }),
+    );
+
+    class KindHolder {
+      readonly kind = "query";
+    }
+    const internal: [string, unknown][] = [
+      ["no brand", new Error(randomMarker())],
+      ["a primitive", randomMarker()],
+      ["nothing", undefined],
+      ["a brand on a value that is no Error", branded({ kind: "query" }, {})],
+      ["an inherited brand", Object.create(providerError("query", { message: randomMarker() }))],
+      ["a brand that is an accessor", accessorBrand],
+      ["a kind that is an accessor", accessorKind],
+      ["a code that is an accessor", accessorCode],
+      ["a record that is null", branded(null)],
+      ["a record that is a string", branded("query")],
+      ["a record that is an array", branded(["query"])],
+      ["a record of a class", branded(new KindHolder())],
+      ["a record with a member the SDK does not define", branded({ kind: "query", [crypto.randomUUID()]: true })],
+      ["a record with a symbol member", branded({ kind: "query", [Symbol(randomMarker())]: true })],
+      ["a record with no kind", branded({ engineCode: "E1" })],
+      ["a core kind", branded({ kind: "studio-timeout-refusal" })],
+      ["an internal kind", branded({ kind: "internal" })],
+      ["an unknown kind", branded({ kind: crypto.randomUUID() })],
+      ["an outcome of unknown", branded({ kind: "query", outcome: "unknown" })],
+      ["a not-sent claim on a kind that may not claim it", branded({ kind: "query", outcome: "not-sent" })],
+      ["a malformed engine code", branded({ kind: "query", engineCode: `${crypto.randomUUID()} x` })],
+      ["an engine code that is no string", branded({ kind: "query", engineCode: 1146 })],
+      ["a malformed SQLSTATE", branded({ kind: "query", sqlState: "EPIPE" })],
+      ["a SQLSTATE that is no string", branded({ kind: "query", sqlState: 42_000 })],
+    ];
+    for (const [name, value] of internal)
+      expect({ name, read: packageErrorKind(value) }).toEqual({ name, read: { kind: "internal" } });
+    expect(reads).toBe(0);
   });
 });

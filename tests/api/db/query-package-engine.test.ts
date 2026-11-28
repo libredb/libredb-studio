@@ -46,6 +46,7 @@ import {
 } from "../../helpers/package-session-fixture";
 import { ACME_LANGUAGE_DATA, withStatementLanguageData } from "../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { bundledProviderError } from "../../helpers/bundled-provider-error";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -812,6 +813,54 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     } finally {
       error.mockRestore();
       hooksFor(MAIN);
+    }
+  });
+
+  test("a package's error kind raised by a bundled copy of the SDK answers its kind's code on the query route: QUERY_ERROR for an execute, AUTH_ERROR not-sent for an open, INTERNAL_ERROR for a bare error, its words only in the log where no row grants them", async () => {
+    const { providerError, directory } = await bundledProviderError();
+    const words = `no such key ${randomUUID()}`;
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooksFor(MAIN, { execute: () => Promise.reject(providerError("query", { message: words })) });
+      const query = await post({ connection: connectionOf(MAIN), sql: "SELECT 1" });
+      expect([query.status, query.body.code, query.body.kind, query.body.outcome, query.body.error]).toEqual([
+        400,
+        "QUERY_ERROR",
+        "query",
+        "unknown",
+        "The provider package's execute failed (QUERY_ERROR); the server's log holds its words.",
+      ]);
+
+      setHooks(MAIN, { open: () => Promise.reject(providerError("authentication", { message: words })) });
+      const open = await post({ connection: connectionOf(MAIN), sql: "SELECT 1" });
+      expect([open.status, open.body.code, open.body.kind, open.body.outcome, open.body.error]).toEqual([
+        401,
+        "AUTH_ERROR",
+        "authentication",
+        "not-sent",
+        "The provider package's open failed (AUTH_ERROR); the server's log holds its words.",
+      ]);
+
+      hooksFor(MAIN, { execute: () => Promise.reject(new Error(words)) });
+      const bare = await post({ connection: connectionOf(MAIN), sql: "SELECT 1" });
+      expect([bare.status, bare.body.code, bare.body.error]).toEqual([
+        500,
+        "INTERNAL_ERROR",
+        "The provider package's execute failed (INTERNAL_ERROR); the server's log holds its words.",
+      ]);
+
+      // The words reach the log once per failure, as the package's, and no answer.
+      expect(JSON.stringify([query.body, open.body, bare.body])).not.toContain(words);
+      expect(error.mock.calls.map(([message]) => message)).toEqual([
+        "A provider package's execute failed",
+        "A provider package's open failed",
+        "A provider package's execute failed",
+      ]);
+      expect(error.mock.calls.map(([, logged]) => (logged as Error).message)).toEqual([words, words, words]);
+    } finally {
+      error.mockRestore();
+      hooksFor(MAIN);
+      removeScratch(directory);
     }
   });
 

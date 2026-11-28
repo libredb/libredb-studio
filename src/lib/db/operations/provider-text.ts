@@ -444,13 +444,14 @@ function stackHeader(stack: string): string {
 
 /**
  * Every text a renderer reads from a thrown value: an error's name, message and stack header, a QueryError's detail,
- * a fix statement, and a database error's SQLSTATE, which its error record carries; anything else as
+ * a fix statement, and a database error's SQLSTATE and engine code, which its error record carries; anything else as
  * `String(value)`, which is how the logger renders it.
  */
 function renderedTexts(error: unknown): string[] {
   if (!(error instanceof Error)) return [String(error)];
   const texts = [error.name, error.message, stackHeader(error.stack ?? "")];
   if (error instanceof DatabaseError && error.sqlstate !== undefined) texts.push(error.sqlstate);
+  if (error instanceof DatabaseError && error.engineCode !== undefined) texts.push(error.engineCode);
   if (error instanceof QueryError && error.detail !== undefined) texts.push(error.detail);
   if (error instanceof AuthenticationError && error.fixStatement !== undefined) texts.push(error.fixStatement);
   return texts;
@@ -494,16 +495,20 @@ export function withholdProviderError(scrub: ProviderTextScrub, error: unknown):
 /**
  * The error record of a thrown value (src/lib/db/error-record.ts). `kind`, `code` and `outcome` are closed
  * vocabularies and always the error's own, so a reader branches on what failed whether or not its text was withheld.
- * `sqlState` is the only string field an error carries today; `renderedTexts` reads it, and the record carries it only
- * when `withheldProviderError` answers `null`, so a credential in any text the error holds leaves it out.
+ * `sqlState` and `engineCode` are the string fields an error carries, the engine code only on the answer of a provider
+ * package's raised kind (`packageFailureAnswer` in src/lib/api/package-errors.ts); `renderedTexts` reads both, and the
+ * record carries them only when `withheldProviderError` answers `null`, so a credential in any text the error holds
+ * leaves them out.
  */
 export function errorRecord(scrub: ProviderTextScrub, error: unknown): ErrorRecord {
-  const sqlState =
-    error instanceof DatabaseError && withheldProviderError(scrub, error) === null ? error.sqlstate : undefined;
+  const carried = error instanceof DatabaseError && withheldProviderError(scrub, error) === null ? error : undefined;
+  const sqlState = carried?.sqlstate;
+  const engineCode = carried?.engineCode;
   return {
     kind: errorKind(error),
     code: errorCode(error),
     ...(sqlState === undefined ? {} : { sqlState }),
+    ...(engineCode === undefined ? {} : { engineCode }),
     outcome: errorOutcome(error),
   };
 }
