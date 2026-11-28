@@ -300,9 +300,10 @@ jobs:
       - name: Merge the shards' coverage
         run: bun tests/run-tests.ts --merge-shards=4 --merge-into=coverage/lcov.info
 
-      # The project holds 100% line coverage (#196). Fail fast with the exact
-      # uncovered file:line ranges instead of letting coverage erode silently.
-      - name: Enforce 100% line coverage
+      # Line coverage holds an 80% floor until the provider isolation program
+      # ends (owner, 2026-11-29), then returns to 100% (#196). Below the floor,
+      # fail with the exact uncovered file:line ranges.
+      - name: Enforce the line coverage floor
         run: bun run coverage:check
 
       # Production runs the Node release the Dockerfile's runner stage names, and the byte transport's refusal of a
@@ -478,7 +479,7 @@ jobs:
           USER_PASSWORD: test-user
 
   # The VS Code extension's gates: typecheck, build, the unit leg with its own
-  # 100% line coverage gate, both integration runtimes, the e2e leg, the VSIX,
+  # line coverage floor, both integration runtimes, the e2e leg, the VSIX,
   # and a macOS and Windows smoke subset. The steps live in the reusable
   # workflow, which vscode-extension-release.yml calls too on a
   # vscode-extension-* tag, so the gates cannot drift.

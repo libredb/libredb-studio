@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Enforce 100% line coverage on the merged lcov report.
+// Enforce a line coverage floor on the merged lcov report.
 //
-// The project reached 100% on 2026-07-14 (#192/#195/#196) and this guard keeps
-// it there: it fails CI the moment any merged DA record reports zero hits, and
-// prints the offending file:line ranges so the gap is actionable. Measurement
-// quirks (phantom lines from load-only processes, non-executable lines) are
-// already handled upstream by scripts/merge-lcov.mjs — anything this script
-// flags is a genuine uncovered line.
+// The floor is COVERAGE_FLOOR_PERCENT of the DA records with hits. The project held
+// 100% from 2026-07-14 (#192/#195/#196); by the owner's decision of 2026-11-29 the
+// gate is an 80% floor until the provider isolation program ends, so that no test is
+// written only to cover a line no behaviour needs, and then it returns to 100%. Below
+// the floor this guard fails CI and prints the uncovered file:line ranges so the gap
+// is actionable; at or above it the gaps are not listed. Measurement quirks (phantom
+// lines from load-only processes, non-executable lines) are already handled upstream
+// by scripts/merge-lcov.mjs, so anything this script flags is a genuine uncovered line.
 //
 // With --packages-from=<root>, every workspace package under <root> that has a src/
 // directory (scripts/workspace-packages.mjs) must contribute at least one record:
@@ -17,6 +19,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { workspacePackageDirectories } from "./workspace-packages.mjs";
+
+/** The share of DA records that must have hits, in whole percent. */
+const COVERAGE_FLOOR_PERCENT = 80;
 
 function compressRanges(lines) {
   if (lines.length === 0) return "";
@@ -121,14 +126,19 @@ function main() {
     process.exit(1);
   }
 
-  const pct = ((100 * coveredLines) / totalLines).toFixed(2);
+  // Truncated, never rounded, so a share just under the floor never prints as the floor.
+  const pct = (Math.floor((10000 * coveredLines) / totalLines) / 100).toFixed(2);
 
-  if (gaps.size === 0) {
-    console.log(`check-coverage: OK — ${coveredLines}/${totalLines} lines (${pct}%)`);
+  if (coveredLines * 100 >= COVERAGE_FLOOR_PERCENT * totalLines) {
+    console.log(
+      `check-coverage: OK, ${coveredLines}/${totalLines} lines (${pct}%), at or above the ${COVERAGE_FLOOR_PERCENT}% floor`,
+    );
     return;
   }
 
-  console.error(`check-coverage: FAIL — ${coveredLines}/${totalLines} lines (${pct}%), 100% required`);
+  console.error(
+    `check-coverage: FAIL, ${coveredLines}/${totalLines} lines (${pct}%), below the ${COVERAGE_FLOOR_PERCENT}% floor`,
+  );
   console.error("Uncovered lines:");
   for (const [file, lines] of [...gaps.entries()].sort((a, b) => b[1].length - a[1].length)) {
     lines.sort((a, b) => a - b);

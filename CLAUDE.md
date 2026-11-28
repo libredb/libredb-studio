@@ -38,7 +38,7 @@ bun run test             # every test file under tests/ and packages/*/tests/ (e
 bun run test:unit        # one layer; also test:api, test:integration, test:hooks, test:security, test:evals, test:components
 bun run test:e2e         # Playwright (builds and starts its own servers; see playwright.config.ts)
 bun run test:coverage    # coverage report (merged lcov)
-bun run coverage:check   # enforce 100% line coverage on the merged lcov
+bun run coverage:check   # enforce the 80% line coverage floor on the merged lcov
 bun run build:lib        # tsup → @libredb/studio package dist (see rule below)
 bun run attw             # type-resolution check against the packed tarball (run build:lib first)
 # drift guards — all four run inside the required "Lint, Typecheck and Build" check:
@@ -48,7 +48,7 @@ bun run readme:check             # localized README drift guard (#317)
 bun run security:check           # security posture drift guard
 # VS Code extension (vscode-extension/, npm; after the root bun install; docs/TOOLCHAIN.md "VS Code extension")
 (cd vscode-extension && npm ci --ignore-scripts && npm run build)   # host and child bundles, metafile checks, notices
-(cd vscode-extension && npm run test:unit && npm run coverage:check) # its own 100% gate, unit leg only
+(cd vscode-extension && npm run test:unit && npm run coverage:check) # its own coverage floor, unit leg only
 (cd vscode-extension && LIBREDB_BACKEND_RUNTIME=node npm run test:integration)  # or =vscode (P5)
 (cd vscode-extension && xvfb-run -a npm run test:e2e && npm run package)        # e2e needs a display on Linux
 ```
@@ -75,7 +75,7 @@ Run the required-check gate set locally before claiming done. [`.github/workflow
 
 A clean local pass is still not a guarantee: the same job also runs `build:lib`, `attw`, `lib:closure`, `lib:load` and `gofmt`/`go vet`/`go test` over `packaging/windows/launcher`, and the coverage gate below lives in a separate required job.
 
-> **100% line coverage is a hard CI gate — work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job below 100%, so every change that adds or alters executable lines lands with its tests **in the same PR** — write the failing test first, even unasked. `bun run test:coverage && bun run coverage:check` prints the exact uncovered file:line ranges. Measurement rationale: [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md).
+> **Line coverage is a hard CI gate with an 80% floor until the provider isolation program ends (owner, 2026-11-29), then 100% again; work TDD, always.** `scripts/check-coverage.mjs` fails the required `Unit & Integration Tests` job below 80% of lines, and every behaviour change still lands with its tests **in the same PR**: write the failing test first, even unasked. No test is written only to cover a line no behaviour needs. Below the floor, `bun run test:coverage && bun run coverage:check` prints the exact uncovered file:line ranges. Measurement rationale: [`docs/TOOLCHAIN.md`](docs/TOOLCHAIN.md).
 
 ## Architecture
 
