@@ -399,3 +399,87 @@ export async function withCatalog<T>(catalog: ServerCatalog, read: () => T | Pro
     forgetServerCatalog();
   }
 }
+
+/**
+ * Every fact of an engine's connection dialog declared, under neutral names, for the tests of the dialog drawn from a
+ * provider package's catalog entry: the display name "Acme Form"; eight fields in a declared order other than their
+ * list's; a label, hint or placeholder on four of them; a placeable field behind Advanced; a select with two choices
+ * (on `saslMechanism`, whose descriptor offers None and holds no start of its own) and its absent value; a field shown
+ * only under each choice; host and port defaults; two of the five TLS modes; the Host box's `https` scheme; a published default pair whose password is the empty string; a field rule of each kind;
+ * and, by the very names Studio's own form table binds for its bundled engines, a named check on the shared secret, a
+ * Host hint, a Host identity and an import, with a declared paste of the `acmeform://` form.
+ */
+export function withDialogFacts(engine: EditableEngine): void {
+  (engine as Record<string, unknown>).displayName = "Acme Form";
+  const { connection } = engine;
+  connection.fields = ["host", "port", "user", "password", "privateKey", "saslMechanism", "database", "serviceName"];
+  connection.defaults = { host: "acme.example", port: 7443 };
+  connection.tls = { modes: ["disable", "verify-full"] };
+  connection.hostUriSchemes = ["https"];
+  connection.dialog = {
+    order: ["host", "port", "saslMechanism", "user", "password", "privateKey", "database", "serviceName"],
+    labels: [
+      { field: "database", text: "Vault" },
+      { field: "serviceName", text: "Realm" },
+      { field: "password", text: "Shared secret" },
+      { field: "privateKey", text: "Key file" },
+    ],
+    hints: [
+      { field: "host", text: "The Acme server's host name." },
+      { field: "database", text: "The vault every statement opens." },
+    ],
+    placeholders: [
+      { field: "host", text: "acme.example" },
+      { field: "database", text: "main" },
+    ],
+    placement: [{ field: "serviceName", where: "advanced" }],
+    options: [
+      {
+        field: "saslMechanism",
+        choices: [
+          { value: "secret", label: "Shared secret" },
+          { value: "keyfile", label: "Key file" },
+        ],
+      },
+    ],
+    shownWhen: [
+      { field: "password", when: { field: "saslMechanism", equals: "secret" } },
+      { field: "privateKey", when: { field: "saslMechanism", equals: "keyfile" } },
+    ],
+    absentValues: [{ field: "saslMechanism", value: "secret" }],
+  };
+  connection.credentialWarnings = [
+    { kind: "pair", user: "acmeadmin", password: "", message: "This is the Acme server's published default login." },
+  ];
+  connection.fieldRules = [
+    {
+      field: "host",
+      required: "Enter the Acme host. Nothing was sent.",
+      format: {
+        pattern: { source: "^[a-z0-9.-]+$", flags: "" },
+        sentence: "Host is letters, digits, dots and hyphens.",
+      },
+      charRange: null,
+      check: null,
+    },
+    {
+      field: "user",
+      required: null,
+      format: null,
+      charRange: { min: 3, max: 16, sentence: "User is 3 to 16 characters." },
+      check: null,
+    },
+    { field: "password", required: null, format: null, charRange: null, check: "hostCheck" },
+  ];
+  connection.hostHint = "hostHint";
+  connection.hostIdentity = "hostIdentity";
+  connection.import = { label: "Import Acme profile", importer: "importer" };
+  connection.connectionString = {
+    accepted: true,
+    dialogOffersUri: false,
+    scheme: "acmeform",
+    urlTls: null,
+    paste: { reader: "pasteReader", catchAll: false, formats: ["acmeform://"] },
+    seedCheck: null,
+  };
+}

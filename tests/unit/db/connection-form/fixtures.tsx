@@ -9,8 +9,9 @@ import {
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { useConnectionForm } from "@/hooks/use-connection-form";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { filterByRoles } from "@/lib/seed/connection-filter";
 import type { SeedConnection } from "@/lib/seed/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
@@ -21,7 +22,9 @@ import { seedBase, seedIssues } from "../connection-string/fixtures";
  * Today's connection form per engine, with the real dialog, the real form hook and the real field declarations, as
  * `tests/components/ConnectionModal-snowflake.test.tsx` renders it: every label, box, button and hint line in document
  * order, the Advanced accordion open and the connection-string mode where the engine draws them, the connection a
- * Test Connection sends, and the seed refusals of the fields another engine owns.
+ * Test Connection sends, and, for each of Studio's own engines, the seed refusals of the fields another engine owns.
+ * The dialog draws the form from the engine's entry in the catalog it is rendered in, the bundled catalog unless a
+ * caller hands another.
  */
 export const FORM_KEYS: readonly DatabaseType[] = Object.freeze([...EXTERNAL_DATABASE_TYPES, "libredb"]);
 
@@ -70,14 +73,22 @@ function sortedKeys(value: Record<string, unknown>): Record<string, unknown> {
   );
 }
 
-async function buildLines(type: DatabaseType): Promise<string[]> {
+async function buildLines(type: string, catalog: ClientCatalog): Promise<string[]> {
   const sent: DatabaseConnection[] = [];
   const onTestConnection = async (connection: DatabaseConnection) => {
     sent.push(connection);
     return { success: true };
   };
-  const { result, unmount } = renderHook(() =>
-    useConnectionForm({ isOpen: true, onClose: () => {}, onConnect: () => {}, editConnection: null, onTestConnection }),
+  const { result, unmount } = renderHook(
+    () =>
+      useConnectionForm({
+        isOpen: true,
+        onClose: () => {},
+        onConnect: () => {},
+        editConnection: null,
+        onTestConnection,
+      }),
+    { catalog },
   );
   act(() => result.current.setType(type));
   act(() => {
@@ -134,11 +145,9 @@ function seedForeignLines(type: DatabaseType): string[] {
   ];
 }
 
-/** The display name the bundled catalog's entry declares for `type`, which its picker button is named by. */
-function displayNameOf(type: DatabaseType): string {
-  const engine = bundledClientCatalog().engines.find(({ id }) => id === type);
-  if (engine === undefined) throw new Error(`the bundled catalog serves no ${type}`);
-  return engine.client.displayName;
+/** Whether `type` is one of Studio's own engines, whose seed schema the seed lines read. */
+function isFormKey(type: string): type is DatabaseType {
+  return (FORM_KEYS as readonly string[]).includes(type);
 }
 
 /**
@@ -157,7 +166,18 @@ export function renderPickerGolden(): string {
   }
 }
 
-export async function renderFormGolden(type: DatabaseType): Promise<string> {
+/**
+ * Engine `type`'s golden text, its form drawn from its entry in `options.catalog` (the bundled catalog by default): the
+ * dialog's lines once its picker button is pressed, with Advanced open and in the connection-string mode where the
+ * entry draws them, the connection Test Connection sends, and the seed lines for one of Studio's own engines only, since
+ * the seed schema reads Studio's own engines.
+ */
+export async function renderFormGolden(
+  type: string,
+  options: { readonly catalog?: ClientCatalog } = {},
+): Promise<string> {
+  const { catalog = bundledClientCatalog() } = options;
+  const engine = servedEngine(catalog, type);
   // As in ConnectionModal-snowflake.test.tsx: without Element.animate motion drives its animations from its own frame
   // loop rather than through happy-dom's Web Animations, so the Advanced accordion opens within the act below.
   const nativeAnimate = Element.prototype.animate;
@@ -171,8 +191,9 @@ export async function renderFormGolden(type: DatabaseType): Promise<string> {
         onConnect={() => {}}
         onTestConnection={async () => ({ success: true })}
       />,
+      { catalog },
     );
-    const [picker, ...others] = buttonsNamed(displayNameOf(type));
+    const [picker, ...others] = buttonsNamed(engine.client.displayName);
     if (picker === undefined || others.length > 0) throw new Error(`not exactly one ${type} picker button drawn`);
     fireEvent.click(picker);
     lines.push("== discrete", ...dialogLines());
@@ -186,7 +207,7 @@ export async function renderFormGolden(type: DatabaseType): Promise<string> {
       lines.push("== advanced open", ...dialogLines());
     }
 
-    if (DB_UI_CONFIG[type].showConnectionStringToggle) {
+    if (engine.client.connection.dialogOffersUri) {
       // The mode toggle's own button, the one beside "Host / Port", not any other button of the same name.
       const toggle = buttonsNamed("Connection String").find(
         (button) => button.previousElementSibling?.textContent?.trim() === "Host / Port",
@@ -202,7 +223,7 @@ export async function renderFormGolden(type: DatabaseType): Promise<string> {
     Element.prototype.animate = nativeAnimate;
   }
 
-  lines.push("== build", ...(await buildLines(type)));
-  lines.push("== seed foreign fields", ...seedForeignLines(type));
+  lines.push("== build", ...(await buildLines(type, catalog)));
+  if (isFormKey(type)) lines.push("== seed foreign fields", ...seedForeignLines(type));
   return `${lines.join("\n")}\n`;
 }
