@@ -8,10 +8,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { agentPosture } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const read = (file: string): string => readFileSync(path.join(ROOT, file), "utf8");

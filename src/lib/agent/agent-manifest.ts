@@ -21,8 +21,10 @@
  *
  * Every reader here that resolves a language is handed the registry of client facets it reads
  * (`AgentClientPacks`): the server hands its registry composed from the installed catalog (`servedClientPacks` and
- * `servedAvailabilityTables` in `languages/server.ts`), so a language only a provider package declares is known there,
- * and the browser hands its bundled composition (`BUNDLED_CLIENT_PACKS`) until it reads the server's catalog.
+ * `servedAvailabilityTables` in `languages/server.ts`), so a language only a provider package declares is known there.
+ * The browser composes no registry with declared languages: it reads a module language's facet from Studio's code
+ * (`MODULE_CLIENT_PACKS`) and a declared language's words from the engine's catalog entry (`agentRail`, read by
+ * `posture.ts`), and the projections below are of the module languages alone.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseType } from "@/lib/types";
@@ -30,9 +32,9 @@ import type { AgentGoalVerifierId } from "./goal-verifier";
 import {
   AGENT_PACK_REQUIREMENTS,
   type AgentClientPacks,
-  BUNDLED_CLIENT_PACKS,
   DEFAULT_STATEMENT_LANGUAGE,
   grantedAgentStatementLanguage,
+  MODULE_CLIENT_PACKS,
   projectClientPacks,
   statementFamilyOf,
 } from "./languages/client";
@@ -76,19 +78,18 @@ declare const declaredLanguage: unique symbol;
 /**
  * A statement language an engine declares as data (`statementLanguageData` of its declaration), with no module of its
  * own: its name, branded so a bare string is not one. Only `declaredAgentLanguages` in `languages/declared-client.ts`
- * brands a name, when a registry composes its declared languages (the browser's at load, from the bundled declarations,
- * and the server's once per installed catalog), and a registry of client facets narrows any other string to one
- * (`agentLanguageOfGrant` in `languages/client.ts`).
+ * brands a name, when a registry composes its declared languages (the server's once per installed catalog), and a
+ * registry of client facets narrows any other string to one (`agentLanguageOfGrant` in `languages/client.ts`).
  */
 export type AgentDeclaredLanguageId = string & { readonly [declaredLanguage]: true };
 
 /**
- * The statement languages agent mode can send: the module languages, and the languages declared as data, the bundled
- * declarations' in the browser and those the installed server catalog grants on the server. A record over this type is
- * total over the module languages at compile time; it holds a declared language only where the registry building it
- * adds one: `languages/client.ts` for the browser's registries (`BUNDLED_CLIENT_PACKS`), and the server's registries
- * from the installed catalog (`servedLanguageData` in src/lib/db/operations/served-language-data.ts, and
- * `servedClientPacks` in `languages/server.ts` for the client facets).
+ * The statement languages agent mode can send: the module languages, and the languages declared as data the installed
+ * server catalog grants on the server. A record
+ * over this type is total over the module languages at compile time; it holds a declared language only where the
+ * registry building it adds one: the server's registries from the installed catalog (`servedLanguageData` in
+ * src/lib/db/operations/served-language-data.ts, and `servedClientPacks` in `languages/server.ts` for the client
+ * facets), composed by `clientPacksOf` in `languages/declared-registry.ts`.
  */
 export type AgentStatementLanguageId = AgentModuleLanguageId | AgentDeclaredLanguageId;
 
@@ -117,23 +118,24 @@ export interface AgentLanguageCopy {
 }
 
 /**
- * Each language's copy in the browser's composition, the entry its client pack (`languages/<id>/client.ts`) holds. The
- * server reads a language's copy from its own registry (`serverLanguageClientPack(language).copy` in
+ * Each module language's copy, the entry its client pack (`languages/<id>/client.ts`) holds. The server reads a
+ * language's copy, a declared language's included, from its own registry (`serverLanguageClientPack(language).copy` in
  * `languages/server.ts`).
  */
-export const AGENT_LANGUAGE_COPY: Readonly<Record<AgentStatementLanguageId, AgentLanguageCopy>> = projectClientPacks(
+export const AGENT_LANGUAGE_COPY: Readonly<Record<AgentModuleLanguageId, AgentLanguageCopy>> = projectClientPacks(
   (pack) => pack.copy,
 );
 
 /**
  * The operation each language's `inspect_plan` drives, which is the id a run's plan artifacts are recorded under;
- * null for a language with no plan to read (no kubectl variant offers `inspect_plan`), and for every language declared
- * as data, so the set below is the same over the browser's composition and the server's. Kept here, client-safe, so
+ * null for a language with no plan to read (no kubectl variant offers `inspect_plan`). It is projected from the module
+ * languages alone: a language declared as data has no plan to read (`composeDeclaredClientPack` fixes its
+ * `planEstimateOperation` at null), so the set below is the same over every registry. Kept here, client-safe, so
  * every reader that asks whether an artifact is a plan reads one record rather than a set of its own, and a
  * language's plans count wherever plans are counted. `agent-manifest.test.ts` holds each entry to the
  * `inspect_plan` definition the run is offered.
  */
-export const AGENT_PLAN_ESTIMATE_OPERATION: Readonly<Record<AgentStatementLanguageId, AgentOperationId | null>> =
+export const AGENT_PLAN_ESTIMATE_OPERATION: Readonly<Record<AgentModuleLanguageId, AgentOperationId | null>> =
   projectClientPacks((pack) => pack.planEstimateOperation);
 
 /** Every language's plan-estimate operation: the question "is this artifact a plan", asked of any language. */
@@ -244,11 +246,11 @@ export interface AgentWorkflowVariant {
  *
  * The SQL record is total over `AgentRunWorkflowType`, in the union's order, which is the order the classifier
  * lists the workflows in. Each language's record is the one its client pack (`languages/<id>/client.ts`) holds. This is
- * the browser's composition; a reader resolving a language reads the `variants` of the registry it is handed
+ * the module languages' projection; a reader resolving a language reads the `variants` of the registry it is handed
  * (`agentVariant`), the server's from `servedClientPacks()`.
  */
 export const AGENT_WORKFLOW_VARIANTS: Readonly<
-  Record<AgentStatementLanguageId, Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>>
+  Record<AgentModuleLanguageId, Readonly<Partial<Record<AgentRunWorkflowType, AgentWorkflowVariant>>>>
 > = projectClientPacks((pack) => pack.variants);
 
 /**
@@ -315,8 +317,8 @@ export function planObjectiveOf(
  * Whether a run of one workflow opens on one engine in one mode, and under what.
  *
  * Read by the start route, which refuses before a run id or a model turn is spent. The rail and the strip read the
- * legacy engine's `statementLanguage` grant directly to say the same thing before Start is pressed, the same grant this
- * reads, so the notice and the refusal cannot disagree about an engine.
+ * `statementLanguage` grant the engine's catalog entry serves to say the same thing before Start is pressed, the same
+ * grant this reads, so the notice and the refusal cannot disagree about an engine.
  */
 export type AgentWorkflowAvailability =
   | {
@@ -360,8 +362,8 @@ export interface AgentEngine {
  * The tables availability is decided from besides the engine's grants: the registry of client facets the engine's
  * granted language and its variants are read from, `packs`, and the engines each listed requirement holds on. A
  * parameter rather than read inline, for two reasons: the server decides availability over its registry composed from
- * the installed catalog (`servedAvailabilityTables` in `languages/server.ts`) and the browser over its bundled
- * composition, and the two refusals the manifest cannot produce while every language it holds is total stay tested: a
+ * the installed catalog (`servedAvailabilityTables` in `languages/server.ts`), which names a language only the
+ * installed catalog composes, and the two refusals the manifest cannot produce while every language it holds is total stay tested: a
  * language whose variants are being filled in is exactly where they occur. Every requirement but `agent-readings`,
  * which the engine's own grants answer (`operationsWorkflowOpens`), is read from `requirementEngines` as a list of
  * engine ids.
@@ -370,12 +372,6 @@ export interface AgentAvailabilityTables {
   readonly packs: AgentClientPacks;
   readonly requirementEngines: Readonly<Record<AgentListedRequirement, readonly string[]>>;
 }
-
-/** The browser's tables: its bundled composition, and the listed requirements. The default of the readers below. */
-const MANIFEST_TABLES: AgentAvailabilityTables = Object.freeze({
-  packs: BUNDLED_CLIENT_PACKS,
-  requirementEngines: AGENT_REQUIREMENT_ENGINES,
-});
 
 /**
  * Whether the operations workflow opens in agent mode on `engine`: its engine record grants agent mode at least one
@@ -484,14 +480,14 @@ function variantIn(
  * (tests/unit/db/claim-grants.test.ts), so no legacy engine reaches `not-reviewed`, and every legacy record offers a
  * read-only statement session, so none reaches `no-statement-session`.
  *
- * `tables` defaults to the browser's composition, for the browser and the tests; the server's routes pass
- * `servedAvailabilityTables()`, so an engine granted a language only the installed catalog composes is answered.
+ * `tables` has no default: the server's routes and the run loop pass `servedAvailabilityTables()`, so an engine granted
+ * a language only the installed catalog composes is answered, and no reader decides over a registry it did not name.
  */
 export function workflowAvailability(
   mode: AgentRunMode,
   workflow: AgentRunWorkflowType,
   engine: AgentEngine,
-  tables: AgentAvailabilityTables = MANIFEST_TABLES,
+  tables: AgentAvailabilityTables,
 ): AgentWorkflowAvailability {
   const language = grantedAgentStatementLanguage(engine, tables.packs);
   if (mode === "planning") {
@@ -530,12 +526,12 @@ export function workflowAvailability(
  * lacks a variant or a requirement, the refused workflows are never offered. Plan mode opens every workflow. In agent
  * mode the set is empty on an engine that opens no workflow there: one with no statement workflow that offers agent
  * mode no curated reading, as a provider package's engine with no register row; the classify route refuses such a
- * connection before it asks the classifier. `tables` defaults as `workflowAvailability`'s does.
+ * connection before it asks the classifier. `tables` has no default, as `workflowAvailability`'s has none.
  */
 export function openWorkflows(
   mode: AgentRunMode,
   engine: AgentEngine,
-  tables: AgentAvailabilityTables = MANIFEST_TABLES,
+  tables: AgentAvailabilityTables,
 ): readonly AgentRunWorkflowType[] {
   const order = Object.keys(tables.packs[DEFAULT_STATEMENT_LANGUAGE].variants) as AgentRunWorkflowType[];
   return Object.freeze(order.filter((workflow) => workflowAvailability(mode, workflow, engine, tables).open));
@@ -545,8 +541,8 @@ export function openWorkflows(
  * What a run opened under an availability on an engine persists: the engine's id, `engine`, in every mode, because it
  * is a fact of the run rather than of its tools; the language unless it is sql; the verifier unless it is the SQL one.
  * Absence is what the last two read as. A plan is judged by the planning rule whatever its variant says, so it never
- * persists a verifier. SQL's verifier is read from the browser's composition: SQL is a module language, its record the
- * same object in every registry.
+ * persists a verifier. SQL's verifier is read from the module languages' client facets (`MODULE_CLIENT_PACKS`): SQL is
+ * a module language, its record the same object in every registry.
  */
 export function persistedRunFacts(
   mode: AgentRunMode,
@@ -559,7 +555,7 @@ export function persistedRunFacts(
   readonly verifier?: AgentGoalVerifierId;
 } {
   const language = availability.statementLanguage;
-  const sqlVerifier = requiredVariant(DEFAULT_STATEMENT_LANGUAGE, workflow, BUNDLED_CLIENT_PACKS).verifier;
+  const sqlVerifier = requiredVariant(DEFAULT_STATEMENT_LANGUAGE, workflow, MODULE_CLIENT_PACKS).verifier;
   const verifier = mode === "agent" ? availability.variant?.verifier : undefined;
   return {
     engine,

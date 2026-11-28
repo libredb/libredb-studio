@@ -44,7 +44,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
-import { notReviewedSentence, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { agentLanguageMcpFacets, MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
@@ -87,6 +87,7 @@ import {
   reportCitingWhatWasOffered,
   scriptedModel,
 } from "../../../isolated/fixtures/agent-scripted-model";
+import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
 
 pinMcpTestEnvironment();
 const SESSION = { role: "admin" as const, username: "admin", iat: 1_700_000_000 };

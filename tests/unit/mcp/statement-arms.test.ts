@@ -8,7 +8,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AGENT_LANGUAGE_COPY, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import {
   agentLanguageMcpFacets,
   type AgentDeclaredMcpTool,
@@ -56,6 +56,7 @@ import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { shippedDeclaredLanguage, shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
+import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 const statementRead = legacyRegisterTable("statementRead");
 const statementLanguage = legacyStatementLanguageTable();

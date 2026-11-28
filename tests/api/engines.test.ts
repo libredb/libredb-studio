@@ -14,6 +14,9 @@ import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { NextRequest } from "next/server";
 import * as realAuth from "@/lib/auth";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import { servedClientPacks } from "@/lib/agent/languages/server";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import {
@@ -27,6 +30,7 @@ import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-c
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../helpers/client-facts-census";
+import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -201,6 +205,24 @@ function entryOf(catalog: ClientCatalog, id: string) {
   return entry;
 }
 
+/**
+ * The agent rail's words the server's registry of client facets composes for `entry`'s granted statement language, read
+ * on the installed catalog: null where it is granted none or a module language, and the reads arm filled with the
+ * per-statement bounds agent mode runs under for a language declared as data.
+ */
+function expectedRail(entry: { readonly grants: { readonly statementLanguage: string | null } }) {
+  const granted = entry.grants.statementLanguage;
+  if (granted === null || Object.hasOwn(MODULE_CLIENT_PACKS, granted)) return null;
+  const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
+  return { reads: packs[granted]?.posture.reads(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets) };
+}
+
+/** The posture texts of the statement language data `data`'s agent part: the only text of it the body may carry. */
+function postureTextsOf(data: NonNullable<StatementLanguageData>): unknown[] {
+  const posture = data.agent?.text.posture;
+  return posture === undefined ? [] : [posture.qualifier, posture.title, posture.body];
+}
+
 /** Every key of every object `value` holds, itself included, with its path. */
 function keysOf(value: unknown, at = "body"): string[] {
   if (typeof value !== "object" || value === null) return [];
@@ -288,7 +310,7 @@ describe("GET /api/engines", () => {
     expect(other.headers.get("ETag")).not.toBe(etag);
   });
 
-  test("the body holds no register row, claim request, grammar or agent, MCP or request-form text", async () => {
+  test("the body holds no register row, claim request, grammar, or agent, MCP or request-form text but the agent rail's posture words", async () => {
     const { catalog, data, keyword } = plantedCatalog(true);
     installServerCatalog(catalog);
     const { catalog: body, text } = await catalogOf(await get());
@@ -296,7 +318,7 @@ describe("GET /api/engines", () => {
     // Exact key sets.
     expect(Object.keys(body).sort()).toEqual(["engines", "unavailable"]);
     for (const engine of body.engines) {
-      expect([engine.id, Object.keys(engine).sort()]).toEqual([engine.id, ["client", "grants", "id"]]);
+      expect([engine.id, Object.keys(engine).sort()]).toEqual([engine.id, ["agentRail", "client", "grants", "id"]]);
       expect([engine.id, Object.keys(engine.grants).sort()]).toEqual([engine.id, CLIENT_GRANT_KEYS]);
     }
     for (const entry of body.unavailable) expect(Object.keys(entry).sort()).toEqual(["codes", "id"]);
@@ -311,11 +333,16 @@ describe("GET /api/engines", () => {
     const stray = keysOf(body).filter((at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)));
     expect(stray).toEqual([]);
 
-    // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's.
-    const bundled = committedDeclarations().flatMap((declaration) =>
-      declaration.statementLanguageData === null ? [] : sentencesOf(declaration.statementLanguageData.agent),
-    );
-    const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence));
+    // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's,
+    // but the parts of its posture's qualifier, title and body, which the agent rail draws.
+    const bundled = committedDeclarations().flatMap((declaration) => {
+      const declared = declaration.statementLanguageData;
+      if (declared === null) return [];
+      const posture = new Set(stringsOf(postureTextsOf(declared)));
+      return sentencesOf(declared.agent).filter((sentence) => !posture.has(sentence));
+    });
+    const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
+    const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
     // Vacuity: the census reads at least one bundled and one planted sentence.
     expect(bundled.length).toBeGreaterThan(0);
     expect(planted.length).toBeGreaterThan(0);
@@ -323,6 +350,61 @@ describe("GET /api/engines", () => {
     expect(found).toEqual([]);
     // No grammar text: the planted completion keyword is nowhere in the body.
     expect(text.includes(keyword)).toBe(false);
+  });
+
+  test("a served engine's entry carries its agent rail texts composed by the server", async () => {
+    const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+    const rows = String(bounds.maxResultRows);
+    const seconds = String(bounds.statementTimeoutMs / 1000);
+
+    // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
+    const bundled = (await catalogOf(await get())).catalog;
+    const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
+    expect(worded.length).toBeGreaterThan(0);
+    for (const engine of bundled.engines) {
+      expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
+    }
+
+    // A package engine granted its own declared language under its reviewed digest carries its words, filled.
+    for (const reviewLanguage of [true, false]) {
+      const { catalog, data } = plantedCatalog(reviewLanguage);
+      installServerCatalog(catalog);
+      const { catalog: body, text } = await catalogOf(await get());
+      const lang = entryOf(body, "acmecatlang");
+      const posture = stringsOf(postureTextsOf(data)).filter((part) => MARKER.test(part));
+      expect(posture.length).toBe(3);
+      if (reviewLanguage) {
+        expect(lang.agentRail).toEqual(expectedRail(lang) as never);
+        const reads = lang.agentRail?.reads;
+        expect(Object.keys(reads ?? {}).sort()).toEqual(["body", "qualifier", "title"]);
+        for (const [member, part] of [
+          ["qualifier", posture[0]],
+          ["title", posture[1]],
+          ["body", posture[2]],
+        ] as const) {
+          expect(reads?.[member].startsWith(`${part} ${rows}`)).toBe(true);
+        }
+        expect(reads?.qualifier).toBe(`${posture[0]} ${rows} rows, ${seconds} s`);
+        expect(reads?.body).toBe(`${posture[2]} ${rows} rows and ${seconds} seconds each.`);
+        // No other text of the language: copy, investigation, grounding, advice, hand-over terms, MCP, request form.
+        const other = stringsOf(data.agent).filter((part) => MARKER.test(part) && !posture.includes(part));
+        expect(other.length).toBeGreaterThan(0);
+        expect(other.filter((part) => text.includes(JSON.stringify(part).slice(1, -1)))).toEqual([]);
+        // No fill is left unfilled.
+        expect(text.includes('"fill"')).toBe(false);
+      } else {
+        // With no row the engine is granted no language, so it carries no words and no posture text is served.
+        expect(lang.agentRail).toBeNull();
+        expect(posture.filter((part) => text.includes(part))).toEqual([]);
+      }
+      forgetServerCatalog();
+    }
+
+    // A package engine granted a module language carries null: its words are Studio's code.
+    installServerCatalog(agentPackageCatalog());
+    const executing = entryOf((await catalogOf(await get())).catalog, AGENT_PACKAGE_ENGINES.EXECUTING);
+    expect(executing.grants.statementLanguage).toBe("sql");
+    expect(executing.agentRail).toBeNull();
   });
 
   test("each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part", async () => {

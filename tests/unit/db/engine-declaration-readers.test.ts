@@ -197,12 +197,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks, the query language and explain format its prose and plans name, and its first relation kind's noun; none a claim, and each name held to Studio's tables",
   },
   {
-    path: "src/lib/agent/languages/client.ts",
-    members: STATEMENT_LANGUAGE_MEMBERS,
-    reason:
-      "the browser's composition of the languages the bundled declarations state agent data for, read from the statement language projection and composed into the agent's client facets; agent mode sends a language only where the engine's grants grant it",
-  },
-  {
     path: "src/lib/db/claim-grants.ts",
     members: [...CLAIM_REQUEST_MEMBERS, "sqlText.readsSqlText", "sqlText.grammar"],
     reason:

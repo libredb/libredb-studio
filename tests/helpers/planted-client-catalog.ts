@@ -15,6 +15,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest, type EditableEngine } from "./package-catalog";
 
 /** The code a planted refused package is refused with. */
@@ -55,7 +56,10 @@ export function plantedClientCatalog(
     STUDIO_GRANT_REGISTER,
   );
   const client: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted client catalog"),
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      "planted client catalog",
+    ),
   );
   return { server, client, refused };
 }
@@ -127,4 +131,24 @@ export function withClientConnection(
       unavailable: catalog.unavailable,
     }),
   );
+}
+
+/**
+ * A copy of the browser's `catalog` whose engine `id` is granted the statement language `statementLanguage` and carries
+ * `agentRail` as its agent rail's words, every other engine and the unavailable ids as they are: the entry a server
+ * would answer had Studio granted that engine a language declared as data and composed its words. Never a mock.
+ *
+ * @throws {Error} When `catalog` serves no engine `id`.
+ */
+export function withAgentRail(
+  catalog: ClientCatalog,
+  id: string,
+  statementLanguage: string,
+  agentRail: ClientCatalog["engines"][number]["agentRail"],
+): ClientCatalog {
+  const granted = withGrants(catalog, id, { statementLanguage });
+  return {
+    engines: granted.engines.map((engine) => (engine.id === id ? { ...engine, agentRail } : engine)),
+    unavailable: granted.unavailable,
+  };
 }

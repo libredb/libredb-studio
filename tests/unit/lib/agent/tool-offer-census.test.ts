@@ -9,12 +9,8 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { AGENT_TOOL_NAMES, AGENT_WORKFLOW_TOOLS } from "@libredb/provider-sdk/manifest";
-import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_WORKFLOW_VARIANTS,
-  type AgentStatementLanguageId,
-} from "@/lib/agent/agent-manifest";
-import { composeDeclaredLanguages, declaredClientPack } from "@/lib/agent/languages/client";
+import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import { composeDeclaredLanguages, declaredClientPack } from "@/lib/agent/languages/declared-registry";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { languageToolArms } from "@/lib/agent/languages/index";
@@ -27,6 +23,7 @@ import { createCanonicalOperationRegistry, isStatementReadOperation } from "@/li
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
 import { acmereadData } from "../../../helpers/declared-agent-language";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[];
 

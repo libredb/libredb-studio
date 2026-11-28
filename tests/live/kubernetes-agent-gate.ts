@@ -22,7 +22,7 @@ import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
-import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
@@ -45,6 +45,7 @@ import type { QueryResult } from "@/lib/types";
 import { KUBERNETES_SAMPLE_MARKERS as M } from "../helpers/kubernetes-markers";
 import { connectionOf, insideDirectory } from "./kubernetes-evidence";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const CLUSTER = "k8s-probe";

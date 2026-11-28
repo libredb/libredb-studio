@@ -3,7 +3,6 @@
  * the provider's own reader and constants so no copy of a bound or of the read roots rule can drift from what it names.
  */
 import { describe, expect, test } from "bun:test";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintOpcuaread, opcuareadRowCapAdvice } from "@/lib/agent/languages/opcuaread/adapter";
 import {
@@ -23,6 +22,7 @@ import { OPCUA_AGENT_MAX_REQUESTS } from "@/lib/db/providers/industrial/opcua/ag
 import { OPCUA_AGENT_READS } from "@/lib/db/providers/industrial/opcua/agent-statement";
 import { OPCUA_READ_ROOTS_SENTENCE } from "@/lib/db/providers/industrial/opcua/agent-roots";
 import { OPCUA_LABELS } from "@/lib/db/providers/industrial/opcua/labels";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const READ = '{"read": ["ns=3;s=SlowUInt1", "i=2256"]}';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;

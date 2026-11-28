@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { type AgentModuleLanguageId, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { type AgentModuleLanguageId, persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { type AgentGoalVerifierId, hasGoalRule, RETIRED_GOAL_VERIFIERS } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS, RETIRED_STATEMENT_LANGUAGES } from "@/lib/agent/languages/client";
+import { RETIRED_STATEMENT_LANGUAGES } from "@/lib/agent/languages/client";
 import {
   type AgentRunHeaderRefusal,
   type AgentRunHeaderVocabulary,
@@ -26,6 +26,7 @@ import {
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
+import { BUNDLED_CLIENT_PACKS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
 
 /**
  * A run header persists three ids this build resolves (FND-1): the statement language the run is written in, the

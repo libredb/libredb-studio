@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
 import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_PLAN_ESTIMATE_OPERATION,
   AGENT_REQUIREMENT_ENGINES,
-  AGENT_WORKFLOW_VARIANTS,
   type AgentDeclaredLanguageId,
   type AgentStatementArgument,
   type AgentWorkflowAvailability,
@@ -12,18 +9,15 @@ import {
   agentVariant,
   noStatementSessionSentence,
   notReviewedSentence,
-  openWorkflows,
   operationsWorkflowOpens,
   persistedRunFacts,
   PLAN_ESTIMATE_OPERATIONS,
   planDeliverableOf,
   planObjectiveOf,
   requiredVariant,
-  workflowAvailability,
 } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { composesCatalogFor, composesEstimatingExplainFor } from "@/lib/agent/composed-sql";
 import { AGENT_WORKFLOW_GOALS } from "@/lib/agent/goal-verifier";
 import { agentToolDefinition } from "@/lib/agent/tools";
@@ -49,6 +43,14 @@ import {
   legacyRegisterTable,
   legacyStatementLanguageTable,
 } from "../../../helpers/legacy-register";
+import {
+  AGENT_LANGUAGE_COPY,
+  AGENT_PLAN_ESTIMATE_OPERATION,
+  AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_CLIENT_PACKS,
+  openWorkflows,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");

@@ -3,7 +3,6 @@
  * provider's own reader and withheld-item sentences so no copy can drift from the reason it names.
  */
 import { describe, expect, test } from "bun:test";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintPromql, promqlRowCapAdvice } from "@/lib/agent/languages/promql/adapter";
 import { PROMQL_CLIENT_PACK } from "@/lib/agent/languages/promql/client";
@@ -22,6 +21,7 @@ import {
 } from "@/lib/db/operations/promql-admission";
 import { PROMETHEUS_AGENT_PROJECTION } from "@/lib/db/providers/timeseries/prometheus/agent-projection";
 import { PROMETHEUS_AGENT_READS } from "@/lib/db/providers/timeseries/prometheus/agent-statement";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 const WITHHELD = `${PROMETHEUS_AGENT_PROJECTION.flags} ${PROMETHEUS_AGENT_PROJECTION.urls} ${PROMETHEUS_AGENT_PROJECTION.residual}`;

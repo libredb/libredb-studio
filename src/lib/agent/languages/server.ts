@@ -10,7 +10,7 @@
  * The record holds every module language (`AgentModuleLanguageId`), so a later module language does not compile until
  * it registers its pack here, and then every language the installed server catalog grants a served engine as data
  * (`servedLanguageData` in src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in
- * `client.ts`), composed from its data by `declared-server.ts`; a declared language contributes nothing to the merged
+ * `declared-registry.ts`), composed from its data by `declared-server.ts`; a declared language contributes nothing to the merged
  * tables below. The record is composed after boot, on its first read, once per installed catalog: nothing declared is
  * composed when this module loads, and every read, a module language's included, refuses a read while boot has begun
  * and not yet installed the catalog, or after a boot that ended by an error, with the accessor's named errors. A
@@ -21,9 +21,9 @@
  * Beside the server packs it composes the server's registry of client facets, `servedClientPacks`, and the
  * availability tables over it, `servedAvailabilityTables`, once per installed catalog: every client fact the server
  * reads of a language (whether it is one, which the run header check asks, its availability, its variants, its copy, an
- * engine's granted language and client facet, MCP's arms) comes from this registry, never from the browser's bundled
- * composition (`BUNDLED_CLIENT_PACKS` in `client.ts`), so a language only a provider package declares is known on the
- * server.
+ * engine's granted language and client facet, MCP's arms) comes from this registry, composed by `clientPacksOf` in
+ * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
+ * is known on the server.
  */
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import {
@@ -57,8 +57,9 @@ import { OPCUAREAD_SERVER_PACK } from "./opcuaread/server";
 import { MTCONNECTREAD_SERVER_PACK } from "./mtconnectread/server";
 import { MQTTREAD_SERVER_PACK } from "./mqttread/server";
 import { SPARKPLUGREAD_SERVER_PACK } from "./sparkplugread/server";
-import { type AgentClientPacks, composeDeclaredLanguages, declaredClientPack, MODULE_CLIENT_PACKS } from "./client";
+import type { AgentClientPacks } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
+import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
 import { composeDeclaredServerPack } from "./declared-server";
 import type {
   AgentLanguageClientPack,
@@ -122,7 +123,7 @@ const SERVED_SERVER_PACKS = new WeakMap<readonly DeclaredAgentLanguage[], Served
 /**
  * The server packs of the installed catalog: the module languages' and each served declared language's, its server
  * facet composed from its data, a plan or a profile answered in Studio's words; and the client facets of the same
- * languages, a declared language's composed from its data (`declaredClientPack`); composed once per installed catalog.
+ * languages, a declared language's composed from its data (`clientPacksOf`); composed once per installed catalog.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the
@@ -139,10 +140,7 @@ function servedServerPacks(): ServedServerPacks {
         composeDeclaredServerPack(id, agent, UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ),
       ]),
     );
-    const clientPacks: AgentClientPacks = Object.freeze({
-      ...MODULE_CLIENT_PACKS,
-      ...Object.fromEntries(declared.map((language) => [language.id, declaredClientPack(language)])),
-    });
+    const clientPacks = clientPacksOf(declared);
     served = Object.freeze({
       declared,
       clientPacks,
@@ -185,8 +183,8 @@ export function languageServer(language: AgentStatementLanguageId): AgentLanguag
 
 /**
  * The server's registry of client facets: every module language's own, and each served declared language's, composed
- * from the data the installed catalog grants (`declaredClientPack`), the browser's very facet for a language the
- * bundled declarations state; frozen, composed once per installed catalog. Every server reader of a language's client
+ * from the data the installed catalog grants (`clientPacksOf` in `declared-registry.ts`), the very registry object the
+ * server's client catalog composes an engine's agent rail words from; frozen, composed once per installed catalog. Every server reader of a language's client
  * facts is handed it: the run header check, the granted language of an engine, the engine packs, the run loop's
  * variants and copy, the workflow classifier, and the start and classify routes through `servedAvailabilityTables`.
  *

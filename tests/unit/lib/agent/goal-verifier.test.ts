@@ -5,7 +5,6 @@ import {
   type AgentGoalVerifierId,
   verifyRunGoal,
 } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import type {
   AgentArtifactReference,
   AgentEvidenceReference,
@@ -14,6 +13,7 @@ import type {
   AgentRunRecord,
   AgentRunWorkflowType,
 } from "@/lib/agent/types";
+import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 
 /**
  * The goal verifier (#330 T1): the thing that can see a run which finished

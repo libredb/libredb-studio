@@ -6,11 +6,17 @@
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
  *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog);
- *   then every id only refused packages name, with the codes they were refused with and no package name. It never
+ *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
+ *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
+ *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, composed by
+ *   `agentRailOf` (src/lib/agent/posture.ts) over the server's registry of client facets,
+ *   `clientPacksOf(composeDeclaredLanguages(servedLanguageData()))`, the very registry object `servedClientPacks()`
+ *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It never
  *   reads a record's source, its offers, its grammar, its statement language data or any other grant, so the body
- *   holds no package name, version, digest or code, no register row, no claim request, no grammar or SQL text and no
- *   agent, MCP or request-form text of a language. It composes with `clientCatalogOf` (./client-catalog-of), the pure
- *   composer the published library composes its catalog with.
+ *   holds no package name, version, digest or code, no register row, no claim request, no grammar or SQL text, no
+ *   agent text of a language but the rail's posture words of an engine's granted declared language, and no MCP or
+ *   request-form text. It composes with `clientCatalogOf` (./client-catalog-of), the pure composer the published
+ *   library composes its catalog with.
  * - With it, the catalog's canonical text (`canonicalJsonText`, members sorted, no white space) and its strong entity
  *   tag, the text's SHA-256 in lower-case hex between double quotes. One catalog has one text and one tag in every
  *   module instance of the process, and a process that installs another package set answers another tag.
@@ -27,6 +33,8 @@
  * either, since `register()` installs the catalog before the server handles a request.
  */
 import { createHash } from "node:crypto";
+import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
+import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientCatalog, LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
@@ -38,6 +46,7 @@ import {
   servedEngines,
   unavailableEngines,
 } from "@/lib/db/server-catalog";
+import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 
 /** A read of the client catalog or the login page's facts while boot has begun and not installed the catalog. */
@@ -106,10 +115,15 @@ const LOGIN = new WeakMap<ReadonlyMap<string, EngineRecord>, LoginCatalogFacts>(
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {ClientCatalogBootUnfinishedError} After a boot that ended by an error before it installed the catalog.
  * @throws {Error} `canonicalJsonText`'s host defect, for a record that holds a value that is not JSON.
+ * @throws {Error} `agentRailOf`'s host defects, for a granted language the server's registry holds no facet for or
+ *   whose facet offers words the entry does not carry.
  */
 export function servedClientCatalog(): ServedClientCatalog {
   return composedOnce(SERVED, "The client catalog was", (engines) => {
-    const catalog = clientCatalogOf(engines, unavailableEngines(), gateHoldsGrammar);
+    const packs = clientPacksOf(composeDeclaredLanguages(servedLanguageData()));
+    const catalog = clientCatalogOf(engines, unavailableEngines(), gateHoldsGrammar, (record) =>
+      agentRailOf(record, packs),
+    );
     const text = canonicalJsonText(catalog, "client catalog");
     const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
     return Object.freeze({ catalog, text, etag });

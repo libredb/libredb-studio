@@ -50,7 +50,6 @@ import {
   UserTokenType,
   Variant,
 } from "node-opcua-client";
-import { AGENT_LANGUAGE_COPY } from "@/lib/agent/agent-manifest";
 import { languageServer } from "@/lib/agent/languages/server";
 import { acquireExecutionProfileProvider, clearProviderCache, type ExecutionProfile } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -66,6 +65,7 @@ import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statem
 import { mcpStatementArm, type McpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import type { ManagedConnection } from "@/lib/seed";
 import { fakeTextScrub, providerRefusalText } from "../helpers/mcp-fixtures";
+import { AGENT_LANGUAGE_COPY } from "../helpers/bundled-agent-registry";
 
 // An MCP statement runs through the host core, so this script installs it once, as a test's composition root does.
 installHostCore(createHostCore(), "test");

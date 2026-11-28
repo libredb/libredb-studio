@@ -2,9 +2,11 @@
  * The client facet of a statement language an engine declares as data (`statementLanguageData.agent` of its
  * declaration), composed from the language's declared text, so the language needs no module of its own under
  * `languages/<id>/`. Its server facet is `declared-server.ts`'s and its MCP facet `declared-mcp.ts`'s; the registries
- * in `client.ts`, `server.ts` and `index.ts` hold the first two, and `mcp.ts` the third, beside the module languages.
+ * in `server.ts` and `index.ts` hold the first two, and `mcp.ts` the third, beside the module languages.
  *
- * Client-safe: it imports the SDK's types only, never its validator, the leaf `workflow-tool-sets.ts` and types.
+ * Client-safe: it imports the SDK's types only, never its validator, the leaf `workflow-tool-sets.ts` and types. No
+ * browser module loads it: a registry with declared languages is composed on the server (`declared-registry.ts`), and a
+ * declared language's words reach the browser in its engine's catalog entry (`agentRail`).
  *
  * Studio fixes everything a declared JSON request language's client facet holds besides its words: its argument is
  * `statement`; it has no advice keys; its variants are `investigation`, offered `run_read_query` and `compose_report`,
@@ -48,8 +50,8 @@ export interface DeclaredAgentLanguage {
 /**
  * The statement languages `declared` states an agent part for, in its order, each with its name branded as a declared
  * language: data with no agent part is no agent language and is left out. Read through `composeDeclaredLanguages` in
- * `client.ts`: by the browser once, at load, on the bundled declarations' data, and by the server's registries once
- * per installed catalog, on the data that catalog grants its served engines.
+ * `declared-registry.ts`, by the server's registries once per installed catalog, on the data that catalog grants its
+ * served engines.
  *
  * @throws {Error} Naming the language, where a declared name is one of `modules`, the module languages this build
  * holds (a language whose module was not deleted when its data was written), or where two data state one name. Each is

@@ -19,7 +19,7 @@ import {
 import type { z } from "zod";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { AGENT_LANGUAGE_COPY, type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
 import {
   composeDeclaredClientPack,
   type DeclaredAgentLanguage,
@@ -32,10 +32,10 @@ import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import { DECLARED_AGENT_LANGUAGES } from "@/lib/agent/languages/client";
 import { admitDeclaredRequest, declaredRequestIdentity } from "@/lib/db/operations/declared-request-form";
 import { acmereadData, acmereadForm, acmereadMcp, acmereadText } from "../../../helpers/declared-agent-language";
 import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
+import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -465,7 +465,7 @@ describe("the composer of a data-declared language", () => {
     );
     // A census pin: the languages the committed declarations state as data, a set that leaves with their engines.
     expect(projected.map(({ name }) => name)).toEqual(["kafkaread"]);
-    // The browser's registries compose exactly the projection's languages that state an agent part, in its order.
+    // The bundled registry composes exactly the projection's languages that state an agent part, in its order.
     expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
       projected.filter((data) => data.agent !== null).map(({ name }) => name),
     );

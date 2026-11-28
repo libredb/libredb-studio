@@ -4,7 +4,8 @@
  * arms and the declared read descriptors each read the language data of the served records whose grant names it,
  * through one accessor (`servedLanguageData` in src/lib/db/operations/served-language-data.ts), memoized per installed
  * catalog. With nothing installed, or with Studio's own catalog installed, they compose the legacy records' data, which
- * is the bundled set the browser composes (src/lib/agent/languages/client.ts).
+ * is the bundled set the published library's catalog composes (src/workspace/library-catalog.ts), restated for tests
+ * by tests/helpers/bundled-agent-registry.ts.
  *
  * Every registry moduleLanguage is imported statically, so each has loaded before any case composes and installs a catalog: a
  * registry composed when its module loads would answer the bundled set here. Each case forgets the catalog it installs.
@@ -18,8 +19,8 @@ import path from "node:path";
 import ts from "typescript";
 import { parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { AGENT_LANGUAGE_COPY, type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
-import { composeDeclaredLanguages, DECLARED_AGENT_LANGUAGES, languageClientPack } from "@/lib/agent/languages/client";
+import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { composeDeclaredLanguages } from "@/lib/agent/languages/declared-registry";
 import { agentLanguagePack, languageToolArms } from "@/lib/agent/languages/index";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
@@ -59,6 +60,11 @@ import {
   withEngineRecord,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import {
+  AGENT_LANGUAGE_COPY,
+  DECLARED_AGENT_LANGUAGES,
+  languageClientPack,
+} from "../../../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
@@ -193,7 +199,7 @@ describe("the server's declared language registries", () => {
     }
   });
 
-  test("with nothing installed and with Studio's own catalog installed, the served declared languages are the bundled ones, each data object and client facet the browser's own", () => {
+  test("with nothing installed and with Studio's own catalog installed, the served declared languages are the bundled ones, each data object and client facet the bundled registry's own", () => {
     const census = () => {
       const served = composeDeclaredLanguages(servedLanguageData());
       expect(served.map(({ id }) => id)).toEqual(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
@@ -208,7 +214,7 @@ describe("the server's declared language registries", () => {
         expect(engines.length).toBeGreaterThan(0);
         for (const engine of engines) expect(agentEnginePack(engine.id)).toBe(agentLanguagePack(id));
       }
-      // The tables keyed by language are the browser's languages, in its order.
+      // The tables keyed by language are the bundled registry's languages, in its order.
       expect(Object.keys(workflowToolRules())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
       expect(Object.keys(languageToolArms())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
       expect(Object.keys(agentLanguageMcpFacets())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
@@ -348,6 +354,7 @@ describe("the server's declared language registries", () => {
       "servedLanguageData",
       "composeDeclaredLanguages",
       "declaredClientPack",
+      "clientPacksOf",
       "composeDeclaredServerPack",
       "declaredMcpFacets",
       "declaredLanguageReadDescriptor",

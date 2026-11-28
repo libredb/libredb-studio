@@ -2,8 +2,9 @@
  * The server reads a statement language's client facts (whether it is one, its workflow variants, its plan deliverable
  * and objective, its copy, an engine's granted language and client facet) from its registry composed from the installed
  * catalog, `servedClientPacks()` in src/lib/agent/languages/server.ts, the one its server packs are composed from; the
- * browser reads its bundled composition, `BUNDLED_CLIENT_PACKS` in src/lib/agent/languages/client.ts, until it reads the
- * server's catalog.
+ * browser holds the module languages' facets as Studio's code and reads a declared language's words from its engine's
+ * catalog entry. With nothing installed the server's registry is the bundled registry
+ * (tests/helpers/bundled-agent-registry.ts).
  *
  * Every registry module is imported statically, so each has loaded before any case composes and installs a catalog.
  * Each case forgets the catalog it installs. A planted package `acme-facts` serves engine `acmefacts`, whose declaration
@@ -23,16 +24,14 @@ import {
   type AgentDeclaredLanguageId,
   AgentManifestError,
   agentVariant,
-  openWorkflows,
   PLAN_ESTIMATE_OPERATIONS,
   planDeliverableOf,
   planObjectiveOf,
   requiredVariant,
-  workflowAvailability,
 } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { grantedAgentLanguage } from "@/lib/agent/granted-language";
-import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
+import { grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { agentLanguagePack } from "@/lib/agent/languages/index";
 import { serverLanguageClientPack, servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
@@ -65,6 +64,7 @@ import {
   packageRow,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
+import { BUNDLED_CLIENT_PACKS, openWorkflows, workflowAvailability } from "../../../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
@@ -223,7 +223,7 @@ describe("the server's client facts of a statement language", () => {
     );
   });
 
-  test("with nothing installed and with Studio's own catalog installed, the server's client facts are the browser's, facet for facet, for every legacy engine", () => {
+  test("with nothing installed and with Studio's own catalog installed, the server's client facts are the bundled registry's, facet for facet, for every legacy engine", () => {
     const census = () => {
       const packs = servedClientPacks();
       expect(Object.keys(packs)).toEqual(Object.keys(BUNDLED_CLIENT_PACKS));
@@ -293,14 +293,11 @@ describe("the server's client facts of a statement language", () => {
 
   // The scan parses every source file under src, which takes seconds on a slow runner and outran bun's five-second
   // test timeout on CI, so it takes the timeout of the other whole-tree scans, as language-boundary.test.ts does.
-  test("no server module reads the browser's composition of the statement languages", () => {
+  test("no server module reads the module languages' browser projections to resolve a language", () => {
+    // The module languages' client facets as the browser reads them: a server reader of a language reads the server's
+    // registry instead, which holds every language the installed catalog grants.
     const BROWSER_COMPOSITION: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
-      "src/lib/agent/languages/client": new Set([
-        "BUNDLED_CLIENT_PACKS",
-        "DECLARED_AGENT_LANGUAGES",
-        "languageClientPack",
-        "projectClientPacks",
-      ]),
+      "src/lib/agent/languages/client": new Set(["languageClientPack", "projectClientPacks"]),
       "src/lib/agent/agent-manifest": new Set([
         "AGENT_LANGUAGE_COPY",
         "AGENT_WORKFLOW_VARIANTS",
@@ -308,11 +305,7 @@ describe("the server's client facts of a statement language", () => {
       ]),
     });
     // The modules of the browser's tier that read it (client-import-boundary.test.ts's entries).
-    const BROWSER_READERS = [
-      "src/components/agent/AgentRail.tsx",
-      "src/lib/agent/agent-manifest.ts",
-      "src/lib/agent/posture.ts",
-    ];
+    const BROWSER_READERS = ["src/lib/agent/agent-manifest.ts", "src/lib/agent/posture.ts"];
 
     /** The module a specifier names, relative to the root and with no extension, or null for a package. */
     const resolved = (file: string, specifier: string): string | null => {
@@ -321,7 +314,7 @@ describe("the server's client facts of a statement language", () => {
       return path.posix.join(path.posix.dirname(file), specifier).replace(/\.tsx?$/, "");
     };
 
-    /** Each read of the browser's composition `text`, as source file `file`, imports or re-exports. */
+    /** Each read of the browser's projections `text`, as source file `file`, imports or re-exports. */
     const readsIn = (file: string, text: string): string[] => {
       const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
       const found: string[] = [];

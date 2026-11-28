@@ -22,7 +22,6 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { runInvestigation } from "@/lib/agent/investigation";
 import { promptedToolContract } from "@/lib/agent/prompted-tools";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
@@ -41,6 +40,7 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [

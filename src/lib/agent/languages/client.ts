@@ -6,32 +6,21 @@
  * imports only the leaves `workflow-tool-sets.ts` and `execution-policy.ts`. The whole pack in `index.ts` holds the
  * very objects this record holds, which `tests/unit/lib/agent/languages.test.ts` asserts.
  *
- * A registry of client facets (`AgentClientPacks`) holds every module language (`AgentModuleLanguageId`,
- * `MODULE_CLIENT_PACKS`), so a later module language does not compile until it registers its client facet here, and
- * then the languages declared as data it composes. The browser's registry, `BUNDLED_CLIENT_PACKS`, adds every language
- * the bundled declarations state agent data for, read from the statement language projection
- * (`BUNDLED_STATEMENT_LANGUAGE_DATA`) in its id order, the engines that state none left out, and composed from its data
- * by `declared-client.ts`: the browser's composition of the bundled declarations (`DECLARED_AGENT_LANGUAGES`), kept
- * until the browser reads a provider package's language, since a browser cannot read the server's engine catalog. Its
- * keys are declared in the order the projections in `agent-manifest.ts` list them, the module languages first.
- *
- * The registries in `server.ts`, `index.ts` and `mcp.ts` compose their declared languages from the server's installed
- * catalog instead, through the same two composers here, `composeDeclaredLanguages(servedLanguageData())`
- * (src/lib/db/operations/served-language-data.ts) and `declaredClientPack`; the server's registry of client facets is
- * `servedClientPacks` in `server.ts`. Both composers are memoized, the first per array of data and the second per agent
- * part, so every server registry reading one catalog reads one branded list, and the browser's registry and the
- * server's hold one client facet for one declared data object: a legacy engine's record holds the projection's own
- * data, so its declared language's facet is the one the browser's registry holds.
+ * It holds the module languages' client facets (`AgentModuleLanguageId`, `MODULE_CLIENT_PACKS`), so a later module
+ * language does not compile until it registers its client facet here; the browser holds them as Studio's code. It
+ * composes no language declared as data and reads no statement language data: a registry of client facets with
+ * declared languages (`AgentClientPacks`) is composed by `clientPacksOf` in `declared-registry.ts`, on the server once
+ * per installed catalog (`servedClientPacks` in `server.ts`), and a declared
+ * language's words reach the browser's pages composed by the server in the engine's catalog entry (`agentRail`, read by
+ * `posture.ts`).
  *
  * It is also where an engine's granted statement language meets a registry: `grantedAgentStatementLanguage` reads the
  * `statementLanguage` grant of the engine it is handed, an engine record on the server or the engine's entry in the
  * engine catalog in the browser (`servedEngine` of src/lib/catalog/client-catalog.ts), against the registry its caller
- * hands, the server's or the browser's, so the manifest and the engine registry read the grant through it, no reader
- * picks a registry for its caller, and no table of Studio's is keyed by an engine here.
+ * hands, so the manifest and the engine registry read the grant through it, no reader picks a registry for its caller,
+ * and no table of Studio's is keyed by an engine here.
  */
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
 import { mergeDisjoint } from "../disjoint-merge";
 import type { AgentRunEvent } from "../types";
@@ -57,7 +46,6 @@ import { MQTTREAD_CLIENT_PACK } from "./mqttread/client";
 import { SPARKPLUGREAD_CLIENT_PACK } from "./sparkplugread/client";
 import { LIBREDBKV_CLIENT_PACK } from "./libredbkv/client";
 import { MONGO_CLIENT_PACK } from "./mongo/client";
-import { composeDeclaredClientPack, type DeclaredAgentLanguage, declaredAgentLanguages } from "./declared-client";
 import type {
   AgentEvidenceEventSpec,
   AgentEvidenceEventSpecs,
@@ -99,8 +87,9 @@ export function statementFamilyOf(language: AgentStatementLanguageId | undefined
 export const RETIRED_STATEMENT_LANGUAGES: ReadonlySet<string> = new Set<string>();
 
 /**
- * The module languages' client facets, by language, in the order every registry lists them: the part the browser's
- * registry and the server's share, each declared language composed after them.
+ * The module languages' client facets, by language, in the order every registry lists them: the part every registry
+ * holds (`clientPacksOf` in `declared-registry.ts`), each declared language composed after them, and what the browser
+ * holds of the statement languages, as Studio's code.
  */
 export const MODULE_CLIENT_PACKS = Object.freeze({
   sql: SQL_CLIENT_PACK,
@@ -128,77 +117,20 @@ export const MODULE_CLIENT_PACKS = Object.freeze({
   sparkplugread: SPARKPLUGREAD_CLIENT_PACK,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageClientPack>);
 
-/** Each composition of `composeDeclaredLanguages`, by the array of data it was composed from. */
-const DECLARED_LANGUAGES = new WeakMap<
-  readonly NonNullable<StatementLanguageData>[],
-  readonly DeclaredAgentLanguage[]
->();
-
 /**
- * The agent languages `data` states, in its order, each name branded (`declaredAgentLanguages`), composed once per
- * array: a declared name a module language holds, or one two data share, fails here by name.
- *
- * @throws {Error} Naming the language, where a declared name is a module language's or two data state one name.
- */
-export function composeDeclaredLanguages(
-  data: readonly NonNullable<StatementLanguageData>[],
-): readonly DeclaredAgentLanguage[] {
-  let languages = DECLARED_LANGUAGES.get(data);
-  if (languages === undefined) {
-    languages = declaredAgentLanguages(data, Object.keys(MODULE_CLIENT_PACKS));
-    DECLARED_LANGUAGES.set(data, languages);
-  }
-  return languages;
-}
-
-/** Each declared language's client facet, by the agent part it was composed from. */
-const DECLARED_CLIENT_PACKS = new WeakMap<DeclaredAgentLanguage["agent"], AgentLanguageClientPack>();
-
-/**
- * The client facet of declared language `language`, composed from its text once per agent part
- * (`composeDeclaredClientPack`), so the browser's registry and the server's hold one facet for one data object.
- */
-export function declaredClientPack(language: DeclaredAgentLanguage): AgentLanguageClientPack {
-  let pack = DECLARED_CLIENT_PACKS.get(language.agent);
-  if (pack === undefined) {
-    pack = composeDeclaredClientPack(language.agent.text);
-    DECLARED_CLIENT_PACKS.set(language.agent, pack);
-  }
-  return pack;
-}
-
-/**
- * The languages the bundled declarations state agent data for, in their order: the browser's composition, read once
- * at load from the projection.
- */
-export const DECLARED_AGENT_LANGUAGES: readonly DeclaredAgentLanguage[] = composeDeclaredLanguages(
-  Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).filter((data) => data !== null),
-);
-
-/**
- * The client facet of every statement language one registry holds, by language, the module languages first: the
- * browser's composition of the bundled declarations (`BUNDLED_CLIENT_PACKS`) or the server's, composed from its
- * installed catalog (`servedClientPacks` in `server.ts`). Every reader below that resolves a language is handed one, so
- * no reader picks a registry for its caller.
+ * The client facet of every statement language one registry holds, by language, the module languages first, each
+ * declared language composed from its data after them (`clientPacksOf` in `declared-registry.ts`): the server's, composed
+ * from its installed catalog (`servedClientPacks` in `server.ts`). Every reader below that resolves a language is handed one, so no reader picks a registry for its
+ * caller.
  */
 export type AgentClientPacks = Readonly<Record<AgentStatementLanguageId, AgentLanguageClientPack>>;
-
-/**
- * The browser's registry: the module languages and the languages the bundled declarations state, composed at load. It
- * is kept until the browser reads the server's catalog (M7); the server never reads it, and reads `servedClientPacks`
- * in `server.ts` instead (`tests/unit/lib/agent/served-language-facts.test.ts` holds that no server module imports it).
- */
-export const BUNDLED_CLIENT_PACKS: AgentClientPacks = Object.freeze({
-  ...MODULE_CLIENT_PACKS,
-  ...Object.fromEntries(DECLARED_AGENT_LANGUAGES.map((language) => [language.id, declaredClientPack(language)])),
-});
 
 /**
  * The agent's statement language for `engine`'s granted statement language `granted`: `granted` itself where it is
  * null or a language `packs` holds, a module language or one the registry composed from data. A grant reads a language
  * as a name of the register's form, not as Studio's list, so this is the one place a granted name meets the agent's
  * packs, and the registry the caller hands decides which languages exist: the server's, composed from its installed
- * catalog, or the browser's. An engine's register row, a legacy engine's or a package's, grants only a language Studio
+ * catalog. An engine's register row, a legacy engine's or a package's, grants only a language Studio
  * reviewed, and the server's registry composes every language a served record's grant names its data for, so a name
  * with no pack is a host defect.
  *
@@ -233,23 +165,24 @@ export function grantedAgentStatementLanguage(
 }
 
 /**
- * The client facet for `language` in the browser's composition. The record holds every module language and every
- * declared one, and a declared id is only ever branded for a language the record holds, so a typed id always has one.
+ * The client facet of module language `language`: the module languages' client facets, which the browser holds as
+ * Studio's code. A declared language has none here; its words reach the browser in its engine's catalog entry.
  */
-export function languageClientPack(language: AgentStatementLanguageId): AgentLanguageClientPack {
-  return BUNDLED_CLIENT_PACKS[language];
+export function languageClientPack(language: AgentModuleLanguageId): AgentLanguageClientPack {
+  return MODULE_CLIENT_PACKS[language];
 }
 
 /**
- * One member of every client facet of the browser's composition, keyed by language in the order the packs are
- * declared, frozen. A null pick stays an own key, so a language with nothing to say is still listed.
+ * One member of every module language's client facet, keyed by language in the order the packs are declared, frozen:
+ * the module languages' client facets, which the browser holds as Studio's code. A null pick stays an own key, so a
+ * language with nothing to say is still listed.
  */
 export function projectClientPacks<Value>(
   pick: (pack: AgentLanguageClientPack) => Value,
-): Readonly<Record<AgentStatementLanguageId, Value>> {
+): Readonly<Record<AgentModuleLanguageId, Value>> {
   return Object.freeze(
-    Object.fromEntries(Object.entries(BUNDLED_CLIENT_PACKS).map(([id, pack]) => [id, pick(pack)])) as Record<
-      AgentStatementLanguageId,
+    Object.fromEntries(Object.entries(MODULE_CLIENT_PACKS).map(([id, pack]) => [id, pick(pack)])) as Record<
+      AgentModuleLanguageId,
       Value
     >,
   );

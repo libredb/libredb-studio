@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, type RefObject } from "react";
 import { Info, Play } from "lucide-react";
-import type { AgentModuleLanguageId, AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -62,9 +62,11 @@ export interface ConsentCardProps {
   /**
    * The statement language the rail offered this hand-over in, resolved when the step was
    * raised. The terms and the chips are that language's own: a card that assumed one would
-   * bound SQL's editor run on an engine whose answer never reaches the editor.
+   * bound SQL's editor run on an engine whose answer never reaches the editor. A module
+   * language: only a module language's variants hand an answer over (`handoverLanguageOf` in
+   * src/lib/agent/posture.ts), so the step is never raised in a language declared as data.
    */
-  readonly language: AgentStatementLanguageId;
+  readonly language: AgentModuleLanguageId;
   /** The hand-over decision. OFF is the default, and the caller owns the state. */
   readonly autoExecute: boolean;
   readonly onAutoExecuteChange: (next: boolean) => void;
@@ -135,15 +137,6 @@ const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverCh
   mqttread: [],
   sparkplugread: [],
 };
-
-/**
- * The chips `language`'s hand-over shows: its row of `HANDOVER_CHIPS` for a module language, and none for a language
- * declared as data, whose variants never hand an answer over (`declared-client.ts`), so there is no editor run to
- * bound.
- */
-function handoverChips(language: AgentStatementLanguageId): readonly HandoverChip[] {
-  return Object.hasOwn(HANDOVER_CHIPS, language) ? HANDOVER_CHIPS[language as AgentModuleLanguageId] : [];
-}
 
 export function ConsentCard({
   workflowType,
@@ -265,7 +258,7 @@ export function ConsentCard({
         {autoExecute && (
           <div data-testid="agent-consent-bounds" className="ml-5 flex flex-wrap items-center gap-1">
             {[
-              ...handoverChips(language),
+              ...HANDOVER_CHIPS[language],
               /*
                 The SQLite chip is the label of the sentence below it, not a second opinion:
                 the two are adjacent, so nothing can show the compressed form alone.

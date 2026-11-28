@@ -8,14 +8,17 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { AGENT_HANDOVER_BUDGET, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import * as clientPacks from "@/lib/agent/languages/client";
-import { languageClientPack } from "@/lib/agent/languages/client";
+import { languageClientPack, MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import {
   agentExecutionEngineNames,
   agentPosture,
+  agentRailOf,
   autoExecuteTerms,
+  handoverLanguageOf,
   noAdapterSentence,
+  railLanguageOf,
   startRefusalSentence,
 } from "@/lib/agent/posture";
 import {
@@ -31,7 +34,15 @@ import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { plantedClientCatalog, withGrants } from "../../../helpers/planted-client-catalog";
+import { plantedClientCatalog, withAgentRail, withGrants } from "../../../helpers/planted-client-catalog";
+import {
+  BUNDLED_CLIENT_PACKS,
+  DECLARED_AGENT_LANGUAGES,
+  languageClientPack as bundledClientPack,
+  projectClientPacks as projectBundledPacks,
+} from "../../../helpers/bundled-agent-registry";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { randomUUID } from "node:crypto";
 
 /**
  * The rail's one-axis reading of what the selected mode does to the database.
@@ -777,7 +788,7 @@ describe("every engine in every arm", () => {
   });
 });
 
-const LANGUAGES = Object.keys(clientPacks.projectClientPacks((pack) => pack)) as manifest.AgentStatementLanguageId[];
+const LANGUAGES = Object.keys(projectBundledPacks((pack) => pack)) as manifest.AgentStatementLanguageId[];
 const LANGUAGES_DIR = join(import.meta.dir, "..", "..", "..", "..", "src", "lib", "agent", "languages");
 
 /** Whether some workflow variant of the language hands a statement to the editor: the fact the start route reads. */
@@ -793,7 +804,7 @@ describe("what a language pack supplies to the posture", () => {
   test.each(LANGUAGES)(
     "%s supplies the qualifier, the title and the body of each arm, and nothing else",
     (language) => {
-      const posture = languageClientPack(language).posture;
+      const posture = bundledClientPack(language).posture;
       for (const workflowType of WORKFLOW_TYPES) {
         const bounds = AGENT_WORKFLOW_BUDGETS[workflowType].policy.budgets;
         const copies = [posture.reads(bounds), posture.widened?.(bounds), posture.plan?.()];
@@ -807,7 +818,7 @@ describe("what a language pack supplies to the posture", () => {
   test.each(LANGUAGES)(
     "%s supplies a widened copy exactly where one of its variants hands a statement over",
     (language) => {
-      const pack = languageClientPack(language);
+      const pack = bundledClientPack(language);
       expect(pack.posture.widened !== undefined).toBe(offersHandover(pack));
     },
   );
@@ -817,7 +828,7 @@ describe("what a language pack supplies to the posture", () => {
       .filter((entry) => entry.isDirectory() && entry.name !== "engines")
       .map((entry) => entry.name);
     // Every language has a pack module but one a declaration states as data, which has no module of its own.
-    const dataDeclared = new Set<string>(clientPacks.DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
+    const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
     expect(dataDeclared.size).toBeGreaterThan(0);
     expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
     for (const language of modules) {
@@ -829,6 +840,121 @@ describe("what a language pack supplies to the posture", () => {
       // client pack module may: one more is a posture headline.
       const headlines = source.match(/\bheadline:/g)?.length ?? 0;
       expect(headlines, language).toBe(Object.keys(languageClientPack(language as never).evidenceEvents).length);
+    }
+  });
+});
+
+/**
+ * A language declared as data reaches the strip in its engine's catalog entry: the server composes the reads arm's words
+ * from its registry (`agentRailOf`), and the browser reads them from the entry (`railLanguageOf`), with no registry of
+ * declared languages of its own.
+ */
+describe("the agent rail's words of a language declared as data", () => {
+  /** The bundled engines granted a language declared as data, by id, with the language each is granted. */
+  const DECLARED_GRANTS = [...LEGACY_ENGINES.values()].flatMap((record) => {
+    const granted = record.grants.statementLanguage;
+    return granted === null || Object.hasOwn(MODULE_CLIENT_PACKS, granted) ? [] : [[record, granted] as const];
+  });
+  const marked = (label: string) => `${label} ${randomUUID()}`;
+  const markedWords = () => ({ qualifier: marked("qualifier"), title: marked("title"), body: marked("body") });
+
+  test("agentRailOf composes a declared language's reads words from the registry it is handed, and null for a module language or none", () => {
+    // Vacuity: the bundled set grants at least one engine a language declared as data.
+    expect(DECLARED_GRANTS.length).toBeGreaterThan(0);
+    for (const [record, granted] of DECLARED_GRANTS) {
+      const rail = agentRailOf(record, BUNDLED_CLIENT_PACKS);
+      expect([record.id, rail]).toEqual([
+        record.id,
+        { reads: bundledClientPack(granted as manifest.AgentStatementLanguageId).posture.reads(STATEMENT_BUDGETS) },
+      ]);
+      expect([Object.isFrozen(rail), Object.isFrozen(rail?.reads)]).toEqual([true, true]);
+    }
+    for (const record of LEGACY_ENGINES.values()) {
+      const granted = record.grants.statementLanguage;
+      if (granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted)) continue;
+      expect([record.id, agentRailOf(record, BUNDLED_CLIENT_PACKS)]).toEqual([record.id, null]);
+    }
+  });
+
+  test("agentRailOf refuses a declared facet that offers a plan, widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
+    const [record, granted] = DECLARED_GRANTS[0] ?? [];
+    if (record === undefined || granted === undefined) throw new Error("the bundled set grants no declared language");
+    const pack = bundledClientPack(granted as manifest.AgentStatementLanguageId);
+    const copy = { qualifier: "q", title: "t", body: "b" };
+    const changed = (facet: AgentLanguageClientPack) => ({ ...BUNDLED_CLIENT_PACKS, [granted]: facet });
+    const cases: [AgentLanguageClientPack, string][] = [
+      [{ ...pack, posture: { ...pack.posture, plan: () => copy } }, "a plan arm"],
+      [{ ...pack, posture: { ...pack.posture, widened: () => copy } }, "a widened arm"],
+      [
+        {
+          ...pack,
+          variants: { ...pack.variants, investigation: { ...pack.variants.investigation!, canAutoExecute: true } },
+        },
+        "a hand-over",
+      ],
+    ];
+    for (const [facet, offered] of cases) {
+      expect(() => agentRailOf(record, changed(facet))).toThrow(
+        `The statement language ${JSON.stringify(granted)} declared as data offers ${offered}, which the engine catalog's agent rail words do not carry: a host defect, since Studio composes no such declared facet.`,
+      );
+    }
+    // A registry with no facet for the granted language: `agentLanguageOfGrant`'s sentence.
+    expect(() => agentRailOf(record, MODULE_CLIENT_PACKS as never)).toThrow(
+      `${record.id} is granted the statement language ${JSON.stringify(granted)}, for which agent mode holds no pack`,
+    );
+  });
+
+  test("the reads arm of an engine granted a declared language draws its entry's words, with the shared plan words and no hand-over", () => {
+    const language = marked("acmelang");
+    const words = markedWords();
+    const catalog = withAgentRail(CATALOG, "mongodb", language, { reads: words });
+    const base = { catalog, engine: "mongodb" as const, engineLabel: "MongoDB" };
+    for (const handover of [false, true]) {
+      expect(agentPosture({ ...base, mode: "agent", handover })).toEqual({
+        tone: "reads",
+        headline: "Reads only",
+        ...words,
+      });
+    }
+    // Plan mode reads the shared words, the ones an engine granted no language reads.
+    expect(agentPosture({ ...base, mode: "planning", handover: false })).toEqual(
+      agentPosture({
+        catalog: CATALOG,
+        mode: "planning",
+        engine: "spark",
+        engineLabel: "Apache Spark",
+        handover: false,
+      }),
+    );
+    // The rail's reading of the language, and no hand-over in it for any workflow.
+    const entry = catalog.engines.find(({ id }) => id === "mongodb");
+    if (entry === undefined) throw new Error("the catalog serves no mongodb");
+    const read = railLanguageOf(entry);
+    expect(read).toEqual({ module: null, id: language, reads: words });
+    for (const workflow of WORKFLOW_TYPES) {
+      expect(handoverLanguageOf(read as never, workflow)).toBeNull();
+    }
+    // A module language hands over exactly where its variant may auto-execute.
+    const sql = railLanguageOf(CATALOG.engines.find(({ id }) => id === "postgres") as never);
+    expect(sql).toEqual({ module: "sql" });
+    for (const workflow of WORKFLOW_TYPES) {
+      const variant = languageClientPack("sql").variants[workflow];
+      expect([workflow, handoverLanguageOf(sql as never, workflow)]).toEqual([
+        workflow,
+        variant?.canAutoExecute === true ? "sql" : null,
+      ]);
+    }
+    // An engine granted no language reads none.
+    expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "spark") as never)).toBeNull();
+  });
+
+  test("an entry granted a language that is no module language and carries no rail words is refused by name", () => {
+    const language = marked("acmelang");
+    const catalog = withAgentRail(CATALOG, "mongodb", language, null);
+    for (const mode of ["agent", "planning"] as const) {
+      expect(() => agentPosture({ catalog, mode, engine: "mongodb", engineLabel: "MongoDB", handover: false })).toThrow(
+        `mongodb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
+      );
     }
   });
 });
@@ -1022,7 +1148,7 @@ describe("core decides the tone and the headline from the arm and the review rec
 
   /** The real client packs, with `language`'s posture and variants replaced as given. */
   async function withPack(
-    language: manifest.AgentStatementLanguageId,
+    language: manifest.AgentModuleLanguageId,
     change: (pack: AgentLanguageClientPack) => AgentLanguageClientPack,
     check: (posture: typeof agentPosture) => void,
   ): Promise<void> {
@@ -1030,7 +1156,7 @@ describe("core decides the tone and the headline from the arm and the review rec
     try {
       mock.module("@/lib/agent/languages/client", () => ({
         ...real,
-        languageClientPack: (id: manifest.AgentStatementLanguageId) =>
+        languageClientPack: (id: manifest.AgentModuleLanguageId) =>
           id === language ? change(real.languageClientPack(id)) : real.languageClientPack(id),
       }));
       const { agentPosture: withChange } = await import("@/lib/agent/posture");

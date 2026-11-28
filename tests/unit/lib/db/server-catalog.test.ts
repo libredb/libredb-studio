@@ -12,7 +12,6 @@ import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { type GrantRegister, parseGrantRegister, type RegisterGrants, type RegisterRow } from "@libredb/grant-register";
-import { AGENT_LANGUAGE_COPY } from "@/lib/agent/agent-manifest";
 import { DEFAULT_STATEMENT_LANGUAGE } from "@/lib/agent/languages/client";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import {
@@ -108,6 +107,7 @@ import {
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
+import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 

@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:
 import { logger } from "@/lib/logger";
 import { LLMConfigError, LLMStreamError } from "@/lib/llm/types";
 import type { AgentModel } from "@/lib/agent/model-adapter";
-import { AgentManifestError, openWorkflows } from "@/lib/agent/agent-manifest";
+import { AgentManifestError } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
@@ -32,6 +32,7 @@ import {
   withCatalog,
   withStatementLanguageData,
 } from "../helpers/package-catalog";
+import { openWorkflows } from "../helpers/bundled-agent-registry";
 
 const statementLanguage = legacyStatementLanguageTable();
 

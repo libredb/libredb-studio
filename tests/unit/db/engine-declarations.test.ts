@@ -92,15 +92,9 @@ import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
-import {
-  AGENT_REQUIREMENT_ENGINES,
-  AGENT_WORKFLOW_VARIANTS,
-  type AgentStatementLanguageId,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import type { AgentCatalogKind, AgentPlanEstimate } from "@/lib/agent/composed-sql-primitives";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { enginesSupporting, engineClientPack, engineFamily } from "@/lib/agent/languages/engines/client";
 import { engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
@@ -245,6 +239,11 @@ import {
   legacyRegisterTable,
   legacyStatementLanguageTable,
 } from "../../helpers/legacy-register";
+import {
+  AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_CLIENT_PACKS,
+  workflowAvailability,
+} from "../../helpers/bundled-agent-registry";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");

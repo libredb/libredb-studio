@@ -27,21 +27,20 @@ import { describeAgentCapability } from "@/lib/agent/capability-labels";
   variant says whether its answer may be handed over. It gates nothing: the refusal is
   the route's, and this is a notice about it.
 */
-import { type AgentStatementLanguageId, agentVariant } from "@/lib/agent/agent-manifest";
+import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
 import {
   AGENT_MAX_OBJECTIVE_LENGTH,
   AGENT_REPORT_RESERVE_MS,
   AGENT_REPORT_RESERVE_TURNS,
   AGENT_WORKFLOW_BUDGETS,
 } from "@/lib/agent/execution-policy";
-import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
 /*
   The rail's single reading of what the selected mode executes. It is the safety strip's
   whole content, and the engine notice below is the same four levels read once more — so
   neither can state a bound the other contradicts. The consent sentence lives there too,
   beside the posture that quotes it.
 */
-import { agentPosture } from "@/lib/agent/posture";
+import { agentPosture, handoverLanguageOf, railLanguageOf } from "@/lib/agent/posture";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
@@ -268,7 +267,7 @@ interface AgentDecidedStart {
 /** A start held at the consent step, with the statement language its hand-over was offered in. */
 interface AgentHeldStart extends AgentDecidedStart {
   /** What `handOverLanguage` answered when the step was raised: the step states this language's terms. */
-  readonly language: AgentStatementLanguageId;
+  readonly language: AgentModuleLanguageId;
 }
 
 /**
@@ -1138,19 +1137,17 @@ export const AgentRail = React.memo(function AgentRail({
 
     It answers with the LANGUAGE rather than a yes, because the consent step states that
     language's terms: a card that assumed SQL would promise SQL's read-only session on an
-    engine that has none. `canHandOver` is the yes.
+    engine that has none. `canHandOver` is the yes. The language is read from the engine's
+    catalog entry (`railLanguageOf`), and only a module language hands an answer over
+    (`handoverLanguageOf`): a language declared as data hands nothing over.
   */
-  const handOverLanguage = (candidate: AgentRunWorkflowType): AgentStatementLanguageId | null => {
+  const handOverLanguage = (candidate: AgentRunWorkflowType): AgentModuleLanguageId | null => {
     const language =
       connectionType === null
-        ? "sql"
-        : grantedAgentStatementLanguage(servedEngine(engineCatalog, connectionType), BUNDLED_CLIENT_PACKS);
-    const offered =
-      mode === "agent" &&
-      language !== null &&
-      agentVariant(language, candidate, BUNDLED_CLIENT_PACKS)?.canAutoExecute === true &&
-      onRunStatement !== undefined;
-    return offered ? language : null;
+        ? { module: "sql" as const }
+        : railLanguageOf(servedEngine(engineCatalog, connectionType));
+    const offered = mode === "agent" && language !== null && onRunStatement !== undefined;
+    return offered ? handoverLanguageOf(language, candidate) : null;
   };
   const canHandOver = (candidate: AgentRunWorkflowType): boolean => handOverLanguage(candidate) !== null;
 

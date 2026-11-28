@@ -3,7 +3,6 @@
  * the provider's own reader and constants so no copy of a bound can drift from the bound it names.
  */
 import { describe, expect, test } from "bun:test";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintModbusread, modbusreadRowCapAdvice } from "@/lib/agent/languages/modbusread/adapter";
 import {
@@ -23,6 +22,7 @@ import { MODBUS_AGENT_DEVICE_GAP_MS } from "@/lib/db/providers/industrial/modbus
 import { MODBUS_AGENT_RUN_REQUESTS } from "@/lib/db/providers/industrial/modbus/agent-read";
 import { MODBUS_AGENT_READS } from "@/lib/db/providers/industrial/modbus/agent-statement";
 import { MAX_IDENTIFICATION_ROUNDS } from "@/lib/db/providers/industrial/modbus/constants";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const READ = '{"unit": 1, "table": "holding_register", "address": 0, "count": 10}';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;

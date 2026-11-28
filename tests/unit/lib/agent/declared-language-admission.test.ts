@@ -14,7 +14,6 @@ import path from "node:path";
 import type { AgentRequestForm, AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { admitDeclaredRequest } from "@/lib/db/operations/declared-request-form";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
-import { DECLARED_AGENT_LANGUAGES } from "@/lib/agent/languages/client";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { languageServerPack } from "@/lib/agent/languages/server";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
@@ -24,6 +23,7 @@ import {
   READER_ENROLLMENTS,
   shippedLanguageData,
 } from "../../../helpers/declared-language-census";
+import { DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 
 /** A refusal whose code opens with `label` and whose sentence is generated, both distinct for each call. */
 function generatedRefusal(label: string): AgentRequestRefusal {

@@ -4,8 +4,9 @@
  *
  * R1, R2, R5, R8 and R9 hold every `.ts` and `.tsx` file under `src/lib/agent/` except `src/lib/agent/languages/**`,
  * and every one under `src/lib/mcp/`, which reads a language's MCP facet through the shared registry and never a pack.
- * The pack ids R1 looks for are the keys of `AGENT_LANGUAGE_COPY` other than `sql`, whose rules are R5's, so a fourth
- * pack is covered the day it lands. Only AST nodes are visited, so a comment never counts, and the specifier of an
+ * The pack ids R1 looks for are the languages of the bundled registry (`AGENT_LANGUAGE_COPY` of
+ * tests/helpers/bundled-agent-registry.ts: the module languages and the bundled declared ones) other than `sql`, whose
+ * rules are R5's, so a fourth pack is covered the day it lands. Only AST nodes are visited, so a comment never counts, and the specifier of an
  * import or export is never a literal any rule reads.
  *
  * - R1a: a string literal, no-substitution template or literal type whose whole text is a pack id.
@@ -79,13 +80,13 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import * as manifest from "@/lib/agent/agent-manifest";
-import { AGENT_LANGUAGE_COPY } from "@/lib/agent/agent-manifest";
 import * as languages from "@/lib/agent/languages";
 import * as languageClients from "@/lib/agent/languages/client";
 import * as languageMcpFacets from "@/lib/agent/languages/mcp";
 import { ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import * as languageServers from "@/lib/agent/languages/server";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const AGENT = "src/lib/agent";
@@ -127,11 +128,16 @@ const DEFAULT_LANGUAGE_CONSTANTS = new Set(["DEFAULT_STATEMENT_LANGUAGE", "CURAT
 /** The shared language entries and the manifest, whose exports the language-keyed tables are derived from. */
 const LANGUAGE_ENTRIES = [languageClients, languageServers, languages, languageMcpFacets, manifest];
 
-/** Whether `value` is a record whose own keys are exactly the pack ids. */
+/**
+ * Whether `value` is a record whose own keys are exactly the pack ids: those of the bundled registry, as the server's
+ * registries answer with nothing installed, or those of the module languages, as the tables the browser holds are.
+ */
 const isLanguageKeyed = (value: unknown): boolean =>
   typeof value === "object" &&
   value !== null &&
-  Object.keys(value).sort().join() === Object.keys(AGENT_LANGUAGE_COPY).sort().join();
+  [Object.keys(AGENT_LANGUAGE_COPY), Object.keys(languageClients.MODULE_CLIENT_PACKS)].some(
+    (ids) => Object.keys(value).sort().join() === [...ids].sort().join(),
+  );
 
 /** Every value export of the shared language entries and the manifest whose own keys are exactly the pack ids. */
 const LANGUAGE_TABLES: ReadonlySet<string> = new Set(
@@ -1274,7 +1280,7 @@ describe("planted violations yield exactly their findings", () => {
       "AGENT_LANGUAGE_COPY",
       "AGENT_PLAN_ESTIMATE_OPERATION",
       "AGENT_WORKFLOW_VARIANTS",
-      "BUNDLED_CLIENT_PACKS",
+      "MODULE_CLIENT_PACKS",
     ]);
     expect([...LANGUAGE_TABLE_ACCESSORS].sort()).toEqual([
       "agentLanguageMcpFacets",
@@ -1464,8 +1470,8 @@ describe("planted violations yield exactly their findings", () => {
     const toTools = `${manifest} -> ${clients} -> ${client} -> ${TOOLS}`;
     // The manifest loads the client packs, and the verifiers load the manifest, so the verifier closure fails too.
     // `tools.ts` reads the engine server dialects, whose run resolver reads `statementFamilyOf`: a cycle closes there.
-    // `tools.ts` reads the server registry, which reads the declared languages off the client registry: a cycle closes
-    // there too.
+    // `tools.ts` reads the server registry, which composes its client facets with the module languages' through
+    // `declared-registry.ts`: a cycle closes there too, and through the manifest the server registry reads.
     // `tools.ts` reads `statementFamilyOf` itself too, so the shortest cycle through the client packs closes on it.
     // The SQL statement card reads the manifest's plan operations, so a cycle closes there from both of its importers.
     const toCard = `${manifest} -> ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts`;
@@ -1473,12 +1479,13 @@ describe("planted violations yield exactly their findings", () => {
       `R3 client: ${clients} reaches ${TOOLS} through ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${engines} reaches ${TOOLS} through ${engines} -> ${clients} -> ${client} -> ${TOOLS}`,
       `R3 client: ${client} reaches ${TOOLS} through ${client} -> ${TOOLS}`,
+      `R3 cycle: ${toCard} -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${toCard} -> ${LANGUAGES}/sql/server.ts -> ${LANGUAGES}/sql/recommendation.ts -> ${manifest}`,
       `R3 cycle: ${manifest} -> ${engines} -> ${clients} -> ${client} -> ${TOOLS} -> ${manifest}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${clients}`,
       `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/engines/server.ts -> ${clients}`,
-      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${clients}`,
+      `R3 cycle: ${clients} -> ${client} -> ${TOOLS} -> ${LANGUAGES}/server.ts -> ${LANGUAGES}/declared-registry.ts -> ${clients}`,
       `R3 verifier: ${claims} reaches ${TOOLS} through ${claims} -> ${toTools}`,
       `R3 verifier: ${GOAL_VERIFIER} reaches ${TOOLS} through ${GOAL_VERIFIER} -> ${toTools}`,
       `R3 verifier: ${LANGUAGES}/kubectl/verifiers.ts reaches ${TOOLS} through ${LANGUAGES}/kubectl/verifiers.ts -> ${claims} -> ${toTools}`,

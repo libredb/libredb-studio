@@ -21,8 +21,13 @@ import {
 } from "@/hooks/use-connection-payload";
 import { applyStatementName } from "@/components/agent/rail-parts";
 import { useAgentRun } from "@/components/agent/use-agent-run";
-import * as manifest from "@/lib/agent/agent-manifest";
-import { type AgentClientPacks, BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
+import * as clientPacks from "@/lib/agent/languages/client";
+import { fillAgentText } from "@/lib/agent/languages/declared-client";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
+import { forgetServerCatalog, installServerCatalog, servedEngines } from "@/lib/db/server-catalog";
+import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
 import type { AgentRunWorkflowType, AgentThreadContext } from "@/lib/agent/types";
@@ -4189,36 +4194,75 @@ describe("AgentRail", () => {
 
       /*
         SQL is the only language whose variants offer the hand-over today, so a real manifest can only show the step
-        stating SQL's terms. This one test substitutes a kubectl data-analysis variant that may auto-execute, to show
-        the step states the terms of whichever language the rail resolved rather than SQL's by assumption. Restored
-        in `finally`: `mock.module` reaches every importer in this process.
+        stating SQL's terms. This one test substitutes a kubectl client facet whose data-analysis variant may
+        auto-execute, to show the step states the terms of whichever language the rail resolved rather than SQL's by
+        assumption. The rail reads a module language's facet through `languageClientPack`, so that is what is
+        substituted. Restored in `finally`: `mock.module` reaches every importer in this process.
       */
       test("the step states the terms of the language the rail resolved, not SQL's by assumption", async () => {
-        const real = { ...manifest };
-        // Built before the substitution: the manifest's own functions read the substitute once it is in place.
+        const real = { ...clientPacks };
+        const kubectl = real.languageClientPack("kubectl");
         const handingOver = {
-          ...real.requiredVariant("kubectl", "data-analysis", BUNDLED_CLIENT_PACKS),
-          canAutoExecute: true,
+          ...kubectl,
+          variants: {
+            ...kubectl.variants,
+            "data-analysis": { ...kubectl.variants["data-analysis"]!, canAutoExecute: true },
+          },
         };
         try {
-          mock.module("@/lib/agent/agent-manifest", () => ({
+          mock.module("@/lib/agent/languages/client", () => ({
             ...real,
-            agentVariant: (
-              language: manifest.AgentStatementLanguageId | undefined,
-              workflow: AgentRunWorkflowType,
-              packs: AgentClientPacks,
-            ) =>
-              language === "kubectl" && workflow === "data-analysis"
-                ? handingOver
-                : real.agentVariant(language, workflow, packs),
+            languageClientPack: (language: AgentModuleLanguageId) =>
+              language === "kubectl" ? handingOver : real.languageClientPack(language),
           }));
+          // Control: the substitute is what the rail's modules now read.
+          const substituted = await import("@/lib/agent/languages/client");
+          expect(substituted.languageClientPack("kubectl").variants["data-analysis"]?.canAutoExecute).toBe(true);
           const view = await consentOf({ connectionType: "kubernetes" });
 
           expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(
             autoExecuteTerms("data-analysis", "kubectl"),
           );
         } finally {
-          mock.module("@/lib/agent/agent-manifest", () => real);
+          mock.module("@/lib/agent/languages/client", () => real);
+        }
+      });
+
+      test("a planted package engine granted its own declared language draws the words the server composed for it", async () => {
+        try {
+          installServerCatalog(agentPackageLanguageCatalog({ honours: ["readOnly"] }));
+          // The route's own body: the server composed the engine's rail words from the language it granted.
+          const catalog = JSON.parse(servedClientCatalog().text) as ClientCatalog;
+          const record = servedEngines().get(AGENT_PACKAGE_LANGUAGE);
+          const posture = record?.statementLanguageData?.agent?.text.posture;
+          if (posture === undefined) throw new Error("the planted engine states no agent text");
+          const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+          const values = { rows: String(bounds.maxResultRows), seconds: String(bounds.statementTimeoutMs / 1000) };
+          expect(values).toEqual({ rows: "200", seconds: "10" });
+
+          const fetchMock = mockAgentFetch([OPENED_LINE, STARTED_LINE]);
+          const view = render(
+            <AgentRail {...DEFAULT_PROPS} connectionType={AGENT_PACKAGE_LANGUAGE as never} onRunStatement={() => {}} />,
+            { catalog },
+          );
+          fireEvent.click(view.getByTestId("agent-mode-agent"));
+          expect(view.getByTestId("agent-safety-headline").textContent).toBe("Reads only");
+          expect(view.getByTestId("agent-safety-qualifier").textContent).toBe(fillAgentText(posture.qualifier, values));
+          const claim = view.getByTestId("agent-safety-claim").textContent ?? "";
+          expect(claim).toBe(`${fillAgentText(posture.title, values)}${fillAgentText(posture.body, values)}`);
+
+          // A declared language hands nothing over: Start opens the run with no consent step.
+          openAdvanced(view);
+          fireEvent.click(view.getByTestId("agent-workflow-investigation"));
+          fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "topics by size" } });
+          await act(async () => {
+            fireEvent.click(view.getByTestId("agent-start"));
+          });
+          expect(view.queryByTestId("agent-consent")).toBeNull();
+          expect(view.queryByTestId("agent-auto-execute")).toBeNull();
+          expect(startBodyOf(fetchMock).autoExecute).toBe(false);
+        } finally {
+          forgetServerCatalog();
         }
       });
     });

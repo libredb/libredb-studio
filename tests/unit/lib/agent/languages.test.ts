@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_PLAN_ESTIMATE_OPERATION,
   AGENT_REQUIREMENT_ENGINES,
-  AGENT_WORKFLOW_VARIANTS,
   type AgentModuleLanguageId,
   type AgentStatementLanguageId,
 } from "@/lib/agent/agent-manifest";
@@ -15,13 +12,10 @@ import {
   AGENT_PACK_READING_REFUSAL_HEADLINES,
   AGENT_PACK_REQUIREMENTS,
   AGENT_PACK_SHORTFALL_SENTENCES,
-  BUNDLED_CLIENT_PACKS,
   evidenceEventSpec,
   agentLanguageOfGrant,
   grantedAgentStatementLanguage,
   isPackEvidenceEvent,
-  languageClientPack,
-  projectClientPacks,
 } from "@/lib/agent/languages/client";
 import { AGENT_EVIDENCE_TOOLS, languageToolArms, agentLanguagePack } from "@/lib/agent/languages/index";
 import {
@@ -46,6 +40,14 @@ import { UnknownProviderError } from "@/lib/db/errors";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import type { DatabaseType } from "@/lib/types";
+import {
+  AGENT_LANGUAGE_COPY,
+  AGENT_PLAN_ESTIMATE_OPERATION,
+  AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_CLIENT_PACKS,
+  languageClientPack,
+  projectClientPacks,
+} from "../../../helpers/bundled-agent-registry";
 
 /**
  * The language packs (#1821): the shared tables the core and the packs build together.

@@ -3796,7 +3796,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the engine catalog answers 401 without a session",
         "it lists every served engine and every unavailable id with its codes and no package name",
         "a matching If-None-Match answers 304",
-        "the body holds no register row, claim request, grammar or agent, MCP or request-form text",
+        "the body holds no register row, claim request, grammar, or agent, MCP or request-form text but the agent rail's posture words",
+        "a served engine's entry carries its agent rail texts composed by the server",
         "each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part",
       ],
       "tests/unit/db/client-engine-facts.test.ts": [
