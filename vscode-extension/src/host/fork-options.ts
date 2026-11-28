@@ -1,13 +1,16 @@
 import type { ForkOptions } from "node:child_process";
 
 /**
- * The child's environment: this process's own without `LIBREDB_ENABLED_PROVIDERS`, so a value in the person's
- * environment never reaches the backend, which sets its own enabled set in process and refuses to start beside a set
- * variable (`setEnabledProviders` in src/lib/db/enabled-providers.ts).
+ * The child's environment: this process's own without `LIBREDB_ENABLED_PROVIDERS` in any case, so a value in the
+ * person's environment never reaches the backend, which sets its own enabled set in process and refuses to start beside
+ * a set variable (`setEnabledProviders` in src/lib/db/enabled-providers.ts). The key is matched whatever its case: on
+ * Windows a copy keeps the key as the person cased it, and the child's environment reads it under every case.
  */
 function childEnvironment(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  delete env.LIBREDB_ENABLED_PROVIDERS;
+  for (const key of Object.keys(env)) {
+    if (key.toUpperCase() === "LIBREDB_ENABLED_PROVIDERS") delete env[key];
+  }
   return env;
 }
 

@@ -5,7 +5,7 @@ import type { DatabaseType } from "@/lib/types";
  * The VS Code channel's packing policy: the external engines whose driver the VSIX does not carry yet, each with the
  * reason, a policy default held by the guard's `REGISTRIES`. Every other external engine the backend serves is enabled,
  * so a new type id joins the extension unless it is listed here, and the README test fails until the Marketplace README
- * names it. The backend's start reads it once (`channelEnabledEngines` in ./main.ts).
+ * names it. The backend's start reads it once through `channelEnabledEngines`, defined here and called from ./main.ts.
  */
 export const HELD_BACK: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
   oracle: "oracledb is a child external, and the VSIX is packed without dependencies.",

@@ -22,6 +22,21 @@ describe("backendForkOptions", () => {
     assert.equal(Object.hasOwn(env, "LIBREDB_ENABLED_PROVIDERS"), false);
   });
 
+  it("drops the enabled provider list whatever its key's case, as Windows' environment does not tell cases apart", () => {
+    const planted = "Libredb_Enabled_Providers";
+    process.env[planted] = "postgres";
+    try {
+      const { env } = backendForkOptions("/ext");
+      assert.ok(env);
+      assert.deepEqual(
+        Object.keys(env).filter((key) => key.toUpperCase() === "LIBREDB_ENABLED_PROVIDERS"),
+        [],
+      );
+    } finally {
+      delete process.env[planted];
+    }
+  });
+
   it("uses the execPath it is given", () => {
     assert.equal(backendForkOptions("/ext", "/vscode/code").execPath, "/vscode/code");
   });
