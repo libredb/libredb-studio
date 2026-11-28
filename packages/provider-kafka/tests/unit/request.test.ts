@@ -270,3 +270,39 @@ describe("parseReadRequest", () => {
     expect(() => parseReadRequest('{"topic":"o","limit":21}', 20)).toThrow(limitRefusal(20));
   });
 });
+
+/**
+ * Studio's Format rewrites a JSON editor's text as `JSON.stringify(JSON.parse(text), null, 2)` (the core test of the
+ * editor's Format holds that rewrite); these hold that the read request reads the rewritten text as the typed one.
+ */
+describe("a read request after Studio's Format", () => {
+  const formatted = (typed: string) => JSON.stringify(JSON.parse(typed), null, 2);
+
+  test.each([
+    ['{"topic":"orders"}'],
+    ['{"topic":"orders","from":"earliest","limit":20}'],
+    ['{"topic":"orders","partition":0,"from":{"offset":120}}'],
+    ['{"topic":"orders","partition":2,"from":{"offset":"9007199254740993"}}'],
+    ['{"topic":"orders","from":{"timestamp":"2026-09-23T03:00:00+03:00"}}'],
+  ])(
+    "reads %s, once Format has rewritten it as JSON.stringify(JSON.parse(text), null, 2) does, as the request typed",
+    (typed) => {
+      const text = formatted(typed);
+      expect(text).not.toBe(typed);
+      expect(parse(text)).toEqual(parse(typed));
+    },
+  );
+
+  test("a digit-string offset past 2^53 is still the offset it names after Format", () => {
+    const text = formatted('{"topic":"orders","partition":0,"from":{"offset":"9007199254740993"}}');
+    expect(parse(text).from).toEqual({ kind: "offset", offset: BigInt("9007199254740993") });
+  });
+
+  test("a JSON-number offset past 2^53 is refused typed, and after Format rounded it", () => {
+    const typed = '{"topic":"orders","partition":0,"from":{"offset":9007199254740993}}';
+    const text = formatted(typed);
+    expect(text).toContain('"offset": 9007199254740992');
+    expect(refusal(typed).message).toBe(OFFSET_NUMBER_REFUSAL);
+    expect(refusal(text).message).toBe(OFFSET_NUMBER_REFUSAL);
+  });
+});
