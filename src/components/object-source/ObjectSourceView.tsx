@@ -522,7 +522,7 @@ function activePart(document: ObjectSourceDocument, activePartId: string | undef
  * NOT `QueryEditor`, and the four reasons are measured rather than stylistic: that component
  * hardcodes `readOnly: false` with no prop to change it, installs a Run action and a Cmd+Enter
  * binding unconditionally on mount, renders an execute toolbar, and takes a closed
- * `language` union reachable only through `resolveTabType`, which `CLAUDE.md` forbids
+ * `language` union reachable only through a tab's type, which `CLAUDE.md` forbids
  * extending. A definition opened in it would offer to EXECUTE itself.
  *
  * `readOnly: true` is NOT a security boundary and this component does not pretend otherwise.

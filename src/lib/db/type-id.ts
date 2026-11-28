@@ -7,21 +7,21 @@
  *
  * The provider factory, `resolveServedConnection`, the `db-ui-config` lookups, the Studio connection lists and the
  * connection form hook ask this module first (the connection hook, the all-connections hook, the pickers' availability
- * functions and the embedded workspace's connection adapter decide with the browser's engine catalog store instead,
- * `engineRefusal` in src/lib/catalog/client-catalog.ts); so
+ * functions, the embedded workspace's connection adapter and the published `QueryEditor` decide with the browser's
+ * engine catalog store instead, `engineRefusal` and `connectionEngineRefusal` in src/lib/catalog/client-catalog.ts); so
  * do the five contract registry lookups and the query generators' SQL engine rows (through `typeIdRow`) and the
- * migration's dialect header, and the published
- * `QuerySafetyDialog`, `TestDataGenerator`, `QueryEditor` and `ResultsGrid`, the components that read a per-engine fact
- * with a type a host hands them. The capability tables are read through `typeIdRow` as well: `GRANTED_WRITE_REACH` by
- * the read-only marker and the connection form hook and `GRANTED_SSH_TUNNEL_REFUSAL` by the connection dialog (each
- * Studio's grant of a claim, ./claim-grants); `CONNECTION_FORM` by `offersSslPanel`, and the destructive vocabulary by
- * its six readers. The open check (./open-check), core's tunnel decision (./tunnel-decision), the provider factory's
- * other reads of a grant, the provider cache key, `clientCapabilities`, `catalogChoice`, the provider's fields, the
- * file and host path admissions, the session capacity class and the seed schema's grant refusals read none of these
- * tables: they read the grants of the engine's record (`EngineRecord` in ./server-catalog), which they look up through
- * `legacyProviderEngine` or `servedEngineRecord`, and which refuse a value naming no engine with this module's
- * sentence. Other reads are still by bare index, of other per-engine tables and of some of these (the VS Code backend's
- * `CONNECTION_FORM` reads), so a new per-engine lookup is not covered by this module unless it calls it.
+ * migration's dialect header, and the published `QuerySafetyDialog`, `TestDataGenerator` and `ResultsGrid`, the
+ * components that read a per-engine fact with a type a host hands them. The capability tables are read through
+ * `typeIdRow` as well: `GRANTED_WRITE_REACH` by the read-only marker and the connection form hook and
+ * `GRANTED_SSH_TUNNEL_REFUSAL` by the connection dialog (each Studio's grant of a claim, ./claim-grants);
+ * `CONNECTION_FORM` by `offersSslPanel`, and the destructive vocabulary by its six readers. The open check
+ * (./open-check), core's tunnel decision (./tunnel-decision), the provider factory's other reads of a grant, the
+ * provider cache key, `clientCapabilities`, `catalogChoice`, the provider's fields, the file and host path admissions,
+ * the session capacity class and the seed schema's grant refusals read none of these tables: they read the grants of
+ * the engine's record (`EngineRecord` in ./server-catalog), which they look up through `legacyProviderEngine` or
+ * `servedEngineRecord`, and which refuse a value naming no engine with this module's sentence. Other reads are still by
+ * bare index, of other per-engine tables and of some of these (the VS Code backend's `CONNECTION_FORM` reads), so a new
+ * per-engine lookup is not covered by this module unless it calls it.
  *
  * The refusal sentences live in ./type-id-sentences, which this module re-exports, so the browser's engine catalog store
  * (src/lib/catalog/client-catalog.ts) states the same sentences against the catalog the server serves without loading
@@ -38,10 +38,21 @@
 import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "./compatibility";
 import { type TypeIdRefusal, UnknownProviderError } from "./errors";
-import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "./type-id-sentences";
+import {
+  ABSENT_TYPE_SENTENCE,
+  MALFORMED_TYPE_SENTENCE,
+  UNTYPED_CAPABILITIES_SENTENCE,
+  unknownTypeSentence,
+} from "./type-id-sentences";
 
 export type { TypeIdRefusal } from "./errors";
-export { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, quoteTypeId, unknownTypeSentence } from "./type-id-sentences";
+export {
+  ABSENT_TYPE_SENTENCE,
+  MALFORMED_TYPE_SENTENCE,
+  quoteTypeId,
+  UNTYPED_CAPABILITIES_SENTENCE,
+  unknownTypeSentence,
+} from "./type-id-sentences";
 
 const TYPE_IDS: ReadonlySet<string> = new Set(SHIPPED_DATABASE_TYPES);
 
@@ -70,14 +81,6 @@ export function assertDatabaseType(value: unknown): asserts value is DatabaseTyp
 }
 
 /**
- * The refusal of a published component handed a connection's capabilities without the connection's type. An SQL
- * engine's own identifier quoting and forms, and a document language's insert, are read by the type, so the
- * declaration alone cannot say how to write for its engine.
- */
-export const UNTYPED_CAPABILITIES_SENTENCE =
-  "This connection's capabilities were handed over without its type, and the call needs the connection's type (databaseType) to write for its engine.";
-
-/**
  * Why a published component cannot write for the connection a host describes with `databaseType` and `capabilities`,
  * or `null` when it can: a type id, with or without capabilities, or neither value, which is no connection open.
  * Capabilities without a type are refused as `absent` with `UNTYPED_CAPABILITIES_SENTENCE`; any other type as
@@ -88,16 +91,6 @@ export function connectionTypeRefusal(databaseType: unknown, capabilities: unkno
     return capabilities === undefined ? null : { reason: "absent", sentence: UNTYPED_CAPABILITIES_SENTENCE };
   }
   return typeIdRefusal(databaseType);
-}
-
-/**
- * Refuses, with `UnknownProviderError`, the connection `connectionTypeRefusal` refuses.
- *
- * @throws {UnknownProviderError} When capabilities come without a type, or the type is not a type id.
- */
-export function assertConnectionType(databaseType: unknown, capabilities: unknown): void {
-  const refusal = connectionTypeRefusal(databaseType, capabilities);
-  if (refusal !== null) throw new UnknownProviderError(refusal);
 }
 
 /**

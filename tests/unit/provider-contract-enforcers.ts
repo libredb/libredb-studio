@@ -614,8 +614,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "every member of a dialect row has its member in the declaration",
         "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold",
       ],
-      "tests/unit/lib/history-mask.test.ts": ["a registered dialect answers its record's mask"],
+      "tests/unit/lib/history-mask.test.ts": ["a dialect row answers its mask"],
       "tests/unit/db/kubernetes/history-mask.test.ts": ["the dialect declares exactly the console's credential flags"],
+      "tests/hooks/use-query-execution.test.ts": [
+        "a history entry keeps none of the flags its engine's catalog entry masks",
+      ],
       "tests/unit/editor/tab-language-registry.test.ts": [
         "resolveTabType answers the registry record's tabType before reading the language",
       ],
@@ -1816,6 +1819,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/editor/editor-language-registry.test.ts": [
         "each language takes an accent of its own, and none is a status hue",
+      ],
+      "tests/unit/editor/tab-language-inputs.test.ts": [
+        "a package engine's tab type, Monaco id and accent come from its catalog entry",
       ],
     },
     schema: ["/$defs/editorLanguageFacts", "/$defs/queryLanguage", "/$defs/monacoLanguageId", "/$defs/editorAccent"],
@@ -3713,6 +3719,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/components/sidebar/package-engine-tree.test.tsx": [
         "a package engine's objects are drawn from its session's model",
         "a package engine that offers no tree is drawn with the sentence that it lists no objects",
+      ],
+      "tests/unit/editor/tab-language-inputs.test.ts": [
+        "a package engine's tab type, Monaco id and accent come from its catalog entry",
+        "every bundled engine's editor facts from its entry equal the generated records",
+      ],
+      "tests/components/agent/ConsentCard.test.tsx": [
+        "the consent card reads a package engine's deadline from its entry",
       ],
     },
   },

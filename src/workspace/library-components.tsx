@@ -1,0 +1,25 @@
+"use client";
+
+/**
+ * The published components that read the page's engine catalog, each rendered inside the catalog the published library
+ * serves (`LIBRARY_CATALOG`, ./library-catalog; docs/providers/CONTRACT.md, clause C-106's first sentence). A host
+ * renders a published component alone, with no catalog value above it, so the component's export is this wrapper and
+ * not the component itself: the host gets the bundled engines' gate the component always had, and Studio's own pages,
+ * which render the component inside the catalog the server serves, import it from its own module.
+ *
+ * src/exports/components.ts re-exports from here every published component that reads the catalog.
+ */
+import { forwardRef } from "react";
+import { QueryEditor as StudioQueryEditor, type QueryEditorProps, type QueryEditorRef } from "@/components/QueryEditor";
+import { EngineCatalogValue } from "@/hooks/use-client-catalog";
+import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
+
+/** The published `QueryEditor`, inside the catalog the library serves. */
+export const QueryEditor = forwardRef<QueryEditorRef, QueryEditorProps>(function QueryEditor(props, ref) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioQueryEditor {...props} ref={ref} />
+    </EngineCatalogValue>
+  );
+});
+QueryEditor.displayName = "QueryEditor";

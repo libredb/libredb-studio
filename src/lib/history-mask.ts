@@ -34,39 +34,21 @@ import {
   type ShellWord,
   tokenizeShellLine,
 } from "@/lib/db/console/shell-words";
-import { type DialectSpec, QUERY_DIALECTS, type QueryDialect, registeredDialect } from "@/lib/db/query-dialects";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 
 const MASK = "***";
 
 /**
- * The mask a connection's statements are stored under.
- *
- * Unknown capabilities, the window before a connection's metadata has loaded, take every dialect's flags at once:
- * which dialect the statement is in is not known yet, and a credential stored in that window would stay in
- * history. The cost is that a statement of another engine run in that window, holding a declared flag followed by
- * a value, is stored masked as a command line is: the value is replaced, a quoted word holding the flag is stored
- * without its quotes, and a text that does not read as one command line is cut from the flag to the end of its
- * line, or to the end of the text when a quote stays open. History then holds less than was typed, a statement
- * that may no longer parse, never a credential: masking only the value in place would need a second reader that
- * every spelling the command-line reader finds would have to pass again.
- * A declared language with no registered dialect, which is every SQL engine, has no mask, and neither has a dialect
- * whose row states none.
+ * The mask a connection's statements are stored under: the history mask its engine's dialect row states, read from the
+ * connection's engine entry in the page's catalog (`client.editor.dialect`). An engine with no dialect, which is every
+ * SQL engine, has no mask, and neither has a dialect whose row states none. Every history write has an active
+ * connection, whose served engine the page's catalog names before any statement runs, so no write is made before its
+ * engine's mask is known.
  */
 export function historyMaskOf(
-  capabilities: ProviderCapabilities | undefined,
-  dialects: Readonly<Record<QueryDialect, DialectSpec>> = QUERY_DIALECTS,
+  dialect: ClientEngine["client"]["editor"]["dialect"],
 ): { readonly credentialFlags: readonly string[] } | undefined {
-  if (capabilities === undefined) {
-    const flags = new Set(
-      Object.values(dialects).flatMap((spec) => (spec.historyMask === null ? [] : spec.historyMask.credentialFlags)),
-    );
-    return flags.size === 0 ? undefined : { credentialFlags: [...flags] };
-  }
-  const dialect = registeredDialect(capabilities);
-  if (dialect === undefined) return undefined;
-  const mask = dialects[dialect].historyMask;
-  return mask === null ? undefined : mask;
+  return dialect?.historyMask ?? undefined;
 }
 
 export function maskStatementForHistory(

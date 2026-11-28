@@ -1496,7 +1496,7 @@ export type AgentRunEvent =
        * The editor language this connection's statements render in, resolved from the drive's
        * capabilities by the ladder `tab-language.ts` walks (#1089).
        *
-       * Recorded because the rail renders the answer card with no capabilities, so without it the
+       * Recorded because the rail renders the answer card with no engine, so without it the
        * card had only `guardApplicable` to go on and drew every etcd or PromQL draft as "unknown".
        * OPTIONAL for the reason `guardApplicable` is: a ledger recorded before it carries none.
        */

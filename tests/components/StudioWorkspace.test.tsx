@@ -1382,8 +1382,8 @@ describe("StudioWorkspace", () => {
   // The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a
   // host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
   // highlighting and completions, and a Format button whose SQL formatter rewrote `up == 0` as
-  // `up = = 0`. The standalone shell retypes the open tabs when the connection or its metadata
-  // changes, and this shell does the same.
+  // `up = = 0`. The standalone shell retypes the open tabs when the connection changes, to the tab type its
+  // engine's catalog entry states, and this shell does the same.
   describe("tab type from the declared language (#1085)", () => {
     const promqlConnection = { ...dbConn, type: "prometheus" as const };
     const promqlMetadata = { capabilities: { queryLanguage: "promql" } } as unknown as ProviderMetadata;
@@ -1415,7 +1415,7 @@ describe("StudioWorkspace", () => {
 
     test("Query 1 of a host declaring InfluxQL reaches the editor as an InfluxQL tab (InfluxDB spec 6.7)", () => {
       // The embedded-surface rule: the standalone shell and this one retype Query 1 through the same
-      // `resolveTabType`, and only this test sees the embedded shell do it.
+      // `tabTypeOf` over the engine's catalog entry, and only this test sees the embedded shell do it.
       tabManagerHoldsState = true;
       connAdapterOverride = {
         activeConnection: { ...dbConn, type: "influxdb" as const },
@@ -1446,27 +1446,38 @@ describe("StudioWorkspace", () => {
       expect(retype(alreadyTyped)).toBe(alreadyTyped);
     });
 
-    test("fresh host objects with the same declaration write no tab again, and a new language does", () => {
+    test("fresh host objects of the same engine write no tab again, and another engine does", () => {
       connAdapterOverride = { activeConnection: promqlConnection, metadata: promqlMetadata };
       const { rerender } = renderWorkspace();
       expect(tabWrites()).toHaveLength(1);
 
-      // The adapter rebuilds both objects from the host's list, so their identity says nothing.
-      connAdapterOverride = {
-        activeConnection: { ...promqlConnection },
-        metadata: { capabilities: { queryLanguage: "promql" } } as unknown as ProviderMetadata,
-      };
-      rerenderWorkspace(rerender);
-      expect(tabWrites()).toHaveLength(1);
-
-      // The control: the same connection declaring another language is written.
+      // The adapter rebuilds both objects from the host's list, so their identity says nothing; and the tab type is
+      // its engine's entry's, so a host declaring another language for the same engine writes no tab either.
       connAdapterOverride = {
         activeConnection: { ...promqlConnection },
         metadata: { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata,
       };
       rerenderWorkspace(rerender);
+      expect(tabWrites()).toHaveLength(1);
+
+      // The control: the same connection id under an engine whose entry states SQL tabs is written.
+      connAdapterOverride = { activeConnection: { ...promqlConnection, type: "postgres" as const }, metadata: null };
+      rerenderWorkspace(rerender);
       expect(tabWrites()).toHaveLength(2);
       expect(tabWrites()[1]([{ ...baseTab, type: "promql" }]).map((tab) => tab.type)).toEqual(["sql"]);
+    });
+
+    test("the host's connection types its tabs by its engine's entry", () => {
+      // The tab type is the engine's catalog entry's, read before any capabilities and whatever the host declares:
+      // a Prometheus connection with no capabilities, and one declaring SQL, both open PromQL tabs.
+      for (const metadata of [null, { capabilities: { queryLanguage: "sql" } } as unknown as ProviderMetadata]) {
+        mockSetTabs.mockClear();
+        connAdapterOverride = { activeConnection: promqlConnection, metadata };
+        const { unmount } = renderWorkspace();
+        expect(tabWrites()).toHaveLength(1);
+        expect(tabWrites()[0]([baseTab]).map((tab) => tab.type)).toEqual(["promql"]);
+        unmount();
+      }
     });
 
     test("switching to another connection of the same language types the tabs it opens with", () => {

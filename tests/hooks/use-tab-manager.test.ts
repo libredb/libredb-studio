@@ -1,7 +1,9 @@
 import "../setup-dom";
 
 import { describe, test, expect, mock, beforeEach } from "bun:test";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../helpers/planted-editor-engine";
 
 // Shared mocks — process-wide singletons (no contamination)
 import { mockToastDefault, mockToastDismiss, mockToastError } from "../helpers/mock-sonner";
@@ -9,7 +11,9 @@ import "../helpers/mock-navigation";
 
 import { useTabManager, PREVIEW_PAGE_SIZE } from "@/hooks/use-tab-manager";
 import { holdWorkspaceOwner } from "@/lib/config/base-path";
-import type { DatabaseConnection } from "@/lib/types";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
+
+type QueryTabType = QueryTab["type"];
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import type { DatabaseObject, ObjectSourceDocument } from "@/lib/db/types";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
@@ -1451,8 +1455,7 @@ describe("useTabManager — Redis dialect", () => {
 
 describe("useTabManager on a PromQL connection (#1085)", () => {
   // The capabilities #1085 section 6.3 gives Prometheus, where they differ from the SQL default above.
-  // The connection keeps the helper's own type: nothing on this path reads the type id, which is
-  // the rule the generators keep.
+  // The connection is a Prometheus one: its tabs take the tab type its engine's catalog entry states.
   const promqlMetadata: ProviderMetadata = {
     capabilities: {
       ...defaultMetadata.capabilities,
@@ -1492,7 +1495,7 @@ describe("useTabManager on a PromQL connection (#1085)", () => {
   test("a new tab on a PromQL connection is a promql tab", () => {
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ port: 9090 }),
+        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
         metadata: promqlMetadata,
         schema: metricSchema,
       }),
@@ -1509,7 +1512,7 @@ describe("useTabManager on a PromQL connection (#1085)", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ port: 9090 }),
+        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
         metadata: promqlMetadata,
         schema: metricSchema,
       }),
@@ -1536,7 +1539,7 @@ describe("useTabManager on a PromQL connection (#1085)", () => {
   test("Generate Query on a metric opens a promql tab whose one runnable line is its selector", () => {
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ port: 9090 }),
+        activeConnection: makeConnection({ type: "prometheus", port: 9090 }),
         metadata: promqlMetadata,
         schema: metricSchema,
       }),
@@ -1604,14 +1607,22 @@ describe("useTabManager on the two InfluxDB types (InfluxDB spec 6.6, 6.7)", () 
 
   test("a new tab on an InfluxDB (InfluxQL) connection is an influxql tab, and on InfluxDB 3 an sql tab", () => {
     const influxql = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: influxqlMetadata, schema: measurementSchema }),
+      useTabManager({
+        activeConnection: makeConnection({ type: "influxdb" }),
+        metadata: influxqlMetadata,
+        schema: measurementSchema,
+      }),
     );
     act(() => influxql.result.current.addTab());
     expect(influxql.result.current.tabs[1].type).toBe("influxql");
 
     localStorage.clear();
     const sql = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: sqlMetadata, schema: tableSchema }),
+      useTabManager({
+        activeConnection: makeConnection({ type: "influxdb3" }),
+        metadata: sqlMetadata,
+        schema: tableSchema,
+      }),
     );
     act(() => sql.result.current.addTab());
     expect(sql.result.current.tabs[1].type).toBe("sql");
@@ -1620,7 +1631,11 @@ describe("useTabManager on the two InfluxDB types (InfluxDB spec 6.6, 6.7)", () 
   test("a tree click on a hostile measurement opens an influxql tab whose text the read policy allows", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: influxqlMetadata, schema: measurementSchema }),
+      useTabManager({
+        activeConnection: makeConnection({ type: "influxdb" }),
+        metadata: influxqlMetadata,
+        schema: measurementSchema,
+      }),
     );
 
     act(() => {
@@ -1645,7 +1660,11 @@ describe("useTabManager on the two InfluxDB types (InfluxDB spec 6.6, 6.7)", () 
 
   test("Generate Query on a measurement opens an influxql tab with its example lines as comments", () => {
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: influxqlMetadata, schema: measurementSchema }),
+      useTabManager({
+        activeConnection: makeConnection({ type: "influxdb" }),
+        metadata: influxqlMetadata,
+        schema: measurementSchema,
+      }),
     );
 
     act(() => {
@@ -1662,7 +1681,11 @@ describe("useTabManager on the two InfluxDB types (InfluxDB spec 6.6, 6.7)", () 
   test("a tree click on an InfluxDB 3 table opens an sql tab on the newest hour, newest first, unqualified", () => {
     const executeFn = mock(() => {});
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: sqlMetadata, schema: tableSchema }),
+      useTabManager({
+        activeConnection: makeConnection({ type: "influxdb3" }),
+        metadata: sqlMetadata,
+        schema: tableSchema,
+      }),
     );
 
     act(() => {
@@ -2544,7 +2567,7 @@ describe("useTabManager carries the walked database", () => {
 
   test("puts the walked database on the tab it opens", () => {
     const { result } = renderHook(() =>
-      useTabManager({ activeConnection: makeConnection(), metadata: redisMetadata, schema: [] }),
+      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata: redisMetadata, schema: [] }),
     );
 
     act(() => openKey(result.current.handleTableClick, 3));
@@ -2584,7 +2607,7 @@ describe("useTabManager carries the walked database", () => {
      * has always written and adds nothing else.
      */
     const storageKey = "libredb_workspace_tabs_v1:override-persist";
-    const connection = makeConnection({ id: "override-persist" });
+    const connection = makeConnection({ id: "override-persist", type: "redis" });
     const first = renderHook(() =>
       useTabManager({ activeConnection: connection, metadata: redisMetadata, schema: [], persistWorkspace: true }),
     );
@@ -2643,7 +2666,7 @@ describe("useTabManager carries the walked database", () => {
 
     const { result } = renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ id: "override-absent" }),
+        activeConnection: makeConnection({ id: "override-absent", type: "redis" }),
         metadata: redisMetadata,
         schema: [],
         persistWorkspace: true,
@@ -2832,7 +2855,7 @@ describe("runRowAction", () => {
   ) {
     return renderHook(() =>
       useTabManager({
-        activeConnection: makeConnection({ readOnly: true }),
+        activeConnection: makeConnection({ readOnly: true, type: "kafka" }),
         metadata,
         schema: [],
         generateRowAction,
@@ -3115,5 +3138,70 @@ describe("the generators follow the active connection's type, never the port its
     );
     act(() => result.current.handleGenerateCount(["app", "Order Items"]));
     expect(result.current.tabs[1].query).toBe("SELECT COUNT_BIG(*) AS row_count\nFROM app.[Order Items];");
+  });
+});
+
+/**
+ * The tab type every tab opens under is read from the active engine's entry in the page's catalog (C-116), never from
+ * the declared capabilities: a planted package engine's tabs take its entry's tab type, and a crafted entry's tab type
+ * reaches each of the five places a tab is opened.
+ */
+describe("the tab type from the engine catalog", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  test("a package engine's tabs open under its entry's tab type", async () => {
+    const planted = plantedEditorEngine();
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: defaultMetadata,
+          schema: [],
+        }),
+      { catalog: planted.catalog },
+    );
+    act(() => result.current.addTab());
+    expect(result.current.tabs[1]?.type).toBe(planted.engine.client.editor.tabType as QueryTabType);
+
+    // Each place a tab is opened reads the entry: a crafted bundled entry whose tab type is another engine's, under a
+    // connection whose capabilities declare SQL.
+    const bundled = bundledClientCatalog();
+    const other = bundled.engines.find((engine) => engine.client.editor.tabType !== "sql");
+    if (other === undefined) throw new Error("every bundled engine opens sql tabs");
+    const crafted = craftedCatalog(bundled, (copy) => {
+      engineIn(copy, "postgres").client.editor.tabType = other.client.editor.tabType;
+    });
+    const metadata: ProviderMetadata = {
+      ...defaultMetadata,
+      capabilities: {
+        ...defaultMetadata.capabilities,
+        rowActions: [{ id: "describe", label: "Describe", kinds: ["table"] }],
+      },
+    };
+    const executeFn = mock(() => {});
+    const opened = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection(),
+          metadata,
+          schema: testSchema,
+          generateRowAction: (path, actionId) => `${actionId} ${path.join(".")}`,
+        }),
+      { catalog: crafted },
+    );
+    act(() => opened.result.current.addTab());
+    act(() => opened.result.current.handleTableClick(["users"], executeFn));
+    act(() => opened.result.current.handleGenerateSelect(["users"]));
+    act(() => opened.result.current.handleGenerateCount(["users"]));
+    act(() =>
+      opened.result.current.runRowAction({ path: ["users"], name: "users", kind: "table" }, "describe", executeFn),
+    );
+    expect(opened.result.current.tabs.map((tab): string => tab.type)).toEqual([
+      "sql",
+      ...Array.from({ length: 5 }, () => other.client.editor.tabType),
+    ]);
+    await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(2));
   });
 });

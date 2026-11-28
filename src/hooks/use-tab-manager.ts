@@ -16,7 +16,9 @@ import {
 import { rowActionsForKind } from "@/lib/db/object-kinds";
 import { CypherNameError } from "@/lib/db/graph/cypher/quote";
 import { objectPathLabel, pathKey } from "@/lib/db/object-path";
-import { resolveTabType } from "@/lib/editor/tab-language";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { tabTypeOf } from "@/lib/catalog/editor-facts";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { logger } from "@/lib/logger";
 import { newLocalId } from "@/lib/ids";
 import { holdsAccountWorkspace, workspaceTabsKey } from "@/lib/storage/local-storage";
@@ -210,6 +212,12 @@ export function useTabManager({
   const [editingTabName, setEditingTabName] = useState("");
   const [isWorkspaceHydrated, setIsWorkspaceHydrated] = useState(false);
 
+  // The active connection's served engine, whose catalog entry types every tab opened here (C-116).
+  const engineCatalog = useEngineCatalog();
+  const activeEngine = useMemo(
+    () => (activeConnection === null ? null : servedEngine(engineCatalog, activeConnection.type)),
+    [engineCatalog, activeConnection],
+  );
   const workspaceKey = useMemo(() => workspaceTabsKey(activeConnection?.id ?? "default"), [activeConnection?.id]);
   const shouldPersistWorkspace = persistWorkspace ?? process.env.NODE_ENV !== "test";
 
@@ -344,11 +352,11 @@ export function useTabManager({
         query: "",
         result: null,
         isExecuting: false,
-        type: resolveTabType(metadata?.capabilities),
+        type: tabTypeOf(activeEngine),
       },
     ]);
     setActiveTabId(newId);
-  }, [metadata]);
+  }, [activeEngine]);
 
   /*
    * The Undo toasts still on screen, and the workspace the hook is showing (#747).
@@ -540,7 +548,7 @@ export function useTabManager({
         query: newQuery,
         result: null,
         isExecuting: false,
-        type: resolveTabType(capabilities),
+        type: tabTypeOf(activeEngine),
         // Spread rather than written, so an ordinary activation's tab is the record it has always
         // been: absent means "the connection's own database" and a key of `undefined` is not that.
         ...(databaseOverride === undefined ? {} : { databaseOverride }),
@@ -560,7 +568,7 @@ export function useTabManager({
       // results run.
       setTimeout(() => executeQueryFn(newQuery, newId, false, { limit: PREVIEW_PAGE_SIZE }), 100);
     },
-    [activeConnection, metadata, schema, tabs],
+    [activeConnection, activeEngine, metadata, schema, tabs],
   );
 
   /** The same address and the same join as `handleTableClick`, without the run (#789). */
@@ -582,7 +590,7 @@ export function useTabManager({
       );
       if (newQuery === undefined) return;
 
-      const tabType = resolveTabType(capabilities);
+      const tabType = tabTypeOf(activeEngine);
 
       const newId = newLocalId();
       setTabs((prev) => [
@@ -598,7 +606,7 @@ export function useTabManager({
       ]);
       setActiveTabId(newId);
     },
-    [activeConnection, metadata, schema],
+    [activeConnection, activeEngine, metadata, schema],
   );
 
   const handleGenerateCount = useCallback(
@@ -616,12 +624,12 @@ export function useTabManager({
           query,
           result: null,
           isExecuting: false,
-          type: resolveTabType(capabilities),
+          type: tabTypeOf(activeEngine),
         },
       ]);
       setActiveTabId(id);
     },
-    [activeConnection, metadata],
+    [activeConnection, activeEngine, metadata],
   );
 
   /**
@@ -660,7 +668,7 @@ export function useTabManager({
           query,
           result: null,
           isExecuting: false,
-          type: resolveTabType(capabilities),
+          type: tabTypeOf(activeEngine),
           ...(activation
             ? {
                 origin: {
@@ -677,7 +685,7 @@ export function useTabManager({
       // Deferred like a tree click's run, so the tab exists before the run writes into it.
       setTimeout(() => executeQueryFn(query, id, false, { limit: PREVIEW_PAGE_SIZE }), 100);
     },
-    [activeConnection, generateRowAction, metadata],
+    [activeConnection, activeEngine, generateRowAction, metadata],
   );
 
   /** The row menu's item: see `openRowActionTab`. */

@@ -3316,13 +3316,11 @@ describe("the census", () => {
 
   test("history keeps no value of a flag the declarations name, as it keeps none of the registry's", () => {
     const derived = derivedDialects();
+    const dialects = Object.keys(QUERY_DIALECTS) as QueryDialect[];
 
-    expect(historyMaskOf(undefined, derived)).toEqual(historyMaskOf(undefined));
-    expect(historyMaskOf(undefined)).toBeDefined();
+    expect(dialects.filter((dialect) => historyMaskOf(QUERY_DIALECTS[dialect]) !== undefined)).not.toEqual([]);
     expect(
-      SHIPPED_DATABASE_TYPES.filter(
-        (type) => !sameValue(historyMaskOf(CAPABILITIES[type], derived), historyMaskOf(CAPABILITIES[type])),
-      ),
+      dialects.filter((dialect) => !sameValue(historyMaskOf(derived[dialect]), historyMaskOf(QUERY_DIALECTS[dialect]))),
     ).toEqual([]);
   });
 

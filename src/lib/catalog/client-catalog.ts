@@ -2,7 +2,8 @@
  * What the browser reads of the engines the server serves: the answer of `GET /api/engines` (src/app/api/engines/route.ts)
  * and the engine facts the login page draws; the server composes both from the served records
  * (src/lib/catalog/served-client-catalog.ts). Shared by the server and the browser: besides type imports, it loads only
- * the refusal sentences (src/lib/db/type-id-sentences.ts), so a module the browser loads may import it.
+ * the refusal sentences (src/lib/db/type-id-sentences.ts) and the two errors a refusal is raised as
+ * (src/lib/db/errors.ts, which loads only the API error codes), so a module the browser loads may import it.
  *
  * Both lists are ordered arrays rather than objects keyed by id: the order is stated by the data, and no lookup a browser
  * makes can meet an `Object.prototype` key.
@@ -15,16 +16,20 @@
  * - `engineOf` answers the served engine a value names;
  * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves, legacy or
  *   package alike; otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
- *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package.
+ *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package;
+ * - `servedEngine` answers the served engine a reader past the availability gate holds, raising any other value as
+ *   `engineRefusalError` raises its refusal;
+ * - `connectionEngineRefusal` is the gate of a published component a host hands a connection's type and capabilities.
  * A value is never normalised (no trimming, no lowercasing), and each lookup is a `Map` lookup, so a value such as
  * `"constructor"` is unknown rather than answered by `Object.prototype`.
  */
 import type { EngineGrants } from "@/lib/db/claim-grants";
-import type { TypeIdRefusal } from "@/lib/db/errors";
+import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
+  UNTYPED_CAPABILITIES_SENTENCE,
   unavailableTypeSentence,
   unknownTypeSentence,
 } from "@/lib/db/type-id-sentences";
@@ -151,6 +156,47 @@ export function engineRefusal(catalog: ClientCatalog, value: unknown): EngineRef
     };
   }
   return { reason: "unknown", typeId: value, sentence: unknownTypeSentence(value) };
+}
+
+/**
+ * The error `refusal` is raised as: `ProviderUnavailableError` for an engine only refused packages name, with its id
+ * and codes, as the server raises it; otherwise `UnknownProviderError`, as the closed union's gate raises it.
+ */
+export function engineRefusalError(refusal: EngineRefusal): UnknownProviderError | ProviderUnavailableError {
+  return refusal.reason === "unavailable"
+    ? new ProviderUnavailableError(refusal.sentence, refusal.typeId, refusal.codes)
+    : new UnknownProviderError(refusal);
+}
+
+/**
+ * The served engine `value` names in `catalog`. A reader past the availability gate (the connection manager decides a
+ * connection with `engineRefusal` before it opens it) only ever holds a served engine's id, so any other value is a
+ * defect of the caller, raised by name rather than read as some default engine.
+ *
+ * @throws {UnknownProviderError | ProviderUnavailableError} For any other value, with `engineRefusal`'s sentence, as
+ * `engineRefusalError` raises it.
+ */
+export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngine {
+  const engine = engineOf(catalog, value);
+  if (engine !== null) return engine;
+  throw engineRefusalError(engineRefusal(catalog, value) as EngineRefusal);
+}
+
+/**
+ * Why a component cannot read the connection a host describes with `databaseType` and `capabilities`, or null when it
+ * can: an engine `catalog` serves, with or without capabilities, or neither value, which is no connection open.
+ * Capabilities without a type are refused as `absent` with `UNTYPED_CAPABILITIES_SENTENCE`, since an engine's facts are
+ * read by its type; any other type as `engineRefusal` refuses it.
+ */
+export function connectionEngineRefusal(
+  catalog: ClientCatalog,
+  databaseType: unknown,
+  capabilities: unknown,
+): EngineRefusal | null {
+  if (databaseType === undefined) {
+    return capabilities === undefined ? null : { reason: "absent", sentence: UNTYPED_CAPABILITIES_SENTENCE };
+  }
+  return engineRefusal(catalog, databaseType);
 }
 
 /** A body of GET /api/engines that is not a client catalog. */

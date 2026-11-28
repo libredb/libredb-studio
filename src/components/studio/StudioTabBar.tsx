@@ -15,8 +15,8 @@ import { FileBraces, FileCode, Hash, Plus, X } from "lucide-react";
  * a drift nothing would report, so the ladder is a function and the two sites call it.
  *
  * The SOURCE arm is first and it wins over the dialect. A Source tab holds no query, so its
- * `type` is the neutral `"sql"` on a SQL connection and whatever `resolveTabType` answered on
- * a document connection; without this arm a Source tab on MongoDB, Redis, Prometheus, Kafka or etcd
+ * `type` is the neutral `"sql"` on a SQL connection and the tab type its engine's catalog entry
+ * states on a document connection; without this arm a Source tab on MongoDB, Redis, Prometheus, Kafka or etcd
  * would take the document icon and be indistinguishable from a query tab in the one place a reader
  * picks a tab from. Nothing errors if the arm is missing, which is exactly why it is tested.
  *

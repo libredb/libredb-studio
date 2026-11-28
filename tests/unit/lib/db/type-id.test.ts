@@ -7,7 +7,6 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError, UnknownProviderError } from "@/lib/db/errors";
 import {
   ABSENT_TYPE_SENTENCE,
-  assertConnectionType,
   assertDatabaseType,
   connectionTypeRefusal,
   isDatabaseType,
@@ -167,17 +166,15 @@ describe("assertDatabaseType", () => {
   });
 });
 
-describe("connectionTypeRefusal and assertConnectionType", () => {
+describe("connectionTypeRefusal", () => {
   // A connection's declaration, as a host hands it to a published component beside the connection's type.
   const CAPABILITIES = { queryLanguage: "sql" };
-  const UNTYPED = { reason: "absent", typeId: undefined, message: UNTYPED_CAPABILITIES_SENTENCE };
 
   test("capabilities without a type are refused as absent, with the sentence that the call needs the connection's type", () => {
     expect(connectionTypeRefusal(undefined, CAPABILITIES)).toEqual({
       reason: "absent",
       sentence: UNTYPED_CAPABILITIES_SENTENCE,
     });
-    expect(refusalThrownBy(() => assertConnectionType(undefined, CAPABILITIES))).toEqual(UNTYPED);
     expect(UNTYPED_CAPABILITIES_SENTENCE).toBe(
       "This connection's capabilities were handed over without its type, and the call needs the connection's type (databaseType) to write for its engine.",
     );
@@ -185,19 +182,16 @@ describe("connectionTypeRefusal and assertConnectionType", () => {
 
   test("neither a type nor capabilities is no connection, and is not refused", () => {
     expect(connectionTypeRefusal(undefined, undefined)).toBeNull();
-    expect(refusalThrownBy(() => assertConnectionType(undefined, undefined))).toBe("returned");
   });
 
   test("a type id is not refused, with capabilities or before they load", () => {
     expect(connectionTypeRefusal("mysql", CAPABILITIES)).toBeNull();
     expect(connectionTypeRefusal("mysql", undefined)).toBeNull();
-    expect(refusalThrownBy(() => assertConnectionType("mysql", CAPABILITIES))).toBe("returned");
   });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s as typeIdRefusal does, with capabilities or without", (_label, value) => {
-    expect(refusalThrownBy(() => assertConnectionType(value, CAPABILITIES))).toEqual(refusalOf(value));
-    expect(refusalThrownBy(() => assertConnectionType(value, undefined))).toEqual(refusalOf(value));
     expect(connectionTypeRefusal(value, CAPABILITIES)).toEqual(typeIdRefusal(value));
+    expect(connectionTypeRefusal(value, undefined)).toEqual(typeIdRefusal(value));
   });
 });
 

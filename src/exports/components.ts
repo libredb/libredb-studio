@@ -1,6 +1,6 @@
 // src/exports/components.ts
 // Re-export UI components for npm consumers
-export { QueryEditor } from "../components/QueryEditor";
+export { QueryEditor } from "../workspace/library-components";
 export type { QueryEditorRef } from "../components/QueryEditor";
 export { ResultsGrid } from "../components/ResultsGrid";
 export { SchemaDiagram } from "../components/SchemaDiagram";

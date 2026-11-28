@@ -24,14 +24,15 @@ import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
-import { EngineCatalogValue } from "@/hooks/use-client-catalog";
+import { EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
+import { servedEngine } from "@/lib/catalog/client-catalog";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import { buildResultExport, type ResultExportFormat, type ResultExportSource } from "@/lib/export/result-export";
 import { writeToClipboard } from "@/components/copy-button";
 import { downloadText } from "@/lib/export/download";
@@ -193,6 +194,7 @@ function StudioWorkspaceView({
 }: StudioWorkspaceProps) {
   const queryEditorRef = useRef<QueryEditorRef>(null);
   const { toast } = useToast();
+  const engineCatalog = useEngineCatalog();
 
   // Merge feature flags with defaults
   const features = useMemo(() => ({ ...DEFAULT_WORKSPACE_FEATURES, ...featuresProp }), [featuresProp]);
@@ -242,23 +244,28 @@ function StudioWorkspaceView({
   }, [conn.activeConnection?.id]);
 
   /*
-   * Every open tab takes the type the connection's declared language asks for (#1085).
+   * Every open tab takes the tab type the connection's engine entry in the page's catalog states (#1085, C-116),
+   * whatever capabilities the host declares, so the tabs are typed before any capabilities arrive.
    *
    * The tab manager starts from one SQL tab and types only the tabs it creates afterwards, so a
    * host connection declaring `queryLanguage: "promql"` opened Query 1 as an SQL tab: SQL
    * highlighting, SQL completions, and a Format button whose SQL formatter rewrote `up == 0` as
    * `up = = 0`. The same SQL Query 1 met every Redis, LibreDB and MongoDB host.
-   * `src/components/Studio.tsx` retypes the open tabs in its connection-change effect, and this
-   * is the same rule.
+   * `src/components/Studio.tsx` retypes the open tabs from its active engine's entry in an effect
+   * of its own, and this is the same rule.
    *
-   * Keyed on the id and the resolved type, not on the objects, for the reason the effect above
+   * Keyed on the id and the entry's type, not on the objects, for the reason the effect above
    * gives: both are rebuilt from the host's `connections` prop, so a host passing a fresh array
    * on every render would otherwise write the tabs on every render. Declared after
    * `useTabManager`, so a connection switch types the tabs that hook restores for the new
    * connection. And the updater hands back the same list when no tab differs, so a connection
    * whose tabs already carry its type costs no state change and nothing to persist.
    */
-  const tabType = resolveTabType(conn.metadata?.capabilities);
+  const activeEngine = useMemo(
+    () => (conn.activeConnection === null ? null : servedEngine(engineCatalog, conn.activeConnection.type)),
+    [engineCatalog, conn.activeConnection],
+  );
+  const tabType = tabTypeOf(activeEngine);
   useEffect(() => {
     if (!conn.activeConnection) return;
     tabMgr.setTabs((previous) =>
@@ -1085,7 +1092,7 @@ function StudioWorkspaceView({
                                 value={tabMgr.currentTab.query}
                                 documentId={tabMgr.currentTab.id}
                                 onContentChange={(val) => tabMgr.updateTabById(tabMgr.currentTab.id, { query: val })}
-                                language={editorLanguageForTabType(tabMgr.currentTab.type)}
+                                language={editorLanguageOfTabType(engineCatalog, tabMgr.currentTab.type)}
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
                                 capabilities={conn.metadata?.capabilities}

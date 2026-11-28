@@ -1,11 +1,25 @@
 /**
  * The inputs the dialect registries did not exist for, each answered as before them (vector-family spec 3.8):
- * a tab type a later release saved, and a dialect only a host's own declaration can name.
+ * a tab type a later release saved, and a dialect only a host's own declaration can name. The capability ladder stays
+ * the server's reading; the browser reads each editor fact from the served engine's catalog entry
+ * (src/lib/catalog/editor-facts.ts), and the last two describes hold that reading: a package engine's facts are its
+ * entry's, and every bundled engine's entry equals what the ladder and the generated records answer today.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { editorLanguageOfTabType, executionUiOf, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
+import { EDITOR_LANGUAGES } from "@/lib/db/editor-language";
+import { EXECUTION_UI } from "@/lib/db/execution-ui";
+import { dialectSpec } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
-import type { QueryTab } from "@/lib/types";
+import { historyMaskOf } from "@/lib/history-mask";
+import type { DatabaseType, QueryTab } from "@/lib/types";
+import { readCensusCapabilities } from "../../helpers/census-capabilities";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { craftedCatalog, engineIn, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -71,4 +85,139 @@ describe("capabilities that have not arrived", () => {
     expect(resolveTabType(null)).toBe("sql");
     expect(editorLanguageForTabType(resolveTabType(undefined))).toBe("sql");
   });
+});
+
+describe("the editor's facts from the served engine's catalog entry", () => {
+  test("a package engine's tab type, Monaco id and accent come from its catalog entry", () => {
+    const planted = plantedEditorEngine();
+    const { catalog, engine, source } = planted;
+    // The planted engine states the held dialect whose row states request templates, rendered in that dialect's
+    // language.
+    expect(tabTypeOf(engine)).toBe(source.client.editor.tabType as QueryTab["type"]);
+    expect(editorLanguageOfTabType(catalog, tabTypeOf(engine))).toBe(
+      engine.client.editor.tabEditor.monacoId as ReturnType<typeof editorLanguageOfTabType>,
+    );
+    expect(engine.client.editor.tabEditor.monacoId).toBe("json");
+    expect(languageAccent(catalog, "json")).toBe(engine.client.editor.language.accent);
+    expect(executionUiOf(engine)).toStrictEqual({
+      commitKeyword: planted.commitKeyword,
+      consentDeadline: planted.consentDeadline,
+    });
+
+    // A crafted catalog in which one engine states a tab type no generated record holds, rendered in a Monaco id
+    // whose accent every engine stating it changes to another language's: the readers answer the entry's values.
+    const bundled = bundledClientCatalog();
+    const [first] = bundled.engines;
+    if (first === undefined) throw new Error("the bundled catalog serves no engine");
+    const language = bundled.engines.find(
+      (other) => other.client.editor.tabEditor.monacoId !== first.client.editor.tabEditor.monacoId,
+    );
+    const accentDonor = bundled.engines.find(
+      (other) =>
+        other.client.editor.tabEditor.monacoId !== first.client.editor.tabEditor.monacoId &&
+        other.client.editor.tabEditor.monacoId !== language?.client.editor.tabEditor.monacoId,
+    );
+    if (language === undefined || accentDonor === undefined)
+      throw new Error("the bundled catalog states too few languages");
+    const monacoId = language.client.editor.tabEditor.monacoId;
+    const accent = accentDonor.client.editor.language.accent;
+    const tabType = `acme-tab-${randomUUID()}`;
+    const crafted = craftedCatalog(bundled, (copy) => {
+      const edited = engineIn(copy, first.id);
+      edited.client.editor.tabType = tabType;
+      edited.client.editor.tabEditor.monacoId = monacoId;
+      for (const engine of copy.engines) {
+        if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = accent;
+      }
+    });
+    const craftedEngine = crafted.engines.find(({ id }) => id === first.id);
+    if (craftedEngine === undefined) throw new Error("the crafted catalog lost an engine");
+    expect(tabTypeOf(craftedEngine)).toBe(tabType as QueryTab["type"]);
+    expect(editorLanguageOfTabType(crafted, tabType)).toBe(monacoId as ReturnType<typeof editorLanguageOfTabType>);
+    expect(languageAccent(crafted, monacoId)).toBe(accent);
+    expect(accent).not.toBe(language.client.editor.language.accent);
+  });
+});
+
+/** What a fact read two ways answered for one engine: today's reading, and the entry's. */
+type FactPair = readonly [unknown, unknown];
+
+/**
+ * Each editor fact of `id`, as today's reading answers it (the provider's pre-connect capabilities through the
+ * capability ladder and the generated records) and as the entry readers answer it over `catalog`'s copy of the entry.
+ * Neither side is computed from the other.
+ */
+function editorFactPairs(
+  catalog: ClientCatalog,
+  id: string,
+  capabilities: ProviderCapabilities,
+): Readonly<Record<string, FactPair>> {
+  const engine = catalog.engines.find((served) => served.id === id);
+  if (engine === undefined) throw new Error(`the catalog serves no ${id}`);
+  const { editor } = engine.client;
+  const tabType = resolveTabType(capabilities);
+  const monacoId = editorLanguageForTabType(tabType);
+  const dialect = dialectSpec(capabilities) ?? null;
+  return {
+    "tab type": [tabType, tabTypeOf(engine)],
+    "Monaco id": [monacoId, editorLanguageOfTabType(catalog, tabTypeOf(engine))],
+    accent: [EDITOR_LANGUAGES[monacoId].accent, languageAccent(catalog, editor.tabEditor.monacoId)],
+    console: [EDITOR_LANGUAGES[monacoId].console !== undefined, editor.language.console],
+    "dialect row": [dialect, editor.dialect],
+    "query dialect": [capabilities.queryDialect ?? null, editor.queryDialect],
+    "dialect tab type": [capabilities.queryDialect ?? null, editor.dialect === null ? null : editor.tabType],
+    "query language": [capabilities.queryLanguage, editor.queryLanguage],
+    "history mask": [dialect?.historyMask ?? undefined, historyMaskOf(editor.dialect)],
+    "execution UI": [EXECUTION_UI[id as DatabaseType], executionUiOf(engine)],
+    "explain format": [capabilities.explainFormat ?? null, editor.explainFormat],
+    "explain support": [capabilities.supportsExplain, editor.explainFormat !== null],
+  };
+}
+
+/** Every engine and fact of `catalog` whose two readings differ, as `<id>: <fact>`. */
+function editorFactDifferences(
+  catalog: ClientCatalog,
+  capabilities: Readonly<Record<string, ProviderCapabilities>>,
+): string[] {
+  return catalog.engines.flatMap(({ id }) =>
+    Object.entries(editorFactPairs(catalog, id, capabilities[id] as ProviderCapabilities))
+      .filter(([, [today, entry]]) => !Bun.deepEquals(today, entry, true))
+      .map(([fact]) => `${id}: ${fact}`),
+  );
+}
+
+describe("every bundled engine's editor facts", () => {
+  test(
+    "every bundled engine's editor facts from its entry equal the generated records",
+    async () => {
+      const capabilities = await readCensusCapabilities();
+      const catalog = bundledClientCatalog();
+      expect(catalog.engines.map(({ id }) => id).sort()).toEqual(Object.keys(capabilities).sort());
+      expect(editorFactDifferences(catalog, capabilities)).toEqual([]);
+
+      // The key sets: the tab types the engines state are the tab types Studio's editors hold, and their Monaco ids
+      // the languages Studio's code holds.
+      expect(new Set(catalog.engines.map((engine) => engine.client.editor.tabType))).toEqual(
+        new Set(Object.keys(DIALECT_EDITORS)),
+      );
+      expect(new Set(catalog.engines.map((engine) => engine.client.editor.tabEditor.monacoId))).toEqual(
+        new Set(Object.keys(EDITOR_LANGUAGES)),
+      );
+
+      // The comparison is not vacuous: one fact changed for one engine in a crafted copy fails by that engine and fact.
+      const [first] = catalog.engines;
+      if (first === undefined) throw new Error("the bundled catalog serves no engine");
+      const crafted = craftedCatalog(catalog, (copy) => {
+        engineIn(copy, first.id).client.editor.executionUi.commitKeyword = `K${randomUUID().replaceAll("-", "")}`;
+      });
+      expect(editorFactDifferences(crafted, capabilities)).toEqual([`${first.id}: execution UI`]);
+
+      // The stated dialect name is compared as stated, not inferred from the dialect row and the tab type.
+      const renamed = craftedCatalog(catalog, (copy) => {
+        engineIn(copy, first.id).client.editor.queryDialect = `acme-dialect-${randomUUID()}`;
+      });
+      expect(editorFactDifferences(renamed, capabilities)).toEqual([`${first.id}: query dialect`]);
+    },
+    { timeout: 120_000 },
+  );
 });

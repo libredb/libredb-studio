@@ -5,9 +5,10 @@ import { LoaderCircle, PencilLine, RotateCcw, Square, TriangleAlert } from "luci
 import { CopyButton } from "@/components/copy-button";
 import { renderProse } from "@/components/rich-text";
 import type { AgentChartSpec, AgentRunStatus } from "@/lib/agent/types";
-import type { ProviderCapabilities } from "@/lib/db/types";
-import { EDITOR_LANGUAGES, type EditorLanguage } from "@/lib/db/editor-language";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
+import { editorLanguageOfTabType, languageAccent, tabTypeOf } from "@/lib/catalog/editor-facts";
+import type { EditorLanguage } from "@/lib/db/editor-language";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { cn } from "@/lib/utils";
 import {
   applyStatementName,
@@ -47,11 +48,11 @@ import {
  *    examined the draft, so a chip saying it was read would be a claim no code in this
  *    product made. It gets the amber `not checked` chip and the two existing sentences
  *    instead.
- *  - **A statement is tinted by the engine's language**, the ladder `tab-language.ts`
- *    walks. Where no capabilities are to hand it reads the language the LEDGER recorded
- *    with the draft, and in a ledger written before that, what the guard could read,
- *    never SQL by default: a Mongo aggregation painted as SQL is the same overstatement
- *    #414 removed from the sentences beside it.
+ *  - **A statement is tinted by the engine's language**, the Monaco language its tabs render in, read with
+ *    its accent from the served engine's entry in the page's catalog. Where no engine is to hand it reads the
+ *    language the LEDGER recorded with the draft, and in a ledger written before that, what the guard could
+ *    read, never SQL by default: a Mongo aggregation painted as SQL is the same overstatement #414 removed from
+ *    the sentences beside it.
  *
  * What it deliberately does NOT do is offer a control for something this build cannot
  * perform. A refusal names no "capture more schema" button and a failure's retry appears
@@ -63,13 +64,12 @@ export interface AnswerCardProps {
   /** The run, folded from its ledger. Every claim on this card comes from here. */
   readonly timeline: AgentRunTimeline;
   /**
-   * The engine's capabilities, for the statement block's language. `null` or absent is
-   * the honest state while nothing has answered for the connection, and the card then
-   * reads the language the LEDGER recorded with the draft (#1089). In a ledger written
-   * before that, it reads the guard's reach: "sql" where the SQL guard could read the
-   * draft and "unknown" where it could not. It never defaults to SQL.
+   * The connection's served engine, whose catalog entry gives the statement block's language. `null` or absent is
+   * what the rail hands, and the card then reads the language the LEDGER recorded with the draft (#1089). In a ledger
+   * written before that, it reads the guard's reach: "sql" where the SQL guard could read the draft and "unknown"
+   * where it could not. It never defaults to SQL.
    */
-  readonly capabilities?: ProviderCapabilities | null;
+  readonly engine?: ClientEngine | null;
   /** Puts a statement into the host's editor. Absent hosts are offered no control. */
   readonly onApplyStatement?: (sql: string) => void;
   /** Asks the host to show a result the run stored. Same signature the rail passes on. */
@@ -111,41 +111,40 @@ const STATUS_TONES: Readonly<Record<AgentRunStatus, string>> = Object.freeze({
 /**
  * The language a statement block is tinted in, and the one value that is not a language:
  * `"unknown"` is this surface having nothing to go on, which is a different state from
- * every engine in the ladder and must not collapse into the first of them.
+ * every engine's language and must not collapse into the first of them.
  */
 type StatementLanguage = EditorLanguage | "unknown";
 
 /**
- * Identity, never status. Each language's accent is its registry row's (`src/lib/db/editor-language/`), chosen
- * there apart from the rail's status hues: amber on "nobody established this", rose on a failure and emerald on
- * a clean verdict, because a tint a reader could mistake for a verdict is worse than no tint at all.
- * `"unknown"` takes the hairline, which says nothing, because nothing is what is known.
+ * Identity, never status. Each language's accent is the one the served engines' catalog entries state for it
+ * (`editor.language.accent`), chosen apart from the rail's status hues: amber on "nobody established this", rose on a
+ * failure and emerald on a clean verdict, because a tint a reader could mistake for a verdict is worse than no tint at
+ * all. `"unknown"` takes the hairline, which says nothing, because nothing is what is known.
  */
-function languageAccent(language: StatementLanguage): string | undefined {
+function statementAccent(catalog: ClientCatalog, language: StatementLanguage): string | undefined {
   if (language === "unknown") return "border-hairline-strong";
-  // A ledger written by a later release can name a language this one has no row for: it is drawn untinted.
-  return Object.hasOwn(EDITOR_LANGUAGES, language) ? EDITOR_LANGUAGES[language].accent : undefined;
+  // A ledger written by a later release can name a language no served engine states: it is drawn untinted.
+  return languageAccent(catalog, language);
 }
 
 /**
- * The block's language, from the capabilities where there are any and from the LEDGER
- * where there are none.
+ * The block's language, from the engine's catalog entry where there is an engine and from the LEDGER
+ * where there is none.
  *
- * `resolveTabType` answers `"sql"` for absent capabilities, which is right for a tab
- * (something has to be typed into) and wrong here: it would paint a Mongo aggregation as
- * SQL on every render before `/api/db/provider-meta` answers, and on every render after
- * one that failed. What the ledger recorded instead is the language the server resolved
+ * `tabTypeOf` answers `"sql"` with no engine, which is right for a tab (something has to be typed into) and wrong
+ * here: it would paint a Mongo aggregation as SQL on every render of a card handed no engine, which is how the rail
+ * renders it. What the ledger recorded instead is the language the server resolved
  * from the run's own capabilities when it recorded the draft (#1089), and, in a ledger
  * written before that, whether the SQL guard could read this draft at all. Both are facts
  * about the run rather than about the connection as it stands now, which is the same
  * reason the inventory noun is read off the capture entry.
  */
 function statementLanguage(
-  capabilities: ProviderCapabilities | null | undefined,
+  catalog: ClientCatalog,
+  engine: ClientEngine | null | undefined,
   draft: AgentPlanStatementView,
 ): StatementLanguage {
-  if (capabilities !== null && capabilities !== undefined)
-    return editorLanguageForTabType(resolveTabType(capabilities));
+  if (engine !== null && engine !== undefined) return editorLanguageOfTabType(catalog, tabTypeOf(engine));
   if (draft.language !== undefined) return draft.language;
   return draft.guardApplicable ? "sql" : "unknown";
 }
@@ -315,11 +314,12 @@ function Chip({
  * test has to infer from styling.
  */
 function StatementBlock({ sql, language }: { readonly sql: string; readonly language: StatementLanguage }) {
+  const engineCatalog = useEngineCatalog();
   return (
     <div
       data-testid="agent-answer-statement"
       data-language={language}
-      className={cn("border-l-2 pl-1.5", languageAccent(language))}
+      className={cn("border-l-2 pl-1.5", statementAccent(engineCatalog, language))}
     >
       <QuotedBlock text={sql} testId="agent-answer-statement-copy" tone="loud" />
     </div>
@@ -473,12 +473,13 @@ export function answerCardState(timeline: AgentRunTimeline): AnswerState | null 
 
 export const AnswerCard = memo(function AnswerCard({
   timeline,
-  capabilities,
+  engine,
   onApplyStatement,
   onShowArtifact,
   onStop,
   onRetry,
 }: AnswerCardProps) {
+  const engineCatalog = useEngineCatalog();
   const drafted = timeline.items.find((item) => item.planStatement !== undefined)?.planStatement;
   const refusalProse = timeline.items.find((item) => item.planRefusal === true)?.prose;
   const state = answerCardState(timeline);
@@ -501,7 +502,7 @@ export const AnswerCard = memo(function AnswerCard({
         <PlanAnswer
           draft={drafted}
           rationale={timeline.items.find((item) => item.planStatementRecorded === true)?.prose}
-          language={statementLanguage(capabilities, drafted)}
+          language={statementLanguage(engineCatalog, engine, drafted)}
           capture={timeline.capture}
           onApplyStatement={onApplyStatement}
         />

@@ -5,23 +5,15 @@
 import { describe, expect, test } from "bun:test";
 import { CREDENTIAL_FLAGS } from "@/lib/languages/kubectl/commands";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
-import type { ProviderCapabilities } from "@/lib/db/types";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 
 const SECRET = "eyJhbGciOi-history-marker";
 
-const KUBECTL: ProviderCapabilities = {
-  queryLanguage: "json",
-  queryDialect: "kubectl",
-  supportsExplain: false,
-  supportsExternalQueryLimiting: true,
-  supportsInlineRowEdit: false,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: false,
-  defaultPort: 6443,
-  schemaRefreshPattern: "(?!)",
-};
+/** The kubectl dialect's row, as the kubernetes engine's catalog entry states it. */
+const KUBECTL = bundledClientCatalog().engines.find((engine) => engine.client.editor.tabType === "kubectl")?.client
+  .editor.dialect;
+if (KUBECTL === undefined || KUBECTL === null) throw new Error("the bundled catalog states no kubectl dialect row");
 
 describe("the kubectl history mask", () => {
   // The kubernetes declaration states the six flags its dialect masks, and the kubectl family module lists the flags
@@ -53,11 +45,5 @@ describe("the kubectl history mask", () => {
     const stored = maskStatementForHistory(text, historyMaskOf(KUBECTL));
     expect(stored).not.toContain(SECRET);
     expect(stored).toContain("kubectl create secret");
-  });
-
-  test("before the connection's metadata loads, the kubectl flags are masked too", () => {
-    expect(maskStatementForHistory(`kubectl get pods --token=${SECRET}`, historyMaskOf(undefined))).not.toContain(
-      SECRET,
-    );
   });
 });

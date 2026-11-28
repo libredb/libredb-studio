@@ -36,7 +36,7 @@ import { ChunkBoundary, ViewLoading } from "@/components/LazyView";
 import { lazyRetry } from "@/lib/lazy";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useReturnFocus } from "@/hooks/use-return-focus";
-import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
+import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
 import {
   buildResultExport,
   FALLBACK_TABLE_NAME,
@@ -70,7 +70,7 @@ import { useFavoriteConnections } from "@/hooks/use-favorite-connections";
 import { storage } from "@/lib/storage";
 import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
-import { engineRefusal } from "@/lib/catalog/client-catalog";
+import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   type MaskingConfig,
@@ -527,8 +527,9 @@ export default function Studio() {
   // so keying on it too re-ran this effect a second time for the same connection and issued a
   // second identical schema read (#1402). Editing a connection keeps its `id` but produces a new
   // object (use-connection-form.ts), and that edit must still re-read the schema, so the id alone
-  // is not enough here. The tab-type update below, which does need `metadata`, is its own effect
-  // for the same reason `StudioWorkspace.tsx` splits them.
+  // is not enough here. The tab-type update below reads the active engine's catalog entry and is
+  // keyed on the connection's id and that entry's tab type, so it is its own effect, as in
+  // `StudioWorkspace.tsx`.
   useEffect(() => {
     if (conn.activeConnection) {
       txn.resetTransactionState();
@@ -541,7 +542,12 @@ export default function Studio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conn.activeConnection]);
 
-  const tabType = resolveTabType(metadata?.capabilities);
+  // The tab type the active engine's catalog entry states, so a tab is typed before provider-meta answers.
+  const activeEngine = useMemo(
+    () => (conn.activeConnection === null ? null : servedEngine(engineCatalog, conn.activeConnection.type)),
+    [engineCatalog, conn.activeConnection],
+  );
+  const tabType = tabTypeOf(activeEngine);
   useEffect(() => {
     if (!conn.activeConnection) return;
     tabMgr.setTabs((prev) =>
@@ -1655,7 +1661,7 @@ export default function Studio() {
                                     ? () => queryExec.executeQuery(undefined, undefined, true)
                                     : undefined
                                 }
-                                language={editorLanguageForTabType(tabMgr.currentTab.type)}
+                                language={editorLanguageOfTabType(engineCatalog, tabMgr.currentTab.type)}
                                 databaseType={conn.activeConnection?.type}
                                 schemaContext={conn.schemaContext}
                                 defaultContainer={conn.defaultContainer}

@@ -3,7 +3,10 @@ import { mockToastSuccess, mockToastError, mockToastDefault, mockToastLoading } 
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
+import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { craftedCatalog, engineIn } from "../helpers/planted-editor-engine";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
 import qdrantDocs from "../fixtures/vector/corpus/qdrant-docs.json";
@@ -2425,6 +2428,53 @@ describe("useQueryExecution", () => {
     const description = (mockToastSuccess.mock.calls.at(-1) as unknown[])[1] as { description?: string };
     expect(description.description).toContain("Add EXEC to keep them");
     expect(description.description).not.toContain("COMMIT");
+  });
+
+  test("the rolled-back notice names the commit keyword its engine's catalog entry states", async () => {
+    // The keyword is read from the active engine's entry in the page's catalog, so a crafted entry's marker is named.
+    const keyword = `K${randomUUID().replaceAll("-", "")}`.slice(0, 32);
+    const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+      engineIn(copy, mockConnection.type).client.editor.executionUi.commitKeyword = keyword;
+    });
+    mockGlobalFetch({
+      "/api/db/query": { ok: true, json: { ...mockQueryResult, openTransaction: "rolled-back" } },
+    });
+
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()), { catalog });
+
+    await act(async () => {
+      await result.current.executeQuery("BEGIN");
+    });
+
+    const description = (mockToastSuccess.mock.calls.at(-1) as unknown[])[1] as { description?: string };
+    expect(description.description).toContain(`Add ${keyword} to keep them`);
+  });
+
+  test("a history entry keeps none of the flags its engine's catalog entry masks", async () => {
+    // A crafted entry whose dialect row masks a flag no shipped row names: the statement and the server's error text,
+    // which repeats it, are both stored without the flag's value.
+    const flag = `--acme-${randomUUID()}`;
+    const value = randomUUID();
+    const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+      const editor = engineIn(copy, mockConnection.type).client.editor;
+      const row = copy.engines.find((engine) => engine.client.editor.dialect !== null)?.client.editor.dialect;
+      if (row === undefined || row === null) throw new Error("the bundled catalog states no dialect row");
+      editor.dialect = { ...row, historyMask: { credentialFlags: [flag] } };
+    });
+    const statement = `SELECT 1 ${flag} ${value}`;
+    mockGlobalFetch({ "/api/db/query": { ok: false, status: 400, json: { error: `refused: ${statement}` } } });
+
+    const { result } = renderHook(() => useQueryExecution(createDefaultParams()), { catalog });
+
+    await act(async () => {
+      await result.current.executeQuery(statement);
+    });
+
+    const historyArg = (storage.addToHistory as ReturnType<typeof mock>).mock.calls[0][0] as Record<string, unknown>;
+    expect(historyArg.query).toContain(flag);
+    expect(historyArg.query).not.toContain(value);
+    expect(historyArg.errorMessage).toContain("refused");
+    expect(historyArg.errorMessage).not.toContain(value);
   });
 
   test("says nothing when a lone statement left no transaction open", async () => {

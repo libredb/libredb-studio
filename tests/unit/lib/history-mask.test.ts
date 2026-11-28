@@ -1,24 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
-import { type DialectSpec, QUERY_DIALECTS, type QueryDialect } from "@/lib/db/query-dialects";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
 
 /** The flags a console that refuses credentials would declare; the values below are planted markers. */
 const MASK = { credentialFlags: ["--token", "--password", "--client-key", "--client-certificate"] };
 const SECRET = "s3cr3t-marker";
-
-const caps = (overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities => ({
-  queryLanguage: "json",
-  supportsExplain: false,
-  supportsExternalQueryLimiting: false,
-  supportsInlineRowEdit: false,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: false,
-  schemaRefreshPattern: "",
-  defaultPort: null,
-  ...overrides,
-});
 
 describe("maskStatementForHistory: a text that reads as one command line", () => {
   test.each([
@@ -394,41 +381,36 @@ describe("maskStatementForHistory: no mask", () => {
 });
 
 describe("historyMaskOf", () => {
-  const declaring: Readonly<Record<QueryDialect, DialectSpec>> = {
-    ...QUERY_DIALECTS,
-    redis: { ...QUERY_DIALECTS.redis, historyMask: { credentialFlags: ["--token"] } },
-    etcd: { ...QUERY_DIALECTS.etcd, historyMask: { credentialFlags: ["--token", "--password"] } },
-    // The stand-in registry holds the two masks above alone, so the shipped kubectl record's own is left out of it.
-    kubectl: { ...QUERY_DIALECTS.kubectl, historyMask: null },
+  /** A dialect row of the bundled catalog, its mask replaced by `historyMask`. */
+  const rowStating = (historyMask: { readonly credentialFlags: readonly string[] } | null) => {
+    const stated = bundledClientCatalog().engines.find((engine) => engine.client.editor.dialect !== null);
+    if (stated === undefined) throw new Error("the bundled catalog states no dialect row");
+    return { ...(stated.client.editor.dialect as NonNullable<typeof stated.client.editor.dialect>), historyMask };
   };
 
-  test("a registered dialect answers its record's mask", () => {
-    expect(historyMaskOf(caps({ queryDialect: "redis" }), declaring)).toEqual({ credentialFlags: ["--token"] });
+  test("a dialect row answers its mask", () => {
+    const mask = { credentialFlags: [`--acme-${randomUUID()}`] };
+    expect(historyMaskOf(rowStating(mask))).toEqual(mask);
   });
 
-  test("a dialect whose record declares none, and an engine with no dialect, have no mask", () => {
-    expect(historyMaskOf(caps({ queryDialect: "kafka" }), declaring)).toBeUndefined();
-    expect(historyMaskOf(caps({ queryLanguage: "sql" }), declaring)).toBeUndefined();
+  test("no dialect, and a row stating none, have no mask", () => {
+    expect(historyMaskOf(null)).toBeUndefined();
+    expect(historyMaskOf(rowStating(null))).toBeUndefined();
   });
 
-  test("unknown capabilities mask another engine's statement as a command line: altered, never the value", () => {
-    const unknown = historyMaskOf(undefined);
-    expect(maskStatementForHistory(`SELECT '--password ${SECRET}' AS note`, unknown)).toBe(
+  test("a statement of another language holding a declared flag is masked as a command line: altered, never the value", () => {
+    expect(maskStatementForHistory(`SELECT '--password ${SECRET}' AS note`, MASK)).toBe(
       "SELECT --password *** AS note",
     );
-    expect(
-      maskStatementForHistory(`SELECT *\nFROM t\nWHERE x = '--token ${SECRET}' AND y = 1;\nSELECT 2;`, unknown),
-    ).toBe("SELECT *\nFROM t\nWHERE x = '--token ***");
-    expect(maskStatementForHistory("SELECT * FROM t -- password reset", unknown)).toBe(
+    expect(maskStatementForHistory(`SELECT *\nFROM t\nWHERE x = '--token ${SECRET}' AND y = 1;\nSELECT 2;`, MASK)).toBe(
+      "SELECT *\nFROM t\nWHERE x = '--token ***",
+    );
+    expect(maskStatementForHistory("SELECT * FROM t -- password reset", MASK)).toBe(
       "SELECT * FROM t -- password reset",
     );
   });
 
-  test("unknown capabilities take every declared flag once, since the dialect is not known yet", () => {
-    expect(historyMaskOf(undefined, declaring)).toEqual({ credentialFlags: ["--token", "--password"] });
-  });
-
-  test("the shipped registry: kubectl declares its six credential flags, and no other dialect declares a mask", () => {
+  test("the shipped catalog: kubectl's row states its six credential flags, and no other row states a mask", () => {
     const kubectl = {
       credentialFlags: [
         "--token",
@@ -439,9 +421,10 @@ describe("historyMaskOf", () => {
         "--docker-password",
       ],
     };
-    expect(historyMaskOf(undefined)).toEqual(kubectl);
-    for (const dialect of Object.keys(QUERY_DIALECTS) as QueryDialect[]) {
-      expect(historyMaskOf(caps({ queryDialect: dialect }))).toEqual(dialect === "kubectl" ? kubectl : undefined);
-    }
+    const masked = bundledClientCatalog().engines.filter(
+      (engine) => historyMaskOf(engine.client.editor.dialect) !== undefined,
+    );
+    expect(masked.map((engine) => engine.client.editor.tabType)).toEqual(["kubectl"]);
+    expect(historyMaskOf(masked[0]?.client.editor.dialect ?? null)).toEqual(kubectl);
   });
 });

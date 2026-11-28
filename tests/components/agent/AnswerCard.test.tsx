@@ -2,7 +2,8 @@ import "../../setup-dom";
 
 import React from "react";
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
 import { AnswerCard, answerCardState } from "@/components/agent/AnswerCard";
 import { applyStatementName } from "@/components/agent/rail-parts";
 import { foldLedgerEntries } from "@/components/agent/timeline";
@@ -10,7 +11,10 @@ import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import type { AgentInventoryNoun } from "@/lib/agent/inventory-noun";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
 import type { AgentRunEvent } from "@/lib/agent/types";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { craftedCatalog, plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 /**
  * The run's outcome, rendered once at the top of the rail.
@@ -29,7 +33,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
  *  - **On an engine whose statements are not SQL there is no read-only chip.** Nothing
  *    read the statement, so a green chip would be a claim no code in this product made.
  *  - **A statement is never painted as SQL unless something says it is.** The tint
- *    follows `tab-language.ts`, and where no capabilities are to hand it follows the
+ *    follows the engine's catalog entry, and where no engine is to hand it follows the
  *    guard's own reach rather than defaulting to SQL.
  */
 
@@ -83,20 +87,22 @@ const finished = (status: "succeeded" | "failed" | "cancelled", reason?: "model-
 
 const STATEMENT = "SELECT count(*) FROM orders";
 
-const capabilitiesFor = (
+/**
+ * The served engine of the bundled catalog whose entry states `queryLanguage` and, where given, the dialect
+ * `queryDialect` (its tab type), or no dialect where not: the first one in the catalog's order.
+ */
+const engineFor = (
   queryLanguage: ProviderCapabilities["queryLanguage"],
   queryDialect?: ProviderCapabilities["queryDialect"],
-): ProviderCapabilities => ({
-  queryLanguage,
-  supportsExplain: false,
-  supportsExternalQueryLimiting: false,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: false,
-  defaultPort: null,
-  schemaRefreshPattern: "",
-  ...(queryDialect === undefined ? {} : { queryDialect }),
-});
+): ClientEngine => {
+  const engine = bundledClientCatalog().engines.find(
+    ({ client: { editor } }) =>
+      editor.queryLanguage === queryLanguage &&
+      (queryDialect === undefined ? editor.dialect === null : editor.tabType === queryDialect),
+  );
+  if (engine === undefined) throw new Error(`no bundled engine states ${queryLanguage} ${queryDialect ?? ""}`);
+  return engine;
+};
 
 /** A plan run that drafted a statement, with the guard's verdict the caller names. */
 function planTimeline(options: {
@@ -229,7 +235,7 @@ describe("AnswerCard — a plan run's statement", () => {
   const checkedTimeline = () => planTimeline({ readOnly: true, identifiers: { kind: "checked", unknownTables: [] } });
 
   test("renders the drafted statement, its status and the guard's own reading", () => {
-    const { getByTestId } = render(<AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("sql")} />);
+    const { getByTestId } = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
 
     expect(getByTestId("agent-answer-plan")).toBeTruthy();
     expect(getByTestId("agent-answer-status").textContent).toBe("succeeded");
@@ -242,21 +248,19 @@ describe("AnswerCard — a plan run's statement", () => {
   });
 
   test("tints the block by the engine's language, and never paints a Mongo body as SQL", () => {
-    const sqlCard = render(<AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("sql")} />);
+    const sqlCard = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
     expect(sqlCard.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("sql");
     cleanup();
 
-    const mongo = render(<AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("json")} />);
+    const mongo = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json")} />);
     expect(mongo.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("json");
     cleanup();
 
-    const redis = render(<AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("json", "redis")} />);
+    const redis = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "redis")} />);
     expect(redis.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("redis");
     cleanup();
 
-    const libredb = render(
-      <AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("json", "libredb")} />,
-    );
+    const libredb = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("json", "libredb")} />);
     expect(libredb.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("libredb");
   });
 
@@ -267,14 +271,14 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const promql = render(<AnswerCard timeline={promqlDraft} capabilities={capabilitiesFor("promql")} />);
+    const promql = render(<AnswerCard timeline={promqlDraft} engine={engineFor("promql")} />);
     const block = promql.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("promql");
     expect(block.className).toContain("border-hue-indigo/40");
     cleanup();
 
     // The control: SQL keeps its own accent, so the class above is the language's and not a default.
-    const sql = render(<AnswerCard timeline={checkedTimeline()} capabilities={capabilitiesFor("sql")} />);
+    const sql = render(<AnswerCard timeline={checkedTimeline()} engine={engineFor("sql")} />);
     const sqlBlock = sql.getByTestId("agent-answer-statement");
     expect(sqlBlock.className).toContain("border-hue-blue/40");
     expect(sqlBlock.className).not.toContain("border-hue-indigo/40");
@@ -289,7 +293,7 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const kafka = render(<AnswerCard timeline={kafkaDraft} capabilities={capabilitiesFor("json", "kafka")} />);
+    const kafka = render(<AnswerCard timeline={kafkaDraft} engine={engineFor("json", "kafka")} />);
     const block = kafka.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("json");
     expect(block.className).toContain("border-hue-cyan/40");
@@ -297,7 +301,7 @@ describe("AnswerCard — a plan run's statement", () => {
 
     // The control: another JSON dialect keeps its own accent, so the class above is Kafka's reading
     // and not every dialect's.
-    const redis = render(<AnswerCard timeline={kafkaDraft} capabilities={capabilitiesFor("json", "redis")} />);
+    const redis = render(<AnswerCard timeline={kafkaDraft} engine={engineFor("json", "redis")} />);
     const redisBlock = redis.getByTestId("agent-answer-statement");
     expect(redisBlock.getAttribute("data-language")).toBe("redis");
     expect(redisBlock.className).not.toContain("border-hue-cyan/40");
@@ -312,7 +316,7 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const etcd = render(<AnswerCard timeline={etcdDraft} capabilities={capabilitiesFor("json", "etcd")} />);
+    const etcd = render(<AnswerCard timeline={etcdDraft} engine={engineFor("json", "etcd")} />);
     const block = etcd.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("etcd");
     expect(block.className).toContain("border-hue-sky/40");
@@ -323,7 +327,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["sql", undefined],
       ["json", undefined],
     ] as const) {
-      const other = render(<AnswerCard timeline={etcdDraft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={etcdDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-sky/40");
       cleanup();
     }
@@ -338,13 +342,13 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const cypher = render(<AnswerCard timeline={cypherDraft} capabilities={capabilitiesFor("cypher")} />);
+    const cypher = render(<AnswerCard timeline={cypherDraft} engine={engineFor("cypher")} />);
     const block = cypher.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("graph-cypher");
     expect(block.className).toContain("border-hue-purple/40");
     cleanup();
 
-    // The ledger's recorded language reaches the same accent when the rail has no capabilities.
+    // The ledger's recorded language reaches the same accent when the rail hands no engine.
     const recorded = render(
       <AnswerCard
         timeline={planTimeline({
@@ -367,7 +371,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", "libredb"],
       ["json", "etcd"],
     ] as const) {
-      const other = render(<AnswerCard timeline={cypherDraft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={cypherDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple/40");
       cleanup();
     }
@@ -381,7 +385,7 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const milvus = render(<AnswerCard timeline={milvusDraft} capabilities={capabilitiesFor("json", "milvus")} />);
+    const milvus = render(<AnswerCard timeline={milvusDraft} engine={engineFor("json", "milvus")} />);
     const block = milvus.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("milvus");
     expect(block.className).toContain("border-hue-teal/40");
@@ -394,7 +398,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", "etcd"],
       ["json", "qdrant"],
     ] as const) {
-      const other = render(<AnswerCard timeline={milvusDraft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={milvusDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-teal/40");
       cleanup();
     }
@@ -409,7 +413,7 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const qdrant = render(<AnswerCard timeline={qdrantDraft} capabilities={capabilitiesFor("json", "qdrant")} />);
+    const qdrant = render(<AnswerCard timeline={qdrantDraft} engine={engineFor("json", "qdrant")} />);
     const block = qdrant.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("qdrant");
     expect(block.className).toContain("border-hue-pink/40");
@@ -421,7 +425,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", undefined],
       ["json", "etcd"],
     ] as const) {
-      const other = render(<AnswerCard timeline={qdrantDraft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={qdrantDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-pink/40");
       cleanup();
     }
@@ -430,7 +434,7 @@ describe("AnswerCard — a plan run's statement", () => {
   test("tints an InfluxQL read in the influxql language its tab renders in, in green (InfluxDB spec I12, R11)", () => {
     // No guard here reads InfluxQL (`validatePlanStatement` declines it), so the draft always stands beside the amber
     // "not checked" chip and never beside emerald's `checked` one, which is why green, emerald's neighbour, is safe.
-    // Read from the language the server recorded, as the rail renders the card with no capabilities.
+    // Read from the language the server recorded, as the rail renders the card with no engine.
     const influxqlDraft = (
       language: "influxql" | "sql" | "promql" | "graph-cypher" | "etcd" | "milvus" | "qdrant" | "oxia",
     ) =>
@@ -463,13 +467,13 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const oxia = render(<AnswerCard timeline={oxiaDraft} capabilities={capabilitiesFor("json", "oxia")} />);
+    const oxia = render(<AnswerCard timeline={oxiaDraft} engine={engineFor("json", "oxia")} />);
     const block = oxia.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("oxia");
     expect(block.className).toContain("border-hue-purple-alt/40");
     cleanup();
 
-    // The ledger's own record of the language tints it the same way when no capabilities are at hand.
+    // The ledger's own record of the language tints it the same way when no engine is at hand.
     const recorded = render(
       <AnswerCard
         timeline={planTimeline({
@@ -497,7 +501,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", "qdrant"],
       ["influxql", undefined],
     ] as const) {
-      const other = render(<AnswerCard timeline={oxiaDraft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={oxiaDraft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-purple-alt/40");
       cleanup();
     }
@@ -511,13 +515,13 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const s3 = render(<AnswerCard timeline={s3Draft} capabilities={capabilitiesFor("json", "s3")} />);
+    const s3 = render(<AnswerCard timeline={s3Draft} engine={engineFor("json", "s3")} />);
     const block = s3.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("s3");
     expect(block.className).toContain("border-hue-indigo-alt/40");
     cleanup();
 
-    // The ledger's own record of the language tints it the same way when no capabilities are at hand.
+    // The ledger's own record of the language tints it the same way when no engine is at hand.
     const recorded = render(
       <AnswerCard
         timeline={planTimeline({
@@ -546,7 +550,7 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", "oxia"],
       ["influxql", undefined],
     ] as const) {
-      const other = render(<AnswerCard timeline={s3Draft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={s3Draft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-indigo-alt/40");
       cleanup();
     }
@@ -560,7 +564,7 @@ describe("AnswerCard — a plan run's statement", () => {
       guardApplicable: false,
       identifiers: { kind: "not-applicable" },
     });
-    const firestore = render(<AnswerCard timeline={draft} capabilities={capabilitiesFor("json", "firestore")} />);
+    const firestore = render(<AnswerCard timeline={draft} engine={engineFor("json", "firestore")} />);
     const block = firestore.getByTestId("agent-answer-statement");
     expect(block.getAttribute("data-language")).toBe("firestore");
     expect(block.className).toContain("border-hue-pink-alt/40");
@@ -591,13 +595,62 @@ describe("AnswerCard — a plan run's statement", () => {
       ["json", "kubectl"],
       ["influxql", undefined],
     ] as const) {
-      const other = render(<AnswerCard timeline={draft} capabilities={capabilitiesFor(language, dialect)} />);
+      const other = render(<AnswerCard timeline={draft} engine={engineFor(language, dialect)} />);
       expect(other.getByTestId("agent-answer-statement").className).not.toContain("border-hue-pink-alt/40");
       cleanup();
     }
   });
 
-  test("with no capabilities to hand, the guard's reach decides the language rather than a default of SQL", () => {
+  test("a package engine's statement block takes the accent its entry states", () => {
+    const draft = planTimeline({
+      sql: '{"from": "latest", "limit": 5}',
+      readOnly: false,
+      guardApplicable: false,
+      identifiers: { kind: "not-applicable" },
+    });
+    const planted = plantedEditorEngine();
+    const { monacoId } = planted.engine.client.editor.tabEditor;
+    const block = render(<AnswerCard timeline={draft} engine={planted.engine} />, {
+      catalog: planted.catalog,
+    }).getByTestId("agent-answer-statement");
+    expect(block.getAttribute("data-language")).toBe(monacoId);
+    expect(block.className).toContain(planted.engine.client.editor.language.accent);
+    cleanup();
+
+    // A crafted catalog whose accent for that Monaco id is another language's, in every engine stating it: the block
+    // takes the entry's accent, which no generated record maps to the language.
+    const bundled = bundledClientCatalog();
+    const donor = bundled.engines.find((engine) => engine.client.editor.tabEditor.monacoId !== monacoId);
+    if (donor === undefined) throw new Error("every bundled engine states one Monaco id");
+    const accent = donor.client.editor.language.accent;
+    const crafted = craftedCatalog(bundled, (copy) => {
+      for (const engine of copy.engines) {
+        if (engine.client.editor.tabEditor.monacoId === monacoId) engine.client.editor.language.accent = accent;
+      }
+    });
+    const stating = crafted.engines.find((engine) => engine.client.editor.tabEditor.monacoId === monacoId);
+    const recolored = render(<AnswerCard timeline={draft} engine={stating} />, { catalog: crafted }).getByTestId(
+      "agent-answer-statement",
+    );
+    expect(recolored.className).toContain(accent);
+    expect(recolored.className).not.toContain(planted.engine.client.editor.language.accent);
+    cleanup();
+
+    // A ledger language no served engine states is drawn untinted, by no accent of the palette.
+    const later = render(
+      <AnswerCard
+        timeline={planTimeline({
+          readOnly: false,
+          guardApplicable: false,
+          identifiers: { kind: "not-applicable" },
+          language: `acme-${randomUUID()}` as never,
+        })}
+      />,
+    ).getByTestId("agent-answer-statement");
+    expect(later.className).not.toContain("border-hue-");
+  });
+
+  test("with no engine to hand, the guard's reach decides the language rather than a default of SQL", () => {
     const read = render(<AnswerCard timeline={checkedTimeline()} />);
     expect(read.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("sql");
     cleanup();
@@ -605,14 +658,14 @@ describe("AnswerCard — a plan run's statement", () => {
     const unexamined = render(
       <AnswerCard
         timeline={planTimeline({ readOnly: false, guardApplicable: false, identifiers: { kind: "not-applicable" } })}
-        capabilities={null}
+        engine={null}
       />,
     );
     expect(unexamined.getByTestId("agent-answer-statement").getAttribute("data-language")).toBe("unknown");
   });
 
-  test("with no capabilities to hand, the language the server recorded with the draft tints it (#1089)", () => {
-    // How the rail renders the card: no capabilities, so before the server recorded the language
+  test("with no engine to hand, the language the server recorded with the draft tints it (#1089)", () => {
+    // How the rail renders the card: no engine, so before the server recorded the language
     // every etcd draft was "unknown" and the sky accent never rendered in the product (Task 27).
     const etcd = render(
       <AnswerCard
@@ -749,7 +802,7 @@ describe("AnswerCard — a plan run's statement", () => {
         noun: { singular: "collection", plural: "collections" },
       }),
     });
-    const { getByTestId } = render(<AnswerCard timeline={timeline} capabilities={capabilitiesFor("json")} />);
+    const { getByTestId } = render(<AnswerCard timeline={timeline} engine={engineFor("json")} />);
 
     // The guard's reading is unchanged: nothing examined this draft, and no chip says
     // it did.
@@ -832,7 +885,7 @@ describe("AnswerCard — what the guard did, and did not, examine", () => {
       identifiers: { kind: "not-applicable" },
     });
     const { getByTestId, queryAllByText } = render(
-      <AnswerCard timeline={timeline} capabilities={capabilitiesFor("json")} onApplyStatement={() => {}} />,
+      <AnswerCard timeline={timeline} engine={engineFor("json")} onApplyStatement={() => {}} />,
     );
 
     expect(getByTestId("agent-answer-guard").textContent).toBe(
