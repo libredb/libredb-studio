@@ -45,6 +45,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 
 import { SchemaExplorer } from "@/components/schema-explorer/SchemaExplorer";
+import { OBJECT_TREE_NOT_OFFERED_TITLE } from "@/components/object-tree/not-offered";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import type { ProviderLabels } from "@/lib/db/types";
 import { mockSchema, emptySchema } from "../../fixtures/schemas";
@@ -218,6 +219,34 @@ describe("SchemaExplorer", () => {
     expect(view.queryByText("No structures found")).toBeNull();
     expect(view.queryByTestId("schema-read-failed")).not.toBeNull();
     expect(view.queryByText("'(' expected")).not.toBeNull();
+  });
+
+  // An engine whose session offers no object tree has no list to read: the panel says so, whatever the read state, since
+  // the connection manager issues no read for it and a stale flag cannot override the fact.
+  test("a connection whose session offers no object tree says it lists no objects, never that none were found", () => {
+    const metadata: ProviderMetadata = {
+      ...defaultMetadata,
+      capabilities: { ...defaultMetadata.capabilities, supportsObjectTree: false },
+    };
+    const states = [
+      { isLoadingSchema: false, schemaError: null },
+      { isLoadingSchema: true, schemaError: null },
+      { isLoadingSchema: false, schemaError: "'(' expected" },
+    ];
+    for (const state of states) {
+      const props = createDefaultProps({ schema: emptySchema, metadata, ...state });
+      const { container, unmount } = render(<SchemaExplorer {...props} />);
+      const view = within(container);
+
+      expect([
+        state,
+        view.queryByTestId("tree-not-offered")?.textContent?.includes(OBJECT_TREE_NOT_OFFERED_TITLE),
+      ]).toEqual([state, true]);
+      expect(view.queryByText("No structures found")).toBeNull();
+      expect(view.queryByTestId("schema-read-failed")).toBeNull();
+      expect(container.querySelector('button[title="Create Table"]')).toBeNull();
+      unmount();
+    }
   });
 
   test("a schema that loaded is rendered even when a previous read had failed", () => {

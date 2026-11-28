@@ -7,7 +7,13 @@ import type { DatabaseConnection } from "@/lib/types";
 import { detailedObjects, schemaContextOf, type DetailedObject } from "@/lib/db/detailed-object";
 import { containerDepth, declaresCatalogSessions, relationKindIds } from "@/lib/db/object-kinds";
 import { sessionDefaultContainer } from "@/lib/db/container-walk";
-import type { Container, DatabaseObject, ObjectDetail, ProviderCapabilities } from "@/lib/db/types";
+import {
+  type Container,
+  type DatabaseObject,
+  type ObjectDetail,
+  offersObjectTree,
+  type ProviderCapabilities,
+} from "@/lib/db/types";
 import { useReadGeneration } from "@/hooks/use-read-generation";
 import { useToast } from "@/hooks/use-toast";
 import { storage } from "@/lib/storage";
@@ -258,8 +264,9 @@ export function useConnectionManager(storageReady = false) {
 
     `/api/db/provider-meta` still comes first, and it is the cheapest read in the app: it
     constructs the provider and reads its capabilities WITHOUT opening a connection, so the extra
-    request costs no socket, no pool client and no catalog statement. Its answer decides which
-    kinds are asked for.
+    request costs no socket, no pool client and no catalog statement; for a provider package's
+    engine it composes them from its record, opening nothing. Its answer decides which kinds are
+    asked for, and whether any is: an engine whose session offers no object tree is read nothing.
 
     ONLY THE RELATION KINDS ARE ASKED FOR. Measured against dvdrental on PostgreSQL 18 while the
     join still existed: 7 listings returning 59 objects for every kind against 3 listings
@@ -298,6 +305,18 @@ export function useConnectionManager(storageReady = false) {
           if (isCurrent()) {
             heldIdRef.current = conn.id;
             // Nothing was read for THIS connection, so the previous one's objects may not stay as its own (D31).
+            setSchema([]);
+            setDefaultContainer(undefined);
+            setSchemaError(null);
+          }
+          return;
+        }
+
+        // A true statement about the engine, as the no-relation-kind return below, not a failure: its session offers no
+        // object tree, so none of its objects is read and nothing is reported.
+        if (!offersObjectTree(capabilities)) {
+          if (isCurrent()) {
+            setCatalogState(null);
             setSchema([]);
             setDefaultContainer(undefined);
             setSchemaError(null);

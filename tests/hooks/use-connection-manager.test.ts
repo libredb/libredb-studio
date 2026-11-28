@@ -6,6 +6,7 @@ import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { act, waitFor } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { PLANTED_REFUSAL_CODE, plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../helpers/package-engine-capabilities";
 import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 import { mockGlobalFetch, restoreGlobalFetch, type MockFetchResponse } from "../helpers/mock-fetch";
 
@@ -380,6 +381,49 @@ describe("useConnectionManager", () => {
     expect(result.current.schema).toEqual([]);
     expect(result.current.schemaError).toBeNull();
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("a connection of a package engine whose session offers no object tree reads no object list and reports no schema error", async () => {
+    const { tree, noTree } = PLANTED_CAPABILITY_ENGINES;
+    const planted = plantedClientCatalog([tree, noTree]).client;
+    const packageConnection = (type: string) =>
+      ({ ...makeConnection({ id: `conn-${type}`, name: "Acme" }), type }) as unknown as DatabaseConnection;
+    const metaOf = (type: string) => ({ ok: true, json: { capabilities: packageEngineCapabilities(type) } });
+    /** The paths `fetchMock` was asked for. */
+    const pathsOf = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
+      fetchMock.mock.calls.map((call) => new URL(String(call[0]), "http://localhost").pathname);
+
+    // The session states a model and offers no tree: nothing of its objects is read, and nothing fails.
+    const withheld = mockGlobalFetch({ "/api/db/provider-meta": metaOf(noTree) });
+    const { result } = renderHook(() => useConnectionManager(true), { catalog: planted });
+    await act(async () => {
+      await result.current.fetchSchema(packageConnection(noTree));
+    });
+    expect(pathsOf(withheld).filter((path) => path.startsWith("/api/db/"))).toEqual(["/api/db/provider-meta"]);
+    expect(result.current.schema).toEqual([]);
+    expect(result.current.schemaError).toBeNull();
+    expect(result.current.isLoadingSchema).toBe(false);
+    expect(mockToastError).not.toHaveBeenCalled();
+    restoreGlobalFetch();
+
+    // The same model where the session offers the tree: the relation kinds are read as for any engine, so the gate is
+    // the offer and not the engine's source.
+    const bodies: { kinds?: string[]; includeColumns?: boolean }[] = [];
+    const items: InventoryObject[] = [{ name: "crate", kind: "item", path: ["shelf", "crate"] }];
+    const offered = mockGlobalFetch({
+      "/api/db/provider-meta": metaOf(tree),
+      "/api/db/objects/inventory": inventoryRoute(items, bodies, {}, [{ id: "item" }], []),
+    });
+    await act(async () => {
+      await result.current.fetchSchema(packageConnection(tree));
+    });
+    expect(pathsOf(offered).filter((path) => path.startsWith("/api/db/"))).toEqual([
+      "/api/db/provider-meta",
+      "/api/db/objects/inventory",
+    ]);
+    expect(bodies.map((body) => body.kinds)).toEqual([["item"]]);
+    expect(result.current.schema.map((object) => object.name)).toEqual(["crate"]);
+    expect(result.current.schemaError).toBeNull();
   });
 
   test("an inventory body that is not a list of objects is refused rather than rendered", async () => {
