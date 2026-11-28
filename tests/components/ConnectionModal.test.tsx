@@ -155,6 +155,9 @@ const mockSetRole = mock(() => {});
 
 let mockFormOverrides: Record<string, unknown> = {};
 
+/** The paste formats the mocked hook answers: the real phrase of the bundled catalog. */
+const MOCK_PASTE_FORMATS = pasteFormatsText(bundledClientCatalog().engines);
+
 function getDefaultForm() {
   return withFieldAccess({
     // An edit target a provider can open, or none: the refusal is driven in ConnectionModal.unavailable.test.tsx,
@@ -273,22 +276,43 @@ function getDefaultForm() {
     handleTestConnection: mockHandleTestConnection,
     handleConnect: mockHandleConnect,
     handlePasteConnectionString: mockHandlePasteConnectionString,
+    pasteFormats: MOCK_PASTE_FORMATS,
     dbTypes: [
       {
         value: "postgres",
         label: "PostgreSQL",
         icon: () => React.createElement("span", null, "PG"),
         color: "text-hue-blue",
+        location: "external",
       },
-      { value: "mysql", label: "MySQL", icon: () => React.createElement("span", null, "MY"), color: "text-hue-amber" },
-      { value: "sqlite", label: "SQLite", icon: () => React.createElement("span", null, "SL"), color: "text-hue-cyan" },
+      {
+        value: "mysql",
+        label: "MySQL",
+        icon: () => React.createElement("span", null, "MY"),
+        color: "text-hue-amber",
+        location: "external",
+      },
+      {
+        value: "sqlite",
+        label: "SQLite",
+        icon: () => React.createElement("span", null, "SL"),
+        color: "text-hue-cyan",
+        location: "external",
+      },
       {
         value: "mongodb",
         label: "MongoDB",
         icon: () => React.createElement("span", null, "MG"),
         color: "text-hue-emerald",
+        location: "external",
       },
-      { value: "redis", label: "Redis", icon: () => React.createElement("span", null, "RD"), color: "text-hue-red" },
+      {
+        value: "redis",
+        label: "Redis",
+        icon: () => React.createElement("span", null, "RD"),
+        color: "text-hue-red",
+        location: "external",
+      },
     ],
     ...mockFormOverrides,
   });
@@ -298,7 +322,8 @@ mock.module("@/hooks/use-connection-form", () => ({
   useConnectionForm: mock(() => getDefaultForm()),
 }));
 
-import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
+import { bundledClientCatalog } from "../helpers/engine-catalog";
 
 // The account module is pure and not mocked: the Snowflake entry's derived-host hint is the real one.
 import { snowflakeHostHint } from "@/lib/db/providers/sql/snowflake/account-host";
@@ -2846,8 +2871,9 @@ describe("ConnectionModal: the Snowflake fields, the account-only host row and t
     const paste = container.querySelector('input[placeholder^="postgres://"]') as HTMLInputElement;
     expect(paste.getAttribute("autocomplete")).toBe("off");
     expect(paste.getAttribute("spellcheck")).toBe("false");
-    expect(getByText(`Supports: ${PASTE_FORMATS_TEXT}`)).toBeDefined();
-    expect(PASTE_FORMATS_TEXT).toContain("jdbc:snowflake://, snowflake://, a Snowflake account URL or host");
+    // The hint draws the hook's own text, the formats of the page's catalog.
+    expect(getByText(`Supports: ${MOCK_PASTE_FORMATS}`)).toBeDefined();
+    expect(MOCK_PASTE_FORMATS).toContain("jdbc:snowflake://, snowflake://, a Snowflake account URL or host");
   });
 
   describe("a refusal with a statement that fixes it", () => {

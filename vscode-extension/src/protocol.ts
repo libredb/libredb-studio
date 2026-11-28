@@ -23,7 +23,7 @@ import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The version initialize carries both ways; the child refuses any other with PROTOCOL_MISMATCH. Version 3: engines/list
- * lists the backend's served records, in the catalog's order, and the backend decides its own enabled set; a version 2
+ * lists the backend's served records, in the picker's order, and the backend decides its own enabled set; a version 2
  * host would fork it with a list of its own; and connection/open answers the engine's span grammar for the Results
  * view. Version 2 carried the run confirmation: a version 1 child offers none and runs a write the host never asked
  * about.
@@ -232,7 +232,7 @@ export interface EngineForm {
 
 export interface EngineCatalog {
   engines: EngineForm[];
-  /** PASTE_FORMATS_TEXT of src/lib/connection-paste-formats.ts: the forms the paste box reads, as one phrase. */
+  /** `pasteFormatsText` of src/lib/connection-paste-formats.ts: the forms the paste box reads, as one phrase. */
   pasteFormats: string;
 }
 

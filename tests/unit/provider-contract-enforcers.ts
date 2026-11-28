@@ -1329,6 +1329,27 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
   },
+  "M-91": {
+    tests: {
+      "tests/unit/lib/catalog/engine-order.test.ts": [
+        "the picker lists external engines and then embedded ones, each by display name under the base-sensitivity collator, ties by id",
+        "a package engine's place is its display name's: no manifest member places it",
+      ],
+      "tests/components/ConnectionModal-picker.test.tsx": [
+        "the picker lists the catalog's external engines and then its embedded ones, each by display name",
+        "a new connection names no engine until one is chosen",
+        "a package engine is listed in its place",
+      ],
+      "vscode-extension/test/unit/backend/engine-catalog.test.ts": [
+        "offers every external engine, in the picker's order, when no list is set (criterion 2)",
+      ],
+    },
+    schema: [
+      "/$defs/engineDeclaration/properties/displayName",
+      "/$defs/engineLocation",
+      "/$defs/engineDeclaration/additionalProperties",
+    ],
+  },
   "V-1": {
     tests: {
       "packages/provider-sdk/tests/values/tags.test.ts": [

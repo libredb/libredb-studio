@@ -42,6 +42,11 @@ function declareOnPostgres(contexts: readonly ImportedContext[] = [STAGING]) {
   return { importer, load };
 }
 
+/** Chooses PostgreSQL in the picker: a new connection names no engine until one is chosen (M-91). */
+function choosePostgres(): void {
+  fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
+}
+
 function value(id: string): string {
   return (document.getElementById(id) as HTMLInputElement).value;
 }
@@ -49,12 +54,14 @@ function value(id: string): string {
 describe("ConnectionModal: a declared connection import", () => {
   test("no action where the selected type declares none", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
   test("the declared label is offered for a new connection, and nothing is loaded until it opens", () => {
     const { load } = declareOnPostgres();
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import a test file");
     expect(load).not.toHaveBeenCalled();
   });
@@ -62,6 +69,7 @@ describe("ConnectionModal: a declared connection import", () => {
   test("an entry chosen from the import fills the dialog's fields and SSL panel", async () => {
     declareOnPostgres();
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     await act(async () => {
       fireEvent.click(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID));
     });
@@ -81,6 +89,7 @@ describe("ConnectionModal: a declared connection import", () => {
   test("switching to a type that declares none takes the action away", () => {
     declareOnPostgres();
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeTruthy();
     fireEvent.click(screen.getByText("MySQL"));
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
@@ -92,6 +101,7 @@ describe("ConnectionModal: a declared connection import", () => {
     const mysqlLoad = mock(async () => mysqlImporter);
     restores.push(declareConnectionImport("mysql", { label: "Import a MySQL file", load: mysqlLoad }));
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     await act(async () => {
       fireEvent.click(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID));
     });
@@ -128,6 +138,7 @@ describe("ConnectionModal: a declared connection import", () => {
   test("the package's exported ConnectionModal, this dialog inside the library's catalog, offers the same action", () => {
     declareOnPostgres();
     render(<PackagedConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    choosePostgres();
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import a test file");
   });
 });

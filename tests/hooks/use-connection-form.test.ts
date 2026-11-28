@@ -200,7 +200,9 @@ import {
 } from "@/lib/connection-string-parser";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { providerCacheKey } from "@/lib/db/provider-cache-key";
-import { CONNECTION_FORM, CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
+import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-fields";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -236,6 +238,7 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() =>
       useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
     );
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setQueryTimeout("   "));
     await act(async () => {
       await result.current.handleConnect();
@@ -248,11 +251,14 @@ describe("useConnectionForm", () => {
     const onConnect = mock((_connection: DatabaseConnection) => {});
     const onTestConnection = mock(async () => ({ success: true }));
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect, onTestConnection }));
+    act(() => result.current.setType("postgres"));
     expect(result.current.queryTimeout).toBe("");
     await act(async () => {
       await result.current.handleConnect();
     });
     expect(onConnect.mock.calls[0][0].queryTimeout).toBeUndefined();
+    // The save reset the form, which names no engine again.
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setQueryTimeout("120000"));
     await act(async () => {
       await result.current.handleConnect();
@@ -382,12 +388,80 @@ describe("useConnectionForm", () => {
     },
   );
 
-  test("default state has type postgres, host localhost, port 5432", () => {
+  test("a new connection names no engine: no type, the host box's default, no port", () => {
     const { result } = renderHook(() => useConnectionForm(defaultProps));
 
-    expect(result.current.type).toBe("postgres");
+    expect(result.current.type).toBeNull();
     expect(result.current.host).toBe("localhost");
+    expect(result.current.port).toBe("");
+    expect(CONNECTION_FORM_DEFAULTS.type).toBeNull();
+    expect(CONNECTION_FORM_DEFAULTS.port).toBe("");
+    // With no engine there is no read-only control to draw and no credential to warn about.
+    expect(result.current.readOnlyControl).toBe("none");
+    expect(result.current.credentialWarning).toBeUndefined();
+  });
+
+  test("closing a new connection names no engine again", () => {
+    const { result, rerender } = renderHook((props: typeof defaultProps) => useConnectionForm(props), {
+      initialProps: defaultProps,
+    });
+    act(() => result.current.setType("postgres"));
+    expect(result.current.type).toBe("postgres");
     expect(result.current.port).toBe("5432");
+
+    rerender({ ...defaultProps, isOpen: false });
+    rerender(defaultProps);
+
+    expect(result.current.type).toBeNull();
+    expect(result.current.port).toBe("");
+  });
+
+  test("an action that reads the engine refuses by name while none is chosen", async () => {
+    const refusal = "No engine is chosen: the connection dialog draws this only once the person chooses an engine.";
+    const { result } = renderHook(() => useConnectionForm(defaultProps));
+
+    // Test Connection validates the Host box first, which reads the engine, and then builds the connection.
+    let tested: unknown = null;
+    await act(async () => {
+      tested = await result.current.handleTestConnection().then(
+        () => null,
+        (error: unknown) => error,
+      );
+    });
+    expect((tested as Error).message).toBe(refusal);
+    expect(() => result.current.setFieldValue("user", "reader")).toThrow(refusal);
+    expect(() => result.current.takeHostAddress("http://db.example.test:8123")).toThrow(refusal);
+    expect(() => result.current.settleHost()).toThrow(refusal);
+    expect(() => result.current.applyImported({ name: "staging", fields: {}, notices: [] })).toThrow(refusal);
+    expect(result.current.type).toBeNull();
+  });
+
+  test("a paste with no engine chosen chooses the engine it names, and a refused one keeps none", () => {
+    const { result } = renderHook(() => useConnectionForm(defaultProps));
+
+    act(() => result.current.setPasteInput("postgres://reader@db.example.test:6543/sales"));
+    act(() => result.current.handlePasteConnectionString());
+    expect(result.current.type).toBe("postgres");
+    expect(result.current.host).toBe("db.example.test");
+    expect(result.current.port).toBe("6543");
+
+    const fresh = renderHook(() => useConnectionForm(defaultProps));
+    act(() => fresh.result.current.setPasteInput("databend+flight://db.example.test:8900/sales"));
+    act(() => fresh.result.current.handlePasteConnectionString());
+    expect(fresh.result.current.type).toBeNull();
+    expect(fresh.result.current.testResult?.tone).toBe("error");
+  });
+
+  test("an unparseable paste names the catalog's formats", () => {
+    const { result } = renderHook(() => useConnectionForm(defaultProps));
+
+    act(() => result.current.setPasteInput("not a connection string"));
+    act(() => result.current.handlePasteConnectionString());
+
+    expect(result.current.testResult?.message).toBe(
+      `Could not parse connection string. Supported formats: ${pasteFormatsText(bundledClientCatalog().engines)}`,
+    );
+    expect(result.current.pasteFormats).toBe(pasteFormatsText(bundledClientCatalog().engines));
   });
 
   // ── setType Changes Database Type ──────────────────────────────────────────
@@ -437,7 +511,7 @@ describe("useConnectionForm", () => {
    * in an effect afterwards. The difference is invisible to a test that reads
    * `result.current` (React Testing Library has already flushed the effects by
    * then), so this one snapshots the values as of the first commit: with an effect
-   * they are the postgres defaults, and the user sees a frame of them.
+   * they are the new connection's defaults, and the user sees a frame of them.
    */
   test("applies the edit target in the first committed render", () => {
     const editConn: DatabaseConnection = {
@@ -449,7 +523,7 @@ describe("useConnectionForm", () => {
       createdAt: new Date(),
     };
 
-    const firstCommit: { type?: string; host?: string; name?: string } = {};
+    const firstCommit: { type?: string | null; host?: string; name?: string } = {};
 
     renderHook(() => {
       const form = useConnectionForm({ ...defaultProps, editConnection: editConn });
@@ -479,6 +553,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     // Set some form state
     act(() => {
@@ -497,9 +572,9 @@ describe("useConnectionForm", () => {
     expect(result.current.user).toBe("");
     expect(result.current.password).toBe("");
     expect(result.current.database).toBe("");
-    expect(result.current.type).toBe("postgres");
+    expect(result.current.type).toBeNull();
     expect(result.current.host).toBe("localhost");
-    expect(result.current.port).toBe("5432");
+    expect(result.current.port).toBe("");
   });
 
   /**
@@ -512,6 +587,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setShowSSL(true);
@@ -565,6 +641,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setSSLMode("verify-full");
@@ -577,6 +654,8 @@ describe("useConnectionForm", () => {
 
     rerender({ ...defaultProps, isOpen: false });
     rerender({ ...defaultProps, isOpen: true });
+    // The reopened dialog names no engine: the next connection is PostgreSQL's again.
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -596,6 +675,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
     const setterFor = (key: string) =>
       Object.entries(result.current).find(([name]) => name.toLowerCase() === `set${key}`.toLowerCase())?.[1] as
         | ((value: unknown) => void)
@@ -747,6 +827,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock((_connection: DatabaseConnection) => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     // Connection A carries the fields the old reset missed: a host, a verifying TLS
     // mode with a CA, a tunnel with a password, and an environment.
@@ -781,6 +862,7 @@ describe("useConnectionForm", () => {
 
     // Connection B, typed into the same still-open dialog, must not reach the host
     // with A's certificates, tunnel or environment.
+    act(() => result.current.setType("postgres"));
     act(() => {
       result.current.setName("B");
       result.current.setHost("db-b");
@@ -868,6 +950,7 @@ describe("useConnectionForm", () => {
     });
     const onConnect = mock((_connection: DatabaseConnection) => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -880,6 +963,7 @@ describe("useConnectionForm", () => {
     });
     expect(onConnect).toHaveBeenCalledTimes(1);
 
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setName("B"));
     await act(async () => {
       await result.current.handleConnect();
@@ -1018,6 +1102,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -1038,6 +1123,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -1057,6 +1143,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -1331,6 +1418,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     // Set required fields for a valid connection
     act(() => {
@@ -1358,6 +1446,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1397,6 +1486,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1450,6 +1540,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1466,6 +1557,7 @@ describe("useConnectionForm", () => {
     mockGlobalFetch({ "/api/db/test-connection": { ok: true, json: DEGRADED_BODY } });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -1488,6 +1580,7 @@ describe("useConnectionForm", () => {
       (props: { isOpen: boolean }) => useConnectionForm({ ...defaultProps, onConnect, isOpen: props.isOpen }),
       { initialProps: { isOpen: true } },
     );
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1500,6 +1593,7 @@ describe("useConnectionForm", () => {
     act(() => {
       rerender({ isOpen: true });
     });
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1594,6 +1688,7 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() =>
       useConnectionForm({ ...defaultProps, onConnect, onTestConnection: onTestConnection as never }),
     );
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -1616,6 +1711,7 @@ describe("useConnectionForm", () => {
     test("Test Connection shows it in a warning instead of a plain success", async () => {
       const onTestConnection = mock(async () => ({ success: true, latency: 3, warnings: [caution] }));
       const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }));
+      act(() => result.current.setType("postgres"));
 
       await act(async () => {
         await result.current.handleTestConnection();
@@ -1635,6 +1731,7 @@ describe("useConnectionForm", () => {
         warnings: [caution, { message: "second", severity: "WARNING" }],
       }));
       const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }));
+      act(() => result.current.setType("postgres"));
 
       await act(async () => {
         await result.current.handleTestConnection();
@@ -1649,6 +1746,7 @@ describe("useConnectionForm", () => {
       const onTestConnection = mock(async () => ({ success: true, warnings: [caution] }));
       const onConnect = mock(() => {});
       const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect, onTestConnection }));
+      act(() => result.current.setType("postgres"));
 
       await act(async () => {
         await result.current.handleConnect();
@@ -1669,6 +1767,7 @@ describe("useConnectionForm", () => {
       const onTestConnection = mock(async () => ({ success: true, warnings: answers.shift() }));
       const onConnect = mock(() => {});
       const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect, onTestConnection }));
+      act(() => result.current.setType("postgres"));
 
       await act(async () => {
         await result.current.handleConnect();
@@ -2048,12 +2147,20 @@ describe("useConnectionForm", () => {
     expect(first).toHaveProperty("color");
   });
 
-  test("dbTypes offers every type of the shared picker order, in that order", () => {
-    // The dialog is also the edit form: a type the hook drops leaves its edit dialog with no tile selected (#127).
-    // tests/unit/lib/db/connection-form.test.ts holds CONNECTION_PICKER_ORDER to the DatabaseType union.
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+  test("dbTypes lists the catalog's engines in the picker's order, with their locations", () => {
+    // The dialog is also the edit form: a type the hook drops leaves its edit dialog with no tile selected (#127), so
+    // every engine the catalog serves is listed.
+    const catalog = bundledClientCatalog();
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog });
 
-    expect(result.current.dbTypes.map((t: { value: string }) => t.value)).toEqual([...CONNECTION_PICKER_ORDER]);
+    const ordered = inPickerOrder(catalog.engines);
+    expect(result.current.dbTypes.map((t: { value: string }) => t.value)).toEqual(ordered.map(({ id }) => id));
+    expect(result.current.dbTypes.map((t: { location: string }) => t.location)).toEqual(
+      ordered.map(({ client }) => client.location),
+    );
+    expect(result.current.dbTypes.map((t: { label: string }) => t.label)).toEqual(
+      ordered.map(({ client }) => client.displayName),
+    );
   });
 
   test("dbTypes includes sqlite so the seeded sample connection can be edited", () => {
@@ -2080,6 +2187,7 @@ describe("useConnectionForm", () => {
     }) as unknown as typeof fetch;
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -2250,6 +2358,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setSSLMode("require");
@@ -2278,6 +2387,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setSSHEnabled(true);
@@ -2320,10 +2430,9 @@ describe("useConnectionForm", () => {
         result.current.setSSHAuthMethod("password");
         result.current.setSSHPassword(crypto.randomUUID());
       });
-      act(() => {
-        result.current.setType(type);
-        result.current.setDatabase("app.db");
-      });
+      // The field setter reads the engine it is drawn for, so the engine is chosen first.
+      act(() => result.current.setType(type));
+      act(() => result.current.setDatabase("app.db"));
       expect(result.current.sshEnabled).toBe(true);
 
       await act(async () => {
@@ -2347,6 +2456,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setSSHEnabled(true);
@@ -2406,6 +2516,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("oracle");
@@ -2431,6 +2542,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("cassandra");
@@ -2457,6 +2569,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("postgres");
@@ -2481,6 +2594,7 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() =>
       useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
     );
+    act(() => result.current.setType("postgres"));
 
     expect(result.current.skipObjectScan).toBe(false);
     await act(async () => {
@@ -2491,6 +2605,7 @@ describe("useConnectionForm", () => {
     // connection ever saved.
     expect(onConnect.mock.calls[0][0].skipObjectScan).toBeUndefined();
 
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setSkipObjectScan(true));
     await act(async () => {
       await result.current.handleConnect();
@@ -2594,6 +2709,7 @@ describe("useConnectionForm", () => {
     const { result } = renderHook(() =>
       useConnectionForm({ ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) }),
     );
+    act(() => result.current.setType("postgres"));
 
     expect(result.current.readOnly).toBe(false);
     act(() => result.current.setReadOnly(true));
@@ -2865,6 +2981,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("cassandra");
@@ -2921,6 +3038,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("mongodb");
@@ -2946,6 +3064,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("postgres");
@@ -3002,6 +3121,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("mongodb");
@@ -3042,6 +3162,7 @@ describe("useConnectionForm", () => {
     });
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("kafka");
@@ -3077,6 +3198,7 @@ describe("useConnectionForm", () => {
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("kafka");
@@ -3100,6 +3222,7 @@ describe("useConnectionForm", () => {
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("kafka");
@@ -3189,6 +3312,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("kafka");
@@ -3210,6 +3334,7 @@ describe("useConnectionForm", () => {
     });
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setSSHEnabled(true);
@@ -3304,6 +3429,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("elasticsearch");
@@ -3332,6 +3458,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("opensearch");
@@ -3357,6 +3484,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("trino");
@@ -3404,6 +3532,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("postgres");
@@ -3457,6 +3586,7 @@ describe("useConnectionForm", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("trino");
@@ -3478,6 +3608,7 @@ describe("useConnectionForm", () => {
     });
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("mssql");
@@ -3503,6 +3634,7 @@ describe("useConnectionForm", () => {
     }) as unknown as typeof fetch;
 
     const { result } = renderHook(() => useConnectionForm(defaultProps));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleConnect();
@@ -3637,6 +3769,7 @@ describe("useConnectionForm", () => {
     const onTestConnection = mock(async () => ({ success: true, latency: 42 }));
 
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -3655,6 +3788,7 @@ describe("useConnectionForm", () => {
     const onTestConnection = mock(async () => ({ success: false, error: "Auth failed" }));
 
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }));
+    act(() => result.current.setType("postgres"));
 
     await act(async () => {
       await result.current.handleTestConnection();
@@ -3669,6 +3803,7 @@ describe("useConnectionForm", () => {
     const onTestConnection = mock(async () => ({ success: true }));
 
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setName("Adapter Conn");
@@ -3705,6 +3840,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("redis");
@@ -3732,6 +3868,7 @@ describe("useConnectionForm", () => {
 
     const onConnect = mock(() => {});
     const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    act(() => result.current.setType("postgres"));
 
     act(() => {
       result.current.setType("libsql");
@@ -3887,6 +4024,7 @@ describe("the dataServers field", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setType("oxia"));
     act(() => result.current.setDataServers("a.internal:6648"));
     expect(result.current.dataServers).toBe("a.internal:6648");
@@ -3963,6 +4101,7 @@ describe("the warehouse field (Databend design 6.1)", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
     });
+    act(() => result.current.setType("databend"));
     act(() => result.current.setWarehouse("small-xy2t"));
     rerender({ ...props, isOpen: false });
     rerender({ ...props, isOpen: true, editConnection: null });
@@ -4137,6 +4276,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
 
   test("a method set on a type that declares no conditional field clears nothing", () => {
     const { result } = renderHook(() => useConnectionForm(props));
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setPassword("pw"));
     act(() => result.current.setAuthMethod("keypair"));
     expect(result.current.password).toBe("pw");
@@ -4153,6 +4293,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     });
     try {
       const { result } = renderHook(() => useConnectionForm({ ...props, onTestConnection: undefined }));
+      act(() => result.current.setType("postgres"));
       act(() => result.current.setHost("db"));
       await act(async () => {
         await result.current.handleTestConnection();
@@ -4181,6 +4322,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
         onTestConnection: async () => ({ success: false, error: "Refused.", fixStatement: statement }),
       }),
     );
+    act(() => adapted.result.current.setType("postgres"));
     await act(async () => {
       await adapted.result.current.handleTestConnection();
     });
@@ -4190,6 +4332,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     const plain = renderHook(() =>
       useConnectionForm({ ...props, onTestConnection: async () => ({ success: false, error: "Refused." }) }),
     );
+    act(() => plain.result.current.setType("postgres"));
     await act(async () => {
       await plain.result.current.handleTestConnection();
     });
@@ -4200,6 +4343,7 @@ describe("Snowflake's sign-in method, key, passphrase and role", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
     });
+    act(() => result.current.setType("postgres"));
     act(() => result.current.setAuthMethod("pat"));
     act(() => result.current.setPrivateKey(PEM));
     act(() => result.current.setRole("STUDIO_RO"));
@@ -4336,7 +4480,10 @@ describe("the AMQP port field", () => {
       await result.current.handleConnect();
     });
     expect(props.onConnect).toHaveBeenCalledTimes(1);
-    return props.onConnect.mock.calls[0][0];
+    const connection = props.onConnect.mock.calls[0][0] as DatabaseConnection;
+    // The save reset the new connection, which names no engine again: the test goes on with the engine it saved.
+    act(() => result.current.setType(connection.type as DatabaseType));
+    return connection;
   };
 
   test("buildConnection carries the port as typed for a type that takes it", async () => {
@@ -4558,6 +4705,7 @@ describe("the region field", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), {
       initialProps: { ...props, isOpen: true },
     });
+    act(() => result.current.setType("s3"));
     act(() => result.current.setRegion("eu-central-1"));
     rerender({ ...props, isOpen: false });
     rerender({ ...props, isOpen: true, editConnection: null });
@@ -4624,9 +4772,10 @@ describe("the Region check before Test Connection and Save", () => {
 });
 
 describe("a databend:// paste (Databend design 6.2)", () => {
-  const paste = (text: string, setup?: (form: ReturnType<typeof useConnectionForm>) => void) => {
+  // Each setup step runs in its own act, so a step after one that chooses the engine reads that engine.
+  const paste = (text: string, ...setups: ((form: ReturnType<typeof useConnectionForm>) => void)[]) => {
     const { result } = renderHook(() => useConnectionForm(defaultPasteProps));
-    if (setup) act(() => setup(result.current));
+    for (const setup of setups) act(() => setup(result.current));
     act(() => result.current.setPasteInput(text));
     act(() => result.current.handlePasteConnectionString());
     return result;
@@ -4799,10 +4948,11 @@ describe("a databend:// paste (Databend design 6.2)", () => {
   });
 
   test("a paste of another engine's string clears a leftover warehouse too, which that engine never sends", () => {
-    const result = paste("postgres://app:pw@db.example.com:5432/prod", (form) => {
-      form.setType("databend");
-      form.setWarehouse("w1");
-    });
+    const result = paste(
+      "postgres://app:pw@db.example.com:5432/prod",
+      (form) => form.setType("databend"),
+      (form) => form.setWarehouse("w1"),
+    );
     expect(result.current.type).toBe("postgres");
     expect(result.current.warehouse).toBe("");
   });
@@ -4817,7 +4967,11 @@ describe("a databend:// paste (Databend design 6.2)", () => {
   test("a / in the password before the @ is refused with its sentence, and nothing is filled", () => {
     const text =
       "databend://cloudapp:2024/Secret-Tail@tenant.gw.aws-us-east-2.default.databend.com:443/default?warehouse=w1";
-    const result = paste(text, (form) => form.setShowPasteInput(true));
+    const result = paste(
+      text,
+      (form) => form.setType("postgres"),
+      (form) => form.setShowPasteInput(true),
+    );
     expect(result.current.testResult).toEqual({ tone: "error", message: DATABEND_DSN_REFUSALS.userinfo });
     expect(result.current.type).toBe("postgres");
     expect(result.current.host).toBe("localhost");
@@ -4831,7 +4985,11 @@ describe("a databend:// paste (Databend design 6.2)", () => {
 
   test("an @ in a parameter of a DSN with no sign-in is refused with the sentence naming each encoding", () => {
     const text = "databend://db.example.com:8000/default?tls_ca_file=/home/jane@corp.example/ca.pem";
-    const result = paste(text, (form) => form.setShowPasteInput(true));
+    const result = paste(
+      text,
+      (form) => form.setType("postgres"),
+      (form) => form.setShowPasteInput(true),
+    );
     expect(result.current.testResult).toEqual({ tone: "error", message: DATABEND_DSN_REFUSALS.userinfo });
     expect(result.current.testResult!.message).toContain("and an @ in the path or a parameter as %40");
     expect(result.current.type).toBe("postgres");
@@ -4844,7 +5002,11 @@ describe("a databend:// paste (Databend design 6.2)", () => {
     "databend://root:pw@db.example.com:8000/default?role=analyst@corp",
     "databend://root:p@ss/x@db.example.com:8000/default",
   ])("an @ past the address part is refused after the sign-in's own @ too, and nothing is filled: %s", (text) => {
-    const result = paste(text, (form) => form.setShowPasteInput(true));
+    const result = paste(
+      text,
+      (form) => form.setType("postgres"),
+      (form) => form.setShowPasteInput(true),
+    );
     expect(result.current.testResult).toEqual({ tone: "error", message: DATABEND_DSN_REFUSALS.userinfo });
     expect(result.current.type).toBe("postgres");
     expect(result.current.host).toBe("localhost");
@@ -4869,10 +5031,14 @@ describe("a databend:// paste (Databend design 6.2)", () => {
     ["databend://root:pa#ss@host/db", DATABEND_DSN_REFUSALS.fragment],
     ["databend://root:pw@host/db?access_token=abc", DATABEND_DSN_REFUSALS.signIn],
   ])("a refused paste (%s) shows its sentence and changes nothing, the type included", (text, sentence) => {
-    const result = paste(text, (form) => {
-      form.setWarehouse("kept");
-      form.setShowPasteInput(true);
-    });
+    const result = paste(
+      text,
+      (form) => form.setType("postgres"),
+      (form) => {
+        form.setWarehouse("kept");
+        form.setShowPasteInput(true);
+      },
+    );
     expect(result.current.testResult).toEqual({ tone: "error", message: sentence });
     expect(result.current.type).toBe("postgres");
     expect(result.current.host).toBe("localhost");
@@ -4897,9 +5063,10 @@ describe("a Snowflake paste, applied field by field", () => {
     onTestConnection: mock(async (_connection: DatabaseConnection) => ({ success: true })),
     editConnection: null as DatabaseConnection | null,
   };
-  const paste = (text: string, setup?: (form: ReturnType<typeof useConnectionForm>) => void) => {
+  // Each setup step runs in its own act, so a step after one that chooses the engine reads that engine.
+  const paste = (text: string, ...setups: ((form: ReturnType<typeof useConnectionForm>) => void)[]) => {
     const { result } = renderHook(() => useConnectionForm(props));
-    if (setup) act(() => setup(result.current));
+    for (const setup of setups) act(() => setup(result.current));
     act(() => result.current.setShowPasteInput(true));
     act(() => result.current.setPasteInput(text));
     act(() => result.current.handlePasteConnectionString());
@@ -4953,8 +5120,8 @@ describe("a Snowflake paste, applied field by field", () => {
   test("a key-pair paste carries the passphrase to its field, and a paste that names no role leaves none behind", () => {
     const result = paste(
       "jdbc:snowflake://myorg-myacct.snowflakecomputing.com/?user=u&authenticator=SNOWFLAKE_JWT&private_key_pwd=PW",
+      (form) => form.setType("snowflake"),
       (form) => {
-        form.setType("snowflake");
         form.setAuthMethod("pat");
         form.setPassword("old-token");
         form.setRole("OLD_ROLE");
@@ -4996,6 +5163,7 @@ describe("the form's values and setters by field, for the dialog's one field ren
 
   test("fieldValues holds each typed field's own state, and setFieldValue writes that state", () => {
     const { result } = renderHook(() => useConnectionForm(props));
+    act(() => result.current.setType("postgres"));
     const fields = Object.keys(result.current.fieldValues) as (keyof typeof result.current.fieldValues)[];
     expect(([...fields] as string[]).sort()).toEqual(([...BODY_CONNECTION_FIELDS] as string[]).sort());
     for (const field of fields) {
@@ -5023,6 +5191,7 @@ describe("the form's values and setters by field, for the dialog's one field ren
 
   test("closing a new connection's dialog puts every drawn field back to its start", () => {
     const { result, rerender } = renderHook((p) => useConnectionForm(p), { initialProps: props });
+    act(() => result.current.setType("postgres"));
     for (const field of BODY_CONNECTION_FIELDS) act(() => result.current.setFieldValue(field, `typed-${field}`));
     rerender({ ...props, isOpen: false });
     expect(result.current.fieldValues).toEqual(initialFieldValues());
@@ -5053,12 +5222,5 @@ describe("the form's values and setters by field, for the dialog's one field ren
     act(() => result.current.setFieldValue("authMethod", "pat"));
     expect(result.current.authMethod).toBe("pat");
     expect(result.current.privateKey).toBe("");
-  });
-});
-
-describe("the form's first engine", () => {
-  test("is the picker's first engine, with that engine's port", () => {
-    expect(CONNECTION_FORM_DEFAULTS.type).toBe(CONNECTION_PICKER_ORDER[0] as DatabaseType);
-    expect(CONNECTION_FORM_DEFAULTS.port).toBe(CONNECTION_FORM[CONNECTION_FORM_DEFAULTS.type].defaultPort);
   });
 });

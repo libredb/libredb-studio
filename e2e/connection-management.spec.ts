@@ -27,18 +27,22 @@ test.describe("Connection Management", () => {
     const dialog = page.locator('[role="dialog"]');
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    // The driver BUTTON, not any text containing "PostgreSQL": the dialog also
-    // names the wire-compatible engines (#424), and three of their probed version
-    // strings mention PostgreSQL, so a substring locator matches four elements.
+    // The driver BUTTON, not any text containing "PostgreSQL": once an engine is
+    // chosen the dialog also names the wire-compatible engines (#424), and three of
+    // their probed version strings mention PostgreSQL, so a substring locator matches
+    // four elements.
     await expect(dialog.getByRole("button", { name: "PostgreSQL" })).toBeVisible({ timeout: 5000 });
   });
 
   test("connection modal has required fields", async ({ page }) => {
     await openConnectionDialog(page);
 
-    await expect(page.locator('[role="dialog"]')).toBeVisible({ timeout: 5000 });
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    // Should have host field with localhost default
+    // A new connection names no engine until one is chosen (M-91): PostgreSQL's form
+    // then has the host field with its localhost default.
+    await dialog.getByRole("button", { name: "PostgreSQL", exact: true }).click();
     await expect(page.locator('input[value="localhost"]').first()).toBeVisible();
   });
 

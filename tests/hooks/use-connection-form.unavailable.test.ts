@@ -4,7 +4,6 @@ import { describe, test, expect, mock } from "bun:test";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
-import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/connection-form";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -63,7 +62,8 @@ describe("useConnectionForm and an edit target whose type names no provider (FND
       typeId: "acmefoo",
       sentence: unknownTypeSentence("acmefoo"),
     });
-    expect(result.current.type).toBe(DEFAULT_CONNECTION_TYPE);
+    // The form keeps a new connection's state, which names no engine.
+    expect(result.current.type).toBeNull();
     expect(result.current.name).toBe("");
     expect(result.current.host).toBe("localhost");
   });

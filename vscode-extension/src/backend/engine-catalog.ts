@@ -3,7 +3,8 @@
 // client facts hold, a legacy engine's and an admitted package's alike. It reads only a record's id and its `client`,
 // constructs no provider and imports no engine table: the connection dialog's field vocabulary is the one Studio
 // table it reads, to refuse a field the dialog does not draw.
-import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import {
   CONNECTION_FIELD_DESCRIPTORS,
   type ConnectionField,
@@ -89,8 +90,9 @@ export function engineForm(record: EngineRecord): EngineForm {
 
 /**
  * The records of `engines`, the catalog the backend serves, whose location is external and, when `enabled` is not
- * null, whose id it holds, in the catalog's order: the enabled set the factory's refusal reads keeps an engine out here
- * too.
+ * null, whose id it holds, in the connection picker's order (`inPickerOrder`, docs/providers/CONTRACT.md, clause M-91),
+ * the order the web dialog lists them in: the enabled set the factory's refusal reads keeps an engine out here too. The
+ * paste formats are the web box's own phrase over every served record (`pasteFormatsText`), whatever is enabled.
  */
 export function engineCatalog(
   engines: ReadonlyMap<string, EngineRecord>,
@@ -98,9 +100,9 @@ export function engineCatalog(
 ): EngineCatalog {
   const allowed = enabled === null ? null : new Set(enabled);
   return {
-    engines: [...engines.values()]
+    engines: inPickerOrder(engines.values())
       .filter((record) => record.client.location === "external" && (allowed === null || allowed.has(record.id)))
       .map(engineForm),
-    pasteFormats: PASTE_FORMATS_TEXT,
+    pasteFormats: pasteFormatsText(engines.values()),
   };
 }

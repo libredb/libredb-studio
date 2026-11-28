@@ -1,0 +1,86 @@
+import { describe, expect, test } from "bun:test";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
+import type { EditableEngine } from "../../../helpers/package-catalog";
+import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { valueImportsOf } from "../../../helpers/value-import-closure";
+
+/** A declaration edit that names the engine `displayName`, and places it `location` when one is given. */
+function named(displayName: string, location?: "external" | "embedded"): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine as Record<string, unknown>).displayName = displayName;
+    if (location !== undefined) (engine as Record<string, unknown>).location = location;
+  };
+}
+
+const ids = (engines: readonly ClientEngine[]): string[] => engines.map((engine) => engine.id);
+
+describe("inPickerOrder", () => {
+  test("the picker lists external engines and then embedded ones, each by display name under the base-sensitivity collator, ties by id", () => {
+    // "alpha" and "Alpha" differ only in case, so the collator holds them equal and the ids decide; a code-unit sort
+    // would put "Zeta" before both. "ExampleDB" is the minimal manifest's own name, kept as it is.
+    const { client } = plantedClientCatalog(["acmezeta", "acmealphb", "acmealpha", "acmestore", "acmeexample"], [], {
+      acmezeta: named("Zeta"),
+      acmealphb: named("Alpha"),
+      acmealpha: named("alpha"),
+      acmestore: named("Aardvark", "embedded"),
+    });
+    const engines = [...client.engines];
+    const before = ids(engines);
+
+    const ordered = ids(inPickerOrder(engines));
+
+    const bundled = inPickerOrder(bundledClientCatalog().engines);
+    const bundledExternal = ids(bundled.filter((engine) => engine.client.location === "external"));
+    const etcd = bundledExternal.indexOf("etcd");
+    expect(bundledExternal[etcd + 1]).toBe("firestore");
+    expect(ordered).toEqual([
+      "acmealpha",
+      "acmealphb",
+      ...bundledExternal.slice(0, etcd + 1),
+      "acmeexample",
+      ...bundledExternal.slice(etcd + 1),
+      "acmezeta",
+      "acmestore",
+      "libredb",
+    ]);
+    // The same list given in reverse comes out the same, and the input is a list the order never changes.
+    expect(ids(inPickerOrder([...engines].reverse()))).toEqual(ordered);
+    expect(ids(engines)).toEqual(before);
+    expect(inPickerOrder([])).toEqual([]);
+  });
+
+  test("a package engine's place is its display name's: no manifest member places it", () => {
+    // Two engines whose declarations differ in their ids and their connection defaults, named so that the order of
+    // their names is the opposite of the order of their ids.
+    const differ = (displayName: string, port: number) => (engine: EditableEngine) => {
+      named(displayName)(engine);
+      (engine.connection.defaults as Record<string, unknown>).port = port;
+    };
+    const { client } = plantedClientCatalog(["acmeaaa", "acmezzz"], [], {
+      acmeaaa: differ("Zebra store", 1),
+      acmezzz: differ("Anchor store", 65535),
+    });
+    const ordered = ids(inPickerOrder(client.engines)).filter((id) => id.startsWith("acme"));
+    expect(ordered).toEqual(["acmezzz", "acmeaaa"]);
+    const swapped = plantedClientCatalog(["acmeaaa", "acmezzz"], [], {
+      acmeaaa: differ("Anchor store", 65535),
+      acmezzz: differ("Zebra store", 1),
+    }).client;
+    expect(ids(inPickerOrder(swapped.engines)).filter((id) => id.startsWith("acme"))).toEqual(["acmeaaa", "acmezzz"]);
+  });
+
+  test("the bundled catalog in the picker's order starts with Apache Cassandra and ends with the one embedded engine", () => {
+    const ordered = inPickerOrder(bundledClientCatalog().engines);
+    expect(ordered[0]?.client.displayName).toBe("Apache Cassandra");
+    expect(ordered.at(-1)?.id).toBe("libredb");
+    const locations = ordered.map((engine) => engine.client.location);
+    expect(locations.filter((location) => location === "external")).toHaveLength(42);
+    expect(locations.slice(42)).toEqual(["embedded"]);
+  });
+
+  test("the order loads nothing", () => {
+    expect(valueImportsOf("src/lib/catalog/engine-order.ts")).toEqual([]);
+  });
+});

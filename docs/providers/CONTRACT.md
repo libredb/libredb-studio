@@ -480,6 +480,11 @@ A kind whose names the engine masks for machine readers, and a kind a maintenanc
 A workflow's tool rule, tool description and omission advice in an engine's agent text name only tools that workflow offers, as the SDK's vocabulary of each workflow's tools lists them, or the manifest is refused at that text's pointer.
 A declared MCP description is at most the SDK's bound and names the engines it serves through its `engines` part, or the manifest is refused at its pointer.
 
+### M-91 (normative): The engine picker's order is Studio's
+
+Studio lists the engines its catalog serves, the external ones and then the embedded ones, each by display name, and a manifest states no place in that order.
+A new connection names no engine until the person chooses one.
+
 ## Values
 
 A value crosses a JSON boundary, between a provider and the host or between two of the host's own hops, in one form: the value codec of `@libredb/provider-sdk/values`.

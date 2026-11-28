@@ -188,14 +188,22 @@ function getDefaultForm() {
     handleTestConnection: mock(async () => {}),
     handleConnect: mock(async () => {}),
     handlePasteConnectionString: mock(() => {}),
+    pasteFormats: "postgres://",
     dbTypes: [
       {
         value: "postgres",
         label: "PostgreSQL",
         icon: () => React.createElement("span", null, "PG"),
         color: "text-hue-blue",
+        location: "external",
       },
-      { value: "mysql", label: "MySQL", icon: () => React.createElement("span", null, "MY"), color: "text-hue-amber" },
+      {
+        value: "mysql",
+        label: "MySQL",
+        icon: () => React.createElement("span", null, "MY"),
+        color: "text-hue-amber",
+        location: "external",
+      },
     ],
     ...mockFormOverrides,
   });

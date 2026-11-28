@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
+import { inPickerOrder } from "@/lib/catalog/engine-order";
+import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { CONNECTION_FORM_URI_MODE, EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import {
   CONNECTION_FIELDS,
@@ -67,7 +68,9 @@ describe("engines/list's projection", () => {
     const { engines } = engineCatalog(LEGACY_ENGINES, null);
     assert.deepEqual(
       engines.map((form) => form.type),
-      [...LEGACY_ENGINES.values()].filter((record) => record.client.location === "external").map((record) => record.id),
+      inPickerOrder(LEGACY_ENGINES.values())
+        .filter((record) => record.client.location === "external")
+        .map((record) => record.id),
     );
     assert.equal(engines.length, EXTERNAL_DATABASE_TYPES.length);
     for (const type of EXTERNAL_DATABASE_TYPES) {
@@ -80,11 +83,19 @@ describe("engines/list's projection", () => {
   it("a package engine of the served catalog is listed with its declared form", () => {
     const { engines: served } = plantedPackageCatalog();
     const { engines } = engineCatalog(served, null);
+    // Listed in its display name's place among the bundled engines, as the web picker lists it (M-91).
+    const types = engines.map((form) => form.type);
     assert.deepEqual(
-      engines.map((form) => form.type),
-      [...engineCatalog(LEGACY_ENGINES, null).engines.map((form) => form.type), PACKAGE_ENGINE],
+      types,
+      inPickerOrder(served.values())
+        .filter((record) => record.client.location === "external")
+        .map((record) => record.id),
     );
-    assert.deepEqual(engines.at(-1), {
+    assert.deepEqual(
+      types.filter((type) => type !== PACKAGE_ENGINE),
+      engineCatalog(LEGACY_ENGINES, null).engines.map((form) => form.type),
+    );
+    assert.deepEqual(engines[types.indexOf(PACKAGE_ENGINE)], {
       type: PACKAGE_ENGINE,
       label: PACKAGE_FORM.displayName,
       defaultHost: null,
@@ -144,34 +155,44 @@ describe("engines/list's projection", () => {
     assert.throws(() => engineForm(record), new Error("PostgreSQL declares no placement for authSource"));
   });
 
-  it("offers the four v0 engines in the catalog's order when the channel enables them (criterion 2)", () => {
+  it("offers the four v0 engines in the picker's order when the channel enables them (criterion 2)", () => {
     assert.deepEqual(
       engineCatalog(LEGACY_ENGINES, V0).engines.map((e) => [e.type, e.label]),
       [
         ["mongodb", "MongoDB"],
-        ["mssql", "SQL Server"],
         ["mysql", "MySQL"],
         ["postgres", "PostgreSQL"],
+        ["mssql", "SQL Server"],
       ],
     );
   });
 
   it("names the formats the paste box reads, the web box's own list, whatever engines are enabled", () => {
-    assert.equal(engineCatalog(LEGACY_ENGINES, V0).pasteFormats, PASTE_FORMATS_TEXT);
-    assert.equal(engineCatalog(LEGACY_ENGINES, null).pasteFormats, PASTE_FORMATS_TEXT);
-    assert.ok(PASTE_FORMATS_TEXT.startsWith("postgres://, "));
+    const formats = pasteFormatsText(LEGACY_ENGINES.values());
+    assert.equal(engineCatalog(LEGACY_ENGINES, V0).pasteFormats, formats);
+    assert.equal(engineCatalog(LEGACY_ENGINES, null).pasteFormats, formats);
+    assert.ok(formats.startsWith("sc://, clickhouse://, "));
   });
 
-  it("keeps the catalog's order whatever order the enabled list has", () => {
+  it("keeps the picker's order whatever order the enabled list has", () => {
     assert.deepEqual(
       engineCatalog(LEGACY_ENGINES, ["postgres", "mongodb"]).engines.map((e) => e.type),
       ["mongodb", "postgres"],
     );
+    assert.deepEqual(
+      engineCatalog(LEGACY_ENGINES, ["mssql", "mysql"]).engines.map((e) => e.type),
+      ["mysql", "mssql"],
+    );
   });
 
-  it("offers every external engine, in the catalog's order, when no list is set (criterion 2)", () => {
+  it("offers every external engine, in the picker's order, when no list is set (criterion 2)", () => {
     const types = engineCatalog(LEGACY_ENGINES, null).engines.map((e) => e.type);
-    assert.deepEqual(types, [...EXTERNAL_DATABASE_TYPES]);
+    assert.deepEqual(
+      types,
+      inPickerOrder(LEGACY_ENGINES.values())
+        .filter((record) => record.client.location === "external")
+        .map((record) => record.id),
+    );
     assert.equal(types.includes("libredb"), false);
   });
 

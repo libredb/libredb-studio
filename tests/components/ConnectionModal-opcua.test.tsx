@@ -77,6 +77,8 @@ describe("the OPC UA entry in the connection dialog", () => {
 
   test("an endpoint the reader typed survives a change of engine", () => {
     render(<ConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
+    // A new connection names no engine until one is chosen (M-91): the endpoint is typed into PostgreSQL's Host box.
+    fireEvent.click(screen.getByRole("button", { name: "PostgreSQL" }));
     const host = () => document.getElementById("host") as HTMLInputElement;
     fireEvent.change(host(), { target: { value: "plc.example.net" } });
 

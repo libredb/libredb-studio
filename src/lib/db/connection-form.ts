@@ -34,7 +34,6 @@ import {
   type FieldPlacement,
   type PlaceableField,
 } from "@/lib/db/connection-fields";
-import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { CREDENTIAL_WARNINGS, type CredentialWarning } from "@/lib/db/credential-warnings";
 import { BUNDLED_CONNECTION_FORMS } from "@/lib/db/engine-catalog/connection-form.generated";
 import type { ConnectionFormEntry } from "@/lib/db/engine-catalog/projection";
@@ -565,65 +564,6 @@ export const RABBITMQ_FIELD_HINTS: Readonly<Partial<Record<ConnectionField, stri
   "rabbitmq",
   "fieldHints",
 );
-
-/** The engine a new connection opens on, the picker's first; the form hook holds it rather than spelling a type id. */
-export { DEFAULT_CONNECTION_TYPE };
-
-/**
- * The order the connection dialog's engine picker offers the engines in, for display (the dialog renders them as a
- * two-column grid).
- *
- * It covers the whole `DatabaseType` union, because the same form edits saved connections, so an omitted type leaves
- * the picker with nothing selected. An engine missing from this list cannot be created at all, and the compiler cannot
- * see the omission: the array is typed `readonly DatabaseType[]`, and every subset of a union satisfies that. So
- * registering an engine everywhere else is not enough; it has to be named here too.
- * tests/unit/lib/db/connection-form.test.ts enforces the coverage.
- */
-export const CONNECTION_PICKER_ORDER: readonly DatabaseType[] = Object.freeze([
-  DEFAULT_CONNECTION_TYPE,
-  "mysql",
-  "sqlite",
-  "oracle",
-  "mssql",
-  "mongodb",
-  "couchbase",
-  "redis",
-  "libredb",
-  "clickhouse",
-  "druid",
-  "elasticsearch",
-  "opensearch",
-  "trino",
-  "cassandra",
-  "libsql",
-  "duckdb",
-  "prometheus",
-  "kafka",
-  "etcd",
-  "db2",
-  "neo4j",
-  "milvus",
-  "qdrant",
-  "influxdb",
-  "influxdb3",
-  "oxia",
-  "databend",
-  "bigquery",
-  "s3",
-  "kubernetes",
-  "mqtt",
-  "firestore",
-  "rabbitmq",
-  "snowflake",
-  "opcua",
-  "snmp",
-  "sparkplug",
-  "spark",
-  "mtconnect",
-  "modbus",
-  "netconf",
-  "weaviate",
-]);
 
 /**
  * Whether the dialog offers the SSL / TLS panel: false only where the entry declares `showSslPanel: false`. The entry is

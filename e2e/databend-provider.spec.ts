@@ -85,17 +85,18 @@ test.describe("Databend in the connection dialog", () => {
 
   test("a jdbc:databend:// paste is refused with its sentence and fills nothing", async ({ page }) => {
     const dialog = await openDialog(page);
-    const host = await dialog.locator("#host").inputValue();
-    const port = await dialog.locator("#port").inputValue();
+    // A new connection names no engine until one is chosen (M-91), so the paste lands on the engine prompt.
+    await expect(dialog.locator("#engine-prompt")).toBeVisible();
     await paste(page, JDBC_URL);
     const result = dialog.getByTestId("connection-test-result");
     await expect(result).toHaveText(DATABEND_DSN_REFUSALS.jdbc);
     await expect(result).toHaveAttribute("data-tone", "error");
-    // The type did not switch, so no Warehouse box, Host and Port keep what they held, and the paste keeps its text to
-    // be corrected.
+    // No engine was chosen, so the prompt stays and no Host, Port or Warehouse box is drawn, and the paste keeps its
+    // text to be corrected.
+    await expect(dialog.locator("#engine-prompt")).toBeVisible();
+    await expect(dialog.locator("#host")).toHaveCount(0);
+    await expect(dialog.locator("#port")).toHaveCount(0);
     await expect(dialog.locator("#warehouse")).toHaveCount(0);
-    await expect(dialog.locator("#host")).toHaveValue(host);
-    await expect(dialog.locator("#port")).toHaveValue(port);
     await expect(dialog.getByPlaceholder(/databend:\/\//)).toHaveValue(JDBC_URL);
   });
 
