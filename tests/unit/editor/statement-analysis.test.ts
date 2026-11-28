@@ -1,5 +1,4 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { statementRefusal, vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
@@ -8,22 +7,17 @@ import {
   confirmationVerdict,
   escalatedAsk,
   type OffsetRange,
-  runsAsScript,
   type StatementAnalysis,
   type StatementAnalysisInput,
   type StatementRoute,
   TYPED_NAME_MISSING_REFUSAL,
   type TypedConfirmation,
   typedConfirmationExpected,
-  typedConfirmationFor,
 } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import type { GateGrants } from "@/lib/db/statement-language-row";
 import {
   grantsWithoutGrammarDefect,
-  hasUnreadableRun,
-  isDangerousQuery,
-  readingOfType,
   type StatementReading,
   statementAsks,
   unreadableRun,
@@ -33,6 +27,15 @@ import { cursorTarget, RunTargetRangeError, selectionTarget } from "@/lib/sql/ru
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import type { DatabaseType } from "@/lib/types";
 import type { GrammarFacts } from "@libredb/provider-sdk/manifest";
+import {
+  hasUnreadableRun,
+  isDangerousQuery,
+  readingOfType,
+  runsAsScript,
+  statementRefusal,
+  typedConfirmationFor,
+  vocabularyTypedConfirmation,
+} from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";

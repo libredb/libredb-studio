@@ -2,16 +2,16 @@ import { afterEach, describe, test, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
 import {
-  NON_SQL_DESTRUCTIVE_VOCABULARY,
   consoleTextByteLimit,
+  isDangerousQuery,
   statementRefusal,
   typeStatementLanguageRow,
   vocabularySendsToModel,
   vocabularyTypedConfirmation,
-} from "@/lib/db/destructive-commands";
+} from "../../helpers/browser-gate-by-type";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { etcdTypedConfirmation } from "@/lib/db/providers/keyvalue/etcd/guard";
@@ -29,8 +29,23 @@ import { MILVUS_CONSOLE } from "@/lib/db/providers/vector/milvus/routes";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { QDRANT_CONSOLE } from "@/lib/db/providers/vector/qdrant/routes";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
+import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { readsSqlText } from "@/lib/sql/grammar";
 import type { DatabaseType } from "@/lib/types";
+import * as browserGate from "@/lib/db/destructive-commands";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import {
+  hasUnreadableRun as entryHasUnreadableRun,
+  isDangerousQuery as entryIsDangerousQuery,
+  readingOfEngine,
+  readingOfRecord,
+  statementAsks,
+  unreadableRun,
+} from "@/lib/sql/dangerous-query";
+import { rowRefusal, rowTextByteLimit } from "@/lib/db/statement-language-row";
+import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
+import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
+import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
@@ -1175,5 +1190,129 @@ describe("a type outside the union (FND-1)", () => {
     expect(vocabularyTypedConfirmation("etcd", "del /App/ --prefix")).toEqual(
       etcdTypedConfirmation("del /App/ --prefix"),
     );
+  });
+});
+
+describe("the browser's gate on an engine's catalog entry", () => {
+  test("the browser's gate compiles a package engine's row from its entry's confirmation part", () => {
+    const planted = plantedGateCatalog();
+    const entry = planted.entry("language");
+    const server = readingOfRecord(planted.record("language"));
+    // The row's loosening claims count as the entry's grants grant them: the register row reviewed the language data.
+    expect([entry.grants.decidesAlone, entry.grants.readsSqlText]).toEqual([true, false]);
+
+    const row = browserGate.engineStatementLanguageRow(entry);
+    if (row === null) throw new Error("a package engine whose entry carries a confirmation part has no row");
+    expect(Object.isFrozen(row)).toBe(true);
+    expect(browserGate.engineStatementLanguageRow(entry)).toBe(row);
+    expect([row.operations.size, row.decidesAlone, row.safetyAnalysis, rowTextByteLimit(row)]).toEqual([
+      0,
+      true,
+      false,
+      4096,
+    ]);
+
+    const over = "x".repeat(4097);
+    for (const statement of ["SELECT 1", "DELETE FROM t", "", "x".repeat(4096), over]) {
+      const at = statement.slice(0, 20);
+      expect([at, row.read(statement)]).toEqual([at, []]);
+      expect([at, entryIsDangerousQuery(statement, entry)]).toEqual([at, statementAsks(statement, server)]);
+      expect([at, entryHasUnreadableRun(statement, entry)]).toEqual([at, unreadableRun(statement, server)]);
+      expect([at, browserGate.statementRefusal(statement, entry)]).toEqual([at, rowRefusal(server.row, statement)]);
+      expect([at, browserGate.vocabularyTypedConfirmation(entry, statement)]).toEqual([at, undefined]);
+    }
+    // Every statement within the bound runs, as the server's verdict says, and the bound refuses past it.
+    expect(["SELECT 1", "DELETE FROM t", ""].map((statement) => entryIsDangerousQuery(statement, entry))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    expect(browserGate.statementRefusal(over, entry)).toBe(consoleTextOverLimit(over, 4096));
+    expect(browserGate.consoleTextByteLimit(entry)).toBe(rowTextByteLimit(server.row));
+    expect(browserGate.vocabularySendsToModel(entry)).toBe(false);
+    expect(server.row?.safetyAnalysis).toBe(false);
+  });
+
+  test("an engine with no granted language is read by Studio's default", () => {
+    const planted = plantedGateCatalog();
+    for (const role of ["languageNoRow", "sql"] as const) {
+      const entry = planted.entry(role);
+      const server = readingOfRecord(planted.record(role));
+      const reading = readingOfEngine(entry);
+      expect([role, reading.grammar, reading.grants.reviewedGrammar]).toEqual([role, null, false]);
+      for (const statement of ["SELECT 1", "DELETE FROM t", "", "SELECT 'abc"]) {
+        const at = [role, statement];
+        expect([...at, entryIsDangerousQuery(statement, entry)]).toEqual([...at, true]);
+        expect([...at, entryIsDangerousQuery(statement, entry)]).toEqual([...at, statementAsks(statement, server)]);
+        expect([...at, entryHasUnreadableRun(statement, entry)]).toEqual([...at, false]);
+        expect([...at, entryHasUnreadableRun(statement, entry)]).toEqual([...at, unreadableRun(statement, server)]);
+      }
+    }
+    // The language engine's row is still read for what restricts: its bound refuses past 4,096 bytes, as on the server.
+    const languageNoRow = planted.entry("languageNoRow");
+    const over = "x".repeat(4097);
+    expect(browserGate.statementRefusal(over, languageNoRow)).toBe(consoleTextOverLimit(over, 4096));
+    expect(browserGate.statementRefusal(over, languageNoRow)).toBe(
+      rowRefusal(planted.record("languageNoRow").statementLanguageRow, over),
+    );
+    expect(browserGate.engineStatementLanguageRow(planted.entry("sql"))).toBeNull();
+  });
+
+  test("a code row is read from the table on each call and a row compiled from an entry once per entry", () => {
+    const catalog = bundledClientCatalog();
+    const standIn = servedEngine(catalog, STAND_IN_TYPE);
+    expect(browserGate.engineStatementLanguageRow(standIn)).toBeNull();
+    const remove = installStandInVocabulary({ maxTextBytes: 8 });
+    try {
+      // Installed after a first read of the same entry, the code row is read.
+      expect(browserGate.engineStatementLanguageRow(standIn)).toBe(
+        NON_SQL_DESTRUCTIVE_VOCABULARY[STAND_IN_TYPE] as DestructiveVocabulary,
+      );
+      expect(browserGate.consoleTextByteLimit(standIn)).toBe(8);
+    } finally {
+      remove();
+    }
+    expect(browserGate.engineStatementLanguageRow(standIn)).toBeNull();
+
+    // The bundled entry carrying a confirmation part: compiled once per entry object.
+    const declaring = catalog.engines.filter((engine) => engine.client.languageConfirmation !== null);
+    expect(declaring.length).toBeGreaterThan(0);
+    for (const entry of declaring) {
+      const row = browserGate.engineStatementLanguageRow(entry);
+      expect(row).not.toBeNull();
+      expect(browserGate.engineStatementLanguageRow(entry)).toBe(row);
+      const again = servedEngine(bundledClientCatalog(), entry.id);
+      const other = browserGate.engineStatementLanguageRow(again);
+      expect(other).not.toBe(row);
+      expect([entry.id, other?.decidesAlone, rowTextByteLimit(other ?? null)]).toEqual([
+        entry.id,
+        row?.decidesAlone,
+        rowTextByteLimit(row),
+      ]);
+    }
+  });
+
+  test("an entry carrying a confirmation part for an id Studio holds a code row for is refused as a host defect, by name", () => {
+    const standIn = servedEngine(bundledClientCatalog(), STAND_IN_TYPE);
+    const crafted = {
+      ...standIn,
+      client: {
+        ...standIn.client,
+        languageConfirmation: { name: ACME_LANGUAGE_DATA.name, confirmation: ACME_LANGUAGE_DATA.confirmation },
+      },
+    };
+    // Without a code row, the part compiles.
+    expect(browserGate.engineStatementLanguageRow(crafted)?.decidesAlone).toBe(true);
+    const remove = installStandInVocabulary({});
+    try {
+      expect(() => browserGate.engineStatementLanguageRow(crafted)).toThrow(
+        `The engine "${STAND_IN_TYPE}" declares its statement language as data and Studio also holds a code row for it: a host defect`,
+      );
+      expect(() => entryIsDangerousQuery("SELECT 1", crafted)).toThrow(
+        `The engine "${STAND_IN_TYPE}" declares its statement language as data`,
+      );
+    } finally {
+      remove();
+    }
   });
 });

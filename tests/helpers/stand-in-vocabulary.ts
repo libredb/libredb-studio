@@ -6,8 +6,9 @@ import type { DatabaseType } from "@/lib/types";
  * A confirmation-gate vocabulary row of a test's own, under the type id `STAND_IN_TYPE`.
  *
  * A row of `NON_SQL_DESTRUCTIVE_VOCABULARY` is the only input the browser's readers of the gate's `typedConfirmation`
- * and `safetyAnalysis` fields, `QuerySafetyDialog`, and the editor's `refuse` and `maxTextBytes` readers take by type
- * (#1089; Milvus's and Qdrant's rows are the shipped rows that declare the last two). So a test installs one here,
+ * and `safetyAnalysis` fields, `QuerySafetyDialog`, and the editor's `refuse` and `maxTextBytes` readers take for an
+ * engine whose catalog entry carries no confirmation part: they read it under the entry's id on each call
+ * (`engineStatementLanguageRow`; #1089; Milvus's and Qdrant's rows are the shipped rows that declare the last two). So a test installs one here,
  * which pins each rule apart from any shipped vocabulary row, and removes it when it ends; a test of a server reader,
  * which reads the engine's record and never this table, hands the same row on a record instead
  * (`tests/helpers/stand-in-record.ts`); the texts it is handed are read under Trino's grammar, as
@@ -19,7 +20,7 @@ import type { DatabaseType } from "@/lib/types";
  * and describe("the real qdrant row") of `tests/hooks/use-query-execution.test.ts`.
  *
  * The row declares `decidesAlone: true`, and Trino's register row does not grant that claim (`decidesAlone` of
- * `legacyEngineGrants` in src/lib/db/claim-grants.ts), so the gate reads the stand-in's texts as SQL under Trino's
+ * `legacyEngineGrants` in src/lib/db/claim-grants.ts, which its catalog entry's grants carry), so the gate reads the stand-in's texts as SQL under Trino's
  * grammar as well as through the row. A stand-in text is therefore one that holds no SQL write; a test that needs the
  * row to be the whole answer uses a shipped row, and the stand-in's claim is never granted in the register.
  */

@@ -16,11 +16,11 @@ import { useReturnFocus } from "@/hooks/use-return-focus";
 import { QUERY_SAFETY_ANALYSIS_TIMEOUT_MS } from "@/lib/llm/query-safety";
 import { cn } from "@/lib/utils";
 import { vocabularySendsToModel, vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
+import { engineOf, engineRefusal } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { type TypedConfirmation, typedConfirmationExpected } from "@/lib/editor/statement-analysis";
 import { hasUnreadableRun } from "@/lib/sql/dangerous-query";
-import { typeIdRefusal } from "@/lib/db/type-id";
 import { unavailableConnectionNotice } from "@/lib/connection-availability";
-import type { DatabaseType } from "@/lib/types";
 
 // The gate lives in `@/lib/sql/dangerous-query` so the VS Code extension's child, which bundles no component, asks
 // the same question; both names stay importable from here.
@@ -45,9 +45,10 @@ interface QuerySafetyDialogProps {
   query: string;
   schemaContext: string;
   /**
-   * The type id of the connection the statement is about to run on, as a plain string because this dialog is
-   * published. Omitted, the statement is read as with no connection open. A value that is not exactly a type id, the
-   * empty string and `null` included, is refused by name (FND-1): the dialog draws the Connection unavailable notice in
+   * The type of the connection the statement is about to run on, an engine id of the page's engine catalog, as a plain
+   * string because this dialog is published. Omitted, the statement is read as with no connection open. A value that
+   * names no engine the catalog serves, the empty string and `null` included, is refused by name (FND-1, or the
+   * server's sentence for an engine only refused packages name): the dialog draws the Connection unavailable notice in
    * place of the analysis, sends nothing to be analysed and keeps Execute disabled.
    */
   databaseType?: string;
@@ -192,9 +193,12 @@ export function QuerySafetyDialog({
   // Radix hands focus back only to an AlertDialogTrigger, and the editor opens this dialog without
   // one, so the dialog keeps what had focus when it opened and puts focus back there on close.
   const returnFocus = useReturnFocus();
-  // Why `databaseType` is refused, or null for a type id and for no type at all (FND-1). Every reader below checks it
-  // first, so a refused value never reaches a grammar or a vocabulary table.
-  const typeRefusal = databaseType === undefined ? null : typeIdRefusal(databaseType);
+  // Why `databaseType` is refused, or null for an engine the page's catalog serves and for no type at all (FND-1, and
+  // the server's sentence for an engine only refused packages name). Every reader below checks it first and reads the
+  // served engine's catalog entry, so a refused value never reaches a grammar or a statement language row.
+  const catalog = useEngineCatalog();
+  const typeRefusal = databaseType === undefined ? null : engineRefusal(catalog, databaseType);
+  const engine = databaseType === undefined ? undefined : (engineOf(catalog, databaseType) ?? undefined);
   const refusalNotice =
     typeRefusal === null ? null : unavailableConnectionNotice({ name: connectionName }, typeRefusal.sentence);
 
@@ -205,9 +209,9 @@ export function QuerySafetyDialog({
    * Recomputed here rather than passed in: the gate is a pure function of the text
    * and the dialect, both of which this component already has, and a new required
    * prop would be a breaking change for the published package. `databaseType`
-   * arrives as a plain string from the host application, and a value that is not one
-   * of the types this project knows is refused before the gate reads it (FND-1), so
-   * only a type id or no type at all reaches it.
+   * arrives as a plain string from the host application, and a value that names no
+   * engine of the page's catalog is refused before the gate reads it (FND-1), so only
+   * a served engine's catalog entry or no connection at all reaches it.
    *
    * Memoised because the analysis stream re-renders this component per chunk while
    * the query text does not change, and the scan is linear in that text.
@@ -216,8 +220,8 @@ export function QuerySafetyDialog({
    * false where the text is not SQL, which this notice must never call unreadable.
    */
   const unreadableRun = useMemo(
-    () => typeRefusal === null && hasUnreadableRun(query, databaseType as DatabaseType | undefined),
-    [query, databaseType, typeRefusal],
+    () => typeRefusal === null && hasUnreadableRun(query, engine),
+    [query, engine, typeRefusal],
   );
 
   // What this engine's vocabulary asks the person to type before the statement runs, read from the table the gate
@@ -233,11 +237,11 @@ export function QuerySafetyDialog({
         : { expected };
     }
     if (typeRefusal !== null) return undefined;
-    const ask = vocabularyTypedConfirmation(databaseType as DatabaseType | undefined, query);
+    const ask = vocabularyTypedConfirmation(engine, query);
     if (ask === undefined) return undefined;
     const expected = typedConfirmationExpected(ask, connectionName);
     return ask.type === "connection-name" ? { targets: ask.targets, expected } : { expected };
-  }, [query, databaseType, typeRefusal, typedConfirmation, connectionName]);
+  }, [query, engine, typeRefusal, typedConfirmation, connectionName]);
   const typedExpected = typedAsk?.expected;
   // Proceed waits for the analysis and for an exact match, and a refusal in place of the field is never a match,
   // whatever was typed before it replaced the field. The wait for the analysis is bounded: Skip ends it at once and
@@ -246,7 +250,7 @@ export function QuerySafetyDialog({
   const proceedBlocked =
     typeRefusal !== null || isAnalyzing || (typedAsk !== undefined && (typedExpected === undefined || !typedMatches));
   // False keeps the statement on this device (#1089, E10), and a refused type sends nothing either.
-  const sendsToModel = typeRefusal === null && vocabularySendsToModel(databaseType as DatabaseType | undefined);
+  const sendsToModel = typeRefusal === null && vocabularySendsToModel(engine);
 
   // Declared above the effect that calls it: react-compiler
   // (react-hooks/immutability) rejects reading a `const` binding from a position

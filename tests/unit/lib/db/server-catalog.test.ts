@@ -80,10 +80,12 @@ import type { EngineDeclaration, GrammarFacts, StatementLanguageData } from "@li
 import {
   codeStatementLanguageRow,
   consoleTextByteLimit,
-  typeStatementLanguageRow,
+  engineStatementLanguageRow,
 } from "@/lib/db/destructive-commands";
-import { rowTextByteLimit } from "@/lib/db/statement-language-row";
-import { readingOfRecord, readingOfType } from "@/lib/sql/dangerous-query";
+import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
+import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
@@ -542,25 +544,37 @@ describe("one engine record for every engine", () => {
 
   test("an engine record offers no statementVocabulary and no consoleTextBound; its console bound is its statement language row's", () => {
     // A legacy record holds its type's row, compiled from its declared data or Studio's code row of its id, and the
-    // gate reads it as the reading of the type: a code row by identity, a compiled row as an equal copy.
+    // browser reads the engine's catalog entry as the record: a code row by identity, a compiled row with the same
+    // answers, the same grammar, the same gate grants and the same explain reading.
+    const catalog = bundledClientCatalog();
     for (const id of declaredIds()) {
       assertDatabaseType(id);
       const type: DatabaseType = id;
       const engine = servedRecord(id);
+      const entry = servedEngine(catalog, id);
       expect(engine.offers).not.toHaveProperty("statementVocabulary");
       expect(engine.offers).not.toHaveProperty("consoleTextBound");
-      expect([id, engine.statementLanguageRow]).toEqual([id, typeStatementLanguageRow(type)]);
+      const browserRow = engineStatementLanguageRow(entry);
       if (codeStatementLanguageRow(type) !== null) {
-        expect(engine.statementLanguageRow).toBe(typeStatementLanguageRow(type));
+        expect(engine.statementLanguageRow).toBe(browserRow);
       }
-      expect([id, rowTextByteLimit(engine.statementLanguageRow)]).toEqual([id, consoleTextByteLimit(type)]);
+      expect([id, engine.statementLanguageRow === null]).toEqual([id, browserRow === null]);
+      expect([id, rowTextByteLimit(engine.statementLanguageRow)]).toEqual([id, consoleTextByteLimit(entry)]);
       expect(engine.explainReading).toBe("declared");
       const byRecord = readingOfRecord(engine);
-      const byType = readingOfType(type);
-      expect(Object.keys(byRecord).sort()).toEqual(Object.keys(byType).sort());
-      for (const member of Object.keys(byType) as (keyof typeof byType)[]) {
-        if (member === "row") continue;
-        expect([id, member, byRecord[member] === byType[member]]).toEqual([id, member, true]);
+      const byEntry = readingOfEngine(entry);
+      expect(Object.keys(byRecord).sort()).toEqual(Object.keys(byEntry).sort());
+      expect([id, byEntry.engine, byEntry.explainReading]).toEqual([id, byRecord.engine, byRecord.explainReading]);
+      expect([id, byEntry.grammar === byRecord.grammar]).toEqual([id, true]);
+      for (const member of ["reviewedGrammar", "readsSqlText", "confirmExemptForms", "decidesAlone"] as const) {
+        expect([id, member, byEntry.grants[member]]).toEqual([id, member, byRecord.grants[member]]);
+      }
+      for (const statement of ["SELECT 1", "DELETE FROM t", "SELECT 'abc", "", "x".repeat(70_000)]) {
+        const at = [id, statement.slice(0, 20)];
+        expect([...at, statementAsks(statement, byEntry)]).toEqual([...at, statementAsks(statement, byRecord)]);
+        expect([...at, unreadableRun(statement, byEntry)]).toEqual([...at, unreadableRun(statement, byRecord)]);
+        expect([...at, rowTypedAsk(byEntry.row, statement)]).toEqual([...at, rowTypedAsk(byRecord.row, statement)]);
+        expect([...at, rowRefusal(byEntry.row, statement)]).toEqual([...at, rowRefusal(byRecord.row, statement)]);
       }
     }
 

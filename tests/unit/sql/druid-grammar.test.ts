@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isDangerousQuery } from "@/components/QuerySafetyDialog";
+import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { analyzeQuery, applyQueryLimit } from "@/lib/db/utils/query-limiter";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
 import { DEFAULT_SQL_GRAMMAR, hashRunIsAmbiguous } from "@libredb/provider-sdk/sql";

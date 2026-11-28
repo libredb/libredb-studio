@@ -1,8 +1,39 @@
 import { describe, expect, test } from "bun:test";
-import { hasUnreadableRun, isDangerousQuery } from "@/lib/sql/dangerous-query";
+import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
+import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { findCodeWord } from "@/lib/sql/words";
 import type { DatabaseType } from "@/lib/types";
+import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
+import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
+import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
+
+/**
+ * The statements the browser's reading of an engine's entry is compared on with the reading of its record: a read,
+ * each kind of write, a write after a comment and in a later statement, an unclosed literal, a lone carriage return in
+ * a line comment, an empty text, commands and documents of the engines whose text is not SQL, a key spelled like SQL, a
+ * text the etcd row asks a typed confirmation of, and a text past every console bound a row states.
+ */
+const GATE_CORPUS: readonly string[] = [
+  "SELECT 1",
+  "DELETE FROM t",
+  "DROP TABLE t",
+  "UPDATE t SET a = 1",
+  "-- cleanup\nDELETE FROM t",
+  "SELECT 1; DELETE FROM t",
+  "EXPLAIN ANALYZE DELETE FROM t",
+  "SELECT 'abc",
+  "SELECT 1 -- note\rDELETE FROM t",
+  "",
+  "FLUSHALL",
+  "GET delete",
+  '{"collection":"users","operation":"deleteMany","filter":{}}',
+  '{"name":"delete","limit":50}',
+  "del /App/ --prefix",
+  "x".repeat(70_000),
+];
 
 /**
  * The confirmation gate's own module, `src/lib/sql/dangerous-query.ts`.
@@ -203,4 +234,78 @@ describe("isDangerousQuery's cost grows with its text and no faster", () => {
     },
     ROUNDS_TIMEOUT_MS,
   );
+});
+
+describe("the browser's reading of an engine's catalog entry", () => {
+  test("the browser's reading of every bundled engine's entry answers each statement as the reading of its record", () => {
+    const catalog = bundledClientCatalog();
+    expect(catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys()]);
+    for (const entry of catalog.engines) {
+      const record = LEGACY_ENGINES.get(entry.id);
+      if (record === undefined) throw new Error(`the legacy adapter serves no ${entry.id}`);
+      const browser = readingOfEngine(entry);
+      const server = readingOfRecord(record);
+      expect([entry.id, browser.engine, browser.explainReading]).toEqual([
+        entry.id,
+        server.engine,
+        server.explainReading,
+      ]);
+      expect([entry.id, browser.grammar]).toEqual([entry.id, server.grammar]);
+      const { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone } = server.grants;
+      expect([entry.id, browser.grants]).toEqual([
+        entry.id,
+        { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone },
+      ]);
+      for (const statement of GATE_CORPUS) {
+        const at = [entry.id, statement.slice(0, 40)];
+        expect([...at, statementAsks(statement, browser)]).toEqual([...at, statementAsks(statement, server)]);
+        expect([...at, unreadableRun(statement, browser)]).toEqual([...at, unreadableRun(statement, server)]);
+        expect([...at, rowTypedAsk(browser.row, statement)]).toEqual([...at, rowTypedAsk(server.row, statement)]);
+        expect([...at, rowRefusal(browser.row, statement)]).toEqual([...at, rowRefusal(server.row, statement)]);
+      }
+      expect([entry.id, rowTextByteLimit(browser.row), browser.row?.safetyAnalysis]).toEqual([
+        entry.id,
+        rowTextByteLimit(server.row),
+        server.row?.safetyAnalysis,
+      ]);
+      expect(browser.row).toBe(engineStatementLanguageRow(entry));
+    }
+  });
+
+  test("a package engine's reading in the browser holds no grammar, and asks about every statement its server reading asks about", () => {
+    const planted = plantedGateCatalog();
+    // A grammar its register row reviewed, and one its row did not review whose declaration claims its text is not SQL.
+    expect(planted.record("sqlReviewed").grants.reviewedGrammar).toBe(true);
+    expect(planted.record("sqlLoose").grants.reviewedGrammar).toBe(false);
+    for (const role of ["sqlReviewed", "sqlLoose", "sql", "language", "languageNoRow"] as const) {
+      const reading = readingOfEngine(planted.entry(role));
+      // The server holds the declared grammar of a SQL engine; the browser holds none of any package engine.
+      expect([role, reading.grammar, reading.grants.reviewedGrammar, reading.grants.confirmExemptForms]).toEqual([
+        role,
+        null,
+        false,
+        [],
+      ]);
+      expect([role, reading.explainReading]).toEqual([role, "either"]);
+    }
+    expect(planted.record("sqlReviewed").statementGrammar).not.toBeNull();
+
+    // The unreviewed engine: the browser's verdict is the server's, statement by statement.
+    const loose = readingOfEngine(planted.entry("sqlLoose"));
+    const looseServer = readingOfRecord(planted.record("sqlLoose"));
+    for (const statement of GATE_CORPUS) {
+      const at = statement.slice(0, 40);
+      expect([at, statementAsks(statement, loose)]).toEqual([at, statementAsks(statement, looseServer)]);
+      expect([at, unreadableRun(statement, loose)]).toEqual([at, unreadableRun(statement, looseServer)]);
+    }
+
+    // The reviewed engine: the browser asks wherever the server asks, and about the reads the server runs too.
+    const reviewed = readingOfEngine(planted.entry("sqlReviewed"));
+    const reviewedServer = readingOfRecord(planted.record("sqlReviewed"));
+    for (const statement of GATE_CORPUS) {
+      expect([statement.slice(0, 40), statementAsks(statement, reviewed)]).toEqual([statement.slice(0, 40), true]);
+    }
+    expect(statementAsks("SELECT 1", reviewedServer)).toBe(false);
+    expect(statementAsks("DELETE FROM t", reviewedServer)).toBe(true);
+  });
 });

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import * as root from "@/lib/db/providers/objectstore/s3/constants";
 import * as consoleConstants from "@/lib/db/providers/objectstore/s3/console/constants";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import { consoleTextByteLimit } from "@/lib/db/destructive-commands";
+import { consoleTextByteLimit } from "../../../helpers/browser-gate-by-type";
 import { S3_MAX_TEXT_BYTES } from "@/lib/db/providers/objectstore/s3/console/constants";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");

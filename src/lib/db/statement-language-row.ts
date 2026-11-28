@@ -63,9 +63,10 @@ function compiledRow(engine: string, data: ConfirmationPart): DestructiveVocabul
  * whose language is still a module of Studio's (`codeStatementLanguageRow` in `./destructive-commands.ts`); else null,
  * where the engine's statements are SQL or it states no SQL text.
  *
- * The legacy composer hands its declared data, projected, and Studio's code row of its id; the package composer, no code
- * row; the browser's gate, the confirmation part the engine's catalog entry carries (`engineStatementLanguageRow` in
- * `./destructive-commands.ts`). What the row's claims count for is the engine's grants (`rowDecidesAlone`).
+ * The legacy composer hands its declared data, projected, and Studio's code row of its id; the package composer, no
+ * code row; the browser's gate, the confirmation part the engine's catalog entry carries
+ * (`engineStatementLanguageRow` in `./destructive-commands.ts`). What the row's claims count for is the engine's grants
+ * (`rowDecidesAlone`).
  *
  * @throws {Error} Naming the engine, a host defect, where both are present: Studio holds a code row only for an engine
  * whose declaration states no data. Naming the engine and the kind, for a reader kind core does not hold.

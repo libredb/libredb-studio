@@ -423,7 +423,8 @@ export function useQueryExecution({
   }
 
   const { toast } = useToast();
-  // The active connection's engine facts (its commit keyword, its history mask) are read from its entry here.
+  // The active connection's engine facts (its commit keyword, its history mask, its confirmation gate) are read from its
+  // entry here.
   const engineCatalog = useEngineCatalog();
 
   // Unified executeQuery — handles both normal and force (skipSafety) execution
@@ -464,7 +465,8 @@ export function useQueryExecution({
         toast({ title: "No Connection", description: "Select a connection first.", variant: "destructive" });
         return false;
       }
-      // The connection manager opens only a served engine's connection, so any other type is refused by name here.
+      // The connection manager opens only a served engine's connection, so any other type is refused by name here,
+      // with the server's error. The confirmation gate's readers below read the engine's entry.
       const engine = servedEngine(engineCatalog, activeConnection.type);
 
       // A statement this connection type's editor refuses never becomes a request and never enters history. The
@@ -477,7 +479,7 @@ export function useQueryExecution({
       // transaction SANDBOX is about to roll back (see `sandboxRefusal`). Asked only of a
       // run that will open that transaction, the same condition `isPlaygroundRun` reads below.
       const refusal =
-        statementRefusal(queryToExecute, activeConnection.type) ??
+        statementRefusal(queryToExecute, engine) ??
         (playgroundMode && !transactionActive && !isExplain && !executionOptions?.offset
           ? sandboxRefusal(
               queryToExecute,
@@ -527,9 +529,9 @@ export function useQueryExecution({
         !isExplain &&
         !executionOptions?.offset &&
         !playgroundMode &&
-        // The connection's type is the dialect the statement is about to run
+        // The connection's engine is the dialect the statement is about to run
         // under, and the gate reads the statement under it (#292).
-        isDangerousQuery(queryToExecute, activeConnection.type)
+        isDangerousQuery(queryToExecute, engine)
       ) {
         // The dialog asks what the server's verdict asks, read with this editor's copy of the connection's environment
         // (FND-5 slice 6c), so a write on a production connection costs one dialog. Where the copy disagrees with the
@@ -538,7 +540,7 @@ export function useQueryExecution({
           query: queryToExecute,
           typedConfirmation: typedConfirmationFor(
             queryToExecute,
-            activeConnection.type,
+            engine,
             activeConnection.name,
             activeConnection.environment,
           ),
@@ -785,7 +787,7 @@ export function useQueryExecution({
           !transactionActive &&
           !isPlaygroundRun &&
           !params &&
-          runsAsScript(queryToExecute, activeConnection.type, metadata?.capabilities.queryLanguage ?? "sql");
+          runsAsScript(queryToExecute, engine, metadata?.capabilities.queryLanguage ?? "sql");
 
         // Use transaction endpoint if a transaction is active or in playground mode. It is sent the
         // text whole and splits a script itself, running each statement on the transaction's

@@ -4,16 +4,23 @@ import "../helpers/mock-navigation";
 
 import React from "react";
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QuerySafetyDialog, isDangerousQuery, writesUnderGrammar } from "@/components/QuerySafetyDialog";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QuerySafetyDialog, writesUnderGrammar } from "@/components/QuerySafetyDialog";
 import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus/index";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
-import { statementRefusal } from "@/lib/db/destructive-commands";
 import { INFLUXQL_POLICY_SENTENCES } from "@/lib/languages/influxql/policy";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { DEFAULT_SQL_GRAMMAR, type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { installStandInVocabulary, STAND_IN_TYPE } from "../helpers/stand-in-vocabulary";
+import { isDangerousQuery, statementRefusal } from "../helpers/browser-gate-by-type";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
+import { render as renderOutsideCatalog } from "@testing-library/react";
+import { QuerySafetyDialog as PublishedQuerySafetyDialog } from "@/exports/components";
+import { ProviderUnavailableError } from "@/lib/db/errors";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
+import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
@@ -2537,6 +2544,121 @@ describe("QuerySafetyDialog and a column the engine only inferred from sampled d
     const argument = (onAnalyzeSafety.mock.calls[0] as unknown as [{ query: string; schemaContext: string }])[0];
     expect(argument.schemaContext).toContain("category");
     expect(argument.schemaContext).not.toContain(SAMPLED_MARKER);
+  });
+});
+
+// The dialog reads the connection's engine from the page's engine catalog: a planted package engine's entry is read as
+// the browser's gate reads it, an engine only refused packages name draws the server's sentence, and the published
+// export renders inside the library's catalog with no provider of the host's.
+describe("QuerySafetyDialog and the page's engine catalog", () => {
+  let originalFetch: typeof globalThis.fetch;
+  let fetchMock: ReturnType<typeof mock>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = mock(async () => createStreamResponse({ chunks: ["Plain text analysis output"] }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    cleanup();
+  });
+
+  test("a planted package engine's dialog reads its entry: no unavailable notice, its row's analysis opt-out and nothing unreadable", () => {
+    const planted = plantedGateCatalog();
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="SELECT 'x"
+        schemaContext=""
+        databaseType={PLANTED_GATE_IDS.language}
+        connectionName="Acme"
+        onClose={() => {}}
+        onProceed={() => {}}
+      />,
+      { catalog: planted.client },
+    );
+    const dialog = screen.getByRole("alertdialog", { name: "Query Safety Check" });
+    expect(within(dialog).queryByText("Connection unavailable")).toBeNull();
+    expect(screen.queryByTestId("query-safety-refusal")).toBeNull();
+    // The row declares no safety analysis, so the statement stays on this device and nothing is posted.
+    expect(within(dialog).queryByText(/not sent to an AI provider/)).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    // The entry's grants say its text is not SQL, so an unclosed quote is nothing unreadable, and nothing is typed.
+    expect(within(dialog).queryByText("Part of this statement could not be read")).toBeNull();
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  test("an engine only refused packages name draws the unavailable notice with the server's sentence", () => {
+    const planted = plantedClientCatalog([], ["acmegategone"]);
+    installServerCatalog(planted.server);
+    let served: unknown;
+    try {
+      servedEngineRecord("acmegategone");
+    } catch (error) {
+      served = error;
+    } finally {
+      forgetServerCatalog();
+    }
+    expect(served).toBeInstanceOf(ProviderUnavailableError);
+    render(
+      <QuerySafetyDialog
+        isOpen
+        query="SELECT 1"
+        schemaContext=""
+        databaseType="acmegategone"
+        connectionName="Acme"
+        onClose={() => {}}
+        onProceed={() => {}}
+      />,
+      { catalog: planted.client },
+    );
+    const dialog = screen.getByRole("alertdialog", { name: "Query Safety Check" });
+    expect(within(dialog).queryByText("Connection unavailable")).not.toBeNull();
+    expect(screen.getByTestId("query-safety-refusal").textContent).toBe(
+      `Acme: ${(served as ProviderUnavailableError).message}`,
+    );
+    expect(screen.getByTestId("query-safety-refusal").textContent).not.toBe(
+      `Acme: ${refusalOf("acmegategone").message}`,
+    );
+    expect(within(dialog).getByRole("button", { name: "Execute Query" }).hasAttribute("disabled")).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("the published QuerySafetyDialog reads the library's catalog with no host provider", () => {
+    // The testing library's own render: no catalog of the test's.
+    const published = renderOutsideCatalog(
+      <PublishedQuerySafetyDialog
+        isOpen
+        query="SELECT 'x"
+        schemaContext=""
+        databaseType="postgres"
+        connectionName="Acme"
+        onClose={() => {}}
+        onProceed={() => {}}
+        onAnalyzeSafety={async () => {}}
+      />,
+    );
+    // A bundled type gates as the internal dialog does: its unclosed literal could not be read.
+    expect(published.queryByText("Part of this statement could not be read")).not.toBeNull();
+    expect(published.queryByText("Connection unavailable")).toBeNull();
+    published.unmount();
+
+    const unknown = renderOutsideCatalog(
+      <PublishedQuerySafetyDialog
+        isOpen
+        query="SELECT 1"
+        schemaContext=""
+        databaseType="acmefoo"
+        connectionName="Acme"
+        onClose={() => {}}
+        onProceed={() => {}}
+      />,
+    );
+    expect(unknown.getByTestId("query-safety-refusal").textContent).toBe(`Acme: ${refusalOf("acmefoo").message}`);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

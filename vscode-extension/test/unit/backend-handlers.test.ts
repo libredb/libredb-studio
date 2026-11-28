@@ -22,8 +22,8 @@ import {
 } from "@/lib/api/run-confirmation";
 import { INVALID_RUN_CONFIRMATION_SETTING } from "@/lib/config/run-confirmation";
 import { TYPED_NAME_MISSING_REFUSAL } from "@/lib/editor/statement-analysis";
-import { consoleTextByteLimit, NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
-import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
+import { codeStatementLanguageRow, NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
+import { consoleTextOverLimit, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { executionUiFor } from "@/lib/db/execution-ui";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -1269,7 +1269,7 @@ describe("query/run", () => {
   it("refuses a text over its type's console bound before resolving a provider (TEXT_TOO_LARGE)", async () => {
     const { handlers, calls } = backend();
     await handlers.openConnection({ connection: { ...WIRE, id: "c2", type: "influxdb" }, posture: POSTURE });
-    const bound = consoleTextByteLimit("influxdb");
+    const bound = rowTextByteLimit(codeStatementLanguageRow("influxdb"));
     assert.ok(bound !== undefined);
     const text = "x".repeat(bound + 1);
     const sentence = consoleTextOverLimit(text, bound);
@@ -1629,7 +1629,7 @@ describe("the confirmation gate on query/run (FND-5 6e)", () => {
       -32602,
       "options.limit must be a non-negative integer",
     );
-    const bound = consoleTextByteLimit("influxdb");
+    const bound = rowTextByteLimit(codeStatementLanguageRow("influxdb"));
     assert.ok(bound !== undefined);
     const text = "x".repeat(bound + 1);
     const sentence = consoleTextOverLimit(text, bound);

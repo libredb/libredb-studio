@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { isDangerousQuery } from "@/components/QuerySafetyDialog";
+import { isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { inspectAgentStatement } from "@/lib/db/operations/statement-guard";
 import { Db2Provider } from "@/lib/db/providers/sql/db2";
 import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";

@@ -983,8 +983,8 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
  * Studio's grant of each claim of legacy engine `id`: `grantEngineClaims` with its bundled request, its SQL text
  * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`) and its legacy row, which
  * the legacy adapter's record of the engine holds (src/lib/provider-host/legacy-adapter/records.ts). The browser's
- * confirmation gate reads it by id until M7 (src/lib/sql/dangerous-query.ts and src/lib/db/destructive-commands.ts),
- * since it holds a connection type and no record.
+ * confirmation gate reads the grants the engine's catalog entry carries, composed from the record's
+ * (src/lib/catalog/client-catalog-of.ts).
  *
  * @throws {Error} Naming the id, for an id the legacy adapter does not serve: a host defect.
  */

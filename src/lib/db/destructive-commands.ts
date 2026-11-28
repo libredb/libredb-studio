@@ -1,3 +1,4 @@
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import { NEO4J_DESTRUCTIVE_VOCABULARY } from "@/lib/db/graph/cypher/destructive";
 import { FIRESTORE_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/document/firestore/destructive";
@@ -9,7 +10,6 @@ import { INFLUXDB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/influxql/destru
 import { MILVUS_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/milvus/destructive";
 import { QDRANT_DESTRUCTIVE_VOCABULARY } from "@/lib/db/providers/vector/qdrant/destructive";
 import { WEAVIATE_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/weaviateapi/destructive";
-import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk, statementLanguageRow } from "@/lib/db/statement-language-row";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
@@ -27,11 +27,14 @@ import { SPARKPLUG_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/sparkplugread/
 import type { DatabaseType } from "@/lib/types";
 
 /**
- * The confirmation gate's vocabulary for the engines whose query text is NOT SQL.
+ * The confirmation gate's vocabulary for the engines whose query text is NOT SQL, and the browser's readers of an
+ * engine's statement language row.
  *
- * An engine whose declaration states its statement language as data (`statementLanguageData`, projected into
- * `BUNDLED_STATEMENT_LANGUAGE_DATA`) has its row compiled from that data instead (`typeStatementLanguageRow`), and no
- * row in the table below.
+ * An engine whose declaration states its statement language as data (`statementLanguageData`) has its row compiled
+ * from that data instead, and no row in the table below: the browser compiles it from the confirmation part the
+ * engine's catalog entry carries (`engineStatementLanguageRow`), and the server's records from the declared data. The
+ * browser's readers take the engine's catalog entry (`ClientEngine` in src/lib/catalog/client-catalog.ts), never a
+ * type, so this module reads no statement language data of its own.
  *
  * Each engine's row is declared in its statement language's core family module, `destructive.ts` under
  * `src/lib/languages/<language>/`, or under `src/lib/db/graph/cypher/` for Cypher, or, until the provider plugin
@@ -84,10 +87,10 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
 };
 
 /**
- * Studio's code row of `databaseType`, the statement language row the confirmation gate reads for a legacy engine whose
- * language is still a module of Studio's, read from the table on each call; null for no type at all and for every type
- * with no row, whose statements the SQL half of the gate reads. Any other value that is not a type id is refused by
- * name (`typeIdRow`, FND-1).
+ * Studio's code row of `databaseType`, the statement language row of a legacy engine whose language is still a module
+ * of Studio's, as the legacy adapter composes its record with it (src/lib/provider-host/legacy-adapter/records.ts),
+ * read from the table on each call; null for no type at all and for every type with no row, whose statements the SQL
+ * half of the gate reads. Any other value that is not a type id is refused by name (`typeIdRow`, FND-1).
  *
  * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
  */
@@ -97,87 +100,92 @@ export function codeStatementLanguageRow(databaseType?: DatabaseType): Destructi
 }
 
 /**
- * The row of each type whose declaration states its statement language as data (`BUNDLED_STATEMENT_LANGUAGE_DATA`),
- * compiled by the one resolver (`statementLanguageRow`) once, when this module loads, so every by-type reader in the
- * browser reads the same frozen object and no statement recompiles a row. A type whose declaration
- * states data while the table above still holds its code row fails here, by name, when the module loads.
+ * The rows the browser compiled from an entry's confirmation part, by entry object: the browser's catalog is fixed for
+ * the life of its value (src/hooks/use-client-catalog.ts), so each entry's row is compiled once and no statement
+ * recompiles it.
  */
-const DECLARED_ROWS: ReadonlyMap<string, DestructiveVocabulary> = new Map(
-  (Object.keys(BUNDLED_STATEMENT_LANGUAGE_DATA) as DatabaseType[]).flatMap((type) => {
-    const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
-    const row = data === null ? null : statementLanguageRow(type, data, codeStatementLanguageRow(type));
-    return row === null ? [] : [[type, row] as const];
-  }),
-);
+const COMPILED_ROWS = new WeakMap<ClientEngine, DestructiveVocabulary | null>();
 
-/**
- * The statement language row the confirmation gate reads for `databaseType` by type, as the one resolver orders it:
- * the row compiled from the statement language data its declaration states (`DECLARED_ROWS`), else Studio's code row,
- * read from the table on each call (`codeStatementLanguageRow`), else null; null for no type at all. The browser reads
- * it by type until it reads the engine's record, and the legacy adapter's record compiles an equal row. Any other value
- * that is not a type id is refused by name (`typeIdRow`, FND-1).
- *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
- */
-export function typeStatementLanguageRow(databaseType?: DatabaseType): DestructiveVocabulary | null {
-  const codeRow = codeStatementLanguageRow(databaseType);
-  if (databaseType === undefined) return null;
-  return DECLARED_ROWS.get(databaseType) ?? codeRow;
+/** Studio's code row under `id`, read from the table on each call by an own key, or null: a package's id has none. */
+function codeRowOf(id: string): DestructiveVocabulary | null {
+  const table: Readonly<Record<string, DestructiveVocabulary | undefined>> = NON_SQL_DESTRUCTIVE_VOCABULARY;
+  return Object.hasOwn(table, id) ? (table[id] ?? null) : null;
 }
 
 /**
- * What this statement asks the person to type before it runs, or undefined where the gate's one click is the whole
- * confirmation (#1089, section 5.5).
+ * The statement language row the confirmation gate reads for `engine`, a served engine of the browser's catalog: the
+ * row compiled from the confirmation part its entry carries (`client.languageConfirmation`) by the one resolver
+ * (`statementLanguageRow`), compiled once per entry object, else Studio's code row of a module language under its id,
+ * read from the table on each call, else null. A package's id never names a bundled engine (docs/providers/CONTRACT.md,
+ * C-106), so a code row is always Studio's own engine's. The row's loosening claim counts only as the entry's grants
+ * grant it (`rowDecidesAlone`).
  *
- * Undefined for every type with no row, including no type at all, and for every row that declares no
- * `typedConfirmation`. Any other value that is not a type id is refused by name (`typeIdRow`, FND-1). The text
- * reaches the row as it was written.
+ * @throws {Error} The resolver's host defect, naming the engine, where an entry carries a confirmation part and Studio
+ * holds a code row under its id.
+ */
+export function engineStatementLanguageRow(engine: ClientEngine): DestructiveVocabulary | null {
+  const codeRow = codeRowOf(engine.id);
+  const part = engine.client.languageConfirmation;
+  if (part === null) return codeRow;
+  const compiled = COMPILED_ROWS.get(engine);
+  if (compiled !== undefined && codeRow === null) return compiled;
+  const row = statementLanguageRow(engine.id, part, codeRow);
+  COMPILED_ROWS.set(engine, row);
+  return row;
+}
+
+/** `engine`'s row, or null for no connection. */
+function rowOf(engine: ClientEngine | undefined): DestructiveVocabulary | null {
+  return engine === undefined ? null : engineStatementLanguageRow(engine);
+}
+
+/**
+ * What this statement asks the person to type before it runs on `engine`, or undefined where the gate's one click is
+ * the whole confirmation (#1089, section 5.5): the ask of its row (`rowTypedAsk`).
  *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * Undefined for no connection, for every engine with no row, and for every row that declares no `typedConfirmation`.
+ * The text reaches the row as it was written.
+ *
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
 export function vocabularyTypedConfirmation(
-  databaseType: DatabaseType | undefined,
+  engine: ClientEngine | undefined,
   text: string,
 ): TypedConfirmationAsk | undefined {
-  return rowTypedAsk(typeStatementLanguageRow(databaseType), text);
+  return rowTypedAsk(rowOf(engine), text);
 }
 
 /**
- * Whether the confirmation gate may post this type's statements to the AI safety analysis (#1089, E10).
+ * Whether the confirmation gate may post `engine`'s statements to the AI safety analysis (#1089, E10).
  *
- * True for every type with no row, including no type at all, and for every row that does not declare
- * `safetyAnalysis: false`, which is what the gate did for every engine before the field existed. Any other value that
- * is not a type id is refused by name (`typeIdRow`, FND-1), never answered true.
+ * True for no connection, for every engine with no row, and for every row that does not declare
+ * `safetyAnalysis: false`, which is what the gate did for every engine before the field existed.
  *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
-export function vocabularySendsToModel(databaseType?: DatabaseType): boolean {
-  return typeStatementLanguageRow(databaseType)?.safetyAnalysis !== false;
+export function vocabularySendsToModel(engine?: ClientEngine): boolean {
+  return rowOf(engine)?.safetyAnalysis !== false;
 }
 
 /**
- * The console text bound this connection type declares, in UTF-8 bytes, or undefined where it declares none: the bound
- * of its row (`rowTextByteLimit`), which the browser reads by type until it reads the engine's record.
+ * The console text bound `engine` declares, in UTF-8 bytes, or undefined where it declares none: the bound of its row
+ * (`rowTextByteLimit`). Undefined for no connection, for every engine with no row, and for every row that declares no
+ * bound.
  *
- * Undefined for every type with no row, including no type at all, and for every row that declares no bound. Any other
- * value that is not a type id is refused by name (`typeIdRow`, FND-1).
- *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
-export function consoleTextByteLimit(databaseType?: DatabaseType): number | undefined {
-  return rowTextByteLimit(typeStatementLanguageRow(databaseType));
+export function consoleTextByteLimit(engine?: ClientEngine): number | undefined {
+  return rowTextByteLimit(rowOf(engine));
 }
 
 /**
- * Why this connection type's editor refuses this statement, or undefined to send it: the refusal of its row
- * (`rowRefusal`), which the browser reads by type until it reads the engine's record.
+ * Why `engine`'s editor refuses this statement, or undefined to send it: the refusal of its row (`rowRefusal`).
  *
- * The bound first, so a row's own verdict never reads an oversize text; then the row's `refuse`. Undefined for
- * every type with no row, including no type at all, and for every row that declares neither field. Any other value
- * that is not a type id is refused by name (`typeIdRow`, FND-1).
+ * The bound first, so a row's own verdict never reads an oversize text; then the row's `refuse`. Undefined for no
+ * connection, for every engine with no row, and for every row that declares neither field.
  *
- * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
-export function statementRefusal(query: string, databaseType?: DatabaseType): string | undefined {
-  return rowRefusal(typeStatementLanguageRow(databaseType), query);
+export function statementRefusal(query: string, engine?: ClientEngine): string | undefined {
+  return rowRefusal(rowOf(engine), query);
 }

@@ -32,7 +32,11 @@ import { onSessionEnded } from "@/lib/config/base-path";
 import { oxiaRefusal } from "@/lib/languages/oxiacli/guard";
 import { milvusRefusal } from "@/lib/db/providers/vector/milvus/guard";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
-import { statementRefusal } from "@/lib/db/destructive-commands";
+import { statementRefusal } from "../helpers/browser-gate-by-type";
+import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
+import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { DATABEND_EXPLAIN_DECLINES } from "@/lib/explain/databend-text";
 import { SNOWFLAKE_EXPLAIN_GATED_DECLINE } from "@/lib/explain/snowflake-json";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -421,10 +425,10 @@ describe("useQueryExecution", () => {
       await result.current.executeQuery(annotated);
     });
 
-    // The active connection's type travels with the text: the predicate reads a
-    // statement per dialect (#292), and this call site is one of the two places
-    // that knows which dialect the statement is about to run on.
-    expect(isDangerousQueryMock).toHaveBeenCalledWith(annotated, "postgres");
+    // The active connection's engine, its catalog entry, travels with the text: the
+    // predicate reads a statement per dialect (#292), and this call site is one of the
+    // two places that knows which dialect the statement is about to run on.
+    expect(isDangerousQueryMock).toHaveBeenCalledWith(annotated, expect.objectContaining({ id: "postgres" }));
     expect(result.current.safetyCheckQuery).toBe(annotated);
   });
 
@@ -451,7 +455,7 @@ describe("useQueryExecution", () => {
       await result.current.executeQuery(hidden);
     });
 
-    expect(isDangerousQueryMock).toHaveBeenCalledWith(hidden, "postgres");
+    expect(isDangerousQueryMock).toHaveBeenCalledWith(hidden, expect.objectContaining({ id: "postgres" }));
     expect(result.current.safetyCheckQuery).toBe(hidden);
   });
 
@@ -7175,5 +7179,70 @@ describe("the server's typed confirmation", () => {
     ]);
     expect(onFailure).toHaveBeenCalledWith(MISMATCH);
     expect(result.current.safetyCheckQuery).toBeNull();
+  });
+});
+
+// =============================================================================
+// A planted package engine's connection
+// =============================================================================
+//
+// The gate reads the connection's engine from the page's catalog, so a package engine's connection is gated by its
+// entry: its row's bound refuses before anything is sent, and an engine with no granted language is read by Studio's
+// default reading, which asks about every statement. The gate itself is this file's stub, so here it answers as the
+// real predicate does over the entry the hook hands it. The run past the gate is not this test's.
+describe("a planted package engine's connection", () => {
+  afterEach(() => {
+    restoreGlobalFetch();
+    isDangerousQueryMock.mockReset();
+    isDangerousQueryMock.mockImplementation(
+      (q: string) =>
+        q.toUpperCase().includes("DROP") || q.toUpperCase().includes("DELETE") || q.toUpperCase().includes("TRUNCATE"),
+    );
+  });
+
+  test("a planted package engine's statement is gated by its entry: refused past its bound, and asked about with no granted language", async () => {
+    const planted = plantedGateCatalog();
+    // The real predicate, composed from its parts: `isDangerousQuery` itself is this file's stub, which bun binds in
+    // every module that names it, `@/lib/sql/dangerous-query` included, since the dialog re-exports it from there.
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const fetchMock = mockGlobalFetch({ "/api/db/": { json: mockQueryResult } });
+
+    // The language engine: a text past its row's 4,096-byte bound is refused with the bound sentence, and nothing is
+    // sent.
+    const tabs = [createTab()];
+    const setTabs = mock((fn: unknown) => {
+      if (typeof fn === "function") tabs.splice(0, tabs.length, ...(fn as (prev: QueryTab[]) => QueryTab[])(tabs));
+    });
+    const language = { ...mockConnection, id: "qe-planted-lang", type: PLANTED_GATE_IDS.language };
+    const refused = renderHook(
+      () => useQueryExecution(createDefaultParams({ activeConnection: language, tabs, currentTab: tabs[0], setTabs })),
+      { catalog: planted.client },
+    );
+    const over = "x".repeat(4097);
+    await act(async () => {
+      expect(await refused.result.current.executeQuery(over)).toBe(false);
+    });
+    const sentence = consoleTextOverLimit(over, 4096);
+    expect(sentence).toBeDefined();
+    expect(tabs[0].runError).toBe(sentence);
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", { description: sentence });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // The language engine with no register row: no granted language, so a read is asked about, with nothing typed.
+    const noRow = { ...mockConnection, id: "qe-planted-norow", type: PLANTED_GATE_IDS.languageNoRow };
+    const asked = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: noRow })), {
+      catalog: planted.client,
+    });
+    await act(async () => {
+      expect(await asked.result.current.executeQuery("SELECT 1")).toBe(false);
+    });
+    expect(isDangerousQueryMock).toHaveBeenCalledWith(
+      "SELECT 1",
+      expect.objectContaining({ id: PLANTED_GATE_IDS.languageNoRow }),
+    );
+    expect(asked.result.current.safetyCheckQuery).toBe("SELECT 1");
+    expect(asked.result.current.safetyCheckTypedConfirmation).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

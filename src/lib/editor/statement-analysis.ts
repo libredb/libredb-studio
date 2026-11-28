@@ -1,19 +1,20 @@
-import { consoleTextByteLimit, vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import { vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
-import { type StatementReading, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { readingOfEngine, type StatementReading, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { type RunTargetRange, runnableTarget } from "@/lib/sql/run-target";
 import { isMultiStatement } from "@/lib/sql/statement-splitter";
-import type { ConnectionEnvironment, DatabaseType } from "@/lib/types";
+import type { ConnectionEnvironment } from "@/lib/types";
 
 /**
  * What Run does with the editor's text, decided as the web editor decides it, in parts that hold no component, no React
  * and no Monaco, so that a caller outside the browser reads the same answers.
  *
- * The web editor calls the parts one by one, by the connection's type: `QueryEditor.tsx` picks the target,
+ * The web editor calls the parts one by one, over the connection's engine as the browser's catalog serves it:
+ * `QueryEditor.tsx` picks the target,
  * `use-query-execution.ts` asks the refusal, the confirmation gate and `runsAsScript`, and `QuerySafetyDialog` reads
  * `typedConfirmationExpected` and `hasUnreadableRun`. `analyzeStatement` composes the same parts, in the same order,
  * into one answer, over the reading of the connection's engine it is handed (`StatementReading`), which
@@ -71,7 +72,7 @@ export interface StatementAnalysisInput {
   /**
    * The reading of the connection's engine: its statement language row, its grammar, which must not be null, the
    * grants the gate reads and its explain reading. A server caller takes it from the engine's record
-   * (`readingOfRecord`), the browser from the connection's type (`readingOfType`).
+   * (`readingOfRecord`), the browser from the engine's catalog entry (`readingOfEngine`).
    */
   reading: StatementReading;
   /** The connection's provider's capabilities: its editor language, its terminator and its query language. */
@@ -115,27 +116,32 @@ export const TYPED_NAME_MISSING_REFUSAL =
  * separator (#1312), so a PL/SQL unit alone stays on the single-statement route, and one followed by `/` goes to the
  * route that strips the `/`.
  *
- * Read by type, as the web editor reads it; `analyzeStatement` reads the same rule from the reading it is handed.
+ * Read from the reading of the engine's catalog entry (`readingOfEngine`), as the web editor reads it;
+ * `analyzeStatement` reads the same rule from the reading it is handed. An engine whose grammar the browser does not
+ * hold, a package engine's, is never cut into a script in the browser: its whole text goes to `POST /api/db/query`.
+ *
+ * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */
 export function runsAsScript(
   statement: string,
-  databaseType: DatabaseType,
+  engine: ClientEngine,
   queryLanguage: ProviderCapabilities["queryLanguage"],
 ): boolean {
-  return scriptRule(statement, consoleTextByteLimit(databaseType), resolveSqlGrammar(databaseType), queryLanguage);
+  const reading = readingOfEngine(engine);
+  return scriptRule(statement, rowTextByteLimit(reading.row), reading.grammar, queryLanguage);
 }
 
 /**
  * The rule `runsAsScript` states, over an engine's console text bound and grammar however they were read: no bound,
- * SQL text, and more than one statement under the grammar.
+ * SQL text, a grammar to cut it under, and more than one statement under that grammar.
  */
 function scriptRule(
   statement: string,
   textBound: number | undefined,
-  grammar: SqlGrammar,
+  grammar: SqlGrammar | null,
   queryLanguage: ProviderCapabilities["queryLanguage"],
 ): boolean {
-  return textBound === undefined && queryLanguage === "sql" && isMultiStatement(statement, grammar);
+  return textBound === undefined && queryLanguage === "sql" && grammar !== null && isMultiStatement(statement, grammar);
 }
 
 /**
@@ -234,11 +240,12 @@ export function analyzeStatement(input: StatementAnalysisInput): StatementAnalys
  * runs.
  *
  * One implementation for every reader and every engine: `analyzeStatement` composes it over the reading it is handed,
- * the reading of the engine's record on `POST /api/db/statement/analyze`, the web editor reads it by the connection's
- * type (`readingOfType`), and the run routes classify a submitted statement with it over the reading of the engine's
- * record (`src/lib/api/run-confirmation.ts`). It reads the text only through the reading it is handed, never a
- * type: `statementAsks` for whether the gate asks, the reading's row for what is typed (`rowTypedAsk`), and
- * `unreadableRun`, and throws whatever they throw, the host defect `grantsWithoutGrammarDefect` included.
+ * the reading of the engine's record on `POST /api/db/statement/analyze`, the web editor reads it over the reading of
+ * the engine's catalog entry (`readingOfEngine`), and the run routes classify a submitted statement with it over the
+ * reading of the engine's record (`src/lib/api/run-confirmation.ts`). It reads the text only through the reading it is
+ * handed, never a type: `statementAsks` for whether the gate asks, the reading's row for what is typed
+ * (`rowTypedAsk`), and `unreadableRun`, and throws whatever they throw, the host defect `grantsWithoutGrammarDefect`
+ * included.
  */
 export type ConfirmationVerdict =
   | { decision: "run" }
@@ -297,20 +304,21 @@ export function resolvedTypedConfirmation(
 }
 
 /**
- * The typed confirmation of a statement the gate asks about on a connection of `databaseType`: the ask of the type's
- * code row (`vocabularyTypedConfirmation`), escalated for the connection's environment (`escalatedAsk`) and resolved
- * against its name, as `confirmationVerdict` resolves it over the type's reading. Null where nothing is typed, and
- * undefined where the name is asked and the connection has none, which `confirmationVerdict` refuses.
+ * The typed confirmation of a statement the gate asks about on a connection of `engine`, a served engine of the
+ * browser's catalog: the ask of its row (`vocabularyTypedConfirmation`), escalated for the connection's environment
+ * (`escalatedAsk`) and resolved against its name, as `confirmationVerdict` resolves it over the entry's reading. Null
+ * where nothing is typed, and undefined where the name is asked and the connection has none, which
+ * `confirmationVerdict` refuses.
  *
  * The web editor's local gate reads it for the statement its dialog asks about, so the dialog asks what the server's
  * verdict asks.
  */
 export function typedConfirmationFor(
   statement: string,
-  databaseType: DatabaseType,
+  engine: ClientEngine,
   connectionName: string | undefined,
   connectionEnvironment: ConnectionEnvironment | undefined,
 ): TypedConfirmation | null | undefined {
-  const ask = escalatedAsk(vocabularyTypedConfirmation(databaseType, statement), connectionEnvironment);
+  const ask = escalatedAsk(vocabularyTypedConfirmation(engine, statement), connectionEnvironment);
   return resolvedTypedConfirmation(ask, connectionName);
 }

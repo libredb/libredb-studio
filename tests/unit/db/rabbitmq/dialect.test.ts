@@ -4,11 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
-import {
-  codeStatementLanguageRow,
-  NON_SQL_DESTRUCTIVE_VOCABULARY,
-  vocabularySendsToModel,
-} from "@/lib/db/destructive-commands";
+import { codeStatementLanguageRow, NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/destructive-commands";
 import { rabbitmqSelectQuery, rabbitmqTableQuery } from "@/lib/db/providers/stream/rabbitmq/generators";
 import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
 import { formatterForLanguage } from "@/lib/db/editor-language";
@@ -18,6 +14,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { DIALECT_EDITORS } from "@/lib/editor/dialect-editors";
 import { editorLanguageForTabType, resolveTabType } from "@/lib/editor/tab-language";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
+import { vocabularySendsToModel } from "../../../helpers/browser-gate-by-type";
 import { rabbitmqConnection } from "../../../helpers/rabbitmq-connection";
 import { generatorEngine } from "../../../helpers/generator-engine";
 

@@ -26,7 +26,6 @@ import {
   SQL_NAME_QUOTES,
   STATEMENT_LANGUAGE_NAME_FORM,
 } from "@/lib/db/claim-grants";
-import { typeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import {
@@ -37,7 +36,6 @@ import {
 } from "@/lib/provider-host/providers-lock-format";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import type { DatabaseType } from "@/lib/types";
 import { namingPattern } from "../../../scripts/isolation-ratchet";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -104,7 +102,7 @@ const oneSentence = (note: string | undefined): boolean =>
 function confirmationClaimProblems(row: RegisterRow): string[] {
   const { engine, grants, reasons = {} } = row;
   const declared = declaredSqlText(engine);
-  const vocabulary = typeStatementLanguageRow(engine as DatabaseType);
+  const vocabulary = LEGACY_ENGINES.get(engine)?.statementLanguageRow ?? null;
   const claims = [
     ["readsSqlText", !grants.readsSqlText, !declared.readsSqlText],
     ["decidesAlone", grants.decidesAlone, vocabulary?.decidesAlone === true],

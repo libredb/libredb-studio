@@ -25,8 +25,9 @@ import { type CallRefusal, callRefusalSentence } from "@libredb/provider-sdk/cal
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { consoleTextByteLimit } from "@/lib/db/destructive-commands";
 import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { rowTextByteLimit } from "@/lib/db/statement-language-row";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
@@ -735,9 +736,9 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
 
     // The package declares no statement language data, so its record holds no row and states no console text bound: a
     // text over the smallest bound a shipped engine declares runs.
-    const bounds = EXTERNAL_DATABASE_TYPES.map((type) => consoleTextByteLimit(type)).filter(
-      (bound): bound is number => bound !== undefined,
-    );
+    const bounds = EXTERNAL_DATABASE_TYPES.map((type) =>
+      rowTextByteLimit(LEGACY_ENGINES.get(type)?.statementLanguageRow ?? null),
+    ).filter((bound): bound is number => bound !== undefined);
     const over = `SELECT 1 -- ${"x".repeat(Math.min(...bounds))}`;
     expect((await post({ connection, sql: over })).status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
