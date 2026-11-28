@@ -5,10 +5,10 @@
  * shares the same server storage, a hand-edited record, one with no type at all, or one whose type is not text. A value
  * that is not exactly a type id is refused by name, never normalised (no trimming, no lowercasing).
  *
- * The provider factory, `resolveServedConnection`, the `db-ui-config` lookups, the Studio connection lists and the
- * connection form hook ask this module first (the connection hook, the all-connections hook, the pickers' availability
- * functions, the embedded workspace's connection adapter, the published `QueryEditor` and `TestDataGenerator`, the
- * safety dialog and the confirmation gate's readers decide with the browser's engine catalog store instead,
+ * The provider factory, `resolveServedConnection`, the `db-ui-config` lookups and the Studio connection lists ask this
+ * module first (the connection hook, the all-connections hook, the pickers' availability functions, the connection form
+ * hook's edit gate, the embedded workspace's connection adapter, the published `QueryEditor` and `TestDataGenerator`,
+ * the safety dialog and the confirmation gate's readers decide with the browser's engine catalog store instead,
  * `engineRefusal`, `connectionEngineRefusal` and `servedEngine` in src/lib/catalog/client-catalog.ts, and the query
  * generators read an engine's catalog entry, never a type); so do the five contract registry lookups (through
  * `typeIdRow`) and the migration's dialect header, and the published `ResultsGrid`, the component that reads a
@@ -20,10 +20,10 @@
  * (./tunnel-decision), the provider factory's other reads of a grant, the provider cache key, `clientCapabilities`,
  * `catalogChoice`, the provider's fields, the file and host path admissions, the session capacity class and the seed
  * schema's grant refusals read none of these tables: they read the grants of the engine's record (`EngineRecord` in
- * ./server-catalog), which they look up through `legacyProviderEngine` or `servedEngineRecord`, and which refuse a value
- * naming no engine with this module's sentence. Other reads are still by bare index, of other per-engine tables and of
- * some of these (the VS Code backend's `CONNECTION_FORM` reads), so a new per-engine lookup is not covered by this
- * module unless it calls it.
+ * ./server-catalog), which they look up through `legacyProviderEngine` or `servedEngineRecord`, and which refuse a
+ * value naming no engine with this module's sentence. Other reads are still by bare index, of other per-engine tables
+ * and of some of these (the VS Code backend's `CONNECTION_FORM` reads), so a new per-engine lookup is not covered by
+ * this module unless it calls it.
  *
  * The refusal sentences live in ./type-id-sentences, which this module re-exports, so the browser's engine catalog
  * store (src/lib/catalog/client-catalog.ts) states the same sentences against the catalog the server serves without

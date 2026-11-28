@@ -34,8 +34,9 @@ import type { DatabaseConnection } from "@/lib/types";
 
 /**
  * The published connection dialog handed a connection to edit whose type names no provider (FND-1), through the real
- * form hook and the real `DB_UI_CONFIG`: tests/components/ConnectionModal.test.tsx and ConnectionModal.mobile.test.tsx
- * mock both, and a dialog test against a mocked `getDBConfig` passes whatever the dialog does with such a type.
+ * form hook, whose edit gate is the dialog's engine catalog (`engineRefusal`), and the real `DB_UI_CONFIG`:
+ * tests/components/ConnectionModal.test.tsx and ConnectionModal.mobile.test.tsx mock both, and a dialog test against a
+ * mocked hook passes whatever the dialog does with such a type.
  *
  * A host application hands the dialog any record it holds. Such a record is refused by name in place of the form,
  * open or closed, and nothing is tested or saved, and it is never drawn as a new connection.

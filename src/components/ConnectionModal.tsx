@@ -126,9 +126,10 @@ export interface ConnectionModalProps {
   onClose: () => void;
   onConnect: (conn: DatabaseConnection) => void;
   /**
-   * The connection to edit. A host may hand any record it holds: one whose type names no provider in this package,
-   * has no type, or has a type that is not text is refused by name in place of the form when the dialog opens, whether
-   * it was handed the record open or closed, and nothing is tested or saved for it.
+   * The connection to edit. A host may hand any record it holds: one whose type the dialog's engine catalog does not
+   * serve (the page's, or the library's in the published dialog), has no type, has a type that is not text, or names
+   * an engine only refused packages name is refused by name in place of the form when the dialog opens, whether it was
+   * handed the record open or closed, and nothing is tested or saved for it.
    */
   editConnection?: DatabaseConnection | null;
   /** Optional API adapter: when provided, bypasses the built-in /api/db/test-connection fetch. */
@@ -197,8 +198,8 @@ export function ConnectionModal({
   } = form;
 
   /**
-   * The notice that refuses an edit target whose type names no provider (FND-1), in the wording the shells' pickers
-   * use; null for every other target and in create mode.
+   * The notice that refuses an edit target the dialog's engine catalog does not serve (`editRefusal`), in the wording
+   * the shells' pickers use; null for every other target and in create mode.
    */
   const editNotice =
     editRefusal === null ? null : unavailableConnectionNotice({ name: editConnection?.name }, editRefusal.sentence);
