@@ -289,7 +289,7 @@ export class OpcuaProvider extends BaseDatabaseProvider {
      * why the typecheck stayed quiet, the route answered the sentence in the body, and nothing in
      * the product read it. Measured through the query route: a history read of a node that keeps
      * none answered HTTP 200 with the sentence in `notice` and an empty grid on screen - the exact
-     * failure this sentence exists to prevent. `warnings` is what `StatsBar` and `ResultsGrid`
+     * failure this sentence exists to prevent. `warnings` is what `StatsBar` and `ResultsGridView`
      * draw, and what the Postgres provider routes its own notices through.
      *
      * The status code travels as the warning's `code` when the server gave one, because that is

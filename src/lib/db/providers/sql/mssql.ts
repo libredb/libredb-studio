@@ -2808,7 +2808,7 @@ export class MSSQLProvider extends SQLBaseProvider {
         return { query, wasLimited: false, limit: effectiveLimit, offset };
       }
 
-      const hasOrderBy = hasResultOrder(modifiedSql, this.type);
+      const hasOrderBy = hasResultOrder(modifiedSql, grammar);
       const { hasSetOperator, hasTerminalClause } = readOuterQueryClauses(modifiedSql, grammar);
 
       // `TOP` on one arm does not bound a set operation's combined result, and no text

@@ -213,7 +213,6 @@ async function prepare(
   return {
     documentLabel: documentLabel(document),
     connectionName: entry.name,
-    connectionType: entry.type,
     description,
     statement,
     ...(catalog === undefined ? {} : { catalog }),

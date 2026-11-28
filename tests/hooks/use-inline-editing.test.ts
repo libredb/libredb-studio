@@ -1650,7 +1650,7 @@ describe("useInlineEditing", () => {
   });
 
   test("refuses an edit whose row could not be placed at all", async () => {
-    // `ResultsGrid` sends -1 when it cannot find the edited row in the result — a state it
+    // `ResultsGridView` sends -1 when it cannot find the edited row in the result, a state it
     // argues is unreachable, and this is what happens if it ever is. -1 addresses no row,
     // so the apply refuses instead of writing somewhere by index.
     const { result } = renderHook(() =>

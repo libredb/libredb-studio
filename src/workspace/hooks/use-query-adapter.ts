@@ -16,7 +16,7 @@ import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
  * The adapter used to build its tab result from an explicit five-key list, so
  * anything the host attached beyond those keys was dropped and the embedding saw
  * neither the query warnings nor the declared column types the standalone app
- * shows. Both are read straight off `result` by `ResultsGrid`, so carrying them is
+ * shows. Both are read straight off `result` by `ResultsGridView`, so carrying them is
  * the whole fix — and the declared types go into the contract's existing
  * `columns[].type` slot rather than a second shape for the same information.
  *

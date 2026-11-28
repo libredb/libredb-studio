@@ -792,7 +792,7 @@ The embedded workspace does not ask for the name yet (backlog U217).
 
 ### When the control appears
 
-Three things must all hold, and `ResultsGrid` checks them as one predicate so the control and the
+Three things must all hold, and `ResultsGridView` checks them as one predicate so the control and the
 ordering notice beside it cannot disagree:
 
 | Condition | Where it comes from | Why |
@@ -1112,7 +1112,8 @@ src/
 │   └── query/route.ts        # Query API with pagination; hasMore requires wasLimited
 ├── components/
 │   ├── Studio.tsx            # Query execution orchestration
-│   ├── ResultsGrid.tsx       # Results display; the one predicate behind Load More
+│   ├── ResultsGrid.tsx       # The published grid: the type's grammar, then the grid's body
+│   ├── results-grid/ResultsGridView.tsx  # Results display; the one predicate behind Load More
 │   ├── results-grid/StatsBar.tsx  # AUTO-LIMITED badge, ordering notice, Load More control
 │   └── VisualExplain.tsx     # EXPLAIN visualization
 └── lib/types.ts              # QueryPagination interface

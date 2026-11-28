@@ -31,6 +31,6 @@ export function startResultsView(env: ResultsPageEnv): ResultsStore {
   env.window.addEventListener("message", (event) => store.receive(event.data));
   installCopyRelay(document);
   createRoot(container).render(<ResultsApp store={store} />);
-  store.post({ v: 1, type: "ready" });
+  store.post({ v: 2, type: "ready" });
   return store;
 }

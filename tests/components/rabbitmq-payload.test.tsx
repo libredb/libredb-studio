@@ -8,8 +8,8 @@
  *
  * The desktop grid lays its rows out through a virtualizer that renders none in happy-dom unless the module is replaced,
  * which new tests here do not do; each of its cells renders `formatCellValue(value, renderContextFor(...)).display` as
- * a React text child (`src/components/ResultsGrid.tsx`, the desktop row), so the grid's cell is pinned at that
- * function, and ResultCard renders the same function into the DOM.
+ * a React text child (`src/components/results-grid/ResultsGridView.tsx`, the desktop row), so the grid's cell is
+ * pinned at that function, and ResultCard renders the same function into the DOM.
  */
 import "../setup-dom";
 import "../helpers/mock-sonner";

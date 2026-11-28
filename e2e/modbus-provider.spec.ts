@@ -9,7 +9,7 @@ import { openConnectionDialog } from "./helpers/connection-dialog";
  * WHY A BROWSER IS THE ONLY PLACE THIS CAN BE ASKED. The defect this file holds was invisible to
  * every other layer: the provider answers a column called `address` carrying the register the
  * caller asked for, and the data masking that starred it out runs in the browser
- * (`ResultsGrid` reads the rules through `src/lib/data-masking.ts`). So the provider was right,
+ * (`ResultsGridView` reads the rules through `src/lib/data-masking.ts`). So the provider was right,
  * the integration test was green, the live check was green, and a reader still could not see
  * which register answered. `tests/unit/components/results-grid-masking-exemption.test.ts` holds
  * the decision; this holds what a reader actually sees.
@@ -269,12 +269,12 @@ test.describe("a read of the fixture, as a reader sees it", () => {
      * The first writing of this looked for `[role='gridcell'] input, td input`, which matches
      * nothing here whatever the product does - an absence that is true for the selector's reason
      * rather than the engine's. The cell editor is an `<input autoFocus>`
-     * (the `autoFocus` input in `ResultsGrid.tsx`), so if one had opened it would be THE focused
+     * (the `autoFocus` input in `ResultsGridView.tsx`), so if one had opened it would be THE focused
      * input on the page;
      * the query editor is Monaco, whose own field is a textarea.
      *
      * And the branch this asserts is real: with `editingEnabled` false the cell renders without
-     * an `onDoubleClick` at all (the cell's handler in `ResultsGrid.tsx`), which is what `supportsInlineRowEdit:
+     * an `onDoubleClick` at all (the cell's handler in `ResultsGridView.tsx`), which is what `supportsInlineRowEdit:
      * false` buys on this engine.
      */
     await expect(page.locator("input:focus")).toHaveCount(0);

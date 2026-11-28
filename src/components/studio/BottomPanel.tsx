@@ -355,7 +355,7 @@ export const BottomPanel = React.memo(function BottomPanel({
   /**
    * The next-page offer these rows carry, which is what the grid gates its control on.
    *
-   * Computed here as well as in `ResultsGrid` because two surfaces speak about the same
+   * Computed here as well as in `ResultsGridView` because two surfaces speak about the same
    * offer and must not disagree: the export dialog's "load them first" names an action
    * only this offer makes available. Both call `pageOfferFor`, so there is one definition
    * of the condition and not two (#816).

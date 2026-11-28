@@ -137,7 +137,7 @@ As implemented (the first run surfaced ~1300 findings; the breakdown drove these
   - `no-shadow` (17) - same call as database; shadcn/ui vendored components shadow idiomatically.
   - `no-control-regex` (4) - intentional control-char matching in `logger.ts` log-injection sanitization.
   - `react/no-unstable-nested-components` - the TanStack cell/header-renderer idiom
-    (`src/components/ResultsGrid.tsx`).
+    (`src/components/results-grid/ResultsGridView.tsx`).
   - `import/no-named-as-default` - the monaco default+named export.
 - Scoped to tests via `overrides` (test idioms): `typescript/no-extraneous-class`, `no-useless-constructor`,
   `no-new` (constructor-throws assertions), `no-constant-binary-expression` (intentional falsy-class test data).
@@ -744,7 +744,7 @@ The "Engine Smoke - Build Payload" job then runs `scripts/check-build-output.ts`
   `bun run coverage:check` passes `--packages-from=.`, which fails naming any package that has a `src/` directory and no record in the report, since a package no test loads has no record and so no gap to report.
   The check sits in the gate rather than in the merge, because the merge also serves partial runs, where a package the selection never loads rightly contributes nothing, and the VS Code extension's gate calls the same script without the option.
 - SonarCloud: `sonar.sources` and `sonar.tests` both name `packages`, kept apart by patterns: package tests are `sonar.test.inclusions` and `sonar.exclusions`, and out of duplication detection.
-- The VS Code extension: the host bundle refuses any `packages/` input, and the webview bundles a package file only when the sql-grammar index reaches it, as it does a file under `src/lib/db/providers/`, except the SDK's SQL grammar entry, `packages/provider-sdk/src/sql/`, the contract's own browser code, which Studio's SQL readers import.
+- The VS Code extension: the host bundle refuses any `packages/` input, and the webview refuses any input under `packages/`, `src/lib/db/providers/` or `src/lib/db/engine-catalog/`, except the SDK's SQL grammar entry, `packages/provider-sdk/src/sql/`, the contract's own browser code, which Studio's SQL readers import.
 - The standalone payload: pruned, as above.
 - The library: `tsup.config.ts` bundles every package, because `@libredb/studio` on npm cannot depend on an unpublished package: its code through `noExternal`, read from `workspacePackageNames` in `scripts/workspace-packages.mjs`, and its declarations through `dts.compilerOptions.paths`, the root tsconfig's `paths` plus `workspacePackageSourcePaths`, which maps each `exports` entry of each package (root and subpaths) to its file under `packages/<name>/`.
   rollup-plugin-dts keeps a module TypeScript found through `node_modules` as an external import and inlines any other, so a package resolved through these paths is inlined with its own relative imports; tsup's `dts.resolve` matched a name exactly and resolved to the `node_modules` link, which left a subpath import, or a root package's relative import, in the declarations.
@@ -920,7 +920,7 @@ The editor modules' unit tests drive `FakeTextDocument` and `FakeTextEditor` fro
 Every Mocha configuration sets `forbid-only` (`.mocharc.json`, `test/integration/.mocharc.json` and `.vscode-test.mjs`), and `SCAN_ROOTS` in `scripts/only-check.mjs` reads `vscode-extension/test`, so `bun run lint` refuses a focused test there too.
 `.vscode-test.mjs` also sets `failZero`: `@vscode/test-cli` hands Mocha an empty file list without an error, so an e2e glob that matches no file, a moved `test/e2e/smoke/` for one, would otherwise pass with nothing run.
 The webview's unit files are `.tsx` and register happy-dom per file, through `useDom()` in `test/setup/dom.ts` at the top of a `describe` block, so no host or backend test ever sees a DOM global.
-`tsconfig.test.json` sends `sonner` and `@/components/copy-button` to the webview's shims, so the unit leg renders `ResultsGrid` against what the bundle carries.
+`tsconfig.test.json` sends `sonner` and `@/components/copy-button` to the webview's shims, so the unit leg renders `ResultsGridView` against what the bundle carries.
 React and `@testing-library/react` resolve from the root's install.
 
 ### The extension's own 100% gate

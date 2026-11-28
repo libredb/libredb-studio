@@ -10,7 +10,7 @@ import {
 
 const A = "6f1c2b8e-3d4a-4b5c-9d6e-7f8091a2b3c4";
 const B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
-const GRID: GridContext = { databaseType: "postgres", supportsResultPagination: true, commitKeyword: "COMMIT" };
+const GRID: GridContext = { supportsResultPagination: true, commitKeyword: "COMMIT", resultGrammar: null };
 
 function pg(rows: Record<string, unknown>[], more: boolean, offset = 0): QueryPage {
   return {
@@ -25,22 +25,22 @@ function pg(rows: Record<string, unknown>[], more: boolean, offset = 0): QueryPa
 const play = (...messages: HostToWebview[]): ResultsState => messages.reduce(resultsReducer, INITIAL_RESULTS_STATE);
 
 const started = (runId = A): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runStarted",
   runId,
   statement: "select n from t",
   startedAt: 1000,
 });
 const succeeded = (page = pg([{ n: 1 }, { n: 2 }], true), runId = A): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runSucceeded",
   runId,
   page,
   grid: GRID,
 });
-const appended = (page: QueryPage, runId = A): HostToWebview => ({ v: 1, type: "pageAppended", runId, page });
-const pageStarted = (runId = A): HostToWebview => ({ v: 1, type: "pageStarted", runId });
-const pageFailed = (failure: RunFailure, runId = A): HostToWebview => ({ v: 1, type: "pageFailed", runId, failure });
+const appended = (page: QueryPage, runId = A): HostToWebview => ({ v: 2, type: "pageAppended", runId, page });
+const pageStarted = (runId = A): HostToWebview => ({ v: 2, type: "pageStarted", runId });
+const pageFailed = (failure: RunFailure, runId = A): HostToWebview => ({ v: 2, type: "pageFailed", runId, failure });
 
 function rows(state: ResultsState) {
   assert.equal(state.view.kind, "rows");
@@ -160,7 +160,7 @@ describe("the results reducer", () => {
     { kind: "backendExited", exitCode: null, signal: "SIGKILL" },
   ] satisfies RunFailure[]) {
     it(`shows a ${failure.kind} run failure with its statement`, () => {
-      assert.deepEqual(play(started(), { v: 1, type: "runFailed", runId: A, failure }).view, {
+      assert.deepEqual(play(started(), { v: 2, type: "runFailed", runId: A, failure }).view, {
         kind: "failed",
         runId: A,
         statement: "select n from t",
@@ -173,7 +173,7 @@ describe("the results reducer", () => {
     const shown = play(started(), succeeded());
     for (const message of [
       succeeded(pg([{ n: 9 }], false), B),
-      { v: 1, type: "runFailed", runId: B, failure: { kind: "cancelled" } },
+      { v: 2, type: "runFailed", runId: B, failure: { kind: "cancelled" } },
       pageStarted(B),
       appended(pg([{ n: 9 }], false), B),
       pageFailed({ kind: "cancelled" }, B),
@@ -183,9 +183,9 @@ describe("the results reducer", () => {
     const running = play(started(), succeeded(), started(B));
     assert.equal(running.view.kind === "running" && running.view.runId, B);
     assert.equal(resultsReducer(running, succeeded(pg([{ n: 1 }], false), A)), running);
-    const failedRun = play(started(), { v: 1, type: "runFailed", runId: A, failure: { kind: "cancelled" } });
+    const failedRun = play(started(), { v: 2, type: "runFailed", runId: A, failure: { kind: "cancelled" } });
     assert.equal(
-      play(started(), { v: 1, type: "runFailed", runId: A, failure: { kind: "cancelled" } }, started(B)).view.kind,
+      play(started(), { v: 2, type: "runFailed", runId: A, failure: { kind: "cancelled" } }, started(B)).view.kind,
       "running",
     );
     assert.equal(resultsReducer(failedRun, pageStarted()), failedRun);
@@ -201,34 +201,34 @@ describe("the results reducer", () => {
     assert.equal(resultsReducer(running, pageFailed({ kind: "cancelled" })), running);
     const shown = play(started(), succeeded());
     assert.equal(resultsReducer(shown, succeeded()), shown);
-    assert.equal(resultsReducer(shown, { v: 1, type: "runFailed", runId: A, failure: { kind: "cancelled" } }), shown);
+    assert.equal(resultsReducer(shown, { v: 2, type: "runFailed", runId: A, failure: { kind: "cancelled" } }), shown);
   });
 
   it("sets each theme kind on init and theme, and leaves the view", () => {
     const shown = play(started(), succeeded());
     for (const theme of ["light", "dark", "highContrast", "highContrastLight"] satisfies ThemeKind[]) {
       for (const type of ["init", "theme"] as const) {
-        const next = resultsReducer(shown, { v: 1, type, theme });
+        const next = resultsReducer(shown, { v: 2, type, theme });
         assert.equal(next.theme, theme);
         assert.equal(next.view, shown.view);
       }
     }
-    const themed = resultsReducer(shown, { v: 1, type: "theme", theme: "dark" });
-    assert.equal(resultsReducer(themed, { v: 1, type: "theme", theme: "dark" }), themed);
+    const themed = resultsReducer(shown, { v: 2, type: "theme", theme: "dark" });
+    assert.equal(resultsReducer(themed, { v: 2, type: "theme", theme: "dark" }), themed);
   });
 
   it("empties the view on clear, and ignores copied", () => {
     const shown = play(started(), succeeded());
-    assert.deepEqual(resultsReducer(shown, { v: 1, type: "clear" }).view, { kind: "empty" });
-    assert.equal(resultsReducer(INITIAL_RESULTS_STATE, { v: 1, type: "clear" }), INITIAL_RESULTS_STATE);
-    assert.equal(resultsReducer(shown, { v: 1, type: "copied", requestId: 0, ok: true }), shown);
+    assert.deepEqual(resultsReducer(shown, { v: 2, type: "clear" }).view, { kind: "empty" });
+    assert.equal(resultsReducer(INITIAL_RESULTS_STATE, { v: 2, type: "clear" }), INITIAL_RESULTS_STATE);
+    assert.equal(resultsReducer(shown, { v: 2, type: "copied", requestId: 0, ok: true }), shown);
   });
 
   it("reaches the live run's state from Part H's replay of a succeeded record", () => {
     const failure: RunFailure = { kind: "cancelled" };
     const second = pg([{ n: 3 }, { n: 4 }], true, 2);
     const live = play(
-      { v: 1, type: "init", theme: "dark" },
+      { v: 2, type: "init", theme: "dark" },
       started(),
       succeeded(),
       pageStarted(),
@@ -237,7 +237,7 @@ describe("the results reducer", () => {
       pageFailed(failure),
     );
     const replay = play(
-      { v: 1, type: "init", theme: "dark" },
+      { v: 2, type: "init", theme: "dark" },
       started(),
       succeeded(),
       appended(second),

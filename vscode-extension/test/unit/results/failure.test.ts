@@ -19,7 +19,7 @@ function recorded(): {
     map(error) {
       const failure = toRunFailure(error, log);
       // Every failure the mapping makes is one the webview's guard accepts as it is.
-      parseHostMessage({ v: 1, type: "runFailed", runId: RUN_A, failure });
+      parseHostMessage({ v: 2, type: "runFailed", runId: RUN_A, failure });
       return failure;
     },
   };

@@ -35,12 +35,14 @@ import type {
   getOrCreateProvider,
 } from "@/lib/db/factory";
 import { findKind, kindHasColumns } from "@/lib/db/object-kinds";
+import { isDatabaseType } from "@/lib/db/type-id";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import type { Container, DatabaseObject, KindCount, ObjectDetail, QueryPrepareOptions } from "@/lib/db/types";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { generateTableQuery } from "@/lib/query-generators";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { type RunTarget, runnableTarget } from "@/lib/sql/run-target";
 import type { ColumnSchema, DatabaseConnection } from "@/lib/types";
 import {
@@ -102,6 +104,19 @@ export function invalidParams(message: string): ResponseError<void> {
 /** A refusal of the extension's own, with an HTTP status as its code and a BackendErrorCode as data.code. */
 export function refusal(status: number, code: BackendErrorCode, message: string): ResponseError<BackendErrorData> {
   return new ResponseError<BackendErrorData>(status, message, { code });
+}
+
+/**
+ * The span grammar connection/open answers for `engine`, what the Results view reads a result's order under: the
+ * lexical facts (`spanGrammarOf`) of the row Studio's grammar table holds for the engine, which is the engine's record's
+ * `statementGrammar` by reference, and null for an engine the table holds no row for, a package's engine whose
+ * declaration states a grammar included, so the webview is never handed a grammar Studio does not hold and the grid
+ * makes no claim about order there. It looks the grammar up by id in Studio's table and does not read
+ * `engine.statementGrammar` on purpose: the Results view reads order only under a grammar Studio holds (lead decision
+ * Q6 of #2675), so reading the record's grammar would start answering a package engine's declared grammar.
+ */
+export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | null {
+  return isDatabaseType(engine.id) ? spanGrammarOf(resolveSqlGrammar(engine.id)) : null;
 }
 
 const FLOOR = /^>=(\d+)\.(\d+)\.(\d+)$/;
@@ -408,6 +423,7 @@ export function createHandlers(
               editorLanguage: editorLanguageOf(capabilities),
               // A contract registry row, looked up by the type the connection was opened with.
               commitKeyword: executionUiFor(record.connection.type).commitKeyword,
+              spanGrammar: openAnswerSpanGrammar(servedEngineRecord(record.connection.type)),
             },
           };
         }),

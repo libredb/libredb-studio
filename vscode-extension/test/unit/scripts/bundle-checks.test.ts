@@ -353,50 +353,33 @@ describe("assertNoViolations", () => {
 });
 
 describe("webviewViolations", () => {
-  const grammar = "../src/lib/db/sql-grammar/index.ts";
-  const postgresGrammar = "../src/lib/db/providers/sql/postgres/grammar.ts";
-  const redisText = "../src/lib/db/providers/keyvalue/redis-command-text.ts";
   const singles = [
     "../node_modules/react/index.js",
     "../node_modules/react-dom/client.js",
     "../node_modules/get-nonce/dist/es5/index.js",
   ];
 
-  /** A clean webview metafile, with `extra` inputs added and `imports` edges ([importer, imported]) on the inputs. */
-  function webview(
-    extra: string[] = [],
-    options: { drop?: string[]; externals?: string[]; edges?: [string, string][] } = {},
-  ) {
-    const edges: [string, string][] = [
-      [grammar, postgresGrammar],
-      [postgresGrammar, redisText],
-      ...(options.edges ?? []),
-    ];
+  /** A clean webview metafile, with `extra` inputs added. */
+  function webview(extra: string[] = [], options: { drop?: string[]; externals?: string[] } = {}) {
     const inputs = [
       "src/webview/main.tsx",
-      "../src/components/ResultsGrid.tsx",
-      grammar,
-      postgresGrammar,
-      redisText,
+      "../src/components/results-grid/ResultsGridView.tsx",
+      "../src/lib/sql/result-order.ts",
+      "../src/lib/sql/spans.ts",
+      "../src/lib/sql/words.ts",
+      "../packages/provider-sdk/src/sql/index.ts",
+      "../packages/provider-sdk/src/sql/grammar.ts",
       ...singles,
       ...extra,
     ].filter((input) => !options.drop?.includes(input));
     const externals = (options.externals ?? []).map((path) => ({ path, kind: "import-statement", external: true }));
     return {
-      inputs: Object.fromEntries(
-        inputs.map((input) => [
-          input,
-          {
-            bytes: 1,
-            imports: edges.filter(([from]) => from === input).map(([, path]) => ({ path, kind: "import-statement" })),
-          },
-        ]),
-      ),
+      inputs: Object.fromEntries(inputs.map((input) => [input, { bytes: 1, imports: [] }])),
       outputs: { "dist/webview/results.js": { imports: externals } },
     };
   }
 
-  it("keeps a webview of its sources, the grid, the sql-grammar rows and one React, React DOM and get-nonce", () => {
+  it("keeps a webview of its sources, the grid view, Studio's SQL readers and one React, React DOM and get-nonce", () => {
     assert.deepEqual(webviewViolations(webview(), wd), []);
   });
 
@@ -435,36 +418,31 @@ describe("webviewViolations", () => {
     });
   }
 
-  it("refuses a provider file no sql-grammar row reaches", () => {
-    assert.deepEqual(webviewViolations(webview(["../src/lib/db/providers/sql/postgres.ts"]), wd), [
-      "src/lib/db/providers/sql/postgres.ts: the webview bundles a provider file that no sql-grammar row reaches",
+  it("refuses any input under src/lib/db/engine-catalog", () => {
+    const inputs = [
+      "../src/lib/db/engine-catalog/catalog.generated.ts",
+      "../src/lib/db/engine-catalog/sql-text.generated.ts",
+    ];
+    assert.deepEqual(webviewViolations(webview(inputs), wd), [
+      "src/lib/db/engine-catalog/catalog.generated.ts: the webview never bundles the engine catalog",
+      "src/lib/db/engine-catalog/sql-text.generated.ts: the webview never bundles the engine catalog",
     ]);
   });
 
-  it("refuses a package file in the webview that no sql-grammar row reaches", () => {
-    assert.deepEqual(webviewViolations(webview(["../packages/planted/src/x.ts"]), wd), [
-      "packages/planted/src/x.ts: the webview bundles a provider file that no sql-grammar row reaches",
+  it("refuses any input under src/lib/db/providers, a grammar row's included", () => {
+    const inputs = ["../src/lib/db/providers/sql/postgres-sql-grammar.ts", "../src/lib/db/providers/sql/postgres.ts"];
+    assert.deepEqual(webviewViolations(webview(inputs), wd), [
+      "src/lib/db/providers/sql/postgres-sql-grammar.ts: the webview never bundles a provider",
+      "src/lib/db/providers/sql/postgres.ts: the webview never bundles a provider",
     ]);
   });
 
-  it("keeps the SDK's SQL grammar entry, which Studio's SQL readers import, and refuses any other SDK file no row reaches", () => {
-    const sdkSql = ["../packages/provider-sdk/src/sql/index.ts", "../packages/provider-sdk/src/sql/grammar.ts"];
-    assert.deepEqual(webviewViolations(webview(sdkSql), wd), []);
-    assert.deepEqual(webviewViolations(webview(["../packages/provider-sdk/src/manifest/index.ts"]), wd), [
-      "packages/provider-sdk/src/manifest/index.ts: the webview bundles a provider file that no sql-grammar row reaches",
+  it("refuses workspace package code but the SDK's SQL grammar entry", () => {
+    const inputs = ["../packages/planted/src/x.ts", "../packages/provider-sdk/src/manifest/index.ts"];
+    assert.deepEqual(webviewViolations(webview(inputs), wd), [
+      "packages/planted/src/x.ts: the webview never bundles workspace package code but the SDK's SQL grammar entry",
+      "packages/provider-sdk/src/manifest/index.ts: the webview never bundles workspace package code but the SDK's SQL grammar entry",
     ]);
-  });
-
-  it("keeps a package file a sql-grammar row reaches, through a provider file or another package file", () => {
-    const viaProvider = "../packages/planted/src/grammar.ts";
-    const viaPackage = "../packages/planted/src/keywords.ts";
-    const metafile = webview([viaProvider, viaPackage], {
-      edges: [
-        [postgresGrammar, viaProvider],
-        [viaProvider, viaPackage],
-      ],
-    });
-    assert.deepEqual(webviewViolations(metafile, wd), []);
   });
 
   it("refuses host and backend code", () => {

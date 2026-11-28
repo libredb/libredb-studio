@@ -9,8 +9,7 @@
  *
  * A row holds no redaction: the redaction reaches the query event log only as the engine record's grant of it, from the
  * engine's register row, composed per event by ./statement-redaction.ts with this module's function table. That module
- * stays out of this one because the VS Code webview and the browser bundle this module, and the grant reader's
- * closure is one the webview's boundary refuses.
+ * stays out of this one because the browser bundles this module, and the grant reader's closure stays on the server.
  *
  * The grammar is the declaration's facts in its member order, each fact a declaration states at the reading its absence
  * has left out (clause S-4), so a reader that reads an absent fact through `=== undefined` reads it as it always has,

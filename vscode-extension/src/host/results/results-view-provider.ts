@@ -75,7 +75,7 @@ export class ResultsViewProvider implements vscode.WebviewViewProvider, ResultsS
 
   constructor(private readonly deps: ResultsViewDeps) {
     this.themeListener = deps.window.onDidChangeActiveColorTheme((theme) =>
-      this.post({ v: 1, type: "theme", theme: themeKindOf(theme.kind) }),
+      this.post({ v: 2, type: "theme", theme: themeKindOf(theme.kind) }),
     );
   }
 
@@ -138,7 +138,7 @@ export class ResultsViewProvider implements vscode.WebviewViewProvider, ResultsS
     }
     switch (message.type) {
       case "ready":
-        this.post({ v: 1, type: "init", theme: themeKindOf(this.deps.window.activeColorTheme.kind) });
+        this.post({ v: 2, type: "init", theme: themeKindOf(this.deps.window.activeColorTheme.kind) });
         for (const replayed of this.deps.session.replay()) this.post(replayed);
         return;
       case "loadMore":
@@ -168,7 +168,7 @@ export class ResultsViewProvider implements vscode.WebviewViewProvider, ResultsS
       ok = false;
       this.deps.log.error(`The LibreDB Results view could not write the clipboard: ${messageOf(error)}`);
     }
-    this.post({ v: 1, type: "copied", requestId, ok });
+    this.post({ v: 2, type: "copied", requestId, ok });
   }
 }
 

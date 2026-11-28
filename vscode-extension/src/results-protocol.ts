@@ -12,18 +12,27 @@
 // - A page is checked on the keys the grid reads and every other key passes through, as appendResultPage spreads them:
 //   the page is the query route's body, which may carry a key QueryResult does not name. No size bound applies to a
 //   page, so a 10 MB cell arrives.
-// - grid.databaseType is a non-empty string of at most 64 characters: the guard cannot list the DatabaseType union
-//   without importing a value. ResultsGrid refuses a value outside the union by name as it renders, and
-//   GridErrorBoundary (webview/results-app.tsx) then shows its display-failed notice and reports the error to the
-//   host; not reachable today, since the host builds GridContext from a resolved connection's DatabaseType.
+// - grid carries no engine id: the grid reads no type, and the webview no catalog. grid.resultGrammar is null or a
+//   record of the span facts the SQL span reader reads (SqlSpanGrammar), exact keys: the six every grammar states are
+//   required, the nine it may leave out are checked only where present, each against its domain, written here as
+//   SPAN_FACT_DOMAINS so a fact or a value added to the grammar, or a fact moved between required and optional in it,
+//   fails the typecheck until the guard checks it.
 //   grid.commitKeyword is non-empty, at most 32.
 // - Each failure kind is held to its own keys.
 // A refusal throws ResultsProtocolError naming the dotted path of the first field that failed.
+import type { BlockCommentGrammar, BracketGrammar, HashGrammar } from "@libredb/provider-sdk/sql";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
+import type { SqlSpanGrammar } from "@/lib/sql/spans";
 import type { QueryPage } from "./protocol";
 
-export const RESULTS_PROTOCOL_VERSION = 1;
+/** The version of the messages both ways. Version 2: the grid context carries the span grammar and no engine id. */
+export const RESULTS_PROTOCOL_VERSION = 2;
+
+/**
+ * The version of the saved view state, apart from the messages' own, so a change to the messages alone keeps what a
+ * person saved: the masking switch and the scroll.
+ */
+export const RESULTS_VIEW_STATE_VERSION = 1;
 
 /** The guards' bounds on what the webview may send (trust rule 4). */
 export const RESULTS_LIMITS = {
@@ -34,14 +43,18 @@ export const RESULTS_LIMITS = {
 
 export type ThemeKind = "light" | "dark" | "highContrast" | "highContrastLight";
 
-/** What the grid needs from the connection that produced the rows, read from its open ProviderDescription. */
+/**
+ * What the grid and the view's notices read of the connection's engine, every member from the open answer of the
+ * connection that produced the rows (its ProviderDescription): the grid reads no type and the webview no catalog.
+ */
 export interface GridContext {
-  databaseType: DatabaseType;
   /** capabilities.supportsResultPagination === true */
   supportsResultPagination: boolean;
   maskingExemptColumns?: ProviderCapabilities["maskingExemptColumns"];
   /** ProviderDescription.commitKeyword (a protocol addition, made by Part H). */
   commitKeyword: string;
+  /** ProviderDescription.spanGrammar: what the grid reads a result's order under, null for no claim about order. */
+  resultGrammar: SqlSpanGrammar | null;
 }
 
 export type RunFailure =
@@ -50,23 +63,23 @@ export type RunFailure =
   | { kind: "backendExited"; exitCode: number | null; signal: string | null };
 
 export type HostToWebview =
-  | { v: 1; type: "init"; theme: ThemeKind }
-  | { v: 1; type: "theme"; theme: ThemeKind }
-  | { v: 1; type: "clear" }
-  | { v: 1; type: "runStarted"; runId: string; statement: string; startedAt: number }
-  | { v: 1; type: "runSucceeded"; runId: string; page: QueryPage; grid: GridContext }
-  | { v: 1; type: "runFailed"; runId: string; failure: RunFailure }
-  | { v: 1; type: "pageStarted"; runId: string }
-  | { v: 1; type: "pageAppended"; runId: string; page: QueryPage }
-  | { v: 1; type: "pageFailed"; runId: string; failure: RunFailure }
-  | { v: 1; type: "copied"; requestId: number; ok: boolean };
+  | { v: 2; type: "init"; theme: ThemeKind }
+  | { v: 2; type: "theme"; theme: ThemeKind }
+  | { v: 2; type: "clear" }
+  | { v: 2; type: "runStarted"; runId: string; statement: string; startedAt: number }
+  | { v: 2; type: "runSucceeded"; runId: string; page: QueryPage; grid: GridContext }
+  | { v: 2; type: "runFailed"; runId: string; failure: RunFailure }
+  | { v: 2; type: "pageStarted"; runId: string }
+  | { v: 2; type: "pageAppended"; runId: string; page: QueryPage }
+  | { v: 2; type: "pageFailed"; runId: string; failure: RunFailure }
+  | { v: 2; type: "copied"; requestId: number; ok: boolean };
 
 export type WebviewToHost =
-  | { v: 1; type: "ready" }
-  | { v: 1; type: "loadMore"; runId: string }
-  | { v: 1; type: "copy"; requestId: number; text: string }
-  | { v: 1; type: "notify"; level: "info" | "error"; message: string }
-  | { v: 1; type: "reportError"; message: string };
+  | { v: 2; type: "ready" }
+  | { v: 2; type: "loadMore"; runId: string }
+  | { v: 2; type: "copy"; requestId: number; text: string }
+  | { v: 2; type: "notify"; level: "info" | "error"; message: string }
+  | { v: 2; type: "reportError"; message: string };
 
 /** What the webview keeps through getState and setState; rows never enter it. */
 export interface ResultsViewState {
@@ -220,15 +233,67 @@ function checkPage(raw: unknown, path: string): void {
   optional(page, "resultSetCount", () => integer(page, "resultSetCount", path, 2));
 }
 
+/** The values a span fact takes: one of a union's members, or a boolean. */
+type FactDomain = { readonly values: readonly string[] } | "boolean";
+
+/** Each union's members, as a record keyed by the union, so a member added to it fails the typecheck here. */
+const HASH_VALUES: Record<HashGrammar, true> = { comment: true, code: true, "comment-unless-operator": true };
+const BRACKET_VALUES: Record<BracketGrammar, true> = { "quoted-identifier": true, subscript: true };
+const BLOCK_COMMENT_VALUES: Record<BlockCommentGrammar, true> = { flat: true, nesting: true };
+
+/** The facts every grammar states: the members of SqlSpanGrammar that are not optional. */
+type RequiredSpanFact = {
+  [K in keyof SqlSpanGrammar]-?: object extends Pick<SqlSpanGrammar, K> ? never : K;
+}[keyof SqlSpanGrammar];
+
+/**
+ * Every span fact's domain and whether every grammar states it, keyed by every member of SqlSpanGrammar (`-?`), so a
+ * fact added to SPAN_GRAMMAR_FACTS fails the typecheck until it is listed here. Each `required` is typed as the literal
+ * the grammar type gives the fact (true for a RequiredSpanFact, false for an optional one), so a fact that moves
+ * between required and optional in SqlGrammar fails the typecheck here until its flag follows.
+ */
+const SPAN_FACT_DOMAINS: {
+  readonly [K in keyof SqlSpanGrammar]-?: { domain: FactDomain; required: K extends RequiredSpanFact ? true : false };
+} = {
+  hash: { domain: { values: Object.keys(HASH_VALUES) }, required: true },
+  bracket: { domain: { values: Object.keys(BRACKET_VALUES) }, required: true },
+  blockComment: { domain: { values: Object.keys(BLOCK_COMMENT_VALUES) }, required: true },
+  alternateQuoting: { domain: "boolean", required: true },
+  doubleSlashComment: { domain: "boolean", required: true },
+  backslashAlwaysEscapes: { domain: "boolean", required: true },
+  tripleQuotedStrings: { domain: "boolean", required: false },
+  backtickBackslashEscapes: { domain: "boolean", required: false },
+  dollarTags: { domain: "boolean", required: false },
+  doubleQuoteBackslashEscapes: { domain: "boolean", required: false },
+  singleQuoteBackslashEscapes: { domain: "boolean", required: false },
+  rawStrings: { domain: "boolean", required: false },
+  hintsAreCode: { domain: "boolean", required: false },
+  lineCommentBackslashContinues: { domain: "boolean", required: false },
+  lineCommentEndsAtCarriageReturn: { domain: "boolean", required: false },
+};
+
+/** grid.resultGrammar: null, or the span facts with exact keys, each required one present, each in its domain. */
+function checkResultGrammar(grid: Obj): void {
+  const raw = present(grid, "resultGrammar", "grid");
+  if (raw === null) return;
+  const path = "grid.resultGrammar";
+  const grammar = object(raw, path);
+  exactKeys(grammar, Object.keys(SPAN_FACT_DOMAINS), "resultGrammar", path);
+  for (const [fact, { domain, required }] of Object.entries(SPAN_FACT_DOMAINS)) {
+    if (!required && !Object.hasOwn(grammar, fact)) continue;
+    if (domain === "boolean") boolean(grammar, fact, path);
+    else oneOf(grammar, fact, path, domain.values);
+  }
+}
+
 function checkGrid(raw: unknown): void {
   const grid = object(raw, "grid");
   exactKeys(
     grid,
-    ["databaseType", "supportsResultPagination", "maskingExemptColumns", "commitKeyword"],
+    ["supportsResultPagination", "maskingExemptColumns", "commitKeyword", "resultGrammar"],
     "grid",
     "grid",
   );
-  string(grid, "databaseType", "grid", { nonEmpty: true, max: 64 });
   boolean(grid, "supportsResultPagination", "grid");
   string(grid, "commitKeyword", "grid", { nonEmpty: true, max: 32 });
   optional(grid, "maskingExemptColumns", () => {
@@ -238,6 +303,7 @@ function checkGrid(raw: unknown): void {
     string(exempt, "column", path);
     string(exempt, "reason", path);
   });
+  checkResultGrammar(grid);
 }
 
 const FAILURE_KEYS: Record<RunFailure["kind"], readonly string[]> = {
@@ -348,7 +414,9 @@ const WEBVIEW_SHAPES: Record<WebviewToHost["type"], Shape> = {
 
 function parse(raw: unknown, shapes: Record<string, Shape>): Obj {
   const message = object(raw, "$");
-  if (message.v !== RESULTS_PROTOCOL_VERSION) throw new ResultsProtocolError("v", "expected 1");
+  if (message.v !== RESULTS_PROTOCOL_VERSION) {
+    throw new ResultsProtocolError("v", `expected ${RESULTS_PROTOCOL_VERSION}`);
+  }
   const type = present(message, "type", "");
   const shape = typeof type === "string" && Object.hasOwn(shapes, type) ? shapes[type] : undefined;
   if (!shape) throw new ResultsProtocolError("type", `unknown message type ${String(type)}`);
@@ -371,7 +439,9 @@ export function parseWebviewMessage(raw: unknown): WebviewToHost {
 export function parseViewState(raw: unknown): ResultsViewState {
   if (raw === undefined) return INITIAL_VIEW_STATE;
   const state = object(raw, "$");
-  if (state.v !== RESULTS_PROTOCOL_VERSION) throw new ResultsProtocolError("v", "expected 1");
+  if (state.v !== RESULTS_VIEW_STATE_VERSION) {
+    throw new ResultsProtocolError("v", `expected ${RESULTS_VIEW_STATE_VERSION}`);
+  }
   exactKeys(state, ["v", "maskingEnabled", "scroll"], "the view state", "");
   boolean(state, "maskingEnabled", "");
   const scroll = present(state, "scroll", "");

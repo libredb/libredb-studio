@@ -706,7 +706,6 @@ describe("runQuery", () => {
       assert.deepEqual(request, {
         documentLabel: "Untitled-1",
         connectionName: "shop",
-        connectionType: "postgres",
         description: ZERO_LEVELS,
         statement: "select 1;",
         limit: 500,

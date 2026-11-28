@@ -32,6 +32,7 @@ import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type TypeIdRefusal, typeIdRefusal } from "@/lib/db/type-id";
 import { generateTableQuery } from "@/lib/query-generators";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { spanGrammarOf } from "@/lib/sql/spans";
 import { runTarget } from "@/lib/sql/run-target";
 import {
   AuthenticationError,
@@ -59,6 +60,7 @@ import {
   createHandlers,
   invalidParams,
   nodeMeetsFloor,
+  openAnswerSpanGrammar,
   RUN_CONFIRMATION_USER,
   RUN_ROUTE,
   refusal,
@@ -408,6 +410,7 @@ describe("connection/open", () => {
         labels: LABELS,
         editorLanguage: "sql",
         commitKeyword: executionUiFor(WIRE.type).commitKeyword,
+        spanGrammar: spanGrammarOf(resolveSqlGrammar(WIRE.type)),
       },
     });
     const plain = backend();
@@ -417,6 +420,7 @@ describe("connection/open", () => {
         labels: LABELS,
         editorLanguage: "sql",
         commitKeyword: executionUiFor(WIRE.type).commitKeyword,
+        spanGrammar: spanGrammarOf(resolveSqlGrammar(WIRE.type)),
       },
     });
   });
@@ -429,6 +433,32 @@ describe("connection/open", () => {
       const connection = { ...WIRE, type, database: "/srv/orders" };
       const { description } = await handlers.openConnection({ connection, posture: POSTURE });
       assert.equal(description.commitKeyword, executionUiFor(type).commitKeyword);
+    }
+  });
+
+  it("connection/open answers the engine's span grammar from its served record", async () => {
+    const enabled = channelEnabledEngines(LEGACY_ENGINES);
+    for (const type of EXTERNAL_DATABASE_TYPES.filter((id) => enabled.includes(id))) {
+      const { handlers } = backend();
+      const connection = { ...WIRE, type, database: "/srv/orders" };
+      const { description } = await handlers.openConnection({ connection, posture: POSTURE });
+      const statementGrammar = servedEngineRecord(type).statementGrammar;
+      assert.ok(statementGrammar, type);
+      assert.deepEqual(description.spanGrammar, spanGrammarOf(statementGrammar), type);
+      assert.deepEqual(JSON.parse(JSON.stringify(description.spanGrammar)), description.spanGrammar, type);
+    }
+  });
+
+  it("answers no span grammar for an engine Studio's grammar table holds no row for, though its record states one", () => {
+    installServerCatalog(plantedPackageCatalog());
+    try {
+      const engine = servedEngineRecord(PACKAGE_ENGINE);
+      assert.ok(engine.statementGrammar, "the planted package engine's record states a grammar");
+      assert.equal(openAnswerSpanGrammar(engine), null);
+      const legacy = servedEngineRecord(WIRE.type);
+      assert.deepEqual(openAnswerSpanGrammar(legacy), spanGrammarOf(resolveSqlGrammar(WIRE.type)));
+    } finally {
+      forgetServerCatalog();
     }
   });
 

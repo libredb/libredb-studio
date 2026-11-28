@@ -102,7 +102,7 @@ describe("useQueryAdapter", () => {
   // The adapter built its tab result from an explicit five-key list, so anything
   // the host attached beyond those keys was dropped — which made the query
   // warnings and declared column types of #273 invisible in the npm-package
-  // embedding while the standalone app showed them. `ResultsGrid` reads
+  // embedding while the standalone app showed them. `ResultsGridView` reads
   // `result.warnings` and `result.columnTypes`, so a passthrough is the whole fix.
 
   test("executeQuery carries host warnings through to the tab result", async () => {

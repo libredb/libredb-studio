@@ -9,14 +9,14 @@ const A = "6f1c2b8e-3d4a-4b5c-9d6e-7f8091a2b3c4";
 const B = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 
 const started = (runId = A): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runStarted",
   runId,
   statement: "select 1",
   startedAt: 5,
 });
 const succeeded = (runId = A): HostToWebview => ({
-  v: 1,
+  v: 2,
   type: "runSucceeded",
   runId,
   page: {
@@ -26,7 +26,7 @@ const succeeded = (runId = A): HostToWebview => ({
     executionTime: 2,
     pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: 1, wasLimited: false },
   },
-  grid: { databaseType: "postgres", supportsResultPagination: true, commitKeyword: "COMMIT" },
+  grid: { supportsResultPagination: true, commitKeyword: "COMMIT", resultGrammar: null },
 });
 
 describe("the results store", () => {
@@ -77,7 +77,7 @@ describe("the results store", () => {
     stored = { v: 1, maskingEnabled: "yes", scroll: null };
     const store = create();
     assert.deepEqual(posted, [
-      { v: 1, type: "reportError", message: "Ignored the saved view state: maskingEnabled: expected a boolean" },
+      { v: 2, type: "reportError", message: "Ignored the saved view state: maskingEnabled: expected a boolean" },
     ]);
     assert.equal(store.viewState(), INITIAL_VIEW_STATE);
   });
@@ -122,9 +122,9 @@ describe("the results store", () => {
     const before = store.getSnapshot();
     let calls = 0;
     store.subscribe(() => calls++);
-    store.receive({ v: 1, type: "clear", extra: 1 });
+    store.receive({ v: 2, type: "clear", extra: 1 });
     assert.deepEqual(posted, [
-      { v: 1, type: "reportError", message: "Refused a host message: extra: not a field of clear" },
+      { v: 2, type: "reportError", message: "Refused a host message: extra: not a field of clear" },
     ]);
     assert.equal(store.getSnapshot(), before);
     assert.equal(calls, 0);
@@ -132,7 +132,7 @@ describe("the results store", () => {
 
   it("cuts a refusal's report to the length the host accepts", () => {
     const store = create();
-    store.receive({ v: 1, type: "x".repeat(20_000) });
+    store.receive({ v: 2, type: "x".repeat(20_000) });
     assert.equal(posted.length, 1);
     const report = posted[0] as { type: string; message: string };
     assert.equal(report.type, "reportError");
@@ -151,23 +151,23 @@ describe("the results store", () => {
     store.receive(succeeded());
     assert.equal(calls, 2);
     unsubscribe();
-    store.receive({ v: 1, type: "clear" });
+    store.receive({ v: 2, type: "clear" });
     assert.equal(calls, 2);
     assert.equal(store.getSnapshot().view.kind, "empty");
   });
 
   it("puts the theme on <html>: dark on init, removed by a light theme", () => {
     const store = create();
-    store.receive({ v: 1, type: "init", theme: "dark" });
+    store.receive({ v: 2, type: "init", theme: "dark" });
     assert.equal(document.documentElement.classList.contains("dark"), true);
     assert.equal(store.getSnapshot().theme, "dark");
-    store.receive({ v: 1, type: "theme", theme: "light" });
+    store.receive({ v: 2, type: "theme", theme: "light" });
     assert.equal(document.documentElement.classList.contains("dark"), false);
   });
 
   it("does not touch <html> for a message that leaves the theme as it is", () => {
     const store = create();
-    store.receive({ v: 1, type: "init", theme: "dark" });
+    store.receive({ v: 2, type: "init", theme: "dark" });
     document.documentElement.classList.remove("dark");
     store.receive(started());
     assert.equal(document.documentElement.classList.contains("dark"), false);
@@ -179,15 +179,15 @@ describe("the results store", () => {
     const copied = requestCopy("a");
     const request = posted[0] as { type: string; requestId: number };
     assert.equal(request.type, "copy");
-    store.receive({ v: 1, type: "copied", requestId: request.requestId, ok: true });
+    store.receive({ v: 2, type: "copied", requestId: request.requestId, ok: true });
     assert.equal(await copied, true);
     assert.equal(store.getSnapshot(), before);
   });
 
   it("posts as is, and saves only the three fields of the view state", () => {
     const store = create();
-    store.post({ v: 1, type: "loadMore", runId: A });
-    assert.deepEqual(posted, [{ v: 1, type: "loadMore", runId: A }]);
+    store.post({ v: 2, type: "loadMore", runId: A });
+    assert.deepEqual(posted, [{ v: 2, type: "loadMore", runId: A }]);
 
     const next = {
       v: 1,

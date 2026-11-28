@@ -187,7 +187,7 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
     const contextFrom = capture.contexts.length;
     const postedFrom = results.posted.length;
     const started = Date.now();
-    results.send({ v: 1, type: "loadMore", runId: id });
+    results.send({ v: 2, type: "loadMore", runId: id });
     const more = await postedSince(postedFrom, 2, "Load More");
     console.log(`VS Code ${vscode.version}: the page read answered in ${Date.now() - started} ms`);
     assert.deepEqual(typesOf(more), ["pageStarted", "pageAppended"], JSON.stringify(more));
@@ -236,7 +236,7 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
     const closing = results.posted.length;
     await closeActive();
     const cleared = await postedSince(closing, 1, "closing A");
-    assert.deepEqual(cleared, [{ v: 1, type: "clear" }]);
+    assert.deepEqual(cleared, [{ v: 2, type: "clear" }]);
     assert.equal(results.description, undefined);
   });
 
@@ -246,10 +246,10 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
     const live = await run();
     assert.deepEqual(typesOf(live), ["runStarted", "runSucceeded"]);
     const postedFrom = results.posted.length;
-    results.send({ v: 1, type: "loadMore", runId: live[1].runId });
+    results.send({ v: 2, type: "loadMore", runId: live[1].runId });
     live.push(...(await postedSince(postedFrom, 2, "Load More")));
     const init = {
-      v: 1,
+      v: 2,
       type: "init",
       theme: (results.posted.findLast((m) => (m as Message).type === "init") as Message).theme,
     };
@@ -272,9 +272,9 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
     const text = "ada@example.com";
     const from = results.posted.length;
     const receivedFrom = results.received.length;
-    results.send({ v: 1, type: "copy", requestId: 1, text });
+    results.send({ v: 2, type: "copy", requestId: 1, text });
     const answered = await postedSince(from, 1, "the copy");
-    assert.deepEqual(answered, [{ v: 1, type: "copied", requestId: 1, ok: true }]);
+    assert.deepEqual(answered, [{ v: 2, type: "copied", requestId: 1, ok: true }]);
     const read = await vscode.env.clipboard.readText();
     console.log(`VS Code ${vscode.version}: the clipboard reads back ${JSON.stringify(read)}`);
     assert.equal(read, text);
@@ -285,7 +285,7 @@ describe("the LibreDB Results view in a real extension host against PostgreSQL",
       () => "the webview sent nothing after copied",
     );
     assert.deepEqual(results.received.slice(receivedFrom), [
-      { v: 1, type: "reportError", message: "The host settled copy request 1, which this view never made." },
+      { v: 2, type: "reportError", message: "The host settled copy request 1, which this view never made." },
     ]);
   });
 });

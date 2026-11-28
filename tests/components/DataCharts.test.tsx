@@ -1933,7 +1933,7 @@ describe("DataCharts display masking (#1939)", () => {
   });
 
   test("falls back to the saved masking config when none is handed in", () => {
-    // ResultsGrid and the DataProfiler resolve a missing config from storage; here
+    // ResultsGridView and the DataProfiler resolve a missing config from storage; here
     // undefined used to read as no masking, and the chart plotted the clear numbers the
     // grid was hiding. With the saved (default) config in force, the masked column's
     // numbers stay unrendered, empty state and all.

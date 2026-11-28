@@ -214,6 +214,8 @@ describe("the agent rail's module boundary", () => {
   ];
   const FORBIDDEN = [
     "@/components/ResultsGrid",
+    // The grid's body, which the published grid renders: a rail module may not reach the grid by it either.
+    "@/components/results-grid/ResultsGridView",
     "@/components/QueryEditor",
     "@/components/DataCharts",
     // The barrel too: it re-exports BottomPanel, which is where the grid lives, so a

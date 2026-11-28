@@ -126,7 +126,6 @@ export async function selectRows(deps: EditorCommandDeps, target: unknown): Prom
     await deps.service.execute(prepared, {
       documentLabel: documentLabel(document),
       connectionName: entry.name,
-      connectionType: entry.type,
       description,
       statement,
       ...(binding.catalog === undefined ? {} : { catalog: binding.catalog }),

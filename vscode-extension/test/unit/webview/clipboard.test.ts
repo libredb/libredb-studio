@@ -46,7 +46,7 @@ describe("the copy relay", () => {
     assert.equal(posted.length, 1);
     const request = posted[0];
     assert.ok(request.type === "copy");
-    assert.deepEqual(request, { v: 1, type: "copy", requestId: request.requestId, text: "a\tb" });
+    assert.deepEqual(request, { v: 2, type: "copy", requestId: request.requestId, text: "a\tb" });
     // The browser writes nothing of its own: the event stays prevented with its data cleared.
     assert.equal(event.defaultPrevented, true);
     assert.equal(event.clipboardData?.getData("text/plain"), "");
@@ -61,13 +61,13 @@ describe("the copy relay", () => {
     const request = posted[0] as { requestId: number };
     settleCopy(request.requestId, false);
     await Promise.resolve();
-    assert.deepEqual(posted.slice(1), [{ v: 1, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
+    assert.deepEqual(posted.slice(1), [{ v: 2, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
   });
 
   it("tells the person when the text is longer than the host takes, and posts no copy", async () => {
     const event = copyOnCell("x".repeat(RESULTS_LIMITS.copyTextChars + 1));
     await Promise.resolve();
-    assert.deepEqual(posted, [{ v: 1, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
+    assert.deepEqual(posted, [{ v: 2, type: "notify", level: "error", message: COPY_FAILED_SENTENCE }]);
     assert.equal(event.defaultPrevented, true);
   });
 
@@ -122,7 +122,7 @@ describe("the copy relay", () => {
       assert.equal(fired, 1);
       assert.equal(posted.length, 1);
       assert.deepEqual(posted[0], {
-        v: 1,
+        v: 2,
         type: "copy",
         requestId: (posted[0] as { requestId: number }).requestId,
         text: "Ada\nLin",

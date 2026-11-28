@@ -52,6 +52,7 @@ function description(capabilities: Partial<ProviderCapabilities>): ProviderDescr
     labels: {},
     editorLanguage: "sql",
     commitKeyword: "COMMIT",
+    spanGrammar: null,
   } as unknown as ProviderDescription;
 }
 

@@ -67,7 +67,7 @@ test.describe("SQLite EXPLAIN QUERY PLAN", () => {
     await runQuery(page, "SELECT * FROM employee LIMIT 10");
     // Results grid confirms the query landed before we go looking at its plan.
     // "10 rows" (StatsBar / BottomPanel toolbar) rather than a column header:
-    // ResultsGrid virtualizes columns, so a header cell can resolve but report
+    // ResultsGridView virtualizes columns, so a header cell can resolve but report
     // not-visible depending on horizontal scroll/measurement state.
     await expect(page.getByText("10 rows", { exact: true }).filter({ visible: true }).first()).toBeVisible({
       timeout: 20_000,

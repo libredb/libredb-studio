@@ -2,7 +2,7 @@
 // component per view kind, over the store's state. Every value from the database reaches the DOM as React text,
 // never as markup.
 import { Component, type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ResultsGrid } from "@/components/ResultsGrid";
+import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
 import { RESULTS_LIMITS, type RunFailure } from "../results-protocol";
 import { copyOrReport } from "./clipboard";
 import { postToHost } from "./host-channel";
@@ -22,7 +22,7 @@ import type { ResultsStore } from "./results-store";
 
 type View<K extends ResultsView["kind"]> = Extract<ResultsView, { kind: K }>;
 
-/** The element ResultsGrid marks as its desktop grid, whose scroll the view keeps. */
+/** The element ResultsGridView marks as its desktop grid, whose scroll the view keeps. */
 const DESKTOP_GRID = "[data-desktop-grid]";
 /** The scroll is saved this long after the last scroll event. */
 const SCROLL_SAVE_DELAY_MS = 200;
@@ -39,7 +39,7 @@ export class GridErrorBoundary extends Component<{ children: ReactNode }, { mess
 
   override componentDidCatch(error: unknown): void {
     const message = error instanceof Error ? error.message : String(error);
-    postToHost({ v: 1, type: "reportError", message: message.slice(0, RESULTS_LIMITS.reportErrorChars) });
+    postToHost({ v: 2, type: "reportError", message: message.slice(0, RESULTS_LIMITS.reportErrorChars) });
   }
 
   override render(): ReactNode {
@@ -207,13 +207,13 @@ function RowsView({ view, store, maskingEnabled, onToggleMasking }: RowsProps) {
       {/* The grid takes the height the notices leave, so its own scroll, not the page's, moves its rows. */}
       <div className="min-h-0 flex-1">
         <GridErrorBoundary>
-          <ResultsGrid
+          <ResultsGridView
             result={view.result}
-            onLoadMore={() => store.post({ v: 1, type: "loadMore", runId })}
+            onLoadMore={() => store.post({ v: 2, type: "loadMore", runId })}
             isLoadingMore={view.loadingMore}
             supportsResultPagination={view.grid.supportsResultPagination}
             resultQuery={view.statement}
-            databaseType={view.grid.databaseType}
+            resultGrammar={view.grid.resultGrammar}
             maskingConfig={EXTENSION_MASKING_CONFIG}
             maskingEnabled={maskingEnabled}
             onToggleMasking={onToggleMasking}

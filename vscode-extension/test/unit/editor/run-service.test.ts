@@ -139,7 +139,6 @@ function request(overrides: Partial<RunRequest> = {}): RunRequest {
   return {
     documentLabel: "Untitled-1",
     connectionName: "shop",
-    connectionType: "postgres",
     description: cancellable(true),
     statement: STATEMENT,
     limit: 500,
@@ -169,7 +168,6 @@ describe("RunService", () => {
             connectionId: "c1",
             documentLabel: "Untitled-1",
             connectionName: "shop",
-            connectionType: "postgres",
             description: cancellable(true),
             statement: STATEMENT,
             catalog: "shop",

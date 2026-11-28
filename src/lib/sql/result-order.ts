@@ -20,18 +20,18 @@
  *
  * So this walks the statement the way `query-limiter.ts` and `operative-keyword.ts` do:
  * `readSqlSpan` for the runs that are not code, `readSqlWord` for the words that are, and
- * a paren depth so only an ordering at the OUTER level counts. The grammar comes from the
- * connection's dialect, because which runs are not code is the dialect's answer for `#`
- * and for `[…]` (#292).
+ * a paren depth so only an ordering at the OUTER level counts. The caller hands the
+ * connection's dialect's grammar, as `readSqlSpan`'s callers do, because which runs are
+ * not code is the dialect's answer for `#` and for `[…]` (#292); only its span facts
+ * (`SqlSpanGrammar`) are read, so a reader handed them as data reads as one handed the
+ * whole grammar. No grammar is the compatibility default.
  */
 
-import type { DatabaseType } from "@/lib/types";
-import { resolveSqlGrammar } from "./grammar";
-import { readSqlSpan } from "./spans";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+import { readSqlSpan, type SqlSpanGrammar } from "./spans";
 import { readSqlWord } from "./words";
 
-export function hasResultOrder(sql: string, type?: DatabaseType): boolean {
-  const grammar = resolveSqlGrammar(type);
+export function hasResultOrder(sql: string, grammar: SqlSpanGrammar = DEFAULT_SQL_GRAMMAR): boolean {
   let depth = 0;
   /**
    * True when the previous CODE word was an outer-level `ORDER`.

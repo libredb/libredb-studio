@@ -189,17 +189,17 @@ mock.module("@/components/results-grid/StatsBar", () => ({
           )
         : null,
       // The notice itself is rendered and worded in StatsBar; what this file is about is
-      // the DECISION ResultsGrid makes, so the mock only reports the prop it was handed.
+      // the DECISION ResultsGridView makes, so the mock only reports the prop it was handed.
       props.orderAcrossPagesUnspecified
         ? React.createElement("span", { "data-testid": "order-notice" }, "order notice")
         : null,
       // Same for the load-more control. It used to be a separate `LoadMoreFooter` export
       // rendered BELOW the grid, and this file stubbed that too; the control now lives in
-      // the stats strip, so the only thing left for ResultsGrid to get right is whether it
+      // the stats strip, so the only thing left for ResultsGridView to get right is whether it
       // hands down an offer at all, and with what page size. Rendering it inside the
       // stats-bar stub is also what lets a test assert the grid grew no chrome below.
       // The menu is rendered and worded in StatsBar; what this file is about is whether
-      // ResultsGrid hands down a writer and what that writer does to the table, so the
+      // ResultsGridView hands down a writer and what that writer does to the table, so the
       // stub only reports the prop and flips one known field through it.
       props.onToggleColumn
         ? React.createElement(
@@ -262,6 +262,9 @@ mock.module("lucide-react", () => {
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import { render, fireEvent, createEvent, cleanup, act, waitFor, within } from "@testing-library/react";
 import { ResultsGrid, type CellChange } from "@/components/ResultsGrid";
+import { ResultsGridView } from "@/components/results-grid/ResultsGridView";
+import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import {
   getContentFitColumnSize,
   getHeaderFitColumnSize,
@@ -2561,7 +2564,7 @@ describe("ResultsGrid", () => {
   /**
    * TanStack Table 9 assembles a table from features that are opted into
    * explicitly, and a row model that is not registered does not error - the
-   * table simply never applies it. So ResultsGrid dropping
+   * table simply never applies it. So ResultsGridView dropping
    * `sortedRowModel: createSortedRowModel()` from its feature set would leave
    * every sort click updating the header's arrow and accessible name while the
    * rows below stayed in source order, and every other test here would still
@@ -3478,5 +3481,41 @@ describe("ResultsGrid and a databaseType outside DatabaseType (FND-1)", () => {
     expect(caught).toHaveLength(0);
     expect(queryByTestId("page-offer")).not.toBeNull();
     expect(queryByTestId("order-notice")).not.toBeNull();
+  });
+});
+
+/**
+ * The grid's body, which the VS Code Results webview renders from data: it reads a result's order under the grammar it
+ * is handed and checks no type, so the same statement reads as the grammar's facts say, with no engine named.
+ */
+describe("the grid view reads the grammar it is handed", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  /** A pageable, unordered result read under `resultGrammar`. */
+  function viewUnder(resultGrammar: SqlSpanGrammar | null) {
+    return React.createElement(ResultsGridView, {
+      result: mockPaginatedResult,
+      onLoadMore: mock(() => {}),
+      supportsResultPagination: true,
+      resultQuery: "SELECT * FROM users # ORDER BY id",
+      resultGrammar,
+    });
+  }
+
+  test("reads a result's order under the grammar it is handed, with no engine named", () => {
+    const hashComments = spanGrammarOf({ ...DEFAULT_SQL_GRAMMAR, hash: "comment" });
+    expect(render(viewUnder(hashComments)).queryByTestId("order-notice")).not.toBeNull();
+    cleanup();
+    const hashCode = spanGrammarOf({ ...DEFAULT_SQL_GRAMMAR, hash: "code" });
+    expect(render(viewUnder(hashCode)).queryByTestId("order-notice")).toBeNull();
+  });
+
+  test("a null grammar makes no claim about order", () => {
+    const { container, queryByTestId } = render(viewUnder(null));
+    expect(queryByTestId("page-offer")).not.toBeNull();
+    expect(queryByTestId("order-notice")).toBeNull();
+    expect(container.textContent).toContain(String(mockPaginatedResult.rows[0].name));
   });
 });

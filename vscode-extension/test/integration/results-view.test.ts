@@ -2,8 +2,8 @@
 // proved"): Run goes through the real store, source, client, run registry and run service into ResultsViewPresenter,
 // whose PageRunner is the run service, over one forked dist/backend.js, and every message it posts is cloned and read
 // back through parseHostMessage as the webview reads it. The cases hold the backend's answers behind criteria 8 to 11
-// as the host turns them into messages, the commit keyword connection/open answers (H1), and the shapes of the
-// recorded sequences the browser leg renders.
+// as the host turns them into messages, the commit keyword and span grammar connection/open answers (H1), and the
+// shapes of the recorded sequences the browser leg renders.
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -11,6 +11,8 @@ import { once } from "node:events";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { executionUiFor } from "@/lib/db/execution-ui";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { spanGrammarOf } from "@/lib/sql/spans";
 import { BackendClient } from "../../src/host/backend-client";
 import { type BackendCrash, type BackendLink, BackendSupervisor } from "../../src/host/backend-supervisor";
 import { ProfileConnectionSource } from "../../src/host/connections/connection-source";
@@ -368,7 +370,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
     }
   });
 
-  it("posts the commit keyword connection/open answers, the registry's for each engine (H1)", async () => {
+  it("posts the commit keyword and the span grammar connection/open answers, the registries' for each engine (H1)", async () => {
     for (const fixture of ENGINES) {
       const id = profileId(fixture.service);
       const type = fixture.connection(engineOf(fixture.service), id).type;
@@ -381,7 +383,9 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       console.log(`${fixture.service}: commitKeyword ${JSON.stringify(grid.commitKeyword)}`);
       assert.equal(host.opened.get(id)?.description.commitKeyword, expected, fixture.service);
       assert.equal(grid.commitKeyword, expected, fixture.service);
-      assert.equal(grid.databaseType, type);
+      // The grid's grammar is the open answer's, the span facts of the row Studio's grammar table holds for the type.
+      assert.deepEqual(grid.resultGrammar, spanGrammarOf(resolveSqlGrammar(type)), fixture.service);
+      assert.equal(Object.hasOwn(grid, "databaseType"), false, fixture.service);
     }
   });
 
@@ -476,7 +480,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
       assert.ok(elapsed < 5000, `${elapsed} ms`);
       const messages = host.posted.slice(from);
       assert.deepEqual(messages[1], {
-        v: 1,
+        v: 2,
         type: "runFailed",
         runId: runIdOf(messages[0]),
         failure: { kind: "cancelled" },
@@ -525,7 +529,7 @@ describe("the Results view against PostgreSQL, SQL Server, MySQL and MongoDB", (
         console.log(`postgres: a killed child posts ${JSON.stringify(own.posted.at(-1))}`);
         assert.equal(own.posted.length, 2);
         assert.deepEqual(own.posted[1], {
-          v: 1,
+          v: 2,
           type: "runFailed",
           runId: runIdOf(own.posted[0]),
           failure: { kind: "backendExited", exitCode: null, signal: "SIGKILL" },

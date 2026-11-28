@@ -123,7 +123,7 @@ describe("results-grid/StatsBar", () => {
   /**
    * The column count is the entry point to column visibility (#870).
    *
-   * `columnVisibilityFeature` has been registered in `ResultsGrid` with no writer, so the
+   * `columnVisibilityFeature` has been registered in `ResultsGridView` with no writer, so the
    * capability was live and unreachable. It gains its writer here rather than a control of
    * its own: the strip already prints "2 columns", and #816 turned "(more available)" into
    * the load-more button on the same reasoning, so the grid gains no chrome.
@@ -163,7 +163,7 @@ describe("results-grid/StatsBar", () => {
   });
 
   /**
-   * Escape closes it, the way the column filter popover in `ResultsGrid` does.
+   * Escape closes it, the way the column filter popover in `ResultsGridView` does.
    *
    * The menu covers the rows below it while open and is dismissed by clicking the count
    * again, which is the only way out until this listener exists. Measured in the running
@@ -712,7 +712,7 @@ describe("results-grid/StatsBar - the load-more control (#816)", () => {
 
   test("renders no control, and no leftover row-count aside, when there is no offer", () => {
     // `hasMore` alone is not the condition any more. `makeResult()` reports it true, and
-    // the strip still says nothing about another page: the offer is `ResultsGrid`'s
+    // the strip still says nothing about another page: the offer is `ResultsGridView`'s
     // three-way decision and it is the only thing this component reads.
     const { container, queryByText, getByText } = render(statsBar(undefined));
 
@@ -731,7 +731,7 @@ describe("results-grid/StatsBar - the load-more control (#816)", () => {
 
 /**
  * Criterion 7: the grid says ONCE, beside the AUTO-LIMITED badge, that order across pages
- * is not guaranteed. Whether it is said is `ResultsGrid`'s decision and is asserted there;
+ * is not guaranteed. Whether it is said is `ResultsGridView`'s decision and is asserted there;
  * this is about the sentence itself.
  */
 /**
