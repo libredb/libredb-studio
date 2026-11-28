@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
 import { backendForkOptions } from "../../src/host/fork-options";
 
 describe("backendForkOptions", () => {
@@ -13,15 +12,29 @@ describe("backendForkOptions", () => {
     assert.equal(options.windowsHide, true);
   });
 
-  it("hands the child this process's environment, Node mode, production and the enabled providers", () => {
+  it("hands the child this process's environment, Node mode and production, and no enabled provider list", () => {
     const { env } = backendForkOptions("/ext");
     assert.ok(env);
     assert.equal(env.PATH, process.env.PATH);
     assert.equal(env.ELECTRON_RUN_AS_NODE, "1");
     assert.equal(env.ELECTRON_NO_ASAR, "1");
     assert.equal(env.NODE_ENV, "production");
-    assert.equal(env.LIBREDB_ENABLED_PROVIDERS, ENABLED_PROVIDERS.join(","));
-    assert.ok(!env.LIBREDB_ENABLED_PROVIDERS.split(",").includes("oracle"));
+    assert.equal(Object.hasOwn(env, "LIBREDB_ENABLED_PROVIDERS"), false);
+  });
+
+  it("drops the enabled provider list whatever its key's case, as Windows' environment does not tell cases apart", () => {
+    const planted = "Libredb_Enabled_Providers";
+    process.env[planted] = "postgres";
+    try {
+      const { env } = backendForkOptions("/ext");
+      assert.ok(env);
+      assert.deepEqual(
+        Object.keys(env).filter((key) => key.toUpperCase() === "LIBREDB_ENABLED_PROVIDERS"),
+        [],
+      );
+    } finally {
+      delete process.env[planted];
+    }
   });
 
   it("uses the execPath it is given", () => {

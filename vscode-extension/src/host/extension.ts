@@ -6,7 +6,7 @@ import * as vscode from "vscode";
 import { newLocalId } from "@/lib/ids";
 import { BackendClient } from "./backend-client";
 import { BackendSupervisor } from "./backend-supervisor";
-import { type AddConnectionDeps, addConnection, cachedCatalog } from "./connections/add-connection-ui";
+import { type AddConnectionDeps, addConnection, catalogPerBackend } from "./connections/add-connection-ui";
 import { ProfileConnectionSource } from "./connections/connection-source";
 import { ConnectionStore, connectionsSetting } from "./connections/connection-store";
 import { type RemoveDeps, releaseOnChange, removeConnection } from "./connections/remove-connection";
@@ -83,7 +83,7 @@ export function activate(context: vscode.ExtensionContext): void {
   tree.attach(view);
   const adding: AddConnectionDeps = {
     client,
-    catalog: cachedCatalog(() => client.listEngines({})),
+    catalog: catalogPerBackend(supervisor, () => client.servedCatalog()),
     store,
     window: vscode.window,
     workspace: vscode.workspace,

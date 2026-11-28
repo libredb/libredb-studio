@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { ENABLED_PROVIDERS, HELD_BACK } from "../../src/host/channel";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
+import { backendForkOptions } from "../../src/host/fork-options";
+import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 
-describe("ENABLED_PROVIDERS", () => {
-  it("is every external engine HELD_BACK does not hold, in EXTERNAL_DATABASE_TYPES order", () => {
+describe("the VS Code channel's enabled engines", () => {
+  it("the backend enables every served external engine HELD_BACK does not hold, in the catalog's order", () => {
     assert.deepEqual(
-      ENABLED_PROVIDERS,
+      channelEnabledEngines(LEGACY_ENGINES),
       EXTERNAL_DATABASE_TYPES.filter((type) => !Object.hasOwn(HELD_BACK, type)),
     );
   });
@@ -15,12 +19,30 @@ describe("ENABLED_PROVIDERS", () => {
     for (const reason of Object.values(HELD_BACK)) assert.ok(reason.length > 0);
   });
 
-  it("names only external type ids the factory knows, enabled or held back", () => {
+  it("names only served external engines, enabled or held back", () => {
     assert.deepEqual(
-      [...ENABLED_PROVIDERS, ...Object.keys(HELD_BACK)].filter(
-        (type) => !EXTERNAL_DATABASE_TYPES.includes(type as (typeof EXTERNAL_DATABASE_TYPES)[number]),
+      [...channelEnabledEngines(LEGACY_ENGINES), ...Object.keys(HELD_BACK)].filter(
+        (id) => LEGACY_ENGINES.get(id)?.client.location !== "external",
       ),
       [],
     );
+  });
+
+  it("a served package engine is enabled", () => {
+    const { engines } = plantedPackageCatalog();
+    assert.deepEqual(channelEnabledEngines(engines), [...channelEnabledEngines(LEGACY_ENGINES), PACKAGE_ENGINE]);
+  });
+
+  it("the host passes the backend no engine list", () => {
+    const before = process.env.LIBREDB_ENABLED_PROVIDERS;
+    process.env.LIBREDB_ENABLED_PROVIDERS = randomUUID();
+    try {
+      const { env } = backendForkOptions("/ext");
+      assert.ok(env);
+      assert.equal(Object.hasOwn(env, "LIBREDB_ENABLED_PROVIDERS"), false);
+    } finally {
+      if (before === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
+      else process.env.LIBREDB_ENABLED_PROVIDERS = before;
+    }
   });
 });

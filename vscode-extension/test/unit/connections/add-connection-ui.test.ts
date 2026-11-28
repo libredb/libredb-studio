@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type * as vscode from "vscode";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { engineCatalog } from "../../../src/backend/engine-catalog";
 import { BackendError, BackendExitedError } from "../../../src/host/backend-client";
 import { BackendUnavailableError } from "../../../src/host/backend-supervisor";
@@ -7,7 +8,7 @@ import { PORT_REFUSAL, unreadablePaste } from "../../../src/host/connections/add
 import {
   type AddConnectionDeps,
   addConnection,
-  cachedCatalog,
+  catalogPerBackend,
   OPEN_USER_SETTINGS,
   SHOW_LOG,
 } from "../../../src/host/connections/add-connection-ui";
@@ -34,7 +35,7 @@ import {
 } from "../../fakes/vscode";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 
-const CATALOG: EngineCatalog = engineCatalog(["postgres", "mssql", "mysql", "mongodb"]);
+const CATALOG: EngineCatalog = engineCatalog(LEGACY_ENGINES, ["postgres", "mssql", "mysql", "mongodb"]);
 const UNREADABLE_PASTE = unreadablePaste(CATALOG.pasteFormats);
 const NOW = new Date("2026-10-20T10:14:03.512Z");
 const PASS: TestConnectionResult = { success: true, message: "Connection successful", latency: 12 };
@@ -168,7 +169,7 @@ describe("addConnection", () => {
     assert.deepEqual([engines.title, engines.busy, engines.items.length], ["Add Connection", true, 0]);
     catalogue.resolve(CATALOG);
     await tick();
-    assert.deepEqual(labels(engines), ["PostgreSQL", "MySQL", "SQL Server", "MongoDB"]);
+    assert.deepEqual(labels(engines), ["MongoDB", "SQL Server", "MySQL", "PostgreSQL"]);
     assert.deepEqual([engines.busy, engines.step, engines.totalSteps], [false, 1, undefined]);
     assert.equal(engines.placeholder, "Choose a database engine");
     assert.deepEqual(engines.buttons, []);
@@ -636,17 +637,37 @@ describe("addConnection", () => {
   });
 });
 
-describe("cachedCatalog", () => {
+describe("catalogPerBackend", () => {
   it("loads once, and loads again after a failed load", async () => {
     let loads = 0;
-    const failing = cachedCatalog(async () => {
+    const failing = catalogPerBackend({ generation: 1 }, async () => {
       loads += 1;
       if (loads === 1) throw new Error("down");
-      return CATALOG;
+      return { generation: 1, catalog: CATALOG };
     });
     await assert.rejects(failing(), { message: "down" });
     assert.equal(await failing(), CATALOG);
     assert.equal(await failing(), CATALOG);
     assert.equal(loads, 2);
+  });
+
+  it("a new backend's catalog replaces the cached one", async () => {
+    const link = { generation: 1 };
+    const catalogs = new Map<number, EngineCatalog>([
+      [1, { engines: [], pasteFormats: "first" }],
+      [2, { engines: [], pasteFormats: "second" }],
+    ]);
+    const loaded: number[] = [];
+    const read = catalogPerBackend(link, async () => {
+      loaded.push(link.generation);
+      return { generation: link.generation, catalog: catalogs.get(link.generation) as EngineCatalog };
+    });
+    assert.equal(await read(), catalogs.get(1));
+    assert.equal(await read(), catalogs.get(1));
+    assert.deepEqual(loaded, [1]);
+    link.generation = 2;
+    assert.equal(await read(), catalogs.get(2));
+    assert.equal(await read(), catalogs.get(2));
+    assert.deepEqual(loaded, [1, 2]);
   });
 });

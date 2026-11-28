@@ -26,7 +26,9 @@ import { consoleTextByteLimit, NON_SQL_DESTRUCTIVE_VOCABULARY } from "@/lib/db/d
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
 import { PROVIDER_TEXT_WITHHELD, providerTextScrub, withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import { executionUiFor } from "@/lib/db/execution-ui";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { forgetServerCatalog, installServerCatalog, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type TypeIdRefusal, typeIdRefusal } from "@/lib/db/type-id";
 import { generateTableQuery } from "@/lib/query-generators";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -65,7 +67,7 @@ import {
   toResponseError,
 } from "../../src/backend/handlers";
 import { ConnectionRegistry } from "../../src/backend/registry";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import {
   type BackendErrorData,
   EXIT_NOTIFICATION,
@@ -84,6 +86,7 @@ import {
   SQL_CAPS,
 } from "../fakes/provider";
 import { TEST_PASSWORD } from "../fakes/credentials";
+import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 
 const WIRE = {
   id: "c1",
@@ -244,8 +247,8 @@ describe("the child's refusals", () => {
 describe("initialize", () => {
   it("answers the protocol version, the runtime and the enabled providers", () => {
     const { handlers } = backend();
-    assert.deepEqual(handlers.initialize({ protocolVersion: 2 }), {
-      protocolVersion: 2,
+    assert.deepEqual(handlers.initialize({ protocolVersion: 3 }), {
+      protocolVersion: 3,
       runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
       enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
     });
@@ -255,16 +258,16 @@ describe("initialize", () => {
     const versions: NodeJS.ProcessVersions = { ...RUNTIME.versions };
     delete versions.electron;
     const { factory } = fakeFactory(fakeProvider(), { enabledProviderTypes: () => null });
-    const answer = createHandlers(factory, { ...RUNTIME, versions }).initialize({ protocolVersion: 2 });
+    const answer = createHandlers(factory, { ...RUNTIME, versions }).initialize({ protocolVersion: 3 });
     assert.equal(answer.runtime.electron, null);
     assert.equal(answer.enabledProviders, null);
   });
 
   it("refuses another protocol version", () => {
     refusedNow(
-      () => backend().handlers.initialize({ protocolVersion: 3 }),
+      () => backend().handlers.initialize({ protocolVersion: 2 }),
       500,
-      "The LibreDB backend speaks protocol version 2, but the extension sent version 3. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 3, but the extension sent version 2. Reinstall the LibreDB extension.",
       { code: "PROTOCOL_MISMATCH" },
     );
   });
@@ -273,7 +276,7 @@ describe("initialize", () => {
     const { factory } = fakeFactory();
     const handlers = createHandlers(factory, { ...RUNTIME, versions: { ...RUNTIME.versions, node: "22.11.0" } });
     refusedNow(
-      () => handlers.initialize({ protocolVersion: 2 }),
+      () => handlers.initialize({ protocolVersion: 3 }),
       500,
       "The LibreDB backend needs Node 24.0.0 or later and was started on Node 22.11.0.",
       { code: "RUNTIME_UNSUPPORTED" },
@@ -419,7 +422,8 @@ describe("connection/open", () => {
   });
 
   it("answers the commit keyword the execution UI registry declares for the connection's type", async () => {
-    for (const type of ENABLED_PROVIDERS) {
+    const enabled = channelEnabledEngines(LEGACY_ENGINES);
+    for (const type of EXTERNAL_DATABASE_TYPES.filter((id) => enabled.includes(id))) {
       const { handlers } = backend();
       // An absolute database, so a file-opening engine passes checkLocalFile and reaches the fake factory too.
       const connection = { ...WIRE, type, database: "/srv/orders" };
@@ -2169,13 +2173,27 @@ describe("query/cancel", () => {
 describe("engines/list", () => {
   it("answers the catalogue of the enabled types and constructs no provider", () => {
     const { handlers, calls } = backend();
-    assert.deepEqual(handlers.listEngines({}), engineCatalog(["postgres", "mssql", "mysql", "mongodb"]));
+    assert.deepEqual(
+      handlers.listEngines({}),
+      engineCatalog(servedEngines(), ["postgres", "mssql", "mysql", "mongodb"]),
+    );
     assert.deepEqual(calls, []);
   });
 
   it("answers every external type when no list is set", () => {
     const { handlers } = backend(fakeProvider(), { enabledProviderTypes: () => null });
-    assert.deepEqual(handlers.listEngines({}), engineCatalog(null));
+    assert.deepEqual(handlers.listEngines({}), engineCatalog(servedEngines(), null));
+  });
+
+  it("answers the engines of the catalog installed in its process", () => {
+    installServerCatalog(plantedPackageCatalog());
+    try {
+      const { handlers } = backend(fakeProvider(), { enabledProviderTypes: () => null });
+      const listed = handlers.listEngines({}).engines.map((engine) => engine.type);
+      assert.ok(listed.includes(PACKAGE_ENGINE), listed.join(", "));
+    } finally {
+      forgetServerCatalog();
+    }
   });
 
   it("refuses params that are not an empty object", () => {
@@ -2518,7 +2536,7 @@ describe("registerHandlers", () => {
   /** served, after an initialize the child answered. */
   async function initialized(over: Partial<BackendHandlers> = {}, made = fakeFactory()) {
     const session = served(over, made);
-    await session.host.sendRequest(METHODS.initialize, { protocolVersion: 2 });
+    await session.host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
     return session;
   }
 
@@ -2541,9 +2559,9 @@ describe("registerHandlers", () => {
       code: -32002,
       message: "The LibreDB backend has not been initialized.",
     });
-    assert.equal((await answeredError(host, METHODS.initialize, { protocolVersion: 3 })).code, 500);
+    assert.equal((await answeredError(host, METHODS.initialize, { protocolVersion: 2 })).code, 500);
     assert.equal((await answeredError(host, METHODS.closeConnection, { connectionId: "c1" })).code, -32002);
-    await host.sendRequest(METHODS.initialize, { protocolVersion: 2 });
+    await host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
     assert.equal(await host.sendRequest(METHODS.closeConnection, { connectionId: "c1" }), null);
   });
 
@@ -2568,10 +2586,10 @@ describe("registerHandlers", () => {
     const notInitialized = { code: -32002, message: "The LibreDB backend has not been initialized." };
     assert.deepEqual(await answeredError(host, METHODS.listEngines, {}), notInitialized);
     assert.deepEqual(await answeredError(host, METHODS.parsePastedConnection, { text: "hello" }), notInitialized);
-    await host.sendRequest(METHODS.initialize, { protocolVersion: 2 });
+    await host.sendRequest(METHODS.initialize, { protocolVersion: 3 });
     assert.deepEqual(
       await host.sendRequest(METHODS.listEngines, {}),
-      engineCatalog(["postgres", "mssql", "mysql", "mongodb"]),
+      engineCatalog(servedEngines(), ["postgres", "mssql", "mysql", "mongodb"]),
     );
     assert.deepEqual(await host.sendRequest(METHODS.parsePastedConnection, { text: "hello" }), {
       parsed: null,
@@ -2739,7 +2757,7 @@ describe("registerHandlers", () => {
       data: { code: "SHUTTING_DOWN" },
     };
     assert.deepEqual(await answeredError(host, METHODS.runQuery, RUN), shuttingDown);
-    assert.deepEqual(await answeredError(host, METHODS.initialize, { protocolVersion: 2 }), shuttingDown);
+    assert.deepEqual(await answeredError(host, METHODS.initialize, { protocolVersion: 3 }), shuttingDown);
     assert.deepEqual(await answeredError(host, METHODS.listEngines, {}), shuttingDown);
     assert.deepEqual(await answeredError(host, METHODS.parsePastedConnection, { text: "hello" }), shuttingDown);
   });

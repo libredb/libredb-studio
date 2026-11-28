@@ -3,13 +3,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
-import type { DatabaseType } from "@/lib/types";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import { MORE_OPTIONS_TOOLTIP } from "../../src/host/connections/add-connection-flow";
 import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
+/** The engines the backend enables over the legacy records, the catalog the VSIX's backend serves. */
+const ENABLED = channelEnabledEngines(LEGACY_ENGINES);
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 interface Command {
@@ -40,9 +43,11 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("the Marketplace README", () => {
   it("names each enabled engine by its label, and no other engine", () => {
-    for (const type of ENABLED_PROVIDERS) assert.ok(readme.includes(CONNECTION_FORM[type].label), type);
+    for (const type of EXTERNAL_DATABASE_TYPES.filter((id) => ENABLED.includes(id))) {
+      assert.ok(readme.includes(CONNECTION_FORM[type].label), type);
+    }
     const others = Object.entries(CONNECTION_FORM).filter(
-      ([type, form]) => !ENABLED_PROVIDERS.includes(type as DatabaseType) && !PRODUCT_NAMES.has(form.label),
+      ([type, form]) => !ENABLED.includes(type) && !PRODUCT_NAMES.has(form.label),
     );
     assert.ok(others.length > 0);
     for (const [, form] of others) assert.ok(!new RegExp(`\\b${escape(form.label)}\\b`).test(readme), form.label);

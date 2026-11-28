@@ -346,7 +346,7 @@ export const REGISTRIES: readonly Listed[] = [
     reason: "a policy default, not engine behaviour",
   },
   {
-    path: "vscode-extension/src/host/channel.ts",
+    path: "vscode-extension/src/backend/channel.ts",
     declaration: "HELD_BACK",
     count: 1,
     reason: "the engines the VS Code channel holds back, a policy default, not engine behaviour",

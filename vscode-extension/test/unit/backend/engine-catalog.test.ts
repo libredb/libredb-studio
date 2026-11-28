@@ -1,54 +1,182 @@
 import assert from "node:assert/strict";
 import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
 import { CONNECTION_FORM_URI_MODE, EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { CONNECTION_FIELDS } from "@/lib/db/connection-fields";
-import { CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
+import {
+  CONNECTION_FIELDS,
+  type ConnectionField,
+  PLACEABLE_FIELDS,
+  type PlaceableField,
+} from "@/lib/db/connection-fields";
+import {
+  CONNECTION_FORM,
+  connectionFieldHint,
+  connectionFieldLabel,
+  connectionFieldPlaceholder,
+  connectionFieldPlacement,
+  offersSslPanel,
+} from "@/lib/db/connection-form";
 import { CONNECTION_STRING } from "@/lib/db/connection-string";
+import type { EngineRecord } from "@/lib/db/server-catalog";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
+import type { EngineForm } from "../../../src/protocol";
+import { PACKAGE_ENGINE, PACKAGE_FORM, plantedPackageCatalog } from "../../fakes/package-catalog";
 
 const V0: readonly DatabaseType[] = ["postgres", "mssql", "mysql", "mongodb"];
 const plain = (name: string) => ({ name, label: null, hint: null, placeholder: null, placement: "open" });
 const ADDRESS = ["host", "port", "user", "password", "database"].map(plain);
 
+/** The legacy record of `id`, which every case below reads from the bundled records. */
+function legacy(id: DatabaseType): EngineRecord {
+  const record = LEGACY_ENGINES.get(id);
+  if (record === undefined) throw new Error(`no legacy record of ${id}`);
+  return record;
+}
+
+/** An empty or absent text as null, as the wire carries it. */
+const declared = (text: string | undefined): string | null => (text === undefined || text === "" ? null : text);
+
+/**
+ * The form engines/list carried for `type` before it read the served records: projected here from Studio's bundled
+ * tables, the oracle the record's client facts must equal for every legacy engine.
+ */
+function bundledForm(type: DatabaseType): EngineForm {
+  const spec = CONNECTION_FORM[type];
+  const placeable = new Set<ConnectionField>(PLACEABLE_FIELDS);
+  return {
+    type,
+    label: spec.label,
+    defaultHost: spec.defaultHost ?? null,
+    defaultPort: spec.defaultPort,
+    pasteScheme: CONNECTION_STRING[type].scheme,
+    keepsPastedString: CONNECTION_FORM_URI_MODE[type],
+    offersSsl: offersSslPanel(type),
+    fields: CONNECTION_FIELDS[type].map((name) => ({
+      name,
+      label: declared(connectionFieldLabel(spec, name, "")),
+      hint: declared(connectionFieldHint(spec, name)),
+      placeholder: declared(connectionFieldPlaceholder(spec, name, "")),
+      placement: placeable.has(name) ? connectionFieldPlacement(spec, name as PlaceableField) : "open",
+    })),
+  };
+}
+
 describe("engines/list's projection", () => {
-  it("offers the four v0 engines in picker order when the channel enables them (criterion 2)", () => {
+  it("engines/list lists the backend's served engines from their records", () => {
+    const { engines } = engineCatalog(LEGACY_ENGINES, null);
     assert.deepEqual(
-      engineCatalog(V0).engines.map((e) => [e.type, e.label]),
+      engines.map((form) => form.type),
+      [...LEGACY_ENGINES.values()].filter((record) => record.client.location === "external").map((record) => record.id),
+    );
+    assert.equal(engines.length, EXTERNAL_DATABASE_TYPES.length);
+    for (const type of EXTERNAL_DATABASE_TYPES) {
+      const form = engineForm(legacy(type));
+      assert.deepEqual(form, bundledForm(type), type);
+      assert.deepEqual(JSON.parse(JSON.stringify(form)), form, type);
+    }
+  });
+
+  it("a package engine of the served catalog is listed with its declared form", () => {
+    const { engines: served } = plantedPackageCatalog();
+    const { engines } = engineCatalog(served, null);
+    assert.deepEqual(
+      engines.map((form) => form.type),
+      [...engineCatalog(LEGACY_ENGINES, null).engines.map((form) => form.type), PACKAGE_ENGINE],
+    );
+    assert.deepEqual(engines.at(-1), {
+      type: PACKAGE_ENGINE,
+      label: PACKAGE_FORM.displayName,
+      defaultHost: null,
+      defaultPort: String(PACKAGE_FORM.port),
+      pasteScheme: null,
+      keepsPastedString: false,
+      offersSsl: false,
+      fields: [
+        {
+          name: "host",
+          label: PACKAGE_FORM.hostLabel,
+          hint: PACKAGE_FORM.hostHint,
+          placeholder: PACKAGE_FORM.hostPlaceholder,
+          placement: "open",
+        },
+        ...["port", "user", "password", "database"].map(plain),
+      ],
+    });
+    assert.deepEqual(
+      engineCatalog(served, [PACKAGE_ENGINE]).engines.map((form) => form.type),
+      [PACKAGE_ENGINE],
+    );
+  });
+
+  it("refuses a field the connection dialog does not draw, naming the engine and the field", () => {
+    const postgres = legacy("postgres");
+    const record: EngineRecord = Object.freeze({
+      ...postgres,
+      client: Object.freeze({
+        ...postgres.client,
+        connection: Object.freeze({
+          ...postgres.client.connection,
+          fields: Object.freeze([...postgres.client.connection.fields, "agentReadRoots" as const]),
+        }),
+      }),
+    });
+    assert.throws(
+      () => engineForm(record),
+      new Error(
+        "postgres declares the connection field agentReadRoots, which Studio's connection dialog does not draw.",
+      ),
+    );
+  });
+
+  it("refuses a placeable field the engine declares no placement for, as the web dialog does", () => {
+    const postgres = legacy("postgres");
+    const record: EngineRecord = Object.freeze({
+      ...postgres,
+      client: Object.freeze({
+        ...postgres.client,
+        connection: Object.freeze({
+          ...postgres.client.connection,
+          fields: Object.freeze([...postgres.client.connection.fields, "authSource" as const]),
+        }),
+      }),
+    });
+    assert.throws(() => engineForm(record), new Error("PostgreSQL declares no placement for authSource"));
+  });
+
+  it("offers the four v0 engines in the catalog's order when the channel enables them (criterion 2)", () => {
+    assert.deepEqual(
+      engineCatalog(LEGACY_ENGINES, V0).engines.map((e) => [e.type, e.label]),
       [
-        ["postgres", "PostgreSQL"],
-        ["mysql", "MySQL"],
-        ["mssql", "SQL Server"],
         ["mongodb", "MongoDB"],
+        ["mssql", "SQL Server"],
+        ["mysql", "MySQL"],
+        ["postgres", "PostgreSQL"],
       ],
     );
   });
 
   it("names the formats the paste box reads, the web box's own list, whatever engines are enabled", () => {
-    assert.equal(engineCatalog(V0).pasteFormats, PASTE_FORMATS_TEXT);
-    assert.equal(engineCatalog(null).pasteFormats, PASTE_FORMATS_TEXT);
+    assert.equal(engineCatalog(LEGACY_ENGINES, V0).pasteFormats, PASTE_FORMATS_TEXT);
+    assert.equal(engineCatalog(LEGACY_ENGINES, null).pasteFormats, PASTE_FORMATS_TEXT);
     assert.ok(PASTE_FORMATS_TEXT.startsWith("postgres://, "));
   });
 
-  it("keeps the picker order whatever order the enabled list has", () => {
+  it("keeps the catalog's order whatever order the enabled list has", () => {
     assert.deepEqual(
-      engineCatalog(["mongodb", "postgres"]).engines.map((e) => e.type),
-      ["postgres", "mongodb"],
+      engineCatalog(LEGACY_ENGINES, ["postgres", "mongodb"]).engines.map((e) => e.type),
+      ["mongodb", "postgres"],
     );
   });
 
-  it("offers every external type, in picker order, when no list is set (criterion 2)", () => {
-    const types = engineCatalog(null).engines.map((e) => e.type);
-    assert.deepEqual(
-      types,
-      CONNECTION_PICKER_ORDER.filter((t) => EXTERNAL_DATABASE_TYPES.includes(t)),
-    );
-    assert.deepEqual([...types].sort(), [...EXTERNAL_DATABASE_TYPES].sort());
+  it("offers every external engine, in the catalog's order, when no list is set (criterion 2)", () => {
+    const types = engineCatalog(LEGACY_ENGINES, null).engines.map((e) => e.type);
+    assert.deepEqual(types, [...EXTERNAL_DATABASE_TYPES]);
     assert.equal(types.includes("libredb"), false);
   });
 
   it("projects PostgreSQL", () => {
-    assert.deepEqual(engineForm("postgres"), {
+    assert.deepEqual(engineForm(legacy("postgres")), {
       type: "postgres",
       label: "PostgreSQL",
       defaultHost: null,
@@ -61,7 +189,7 @@ describe("engines/list's projection", () => {
   });
 
   it("projects SQL Server with its instance name behind More Options and its hint", () => {
-    assert.deepEqual(engineForm("mssql"), {
+    assert.deepEqual(engineForm(legacy("mssql")), {
       type: "mssql",
       label: "SQL Server",
       defaultHost: null,
@@ -83,7 +211,7 @@ describe("engines/list's projection", () => {
   });
 
   it("projects MongoDB with its kept string, its placeholder and its open authentication database", () => {
-    assert.deepEqual(engineForm("mongodb"), {
+    assert.deepEqual(engineForm(legacy("mongodb")), {
       type: "mongodb",
       label: "MongoDB",
       defaultHost: null,
@@ -109,18 +237,5 @@ describe("engines/list's projection", () => {
         },
       ],
     });
-  });
-
-  it("takes every row's scheme, URI mode and field order from its record, as plain JSON", () => {
-    for (const form of engineCatalog(null).engines) {
-      assert.equal(form.pasteScheme, CONNECTION_STRING[form.type].scheme, form.type);
-      assert.equal(form.keepsPastedString, CONNECTION_FORM_URI_MODE[form.type], form.type);
-      assert.deepEqual(
-        form.fields.map((f) => f.name),
-        [...CONNECTION_FIELDS[form.type]],
-        form.type,
-      );
-      assert.deepEqual(JSON.parse(JSON.stringify(form)), form, form.type);
-    }
   });
 });

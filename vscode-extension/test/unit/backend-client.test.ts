@@ -35,7 +35,7 @@ import { TEST_PASSWORD } from "../fakes/credentials";
 const RETYPED_PASSWORD = ["n3w", "2"].join("-");
 
 const INITIALIZED: InitializeResult = {
-  protocolVersion: 2,
+  protocolVersion: 3,
   runtime: { node: "24.21.0", electron: "43.7.7", modules: "148", platform: "linux", arch: "x64" },
   enabledProviders: ["postgres", "mssql", "mysql", "mongodb"],
 };
@@ -1123,6 +1123,19 @@ describe("BackendClient", () => {
       assert.deepEqual(reads, []);
     });
 
+    it("answers engines/list with the generation of the child that answered", async () => {
+      const { client, link, received, serve } = setup();
+      const catalogue = { engines: [], pasteFormats: "" };
+      serve(METHODS.listEngines, () => catalogue);
+      assert.deepEqual(await client.servedCatalog(), { generation: 1, catalog: catalogue });
+      link.generation = 2;
+      assert.deepEqual(await client.servedCatalog(), { generation: 2, catalog: catalogue });
+      assert.deepEqual(received, [
+        [METHODS.listEngines, {}],
+        [METHODS.listEngines, {}],
+      ]);
+    });
+
     it("rejects with the child's refusal as a BackendError", async () => {
       const { client, serve } = setup();
       serve(METHODS.parsePastedConnection, () => {
@@ -1137,7 +1150,7 @@ describe("BackendClient", () => {
   it("answers initialize with the link's handshake and sends nothing", async () => {
     const { client, received } = setup();
     const api: BackendApi = client;
-    assert.deepEqual(await api.initialize({ protocolVersion: 2 }), INITIALIZED);
+    assert.deepEqual(await api.initialize({ protocolVersion: 3 }), INITIALIZED);
     assert.deepEqual(received, []);
   });
 

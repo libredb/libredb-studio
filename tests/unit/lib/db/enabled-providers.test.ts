@@ -36,7 +36,9 @@ mock.module("@/lib/ssh/tunnel", () => ({
 
 const { createDatabaseProvider, getOrCreateProvider, acquireExecutionProfileProvider, withOneShotTunnel } =
   await import("@/lib/db/factory");
-const { enabledProviderTypes, readEnabledProviders } = await import("@/lib/db/enabled-providers");
+const { enabledProviderTypes, forgetEnabledProviders, readEnabledProviders, setEnabledProviders } = await import(
+  "@/lib/db/enabled-providers"
+);
 
 const VSCODE_LIST = "postgres,mssql,mysql,mongodb";
 
@@ -196,6 +198,59 @@ describe("the cached and tunnelled entry points refuse before the cache and the 
     await expect(withOneShotTunnel(tunnelled("oracle"), run)).rejects.toThrow(REFUSAL);
     expect(run).not.toHaveBeenCalled();
     expect(createSSHTunnel).not.toHaveBeenCalled();
+  });
+});
+
+describe("the in-process enabled set", () => {
+  afterEach(() => {
+    forgetEnabledProviders();
+  });
+
+  test("a set list is the enabled set, read on every call, with the variable unset", () => {
+    setEnabledProviders(["postgres", "acmeform"]);
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmeform"] });
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["postgres", "acmeform"] });
+    expect(enabledProviderTypes()).toEqual(["postgres", "acmeform"]);
+  });
+
+  test("a second set is refused by name and the first list stays", () => {
+    setEnabledProviders(["postgres"]);
+    expect(() => setEnabledProviders(["mysql"])).toThrow(
+      "The enabled providers are already set in this process: the VS Code backend's start sets them once.",
+    );
+    expect(enabledProviderTypes()).toEqual(["postgres"]);
+  });
+
+  test("a set while LIBREDB_ENABLED_PROVIDERS is set is refused naming the variable", () => {
+    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
+    expect(() => setEnabledProviders(["postgres"])).toThrow(/LIBREDB_ENABLED_PROVIDERS is set/);
+    expect(enabledProviderTypes()).toEqual(["mysql"]);
+  });
+
+  test("an empty list is refused", () => {
+    expect(() => setEnabledProviders([])).toThrow(/lists no engine/);
+    expect(readEnabledProviders()).toEqual({ kind: "every" });
+  });
+
+  test("the factory refuses a type outside the in-process list before its provider module is evaluated", async () => {
+    setEnabledProviders(["postgres"]);
+    const refusal = await createDatabaseProvider(conn("duckdb")).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refusal).toBeInstanceOf(DatabaseConfigError);
+    expect((refusal as DatabaseConfigError).message).toBe(
+      "The duckdb provider is not available in this distribution of LibreDB Studio.",
+    );
+    expect(evaluated).not.toContain("duckdb");
+  });
+
+  test("a forgotten set leaves the environment's reading as it was", () => {
+    setEnabledProviders(["postgres"]);
+    forgetEnabledProviders();
+    expect(readEnabledProviders()).toEqual({ kind: "every" });
+    process.env.LIBREDB_ENABLED_PROVIDERS = "mysql";
+    expect(readEnabledProviders()).toEqual({ kind: "listed", types: ["mysql"] });
   });
 });
 

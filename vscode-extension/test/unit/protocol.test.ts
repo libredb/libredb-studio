@@ -35,10 +35,11 @@ describe("the backend protocol", () => {
     assert.equal(EXIT_NOTIFICATION, "exit");
   });
 
-  it("speaks protocol version 2", () => {
-    // Version 2 carries the run confirmation (FND-5 slice 6e): a version 1 child would answer no offer and run a write
-    // the host never asked about, so the handshake refuses that pair.
-    assert.equal(PROTOCOL_VERSION, 2);
+  it("speaks protocol version 3", () => {
+    // Version 3: engines/list lists the backend's served records and the backend decides its own enabled set, so a
+    // version 2 host, which forks its child with an engine list of its own, is refused at the handshake. Version 2
+    // carried the run confirmation (FND-5 slice 6e).
+    assert.equal(PROTOCOL_VERSION, 3);
   });
 
   it("gives no two methods one name", () => {

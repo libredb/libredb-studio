@@ -8,7 +8,8 @@ import { type CancellationToken, CancellationTokenSource, ErrorCodes, ResponseEr
 import { connectBudgetFor } from "@/lib/db/connect-budget";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { Container, DatabaseObject, KindCount, ObjectDetail } from "@/lib/db/types";
-import { ENABLED_PROVIDERS } from "../../src/host/channel";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { channelEnabledEngines } from "../../src/backend/channel";
 import {
   type BackendErrorData,
   type CancelResult,
@@ -187,11 +188,11 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     }
   });
 
-  it("answers initialize with protocol version 2, the enabled providers and the runtime it runs on", async () => {
+  it("answers initialize with protocol version 3, the enabled providers and the runtime it runs on", async () => {
     const answer = await freshChild().initialize();
     console.log(`initialize answered ${JSON.stringify(answer)}`);
-    assert.equal(answer.protocolVersion, 2);
-    assert.deepEqual(answer.enabledProviders, ENABLED_PROVIDERS);
+    assert.equal(answer.protocolVersion, 3);
+    assert.deepEqual(answer.enabledProviders, channelEnabledEngines(LEGACY_ENGINES));
     if (runtime.name === "node") {
       assert.equal(answer.runtime.electron, null);
       assert.equal(answer.runtime.node, process.versions.node);
@@ -207,11 +208,11 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     const session = freshChild();
     const early = await errorOf(runQuery(session, "postgres-main", "select 1"));
     assert.equal(early.code, ErrorCodes.ServerNotInitialized);
-    const mismatch = await errorOf(session.initialize(3));
+    const mismatch = await errorOf(session.initialize(2));
     assert.equal(mismatch.code, 500);
     assert.equal(
       mismatch.message,
-      "The LibreDB backend speaks protocol version 2, but the extension sent version 3. Reinstall the LibreDB extension.",
+      "The LibreDB backend speaks protocol version 3, but the extension sent version 2. Reinstall the LibreDB extension.",
     );
     assert.deepEqual(mismatch.data, { code: "PROTOCOL_MISMATCH" });
   });

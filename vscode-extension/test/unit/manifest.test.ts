@@ -3,8 +3,9 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONNECTION_FORM, CONNECTION_PICKER_ORDER } from "@/lib/db/connection-form";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { ICON_OUTPUT } from "../../scripts/marketplace-icon.mjs";
-import { ENABLED_PROVIDERS, HELD_BACK } from "../../src/host/channel";
+import { channelEnabledEngines, HELD_BACK } from "../../src/backend/channel";
 import { ENVIRONMENTS } from "../../src/host/connections/profile";
 import { CONNECTIONS_VIEW, RESULTS_CONTAINER, RESULTS_VIEW, VIEW_CONTAINER } from "../../src/host/names";
 import { FLOOR_NODE, STABLE_RUNTIME } from "../vscode-floor";
@@ -13,6 +14,8 @@ const root = join(__dirname, "..", "..");
 const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const manifest = read("package.json");
 const nls = read("package.nls.json");
+/** The engines the backend enables over the legacy records, the catalog the VSIX's backend serves. */
+const ENABLED = channelEnabledEngines(LEGACY_ENGINES);
 const versions = read("test/vscode-versions.json");
 const rootManifest = read("../package.json");
 
@@ -165,7 +168,7 @@ describe("the manifest", () => {
   });
 
   it("lists the first 29 enabled engines' labels in picker order as keywords, then SQL: the Marketplace takes at most 30", () => {
-    const labels = CONNECTION_PICKER_ORDER.filter((type) => ENABLED_PROVIDERS.includes(type)).map(
+    const labels = CONNECTION_PICKER_ORDER.filter((type) => ENABLED.includes(type)).map(
       (type) => CONNECTION_FORM[type].label,
     );
     assert.deepEqual(manifest.keywords, [...labels.slice(0, 29), "SQL"]);

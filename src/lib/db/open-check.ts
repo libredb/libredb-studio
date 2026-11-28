@@ -13,7 +13,7 @@
  * IN THIS ORDER, the first refusal thrown, each a `DatabaseConfigError` naming the engine by `legacyProviderType`
  * (./server-catalog), a legacy record's type and nothing for a package record's:
  *
- * 1. enabled: a set `LIBREDB_ENABLED_PROVIDERS` that leaves the record's id out (`assertProviderEnabled`);
+ * 1. enabled: an enabled set (./enabled-providers) that leaves the record's id out (`assertProviderEnabled`);
  * 2. read-only: a `readOnly` that is not a boolean, or true where `grants.readOnlyEnforced` is false
  *    (`assertReadOnlyHonoured`);
  * 3. claims: a refusal `grants.ungrantedRefusals` holds (`assertClaimsGranted`);
@@ -79,9 +79,10 @@ function sets(connection: EngineConnection, field: string): boolean {
 }
 
 /**
- * Refuse an engine `LIBREDB_ENABLED_PROVIDERS` leaves out, before anything is built, loaded or dialled. Set membership
- * of the record's id: the list names only legacy ids, so a set list refuses every package's engine. Unset or blank
- * refuses nothing; a value that names something other than a type id raises the reader's `DatabaseConfigError`.
+ * Refuse an engine the enabled set leaves out (./enabled-providers), before anything is built, loaded or dialled. Set
+ * membership of the record's id: `LIBREDB_ENABLED_PROVIDERS` names only legacy ids, so a set variable refuses every
+ * package's engine, while the in-process list the VS Code backend sets holds the served engine ids it enables. No set
+ * refuses nothing; a variable that names something other than a type id raises the reader's `DatabaseConfigError`.
  */
 export function assertProviderEnabled(engine: EngineRecord): void {
   const enabled = enabledProviderTypes();
