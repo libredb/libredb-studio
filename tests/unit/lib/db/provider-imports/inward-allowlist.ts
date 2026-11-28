@@ -405,7 +405,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "sql/mssql-generators.ts",
       "sql/mysql-generators.ts",
       "sql/oracle-generators.ts",
-      "stream/kafka/generators.ts",
       "stream/rabbitmq/generators.ts",
       "timeseries/influxdb/influxql-generators.ts",
       "timeseries/prometheus/generators.ts",

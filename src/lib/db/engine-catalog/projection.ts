@@ -110,6 +110,7 @@
 import type {
   ConnectBudget,
   CredentialWarning,
+  DialectRequests,
   Editor,
   EditorAccent,
   EngineDeclaration,
@@ -380,8 +381,9 @@ export interface EditorFacts {
 
 /**
  * One query dialect's row: the tab type its tabs open as, the dialect's name, and what the editor offers for it, every
- * member present, the history mask null where history keeps a statement as typed. The tab type is a plain name here;
- * `QUERY_DIALECTS` (src/lib/db/query-dialects.ts) types the generated record over core's own tab types.
+ * member present, the history mask null where history keeps a statement as typed, and the generators null where the row
+ * states no request templates. The tab type is a plain name here; `QUERY_DIALECTS` (src/lib/db/query-dialects.ts)
+ * types the generated record over core's own tab types.
  */
 export interface QueryDialectEntry {
   readonly tabType: string;
@@ -390,6 +392,7 @@ export interface QueryDialectEntry {
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
+  readonly generators: DialectRequests;
 }
 
 /**
@@ -677,7 +680,7 @@ function valuesOf<Value>(stated: ReadonlyMap<string, { readonly value: Value }>)
   return new Map([...stated].map(([key, { value }]) => [key, value]));
 }
 
-/** The dialect row `dialect` states, frozen, member by member in one order, its flag list copied. */
+/** The dialect row `dialect` states, frozen, member by member in one order, its flag list and request templates copied. */
 function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEntry {
   return frozenCopy<QueryDialectEntry>({
     tabType: dialect.name,
@@ -686,6 +689,7 @@ function dialectEntryOf(dialect: NonNullable<Editor["dialect"]>): QueryDialectEn
     offersCountQuery: dialect.offersCountQuery,
     offersSqlExport: dialect.offersSqlExport,
     historyMask: dialect.historyMask === null ? null : { credentialFlags: dialect.historyMask.credentialFlags },
+    generators: dialect.generators,
   });
 }
 

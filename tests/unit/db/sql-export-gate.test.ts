@@ -18,6 +18,7 @@ const RECORD: DialectSpec = {
   offersCountQuery: false,
   offersSqlExport: true,
   historyMask: null,
+  generators: null,
 };
 
 const realDialects = { ...(await import("@/lib/db/query-dialects")) };

@@ -18,6 +18,7 @@ const STAND_IN_SPEC: DialectSpec = {
   offersCountQuery: false,
   offersSqlExport: true,
   historyMask: null,
+  generators: null,
 };
 
 mock.module("@/lib/db/query-dialects", () => ({

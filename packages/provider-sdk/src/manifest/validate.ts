@@ -142,6 +142,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-row-activation-duplicate",
   "object-source-inconsistent",
   "object-source-not-offered",
+  "request-member-duplicate",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -551,8 +552,10 @@ function tlsModeRuleRefusals(
 }
 
 /**
- * The rules of one engine's fence aliases the schema cannot state, at pointers under `at`: an alias is never the
- * engine's own id, which is always a fence tag naming it, and never a generic fence tag, which names no engine.
+ * The rules of one engine's editor the schema cannot state, at pointers under `at`: a fence alias is never the engine's
+ * own id, which is always a fence tag naming it, and never a generic fence tag, which names no engine; and a request
+ * template of its dialect names no member twice, the object member included, since the object it writes would hold
+ * one member where the template lists two.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -561,6 +564,18 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
     if (alias === engine.id) refusals.push(schemaRefusal("fence-alias-engine-id", pointer));
     if (vocabularies.genericFenceTags.has(alias)) refusals.push(schemaRefusal("fence-alias-generic", pointer));
   });
+  const { dialect } = engine.editor;
+  const generators = dialect === null ? null : dialect.generators;
+  if (generators !== null) {
+    for (const form of ["table", "select"] as const) {
+      const named = new Set([generators[form].objectMember]);
+      generators[form].members.forEach(({ name }, index) => {
+        const pointer = `${at}/editor/dialect/generators/${form}/members/${index}/name`;
+        if (named.has(name)) refusals.push(schemaRefusal("request-member-duplicate", pointer));
+        named.add(name);
+      });
+    }
+  }
   return refusals;
 }
 
@@ -1684,5 +1699,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The object kind member at ${at} contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`;
     case "object-source-not-offered":
       return `The object kind at ${at} has source, which an engine reads only through objects.source, and the package does not offer it.`;
+    case "request-member-duplicate":
+      return `The member name at ${at} is already the object member or an earlier member of its request template.`;
   }
 }

@@ -1,3 +1,5 @@
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
+import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import type { SqlGeneratorsEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
@@ -26,13 +28,13 @@ import { DRUID_GENERATOR_QUOTE } from "@/lib/db/providers/sql/druid/generators";
 import { MSSQL_GENERATOR_QUOTE, MSSQL_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/mssql-generators";
 import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
-import { KAFKA_GENERATORS } from "@/lib/db/providers/stream/kafka/generators";
 import { RABBITMQ_GENERATORS } from "@/lib/db/providers/stream/rabbitmq/generators";
 import { INFLUXQL_GENERATORS } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { PROMQL_GENERATORS } from "@/lib/db/providers/timeseries/prometheus/generators";
 import { MILVUS_GENERATORS } from "@/lib/db/providers/vector/milvus/generators";
 import { QDRANT_GENERATORS } from "@/lib/db/providers/vector/qdrant/generators";
 import { WEAVIATE_GENERATORS } from "@/lib/db/providers/vector/weaviate/generators";
+import { templateGenerators } from "@/lib/db/query-generators/request-template";
 import type { QueryDialect } from "@/lib/db/query-dialects";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -41,22 +43,31 @@ import type { DialectGenerators, LanguageGenerators, SqlEngineGenerators } from 
 
 /**
  * The query generators' registry: every text one engine writes for a tree click, Generate Query, Generate Count Query
- * or a row action is a dialect's or a language's row declared beside its provider, or an SQL engine's own forms
- * composed from its declaration, and `src/lib/query-generators.ts` reads it here, by what the declaration says or, for
- * an SQL engine's own forms, by the connection's type id, and names no engine itself.
+ * or a row action is a dialect's request templates its row states, a dialect's or a language's row declared beside its
+ * provider, or an SQL engine's own forms composed from its declaration, and `src/lib/query-generators.ts` reads it
+ * here, by what the declaration says or, for an SQL engine's own forms, by the connection's type id, and names no
+ * engine itself.
  *
  * Pure and browser-safe, like every row it collects: the tab manager, the row menus and the server routes all read it.
  */
 
 /**
- * Every query dialect's generators, read BEFORE the JSON language's row: each dialect declares `queryLanguage: "json"`
- * too, and without its record a tree click auto-executes a MongoDB `find` its provider refuses (#427, #1088, #1089). A
- * `Record` over `QueryDialect`, so a dialect added to the union does not compile until it has its generators.
+ * The dialects whose committed row states request templates, read from the literal types of the generated query
+ * editor record: their generators are written from the row, so Studio holds no generator functions for them.
  */
-export const DIALECT_GENERATORS: Readonly<Record<QueryDialect, DialectGenerators>> = Object.freeze({
+type TemplateDialect = {
+  [D in QueryDialect]: (typeof BUNDLED_QUERY_DIALECTS)[D]["generators"] extends null ? never : D;
+}[QueryDialect];
+
+/**
+ * Studio's own generator functions for every dialect whose row states no request templates, each declared beside its
+ * provider. Typed over exactly those dialects, so a dialect added to the union does not compile until its row states
+ * templates or this table holds its functions, and a function row for a dialect whose row states templates does not
+ * compile either.
+ */
+const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
   redis: REDIS_GENERATORS,
-  kafka: KAFKA_GENERATORS,
   etcd: ETCD_GENERATORS,
   milvus: MILVUS_GENERATORS,
   qdrant: QDRANT_GENERATORS,
@@ -73,7 +84,57 @@ export const DIALECT_GENERATORS: Readonly<Record<QueryDialect, DialectGenerators
   netconf: NETCONF_GENERATORS,
   snmp: SNMP_GENERATORS,
   sparkplug: SPARKPLUG_GENERATORS,
-} satisfies Record<QueryDialect, DialectGenerators>);
+} satisfies Record<Exclude<QueryDialect, TemplateDialect>, DialectGenerators>);
+
+/**
+ * The generators of each dialect `rows` holds, composed from its row and `functions`: the row's request templates,
+ * written by `templateGenerators`, where the row states them, and its function row from `functions` where it states
+ * none. Every lookup is of an own key, so a name of `Object.prototype` is a dialect only where it is one's own member.
+ * The record is frozen.
+ *
+ * @throws {Error} Naming the dialect, for a row stating templates that `functions` also holds a row for, for a row
+ * stating none that `functions` holds no row for, and for a function row no row names: each is a dialect whose
+ * generators would be ambiguous or missing, so the registry is refused rather than composed with one of them.
+ */
+export function composeDialectGenerators<D extends string>(
+  rows: Readonly<Record<D, { readonly generators: DialectRequests }>>,
+  functions: Readonly<Partial<Record<D, DialectGenerators>>>,
+): Readonly<Record<D, DialectGenerators>> {
+  for (const dialect of Object.keys(functions)) {
+    if (!Object.hasOwn(rows, dialect)) {
+      throw new Error(`The query dialect ${JSON.stringify(dialect)} has generator functions and no row.`);
+    }
+  }
+  const composed = (Object.keys(rows) as D[]).map((dialect): [D, DialectGenerators] => {
+    const { generators } = rows[dialect];
+    const named = Object.hasOwn(functions, dialect) ? (functions[dialect] as DialectGenerators) : undefined;
+    if (generators !== null && named !== undefined) {
+      throw new Error(
+        `The query dialect ${JSON.stringify(dialect)} states request templates in its row and also has generator functions.`,
+      );
+    }
+    if (generators !== null) return [dialect, templateGenerators(generators)];
+    if (named === undefined) {
+      throw new Error(
+        `The query dialect ${JSON.stringify(dialect)} states no request templates in its row and has no generator functions.`,
+      );
+    }
+    return [dialect, named];
+  });
+  return Object.freeze(Object.fromEntries(composed) as Record<D, DialectGenerators>);
+}
+
+/**
+ * Every query dialect's generators, read BEFORE the JSON language's row: each dialect declares `queryLanguage: "json"`
+ * too, and without its record a tree click auto-executes a MongoDB `find` its provider refuses (#427, #1088, #1089).
+ * Composed when this module loads by `composeDialectGenerators` from each dialect's row in the generated query editor
+ * module, `BUNDLED_QUERY_DIALECTS`, and Studio's own generator functions: a dialect's generators are its row's request
+ * templates where the row states them (docs/providers/CONTRACT.md, clause M-50), and Studio's functions beside its
+ * provider otherwise. A `Record` over `QueryDialect`, so a dialect added to the union does not compile until its row
+ * states templates or Studio holds its functions.
+ */
+export const DIALECT_GENERATORS: Readonly<Record<QueryDialect, DialectGenerators>> =
+  composeDialectGenerators<QueryDialect>(BUNDLED_QUERY_DIALECTS, DIALECT_GENERATOR_FUNCTIONS);
 
 /** The query languages an engine writes its own text in, every one but SQL. */
 type EngineQueryLanguage = Exclude<ProviderCapabilities["queryLanguage"], "sql">;

@@ -214,6 +214,7 @@ describe("boot admission", () => {
             offersCountQuery: false,
             offersSqlExport: false,
             historyMask: null,
+            generators: null,
           };
         },
       },

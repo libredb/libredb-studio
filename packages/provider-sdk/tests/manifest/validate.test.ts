@@ -817,7 +817,7 @@ function kafkaManifest(): Json {
   return JSON.parse(readFileSync(path.join(import.meta.dir, "../fixtures/kafka-manifest.json"), "utf8"));
 }
 
-/** A dialect row named `kubectl` that offers nothing and masks `flags`. */
+/** A dialect row named `kubectl` that offers nothing, masks `flags` and states no request templates. */
 function dialect(flags: unknown[] | null = ["--token"]): Json {
   return {
     name: "kubectl",
@@ -826,6 +826,7 @@ function dialect(flags: unknown[] | null = ["--token"]): Json {
     offersCountQuery: false,
     offersSqlExport: true,
     historyMask: flags === null ? null : { credentialFlags: flags },
+    generators: null,
   };
 }
 
@@ -969,6 +970,7 @@ describe("schema refusals", () => {
       "offersCountQuery",
       "offersSqlExport",
       "historyMask",
+      "generators",
     ].map(
       (member) =>
         [
@@ -3721,6 +3723,36 @@ describe("rules the schema cannot state", () => {
         refusals: [refusal("fence-alias-generic", "/editor/fenceAliases/1")],
       });
     }
+  });
+
+  test("a request template naming a member twice, or its object member again, is refused as request-member-duplicate at the later name", () => {
+    const template = (...names: string[]) => ({
+      objectMember: "topic",
+      members: names.map((name, index) => ({ name, value: index })),
+    });
+    const stating = (table: Json, select: Json) =>
+      manifest((m) => (editorOf(m).dialect = { ...dialect(), generators: { table, select } }));
+    const GENERATORS = "/engines/0/editor/dialect/generators";
+    const twice = stating(template("from", "limit", "from"), template("partition"));
+    const objectAgain = stating(template("from"), template("partition", "topic"));
+    const distinct = stating(template("from", "limit"), template("partition", "from", "limit"));
+
+    expect(refusalsFor(twice)).toEqual([refusal("request-member-duplicate", `${GENERATORS}/table/members/2/name`)]);
+    expect(refusalsFor(objectAgain)).toEqual([
+      refusal("request-member-duplicate", `${GENERATORS}/select/members/1/name`),
+    ]);
+    expect(validator.validateEngine(twice.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("request-member-duplicate", "/editor/dialect/generators/table/members/2/name")],
+    });
+    expect(validator.validateEngine(objectAgain.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("request-member-duplicate", "/editor/dialect/generators/select/members/1/name")],
+    });
+    expect(refusalsFor(distinct)).toEqual([]);
+    expect(refusalSentence(refusal("request-member-duplicate", `${GENERATORS}/table/members/2/name`))).toBe(
+      `The member name at ${GENERATORS}/table/members/2/name is already the object member or an earlier member of its request template.`,
+    );
   });
 
   test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {

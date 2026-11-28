@@ -17,6 +17,7 @@ const OFFERS_EVERYTHING: DialectSpec = {
   offersCountQuery: true,
   offersSqlExport: true,
   historyMask: null,
+  generators: null,
 };
 const OFFERS_NOTHING: DialectSpec = {
   tabType: "kafka",
@@ -25,6 +26,7 @@ const OFFERS_NOTHING: DialectSpec = {
   offersCountQuery: false,
   offersSqlExport: true,
   historyMask: null,
+  generators: null,
 };
 
 mock.module("@/lib/db/query-dialects", () => ({

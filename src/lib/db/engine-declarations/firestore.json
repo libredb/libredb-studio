@@ -117,7 +117,8 @@
       "offersCodeGeneration": false,
       "offersCountQuery": true,
       "offersSqlExport": false,
-      "historyMask": null
+      "historyMask": null,
+      "generators": null
     },
     "language": {
       "queryLanguage": "json",

@@ -1,3 +1,4 @@
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { QueryTab } from "@/lib/types";
@@ -11,8 +12,9 @@ import type { QueryTab } from "@/lib/types";
  * auto-run a MongoDB `find`. Each dialect is now one record here and one in `DIALECT_EDITORS`
  * (`src/lib/editor/dialect-editors.ts`), both projected from the `editor.dialect` and `editor.language` the engine
  * declarations state (docs/providers/CONTRACT.md, clause M-77), and one in the query generators' `DIALECT_GENERATORS`,
- * and each is a `Record` over the union, so a new member of `ProviderCapabilities.queryDialect` does not compile until
- * all three exist. The generated records carry no annotation and keep each value's literal type, so the type of
+ * composed from the row's request templates where it states them (clause M-50) and from Studio's own generator
+ * functions otherwise, and each is a `Record` over the union, so a new member of `ProviderCapabilities.queryDialect`
+ * does not compile until all three exist. The generated records carry no annotation and keep each value's literal type, so the type of
  * `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them. `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed
  * list with its owner.
  *
@@ -41,6 +43,12 @@ export interface DialectSpec {
    * Null means history keeps the statement as typed.
    */
   readonly historyMask: { readonly credentialFlags: readonly string[] } | null;
+  /**
+   * The requests a tree click and Generate Query write, as templates `DIALECT_GENERATORS` writes them from
+   * (docs/providers/CONTRACT.md, clause M-50). Null where the row states none, and the dialect's generators are Studio's
+   * own functions.
+   */
+  readonly generators: DialectRequests;
 }
 
 /**

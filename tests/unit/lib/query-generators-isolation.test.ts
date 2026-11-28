@@ -1,9 +1,10 @@
 /**
  * The query generators name no engine. `src/lib/query-generators.ts` is the engine-agnostic dispatcher: every text one
- * engine writes reaches it through the registry in `src/lib/db/query-generators/index.ts`, a dialect's or a language's
- * row declared beside its provider and keyed by what the declaration says, its query dialect or its query language, or
- * an SQL engine's own forms keyed by the connection's type id, composed from the engine's declaration with Studio's SQL
- * generator function table (docs/providers/CONTRACT.md, clause M-81). The dispatcher imports no provider module, no
+ * engine writes reaches it through the registry in `src/lib/db/query-generators/index.ts`, a dialect's request
+ * templates its row states (docs/providers/CONTRACT.md, clause M-50), a dialect's or a language's row declared beside
+ * its provider and keyed by what the declaration says, its query dialect or its query language, or an SQL engine's own
+ * forms keyed by the connection's type id, composed from the engine's declaration with Studio's SQL generator function
+ * table (clause M-81). The dispatcher imports no provider module, no
  * string or identifier in it names an engine, a dialect or a language other than SQL, and it reads no declaration's
  * port. MongoDB's JSON documents are the `json` language's row.
  */
@@ -111,17 +112,29 @@ describe("the query generators' dispatcher", () => {
 });
 
 describe("the generator registry", () => {
-  test("holds one dialect row per member of the dialect registry, each declared beside its provider", () => {
+  test("holds one dialect row per member of the dialect registry, each its row's request templates or declared beside its provider", () => {
     expect(Object.keys(DIALECT_GENERATORS).sort()).toEqual(Object.keys(QUERY_DIALECTS).sort());
     expect(Object.isFrozen(DIALECT_GENERATORS)).toBe(true);
-    // The value imports that are not a row: the generated SQL generator forms, the function table helpers the SQL
+    // The value imports that are not a row: the generated query dialect rows and SQL generator forms, the template
+    // writer the dialect rows stating request templates are composed through, the function table helpers the SQL
     // engine rows are composed through, and the type-id reader they are looked up through.
     const imports = importsOf(REGISTRY, { valuesOnly: true });
-    const core = ["@/lib/db/engine-catalog/sql-generators.generated", "@/lib/db/function-table", "@/lib/db/type-id"];
+    const core = [
+      "@/lib/db/engine-catalog/query-editor.generated",
+      "@/lib/db/engine-catalog/sql-generators.generated",
+      "@/lib/db/function-table",
+      "@/lib/db/query-generators/request-template",
+      "@/lib/db/type-id",
+    ];
     expect(imports.filter((specifier) => core.includes(specifier)).sort()).toEqual(core);
     const rows = imports.filter((specifier) => !core.includes(specifier));
-    // One module per dialect and language row, and the five SQL engines' generator function modules.
-    expect(rows.length).toBe(Object.keys(DIALECT_GENERATORS).length + Object.keys(LANGUAGE_GENERATORS).length + 5);
+    const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
+    // One module per dialect row Studio writes with its own functions and per language row, and the five SQL engines'
+    // generator function modules.
+    expect(templated).toBeGreaterThan(0);
+    expect(rows.length).toBe(
+      Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 5,
+    );
     expect(rows.filter((specifier) => !/^@\/lib\/db\/(providers|graph)\//.test(specifier))).toEqual([]);
   });
 

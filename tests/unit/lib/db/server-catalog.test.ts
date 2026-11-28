@@ -28,6 +28,11 @@ import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
+import {
+  BUNDLED_DIALECT_EDITORS,
+  BUNDLED_EDITOR_LANGUAGES,
+  BUNDLED_QUERY_DIALECTS,
+} from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import {
@@ -1078,6 +1083,7 @@ describe("the set rules", () => {
         offersCountQuery,
         offersSqlExport: true,
         historyMask: null,
+        generators: null,
       };
       (engine.editor as Record<string, unknown>).language = {
         queryLanguage: "sql",
@@ -1092,6 +1098,49 @@ describe("the set rules", () => {
     expect(named([studioRow, otherRow, otherRowToo])).toEqual([
       "acme-dialect-b 1.0.0 query-dialect",
       "acme-dialect-c 1.0.0 query-dialect",
+    ]);
+    expect(named([studioRow])).toEqual([]);
+  });
+
+  test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
+    // The dialect is read from Studio's catalog at run time: the one whose row states request templates.
+    const [dialect, row] = Object.entries(BUNDLED_QUERY_DIALECTS).find(([, entry]) => entry.generators !== null) as [
+      keyof typeof BUNDLED_QUERY_DIALECTS,
+      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
+    ];
+    const templates = row.generators as NonNullable<typeof row.generators>;
+    const { monacoId } = BUNDLED_DIALECT_EDITORS[dialect];
+    const facts = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
+    const stating = (generators: unknown) => (engine: EditableEngine) => {
+      (engine.editor as Record<string, unknown>).dialect = {
+        name: dialect,
+        offersColumnProfiling: row.offersColumnProfiling,
+        offersCodeGeneration: row.offersCodeGeneration,
+        offersCountQuery: row.offersCountQuery,
+        offersSqlExport: row.offersSqlExport,
+        historyMask: row.historyMask,
+        generators,
+      };
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId,
+        accent: facts.accent,
+        console: facts.console,
+      };
+    };
+    const [first, ...rest] = templates.select.members;
+    const changed = {
+      ...templates,
+      select: { ...templates.select, members: [{ ...first, value: `${String(first?.value)}x` }, ...rest] },
+    };
+    const studioRow = admittedFor("acme-template-a", admittedManifest("acmetemplatea", stating(templates)));
+    const otherRow = admittedFor("acme-template-b", admittedManifest("acmetemplateb", stating(changed)));
+    const noRow = admittedFor("acme-template-c", admittedManifest("acmetemplatec", stating(null)));
+
+    expect(templates.select.members.length).toBeGreaterThan(0);
+    expect(named([studioRow, otherRow, noRow])).toEqual([
+      "acme-template-b 1.0.0 query-dialect",
+      "acme-template-c 1.0.0 query-dialect",
     ]);
     expect(named([studioRow])).toEqual([]);
   });

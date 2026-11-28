@@ -25,6 +25,7 @@ const DECLINES_SQL_EXPORT: DialectSpec = {
   offersCountQuery: false,
   offersSqlExport: false,
   historyMask: null,
+  generators: null,
 };
 
 const realDialects = { ...(await import("@/lib/db/query-dialects")) };

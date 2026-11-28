@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "dc68e450771feffb4cd6d3088d14159357f872b8386321e0dbb014a7b256bcbd";
+export const MANIFEST_SCHEMA_SHA256 = "aafd50c99df835c90c4d83b019e516fb8e47f107f2a51b505387c11d631d8a27";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -924,7 +924,7 @@ export type ExplainFormat = string | null;
 /** A query dialect Studio's editor reads, a grammar of JSON or of a command line that is neither MongoDB's JSON nor SQL: a lower-case letter, then up to 31 lower-case letters or digits; Studio admits only a dialect it holds a dialect row for. */
 export type QueryDialect = string;
 
-/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. */
+/** The engine's query dialect and what the editor offers for it, or null where the engine declares no dialect. name: the dialect, under whose name the editor opens the engine's tabs. offersColumnProfiling: whether Profile is offered. offersCodeGeneration: whether the code generator is offered. offersCountQuery: whether Generate Count Query is offered. offersSqlExport: whether the result export menu offers SQL INSERT statements and CREATE TABLE DDL. historyMask: the flags whose values query history never keeps. generators: the requests a tree click and Generate Query write, as templates, or null where the dialect's requests are not stated as data. */
 export type QueryDialectRow = {
   readonly name: QueryDialect;
   readonly offersColumnProfiling: boolean;
@@ -932,7 +932,29 @@ export type QueryDialectRow = {
   readonly offersCountQuery: boolean;
   readonly offersSqlExport: boolean;
   readonly historyMask: HistoryMask;
+  readonly generators: DialectRequests;
 } | null;
+
+/** The requests a dialect whose tabs hold a JSON request writes, each as a template, or null where they are not stated as data. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+export type DialectRequests = {
+  readonly table: RequestTemplate;
+  readonly select: RequestTemplate;
+} | null;
+
+/** One JSON request object Studio writes for an object: its first member, named objectMember, holds the object's name, the last segment of its path, and the members follow in their order, each with its constant value; at most 16 members, and no name twice. */
+export interface RequestTemplate {
+  readonly objectMember: RequestMemberName;
+  readonly members: readonly RequestTemplateMember[];
+}
+
+/** One member of a request template: its name and its constant value, a string of at most 256 characters, a safe integer, a boolean or null. */
+export interface RequestTemplateMember {
+  readonly name: RequestMemberName;
+  readonly value: string | number | boolean | null;
+}
+
+/** A member name of a request template: a lower-case letter, then up to 63 letters, digits or underscores, so it is never an array index or __proto__ and a JavaScript object built from the template keeps its order and holds it as its own member. */
+export type RequestMemberName = string;
 
 /** The language the engine's query tabs are written and rendered in. queryLanguage: the query language the engine speaks; an engine with no dialect opens its tabs under that language's tab type (sql for sql, mongodb for json, and promql, cypher and influxql for their own), an engine with a dialect under the dialect's name, so no tab type is stated. monacoId: the Monaco language the tabs render in, one of Studio's editor languages. accent: that language's accent. console: whether the language is a console dialect, registered under its Monaco id, which is also its dialect id, so no second id is stated. */
 export interface EditorLanguageFacts {
