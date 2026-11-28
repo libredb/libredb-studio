@@ -15,7 +15,8 @@
 // - grid carries no engine id: the grid reads no type, and the webview no catalog. grid.resultGrammar is null or a
 //   record of the span facts the SQL span reader reads (SqlSpanGrammar), exact keys: the six every grammar states are
 //   required, the nine it may leave out are checked only where present, each against its domain, written here as
-//   SPAN_FACT_DOMAINS so a fact or a value added to the grammar fails the typecheck until the guard checks it.
+//   SPAN_FACT_DOMAINS so a fact or a value added to the grammar, or a fact moved between required and optional in it,
+//   fails the typecheck until the guard checks it.
 //   grid.commitKeyword is non-empty, at most 32.
 // - Each failure kind is held to its own keys.
 // A refusal throws ResultsProtocolError naming the dotted path of the first field that failed.
@@ -240,11 +241,20 @@ const HASH_VALUES: Record<HashGrammar, true> = { comment: true, code: true, "com
 const BRACKET_VALUES: Record<BracketGrammar, true> = { "quoted-identifier": true, subscript: true };
 const BLOCK_COMMENT_VALUES: Record<BlockCommentGrammar, true> = { flat: true, nesting: true };
 
+/** The facts every grammar states: the members of SqlSpanGrammar that are not optional. */
+type RequiredSpanFact = {
+  [K in keyof SqlSpanGrammar]-?: object extends Pick<SqlSpanGrammar, K> ? never : K;
+}[keyof SqlSpanGrammar];
+
 /**
  * Every span fact's domain and whether every grammar states it, keyed by every member of SqlSpanGrammar (`-?`), so a
- * fact added to SPAN_GRAMMAR_FACTS fails the typecheck until it is listed here.
+ * fact added to SPAN_GRAMMAR_FACTS fails the typecheck until it is listed here. Each `required` is typed as the literal
+ * the grammar type gives the fact (true for a RequiredSpanFact, false for an optional one), so a fact that moves
+ * between required and optional in SqlGrammar fails the typecheck here until its flag follows.
  */
-const SPAN_FACT_DOMAINS: { readonly [K in keyof SqlSpanGrammar]-?: { domain: FactDomain; required: boolean } } = {
+const SPAN_FACT_DOMAINS: {
+  readonly [K in keyof SqlSpanGrammar]-?: { domain: FactDomain; required: K extends RequiredSpanFact ? true : false };
+} = {
   hash: { domain: { values: Object.keys(HASH_VALUES) }, required: true },
   bracket: { domain: { values: Object.keys(BRACKET_VALUES) }, required: true },
   blockComment: { domain: { values: Object.keys(BLOCK_COMMENT_VALUES) }, required: true },

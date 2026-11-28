@@ -111,7 +111,9 @@ export function refusal(status: number, code: BackendErrorCode, message: string)
  * lexical facts (`spanGrammarOf`) of the row Studio's grammar table holds for the engine, which is the engine's record's
  * `statementGrammar` by reference, and null for an engine the table holds no row for, a package's engine whose
  * declaration states a grammar included, so the webview is never handed a grammar Studio does not hold and the grid
- * makes no claim about order there.
+ * makes no claim about order there. It looks the grammar up by id in Studio's table and does not read
+ * `engine.statementGrammar` on purpose: the Results view reads order only under a grammar Studio holds (lead decision
+ * Q6 of #2675), so reading the record's grammar would start answering a package engine's declared grammar.
  */
 export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | null {
   return isDatabaseType(engine.id) ? spanGrammarOf(resolveSqlGrammar(engine.id)) : null;
