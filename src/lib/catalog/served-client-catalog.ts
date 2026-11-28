@@ -5,11 +5,12 @@
  * - `servedClientCatalog` answers the client catalog `GET /api/engines` serves (src/app/api/engines/route.ts): every
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
- *   record (`ClientEngineGrants` in ./client-catalog); then every id only refused packages name, with the codes they
- *   were refused with and no package name. It never reads a record's source, its offers, its grammar, its statement
- *   language data or any other grant, so the body holds no package name, version, digest or code, no register row, no
- *   claim request, no grammar or SQL text and no agent, MCP or request-form text of a language. It composes with
- *   `clientCatalogOf` (./client-catalog-of), the pure composer the published library composes its catalog with.
+ *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog);
+ *   then every id only refused packages name, with the codes they were refused with and no package name. It never
+ *   reads a record's source, its offers, its grammar, its statement language data or any other grant, so the body
+ *   holds no package name, version, digest or code, no register row, no claim request, no grammar or SQL text and no
+ *   agent, MCP or request-form text of a language. It composes with `clientCatalogOf` (./client-catalog-of), the pure
+ *   composer the published library composes its catalog with.
  * - With it, the catalog's canonical text (`canonicalJsonText`, members sorted, no white space) and its strong entity
  *   tag, the text's SHA-256 in lower-case hex between double quotes. One catalog has one text and one tag in every
  *   module instance of the process, and a process that installs another package set answers another tag.
@@ -37,6 +38,7 @@ import {
   servedEngines,
   unavailableEngines,
 } from "@/lib/db/server-catalog";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 
 /** A read of the client catalog or the login page's facts while boot has begun and not installed the catalog. */
 export class ClientCatalogOrderError extends Error {
@@ -107,7 +109,7 @@ const LOGIN = new WeakMap<ReadonlyMap<string, EngineRecord>, LoginCatalogFacts>(
  */
 export function servedClientCatalog(): ServedClientCatalog {
   return composedOnce(SERVED, "The client catalog was", (engines) => {
-    const catalog = clientCatalogOf(engines, unavailableEngines());
+    const catalog = clientCatalogOf(engines, unavailableEngines(), gateHoldsGrammar);
     const text = canonicalJsonText(catalog, "client catalog");
     const etag = `"${createHash("sha256").update(text).digest("hex")}"`;
     return Object.freeze({ catalog, text, etag });

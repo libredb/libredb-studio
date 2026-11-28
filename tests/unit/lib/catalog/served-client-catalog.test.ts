@@ -19,16 +19,19 @@ import {
 } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
   forgetServerCatalog,
   installServerCatalog,
+  servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 
@@ -73,7 +76,7 @@ describe("served client catalog", () => {
         confirmExemptForms: Object.freeze([Object.freeze(["ACMECRAFTED", "FORM"])]),
       }),
     }));
-    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable);
+    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, gateHoldsGrammar);
     expect(catalog.engines.map(({ id }) => id)).toEqual([...crafted.engines.keys()]);
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
@@ -153,6 +156,48 @@ describe("served client catalog", () => {
     const order = new ClientCatalogOrderError("The client catalog was");
     const unfinished = new ClientCatalogBootUnfinishedError("The client catalog was");
     expect([order.name, unfinished.name]).toEqual(["ClientCatalogOrderError", "ClientCatalogBootUnfinishedError"]);
+  });
+
+  test("an engine whose grammar the browser's gate holds none for is served no exempt form, whatever its record grants", () => {
+    const form = Object.freeze(["ALTER", "SESSION", "SET"]);
+    const manifest = admittedManifest("acmecatforms", (engine) => {
+      const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
+      grammar.confirmExemptForms = [[...form]];
+    });
+    const sqlText = manifest.engines[0]?.sqlText;
+    if (sqlText === null || sqlText === undefined) throw new Error("the fixture manifest states no SQL text");
+    const pkg = admittedFor("acme-cat-forms", manifest);
+    const register = parseGrantRegister(
+      [
+        packageRow(pkg, "acmecatforms", {
+          grammarSha256: grammarSha256(sqlText.grammar),
+          confirmExemptForms: Object.freeze([form]),
+        }),
+      ],
+      LEGACY_ENGINE_IDS,
+    );
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    // Vacuity: the record holds the reviewed grammar and grants the form, and Studio's grammar table holds none for it.
+    const record = servedEngines().get("acmecatforms");
+    expect([record?.grants.reviewedGrammar, record?.grants.confirmExemptForms]).toEqual([true, [form]]);
+    expect(gateHoldsGrammar("acmecatforms")).toBe(false);
+    const { catalog } = servedClientCatalog();
+    const entry = catalog.engines.find(({ id }) => id === "acmecatforms");
+    // The grammar review stands as granted; the forms, which no browser module reads for it, are not served.
+    expect([entry?.grants.reviewedGrammar, entry?.grants.confirmExemptForms]).toEqual([true, []]);
+    // Every bundled engine is served its record's grant, and at least one grants a form.
+    const bundled = catalog.engines.filter(({ id }) => LEGACY_ENGINES.has(id));
+    expect(bundled.length).toBe(LEGACY_ENGINES.size);
+    for (const { id, grants } of bundled) {
+      const legacy = LEGACY_ENGINES.get(id);
+      if (legacy === undefined) throw new Error(`the legacy adapter serves no ${id}`);
+      expect<unknown[]>([id, gateHoldsGrammar(id), grants.confirmExemptForms]).toEqual([
+        id,
+        true,
+        legacy.grants.confirmExemptForms,
+      ]);
+    }
+    expect(bundled.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {

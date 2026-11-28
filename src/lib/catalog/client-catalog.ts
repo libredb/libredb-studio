@@ -40,7 +40,9 @@ import {
  * readings Studio grants, which decide whether the operations workflow opens, and the confirmation gate's grants
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
- * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants.
+ * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
+ * served only where the browser's gate reads them, an engine whose grammar Studio's grammar table holds, and empty for
+ * every other engine (`clientCatalogOf` in ./client-catalog-of).
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,

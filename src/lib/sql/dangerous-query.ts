@@ -694,13 +694,24 @@ const NO_CONNECTION_READING: StatementReading = Object.freeze({
   explainReading: "declared",
 });
 
+/** Studio's grammar table, read by any id: a key it does not hold answers undefined. */
+const GRAMMAR_TABLE: Readonly<Record<string, { readonly grammar: SqlGrammar } | undefined>> = SQL_GRAMMAR;
+
 /**
- * The grammar Studio's grammar table holds for engine `id`, or null for an id it holds none for: a bundled engine's id
- * has a row, and a package engine's id names no bundled engine (docs/providers/CONTRACT.md, C-106), so it has none.
+ * Whether Studio's grammar table holds a grammar for engine `id`, the one test of whether the browser's confirmation
+ * gate reads an engine's grammar and granted exempt forms: a bundled engine's id has a row, and a package engine's id
+ * names no bundled engine (docs/providers/CONTRACT.md, C-106), so it has none. The gate's reading of a catalog entry
+ * (`readingOfEngine`) reads it, and so does the client catalog's composer (`clientCatalogOf` in
+ * src/lib/catalog/client-catalog-of.ts), which every caller hands it and which serves the granted exempt forms only
+ * where it holds, so the two cannot drift.
  */
+export function gateHoldsGrammar(id: string): boolean {
+  return Object.hasOwn(GRAMMAR_TABLE, id);
+}
+
+/** The grammar Studio's grammar table holds for engine `id`, or null where it holds none (`gateHoldsGrammar`). */
 function heldGrammar(id: string): SqlGrammar | null {
-  const table: Readonly<Record<string, { readonly grammar: SqlGrammar } | undefined>> = SQL_GRAMMAR;
-  return Object.hasOwn(table, id) ? (table[id]?.grammar ?? null) : null;
+  return gateHoldsGrammar(id) ? (GRAMMAR_TABLE[id]?.grammar ?? null) : null;
 }
 
 /**

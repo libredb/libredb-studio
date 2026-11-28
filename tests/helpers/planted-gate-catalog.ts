@@ -4,12 +4,14 @@
  * so a test compares the two verdicts statement by statement.
  *
  * - `language`: an engine stating no SQL text and the statement language data `ACME_LANGUAGE_DATA` (no operation, a
- *   reader whose answer decides alone, no safety analysis, a 4,096-byte bound), whose register row reviews that data and
- *   grants its language, decides-alone and text-not-SQL.
+ *   reader whose answer decides alone, no safety analysis, a 4,096-byte bound), whose register row reviews that data
+ *   and grants its language, decides-alone and text-not-SQL.
  * - `languageNoRow`: the same engine with no register row.
  * - `sql`: an engine stating the minimal manifest's SQL text, with no register row.
- * - `sqlReviewed`: the same SQL text, whose register row reviews its grammar (`grammarSha256` of the declared grammar).
- * - `sqlLoose`: the same SQL text declaring that its text is not SQL, with no register row, so the claim is never granted.
+ * - `sqlReviewed`: the same SQL text declaring the exempt form `SQL_REVIEWED_EXEMPT_FORM`, whose register row reviews
+ *   its grammar (`grammarSha256` of the declared grammar) and grants that form.
+ * - `sqlLoose`: the same SQL text declaring that its text is not SQL, with no register row, so the claim is never
+ *   granted.
  *
  * Package names, versions and digests carry markers generated at run time; the ids are neutral fixture ids that name no
  * engine, driver or language of Studio's.
@@ -24,6 +26,7 @@ import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import {
   admittedFor,
   admittedManifest,
@@ -42,6 +45,9 @@ export const PLANTED_GATE_IDS = Object.freeze({
   sqlReviewed: "acmegatesqlreviewed",
   sqlLoose: "acmegatesqlloose",
 });
+
+/** The exempt form the `sqlReviewed` engine declares and its register row grants. */
+export const SQL_REVIEWED_EXEMPT_FORM: readonly string[] = Object.freeze(["ALTER", "SESSION", "SET"]);
 
 /** A planted engine's role. */
 export type PlantedGateRole = keyof typeof PLANTED_GATE_IDS;
@@ -88,7 +94,10 @@ export function plantedGateCatalog(): PlantedGateCatalog {
   const language = marked(languageManifest(ids.language));
   const languageNoRow = marked(languageManifest(ids.languageNoRow));
   const sql = marked(admittedManifest(ids.sql));
-  const sqlReviewedManifest = admittedManifest(ids.sqlReviewed);
+  const sqlReviewedManifest = admittedManifest(ids.sqlReviewed, (engine) => {
+    const sqlText = engine.sqlText as Record<string, Record<string, unknown>>;
+    (sqlText.grammar as Record<string, unknown>).confirmExemptForms = [[...SQL_REVIEWED_EXEMPT_FORM]];
+  });
   const sqlReviewed = marked(sqlReviewedManifest);
   const sqlLoose = marked(
     admittedManifest(ids.sqlLoose, (engine) => {
@@ -102,7 +111,10 @@ export function plantedGateCatalog(): PlantedGateCatalog {
       decidesAlone: true,
       readsSqlText: false,
     }),
-    packageRow(sqlReviewed, ids.sqlReviewed, { grammarSha256: grammarSha256(declaredGrammar(sqlReviewedManifest)) }),
+    packageRow(sqlReviewed, ids.sqlReviewed, {
+      grammarSha256: grammarSha256(declaredGrammar(sqlReviewedManifest)),
+      confirmExemptForms: Object.freeze([SQL_REVIEWED_EXEMPT_FORM]),
+    }),
   ];
   const server = composeServerCatalog(
     [language, languageNoRow, sql, sqlReviewed, sqlLoose],
@@ -110,7 +122,7 @@ export function plantedGateCatalog(): PlantedGateCatalog {
     parseGrantRegister(rows, LEGACY_ENGINE_IDS),
   );
   const client: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable), "planted gate catalog"),
+    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted gate catalog"),
   );
   return {
     server,

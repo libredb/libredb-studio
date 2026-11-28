@@ -2,13 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
+import {
+  gateHoldsGrammar,
+  readingOfEngine,
+  readingOfRecord,
+  statementAsks,
+  unreadableRun,
+} from "@/lib/sql/dangerous-query";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { findCodeWord } from "@/lib/sql/words";
 import type { DatabaseType } from "@/lib/types";
 import { hasUnreadableRun, isDangerousQuery } from "../../helpers/browser-gate-by-type";
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
-import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
+import { PLANTED_GATE_IDS, plantedGateCatalog, SQL_REVIEWED_EXEMPT_FORM } from "../../helpers/planted-gate-catalog";
 
 /**
  * The statements the browser's reading of an engine's entry is compared on with the reading of its record: a read,
@@ -277,6 +283,12 @@ describe("the browser's reading of an engine's catalog entry", () => {
     // A grammar its register row reviewed, and one its row did not review whose declaration claims its text is not SQL.
     expect(planted.record("sqlReviewed").grants.reviewedGrammar).toBe(true);
     expect(planted.record("sqlLoose").grants.reviewedGrammar).toBe(false);
+    // The reviewed engine's row grants a form it declares; the browser is served none, since its gate reads none for
+    // an engine whose grammar Studio's grammar table does not hold, and its grammar review is served as granted.
+    expect(planted.record("sqlReviewed").grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
+    expect(gateHoldsGrammar(PLANTED_GATE_IDS.sqlReviewed)).toBe(false);
+    expect(planted.entry("sqlReviewed").grants.confirmExemptForms).toEqual([]);
+    expect(planted.entry("sqlReviewed").grants.reviewedGrammar).toBe(true);
     for (const role of ["sqlReviewed", "sqlLoose", "sql", "language", "languageNoRow"] as const) {
       const reading = readingOfEngine(planted.entry(role));
       // The server holds the declared grammar of a SQL engine; the browser holds none of any package engine.
