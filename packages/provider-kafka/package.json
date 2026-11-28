@@ -9,6 +9,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "@platformatic/kafka": "2.14.0"
   },
