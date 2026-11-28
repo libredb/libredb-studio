@@ -450,6 +450,7 @@ export function composeServerCatalog(
               }),
               panels: engine.facets.monitoring,
               ...(engine.objects === undefined ? {} : { objectModel: engine.objects }),
+              ...(engine.safeguards.metadataOnly === null ? {} : { metadataOnly: engine.safeguards.metadataOnly }),
             }),
           }),
         }),

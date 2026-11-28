@@ -27,6 +27,14 @@
  * thrown past the refusal (`refusedAnswer`). The page record carries the members the check read, its warnings a
  * fresh frozen list, so no caller re-checks them and none reads the session's answer again.
  *
+ * A read-only execute on a session that states its engine's metadata-only operations (`metadataOnly`, clause M-62) is
+ * held to them too: right after that check, before the abort check and the pump, `checkMetadataOnlyColumns` answers
+ * the stated operation whose columns the first result's are, and an answer with no first result or with columns of no
+ * stated operation is refused as a `refusedAnswer`; right after the pump, `checkMetadataOnlyRows` reads every cell of
+ * the page against that operation's kinds, and a cell outside them is refused as a record, `called` true, the slot
+ * released and the other results closed once, a close that fails riding on the record as `closeFailures`. The page
+ * record then carries the fresh frozen rows the check read, never the package's own row arrays.
+ *
  * A cancel call answers whether its session stopped the run, read by `checkCancelAnswer`, and an endScope call the
  * outcome its session answered, read by `checkEndScopeAnswer` (clause C-112), for every session, a provider package's
  * and the bridge's alike: an answer that is not a plain record of its one member, a boolean `cancelled` or an
@@ -78,6 +86,8 @@ import {
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkExecuteRequest,
+  checkMetadataOnlyColumns,
+  checkMetadataOnlyRows,
   checkReadOnlyRequest,
   checkTransactionAnswer,
   checkTransactionStatement,
@@ -98,7 +108,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import { type PageBudget, type PageHold, withLargePageSlot } from "./page-budget";
 import { withTurns } from "./turns";
 
@@ -114,6 +124,12 @@ export interface ConsoleSession {
    * (clause C-78). Required, so every session states it.
    */
   readonly readOnlyStatements: boolean;
+  /**
+   * The metadata-only operations the engine's declaration states (`safeguards.metadataOnly`, clause M-62), which every
+   * read-only execute answer of the session is held to; stated only by a read-only statement session of a provider
+   * package whose declaration states some, and by no bridged session.
+   */
+  readonly metadataOnly?: readonly MetadataOnlyOperation[];
   execute(request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer>;
   cancel?(request: CancelRequest, ctx: CallContext): Promise<CancelAnswer>;
   endScope?(request: EndScopeRequest, ctx: CallContext): Promise<EndScopeAnswer>;
@@ -417,6 +433,13 @@ async function runExecute(
   const stateRefusals = inTransaction ? checkTransactionStatement(answer) : [];
   if (stateRefusals.length > 0) return refusedAnswer(sources, stateRefusals);
   if (answerRefusals.length > 0) return refusedAnswer(sources, answerRefusals);
+  // A read-only answer of a session that states metadata-only operations is held to one of them (clause M-62).
+  let operation: MetadataOnlyOperation | undefined;
+  if (session.metadataOnly !== undefined && request.readOnly !== undefined) {
+    const held = checkMetadataOnlyColumns(session.metadataOnly, sources);
+    if (held.kind === "refused") return refusedAnswer(sources, held.refusals);
+    operation = held.answer;
+  }
   if (ctx.signal.aborted) {
     const closeErrors = await closeResults(sources);
     if (closeErrors.length > 0) throw new AggregateError(closeErrors, "Closing a stopped run's result sources failed.");
@@ -450,6 +473,21 @@ async function runExecute(
       refusals: error.refusals,
       ...(error.cause === undefined ? {} : { cause: error.cause }),
     };
+  }
+  if (operation !== undefined) {
+    const cells = checkMetadataOnlyRows(operation, page.rows);
+    if (cells.kind === "refused") {
+      releaseHold(hold);
+      enterPhase(progress, "other-results", ctx);
+      const closeFailures = await closeResults(sources, 1);
+      return {
+        kind: "refused",
+        called: true,
+        refusals: cells.refusals,
+        ...(closeFailures.length > 0 ? { closeFailures } : {}),
+      };
+    }
+    page = Object.freeze({ rows: cells.answer, bytes: page.bytes, end: page.end });
   }
   enterPhase(progress, "other-results", ctx);
   const closeErrors = await closeResults(sources, 1);

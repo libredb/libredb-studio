@@ -347,6 +347,33 @@ describe("a session opened on a provider package", () => {
     expect(log.slice(before).map(({ name }) => name)).toEqual(["tree"]);
   });
 
+  test("a read-only statement session states its declaration's metadata-only operations, and no other session does", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const metadataOnly = Object.freeze([
+      Object.freeze({
+        operation: "things",
+        columns: Object.freeze([Object.freeze({ column: "label", kind: "name" as const })]),
+      }),
+    ]);
+    const statements = { ...contextOf().policy, readOnly: true, sendsStatements: true };
+    const open = (policy: OpenContext["policy"], stated: boolean) =>
+      openContractSession(
+        implOf(async () => ({ handle }), log),
+        { ...contextOf(), policy },
+        { ...declared(callsOf([], ["readOnly"])), ...(stated ? { metadataOnly } : {}) },
+        onLate,
+      );
+
+    const held = await open(statements, true);
+    const editor = await open(contextOf().policy, true);
+    const undeclared = await open(statements, false);
+
+    expect(held.kind === "opened" && held.session.metadataOnly).toBe(metadataOnly);
+    expect(editor.kind === "opened" && Object.hasOwn(editor.session, "metadataOnly")).toBe(false);
+    expect(undeclared.kind === "opened" && Object.hasOwn(undeclared.session, "metadataOnly")).toBe(false);
+  });
+
   test("a package session that offers objects.source binds it with its handle first and states its declaration's object model", async () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];

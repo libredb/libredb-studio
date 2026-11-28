@@ -22,7 +22,10 @@
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
  *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree` or `objects.source` states the
  *    object model the engine's admitted declaration states, by reference, which the host core holds every tree and
- *    source call to (clauses M-89 and C-115); one that offers neither states none, since nothing reads it.
+ *    source call to (clauses M-89 and C-115); one that offers neither states none, since nothing reads it. A read-only
+ *    statement session states the metadata-only operations the declaration states, by reference, which the host core
+ *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
+ *    states none.
  *
  * `teardownContractSession` tears a session down under the teardown's deadlines (clause C-45): its close under a cleanup
  * context with the package's environment, waited for at most the close deadline, with no rollback step, since a contract
@@ -61,7 +64,7 @@ import {
   sessionCalls,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { Calls, MetadataOnlyOperation, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   type RefusedRecord,
@@ -100,6 +103,8 @@ export interface DeclaredSession {
   readonly panels: MonitoringPanels;
   /** The engine's object model, absent where its declaration states none. */
   readonly objectModel?: ObjectModel;
+  /** The engine's metadata-only operations (`safeguards.metadataOnly`), absent where its declaration states null. */
+  readonly metadataOnly?: readonly MetadataOnlyOperation[];
 }
 
 /** An open that answered a session, with what the package reported beside its handle. */
@@ -180,7 +185,8 @@ function narrowed(
  * The session over `handle` of `impl`, with `calls`, `maintenance` and `panels` as narrowed for it: each member present
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
  * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree` or
- * `objects.source`.
+ * `objects.source`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
+ * statement session.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -189,6 +195,7 @@ function bindSession(
   maintenance: EngineMaintenance,
   panels: MonitoringPanels,
   objectModel: ObjectModel | undefined,
+  metadataOnly: readonly MetadataOnlyOperation[] | undefined,
   readOnlyStatements: boolean,
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring } = impl;
@@ -196,6 +203,7 @@ function bindSession(
   return Object.freeze({
     calls,
     readOnlyStatements,
+    ...(readOnlyStatements && metadataOnly !== undefined && { metadataOnly }),
     maintenance,
     panels,
     execute: (request, ctx) => consoleImpl.execute(handle, request, ctx),
@@ -324,6 +332,7 @@ export async function openContractSession(
     narrowing.maintenance,
     declared.panels,
     declared.objectModel,
+    declared.metadataOnly,
     ctx.policy.readOnly && ctx.policy.sendsStatements,
   );
   return {

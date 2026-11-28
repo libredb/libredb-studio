@@ -1,13 +1,14 @@
 /**
  * A provider package's engine served on MCP by the statement tool of its own declared statement language
- * (docs/providers/CONTRACT.md, clauses C-78, C-107, C-109, C-112, M-85, M-87 and M-88): where its register row grants it
+ * (docs/providers/CONTRACT.md, clauses C-78, C-107, C-109, C-112, M-62, M-85, M-87 and M-88): where its register row grants it
  * that language, agent execution and every MCP claim, and its package honours `readOnly`, the tool sends each admitted
  * statement through the package's read-only statement session, opened once per key through the package's own `open` by
  * the provider factory's real profiled cache, under the host core's read-only execute; a request the language's form
  * refuses, and a connection whose agent credential the package's open cannot receive, are refused before any open; a
  * package arm names no next offset and reports no page limit; a failure of the package's open or execute is answered by
- * the record's grant of its own words and logged once; Studio's own failures are answered as Studio's; and a stopped
- * wait releases the call at its deadline while the package's open runs on.
+ * the record's grant of its own words and logged once, as is an answer outside the declaration's metadata-only
+ * columns; Studio's own failures are answered as Studio's; and a stopped wait releases the call at its deadline while
+ * the package's open runs on.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. The connection is handed to the
@@ -20,7 +21,13 @@
 // oxlint-disable no-await-in-loop -- each package is called after the one before, so its hooks read one call at a time.
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { CallContext, ExecuteRequest, OpenContext } from "@libredb/provider-sdk/calls";
+import {
+  type CallContext,
+  callRefusalSentence,
+  type ExecuteRequest,
+  type OpenContext,
+} from "@libredb/provider-sdk/calls";
+import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { ConnectionError } from "@/lib/db/errors";
@@ -54,9 +61,16 @@ pinMcpTestEnvironment();
 /** A package whose row grants no words of its own, and one whose row grants them, each with its own language. */
 const CODE = "acmemcprun";
 const WORDS = "acmemcprunwords";
+/** A package whose row grants no words of its own, its declaration stating one metadata-only operation. */
+const METADATA = "acmemcprunmeta";
 const CODE_DATA = acmereadData("acmemcprunql", "run_acmemcprun_read");
 const WORDS_DATA = acmereadData("acmemcprunwordsql", "run_acmemcprunwords_read");
-const PACKAGES = { [CODE]: "acme-mcp-run", [WORDS]: "acme-mcp-run-words" } as const;
+const METADATA_DATA = acmereadData("acmemcprunmetaql", "run_acmemcprunmeta_read");
+const PACKAGES = {
+  [CODE]: "acme-mcp-run",
+  [WORDS]: "acme-mcp-run-words",
+  [METADATA]: "acme-mcp-run-meta",
+} as const;
 /** The row's grants beside the language's: an admin's full file access read with no refusal. */
 const OPEN = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-mcp-run-package-");
@@ -68,6 +82,18 @@ beforeAll(async () => {
     [
       { name: PACKAGES[CODE], engine: CODE, honours: ["readOnly"], edit: withMcpPackageLanguage(CODE_DATA) },
       { name: PACKAGES[WORDS], engine: WORDS, honours: ["readOnly"], edit: withMcpPackageLanguage(WORDS_DATA) },
+      {
+        name: PACKAGES[METADATA],
+        engine: METADATA,
+        honours: ["readOnly"],
+        edit: (engine) => {
+          withMcpPackageLanguage(METADATA_DATA)(engine);
+          engine.safeguards = {
+            ...engine.safeguards,
+            metadataOnly: [{ operation: "topics", columns: [{ column: "topic", kind: "count" }] }],
+          };
+        },
+      },
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -76,6 +102,7 @@ beforeAll(async () => {
         ...mcpPackageLanguageRow(WORDS_DATA.name, languageDataSha256(WORDS_DATA)),
         ownWords: "scrubbed",
       },
+      [METADATA]: { ...OPEN, ...mcpPackageLanguageRow(METADATA_DATA.name, languageDataSha256(METADATA_DATA)) },
     },
   );
 });
@@ -123,7 +150,7 @@ function listedOf(engine: string, fields: Record<string, unknown> = {}): Managed
 
 /** The tool of `engine`'s language, as its arm states it. */
 function armOf(engine: string): McpStatementArm {
-  const data = engine === CODE ? CODE_DATA : WORDS_DATA;
+  const data = { [CODE]: CODE_DATA, [WORDS]: WORDS_DATA, [METADATA]: METADATA_DATA }[engine] ?? WORDS_DATA;
   return mcpStatementArm(data.agent?.mcp?.tool as McpStatementTool);
 }
 
@@ -382,6 +409,49 @@ describe("a provider package's engine on its own language's MCP statement tool",
         });
         expect(linesOf(error, "A provider package's execute failed")).toHaveLength(1);
       }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a package's read-only answer outside its declared metadata-only columns is answered as the package's defect naming the rule, and logged naming where, never the value", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const planted = randomUUID();
+      hooksFor(METADATA, { execute: () => Promise.resolve(answerOf([planted])) });
+      const answered = await call(METADATA, listedOf(METADATA), '{"read":"topics"}');
+
+      expect(answered.isError).toBe(true);
+      expect(answered.content.map(({ text }) => text)).toEqual([
+        `${PACKAGE_DEFECT_PREFIX} it broke the rule metadata-only-answer-unreadable; the server's log names where.`,
+      ]);
+      expect(answered.structuredContent).toEqual({
+        error: { kind: "query", code: "QUERY_ERROR", outcome: "unknown" },
+      });
+      const lines = linesOf(error, "A provider package's execute failed");
+      expect(lines).toHaveLength(1);
+      const logged = ((lines[0] as unknown[])[1] as Error).message;
+      expect(logged).toBe(
+        `${PACKAGE_DEFECT_PREFIX} ${callRefusalSentence({ rule: "metadata-only-answer-unreadable", pointer: "/rows/0/0", name: "topic" })}`,
+      );
+      expect(JSON.stringify(answered)).not.toContain(planted);
+      expect(logged).not.toContain(planted);
+
+      // A row whose cell fits the declared kind is answered.
+      hooksFor(METADATA, {
+        execute: () =>
+          Promise.resolve({
+            ...(answerOf([]) as Record<string, unknown>),
+            results: [
+              {
+                columns: [{ name: "topic" }],
+                next: () => Promise.resolve({ rows: [[3]], done: true }),
+                close: () => Promise.resolve(),
+              },
+            ],
+          }),
+      });
+      expect((await call(METADATA, listedOf(METADATA), '{"read":"topics"}')).isError).toBeUndefined();
     } finally {
       error.mockRestore();
     }
