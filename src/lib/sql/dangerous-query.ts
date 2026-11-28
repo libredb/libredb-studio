@@ -922,6 +922,9 @@ export function hasUnreadableRun(text: string, engine?: ClientEngine): boolean {
  * differently: a write written after a `#` is commented out in MySQL and the
  * statement's own code in PostgreSQL, and a `#` comment inside a CTE list used to
  * hide the `)` that closes it - so a `DELETE` after the list ran with no
+ * confirmation at all. Omitting it reads the statement as no connection does, under
+ * Studio's no-connection grammar.
+ *
  * A row's claim that would spare a statement, that its vocabulary is the whole answer or that a form led by a shared
  * keyword does not ask, or that its text is not SQL, counts only where Studio grants it from the engine's register row
  * for the grammar that row reviewed, read from the grants of the engine's catalog entry. Any other such claim is read

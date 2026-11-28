@@ -6232,8 +6232,8 @@ describe("AgentRail", () => {
 
     describe("the engine notice", () => {
       test("the agent rail names the engine by its catalog entry's display name", () => {
-        // A copy of the bundled catalog whose Apache Spark entry carries a display name marked at run time: the rail names
-        // the engine by what the page's catalog serves, never by a table of Studio's.
+        // A copy of the bundled catalog whose Apache Spark entry carries a display name marked at run time: the rail
+        // names the engine by what the page's catalog serves, never by a table of Studio's.
         const marker = `Acme engine ${crypto.randomUUID()}`;
         const bundled = bundledClientCatalog();
         const catalog = {

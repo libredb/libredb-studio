@@ -9,8 +9,8 @@
  * copy parsed once per process (./bundled-client-catalog). A test file imports a reader from here under its own name,
  * one import line, and each call site keeps its text.
  *
- * A value that is not a type the bundled catalog serves is refused by `servedEngine` with `UnknownProviderError` and the
- * FND-1 sentence, as the readers refused it by type, so the tables that compare a refusal with `refusalOf` hold.
+ * A value that is not a type the bundled catalog serves is refused by `servedEngine` with `UnknownProviderError` and
+ * the FND-1 sentence, as the readers refused it by type, so the tables that compare a refusal with `refusalOf` hold.
  *
  * The catalog is parsed on the first call, never when this module loads, so a test that mocks a module the legacy
  * records are composed from before it imports this one reads the mocked records.

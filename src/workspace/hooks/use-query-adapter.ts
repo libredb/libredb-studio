@@ -228,7 +228,8 @@ export function useQueryAdapter({
       }
 
       // Before the gate and before anything reaches the host, which owns the fetch. The gate reads the connection's
-      // engine as the page's catalog serves it, and a type the catalog does not serve is refused with the server's error.
+      // engine as the page's catalog serves it, and a type the catalog does not serve is refused with the server's
+      // error.
       const engine = servedEngine(engineCatalog, activeConnection.type);
       const refusal = statementRefusal(queryToExecute, engine);
       if (refusal !== undefined) {

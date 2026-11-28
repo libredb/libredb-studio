@@ -325,7 +325,11 @@ describe("client catalog store", () => {
 
   test("the hook refuses by name outside a provider", () => {
     expect(() => renderHook(() => useEngineCatalog())).toThrow(EngineCatalogOutsideProviderError);
-    expect(() => renderHook(() => useEngineCatalog())).toThrow(/useEngineCatalog/);
+    // The sentence names every renderer of a catalog: Studio's pages, and the published StudioWorkspace and the wrapper
+    // of each published component that reads the catalog, which render the library's.
+    expect(() => renderHook(() => useEngineCatalog())).toThrow(
+      "useEngineCatalog was called outside an engine catalog provider: Studio's authenticated pages render EngineCatalogProvider and the published StudioWorkspace and each published component that reads the catalog render the library's catalog, so this is a defect of the calling component's place.",
+    );
     const catalog = bundledClientCatalog();
     // React's createElement types require `children` among the props; the children go in the third argument.
     const props = { catalog } as Parameters<typeof EngineCatalogValue>[0];
