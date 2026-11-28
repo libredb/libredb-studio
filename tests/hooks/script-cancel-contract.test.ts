@@ -3,7 +3,8 @@ import { mockToastSuccess } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { afterAll, beforeAll, describe, test, expect, mock, beforeEach } from "bun:test";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { createMockProvider } from "../helpers/mock-provider";
 import { editorEntryOf } from "../helpers/editor-session-entry";
 import { clearRateLimitState } from "@/lib/api/rate-limit";

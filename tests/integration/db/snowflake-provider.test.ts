@@ -73,6 +73,7 @@ import { SNOWFLAKE_ROLE_CHECK_SQL, SNOWFLAKE_STATEMENT_SENTENCES } from "@/lib/d
 import { MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
 import { logger } from "@/lib/logger";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { handleAnswer, resultAnswer } from "../../helpers/snowflake-answers";
@@ -1214,7 +1215,10 @@ interface Leak {
 /** The error, the route's error body and the history entry the client would store, as texts. */
 async function surfaces(error: Error, sql: string, provider: SnowflakeProvider): Promise<Leak[]> {
   const body = (await createErrorResponse(error).json()) as { error: string };
-  const mask = historyMaskOf(provider.getCapabilities());
+  // The browser reads the mask from the connection's engine entry, the dialect row its record states.
+  const record = LEGACY_ENGINES.get(provider.type);
+  if (record === undefined) throw new Error(`no bundled record serves ${provider.type}`);
+  const mask = historyMaskOf(record.client.editor.dialect);
   const history = {
     query: maskStatementForHistory(sql, mask),
     errorMessage: maskStatementForHistory(body.error, mask),

@@ -10,7 +10,6 @@ import { useToast } from "@/hooks/use-toast";
 import { storage } from "@/lib/storage";
 import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { statementRefusal } from "@/lib/db/destructive-commands";
-import { executionUiFor } from "@/lib/db/execution-ui";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -26,6 +25,9 @@ import type { ExplainFormat } from "@/lib/db/types";
 import { maybeInviteToStar } from "@/lib/community/star-prompt-toast";
 import { sandboxRefusal } from "@/lib/editor/sandbox-refusal";
 import { historyMaskOf, maskStatementForHistory } from "@/lib/history-mask";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { executionUiOf } from "@/lib/catalog/editor-facts";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { buildConnectionPayload } from "./use-connection-payload";
 import { transactionGone } from "./use-transaction-control";
 
@@ -421,6 +423,8 @@ export function useQueryExecution({
   }
 
   const { toast } = useToast();
+  // The active connection's engine facts (its commit keyword, its history mask) are read from its entry here.
+  const engineCatalog = useEngineCatalog();
 
   // Unified executeQuery — handles both normal and force (skipSafety) execution
   /**
@@ -460,6 +464,8 @@ export function useQueryExecution({
         toast({ title: "No Connection", description: "Select a connection first.", variant: "destructive" });
         return false;
       }
+      // The connection manager opens only a served engine's connection, so any other type is refused by name here.
+      const engine = servedEngine(engineCatalog, activeConnection.type);
 
       // A statement this connection type's editor refuses never becomes a request and never enters history. The
       // check runs before the confirmation gate and before every condition that Proceed (`skipSafety`), an explain
@@ -934,13 +940,13 @@ export function useQueryExecution({
             connectionId: activeConnection.id,
             connectionName: activeConnection.name,
             tabName: tabToExec.name,
-            query: maskStatementForHistory(queryToExecute, historyMaskOf(metadata?.capabilities)),
+            query: maskStatementForHistory(queryToExecute, historyMaskOf(engine.client.editor.dialect)),
             executionTime,
             status: "error",
             executedAt: new Date(),
             ...(isExplain && { kind: "explain" as const }),
             // A server's error can repeat the statement it refuses, so its text is stored through the same mask.
-            errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(metadata?.capabilities)),
+            errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(engine.client.editor.dialect)),
           });
 
           // Handle query cancellation via response code
@@ -968,7 +974,7 @@ export function useQueryExecution({
             connectionId: activeConnection.id,
             connectionName: activeConnection.name,
             tabName: tabToExec.name,
-            query: maskStatementForHistory(queryToExecute, historyMaskOf(metadata?.capabilities)),
+            query: maskStatementForHistory(queryToExecute, historyMaskOf(engine.client.editor.dialect)),
             executionTime: resultData.executionTime || executionTime,
             status: resultData.hasError ? "error" : "success",
             executedAt: new Date(),
@@ -977,7 +983,7 @@ export function useQueryExecution({
             errorMessage:
               statementError === undefined
                 ? undefined
-                : maskStatementForHistory(statementError, historyMaskOf(metadata?.capabilities)),
+                : maskStatementForHistory(statementError, historyMaskOf(engine.client.editor.dialect)),
           });
           setHistoryKey((prev) => prev + 1);
         }
@@ -997,7 +1003,7 @@ export function useQueryExecution({
          * transaction they had asked for, which is exactly the harm this notice exists to prevent.
          */
         // The keyword is the engine's, not SQL's: see `ExecutionUiSpec.commitKeyword`.
-        const keepKeyword = executionUiFor(activeConnection.type).commitKeyword;
+        const keepKeyword = executionUiOf(engine).commitKeyword;
         const transactionNotice =
           resultData.openTransaction === "rolled-back"
             ? ` This left a transaction open and it was rolled back, so its changes were discarded. Add ${keepKeyword} to keep them.`
@@ -1256,6 +1262,7 @@ export function useQueryExecution({
     },
     [
       activeConnection,
+      engineCatalog,
       toast,
       fetchSchema,
       onObjectsChanged,
@@ -1327,6 +1334,7 @@ export function useQueryExecution({
         toast({ title: "No Connection", description: "Select a connection first.", variant: "destructive" });
         return;
       }
+      const engine = servedEngine(engineCatalog, activeConnection.type);
       const targetTabId = activeTabId;
       const tabToExec = tabs.find((t) => t.id === targetTabId) || currentTab;
 
@@ -1347,7 +1355,7 @@ export function useQueryExecution({
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
           tabName: tabToExec.name,
-          query: maskStatementForHistory(sql, historyMaskOf(metadata?.capabilities)),
+          query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: result.executionTime ?? Date.now() - startTime,
           status: "success",
           executedAt: new Date(),
@@ -1369,18 +1377,18 @@ export function useQueryExecution({
           connectionId: activeConnection.id,
           connectionName: activeConnection.name,
           tabName: tabToExec.name,
-          query: maskStatementForHistory(sql, historyMaskOf(metadata?.capabilities)),
+          query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)),
           executionTime: Date.now() - startTime,
           status: "error",
           executedAt: new Date(),
-          errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(metadata?.capabilities)),
+          errorMessage: maskStatementForHistory(errorMessage, historyMaskOf(engine.client.editor.dialect)),
         });
         setHistoryKey((prev) => prev + 1);
         setTabs((prev) => prev.map((t) => (t.id === targetTabId ? { ...t, isExecuting: false } : t)));
         toast({ title: "Query Error", description: errorMessage, variant: "destructive" });
       }
     },
-    [activeConnection, activeTabId, tabs, currentTab, setTabs, toast, metadata],
+    [activeConnection, engineCatalog, activeTabId, tabs, currentTab, setTabs, toast],
   );
 
   /**

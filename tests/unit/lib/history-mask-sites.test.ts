@@ -1,7 +1,7 @@
 /**
  * Every place that writes a query history entry passes the statement, and the error text it stores, through the
- * history mask, with the mask resolved from the connection's metadata as it stands, unknown included: an error
- * can repeat the statement it refuses.
+ * history mask, with the mask read from the dialect row of the connection's engine entry in the page's catalog: an
+ * error can repeat the statement it refuses.
  *
  * The mask has no effect until a dialect declares credential flags, so no behaviour test of a history site can
  * tell a masked site from an unmasked one before then. This reads the source instead, through git's own file lists
@@ -19,18 +19,18 @@ const CALL = "addToHistory(";
 
 /**
  * The one form a history write may store its statement in: the statement through `maskStatementForHistory`, with
- * the mask `historyMaskOf` resolves from the metadata, so the window before the metadata loads takes every
- * declared flag rather than none.
+ * the mask `historyMaskOf` reads from the dialect row of the connection's served engine (`engine`, which
+ * `servedEngine` answers for the active connection before the write), so no write is made before its engine is known.
  */
 const MASKED_QUERY =
-  /\bquery:\s*maskStatementForHistory\(\s*\w+,\s*historyMaskOf\(\s*metadata\?\.capabilities\s*\)\s*,?\s*\)/;
+  /\bquery:\s*maskStatementForHistory\(\s*\w+,\s*historyMaskOf\(\s*engine\.client\.editor\.dialect\s*\)\s*,?\s*\)/;
 
 /**
  * The one form a history write may store its error text in: through the same mask, a value that may be absent
  * tested first. Each `errorMessage` property of a call, shorthand included, has to start this way.
  */
 const MASKED_ERROR =
-  /^errorMessage:\s*(?:\w+\s*===\s*undefined\s*\?\s*undefined\s*:\s*)?maskStatementForHistory\(\s*\w+,\s*historyMaskOf\(\s*metadata\?\.capabilities\s*\)\s*,?\s*\)/;
+  /^errorMessage:\s*(?:\w+\s*===\s*undefined\s*\?\s*undefined\s*:\s*)?maskStatementForHistory\(\s*\w+,\s*historyMaskOf\(\s*engine\.client\.editor\.dialect\s*\)\s*,?\s*\)/;
 
 /** Each `errorMessage` property of a call's object: the name where a key stands, after `{` or `,` and any comments. */
 function errorProperties(call: string): readonly string[] {
@@ -77,7 +77,7 @@ describe("query history sites", () => {
     ]);
   });
 
-  test("each one stores the statement through maskStatementForHistory with the metadata's mask", () => {
+  test("each one stores the statement through maskStatementForHistory with its engine entry's mask", () => {
     for (const site of sites) {
       expect({ path: site.path, masked: MASKED_QUERY.test(site.call) }).toEqual({ path: site.path, masked: true });
     }
@@ -98,12 +98,12 @@ describe("query history sites", () => {
     expect(masked("addToHistory({ query: q, errorMessage: error.message })")).toEqual([false]);
     expect(
       masked(
-        "addToHistory({ query: q, errorMessage: maskStatementForHistory(text, historyMaskOf(metadata?.capabilities)) })",
+        "addToHistory({ query: q, errorMessage: maskStatementForHistory(text, historyMaskOf(engine.client.editor.dialect)) })",
       ),
     ).toEqual([true]);
     expect(
       masked(
-        "addToHistory({ query: q, errorMessage: text === undefined ? undefined : maskStatementForHistory(text, historyMaskOf(metadata?.capabilities)) })",
+        "addToHistory({ query: q, errorMessage: text === undefined ? undefined : maskStatementForHistory(text, historyMaskOf(engine.client.editor.dialect)) })",
       ),
     ).toEqual([true]);
   });
@@ -115,13 +115,18 @@ describe("query history sites", () => {
     expect(performance.now() - started).toBeLessThan(250);
   });
 
-  test("the form is the whole expression: a site that drops the mask or ignores the metadata does not pass", () => {
+  test("the form is the whole expression: a site that drops the mask or reads it from anything but the engine entry does not pass", () => {
     expect(
-      MASKED_QUERY.test("addToHistory({ query: maskStatementForHistory(sql, historyMaskOf(metadata?.capabilities)) })"),
+      MASKED_QUERY.test(
+        "addToHistory({ query: maskStatementForHistory(sql, historyMaskOf(engine.client.editor.dialect)) })",
+      ),
     ).toBe(true);
     expect(MASKED_QUERY.test("addToHistory({ query: maskStatementForHistory(sql, undefined) })")).toBe(false);
     expect(
-      MASKED_QUERY.test("addToHistory({ query: maskStatementForHistory(sql, historyMaskOf(capabilities)) })"),
+      MASKED_QUERY.test("addToHistory({ query: maskStatementForHistory(sql, historyMaskOf(metadata?.capabilities)) })"),
+    ).toBe(false);
+    expect(
+      MASKED_QUERY.test("addToHistory({ query: maskStatementForHistory(sql, historyMaskOf(engine.dialect)) })"),
     ).toBe(false);
     expect(MASKED_QUERY.test("addToHistory({ query: sql })")).toBe(false);
   });

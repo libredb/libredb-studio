@@ -3,7 +3,8 @@ import "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, mock, beforeAll, afterAll, beforeEach } from "bun:test";
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { act, waitFor } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import { admittedFileConnection } from "@/lib/db/provider-files";

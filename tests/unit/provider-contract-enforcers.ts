@@ -614,8 +614,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "every member of a dialect row has its member in the declaration",
         "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold",
       ],
-      "tests/unit/lib/history-mask.test.ts": ["a registered dialect answers its record's mask"],
+      "tests/unit/lib/history-mask.test.ts": ["a dialect row answers its mask"],
       "tests/unit/db/kubernetes/history-mask.test.ts": ["the dialect declares exactly the console's credential flags"],
+      "tests/hooks/use-query-execution.test.ts": [
+        "a history entry keeps none of the flags its engine's catalog entry masks",
+      ],
       "tests/unit/editor/tab-language-registry.test.ts": [
         "resolveTabType answers the registry record's tabType before reading the language",
       ],

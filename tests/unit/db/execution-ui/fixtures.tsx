@@ -3,7 +3,11 @@ import { mockToastDefault, mockToastError, mockToastLoading, mockToastSuccess } 
 import "../../../helpers/mock-navigation";
 
 import { mock } from "bun:test";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  renderHookWithEngineCatalog as renderHook,
+  renderWithEngineCatalog as render,
+} from "../../../helpers/engine-catalog";
 import userEvent from "@testing-library/user-event";
 
 import { ConsentCard } from "@/components/agent/ConsentCard";
