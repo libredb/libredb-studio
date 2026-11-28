@@ -313,7 +313,10 @@ export function OperationsTab() {
       ? servedEngine(engineCatalog, selectedConnection.type).client.monitoring
       : null;
   // An engine that offers no panel has nothing for the monitoring read to fetch, and a package whose session offers no
-  // panel call refuses the read by name, so the read below is handed no connection, as the dashboard's is.
+  // panel call refuses the read by name, so the hook below is told not to read the panels. It still holds the
+  // connection: the manifest validator and `defineProvider` admit an engine that lists maintenance with no panel, and
+  // its whole-database cards run through the hook. Its kill needs no guard here, since the Terminate control is drawn
+  // only on the session list, a panel.
   const offersNoPanel =
     monitoringOffer !== null && Object.values(monitoringOffer).every((state) => state === "not-offered");
   // The saved active connection, when the first list names no provider for its type, is not replaced in silence: the
@@ -430,7 +433,7 @@ export function OperationsTab() {
       : declaresCatalogSessions(metadata.capabilities) && catalog === undefined);
 
   const { data, loading, error, refresh, killSession, runMaintenanceOutcome, maintenanceReport, previewMaintenance } =
-    useMonitoringData(waitingForCatalog || offersNoPanel ? null : selectedConnection, monitoringOptions, catalog);
+    useMonitoringData(waitingForCatalog ? null : selectedConnection, monitoringOptions, catalog, !offersNoPanel);
   // Both maintenance surfaces ask ONE question - `maintenanceControl` in
   // src/lib/db/types.ts - so that neither can offer a control the other's engine
   // rejects. `capabilities` may be undefined here (provider-meta in flight, or its
