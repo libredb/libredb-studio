@@ -14,15 +14,15 @@ import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
  * rules and posture read its composed text, MCP offers its declared statement tool, and a read is admitted or refused
  * by its declared request form before any provider is acquired, in agent mode and on the MCP path alike.
  *
- * The browser and the server compose a declared language from different sources, so this file plants `acmeread` in
- * both. The browser's composition reads the statement language projection
- * (`@/lib/db/engine-catalog/statement-language.generated`), which this file substitutes with the shipped one plus
- * `acmeread`, stated under Spark, and `acmeplain`, a language with no agent part, stated under Snowflake, and it reads
- * MQTT's grant of `acmeread` from the substituted legacy grants of MQTT (`legacyEngineGrants`). The server's
- * registries compose the language data of each served record whose grant names it (`servedLanguageData`), so the
- * server half installs a crafted catalog whose MQTT record is granted `acmeread` and states the projection's very
- * `acmeread` data object; Spark's record states it too, through the substituted projection, but no grant names it
- * there, so the server composes it once, from MQTT's record, into the client facet the browser holds. MQTT rather than
+ * The server composes a declared language, and the browser reads what the server composed: the words its rail draws
+ * reach it in the engine's catalog entry (`agentRail`). This file substitutes the statement language projection
+ * (`@/lib/db/engine-catalog/statement-language.generated`) with the shipped one plus `acmeread`, stated under Spark,
+ * and `acmeplain`, a language with no agent part, stated under Snowflake, and the legacy grants of MQTT
+ * (`legacyEngineGrants`) with a grant of `acmeread`. The server's registries compose the language data of each served
+ * record whose grant names it (`servedLanguageData`), so the file installs a crafted catalog whose MQTT record is
+ * granted `acmeread` and states the projection's very `acmeread` data object; Spark's record states it too, through
+ * the substituted projection, but no grant names it there, so the server composes it once, from MQTT's record, and the
+ * client catalog it serves carries MQTT's rail words composed from it. MQTT rather than
  * an engine whose declaration states its language as data, so no such engine's test reads a substituted language.
  * Spark and Snowflake state no statement language of their own and Studio holds no code row for either, so the
  * confirmation gate's resolver, which compiles a row from each engine's stated data and refuses an engine holding both,
@@ -103,21 +103,16 @@ const {
 } = await import("@/lib/agent/agent-manifest");
 const { legacyAgentEngine } = await import("../../../helpers/legacy-agent-engine");
 const { agentPosture } = await import("@/lib/agent/posture");
-const { bundledClientCatalog } = await import("../../../helpers/engine-catalog");
-const { withGrants } = await import("../../../helpers/planted-client-catalog");
-const {
-  AGENT_EVIDENCE_EVENTS,
-  AGENT_PACK_REQUIREMENTS,
-  BUNDLED_CLIENT_PACKS,
-  agentLanguageOfGrant,
-  DECLARED_AGENT_LANGUAGES,
-  languageClientPack,
-} = await import("@/lib/agent/languages/client");
-const { LANGUAGE_BASE_DEFINITIONS, languageServer, languageServerPack, workflowToolRules } = await import(
-  "@/lib/agent/languages/server"
+const { servedClientCatalog } = await import("@/lib/catalog/served-client-catalog");
+const { servedLanguageData } = await import("@/lib/db/operations/served-language-data");
+const { AGENT_EVIDENCE_EVENTS, AGENT_PACK_REQUIREMENTS, agentLanguageOfGrant, MODULE_CLIENT_PACKS } = await import(
+  "@/lib/agent/languages/client"
 );
+const { LANGUAGE_BASE_DEFINITIONS, languageServer, languageServerPack, serverLanguageClientPack, workflowToolRules } =
+  await import("@/lib/agent/languages/server");
 const { agentLanguagePack, languageToolArms } = await import("@/lib/agent/languages/index");
 const { declaredAgentLanguages } = await import("@/lib/agent/languages/declared-client");
+const { composeDeclaredLanguages } = await import("@/lib/agent/languages/declared-registry");
 const { agentLanguageMcpFacets } = await import("@/lib/agent/languages/mcp");
 const { agentEnginePack } = await import("@/lib/agent/languages/engines/index");
 const { AgentRunDeadline } = await import("@/lib/agent/deadline");
@@ -163,8 +158,8 @@ afterAll(() => {
   forgetHostCore();
 });
 
-const ACME = DECLARED_AGENT_LANGUAGES.find(({ id }) => id === "acmeread")?.id;
-if (ACME === undefined) throw new Error("the substituted list does not reach the language registries");
+const ACME = composeDeclaredLanguages(servedLanguageData()).find(({ id }) => id === "acmeread")?.id;
+if (ACME === undefined) throw new Error("the crafted catalog does not reach the language registries");
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 /** The result limits every statement tool shares, which Studio fills into a declared description as `limits`. */
 const SHARED_LIMITS =
@@ -172,14 +167,14 @@ const SHARED_LIMITS =
 
 describe("a data-declared language in the language registries", () => {
   test("the language registries hold a data-declared language beside the module languages, and refuse one whose name a module or another declared language holds", () => {
-    expect(Object.hasOwn(BUNDLED_CLIENT_PACKS, "acmeread")).toBe(true);
-    expect(Object.hasOwn(BUNDLED_CLIENT_PACKS, "acmeplain")).toBe(false);
-    expect<string | null>(agentLanguageOfGrant("mqtt", "acmeread", BUNDLED_CLIENT_PACKS)).toBe("acmeread");
-    expect(() => agentLanguageOfGrant("mqtt", "acmeplain", BUNDLED_CLIENT_PACKS)).toThrow(
+    expect(Object.hasOwn(servedClientPacks(), "acmeread")).toBe(true);
+    expect(Object.hasOwn(servedClientPacks(), "acmeplain")).toBe(false);
+    expect<string | null>(agentLanguageOfGrant("mqtt", "acmeread", servedClientPacks())).toBe("acmeread");
+    expect(() => agentLanguageOfGrant("mqtt", "acmeplain", servedClientPacks())).toThrow(
       'mqtt is granted the statement language "acmeplain", for which agent mode holds no pack',
     );
 
-    const client = languageClientPack(ACME);
+    const client = serverLanguageClientPack(ACME);
     const server = languageServerPack(ACME);
     const pack = agentLanguagePack(ACME);
     expect<string>(pack.id).toBe("acmeread");
@@ -192,13 +187,16 @@ describe("a data-declared language in the language registries", () => {
     expect<string>(server.adapter.readOperation).toBe("acmeread.query.read");
     expect(server.answerNotADataRead).toBe(UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ);
 
-    expect(AGENT_LANGUAGE_COPY[ACME]).toBe(client.copy);
-    expect(AGENT_WORKFLOW_VARIANTS[ACME]).toBe(client.variants);
-    expect(AGENT_PLAN_ESTIMATE_OPERATION[ACME]).toBeNull();
+    expect(servedClientPacks()[ACME]).toBe(client);
+    expect(client.planEstimateOperation).toBeNull();
+    // The manifest's projections are of the module languages, which the browser holds: no declared language is there.
+    for (const projection of [AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS, AGENT_PLAN_ESTIMATE_OPERATION]) {
+      expect(Object.keys(projection)).toEqual(Object.keys(MODULE_CLIENT_PACKS));
+    }
     expect(workflowToolRules()[ACME]).toBe(server.workflowToolRules);
     expect(languageToolArms()[ACME]).toBe(pack.execution.arms);
-    expect(Object.keys(AGENT_LANGUAGE_COPY).at(-1)).toBe("acmeread");
-    expect(Object.keys(AGENT_LANGUAGE_COPY)).not.toContain("acmeplain");
+    expect(Object.keys(servedClientPacks()).at(-1)).toBe("acmeread");
+    expect(Object.keys(servedClientPacks())).not.toContain("acmeplain");
     // A declared language adds nothing to the tables merged across languages.
     expect(Object.keys(AGENT_EVIDENCE_EVENTS)).not.toContain("acmeread");
     expect(Object.keys(AGENT_PACK_REQUIREMENTS).some((key) => key.includes("acme"))).toBe(false);
@@ -214,8 +212,7 @@ describe("a data-declared language in the language registries", () => {
     expect<string | undefined>(mcpStatementSurface().arms[ACME]?.tool).toBe("run_acme_read");
 
     // The load check, read on the module languages this build holds: every language but the declared ones.
-    const declaredNames = Object.values(SUBSTITUTED_PROJECTION).flatMap((data) => (data === null ? [] : [data.name]));
-    const modules = Object.keys(AGENT_LANGUAGE_COPY).filter((language) => !declaredNames.includes(language));
+    const modules = Object.keys(MODULE_CLIENT_PACKS);
     expect(declaredAgentLanguages([ACMEREAD, ACMEPLAIN], modules).map(({ id }) => id as string)).toEqual(["acmeread"]);
     expect(() => declaredAgentLanguages([acmereadData("rabbitread")], modules)).toThrow(
       'The statement language "rabbitread" is declared as data and is also a module language of this build.',
@@ -226,24 +223,25 @@ describe("a data-declared language in the language registries", () => {
   });
 
   test("a crafted data-declared language on a legacy engine is admitted, refused with its declared sentence and code and offered with its composed text, with no module of its own", async () => {
-    const client = languageClientPack(ACME);
+    const client = serverLanguageClientPack(ACME);
     const variant = client.variants.investigation ?? null;
-    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("mqtt"))).toEqual({
+    const tables = servedAvailabilityTables();
+    expect(workflowAvailability("agent", "investigation", legacyAgentEngine("mqtt"), tables)).toEqual({
       open: true,
       statementLanguage: ACME,
       variant,
     });
     // The operations variant is Studio's, which needs an agent reading MQTT does not offer.
     expect(client.variants.operations?.requires).toEqual(["agent-readings"]);
-    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mqtt"))).toMatchObject({
+    expect(workflowAvailability("agent", "operations", legacyAgentEngine("mqtt"), tables)).toMatchObject({
       open: false,
       cause: "requirement-unmet",
     });
-    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mqtt"))).toMatchObject({
+    expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("mqtt"), tables)).toMatchObject({
       open: false,
       cause: "no-variant",
     });
-    expect(agentVariant(ACME, "investigation", BUNDLED_CLIENT_PACKS)).toBe(client.variants.investigation);
+    expect(agentVariant(ACME, "investigation", servedClientPacks())).toBe(client.variants.investigation);
 
     const definition = agentToolDefinition(ACME, "investigation", "run_read_query");
     expect(definition.description).toBe(AGENT.text.investigation.toolDescription as string);
@@ -253,11 +251,10 @@ describe("a data-declared language in the language registries", () => {
     expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
 
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+    // The strip draws the words the server composed into MQTT's entry of the client catalog it serves.
     expect(
       agentPosture({
-        catalog: withGrants(bundledClientCatalog(), "mqtt", {
-          statementLanguage: legacyAgentEngine("mqtt").grants.statementLanguage,
-        }),
+        catalog: JSON.parse(servedClientCatalog().text),
         mode: "agent",
         engine: "mqtt",
         engineLabel: "MQTT",
@@ -381,7 +378,7 @@ describe("a data-declared language in the language registries", () => {
       const declared = admitDeclaredRequest(AGENT.request, refusedText);
       expect(declared?.code).toBe("topic-not-taken");
       const refused = await call({ connection_id: "seed:plant", statement: refusedText });
-      const copy = AGENT_LANGUAGE_COPY[ACME];
+      const copy = serverLanguageClientPack(ACME).copy;
       expect(refused).toEqual({
         isError: true,
         content: [

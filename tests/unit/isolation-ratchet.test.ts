@@ -764,6 +764,7 @@ describe("the language machinery report", () => {
   test("the language machinery report counts the engine-neutral language modules and the SDK's language schema", () => {
     expect(LANGUAGE_MACHINERY_MODULES).toEqual([
       "src/lib/agent/languages/declared-client.ts",
+      "src/lib/agent/languages/declared-registry.ts",
       "src/lib/agent/languages/declared-mcp.ts",
       "src/lib/agent/languages/declared-server.ts",
       "src/lib/db/operations/declared-request-form.ts",
@@ -776,13 +777,13 @@ describe("the language machinery report", () => {
     expect(GATE_COUNTERS.map((counter) => counter.name)).not.toContain(MACHINERY);
 
     const measured = measureFiles({ ...MODULES, ...schema(DEFINITIONS) });
-    // The three reachable definitions print as 13, 3 and 11 lines; the modules hold 29.
+    // The three reachable definitions print as 13, 3 and 11 lines; the modules hold 37.
     expect([printed(DEFINITIONS.statementLanguageData), printed(DEFINITIONS.a), printed(DEFINITIONS.b)]).toEqual([
       13, 3, 11,
     ]);
-    expect(measured.report[MACHINERY]).toBe(29 + 13 + 3 + 11);
+    expect(measured.report[MACHINERY]).toBe(37 + 13 + 3 + 11);
     // The schema file's own layout does not count: its definitions are counted as printed at indent 2.
-    expect(measureFiles({ ...MODULES, ...schema(DEFINITIONS, undefined) }).report[MACHINERY]).toBe(56);
+    expect(measureFiles({ ...MODULES, ...schema(DEFINITIONS, undefined) }).report[MACHINERY]).toBe(64);
     // The report counts no file a gate counts, and moves no gate counter.
     expect(measured.baseline.counters["statementLanguages.lines"]).toBe(0);
     expect(compareWithBaseline(measureFiles({}).baseline, measured.baseline)).toEqual([]);
@@ -790,14 +791,14 @@ describe("the language machinery report", () => {
     // A planted module line moves it by one.
     const firstModule = LANGUAGE_MACHINERY_MODULES[0];
     const planted = measureFiles({ ...MODULES, [firstModule]: "a\nb\nc", ...schema(DEFINITIONS) });
-    expect(planted.report[MACHINERY]).toBe(57);
+    expect(planted.report[MACHINERY]).toBe(65);
     // A planted line in a reachable definition moves it; a change to an unreachable one does not.
     const reachable = { ...DEFINITIONS, a: { type: "string", description: "x" } };
-    expect(measureFiles({ ...MODULES, ...schema(reachable) }).report[MACHINERY]).toBe(57);
+    expect(measureFiles({ ...MODULES, ...schema(reachable) }).report[MACHINERY]).toBe(65);
     const unreachable = { ...DEFINITIONS, c: { type: "integer", minimum: 0, description: "y" } };
-    expect(measureFiles({ ...MODULES, ...schema(unreachable) }).report[MACHINERY]).toBe(56);
+    expect(measureFiles({ ...MODULES, ...schema(unreachable) }).report[MACHINERY]).toBe(64);
 
-    // A tree holding none of the eight files reports 0.
+    // A tree holding none of the nine files reports 0.
     expect(measureFiles({}).report[MACHINERY]).toBe(0);
   });
 

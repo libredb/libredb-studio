@@ -39,7 +39,6 @@ import { createLocalWorld } from "@workflow/world-local";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { type AgentGoalVerdict, verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { type AgentToolResources, runInvestigation } from "@/lib/agent/investigation";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
@@ -65,6 +64,7 @@ import { TABLE_LABELS } from "../../fixtures/provider-labels";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { type ScriptedTurn, modelOver, scriptedModel } from "./agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../helpers/agent-engine-sessions";
+import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 
 // ─── the two Phase 1 engines ────────────────────────────────────────────────
 

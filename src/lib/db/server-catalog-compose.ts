@@ -218,7 +218,7 @@ function packageEngineGrants({ pkg, engine }: Claim, register: GrantRegister): E
 /**
  * The statement language names Studio's bundled catalog holds: each legacy engine's granted statement language, which
  * is its request, so the module languages agent mode holds and the bundled declared ones are all here, and the name of
- * the statement language data it states, which the browser's composition holds whatever its grant.
+ * the statement language data it states, which is bundled in Studio whatever its grant.
  */
 function bundledLanguageNames(): Set<string> {
   const names = new Set<string>();

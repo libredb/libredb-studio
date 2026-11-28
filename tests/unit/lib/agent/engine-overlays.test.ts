@@ -4,7 +4,6 @@ import { parseGrantRegister } from "@libredb/grant-register";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { composeEstimatingExplain } from "@/lib/agent/composed-sql";
-import { BUNDLED_CLIENT_PACKS, DECLARED_AGENT_LANGUAGES, languageClientPack } from "@/lib/agent/languages/client";
 import { engineClientPack, engineFamily, enginesSupporting } from "@/lib/agent/languages/engines/client";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
@@ -115,6 +114,11 @@ import {
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
+import {
+  BUNDLED_CLIENT_PACKS,
+  DECLARED_AGENT_LANGUAGES,
+  languageClientPack,
+} from "../../../helpers/bundled-agent-registry";
 
 const statementLanguage = legacyStatementLanguageTable();
 

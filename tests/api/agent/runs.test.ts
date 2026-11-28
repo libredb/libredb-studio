@@ -21,7 +21,6 @@ import * as realSeed from "@/lib/seed/resolve-connection";
 import * as realGate from "@/lib/agent/capability-gate";
 import * as realDb from "@/lib/db";
 import * as realManifest from "@/lib/agent/agent-manifest";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { ConnectionError, DatabaseConfigError } from "@/lib/db/errors";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
@@ -47,6 +46,7 @@ import {
   offByOneByte,
 } from "../../helpers/agent-package-catalog";
 import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
+import { BUNDLED_CLIENT_PACKS } from "../../helpers/bundled-agent-registry";
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {

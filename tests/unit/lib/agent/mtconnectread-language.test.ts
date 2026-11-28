@@ -4,7 +4,6 @@
  * names.
  */
 import { describe, expect, test } from "bun:test";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintMtconnectread, mtconnectreadRowCapAdvice } from "@/lib/agent/languages/mtconnectread/adapter";
@@ -24,6 +23,11 @@ import {
 import { MTCONNECT_AGENT_READS } from "@/lib/db/providers/industrial/mtconnect/agent-statement";
 import { MTCONNECT_WITHHELD_SENTENCE } from "@/lib/db/providers/industrial/mtconnect/agent-withheld";
 import { MTC_ROUTES } from "@/lib/db/providers/industrial/mtconnect/routes";
+import {
+  AGENT_LANGUAGE_COPY,
+  AGENT_WORKFLOW_VARIANTS,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 const READ = '/LATHE/current?path=//DataItem[@id="x1"]';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;

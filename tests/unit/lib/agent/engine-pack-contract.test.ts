@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { workflowAvailability } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import type { AgentCatalogKind, AgentCatalogRead, AgentCatalogSelector } from "@/lib/agent/composed-sql-primitives";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { runServerPack } from "@/lib/agent/languages/engines/server";
 import type { AgentEnginePack, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
@@ -20,6 +18,7 @@ import { readSqlSpan } from "@/lib/sql/spans";
 import type { DatabaseType } from "@/lib/types";
 import { toolsNamedIn } from "../../../helpers/agent-tool-rules";
 import { legacyRegisterEngines, legacyStatementLanguageTable } from "../../../helpers/legacy-register";
+import { BUNDLED_CLIENT_PACKS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");

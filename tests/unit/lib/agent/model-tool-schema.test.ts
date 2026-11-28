@@ -9,14 +9,11 @@
 import { describe, expect, test } from "bun:test";
 import { asSchema } from "ai";
 import { z } from "zod";
-import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_WORKFLOW_VARIANTS,
-  type AgentStatementLanguageId,
-} from "@/lib/agent/agent-manifest";
+import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { closeObjects, modelToolJsonSchema, modelToolSchema } from "@/lib/agent/model-tool-schema";
 import { agentToolDefinition } from "@/lib/agent/tools";
 import type { AgentRunWorkflowType } from "@/lib/agent/types";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 const LANGUAGES = Object.keys(AGENT_LANGUAGE_COPY) as AgentStatementLanguageId[];
 

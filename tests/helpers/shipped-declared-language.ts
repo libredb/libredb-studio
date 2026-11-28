@@ -5,8 +5,8 @@
  * declared-language-drive.test.ts) never imports it.
  */
 import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
-import { DECLARED_AGENT_LANGUAGES } from "@/lib/agent/languages/client";
 import { agentLanguageMcpFacets, type AgentDeclaredMcpTool } from "@/lib/agent/languages/mcp";
+import { DECLARED_AGENT_LANGUAGES } from "./bundled-agent-registry";
 
 /**
  * Agent mode's id of `name`, a statement language a shipped declaration states agent data for, as the registries

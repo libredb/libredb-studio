@@ -27,6 +27,7 @@ import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
   admittedManifest,
@@ -122,7 +123,10 @@ export function plantedGateCatalog(): PlantedGateCatalog {
     parseGrantRegister(rows, LEGACY_ENGINE_IDS),
   );
   const client: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted gate catalog"),
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      "planted gate catalog",
+    ),
   );
   return {
     server,

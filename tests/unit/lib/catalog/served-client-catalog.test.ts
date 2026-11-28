@@ -10,6 +10,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
+import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import { servedClientPacks } from "@/lib/agent/languages/server";
+import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import {
   ClientCatalogBootUnfinishedError,
@@ -76,12 +80,24 @@ describe("served client catalog", () => {
         confirmExemptForms: Object.freeze([Object.freeze(["ACMECRAFTED", "FORM"])]),
       }),
     }));
-    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, gateHoldsGrammar);
+    // Each entry's rail words are the answer of the composer the caller hands, for that entry's record.
+    const rails = new Map<string, ClientAgentRail>();
+    const railOf = (record: { readonly id: string }): ClientAgentRail | null => {
+      const rail = Object.freeze({
+        reads: Object.freeze({ qualifier: `q ${record.id}`, title: `t ${record.id}`, body: `b ${record.id}` }),
+      });
+      rails.set(record.id, rail);
+      return record.id === first ? null : rail;
+    };
+    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, gateHoldsGrammar, railOf);
     expect(catalog.engines.map(({ id }) => id)).toEqual([...crafted.engines.keys()]);
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
-      expect(Object.keys(engine).sort()).toEqual(["client", "grants", "id"]);
+      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id"]);
+      const rail = engine.id === first ? null : rails.get(engine.id);
+      expect(rail).not.toBeUndefined();
+      expect(engine.agentRail).toBe(rail as ClientAgentRail | null);
       expect(engine.client).toBe(record.client);
       expect(Object.keys(engine.grants).sort()).toEqual(CLIENT_GRANT_KEYS);
       for (const key of CLIENT_GRANT_KEYS) {
@@ -107,6 +123,23 @@ describe("served client catalog", () => {
       true,
       true,
     ]);
+  });
+
+  test("the client catalog composes each engine's rail words from the server's registry of client facets", () => {
+    const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+    const { catalog } = servedClientCatalog();
+    const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
+    const declared = catalog.engines.filter(({ grants }) => {
+      const granted = grants.statementLanguage;
+      return granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted);
+    });
+    // Vacuity: the bundled set grants at least one engine a language declared as data.
+    expect(declared.length).toBeGreaterThan(0);
+    for (const engine of catalog.engines) {
+      const granted = engine.grants.statementLanguage;
+      const expected = declared.includes(engine) ? { reads: packs[granted as string]?.posture.reads(bounds) } : null;
+      expect([engine.id, engine.agentRail]).toEqual([engine.id, expected as never]);
+    }
   });
 
   test("the client catalog is composed once per installed catalog, and a read while boot composes it or after a boot that did not finish is refused by name", () => {

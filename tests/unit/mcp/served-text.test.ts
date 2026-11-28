@@ -12,7 +12,6 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { DECLARED_AGENT_LANGUAGES } from "@/lib/agent/languages/client";
 import { agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
 import { codeText } from "../../helpers/comment-text";
@@ -20,6 +19,7 @@ import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../h
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
+import { DECLARED_AGENT_LANGUAGES } from "../../helpers/bundled-agent-registry";
 
 pinMcpTestEnvironment();
 

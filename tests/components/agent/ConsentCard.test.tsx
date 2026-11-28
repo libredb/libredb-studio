@@ -5,7 +5,7 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { cleanup, fireEvent } from "@testing-library/react";
 import { ConsentCard } from "@/components/agent/ConsentCard";
-import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import type { AgentModuleLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { autoExecuteTerms } from "@/lib/agent/posture";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -49,7 +49,7 @@ function refObject(): RefObject<HTMLElement | null> {
 interface Overrides {
   readonly connectionName?: string | null;
   readonly engine?: string | null;
-  readonly language?: AgentStatementLanguageId;
+  readonly language?: AgentModuleLanguageId;
   readonly autoExecute?: boolean;
   readonly onAutoExecuteChange?: (next: boolean) => void;
   readonly onOpen?: () => void;

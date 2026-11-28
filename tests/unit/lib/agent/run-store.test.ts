@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld, type LocalWorld } from "@workflow/world-local";
-import { AGENT_WORKFLOW_VARIANTS, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { AGENT_ENABLED_ENV, AGENT_WORLD_TARGET_ENV, AgentConfigError } from "@/lib/agent/config";
 import type { AgentLedgerEntry, AgentLedgerWorld } from "@/lib/agent/run-store";
 import {
@@ -17,6 +17,7 @@ import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
 import { statementFamilyOf } from "@/lib/agent/languages/client";
 import { AgentStateError } from "@/lib/agent/state-guard";
 import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
+import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 /**
  * These tests run against a REAL `@workflow/world-local` instance over a real

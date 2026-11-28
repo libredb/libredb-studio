@@ -4,16 +4,17 @@
  *
  * Server only. Its readers are the generic read descriptors (`./descriptors`) and the agent's server-side language
  * registries: the server packs (src/lib/agent/languages/server.ts), the whole packs (src/lib/agent/languages/index.ts)
- * and the MCP facets (src/lib/agent/languages/mcp.ts). The browser composes the bundled declarations' languages itself
- * (src/lib/agent/languages/client.ts), since a browser cannot read the server's catalog.
+ * and the MCP facets (src/lib/agent/languages/mcp.ts), and the server's client catalog
+ * (src/lib/catalog/served-client-catalog.ts), which composes each engine's agent rail words from them. The browser
+ * composes no language: it reads a declared language's words from its engine's entry of that catalog.
  *
  * `servedLanguageData()` answers, over the served records in catalog order (`servedEngines`), the statement language
  * data of every record whose data is stated and whose `grants.statementLanguage` names it, each by reference. A record
  * grants a language only where its register row reviewed the data it declares (its digest), so an admitted package's
  * data its row does not grant enters no registry, and a name no review saw cannot collide with a language Studio
  * holds; a granted name that does is refused at boot by the catalog's set rules (`statement-language`,
- * src/lib/db/server-catalog-compose.ts). With nothing installed it answers the legacy records' data, which is the
- * bundled set the browser composes.
+ * src/lib/db/server-catalog-compose.ts). With nothing installed it answers the legacy records' data, the bundled
+ * set.
  *
  * The answer is frozen and memoized per installed catalog, keyed by the Map of served records, so one catalog answers
  * one array and a newly installed catalog its own; each registry reading it memoizes its composition by that array.

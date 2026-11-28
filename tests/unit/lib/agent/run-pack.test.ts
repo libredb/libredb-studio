@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { BUNDLED_CLIENT_PACKS, DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
+import { DEFAULT_STATEMENT_LANGUAGE, statementFamilyOf } from "@/lib/agent/languages/client";
 import { engineFamily } from "@/lib/agent/languages/engines/client";
 import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { MONGO_SERVER_PACK } from "@/lib/agent/languages/mongo/server";
@@ -13,6 +12,7 @@ import { typeIdRefusal } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
+import { AGENT_WORKFLOW_VARIANTS, BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 
 const statementLanguage = legacyStatementLanguageTable();
 

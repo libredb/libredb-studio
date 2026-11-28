@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
-import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import * as realModelAdapter from "@/lib/agent/model-adapter";
@@ -33,6 +33,7 @@ import {
   scriptedModel,
   type Turn,
 } from "./fixtures/agent-scripted-model";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
  * One agent run per MongoDB workflow, each scored by its own verifier, and the runs the profile refuses, against the

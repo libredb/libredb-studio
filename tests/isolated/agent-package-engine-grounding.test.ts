@@ -23,7 +23,7 @@ import path from "node:path";
 import type { TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
-import { persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
@@ -50,6 +50,7 @@ import type { EditableEngine } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { answersProse, modelOver, promptText, scriptedModel } from "./fixtures/agent-scripted-model";
+import { workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /** One container level and one relation kind, in words no engine of Studio's uses. */
 const TREE_MODEL: ObjectModel = {

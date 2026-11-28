@@ -14,6 +14,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest } from "./package-catalog";
 
 /** The planted package engine's id. */
@@ -39,7 +40,10 @@ export function plantedFenceCatalog(): PlantedFenceCatalog {
     STUDIO_GRANT_REGISTER,
   );
   const client: ClientCatalog = JSON.parse(
-    canonicalJsonText(clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar), "planted fence catalog"),
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      "planted fence catalog",
+    ),
   );
   return { server, client };
 }

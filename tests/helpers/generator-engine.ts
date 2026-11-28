@@ -22,6 +22,7 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import { agentRailOfRecords } from "./bundled-agent-registry";
 import { admittedFor, admittedManifest } from "./package-catalog";
 
 let bundled: ClientCatalog | undefined;
@@ -29,7 +30,10 @@ let bundled: ClientCatalog | undefined;
 /** The browser's copy of the bundled catalog, composed on the first call. */
 export function bundledGeneratorCatalog(): ClientCatalog {
   bundled ??= JSON.parse(
-    canonicalJsonText(clientCatalogOf(LEGACY_ENGINES, new Map(), gateHoldsGrammar), "bundled client catalog"),
+    canonicalJsonText(
+      clientCatalogOf(LEGACY_ENGINES, new Map(), gateHoldsGrammar, agentRailOfRecords(LEGACY_ENGINES)),
+      "bundled client catalog",
+    ),
   );
   return bundled as ClientCatalog;
 }
@@ -89,7 +93,7 @@ export function plantedSqlEngines(): PlantedSqlEngines {
   );
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar),
+      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
       "planted generator catalog",
     ),
   );

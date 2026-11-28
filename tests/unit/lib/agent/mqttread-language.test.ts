@@ -4,14 +4,8 @@
  * what it names.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_WORKFLOW_VARIANTS,
-  planDeliverableOf,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { planDeliverableOf } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintMqttread, mqttreadRowCapAdvice } from "@/lib/agent/languages/mqttread/adapter";
 import {
@@ -31,6 +25,12 @@ import { MQTT_COMPLETENESS } from "@/lib/db/providers/keyvalue/mqtt/agent-read";
 import { MQTT_AGENT_READS, MQTT_AGENT_SENTENCES } from "@/lib/db/providers/keyvalue/mqtt/agent-statement";
 import { MQTT_TOPICS_WITHHELD_SENTENCE } from "@/lib/db/providers/keyvalue/mqtt/agent-surface";
 import { MQTT_READ_BUDGET_MS } from "@/lib/db/providers/keyvalue/mqtt/constants";
+import {
+  AGENT_LANGUAGE_COPY,
+  AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_CLIENT_PACKS,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 const READ = '{"read": "topic", "topic": "plant/line1/temp"}';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;

@@ -103,7 +103,8 @@ mock.module("@/lib/agent/languages/sql/engines/client", () => ({
   },
 }));
 
-const { persistedRunFacts, workflowAvailability } = await import("@/lib/agent/agent-manifest");
+const { persistedRunFacts } = await import("@/lib/agent/agent-manifest");
+const { workflowAvailability } = await import("../../../helpers/bundled-agent-registry");
 const { legacyAgentEngine } = await import("../../../helpers/legacy-agent-engine");
 const { forgetHeldSnapshots } = await import("@/lib/agent/context-snapshot");
 const { AgentRunDeadline } = await import("@/lib/agent/deadline");

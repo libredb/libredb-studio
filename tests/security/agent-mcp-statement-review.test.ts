@@ -34,7 +34,7 @@ const { forgetServerCatalog, installServerCatalog, legacyConnection, serverCatal
 installServerCatalog(craftedCatalog({ sqlite: { agentExecution: false } }));
 afterAll(forgetServerCatalog);
 
-const { workflowAvailability } = await import("@/lib/agent/agent-manifest");
+const { workflowAvailability } = await import("../helpers/bundled-agent-registry");
 const { acquireExecutionProfileProvider, clearProviderCache, getExecutionProfileCacheStats } = await import(
   "@/lib/db/factory"
 );

@@ -113,7 +113,7 @@
  * language definitions, every `$defs` member of `LANGUAGE_SCHEMA_FILE` reachable through `$ref` from
  * `$defs.engineDeclaration.properties.statementLanguageData`, each counted once as printed by `JSON.stringify` at
  * indent 2, so the schema file's own layout does not move it. Every such reference must be `#/$defs/<name>` naming a
- * member. A tree holding none of the eight files reports 0; a tree holding some but not all of them, a schema that is
+ * member. A tree holding none of the nine files reports 0; a tree holding some but not all of them, a schema that is
  * not JSON or has no such root, or a reference of another form or naming no member is refused by name.
  * An id is a path segment when it is bounded on each side by the path's start or end or by one of `/`, `_`, `.` or `-`,
  * matched case-sensitively.
@@ -290,6 +290,7 @@ export const STATEMENT_LANGUAGE_PROJECTION = "src/lib/db/engine-catalog/statemen
 /** The engine-neutral modules that serve a statement language declared as data, counted by the language machinery report. */
 export const LANGUAGE_MACHINERY_MODULES = [
   "src/lib/agent/languages/declared-client.ts",
+  "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-mcp.ts",
   "src/lib/agent/languages/declared-server.ts",
   "src/lib/db/operations/declared-request-form.ts",

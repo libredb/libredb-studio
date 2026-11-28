@@ -5,10 +5,10 @@ import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
 import { foldLedgerEntries, parseLedgerLine } from "@/components/agent/timeline";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AgentRunStore, ledgerStreamName } from "@/lib/agent/run-store";
 import { selectAgentTools } from "@/lib/agent/tools";
 import type { AgentLedgerEntry } from "@/lib/agent/run-store";
+import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
 
 /**
  * The #330 T2 gate: **a ledger written before `workflowType` existed still folds to

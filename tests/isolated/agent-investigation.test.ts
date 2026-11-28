@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
 import { streamText, tool } from "ai";
-import { AGENT_WORKFLOW_VARIANTS, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../helpers/legacy-agent-engine";
 import { unreadStopAsksFor } from "@/lib/agent/models";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
@@ -77,6 +77,7 @@ import {
   responsesToolCallStream,
 } from "./fixtures/agent-transport";
 import { LEGACY_RUN_SESSIONS } from "../helpers/agent-engine-sessions";
+import { AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "../helpers/bundled-agent-registry";
 
 /**
  * The investigation workflow (#329 T7b): the loop that turns one objective into a

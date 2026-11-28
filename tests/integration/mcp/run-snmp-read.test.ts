@@ -13,7 +13,6 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_LANGUAGE_COPY } from "@/lib/agent/agent-manifest";
 import { languageServer } from "@/lib/agent/languages/server";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { SnmpProvider } from "@/lib/db/providers/network/snmp";
@@ -30,6 +29,7 @@ import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-har
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);

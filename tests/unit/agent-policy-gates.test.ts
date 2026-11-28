@@ -10,12 +10,12 @@ import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import type { QueryResult } from "@/lib/types";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AGENT_TOOL_DEFINITIONS, selectAgentTools } from "@/lib/agent/tools";
 import type { AgentRunEvent, AgentRunRecord, AgentRunWorkflowType } from "@/lib/agent/types";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { OperationRegistry } from "@/lib/db/operations/registry";
 import type { RegistrableOperationDescriptor } from "@/lib/db/operations/types";
+import { BUNDLED_CLIENT_PACKS } from "../helpers/bundled-agent-registry";
 
 /**
  * The four policy gates, stated as gates (#330 T4).

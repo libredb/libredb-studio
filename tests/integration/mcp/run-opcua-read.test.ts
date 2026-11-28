@@ -20,7 +20,6 @@ import "@/lib/db/providers/industrial/opcua/hostname-guard";
 import { OPCUACertificateManager } from "node-opcua-certificate-manager";
 import { DataType, Variant } from "node-opcua-client";
 import { OPCUAServer } from "node-opcua-server";
-import { AGENT_LANGUAGE_COPY } from "@/lib/agent/agent-manifest";
 import { languageServer } from "@/lib/agent/languages/server";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { OPCUA_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/opcua/agent-read";
@@ -38,6 +37,7 @@ import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../h
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { cypherRowCapAdvice, fingerprintCypher } from "@/lib/agent/languages/cypher/adapter";
 import { fingerprintInfluxql, influxqlRowCapAdvice } from "@/lib/agent/languages/influxql/adapter";
 import { fingerprintKubectl, kubectlRowCapAdvice } from "@/lib/agent/languages/kubectl/adapter";
@@ -98,6 +97,7 @@ import {
 import { SNMP_AGENT_SENTENCES } from "@/lib/db/providers/network/snmp/agent-statement";
 import { INFLUXQL_AGENT_SENTENCES } from "@/lib/languages/influxql/agent-statement";
 import { INFLUXQL_POLICY_SENTENCES } from "@/lib/languages/influxql/policy";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
 
 /**
  * kubectl's server half: the repair ledger's identity of one read, and the row-cap advice written in the command's

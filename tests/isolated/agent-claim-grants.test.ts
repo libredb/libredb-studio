@@ -32,7 +32,8 @@ mock.module("@/lib/db/claim-grants", () => ({
 
 const { legacyRegisterTable } = await import("../helpers/legacy-register");
 const { agentPosture } = await import("@/lib/agent/posture");
-const { operationsWorkflowOpens, workflowAvailability } = await import("@/lib/agent/agent-manifest");
+const { operationsWorkflowOpens } = await import("@/lib/agent/agent-manifest");
+const { workflowAvailability } = await import("../helpers/bundled-agent-registry");
 const { legacyAgentEngine } = await import("../helpers/legacy-agent-engine");
 const { bundledClientCatalog } = await import("../helpers/engine-catalog");
 

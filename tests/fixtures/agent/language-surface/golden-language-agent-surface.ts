@@ -26,13 +26,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
-import { AGENT_LANGUAGE_COPY, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { persistedRunFacts } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { verifyRunGoal } from "@/lib/agent/goal-verifier";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { DATABASE_TOOL_HANDLERS, runInvestigation } from "@/lib/agent/investigation";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
@@ -77,6 +76,11 @@ import {
   type Turn,
 } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import {
+  AGENT_LANGUAGE_COPY,
+  BUNDLED_CLIENT_PACKS,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 const MODES: readonly AgentRunMode[] = ["planning", "agent"];
 const WORKFLOWS: readonly AgentRunWorkflowType[] = [

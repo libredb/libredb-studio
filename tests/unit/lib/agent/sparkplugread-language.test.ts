@@ -4,14 +4,8 @@
  * drift from what it names.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_WORKFLOW_VARIANTS,
-  planDeliverableOf,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { planDeliverableOf } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
-import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintSparkplugread, sparkplugreadRowCapAdvice } from "@/lib/agent/languages/sparkplugread/adapter";
 import {
@@ -34,6 +28,12 @@ import {
 } from "@/lib/db/providers/industrial/sparkplug/agent-statement";
 import { SPARKPLUG_IDS_WITHHELD_SENTENCE } from "@/lib/db/providers/industrial/sparkplug/agent-surface";
 import { DEFAULT_WINDOW_SECONDS } from "@/lib/db/providers/industrial/sparkplug/constants";
+import {
+  AGENT_LANGUAGE_COPY,
+  AGENT_WORKFLOW_VARIANTS,
+  BUNDLED_CLIENT_PACKS,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 const READ = '{"read": "edgeNode", "group": "G1", "edgeNode": "E1"}';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;

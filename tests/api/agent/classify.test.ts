@@ -19,7 +19,7 @@ import { clearRateLimitState } from "@/lib/api/rate-limit";
 import * as realAuth from "@/lib/auth";
 import * as realClassifier from "@/lib/agent/workflow-classifier";
 import * as realSeed from "@/lib/seed/resolve-connection";
-import { notReviewedSentence, openWorkflows } from "@/lib/agent/agent-manifest";
+import { notReviewedSentence } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import { servedEngineRecord, servedEngines, serverCatalogInstalled } from "@/lib/db/server-catalog";
@@ -31,6 +31,7 @@ import {
 } from "../../helpers/agent-package-catalog";
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
+import { openWorkflows } from "../../helpers/bundled-agent-registry";
 
 /** The display names of the served engines whose records grant agent execution, in the catalog's order. */
 function servedExecutingNames(): string[] {

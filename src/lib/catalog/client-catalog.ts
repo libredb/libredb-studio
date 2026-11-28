@@ -58,11 +58,33 @@ export type ClientEngineGrants = Pick<
   | "confirmExemptForms"
 >;
 
-/** One served engine as the browser reads it: its id, its client facts as its record holds them and its grants. */
+/**
+ * The agent rail's words for an engine granted a statement language declared as data: the reads arm's qualifier, title
+ * and body, composed by the server from the language's declared text and filled with the per-statement bounds agent
+ * mode runs under (`agentRailOf` in src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser
+ * module sends it anywhere. The members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts),
+ * written out rather than imported, since the published package's declarations reach this module and may reach no
+ * agent module (tests/unit/agent-package-boundary.test.ts).
+ */
+export interface ClientAgentRail {
+  readonly reads: { readonly qualifier: string; readonly title: string; readonly body: string };
+}
+
+/**
+ * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants and its
+ * agent rail's words.
+ */
 export interface ClientEngine {
   readonly id: string;
   readonly client: EngineRecord["client"];
   readonly grants: ClientEngineGrants;
+  /**
+   * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
+   * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
+   * engine, one granted a language declared as data included: composing the words would load agent modules into the
+   * package, which tests/unit/agent-package-boundary.test.ts refuses, and no library component draws the agent rail.
+   */
+  readonly agentRail: ClientAgentRail | null;
 }
 
 /** An engine only refused packages name, with the codes they were refused with and no package name. */

@@ -1,7 +1,8 @@
 /**
  * The catalog the published library serves (src/workspace/library-catalog.ts): composed when the bundle loads from the
  * records its build bundles, by the composer the server's client catalog is composed with, so it equals what
- * GET /api/engines answers with nothing installed; and read by the library alone.
+ * GET /api/engines answers with nothing installed, but for the agent rail's words, which the library, holding no agent
+ * module, composes none of; and read by the library alone.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
@@ -30,7 +31,12 @@ afterEach(() => {
 describe("library catalog", () => {
   test("the library composes the bundled catalog", () => {
     forgetServerCatalog();
-    expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(servedClientCatalog().text);
+    const served = servedClientCatalog().catalog;
+    // Vacuity: the route serves at least one engine its rail words, which the library carries none of.
+    expect(served.engines.some(({ agentRail }) => agentRail !== null)).toBe(true);
+    expect(LIBRARY_CATALOG.engines.every(({ agentRail }) => agentRail === null)).toBe(true);
+    const withoutRail = { ...served, engines: served.engines.map((engine) => ({ ...engine, agentRail: null })) };
+    expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));
     expect(LIBRARY_CATALOG.engines.map(({ id }) => id)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(LIBRARY_CATALOG.unavailable).toEqual([]);
   });

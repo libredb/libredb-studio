@@ -27,8 +27,8 @@
  * (clauses M-82 and M-83), which only src/lib/db/claim-grants.ts reads, so no gate reads a request but through
  * Studio's grant of it; and src/lib/db/engine-catalog/statement-language.generated.ts, each engine's statement language
  * data (clause M-85), which src/lib/provider-host/legacy-adapter/records.ts compiles into each legacy record's
- * confirmation row, and src/lib/agent/languages/client.ts composes the agent's declared languages from, so no reader
- * of another module loads the languages' text.
+ * confirmation row and holds on each legacy record, whose data the agent's server registries compose the declared
+ * languages from, so no reader of another module loads the languages' text.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -183,7 +183,7 @@ export const ENGINE_CLAIMS_MODULE = "src/lib/db/engine-catalog/claims.generated.
 
 /**
  * The generated statement language module in the repository: each engine's statement language data, which
- * src/lib/provider-host/legacy-adapter/records.ts and src/lib/agent/languages/client.ts read.
+ * src/lib/provider-host/legacy-adapter/records.ts reads.
  */
 export const ENGINE_STATEMENT_LANGUAGE_MODULE = "src/lib/db/engine-catalog/statement-language.generated.ts";
 
@@ -889,8 +889,7 @@ export function renderClaimRequests(requests: ClaimRequests): string {
 
 /**
  * The text of the generated statement language module for `data`: a header, type imports only, and one frozen record,
- * null for every engine that states none, read by src/lib/provider-host/legacy-adapter/records.ts and
- * src/lib/agent/languages/client.ts.
+ * null for every engine that states none, read by src/lib/provider-host/legacy-adapter/records.ts.
  */
 export function renderStatementLanguageData(data: StatementLanguageDatas): string {
   return renderedEntryModule(

@@ -11,7 +11,7 @@
  * The record holds every module language (`AgentModuleLanguageId`), as the server packs in `server.ts` do, so a module
  * language that joins agent mode does not compile until it declares its facet: a tool, or null while it has none. Then
  * it holds each language the installed server catalog grants a served engine as data (`servedLanguageData` in
- * src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in `client.ts`): its facet
+ * src/lib/db/operations/served-language-data.ts, branded by `composeDeclaredLanguages` in `declared-registry.ts`): its facet
  * composed from its data's MCP part by `declared-mcp.ts`, or null where that part is null. The record is composed after
  * boot, on its first read, once per installed catalog (`agentLanguageMcpFacets`), and nothing declared is composed when
  * this module loads. The tool names MCP's own unions (the audit actions, `list_connections`' `read_tool`, the route's
@@ -21,8 +21,8 @@
 import type { z } from "zod";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import type { AgentModuleLanguageId, AgentStatementLanguageId } from "../agent-manifest";
-import { composeDeclaredLanguages } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
+import { composeDeclaredLanguages } from "./declared-registry";
 import { CYPHER_MCP_FACET } from "./cypher/mcp";
 import { declaredMcpFacets } from "./declared-mcp";
 import { ETCDCTL_MCP_FACET } from "./etcdctl/mcp";
