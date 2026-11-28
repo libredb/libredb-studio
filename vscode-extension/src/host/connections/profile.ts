@@ -1,8 +1,7 @@
 // A connection profile: one entry of the libredb.connections setting, which holds no secret (part 2, "The
 // libredb.connections setting"), its load validation, and its split from and join to the WireConnection the child
 // takes, both through P7's walker so the host never names a secret field.
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { secretFieldValues, withoutSecretFields, withSecretFieldValues } from "@/lib/storage/secret-fields";
 import type { ConnectionEnvironment, SSLMode } from "@/lib/types";
 import type { WireConnection } from "../../protocol";
@@ -44,8 +43,6 @@ const ENVIRONMENT_KEYS: Readonly<Record<ConnectionEnvironment, true>> = {
 export const ENVIRONMENTS: readonly ConnectionEnvironment[] = Object.freeze(
   Object.keys(ENVIRONMENT_KEYS) as ConnectionEnvironment[],
 );
-
-const EXTERNAL: ReadonlySet<string> = new Set(EXTERNAL_DATABASE_TYPES);
 
 /** Part 2 "Validation at load", rules 1 to 10, in that order; the first rule an element breaks is its reason. */
 export function readProfiles(raw: unknown): ProfileItem[] {
@@ -90,14 +87,11 @@ function readEntry(element: unknown, n: number, seen: Set<string>): ProfileItem 
 /** Rules 5 to 10 for an element whose id and name are usable: the first one it breaks, else undefined. */
 function refusalOf(entry: Record<string, unknown>, name: string): string | undefined {
   const { type, createdAt, port, ssl, environment, secretFields } = entry;
-  // A type that is missing, not text or names no provider gets the sentence Studio refuses it with (`typeIdRefusal`).
-  // A type id outside EXTERNAL is the embedded LibreDB store; a type the channel does not enable passes, and its open
-  // answers the factory gate's sentence.
-  const refusal = typeIdRefusal(type);
-  if (refusal !== null) return refusal.sentence;
-  if (!EXTERNAL.has(type as string)) {
-    return `The connection ${name} has the type ${String(type)}, which is not a database LibreDB Studio connects to.`;
-  }
+  // Whether a type names an engine is the current backend's engines/list answer, which the Connections tree reads
+  // (BackendCatalog), so load refuses only a type that is not text, by Studio's FND-1 sentences. Any text passes as
+  // given, and an open of a type the backend does not serve answers the backend's refusal by name.
+  if (type === undefined || type === null || type === "") return ABSENT_TYPE_SENTENCE;
+  if (typeof type !== "string") return MALFORMED_TYPE_SENTENCE;
   if (typeof createdAt !== "string" || Number.isNaN(Date.parse(createdAt))) {
     return `The connection ${name} has no createdAt date.`;
   }

@@ -66,7 +66,7 @@ A bundle that crosses its boundary fails the build.
 
 | Bundle | Entry | Runs in | What it holds | Boundary check |
 |--------|-------|---------|---------------|----------------|
-| `dist/extension.js` | `src/host/extension.ts` | VS Code's extension host (Node, CJS) | The host side: commands, tree, editors, connection store, supervisor, JSON-RPC client, Results view provider | `hostViolations`: `vscode` and Node builtins are the only externals, `vscode-jsonrpc` is the only package, and no provider, provider factory, component, `src/lib/sql`, `src/lib/editor`, query generator, `src/lib/db-ui-config.ts`, storage encryption, `connection-secrets.ts` or `auth-env.ts` |
+| `dist/extension.js` | `src/host/extension.ts` | VS Code's extension host (Node, CJS) | The host side: commands, tree, editors, connection store, supervisor, JSON-RPC client, Results view provider | `hostViolations`: `vscode` and Node builtins are the only externals, `vscode-jsonrpc` is the only package, and no provider, input under `src/lib/db/engine-catalog`, provider factory, component, `src/lib/sql`, `src/lib/editor`, query generator, `src/lib/db-ui-config.ts`, storage encryption, `connection-secrets.ts` or `auth-env.ts` |
 | `dist/backend.js` | `src/backend/main.ts` | The forked child (Node, CJS) | The JSON-RPC handlers, Studio's provider factory and providers, and the bundled drivers | `childViolations`: no `vscode`, `next`, React, Monaco, component, governance start or query-events sink; externals only from `CHILD_EXTERNALS` and `OPTIONAL_REQUIRES`; the build gives the CJS child an `import.meta.url` of its own file (`CHILD_IMPORT_META`), fails on any `import.meta` left empty, and aliases `@platformatic/wasm-utils` to its inline-wasm entry (`CHILD_ALIASES`) |
 | `dist/webview/results.js` | `src/webview/main.tsx` | The Results webview (browser, IIFE) | React, Studio's `ResultsGridView` and the small UI pieces it uses, the view's store and reducer | `webviewViolations` and `webviewOutputViolations`: nothing external, never `next`, Monaco, `sonner` or a driver, one copy each of `react`, `react-dom` and `get-nonce`, no host or backend code, no input under `src/lib/db/engine-catalog` or `src/lib/db/providers`, no workspace package code but the SDK's SQL grammar entry, one IIFE script with no `eval` or `new Function` |
 
@@ -86,9 +86,9 @@ The webview build swaps three imports for shims through `shimPlugin` in `scripts
 
 | Component | Extension's own code | Reused from Studio | Notes |
 |-----------|----------------------|--------------------|-------|
-| Connection profiles and secrets | `src/host/connections/profile.ts` (`readProfiles`, `toEntry`, `toWireConnection`), `connection-store.ts` (`ConnectionStore`), `secret-keys.ts` (`secretKey`, `SECRET_PATHS`) | `src/lib/storage/secret-fields.ts` (`secretFieldValues`, `withoutSecretFields`, `withSecretFieldValues` and its field classification maps), `EXTERNAL_DATABASE_TYPES` in `src/lib/db/compatibility.ts`, `typeIdRefusal` in `src/lib/db/type-id.ts` | The profile sits in the `libredb.connections` setting; every secret sits in SecretStorage |
+| Connection profiles and secrets | `src/host/connections/profile.ts` (`readProfiles`, `toEntry`, `toWireConnection`), `connection-store.ts` (`ConnectionStore`), `secret-keys.ts` (`secretKey`, `SECRET_PATHS`) | `src/lib/storage/secret-fields.ts` (`secretFieldValues`, `withoutSecretFields`, `withSecretFieldValues` and its field classification maps), `ABSENT_TYPE_SENTENCE` and `MALFORMED_TYPE_SENTENCE` in `src/lib/db/type-id-sentences.ts` | The profile sits in the `libredb.connections` setting; every secret sits in SecretStorage |
 | Add Connection | `src/host/connections/add-connection-flow.ts` (`AddConnectionFlow`, a pure state machine), `add-connection-ui.ts` (`addConnection`), `field-prompts.ts` (`FIELD_PROMPTS`), `src/backend/engine-catalog.ts` (`engineCatalog`) | In the child, the served engine records' `client` facts (`servedEngines` in `src/lib/db/server-catalog.ts`) and `CONNECTION_FIELD_DESCRIPTORS` and `PLACEABLE_FIELDS` in `src/lib/db/connection-fields.ts`; `parseConnectionString` in `src/lib/connection-string-parser.ts` with the `CONNECTION_FORM` label of the engine a pasted string names, `PASTE_FORMATS_TEXT` in `src/lib/connection-paste-formats.ts` (the catalogue's `pasteFormats`, so the host bundles no provider), `testConnection` in `src/lib/api/test-connection.ts`, `newLocalId` in `src/lib/ids.ts` | The flow names no engine: every per-engine fact comes from the `engines/list` catalogue |
-| Connections tree | `src/host/tree/connections-tree.ts` (`ConnectionsTree`), `nodes.ts`, `tree-items.ts`, `icons.ts` | The kind helpers in `src/lib/db/object-kinds.ts` (`containerDepth`, `enumerableKinds`, `findKind`, `kindGroup`, ...), and in the child the provider methods `listContainers`, `countObjects`, `listObjects`, `describeObject` | Levels, folders and labels come from the provider's capabilities, recorded in `OpenConnections` |
+| Connections tree | `src/host/tree/connections-tree.ts` (`ConnectionsTree`), `nodes.ts`, `tree-items.ts`, `icons.ts`, `src/host/backend-catalog.ts` (`BackendCatalog`, `listsEngine`) | The kind helpers in `src/lib/db/object-kinds.ts` (`containerDepth`, `enumerableKinds`, `findKind`, `kindGroup`, ...), `unknownTypeSentence` in `src/lib/db/type-id-sentences.ts`, and in the child the provider methods `listContainers`, `countObjects`, `listObjects`, `describeObject` | Levels, folders and labels come from the provider's capabilities, recorded in `OpenConnections`; a profile's availability follows the current backend's `engines/list` answer |
 | Editor binding, Run, Cancel, status bar | `src/host/editor/` (`BindingStore`, `RunRegistry`, `RunService`, `runQuery`, `askToRun`, `newQuery`, `selectRows`, `cancelQuery`, `changeConnection`, `ConnectionStatusBar`, `ContextKeys`, `DocumentLifecycle`) | In the child: `runnableTarget` in `src/lib/sql/run-target.ts`, `gateRun` in `src/lib/api/run-confirmation.ts` and the run confirmation token in `src/lib/api/run-confirmation-token.ts`, `resolveSqlGrammar`, `generateTableQuery` in `src/lib/query-generators.ts`, `editorLanguageOf` in `src/lib/editor/tab-language.ts` | Bindings live in memory only, so a window reload forgets them |
 | Backend handlers and registry | `src/backend/handlers.ts` (`createHandlers`, `registerHandlers`, `toResponseError`), `registry.ts` (`ConnectionRegistry`), `start.ts` (`startBackend`), `main.ts` | `getOrCreateProvider`, `removeProvider`, `clearProviderCache`, `enabledProviderTypes` in `src/lib/db/factory.ts`; `checkEditorQuery`, `runEditorQuery` and `cancelEditorRun` in `src/lib/api/editor-query.ts`; `databaseErrorBody` and `internalErrorBody` in `src/lib/api/error-body.ts`; `supportsQueryCancel`, `scopeToCatalog`, `executionUiFor` | `query/run` re-does the steps of `POST /api/db/query` for one statement through the same `checkEditorQuery` and `runEditorQuery`, but opens through `getOrCreateProvider` and `scopeToCatalog`, where the route opens through `editorTarget` and `getOrCreateEditorSession` |
 | Backend lifecycle | `src/host/backend-supervisor.ts` (`BackendSupervisor`), `fork-options.ts`; in the child, `src/backend/channel.ts` (`HELD_BACK`, `channelEnabledEngines`) | None; `RESTART_DELAYS_MS` copies `desktop/src-tauri/src/backoff.rs` | |
@@ -112,6 +112,7 @@ The manifest declares no `activationEvents`, so VS Code activates the extension 
 3. It registers every command in `COMMANDS` (`src/host/names.ts`), the `BindingStore`, `RunRegistry`, `RunService`, status bar, context keys and document lifecycle, and the Results webview view provider.
 
 Reading the setting needs no backend, the tree's root lists the store only, and the Results view renders without one.
+A profile's availability is known once the current backend has answered `engines/list`, which an expand or Add Connection asks for, so the root never starts a backend to decide it.
 `activate` returns nothing, so no other extension gets an API that reaches the backend.
 
 ### The backend child
@@ -309,7 +310,7 @@ Which paths are secret comes from Studio's classification maps in `src/lib/stora
 
 `addConnection` shows a busy QuickPick while it loads the engine catalogue through `engines/list`, which is also what starts the child.
 The child builds the catalogue with `engineCatalog` from the engine records it serves (`servedEngines()`), in the catalog's order, filtered to external engines that `enabledProviderTypes()` allows, with each engine's form facts from its record's `client` facts, so an engine its catalog serves is listed with the form that catalog holds for it.
-The host keeps the answer per backend process (`catalogPerBackend`), and loads it again once the supervisor has started a new child.
+The host keeps the answer per backend process (`BackendCatalog` in `src/host/backend-catalog.ts`, which the Connections tree reads too), and loads it again once the supervisor has started a new child.
 `AddConnectionFlow` then walks these steps:
 
 1. Pick an engine.
@@ -343,8 +344,11 @@ flowchart TD
 ### From a tree expand to Studio schema reads
 
 The tree's root is the store's list, with an `invalid` node for each entry `readProfiles` refused and the reason as its tooltip.
-An entry whose `type` is missing, not text or names no provider is refused with the sentence Studio refuses that type with, from `typeIdRefusal`, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and an entry of the type `libredb`, Studio's embedded store, as one that is not a database LibreDB Studio connects to.
-Expanding a connection calls `BackendClient.ensureOpen`, which reads the profile and its secrets through `ProfileConnectionSource.read` (asking in a masked box for any secret this machine lacks), sends `connection/open`, and records the answered `ProviderDescription` in `OpenConnections`.
+`readProfiles` refuses an entry whose `type` is missing or empty with `ABSENT_TYPE_SENTENCE`, and one whose `type` is not text with `MALFORMED_TYPE_SENTENCE`, both from `src/lib/db/type-id-sentences.ts`; any text type passes as given, whatever it names.
+Such a profile is a connection until the current backend's `engines/list` answer is known (`BackendCatalog.current`); then a profile whose type that list does not list is an `invalid` node with the description `unavailable` and `unknownTypeSentence` as its tooltip, such as `No provider for the connection type "acmefoo" is installed in this LibreDB Studio.`, and keeps Remove.
+A type the engine logo index (`media/engines/index.json`) does not hold is drawn with the `database` codicon (`NEUTRAL_ENGINE_ICON`) and named by its id.
+Expanding a connection first reads the current backend's list through `BackendCatalog.read`, which starts the child when none runs; a type the list does not list stops there, opens nothing and asks for no secret, and the root redraws it unavailable.
+Otherwise the expand calls `BackendClient.ensureOpen`, which reads the profile and its secrets through `ProfileConnectionSource.read` (asking in a masked box for any secret this machine lacks), sends `connection/open`, and records the answered `ProviderDescription` in `OpenConnections`.
 Secrets typed into a box are stored only after the open succeeds (`SourcedConnection.opened`).
 In the child, `openConnection` stores the connection in `ConnectionRegistry`, calls `getOrCreateProvider`, and answers the provider's capabilities and labels plus `supportsQueryCancel`, the editor language and the commit keyword.
 
@@ -356,6 +360,7 @@ sequenceDiagram
   participant B as Child handlers
   participant P as Studio provider
   U->>T: expand connection
+  T->>C: engines/list (BackendCatalog.read)
   T->>C: ensureOpen
   C->>B: connection/open with profile, secrets, posture
   B->>P: getOrCreateProvider
@@ -422,7 +427,7 @@ Select Rows asks the child for `objects/selectStatement`, which writes the state
   Load More asks again for every page of a statement the gate asks about, since a page runs the statement again; the web editor's page path resends a 428 that asks nothing typed with its token, and the extension asks the person instead.
 - **No query events or governance.** The child bundle refuses `src/lib/governance/start.ts` and `src/lib/query-events/sink.ts`, and `query/run` runs no admission gate.
 - **Masking starts off.** The view's saved state starts with `maskingEnabled: false` (`INITIAL_VIEW_STATE`); the person can switch it on and reveal values, since `EXTENSION_MASKING_CONFIG` gives the `user` role both rights.
-- **Some engines are held back.** `channelEnabledEngines` in `src/backend/channel.ts` enables every external engine the child serves except the ones `HELD_BACK` lists with a reason; the catalogue and the factory both follow it.
+- **Some engines are held back.** `channelEnabledEngines` in `src/backend/channel.ts` enables every external engine the child serves except the ones `HELD_BACK` lists with a reason; the catalogue, the tree's availability and the factory all follow it.
   The ones held back need a native module the VSIX does not ship, or a fix before they run under VS Code's binary.
 - **No certificates or SSH tunnels.** Add Connection offers an SSL mode but no CA, client certificate or SSH tunnel field.
 - **One target per run.** Run sends what the run target rule picks, and results show the first result set, with `resultSetCount` reporting how many there were.

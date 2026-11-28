@@ -1,6 +1,7 @@
 // The Connections tree's data provider (part 3, "The Connections tree", "Levels", "Lazy loading, caching and refresh",
 // "Empty, failed and refused reads"). Every engine fact comes from the ProviderDescription the connection's open
-// answered, kept in OpenConnections and read through src/lib/db/object-kinds.ts, so no line here names an engine.
+// answered, kept in OpenConnections and read through src/lib/db/object-kinds.ts, and whether a profile's type names an
+// engine from the current backend's engines/list answer, read through BackendCatalog, so no line here names an engine.
 import * as vscode from "vscode";
 import {
   applicableKinds,
@@ -11,7 +12,10 @@ import {
   kindGroup,
   kindHasColumns,
 } from "@/lib/db/object-kinds";
+import { unknownTypeSentence } from "@/lib/db/type-id-sentences";
 import type { Container, KindCount, ObjectKindSpec, ProviderCapabilities } from "@/lib/db/types";
+import type { EngineCatalog } from "../../protocol";
+import { type BackendCatalog, listsEngine } from "../backend-catalog";
 import { type BackendClient, BackendError, BackendExitedError } from "../backend-client";
 import type { BackendSupervisor } from "../backend-supervisor";
 import { CredentialsNotGivenError } from "../connections/connection-source";
@@ -31,6 +35,8 @@ export interface TreeDeps {
   >;
   readonly opened: Pick<OpenConnections, "get" | "onDidChange">;
   readonly link: Pick<BackendSupervisor, "generation" | "state" | "onDidCrash">;
+  /** The root reads only the current answer, so it starts nothing; an expand reads the list before it opens. */
+  readonly catalog: Pick<BackendCatalog, "current" | "read" | "onDidChange">;
   readonly icons: EngineIcons;
   readonly window: Pick<typeof vscode.window, "withProgress">;
 }
@@ -66,6 +72,8 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
       // A crash and an open change move connected, which is derived; no subtree is dropped and nothing is read.
       deps.link.onDidCrash(() => this.changes.fire(undefined)),
       deps.opened.onDidChange(() => this.changes.fire(undefined)),
+      // A kept list moves which profiles are available, which the root derives; nothing is dropped and nothing closes.
+      deps.catalog.onDidChange(() => this.changes.fire(undefined)),
     ];
   }
 
@@ -74,7 +82,10 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
    * An answer read before a drop of its node resolves to what the node answers now.
    */
   getChildren(node?: TreeNode): Promise<TreeNode[]> {
-    if (node === undefined) return Promise.resolve(this.deps.store.list().map(rootNode).map(issueNode));
+    if (node === undefined) {
+      const catalog = this.deps.catalog.current();
+      return Promise.resolve(this.deps.store.list().map((item, at) => issueNode(rootNode(item, at, catalog))));
+    }
     const cached = this.cache.get(node.id);
     if (cached !== undefined) return cached.children;
     const epoch = this.epochOf(node.id);
@@ -82,6 +93,13 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
       children: this.load(node).then((children) => {
         for (const child of children) issueNode(child);
         if (this.epochOf(node.id) !== epoch) return this.getChildren(node);
+        if (node.node === "connection" && unavailable(node.entry.type, this.deps.catalog.current())) {
+          // The root now draws the profile unavailable, so this answer is not kept: after a restart the root draws it
+          // as a connection again, and its next expand reads the next backend's list. Removing the entry raises no
+          // epoch, so no read in flight is asked again.
+          this.cache.delete(node.id);
+          return children;
+        }
         entry.settled = children;
         return children;
       }),
@@ -130,7 +148,8 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
     const items = this.deps.store.list();
     const position = items.findIndex((item) => item.kind === "valid" && item.entry.id === connectionId);
     if (position < 0) throw new UnknownConnectionError(connectionId);
-    await this.view.reveal(rootNode(items[position], position), { select: true, focus: false, expand: false });
+    const node = rootNode(items[position], position, this.deps.catalog.current());
+    await this.view.reveal(node, { select: true, focus: false, expand: false });
   }
 
   dispose(): void {
@@ -201,6 +220,13 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
   private async connectionChildren(node: Node<"connection">): Promise<TreeNode[]> {
     let capabilities: ProviderCapabilities;
     try {
+      // The list first, so a type the backend does not serve is never opened and no secret is asked for it.
+      const catalog = await this.deps.catalog.read();
+      if (!listsEngine(catalog, node.entry.type)) {
+        // The root redraws the node unavailable from the answer read just kept.
+        this.changes.fire(undefined);
+        return [];
+      }
       capabilities = (await this.deps.client.ensureOpen(node.connectionId)).capabilities;
     } catch (caught) {
       // A declined prompt answers nothing and marks nothing: the person chose not to open it. A decline of Enter
@@ -356,8 +382,26 @@ export class ConnectionsTree implements vscode.TreeDataProvider<TreeNode>, vscod
   }
 }
 
-/** The node of one profile item at its position in the setting. */
-function rootNode(item: ProfileItem, position: number): TreeNode {
+/** Whether the root draws a valid profile of the type unavailable: a backend's list is known and does not list it. */
+function unavailable(type: string, catalog: EngineCatalog | undefined): boolean {
+  return catalog !== undefined && !listsEngine(catalog, type);
+}
+
+/**
+ * A root item's node: a valid profile is a connection unless the current backend's list, when one is known, does not
+ * list its type; then it is an unavailable invalid node with Studio's FND-1 sentence, which keeps Remove.
+ */
+function rootNode(item: ProfileItem, position: number, catalog: EngineCatalog | undefined): TreeNode {
+  if (item.kind === "valid" && unavailable(item.entry.type, catalog)) {
+    return {
+      id: nodeId("i", [String(position)]),
+      node: "invalid",
+      connectionId: item.entry.id,
+      name: item.entry.name,
+      reason: unknownTypeSentence(item.entry.type),
+      unavailable: true,
+    };
+  }
   if (item.kind === "valid") {
     return { id: nodeId("c", [item.entry.id]), node: "connection", connectionId: item.entry.id, entry: item.entry };
   }

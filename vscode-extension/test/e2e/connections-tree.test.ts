@@ -1,7 +1,7 @@
 // The Connections tree over PostgreSQL in a real extension host (part 2 criteria 14, 16, 19 and 21, their tree and
 // open halves): Add Connection reveals what it saved, a first expand asks once for a secret this machine never stored,
-// a host edit reaches the next expand, and no secret reaches the log or the child. It needs Docker, so it stays out of
-// the smoke subset.
+// a host edit reaches the next expand, a type the backend does not list opens nothing, and no secret reaches the log or
+// the child. It needs Docker, so it stays out of the smoke subset.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -290,6 +290,70 @@ describe("the Connections tree over PostgreSQL in a real extension host", () => 
     await changed;
     assert.ok((await labelsOf(await childrenOf(node))).includes("public"));
     assert.deepEqual(boxes, []);
+  });
+
+  it("shows a connection of a type the backend does not list as unavailable once its expand has read the list, and asks for no secret", async function () {
+    this.timeout(120_000);
+    const unlistedId = `pr9u-${runId}`;
+    const before = savedConnections();
+    await settings().update(
+      "connections",
+      [
+        ...before,
+        {
+          id: unlistedId,
+          name: "unlisted",
+          type: "nosuchdb",
+          host: "127.0.0.1",
+          createdAt: new Date().toISOString(),
+          secretFields: ["password"],
+        },
+      ],
+      vscode.ConfigurationTarget.Global,
+    );
+    try {
+      const invalidPrefix = "i/";
+      // Whether the root already knows the backend's list depends on what earlier files of this host did: a connection
+      // node is expanded, which reads the list and opens nothing; an unavailable one is already what the expand leads to.
+      const started = Date.now();
+      let node: Node | undefined;
+      let item: vscode.TreeItem | undefined;
+      for (; node === undefined; await delay(50)) {
+        for (const each of await childrenOf()) {
+          const eachItem = await itemOf(each);
+          if (each.id === `c/${unlistedId}` || (each.id.startsWith(invalidPrefix) && eachItem.label === "unlisted")) {
+            node = each;
+            item = eachItem;
+          }
+        }
+        if (Date.now() - started > 5000) assert.fail(`the root does not list ${unlistedId}`);
+      }
+      console.log(`the unlisted profile's first root node: ${node.id}, ${String(item?.description)}`);
+      if (node.id === `c/${unlistedId}`) assert.deepEqual(await childrenOf(node), []);
+      const polled = Date.now();
+      for (;;) {
+        const nodes = await childrenOf();
+        const items = await Promise.all(nodes.map(itemOf));
+        const at = items.findIndex((each) => each.label === "unlisted");
+        if (at >= 0 && items[at].description === "unavailable") {
+          assert.ok(nodes[at].id.startsWith(invalidPrefix), nodes[at].id);
+          assert.equal(
+            items[at].tooltip,
+            'No provider for the connection type "nosuchdb" is installed in this LibreDB Studio.',
+          );
+          assert.equal(items[at].contextValue, "libredb;node=invalid");
+          assert.deepEqual(await childrenOf(nodes[at]), []);
+          break;
+        }
+        if (Date.now() - polled > 5000) assert.fail("the root does not show the unlisted profile unavailable");
+        await delay(50);
+      }
+      // An open would have read the source and asked for the password this machine never stored.
+      assert.deepEqual(boxes, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await settings().update("connections", before, vscode.ConfigurationTarget.Global);
+    }
   });
 
   it("leaves the secret in neither the log nor the child's command line or environment (part 2 criterion 21's open half)", async function () {

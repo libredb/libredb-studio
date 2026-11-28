@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { typeIdRefusal } from "@/lib/db/type-id";
+import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE } from "@/lib/db/type-id-sentences";
 import { HELD_BACK } from "../../../src/backend/channel";
 import {
   ENVIRONMENTS,
@@ -71,41 +71,34 @@ describe("readProfiles", () => {
     for (const name of ["  ", 3, undefined]) assert.deepEqual(invalid({ ...PG, name }), item, String(name));
   });
 
-  it("refuses a type that names no provider with the sentence Studio refuses it with (rule 5)", () => {
-    const types: readonly unknown[] = [
-      "postgresql",
+  it("refuses a missing or non-text type by Studio's sentence, and keeps any text type for the backend's list (rule 5)", () => {
+    for (const type of [undefined, null, ""]) {
+      assert.deepEqual(invalid({ ...PG, type }), refusedShop(ABSENT_TYPE_SENTENCE), JSON.stringify(type));
+    }
+    for (const type of [5, ["postgres"], { toString: () => "redis" }, true]) {
+      assert.deepEqual(invalid({ ...PG, type }), refusedShop(MALFORMED_TYPE_SENTENCE), JSON.stringify(type));
+    }
+    // Whether the text names an engine is the current backend's engines/list answer: kept as given, never trimmed or
+    // lowercased.
+    const kept = [
       "acmefoo",
       "Postgres",
       " postgres",
+      "postgresql",
       "constructor",
       "__proto__",
       "toString",
+      "libredb",
       "a\nb",
-      "",
-      null,
-      undefined,
-      5,
-      ["postgres"],
-      { toString: () => "redis" },
+      ...Object.keys(HELD_BACK),
     ];
-    for (const type of types) {
-      const refusal = typeIdRefusal(type);
-      assert.notEqual(refusal, null, String(type));
-      const item = invalid({ ...PG, type });
-      assert.deepEqual(item, refusedShop(refusal?.sentence ?? ""), JSON.stringify(type));
-      // One log line per entry: a control character in the type is escaped, never written raw.
-      assert.equal(item.kind === "invalid" && item.reason.includes("\n"), false, JSON.stringify(type));
-    }
-    assert.deepEqual(
-      invalid({ ...PG, type: "acmefoo" }),
-      refusedShop('No provider for the connection type "acmefoo" is installed in this LibreDB Studio.'),
-    );
+    for (const type of kept) assert.deepEqual(invalid({ ...PG, type }), valid({ ...PG, type }), JSON.stringify(type));
   });
 
-  it("refuses libredb, a type id that is no external database, with its own sentence (rule 5)", () => {
+  it("a type load keeps is checked by the later rules", () => {
     assert.deepEqual(
-      invalid({ ...PG, type: "libredb" }),
-      refusedShop("The connection shop has the type libredb, which is not a database LibreDB Studio connects to."),
+      invalid({ ...PG, type: "acmefoo", port: 0 }),
+      refusedShop("The connection shop has a port that is not a whole number from 1 to 65535."),
     );
   });
 

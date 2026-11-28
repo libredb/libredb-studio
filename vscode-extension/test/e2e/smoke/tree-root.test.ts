@@ -101,7 +101,9 @@ describe("the Connections view's root in a real extension host", () => {
     await startsNoChild(childrenBefore, "after activation and an empty root");
   });
 
-  it("lists saved connections in setting order with their logos, and an invalid entry in place (part 3 criterion 2)", async function () {
+  // No path, file mode or line ending is read: the codicon, the collapsible state and the tooltips are VS Code API
+  // values, the same on Linux, macOS and Windows.
+  it("lists saved connections in setting order with their logos, a type with no logo under the neutral icon, and an invalid entry in place (part 3 criterion 2)", async function () {
     this.timeout(120_000);
     await activated();
     const { provider } = connectionsTree();
@@ -125,8 +127,10 @@ describe("the Connections view's root in a real extension host", () => {
           createdAt: "2026-10-20T00:00:00.000Z",
         },
         { id: "bad1", name: "bad", type: "nosuchdb", createdAt: "2026-10-20T00:00:00.000Z" },
+        // The manifest's schema requires type as a string, so the empty string is the load-refused value it admits.
+        { id: "blank1", name: "blank", type: "", createdAt: "2026-10-20T00:00:00.000Z" },
       ],
-      ["shop", "orders", "bad"],
+      ["shop", "orders", "bad", "blank"],
     );
     const items = await Promise.all(root.map(async (node) => await provider.getTreeItem(node)));
     for (const item of items.slice(0, 2)) {
@@ -136,13 +140,35 @@ describe("the Connections view's root in a real extension host", () => {
         assert.ok(existsSync(uri.fsPath), `${uri.fsPath} does not exist`);
       }
     }
+    // A text type is a connection until a backend's engines/list says otherwise; it is not expanded here, since an
+    // expand reads that list and would start a backend child. Whether the root already holds that list depends on what
+    // earlier files of this host did: in the full leg an earlier file's Add Connection reads it from the extension's
+    // backend, which stays the current one, so the root draws the profile unavailable; the smoke subset starts no
+    // backend, so the root holds no list and draws a connection.
     const bad = items[2];
-    assert.equal(bad.description, "invalid");
-    assert.equal(bad.tooltip, 'No provider for the connection type "nosuchdb" is installed in this LibreDB Studio.');
+    const listKnown = (root[2] as { id: string }).id !== "c/bad1";
+    console.log(`the nosuchdb profile's root node: ${(root[2] as { id: string }).id}, ${String(bad.description)}`);
+    if (process.env.LIBREDB_E2E_SUBSET === "smoke") assert.equal(listKnown, false);
     assert.ok(bad.iconPath instanceof vscode.ThemeIcon);
-    assert.equal(bad.iconPath.id, "error");
-    assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.None);
-    assert.deepEqual(await provider.getChildren(root[2]), []);
-    await startsNoChild(childrenBefore, "after listing three entries");
+    if (listKnown) {
+      assert.equal(bad.description, "unavailable");
+      assert.equal(bad.tooltip, 'No provider for the connection type "nosuchdb" is installed in this LibreDB Studio.');
+      assert.equal(bad.iconPath.id, "error");
+      assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    } else {
+      assert.equal(bad.description, undefined);
+      assert.equal(bad.collapsibleState, vscode.TreeItemCollapsibleState.Collapsed);
+      assert.equal(bad.iconPath.id, "database");
+      assert.ok(bad.tooltip instanceof vscode.MarkdownString);
+      assert.equal(bad.tooltip.value.split("\n\n")[0], "nosuchdb");
+    }
+    const blank = items[3];
+    assert.equal(blank.description, "invalid");
+    assert.equal(blank.tooltip, "This connection names no type, so no provider in this LibreDB Studio can open it.");
+    assert.ok(blank.iconPath instanceof vscode.ThemeIcon);
+    assert.equal(blank.iconPath.id, "error");
+    assert.equal(blank.collapsibleState, vscode.TreeItemCollapsibleState.None);
+    assert.deepEqual(await provider.getChildren(root[3]), []);
+    await startsNoChild(childrenBefore, "after listing four entries");
   });
 });
