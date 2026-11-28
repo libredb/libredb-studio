@@ -12,7 +12,8 @@ import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { statementRefusal } from "@/lib/db/destructive-commands";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
+import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { heldSqlText } from "@/lib/sql/held-grammar";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
@@ -594,15 +595,18 @@ export function useQueryExecution({
       // is not one statement either: the splitter finds no boundary in it, yet
       // `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. Nor is a text whose
       // line comment holds a lone carriage return, which ends the comment on PostgreSQL
-      // and not on CockroachDB, so the code after it is a second statement to one.
-      const grammar = resolveSqlGrammar(activeConnection.type);
+      // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
+      // whose grammar Studio does not hold, every provider package's) is not counted as one statement, so it is never
+      // explained and asks no plan beside its run.
+      const sqlText = heldSqlText(engine.id);
       // An engine whose text is not SQL enforces one statement in its own parser, where the SQL counter would read a `;`
       // inside its comment or string as a boundary, so only SQL text is counted here.
       const oneStatement =
-        !readsSqlText(activeConnection.type) ||
-        (countCodeStatements(queryToExecute, grammar) <= 1 &&
-          !hasUnterminatedSpan(queryToExecute, grammar) &&
-          !hasLoneCarriageReturnInLineComment(queryToExecute, grammar));
+        sqlText !== null &&
+        (!sqlText.readsSqlText ||
+          (countCodeStatements(queryToExecute, sqlText.grammar) <= 1 &&
+            !hasUnterminatedSpan(queryToExecute, sqlText.grammar) &&
+            !hasLoneCarriageReturnInLineComment(queryToExecute, sqlText.grammar)));
       const explainSupported = !metadata || metadata.capabilities.supportsExplain;
       const explainAccepted =
         isExplain &&

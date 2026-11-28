@@ -7189,8 +7189,14 @@ describe("the server's typed confirmation", () => {
 // The gate reads the connection's engine from the page's catalog, so a package engine's connection is gated by its
 // entry: its row's bound refuses before anything is sent, and an engine with no granted language is read by Studio's
 // default reading, which asks about every statement. The gate itself is this file's stub, so here it answers as the
-// real predicate does over the entry the hook hands it. The run past the gate is not this test's.
+// real predicate does over the entry the hook hands it. Past the gate the run reads the engine's text with no grammar,
+// since the browser holds none for a package engine, so its text is never counted as one statement: it asks no plan
+// beside its run, and an explain of it is refused before any request.
 describe("a planted package engine's connection", () => {
+  beforeEach(() => {
+    mockToastError.mockClear();
+  });
+
   afterEach(() => {
     restoreGlobalFetch();
     isDangerousQueryMock.mockReset();
@@ -7243,6 +7249,52 @@ describe("a planted package engine's connection", () => {
     );
     expect(asked.result.current.safetyCheckQuery).toBe("SELECT 1");
     expect(asked.result.current.safetyCheckTypedConfirmation).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  /** The language engine's connection, run under the real predicate with `mockMetadata`, which states an explain format. */
+  function plantedLanguageRun() {
+    const planted = plantedGateCatalog();
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const requests: { path: string; method: string; body: Record<string, unknown> }[] = [];
+    const fetchMock = mockGlobalFetch({
+      "/api/db/": async (req: Request) => {
+        requests.push({
+          path: new URL(req.url).pathname,
+          method: req.method,
+          body: (await req.json()) as Record<string, unknown>,
+        });
+        return { json: mockQueryResult };
+      },
+    });
+    const language = { ...mockConnection, id: "qe-planted-run", type: PLANTED_GATE_IDS.language };
+    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: language })), {
+      catalog: planted.client,
+    });
+    return { hook, requests, fetchMock };
+  }
+
+  test("a planted package engine's run past its gate reaches POST /api/db/query, its text read with no grammar and asking no plan", async () => {
+    const { hook, requests } = plantedLanguageRun();
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM users")).toBe(true);
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].path).toBe("/api/db/query");
+    expect(requests[0].method).toBe("POST");
+    expect(requests[0].body.explain).toBeUndefined();
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("an explain of a planted package engine's statement is refused before any request, since a text read with no grammar is not counted as one statement", async () => {
+    const { hook, fetchMock } = plantedLanguageRun();
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM users", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only a single statement can be explained.",
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
