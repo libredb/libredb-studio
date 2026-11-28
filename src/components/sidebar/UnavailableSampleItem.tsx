@@ -1,5 +1,5 @@
 import React from "react";
-import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/db-ui-config";
+import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import type { UnavailableSample } from "@/lib/seed/types";
 
 /**

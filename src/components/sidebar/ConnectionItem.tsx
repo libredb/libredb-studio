@@ -1,7 +1,8 @@
 import React from "react";
 import { DatabaseConnection, ENVIRONMENT_LABELS } from "@/lib/types";
 import { Lock, Trash2, Pencil, Copy, Star, GripVertical, FolderInput, Check } from "lucide-react";
-import { getDBIcon, UNAVAILABLE_CONNECTION_ICON } from "@/lib/db-ui-config";
+import { getDBIcon } from "@/lib/db-ui-config";
+import { UNAVAILABLE_CONNECTION_ICON } from "@/lib/engine-presentation";
 import { typeIdRefusal } from "@/lib/db/type-id";
 import {
   DropdownMenu,

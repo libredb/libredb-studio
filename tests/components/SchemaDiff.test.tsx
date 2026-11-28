@@ -243,7 +243,8 @@ mock.module("@/hooks/use-all-connections", () => ({
 // ── Imports AFTER mocks ──────────────────────────────────────────────────────
 
 import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
-import { render, fireEvent, cleanup, act, waitFor } from "@testing-library/react";
+import { fireEvent, cleanup, act, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { SchemaDiff } from "@/components/SchemaDiff";
 import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";

@@ -1,4 +1,4 @@
-import { type LucideIcon, Unplug } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import {
   PostgreSQLIcon,
   MySQLIcon,
@@ -293,16 +293,11 @@ export const DB_UI_CONFIG: Readonly<Record<DatabaseType, DatabaseUIConfig>> = {
 };
 
 /**
- * The icon of a connection whose type names no provider this Studio has (FND-1): the sidebar row, the command palette
- * and the admin overview draw it in place of an engine's icon, with no lookup in the table above.
- */
-export const UNAVAILABLE_CONNECTION_ICON: DBIcon = Unplug;
-
-/**
- * The one read of an entry by the lookups below. A stored or listed connection may carry any value in `type`, so an id
- * outside the union is refused with `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`,
- * or the prototype's own member for a key such as `"constructor"`. A surface that lists connections decides
- * availability with `typeIdRefusal` before it asks for an icon; this turns any path that does not into a named error.
+ * The one read of an entry by the lookups below, which the connection dialog's and the agent rail's readers reach. A
+ * stored or listed connection may carry any value in `type`, so an id outside the union is refused with
+ * `UnknownProviderError` (FND-1) rather than answered with a TypeError, `undefined`, or the prototype's own member for a
+ * key such as `"constructor"`. A surface that lists connections reads no lookup here: it decides availability with the
+ * catalog's `engineRefusal` and draws the served engine through `enginePresentation` (src/lib/engine-presentation.ts).
  */
 function entryOf(type: DatabaseType): DatabaseUIConfig {
   assertDatabaseType(type);

@@ -31,7 +31,6 @@ import {
   S3_FIELD_HINTS,
   S3_FIELD_RULES,
   takesConnectionField,
-  UNAVAILABLE_CONNECTION_ICON,
   type ConnectionField,
   type DatabaseUIConfig,
 } from "@/lib/db-ui-config";
@@ -2308,10 +2307,5 @@ describe("the db-ui-config lookups and an id outside the union", () => {
       expect(getDBIcon(type)).toBe(DB_UI_CONFIG[type].icon);
       expect(getDBColor(type)).toBe(DB_UI_CONFIG[type].color);
     }
-  });
-
-  test("the unavailable icon is a component of its own, no engine's", () => {
-    expect(UNAVAILABLE_CONNECTION_ICON).toBeDefined();
-    for (const type of SHIPPED_DATABASE_TYPES) expect(DB_UI_CONFIG[type].icon).not.toBe(UNAVAILABLE_CONNECTION_ICON);
   });
 });
