@@ -635,9 +635,22 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "tests/unit/lib/query-generators-from-entry.test.ts": [
         "Generate Query writes a package dialect's template from its entry",
+        "the dialect arm reads the engine's entry, whatever dialect the capabilities name",
+        "an own dialect stating no request templates writes nothing, by Studio's sentence",
+        "a dialect row stating request templates offers no count, whatever its offersCountQuery states",
       ],
       "tests/hooks/use-tab-manager.test.ts": [
         "a package engine's tree click and Generate Query write its dialect's template",
+        "an own dialect stating no request templates opens no tab, and says why",
+      ],
+      "tests/components/object-tree/package-engine.test.tsx": [
+        "a package engine's row menu offers what its own dialect row states",
+      ],
+      "tests/components/schema-explorer/schema-explorer-dialect.test.tsx": [
+        "the mobile menu offers what the engine's own dialect row states",
+      ],
+      "tests/components/studio/bottom-panel-export-formats.test.tsx": [
+        "a package engine's SQL export formats follow its own dialect row",
       ],
       "packages/provider-sdk/tests/manifest/schema.test.ts": [
         "the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id",
@@ -685,6 +698,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/dialect-gates-registry.test.ts": [
         "a record that offers profiling, code generation and a count is offered all three",
+        "the row passed decides, whatever dialect the capabilities name",
       ],
       "tests/unit/lib/query-generators-dialect-templates.test.ts": [
         "a dialect row's generators write the object's name first and the listed members after it",
@@ -3881,6 +3895,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/components/admin/OperationsTab.test.tsx": [
         "a connection of a served package engine is drawn available, with the cards its catalog entry's panels offer",
+      ],
+      "tests/components/object-tree/row-menu.test.tsx": [
+        "the row menu offers what the engine's catalog entry states for its dialect row",
+      ],
+      "tests/components/studio/bottom-panel-export-formats.test.tsx": [
+        "the SQL formats follow the active engine's catalog entry",
+      ],
+      "tests/unit/lib/table-count.test.ts": ["a count is written only where the engine's entry offers it"],
+      "tests/components/schema-explorer/SchemaExplorer.test.tsx": [
+        "the published SchemaExplorer renders inside the catalog the library serves",
       ],
     },
   },
