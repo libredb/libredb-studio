@@ -12,8 +12,6 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
 import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
@@ -35,6 +33,7 @@ import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../../helpers/client-facts-census";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import {
   admittedFor,
@@ -44,15 +43,6 @@ import {
   withFieldRules,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
-
-const DECLARATIONS_DIR = path.resolve(import.meta.dir, "../../../src/lib/db/engine-declarations");
-
-/** Every committed declaration, read whole from its file. */
-function committedDeclarations(): ClientDeclaration[] {
-  return readdirSync(DECLARATIONS_DIR)
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => JSON.parse(readFileSync(path.join(DECLARATIONS_DIR, file), "utf8")) as ClientDeclaration);
-}
 
 /** The top-level members of an engine's client facts. */
 const CLIENT_KEYS = [
@@ -207,24 +197,6 @@ function unfrozen(value: unknown): string[] {
   return containers(value)
     .filter(([, container]) => !Object.isFrozen(container))
     .map(([at]) => at);
-}
-
-/** A marker generated at run time by `randomUUID`. */
-const MARKER = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
-
-/** Every string leaf of `value`. */
-function stringsOf(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (typeof value !== "object" || value === null) return [];
-  return Object.values(value).flatMap((inner) => stringsOf(inner));
-}
-
-/**
- * Every string leaf of `value` of at least four words: a sentence. A shorter leaf of a language's text is a noun phrase
- * or a fill fragment ("the broker", " rows and "), which a connection form may state in its own words.
- */
-function sentencesOf(value: unknown): string[] {
-  return stringsOf(value).filter((text) => text.trim().split(/\s+/).length >= 4);
 }
 
 /** The container and register names no client facts entry holds at any level. */

@@ -396,6 +396,7 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/api/client-address": "parses the forwarded-for chain for the audit record",
     "@/lib/api/liveness": "builds the fixed liveness body; imports nothing and touches nothing",
     "@/lib/api/errors": `maps a thrown error to a response and ${PROVIDER_NAMING_HELPER} (@/lib/db/errors, @/lib/llm/types) for the error CLASSES alone - nearly every route imports it, and treating it as an entry point would fire on all fifteen`,
+    "@/lib/api/if-none-match": "compares an If-None-Match header with an entity tag; string checks only",
     "@/lib/api/login-budget":
       "the login failure budgets shared by every route that checks a password, a code or a passkey",
     "@/lib/api/rate-limit": "the in-process token buckets",
@@ -410,6 +411,7 @@ describe("routes that reach a provider require a session", () => {
     "@/lib/auth-cookies":
       "the Secure decision and the name and path each Studio cookie takes from it; computation only, opens nothing",
     "@/lib/auth-errors": "the auth failure taxonomy",
+    "@/lib/catalog/served-client-catalog": `composes the client catalog from the served records, and it ${PROVIDER_NAMING_HELPER} (@/lib/db/server-catalog, @/lib/db/canonical-json, @/lib/db/compatibility) for the records' data and the wire-compatible names alone; it opens no session or provider`,
     "@/lib/config/auth-env": "reads JWT_SECRET and AUTH_SESSION_TTL_SECONDS from process.env; opens nothing",
     "@/lib/config/base-path": "prefixes redirect URLs and cookie paths; these routes use no fetch or provider",
     "@/lib/config/auth-provider":

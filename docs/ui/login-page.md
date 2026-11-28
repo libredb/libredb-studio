@@ -53,15 +53,15 @@ The page reads it per request, like the auth provider, so nothing about passkeys
 ```
 
 `[E]`, `[C]` and `[M]` are placeholders on purpose - the three numerals are **derived**, not
-written down. `src/components/login/hero-proof.tsx` renders each one as a `.length` on the array
-that already defines it, so this doc names the source instead of a figure that would go stale the
+written down. `src/components/login/hero-proof.tsx` renders each one from the source that already
+defines it, so this doc names the source instead of a figure that would go stale the
 next time an engine or a channel lands:
 
 | Slot | Source | Reads |
 |---|---|---|
-| `[E]` engines | `EXTERNAL_DATABASE_TYPES.length` (`src/lib/db/compatibility.ts`) | every shipped `DatabaseType` except the embedded `libredb` |
+| `[E]` engines | the `databaseEngines` prop, which the page's server component counts from the served records (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) | every served engine whose location is external, so not the embedded `libredb` |
 | `[C]` channels | `LIVE_CHANNELS.length` (`src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml`) | the channels currently live |
-| `[M]` modes | `AGENT_MODES.length` (`src/components/login/hero-proof.tsx`) | plan mode and agent mode |
+| `[M]` modes | the length of the list `agentModes` answers (`src/components/login/hero-proof.tsx`) | plan mode and agent mode |
 
 The panel carries three tiers of weight - thesis, evidence, proof - rather than six blocks at
 one weight. That is the whole shape of the redesign, and it is load-bearing rather than
@@ -202,7 +202,7 @@ The login page follows the app's premium dark aesthetic:
 | `src/components/login/database-showcase.tsx` | Supported-engine list, both surfaces, from `DB_UI_CONFIG` |
 | `src/components/login/hero-proof.tsx` | Proof row: engine, channel and agent-mode counts, both surfaces |
 | `src/components/login/connection-signature.tsx` | Connection-URI line, both surfaces, from `ENGINE_URI_SCHEMES` |
-| `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from `WIRE_COMPATIBLE_ENGINES` |
+| `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from the names the page's server component reads from `WIRE_COMPATIBLE_ENGINES` |
 | `src/lib/db-showcase.ts` | Showcase order and the derived engine list |
 | `src/lib/distribution/channels.generated.ts` | Generated live-channel list (`bun run channels:showcase`) |
 | `src/lib/db/claim-grants.ts` | The engines the agent card may claim execution on (`GRANTED_AGENT_EXECUTION_ENGINES`) |
@@ -246,9 +246,9 @@ both read from a single source:
 | Block | Component | Source of truth |
 |---|---|---|
 | Supported Databases | `src/components/login/database-showcase.tsx` | `DB_UI_CONFIG` via `listShowcaseDatabases()` (`src/lib/db-showcase.ts`) — label, brand icon and accent colour all come from the provider's own UI config |
-| Proof row (engine / channel / agent-mode counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; agent-mode engines from `GRANTED_AGENT_EXECUTION_ENGINES` in `src/lib/db/claim-grants.ts` |
+| Proof row (engine / channel / agent-mode counts) | `src/components/login/hero-proof.tsx` | `src/lib/distribution/channels.generated.ts`, generated from `distribution/channels.yaml` by `bun run channels:showcase` and gated in CI; group names from `src/lib/distribution/deploy-groups.ts`; the engine count and the agent-mode engine count from the page's server props, counted from the served records' location and `agentExecution` grant (`loginCatalogFacts` in `src/lib/catalog/served-client-catalog.ts`) |
 | Connection signature | `src/components/login/connection-signature.tsx` | `ENGINE_URI_SCHEMES` in `src/lib/db/connection-string/index.ts`, paired with each engine's own `defaultPort` — it can only show a URI the parser accepts, which is why SQLite, Druid and LibreDB never appear there |
-| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | `WIRE_COMPATIBLE_ENGINES` in `src/lib/db/compatibility.ts` — names the engines that connect through a driver of their own name's making; the per-engine tier stays in the docs table, not on this line |
+| Wire-compatible line | `src/components/login/wire-compatible-line.tsx` | `WIRE_COMPATIBLE_ENGINES` in `src/lib/db/compatibility.ts`, read on the server and passed as the page's props: it names the engines that connect through a driver of their own name's making; the per-engine tier stays in the docs table, not on this line |
 
 So **adding a provider publishes it on this page**, and **flipping a channel to `live` in
 `channels.yaml` publishes it too** — neither needs a component edit. Display order for the

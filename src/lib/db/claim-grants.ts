@@ -1062,8 +1062,8 @@ export const GRANTED_SSH_TUNNEL_REFUSAL: Readonly<Record<DatabaseType, string | 
  * the operations workflow run ungrounded; it is not routed to `agent-operations` instead, because a composed statement
  * is a statement.
  *
- * The browser reads it too, the unauthenticated login hero and the agent posture, so no provider
- * class or database driver may enter this module's imports: one would drag a driver toward the login bundle. Frozen,
+ * The browser reads it too, the agent posture, so no provider class or database driver may enter
+ * this module's imports: one would drag a driver toward the browser's bundle. Frozen,
  * so no code widens it at run time.
  */
 export const GRANTED_AGENT_EXECUTION_ENGINES: readonly DatabaseType[] = Object.freeze(

@@ -1,0 +1,175 @@
+/**
+ * The server's composition of what the browser reads of the served engines (src/lib/catalog/served-client-catalog.ts):
+ * the client catalog `GET /api/engines` answers, composed once per installed catalog from the served records, and the
+ * facts the login page draws, composed from the same records. A read while boot composes the catalog, or after a boot
+ * that did not finish, is refused by name, never answered from the bundled set.
+ *
+ * Every package here is built in memory (tests/helpers/package-catalog.ts), its ids neutral; each case forgets the
+ * catalog it installs.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { parseGrantRegister } from "@libredb/grant-register";
+import {
+  ClientCatalogBootUnfinishedError,
+  ClientCatalogOrderError,
+  clientCatalogOf,
+  loginCatalogFacts,
+  servedClientCatalog,
+} from "@/lib/catalog/served-client-catalog";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { GRANTED_AGENT_EXECUTION_ENGINES, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import {
+  beginServerCatalogBoot,
+  endServerCatalogBootUnfinished,
+  forgetServerCatalog,
+  installServerCatalog,
+} from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
+
+/** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
+const CLIENT_GRANT_KEYS = [
+  "agentExecution",
+  "decidesAlone",
+  "maskingExemptColumns",
+  "readsSqlText",
+  "sshTunnel",
+  "statementLanguage",
+  "writeReach",
+];
+
+afterEach(() => {
+  forgetServerCatalog();
+});
+
+describe("served client catalog", () => {
+  test("the client catalog of a crafted catalog takes each record's client facts by reference and its grants member by member", () => {
+    const [first] = LEGACY_ENGINES.keys();
+    if (first === undefined) throw new Error("the legacy adapter serves no engine");
+    const composed = composeServerCatalog(
+      [],
+      [{ name: "acme-gone", version: "1.0.0", engines: ["acmecatgone"], code: "PROVIDER_LOAD_FAILED" }],
+      STUDIO_GRANT_REGISTER,
+    );
+    // A record whose grants differ from its row's: the client catalog reads the record, never Studio's tables.
+    const crafted = withEngineRecord(composed, first, (engine) => ({
+      ...engine,
+      grants: Object.freeze({
+        ...engine.grants,
+        writeReach: "guarded",
+        statementLanguage: "acmecatcrafted",
+        agentExecution: !engine.grants.agentExecution,
+        decidesAlone: !engine.grants.decidesAlone,
+        readsSqlText: !engine.grants.readsSqlText,
+      }),
+    }));
+    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable);
+    expect(catalog.engines.map(({ id }) => id)).toEqual([...crafted.engines.keys()]);
+    for (const engine of catalog.engines) {
+      const record = crafted.engines.get(engine.id);
+      if (record === undefined) throw new Error(`no record of ${engine.id}`);
+      expect(Object.keys(engine).sort()).toEqual(["client", "grants", "id"]);
+      expect(engine.client).toBe(record.client);
+      expect(Object.keys(engine.grants).sort()).toEqual(CLIENT_GRANT_KEYS);
+      for (const key of CLIENT_GRANT_KEYS) {
+        expect<unknown[]>([engine.id, key, engine.grants[key as keyof typeof engine.grants]]).toEqual([
+          engine.id,
+          key,
+          record.grants[key as keyof typeof record.grants],
+        ]);
+      }
+      expect(Object.isFrozen(engine)).toBe(true);
+      expect(Object.isFrozen(engine.grants)).toBe(true);
+    }
+    const craftedEngine = catalog.engines[0];
+    expect([craftedEngine?.grants.writeReach, craftedEngine?.grants.statementLanguage]).toEqual([
+      "guarded",
+      "acmecatcrafted",
+    ]);
+    expect(catalog.unavailable).toEqual([{ id: "acmecatgone", codes: ["PROVIDER_LOAD_FAILED"] }]);
+    expect(Object.keys(catalog).sort()).toEqual(["engines", "unavailable"]);
+    expect([Object.isFrozen(catalog), Object.isFrozen(catalog.engines), Object.isFrozen(catalog.unavailable)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  test("the client catalog is composed once per installed catalog, and a read while boot composes it or after a boot that did not finish is refused by name", () => {
+    // Nothing installed: the legacy records alone, composed once.
+    const bundled = servedClientCatalog();
+    expect(servedClientCatalog()).toBe(bundled);
+    expect(bundled.catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys()]);
+    expect(bundled.catalog.unavailable).toEqual([]);
+    expect(bundled.text).toBe(canonicalJsonText(bundled.catalog, "client catalog"));
+    expect(bundled.etag).toBe(`"${createHash("sha256").update(bundled.text).digest("hex")}"`);
+    const bundledFacts = loginCatalogFacts();
+    expect(loginCatalogFacts()).toBe(bundledFacts);
+
+    // An installed catalog is composed anew, once, and never answered from the earlier composition.
+    installServerCatalog(
+      composeServerCatalog([admittedFor("acme-cat-once", admittedManifest("acmecatonce"))], [], STUDIO_GRANT_REGISTER),
+    );
+    const installed = servedClientCatalog();
+    expect(installed).not.toBe(bundled);
+    expect(servedClientCatalog()).toBe(installed);
+    expect(installed.catalog.engines.map(({ id }) => id)).toEqual([...LEGACY_ENGINES.keys(), "acmecatonce"]);
+    expect(installed.etag).not.toBe(bundled.etag);
+    const installedFacts = loginCatalogFacts();
+    expect(installedFacts).not.toBe(bundledFacts);
+    expect(loginCatalogFacts()).toBe(installedFacts);
+
+    // A read while boot composes the catalog.
+    forgetServerCatalog();
+    beginServerCatalogBoot();
+    expect(() => servedClientCatalog()).toThrow(ClientCatalogOrderError);
+    expect(() => servedClientCatalog()).toThrow(
+      "The client catalog was read while the server's engine catalog was still being composed at boot. Boot installs the catalog before the server serves any request, so this read is a defect of Studio's own composition order.",
+    );
+    expect(() => loginCatalogFacts()).toThrow(
+      "The login page's engine facts were read while the server's engine catalog was still being composed at boot. Boot installs the catalog before the server serves any request, so this read is a defect of Studio's own composition order.",
+    );
+
+    // A read after a boot that ended by an error before it installed the catalog.
+    endServerCatalogBootUnfinished();
+    expect(() => servedClientCatalog()).toThrow(ClientCatalogBootUnfinishedError);
+    expect(() => servedClientCatalog()).toThrow(
+      "The client catalog was read after the server's engine catalog's boot began and did not finish: the boot ended by an error before it installed the catalog, so no engine is served.",
+    );
+    expect(() => loginCatalogFacts()).toThrow(
+      "The login page's engine facts were read after the server's engine catalog's boot began and did not finish: the boot ended by an error before it installed the catalog, so no engine is served.",
+    );
+    const order = new ClientCatalogOrderError("The client catalog was");
+    const unfinished = new ClientCatalogBootUnfinishedError("The client catalog was");
+    expect([order.name, unfinished.name]).toEqual(["ClientCatalogOrderError", "ClientCatalogBootUnfinishedError"]);
+  });
+
+  test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {
+    const bundled = loginCatalogFacts();
+    // The parity oracle while the bundled lists exist: the served records count what the lists count.
+    expect(bundled).toEqual({
+      databaseEngines: EXTERNAL_DATABASE_TYPES.length,
+      agentExecutionEngines: GRANTED_AGENT_EXECUTION_ENGINES.length,
+      wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+    });
+    expect(bundled.databaseEngines).toBeGreaterThan(0);
+    expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
+    expect(Object.isFrozen(bundled)).toBe(true);
+    expect(Object.isFrozen(bundled.wireCompatibleNames)).toBe(true);
+
+    // A package's external engine whose row grants agent execution counts in both.
+    const pkg = admittedFor("acme-cat-login", admittedManifest("acmecatlogin"));
+    expect(pkg.manifest.engines[0]?.location).toBe("external");
+    const register = parseGrantRegister([packageRow(pkg, "acmecatlogin", { agentExecution: true })], LEGACY_ENGINE_IDS);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    expect(loginCatalogFacts()).toEqual({
+      databaseEngines: bundled.databaseEngines + 1,
+      agentExecutionEngines: bundled.agentExecutionEngines + 1,
+      wireCompatibleNames: bundled.wireCompatibleNames,
+    });
+  });
+});

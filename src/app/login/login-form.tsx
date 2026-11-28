@@ -13,19 +13,14 @@ import LibreDBLogo from "@/components/libredb-logo";
 import { CommunitySection } from "@/components/community-section";
 import { ConnectionSignature } from "@/components/login/connection-signature";
 import { DatabaseShowcase } from "@/components/login/database-showcase";
-import { HeroProof, HERO_CLAIMS } from "@/components/login/hero-proof";
+import { HeroProof, heroClaims } from "@/components/login/hero-proof";
 import { WireCompatibleLine } from "@/components/login/wire-compatible-line";
 import type { AuditReason } from "@/lib/audit";
+import type { LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { OPENSHIFT_LOGIN_PATH } from "@/lib/openshift-auth/config";
 import type { PasskeySignInOffer } from "@/lib/passkey/api-types";
 import { passkeysUsableHere, signInWithPasskey } from "@/lib/passkey/client";
 import { RETURN_PATH_PARAM, safeReturnPath } from "@/lib/api/session-ended";
-
-/**
- * The agent half of the mobile summary. Pulled from `HERO_CLAIMS` rather than retyped, so
- * the mobile line states exactly what the desktop figure states about the two modes.
- */
-const agentClaimDetail = HERO_CLAIMS.find((claim) => claim.key === "agent")?.detail ?? "";
 
 /**
  * One fixed sentence per failure class, keyed by the `?error=` code the OIDC routes redirect with.
@@ -96,6 +91,8 @@ interface LoginFormProps {
   authProvider: string;
   /** The server's passkey offer, or null when passkeys are not ready for this deployment. */
   passkey: PasskeySignInOffer | null;
+  /** The engine facts the hero and the wire-compatible line draw, composed on the server from the served records. */
+  catalog: LoginCatalogFacts;
 }
 
 /**
@@ -104,9 +101,13 @@ interface LoginFormProps {
  * content into a hidden segment that a script moves into place, which on a loaded CI runner left the hidden copy beside
  * the form the client had drawn, two `input#email` (Functional Smoke, run 37022597426).
  */
-export default function LoginForm({ authProvider, passkey }: LoginFormProps) {
+export default function LoginForm({ authProvider, passkey, catalog }: LoginFormProps) {
   const isOIDC = authProvider === "oidc";
   const isOpenShift = authProvider === "openshift";
+  const claims = heroClaims(catalog);
+  // The agent half of the mobile summary. Pulled from the hero's claims rather than retyped, so
+  // the mobile line states exactly what the desktop figure states about the two modes.
+  const agentClaimDetail = claims.find((claim) => claim.key === "agent")?.detail ?? "";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
@@ -329,10 +330,10 @@ export default function LoginForm({ authProvider, passkey }: LoginFormProps) {
             */}
             <div className="space-y-2">
               <DatabaseShowcase variant="desktop" />
-              <WireCompatibleLine variant="desktop" />
+              <WireCompatibleLine variant="desktop" names={catalog.wireCompatibleNames} />
             </div>
 
-            <HeroProof />
+            <HeroProof catalog={catalog} />
           </div>
 
           {/* `mt-6`, not `mt-8`: the fifth engine name in the agent claim (#1612)
@@ -598,17 +599,17 @@ export default function LoginForm({ authProvider, passkey }: LoginFormProps) {
           */}
           <div className="lg:hidden space-y-4">
             <DatabaseShowcase variant="mobile" />
-            <WireCompatibleLine variant="mobile" />
+            <WireCompatibleLine variant="mobile" names={catalog.wireCompatibleNames} />
             {/*
               The same three claims the desktop hero makes, joined into one line rather than
-              re-worded for mobile: `HERO_CLAIMS` is the single source, so a change to the
+              re-worded for mobile: `heroClaims` is the single source, so a change to the
               agent copy cannot land on one surface and miss the other.
             */}
             <p
               data-testid="agent-claim"
               className="text-[10px] text-center text-muted-foreground leading-relaxed select-none"
             >
-              {HERO_CLAIMS.map((claim) => `${claim.value} ${claim.unit}`).join(" · ")} — {agentClaimDetail}
+              {claims.map((claim) => `${claim.value} ${claim.unit}`).join(" · ")}: {agentClaimDetail}
             </p>
             <CommunitySection variant="mobile" />
           </div>

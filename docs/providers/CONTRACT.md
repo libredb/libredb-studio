@@ -1212,7 +1212,7 @@ Only the packages the catalog's set rules keep (C-106) are registered, each refu
 ### C-106 (normative): The server's engine catalog is Studio's bundled catalog and the admitted packages' engines, composed once
 
 A package never shadows a bundled engine: the server's engine catalog, composed once at boot, answers a bundled engine first, then an admitted package's engine, then an engine only refused packages name, and a process with no boot admission, the published library and the VS Code backend among them, serves the bundled catalog.
-A package's engine gets its catalog entry, its connection tables, its field rules and its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), and no SQL writing, connection form, connection string, grammar, migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
+A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, and its connection form and connection string as declared data the browser is served (C-116), and no SQL writing, migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
 The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name and MCP statement tool name, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
 
 ### C-107 (normative): A connection of an engine no admitted package serves names why
@@ -1258,6 +1258,12 @@ The lock command refuses a package one of whose modules does any of these, namin
 `objects.source` is one object facet that answers the source document of one object of a kind whose model states it has source (M-89), in parts of at most the SDK's part and character bounds.
 Core calls it only for a kind whose model states source and with a path of at least one segment, no deeper, for a kind it lists under its container levels, than the deepest container path plus the object's name and, for an attached kind, its parent's.
 A part the engine cannot read is answered as unavailable with the engine's sentence, never as an empty part.
+
+### C-116 (normative): A signed-in browser is served each admitted package's engine as declared data
+
+Studio serves a signed-in browser every engine of the server's catalog (C-106), an admitted package's included: its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, object model and its statement language's confirmation part, beside Studio's grants of the claims the browser reads.
+It never serves a package's name, version, digest or code, a register row, a claim request, a grammar or SQL text, or a language's agent, MCP or request parts.
+Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 
 ## Not yet in this contract
 

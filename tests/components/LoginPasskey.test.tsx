@@ -1,5 +1,6 @@
 import "../setup-dom";
 import React from "react";
+import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import ReactDOMServer from "react-dom/server";
 import { mock } from "bun:test";
 import {
@@ -34,7 +35,7 @@ const PASSKEY_BUTTON = "Use a passkey";
 
 function renderLogin(passkey: { origin: string } | null = { origin: ORIGIN }) {
   const user = userEvent.setup();
-  const result = render(<LoginForm authProvider="local" passkey={passkey} />);
+  const result = render(<LoginForm authProvider="local" passkey={passkey} catalog={loginCatalogFacts()} />);
   const form = result.container.querySelector("form")!;
   const emailInput = result.container.querySelector('input[type="email"]')! as HTMLInputElement;
   const passwordInput = result.container.querySelector('input[type="password"]')! as HTMLInputElement;
@@ -83,7 +84,9 @@ describe("LoginPage passkey sign-in", () => {
   });
 
   test("the server-rendered form offers no passkey, because only the browser can tell whether it has one", () => {
-    const html = ReactDOMServer.renderToString(<LoginForm authProvider="local" passkey={{ origin: ORIGIN }} />);
+    const html = ReactDOMServer.renderToString(
+      <LoginForm authProvider="local" passkey={{ origin: ORIGIN }} catalog={loginCatalogFacts()} />,
+    );
     expect(html).toContain("Sign in");
     expect(html).not.toContain(PASSKEY_BUTTON);
     expect(mockPasskeysUsableHere).not.toHaveBeenCalled();

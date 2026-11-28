@@ -21,8 +21,8 @@ export const dynamic = "force-dynamic";
  * `{ engine: { id, displayName }, objectModel }`: the object model its declared session states, null where it states
  * none (`declaredSessionModel`), with no capabilities, labels or cancel offer, which only an opened session states
  * (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after core's open check
- * refuses by name, not-sent, a connection it could never open. The browser reads a package's engine from the server's
- * catalog route (M7), not from this body.
+ * refuses by name, not-sent, a connection it could never open. The server serves the browser a package's engine at
+ * `GET /api/engines` (src/app/api/engines/route.ts), not in this body.
  */
 export async function POST(req: NextRequest) {
   // Moved ahead of body parsing: an unauthenticated caller no longer gets a body parsed on its

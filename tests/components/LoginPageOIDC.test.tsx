@@ -1,5 +1,6 @@
 import "../setup-dom";
 import React from "react";
+import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { mock } from "bun:test";
 import { setMockSearchParams, resetMockSearchParams } from "../helpers/mock-navigation";
 import { listShowcaseDatabases } from "@/lib/db-showcase";
@@ -21,31 +22,31 @@ describe("LoginPage (OIDC mode)", () => {
   });
 
   test("renders Login with SSO button", () => {
-    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(getByText("Login with SSO")).not.toBeNull();
   });
 
   test("does not render email/password form", () => {
-    const { container } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { container } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     const form = container.querySelector("form");
     expect(form).toBeNull();
   });
 
   test("does not render quick access buttons", () => {
-    const { queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { queryByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(queryByText("Admin")).toBeNull();
     expect(queryByText("User")).toBeNull();
   });
 
   test("renders LibreDB Studio title", () => {
     // The title appears twice: desktop hero and mobile header.
-    const { getAllByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getAllByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(getAllByText("LibreDB Studio").length).toBeGreaterThan(0);
   });
 
   test("shows error message when error param is present", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_failed"));
-    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(getByText("Authentication failed. Please try again.")).not.toBeNull();
   });
 
@@ -55,14 +56,14 @@ describe("LoginPage (OIDC mode)", () => {
   // which is the right advice for those.
   test("tells the user to contact an administrator for oidc_config", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_config"));
-    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     const message = getByText(/not configured correctly on this server/);
     expect(message.textContent).not.toMatch(/try again/i);
   });
 
   test("names the identity provider as unreachable for oidc_discovery", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_discovery"));
-    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(getByText(/identity provider could not be reached/)).not.toBeNull();
   });
 
@@ -70,7 +71,9 @@ describe("LoginPage (OIDC mode)", () => {
   // until someone assigns one, so the message sends the user to the administrator, not to a retry.
   test("error=oidc_no_role shows the no-role message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_no_role"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     const message = getByText("Your account has no role that allows access to LibreDB Studio. Ask your administrator.");
     expect(message.textContent).not.toMatch(/try again/i);
     expect(queryByText("Authentication failed. Please try again.")).toBeNull();
@@ -80,7 +83,9 @@ describe("LoginPage (OIDC mode)", () => {
   // change that, so the message names the administrator rather than advising another attempt.
   test("error=oidc_domain_not_allowed shows the domain message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_domain_not_allowed"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     const message = getByText(
       "Your account's email domain is not allowed to sign in to this server. Ask your administrator.",
     );
@@ -90,7 +95,9 @@ describe("LoginPage (OIDC mode)", () => {
 
   test("error=oidc_role_overflow shows the role-overflow message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_role_overflow"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     const message = getByText("Your account has too many roles or a role name is too long. Ask your administrator.");
     expect(message.textContent).not.toMatch(/try again/i);
     expect(queryByText("Authentication failed. Please try again.")).toBeNull();
@@ -100,7 +107,9 @@ describe("LoginPage (OIDC mode)", () => {
   // callback minted none: the message says who ended them and where to go, instead of a generic failure.
   test("error=oidc_session_revoked shows the ended-sessions message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_session_revoked"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     expect(
       getByText("An administrator has ended your sessions. Try again later, or ask your administrator."),
     ).not.toBeNull();
@@ -111,7 +120,9 @@ describe("LoginPage (OIDC mode)", () => {
   // could hold refuses the sign-in, and the page says it is the account's groups, not a failure to retry.
   test("error=oidc_groups_refused shows the groups message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_groups_refused"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     expect(
       getByText("Your account's groups cannot be used for this server's access checks. Ask your administrator."),
     ).not.toBeNull();
@@ -122,7 +133,9 @@ describe("LoginPage (OIDC mode)", () => {
   // of another round trip, and it asks the user to sign in once more.
   test("error=oidc_groups_lost shows the lost-sign-in message", () => {
     setMockSearchParams(new URLSearchParams("error=oidc_groups_lost"));
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     expect(
       getByText(
         "This server could not keep your sign-in for its access checks. Sign in again, and ask your administrator if this repeats.",
@@ -134,7 +147,9 @@ describe("LoginPage (OIDC mode)", () => {
   test("renders the generic message for every other code", () => {
     for (const code of ["oidc_state_missing", "oidc_state_invalid", "oidc_no_claims", "constructor", "__proto__"]) {
       setMockSearchParams(new URLSearchParams(`error=${code}`));
-      const { getByText, unmount } = render(<LoginForm authProvider="oidc" passkey={null} />);
+      const { getByText, unmount } = render(
+        <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+      );
       expect(getByText("Authentication failed. Please try again.")).not.toBeNull();
       unmount();
     }
@@ -145,14 +160,16 @@ describe("LoginPage (OIDC mode)", () => {
     // anything upstream ever put error text in the query, the page must still not echo it.
     const leaked = "ClientError: only requests to HTTPS are allowed";
     setMockSearchParams(new URLSearchParams({ error: leaked }));
-    const { container, getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { container, getByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     expect(getByText("Authentication failed. Please try again.")).not.toBeNull();
     expect(container.textContent).not.toContain("HTTPS");
     expect(container.textContent).not.toContain("ClientError");
   });
 
   test("does not show error message when no error param", () => {
-    const { queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { queryByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     expect(queryByText("Authentication failed. Please try again.")).toBeNull();
   });
 
@@ -167,7 +184,9 @@ describe("LoginPage (OIDC mode)", () => {
     });
 
     const user = userEvent.setup();
-    const { getByText, queryByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getByText, queryByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
 
     await user.click(getByText("Login with SSO"));
 
@@ -187,7 +206,7 @@ describe("LoginPage (OIDC mode)", () => {
     Object.defineProperty(window, "location", { value: locationMock, writable: true, configurable: true });
     try {
       const user = userEvent.setup();
-      const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+      const { getByText } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
       await user.click(getByText("Login with SSO"));
       expect(locationMock.href).toBe("/api/auth/oidc/login?next=%2Fadmin%3Ftab%3Daudit");
     } finally {
@@ -199,7 +218,7 @@ describe("LoginPage (OIDC mode)", () => {
     // The hero is outside the auth branch, so the SSO deployment must advertise the same
     // engines and the same channel count. Asserted here as well because the two forms have
     // drifted before - the OIDC branch is the one nobody opens while editing copy.
-    const { container } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { container } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     for (const db of listShowcaseDatabases()) {
       expect(container.textContent).toContain(db.label);
     }
@@ -208,7 +227,7 @@ describe("LoginPage (OIDC mode)", () => {
   });
 
   test("states both agent modes on the SSO surface too", () => {
-    const { getAllByTestId } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { getAllByTestId } = render(<LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />);
     const claims = getAllByTestId("agent-claim");
     expect(claims.length).toBeGreaterThanOrEqual(2);
     for (const claim of claims) {
@@ -224,7 +243,9 @@ describe("LoginPage (OIDC mode)", () => {
     // design (src/lib/storage/encryption.ts covers the sqlite/postgres store only).
     // The surviving sibling is asserted in the same test on purpose: without it, a later rename of
     // the badge row would leave this negative assertion passing forever while proving nothing.
-    const { queryByText, getByText } = render(<LoginForm authProvider="oidc" passkey={null} />);
+    const { queryByText, getByText } = render(
+      <LoginForm authProvider="oidc" passkey={null} catalog={loginCatalogFacts()} />,
+    );
     expect(getByText("OIDC Protected")).not.toBeNull();
     expect(queryByText("Encrypted")).toBeNull();
   });

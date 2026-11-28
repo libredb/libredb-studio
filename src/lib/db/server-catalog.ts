@@ -133,8 +133,10 @@
  * with nothing installed; a reader whose answer is composed once per installed catalog reads the state and refuses a
  * read made while it is pending as a defect of Studio's own composition order, and one made after an unfinished boot as
  * that boot's, since a composition made then would be the bundled set (MCP's statement tools, `mcpStatementSurface` in
- * src/lib/mcp/tools/statement-arms.ts).
- * `servedEngines` answers the Map of every served record, in catalog order, for such a composition.
+ * src/lib/mcp/tools/statement-arms.ts, and the client catalog `GET /api/engines` serves with the login page's engine
+ * facts, `servedClientCatalog` and `loginCatalogFacts` in src/lib/catalog/served-client-catalog.ts).
+ * `servedEngines` answers the Map of every served record, in catalog order, for such a composition, and
+ * `unavailableEngines` the Map of the ids only refused packages name, with their codes.
  */
 import type {
   CredentialWarning,
@@ -394,6 +396,17 @@ function installed(): ServerCatalog | undefined {
  */
 export function servedEngines(): ReadonlyMap<string, EngineRecord> {
   return installed()?.engines ?? LEGACY_ENGINES;
+}
+
+/** No engine is unavailable while nothing is installed: no package was refused. */
+const NO_UNAVAILABLE_ENGINES: ReadonlyMap<string, readonly string[]> = new Map();
+
+/**
+ * The ids only refused packages name, each with the codes they were refused with, sorted, in catalog order: the
+ * installed catalog's Map, or an empty Map with nothing installed.
+ */
+export function unavailableEngines(): ReadonlyMap<string, readonly string[]> {
+  return installed()?.unavailable ?? NO_UNAVAILABLE_ENGINES;
 }
 
 /** What the server knows of `value`, a connection's type as a client or a store gave it. */
