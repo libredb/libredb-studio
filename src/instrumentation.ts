@@ -41,10 +41,12 @@ export async function register(): Promise<void> {
   const { storageLocation } = await import("@/lib/data-dir");
   storageLocation();
 
-  // Fourth, the providers directory: LIBREDB_PROVIDERS_DIR resolved against the working directory now, kept for the
-  // life of the process and logged once, so the directory and lock no connection may name are fixed before any request
-  // (docs/providers/CONTRACT.md, clause C-91). Nothing is read from it yet.
-  const { providersDirectory } = await import("@/lib/provider-host/providers-dir");
+  // Fourth, the providers directories: LIBREDB_BUNDLED_PROVIDERS_DIR (Studio's bundled one, set by the launcher) and
+  // LIBREDB_PROVIDERS_DIR (the operator's), each resolved against the working directory now, kept for the life of the
+  // process and logged once, so the directories and locks no connection may name are fixed before any request
+  // (docs/providers/CONTRACT.md, clause C-91). Nothing is read from them yet.
+  const { bundledProvidersDirectory, providersDirectory } = await import("@/lib/provider-host/providers-dir");
+  bundledProvidersDirectory();
   providersDirectory();
 
   // Zero-config first run (#109): fill missing auth env from the persisted

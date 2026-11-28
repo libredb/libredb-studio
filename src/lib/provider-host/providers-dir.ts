@@ -1,13 +1,19 @@
 /**
- * The providers directory: where an operator puts the provider packages Studio may take in, each as
+ * The providers directories: where an operator puts the provider packages Studio may take in, each as
  * `<name>/<version>/` (a scoped name as `@scope/<name>/<version>/`), beside their lock, `providers.lock.json`
- * (docs/providers/CONTRACT.md, clause C-91). `LIBREDB_PROVIDERS_DIR` names it. The lock's file name, `LOCK_FILE_NAME`,
- * is the lock format's (`./providers-lock-format`).
+ * (docs/providers/CONTRACT.md, clause C-91). `LIBREDB_PROVIDERS_DIR` names the operator's. The lock's file name,
+ * `LOCK_FILE_NAME`, is the lock format's (`./providers-lock-format`).
  *
- * This module is the only code that reads `LIBREDB_PROVIDERS_DIR`; `tests/unit/lib/db/provider-environment-scan.test.ts`
- * holds it, and holds that no provider module reaches this one.
+ * Studio's bundled providers directory has the same layout and holds the packages a distribution ships
+ * (`distribution/bundled-providers.json`, packed and locked by `scripts/bundled-providers.ts`).
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` names it; it is Studio's own, set by the launcher of each channel to its payload's
+ * `providers/`, not an operator setting (docs/DISTRIBUTION.md, "Bundled providers directory"). Boot admits its packages
+ * before the operator's (`./boot`).
  *
- * The directory is taken once per process (`providersDirectory`): at boot on a standalone server, right after Studio's
+ * This module is the only code that reads `LIBREDB_PROVIDERS_DIR` and `LIBREDB_BUNDLED_PROVIDERS_DIR`;
+ * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches this one.
+ *
+ * Each directory is taken once per process (`providersDirectory`, `bundledProvidersDirectory`): at boot on a standalone server, right after Studio's
  * storage location (`src/instrumentation.ts`), and at the first reservation check where no boot runs (the published
  * package, the VS Code backend). The value is trimmed; unset, empty or blank is no providers directory; a relative
  * value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
@@ -15,7 +21,7 @@
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so
  * one server process holds this module twice (`src/lib/data-dir.ts` keeps the storage location the same way).
  *
- * The directory, everything in it and its lock are reserved: no connection's database file or host path may name them
+ * Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them
  * (`providersDirectoryCheck`, read by `src/lib/db/provider-files.ts`), as Studio's own storage files are reserved.
  */
 import * as fs from "node:fs";
@@ -25,8 +31,18 @@ import { logger } from "@/lib/logger";
 import { LOCK_FILE_NAME } from "./providers-lock-format";
 
 const DIRECTORY_KEY = Symbol.for("libredb-studio.providers-directory");
+const BUNDLED_DIRECTORY_KEY = Symbol.for("libredb-studio.bundled-providers-directory");
 
-type DirectoryHolder = { [DIRECTORY_KEY]?: { readonly directory: string | null } };
+type DirectoryHolder = {
+  [DIRECTORY_KEY]?: { readonly directory: string | null };
+  [BUNDLED_DIRECTORY_KEY]?: { readonly directory: string | null };
+};
+
+/** A variable's value trimmed and resolved against the working directory, or null when it is unset, empty or blank. */
+function directoryOf(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? null : path.resolve(trimmed);
+}
 
 /**
  * The providers directory for the life of the process, an absolute path, or null when none is set. The first call reads
@@ -36,8 +52,7 @@ export function providersDirectory(): string | null {
   const holder = globalThis as DirectoryHolder;
   const kept = holder[DIRECTORY_KEY];
   if (kept !== undefined) return kept.directory;
-  const value = process.env.LIBREDB_PROVIDERS_DIR?.trim();
-  const directory = value === undefined || value === "" ? null : path.resolve(value);
+  const directory = directoryOf(process.env.LIBREDB_PROVIDERS_DIR);
   holder[DIRECTORY_KEY] = Object.freeze({ directory });
   if (directory === null) {
     logger.info("No providers directory is set for this process, so no provider package is read", {
@@ -52,9 +67,37 @@ export function providersDirectory(): string | null {
   return directory;
 }
 
-/** Test seam: forgets this process's providers directory, so the next read takes it as a new process would. */
+/**
+ * Studio's bundled providers directory for the life of the process, an absolute path, or null when none is set. The
+ * first call reads `LIBREDB_BUNDLED_PROVIDERS_DIR`, keeps the outcome and logs it once at info under a route of its
+ * own; every later call returns the kept outcome. The operator's variable never feeds it.
+ */
+export function bundledProvidersDirectory(): string | null {
+  const holder = globalThis as DirectoryHolder;
+  const kept = holder[BUNDLED_DIRECTORY_KEY];
+  if (kept !== undefined) return kept.directory;
+  const directory = directoryOf(process.env.LIBREDB_BUNDLED_PROVIDERS_DIR);
+  holder[BUNDLED_DIRECTORY_KEY] = Object.freeze({ directory });
+  if (directory === null) {
+    logger.info("No bundled providers directory is set for this process, so no bundled provider package is read", {
+      route: "bundled-providers-directory",
+    });
+  } else {
+    logger.info("Studio's bundled providers directory is taken for this process", {
+      route: "bundled-providers-directory",
+      bundledProvidersDirectory: directory,
+    });
+  }
+  return directory;
+}
+
+/**
+ * Test seam: forgets this process's providers directory and bundled providers directory, so the next read of each takes
+ * it as a new process would.
+ */
 export function forgetProvidersDirectory(): void {
   delete (globalThis as DirectoryHolder)[DIRECTORY_KEY];
+  delete (globalThis as DirectoryHolder)[BUNDLED_DIRECTORY_KEY];
 }
 
 /** The codes that mean "nothing at this path": Bun raises ENOTDIR for a path below a file where Node answers none. */
@@ -79,9 +122,9 @@ function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined):
 }
 
 /**
- * The check of a connection's path against the providers directory: with none set, nothing is reserved. Otherwise
- * `candidate`, resolved against the working directory and canonicalized (`canonicalize`, `canonicalPath` by default),
- * is reserved when:
+ * The check of a connection's path against the providers directory and the bundled providers directory: with neither
+ * set, nothing is reserved. Otherwise `candidate`, resolved against the working directory and canonicalized
+ * (`canonicalize`, `canonicalPath` by default), is reserved when, for either directory set:
  *
  * - its folded key (`foldPathKey`: letter case and Unicode normalization folded) is the lock's, as configured or as its
  *   real path, or is the directory's or lies inside it, as configured or as its real path; or
@@ -92,15 +135,21 @@ function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined):
  * given spelling of a component that is not a link, so on Windows a short 8.3 name of the directory, and anywhere a bind
  * mount, names it under another key. `canonicalize` is a parameter so a test can stand for that read.
  *
- * The providers directory and its lock are read here, and an error reading their identity other than "nothing there"
- * is the server's and is thrown here. The check this returns reads only the candidate, so what it throws is about the
+ * The providers directories and their locks are read here, and an error reading their identity other than "nothing
+ * there" is the server's and is thrown here. The check this returns reads only the candidate, so what it throws is about the
  * candidate's path. A hard link made elsewhere to a file inside an artifact is not recognised.
  */
 export function providersDirectoryCheck(
   canonicalize: (file: string) => string = canonicalPath,
 ): (candidate: string) => boolean {
-  const directory = providersDirectory();
-  if (directory === null) return () => false;
+  const checks = [bundledProvidersDirectory(), providersDirectory()]
+    .filter((directory): directory is string => directory !== null)
+    .map((directory) => directoryCheck(directory, canonicalize));
+  return (candidate) => checks.some((isReserved) => isReserved(candidate));
+}
+
+/** The check of a connection's path against one providers directory, as `providersDirectoryCheck` states it. */
+function directoryCheck(directory: string, canonicalize: (file: string) => string): (candidate: string) => boolean {
   const lock = path.join(directory, LOCK_FILE_NAME);
   const lockKeys = new Set([lock, canonicalize(lock)].map((key) => foldPathKey(key)));
   const directoryKeys = [...new Set([directory, canonicalize(directory)].map((key) => foldPathKey(key)))];

@@ -1,7 +1,8 @@
 /**
- * The providers directory (src/lib/provider-host/providers-dir.ts): `LIBREDB_PROVIDERS_DIR` is taken once per process,
- * resolved against the working directory of the first read and logged once, and the directory, everything in it and
- * its lock are reserved against a connection's file and host paths, by folded name and by file identity.
+ * The providers directories (src/lib/provider-host/providers-dir.ts): `LIBREDB_PROVIDERS_DIR` and
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` are each taken once per process, resolved against the working directory of the first
+ * read and logged once, and each directory, everything in it and its lock are reserved against a connection's file and
+ * host paths, by folded name and by file identity.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
@@ -9,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { logger } from "@/lib/logger";
 import {
+  bundledProvidersDirectory,
   forgetProvidersDirectory,
   providersDirectory,
   providersDirectoryCheck,
@@ -18,13 +20,16 @@ import { removeScratch, scratchDirectory } from "../../../helpers/provider-artif
 import { MISSING_POSIX_SPECIAL_FILES } from "../../../helpers/special-files";
 
 const VARIABLE = "LIBREDB_PROVIDERS_DIR";
+const BUNDLED_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 const originalValue = process.env[VARIABLE];
+const originalBundledValue = process.env[BUNDLED_VARIABLE];
 const originalDirectory = process.cwd();
 const scratch = scratchDirectory("libredb-providers-dir-");
 let info: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
   forgetProvidersDirectory();
+  delete process.env[BUNDLED_VARIABLE];
   info = spyOn(logger, "info").mockImplementation(() => {});
 });
 
@@ -33,6 +38,8 @@ afterEach(() => {
   process.chdir(originalDirectory);
   if (originalValue === undefined) delete process.env[VARIABLE];
   else process.env[VARIABLE] = originalValue;
+  if (originalBundledValue === undefined) delete process.env[BUNDLED_VARIABLE];
+  else process.env[BUNDLED_VARIABLE] = originalBundledValue;
   forgetProvidersDirectory();
 });
 
@@ -247,5 +254,104 @@ describe("the providers directory and its lock are reserved", () => {
     const isReserved = providersDirectoryCheck((candidate) => candidate);
     expect(isReserved(path.join(scratch, "anything.db"))).toBe(true);
     expect(isReserved(tmpdir())).toBe(true);
+  });
+});
+
+describe("the bundled providers directory is taken once per process", () => {
+  /** The info lines the bundled providers directory logged. */
+  function bundledLines(): unknown[][] {
+    return info.mock.calls.filter(
+      (call: unknown[]) => (call[1] as { route?: string })?.route === "bundled-providers-directory",
+    );
+  }
+
+  test("the bundled providers directory is read from LIBREDB_BUNDLED_PROVIDERS_DIR alone, once per process", () => {
+    const absolute = path.join(scratch, "bundled", "absolute");
+    process.env[BUNDLED_VARIABLE] = `  ${absolute}  `;
+    process.env[VARIABLE] = path.join(scratch, "bundled", "operator");
+    expect(bundledProvidersDirectory()).toBe(absolute);
+    expect(providersDirectory()).toBe(path.join(scratch, "bundled", "operator"));
+    process.env[BUNDLED_VARIABLE] = path.join(scratch, "bundled", "changed");
+    expect(bundledProvidersDirectory()).toBe(absolute);
+    expect(bundledLines()).toEqual([
+      [
+        "Studio's bundled providers directory is taken for this process",
+        { route: "bundled-providers-directory", bundledProvidersDirectory: absolute },
+      ],
+    ]);
+    const kept = (globalThis as Record<symbol, unknown>)[Symbol.for("libredb-studio.bundled-providers-directory")];
+    expect(kept).toEqual({ directory: absolute });
+    expect(Object.isFrozen(kept)).toBe(true);
+
+    // A relative value is resolved against the working directory of the first read.
+    forgetProvidersDirectory();
+    process.chdir(scratch);
+    process.env[BUNDLED_VARIABLE] = path.join("relative", "bundled");
+    expect(bundledProvidersDirectory()).toBe(path.join(scratch, "relative", "bundled"));
+
+    // Unset, empty or blank is none, logged once; the operator's variable never feeds it, nor it the operator's.
+    for (const value of [undefined, "", "   \t "]) {
+      forgetProvidersDirectory();
+      info.mockClear();
+      if (value === undefined) delete process.env[BUNDLED_VARIABLE];
+      else process.env[BUNDLED_VARIABLE] = value;
+      process.env[VARIABLE] = path.join(scratch, "bundled", "operator");
+      expect([value, bundledProvidersDirectory(), bundledProvidersDirectory()]).toEqual([value, null, null]);
+      expect(bundledLines()).toEqual([
+        [
+          "No bundled providers directory is set for this process, so no bundled provider package is read",
+          { route: "bundled-providers-directory" },
+        ],
+      ]);
+    }
+    forgetProvidersDirectory();
+    delete process.env[VARIABLE];
+    process.env[BUNDLED_VARIABLE] = path.join(scratch, "bundled", "only");
+    expect(providersDirectory()).toBeNull();
+    expect(bundledProvidersDirectory()).toBe(path.join(scratch, "bundled", "only"));
+
+    // The test seam forgets both outcomes.
+    forgetProvidersDirectory();
+    expect((globalThis as Record<symbol, unknown>)[Symbol.for("libredb-studio.bundled-providers-directory")]).toBe(
+      undefined,
+    );
+  });
+
+  test("the bundled providers directory, everything in it and its lock are reserved as the operator's are", () => {
+    const bundled = path.join(scratch, "bundled-reserved", "providers");
+    const artifactFile = path.join(bundled, "acme-provider", "1.0.0", "dist", "index.mjs");
+    fs.mkdirSync(path.dirname(artifactFile), { recursive: true });
+    fs.writeFileSync(artifactFile, "export default {};\n");
+    const lock = path.join(bundled, LOCK_FILE_NAME);
+    fs.writeFileSync(lock, "{}\n");
+    const operator = path.join(scratch, "bundled-reserved", "operator");
+    const outside = path.join(scratch, "bundled-reserved", "outside");
+    fs.mkdirSync(outside, { recursive: true });
+    const hardLink = path.join(outside, "lock-hard.json");
+    fs.linkSync(lock, hardLink);
+    const alias = path.join(scratch, "bundled-reserved", "alias");
+    fs.symlinkSync(bundled, alias, "junction");
+    process.env[BUNDLED_VARIABLE] = bundled;
+
+    for (const operatorValue of [undefined, operator]) {
+      forgetProvidersDirectory();
+      if (operatorValue === undefined) delete process.env[VARIABLE];
+      else process.env[VARIABLE] = operatorValue;
+      const isReserved = providersDirectoryCheck();
+      const cases: [string, string][] = [
+        ["the directory", bundled],
+        ["a file in an artifact", artifactFile],
+        ["a path under a directory not created yet", path.join(bundled, "later", "x.db")],
+        ["the lock", lock],
+        ["a hard link to the lock elsewhere", hardLink],
+        ["upper case", bundled.toUpperCase()],
+        ["a junction alias", path.join(alias, "acme-provider", "1.0.0", "dist", "index.mjs")],
+      ];
+      for (const [label, candidate] of cases) {
+        expect([operatorValue, label, isReserved(candidate)]).toEqual([operatorValue, label, true]);
+      }
+      expect(isReserved(path.join(outside, "free.db"))).toBe(false);
+      expect(isReserved(path.join(operator, LOCK_FILE_NAME))).toBe(operatorValue !== undefined);
+    }
   });
 });

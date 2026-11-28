@@ -53,6 +53,7 @@ const ENV_KEYS = [
   "LIBREDB_ENABLED_PROVIDERS",
   "STORAGE_SQLITE_PATH",
   "LIBREDB_PROVIDERS_DIR",
+  "LIBREDB_BUNDLED_PROVIDERS_DIR",
   "JWT_SECRET",
   "ADMIN_PASSWORD",
   "AUTH_BOOTSTRAP",
@@ -362,7 +363,7 @@ describe("instrumentation register()", () => {
     }
   });
 
-  test("register() takes the providers directory after Studio's storage location and before the auth bootstrap", async () => {
+  test("register() takes the bundled and the operator's providers directories after Studio's storage location and before the auth bootstrap", async () => {
     process.env.NEXT_RUNTIME = "nodejs";
     process.env.AUTH_BOOTSTRAP = "off";
     process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
@@ -371,6 +372,7 @@ describe("instrumentation register()", () => {
     const order: string[] = [];
     const takeLocation = dataDir.storageLocation;
     const takeProviders = providersDir.providersDirectory;
+    const takeBundled = providersDir.bundledProvidersDirectory;
     const spies = [
       spyOn(dataDir, "storageLocation").mockImplementation(() => {
         order.push("storage location");
@@ -380,13 +382,22 @@ describe("instrumentation register()", () => {
         order.push("providers directory");
         return takeProviders();
       }),
+      spyOn(providersDir, "bundledProvidersDirectory").mockImplementation(() => {
+        order.push("bundled providers directory");
+        return takeBundled();
+      }),
       spyOn(authBootstrap, "bootstrapAuth").mockImplementation(() => {
         order.push("auth bootstrap");
       }),
     ];
     try {
       await register();
-      expect(order.slice(0, 3)).toEqual(["storage location", "providers directory", "auth bootstrap"]);
+      expect(order.slice(0, 4)).toEqual([
+        "storage location",
+        "bundled providers directory",
+        "providers directory",
+        "auth bootstrap",
+      ]);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
