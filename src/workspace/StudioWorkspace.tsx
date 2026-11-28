@@ -23,6 +23,8 @@ import { useTabManager } from "@/hooks/use-tab-manager";
 import { useTabSummaries } from "@/hooks/use-tab-summaries";
 import { useStableCallback } from "@/hooks/use-stable-callback";
 import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
+import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
+import { EngineCatalogValue } from "@/hooks/use-client-catalog";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
@@ -164,7 +166,20 @@ const NOOP_MASKING_CONFIG: MaskingConfig = {
 export const IMPORT_WITHOUT_CONNECTION_SENTENCE =
   "Nothing was imported: no connection is open. Open the connection the data is meant for and import it again.";
 
-export function StudioWorkspace({
+/**
+ * The embedded workspace a host renders: `StudioWorkspaceView` inside the engine catalog the library serves
+ * (`LIBRARY_CATALOG`, the bundled catalog its build carries), so every reader under it decides a connection's engine
+ * with the same store the standalone Studio reads from GET /api/engines.
+ */
+export function StudioWorkspace(props: StudioWorkspaceProps) {
+  return (
+    <EngineCatalogValue catalog={LIBRARY_CATALOG}>
+      <StudioWorkspaceView {...props} />
+    </EngineCatalogValue>
+  );
+}
+
+function StudioWorkspaceView({
   connections: externalConnections,
   currentUser,
   onQueryExecute,
