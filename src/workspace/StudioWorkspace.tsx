@@ -26,6 +26,7 @@ import { useConnectionAdapter } from "@/workspace/hooks/use-connection-adapter";
 import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 import { EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { servedEngine } from "@/lib/catalog/client-catalog";
+import { generatorRefusalFor } from "@/lib/query-generators";
 import { useQueryAdapter } from "@/workspace/hooks/use-query-adapter";
 import { type StudioWorkspaceProps, DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
 import { cn } from "@/lib/utils";
@@ -850,6 +851,9 @@ function StudioWorkspaceView({
    * shells, which is a change to those hooks rather than to this line.
    */
   const objectActions: TreeRowActionHandlers = {
+    // Why Studio writes no generated statement for the active engine's objects, or null: the row menu draws Generate
+    // Query and Generate Count Query disabled with it.
+    statementsRefused: generatorRefusalFor(activeEngine, conn.metadata?.capabilities),
     /*
      * REFUSED while an apply is in flight, like every other gesture that moves the active tab
      * (D82). `handleGenerateSelect` mints a `Query: <object>` tab and activates it, and this row

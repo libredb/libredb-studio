@@ -72,6 +72,7 @@ import { applyConnectionOrder } from "@/lib/connection-order";
 import { connectionAllowed, connectionsUnderPolicy, mergeVisibleOrder } from "@/lib/connection-policy";
 import { engineRefusal, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { generatorRefusalFor } from "@/lib/query-generators";
 import {
   type MaskingConfig,
   loadMaskingConfig,
@@ -1266,8 +1267,12 @@ export default function Studio() {
    * Maintenance is withheld from a non-admin because the page it opens is the admin one; the
    * other five are the same for every role, exactly as the flat explorer had them.
    */
+  // Why Studio writes no generated statement for the active engine's objects, or null: the row menus draw Generate Query
+  // and Generate Count Query disabled with it.
+  const statementsRefused = generatorRefusalFor(activeEngine, metadata?.capabilities);
   const objectActions = useMemo<TreeRowActionHandlers>(
     () => ({
+      statementsRefused,
       onGenerateSelect: (object) => handleGenerateSelect(object.path),
       onGenerateCount: (object) => handleGenerateCount(object.path),
       onProfileObject: (object) => setProfilerPath(object.path),
@@ -1278,7 +1283,16 @@ export default function Studio() {
       onViewSource: openSourceTab,
       onRowAction: runRowAction,
     }),
-    [handleGenerateSelect, handleGenerateCount, openSourceTab, runRowAction, isAdmin, openMaintenance, openCreateTable],
+    [
+      statementsRefused,
+      handleGenerateSelect,
+      handleGenerateCount,
+      openSourceTab,
+      runRowAction,
+      isAdmin,
+      openMaintenance,
+      openCreateTable,
+    ],
   );
 
   const requestDeleteConnection = useCallback((id: string) => {
@@ -1590,6 +1604,7 @@ export default function Studio() {
                             tabMgr.handleGenerateCount(path);
                             setActiveMobileTab("editor");
                           }}
+                          statementsRefused={statementsRefused}
                           onCreateTableClick={() => openCreateTable([])}
                           isAdmin={isAdmin}
                           onOpenMaintenance={openMaintenance}

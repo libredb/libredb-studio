@@ -32,6 +32,8 @@ interface SchemaExplorerProps {
   onProfileTable?: (path: readonly string[]) => void;
   onGenerateCode?: (path: readonly string[]) => void;
   onGenerateTestData?: (path: readonly string[]) => void;
+  /** Why Studio writes no generated statement for the engine's objects, or null: each row draws the two disabled. */
+  statementsRefused?: string | null;
 }
 
 export const SchemaExplorer = React.memo(function SchemaExplorer({
@@ -48,6 +50,7 @@ export const SchemaExplorer = React.memo(function SchemaExplorer({
   onProfileTable,
   onGenerateCode,
   onGenerateTestData,
+  statementsRefused = null,
 }: SchemaExplorerProps) {
   const labels = metadata?.labels;
   // Create Table is offered only once these have loaded: the form writes every typed name in the
@@ -217,6 +220,7 @@ export const SchemaExplorer = React.memo(function SchemaExplorer({
               onGenerateCode={onGenerateCode}
               onGenerateTestData={onGenerateTestData}
               onOpenMaintenance={onOpenMaintenance}
+              statementsRefused={statementsRefused}
             />
           ))}
         </AnimatePresence>

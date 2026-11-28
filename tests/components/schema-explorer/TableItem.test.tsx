@@ -75,6 +75,7 @@ mock.module("@/components/schema-explorer/ColumnList", () => ({
 // ── Imports after mocks ─────────────────────────────────────────────────────
 
 import { TableItem } from "@/components/schema-explorer/TableItem";
+import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
@@ -366,6 +367,34 @@ describe("TableItem", () => {
       fireEvent.click(within(getByTestId(surface)).getByText("Generate Count Query"));
       expect(onGenerateCount).toHaveBeenCalledWith(["app", "users"]);
       expect(onTableClick).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(["dropdown", "context-menu"])(
+    "the mobile menu draws the refused generators disabled with the sentence (%s)",
+    (surface) => {
+      const onGenerateSelect = mock(() => {});
+      const onGenerateCount = mock(() => {});
+      const { getByTestId } = render(
+        <TableItem
+          table={qualifiedTable}
+          isExpanded={false}
+          onToggle={mock(() => {})}
+          isAdmin={false}
+          capabilities={caps({ queryLanguage: "sql" })}
+          onGenerateSelect={onGenerateSelect}
+          onGenerateCount={onGenerateCount}
+          statementsRefused={SQL_GENERATORS_REFUSED_SENTENCE}
+        />,
+      );
+      const menu = within(getByTestId(surface));
+      for (const label of ["Generate Query", "Generate Count Query"]) {
+        const item = menu.getByText(label).closest('[role="menuitem"]') as HTMLElement;
+        expect(item.textContent).toBe(`${label}${SQL_GENERATORS_REFUSED_SENTENCE}`);
+        fireEvent.click(item);
+      }
+      expect(onGenerateSelect).not.toHaveBeenCalled();
+      expect(onGenerateCount).not.toHaveBeenCalled();
     },
   );
 

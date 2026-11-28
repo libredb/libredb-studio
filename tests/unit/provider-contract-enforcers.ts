@@ -3272,6 +3272,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/hooks/use-tab-manager.test.ts": [
         "an engine whose SQL forms Studio does not run opens no tab, and says why",
       ],
+      "tests/components/object-tree/row-menu.test.tsx": [
+        "Generate Query and Generate Count Query are drawn disabled with Studio's sentence where the engine's statements are refused",
+      ],
+      "tests/components/schema-explorer/TableItem.test.tsx": [
+        "the mobile menu draws the refused generators disabled with the sentence (%s)",
+      ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "an admitted engine is a known type to the server and its connection fields come from its declaration",
         "the library's DatabaseType guard is unchanged",

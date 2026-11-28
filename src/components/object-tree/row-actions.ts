@@ -138,6 +138,13 @@ export interface TreeRowActionHandlers {
    * declared action is drawn.
    */
   readonly onRowAction?: (object: DatabaseObject, actionId: string) => void;
+  /**
+   * Why Studio writes no generated statement for the active engine's objects, or null where it writes them: the
+   * sentence `generatorRefusalFor` (src/lib/query-generators.ts) answers for the engine's catalog entry. Where it is a
+   * sentence, Generate Query and Generate Count Query are still drawn, disabled with it, so the reader learns why rather
+   * than finding the items gone.
+   */
+  readonly statementsRefused?: string | null;
 }
 
 /** One item of a row's menu. `id` is stable and is what a test asserts; `label` is read. */
@@ -145,6 +152,8 @@ export interface TreeRowAction {
   readonly id: string;
   readonly label: string;
   readonly icon: LucideIcon;
+  /** Why the item does nothing, drawn beside it disabled; absent on an item that runs. */
+  readonly refusal?: string;
   run(): void;
 }
 
@@ -199,19 +208,30 @@ function objectActions(
   const actions: TreeRowAction[] = [];
   const isRelation = kind.role === "relation";
 
+  // The two generated statements carry the engine's refusal, where its entry's forms are ones Studio does not run.
+  const refused = handlers.statementsRefused ?? null;
+  const refusal = refused === null ? {} : { refusal: refused };
+
   const select = handlers.onGenerateSelect;
   if (isRelation && select !== undefined) {
     actions.push({
       id: "generate-select",
       label: labels?.generateAction ?? "Generate Query",
       icon: Funnel,
+      ...refusal,
       run: () => select(object),
     });
   }
 
   const count = handlers.onGenerateCount;
   if (isRelation && count !== undefined && offersCountQuery(capabilities)) {
-    actions.push({ id: "generate-count", label: "Generate Count Query", icon: Hash, run: () => count(object) });
+    actions.push({
+      id: "generate-count",
+      label: "Generate Count Query",
+      icon: Hash,
+      ...refusal,
+      run: () => count(object),
+    });
   }
 
   // Profile asks two engine-wide facts rather than a per-kind one: see the note at the top of

@@ -11,6 +11,7 @@ import type { TreeRowActionHandlers } from "@/components/object-tree/row-actions
 import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { TEST_CREATE_TABLE_SPEC } from "../../helpers/mock-provider";
+import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 
 /**
  * The object tree's row menu (U22, #789).
@@ -251,6 +252,52 @@ describe("the row menu is driven by the declaration", () => {
     fireEvent.contextMenu(row(/orders/));
     expect(screen.queryByRole("menu")).toBeNull();
     expect(row(/orders/).hasAttribute("aria-haspopup")).toBe(false);
+  });
+});
+
+describe("the row menu draws refused statements", () => {
+  test("Generate Query and Generate Count Query are drawn disabled with Studio's sentence where the engine's statements are refused", async () => {
+    const onGenerateSelect = mock(() => {});
+    const onGenerateCount = mock(() => {});
+    const onProfileObject = mock(() => {});
+    await openTree([], {
+      onGenerateSelect,
+      onGenerateCount,
+      onProfileObject,
+      statementsRefused: SQL_GENERATORS_REFUSED_SENTENCE,
+    });
+    fireEvent.contextMenu(row(/orders/));
+    const menu = screen.getByRole("menu");
+    for (const name of ["Generate Query", "Generate Count Query"]) {
+      const item = within(menu).getByRole("menuitem", { name });
+      expect(item.getAttribute("aria-disabled")).toBe("true");
+      expect(item.getAttribute("title")).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
+      const described = document.getElementById(item.getAttribute("aria-describedby") ?? "");
+      expect(described?.textContent).toBe(SQL_GENERATORS_REFUSED_SENTENCE);
+      await userEvent.click(item);
+      expect(screen.getByRole("menu")).toBe(menu);
+    }
+    // Enter on a refused item runs nothing either, and keeps the menu open.
+    within(menu).getByRole("menuitem", { name: "Generate Query" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onGenerateSelect).not.toHaveBeenCalled();
+    expect(onGenerateCount).not.toHaveBeenCalled();
+    expect(screen.getByRole("menu")).toBe(menu);
+    // An item the refusal does not cover still runs.
+    const profile = within(menu).getByRole("menuitem", { name: "Profile Table" });
+    expect(profile.getAttribute("aria-disabled")).toBeNull();
+    await userEvent.click(profile);
+    expect(onProfileObject).toHaveBeenCalledWith(objects.table[0]);
+  });
+
+  test("with no refusal the two items are drawn enabled", async () => {
+    await openTree([], { onGenerateSelect: mock(() => {}), onGenerateCount: mock(() => {}), statementsRefused: null });
+    fireEvent.contextMenu(row(/orders/));
+    for (const name of ["Generate Query", "Generate Count Query"]) {
+      const item = within(screen.getByRole("menu")).getByRole("menuitem", { name });
+      expect(item.getAttribute("aria-disabled")).toBeNull();
+      expect(item.getAttribute("title")).toBeNull();
+    }
   });
 });
 

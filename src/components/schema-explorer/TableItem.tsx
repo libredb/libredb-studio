@@ -64,6 +64,12 @@ interface TableItemProps {
   onGenerateCode?: (path: readonly string[]) => void;
   onGenerateTestData?: (path: readonly string[]) => void;
   onOpenMaintenance?: (tab?: "global" | "tables" | "sessions", path?: readonly string[]) => void;
+  /**
+   * Why Studio writes no generated statement for the active engine's objects, or null where it writes them: the sentence
+   * the desktop tree's row menu reads (`TreeRowActionHandlers.statementsRefused`). Where it is a sentence, Generate Query
+   * and Generate Count Query are drawn disabled with it.
+   */
+  statementsRefused?: string | null;
 }
 
 type TableItemCallbacks = Pick<
@@ -88,8 +94,9 @@ interface MenuItemsContext {
   capabilities: TableItemProps["capabilities"];
   isAdmin: boolean;
   callbacks: TableItemCallbacks;
+  statementsRefused: string | null;
   copyToClipboard: (text: string, label: string) => void;
-  Item: React.ComponentType<{ onClick?: () => void; children: React.ReactNode }>;
+  Item: React.ComponentType<{ onClick?: () => void; disabled?: boolean; children: React.ReactNode }>;
   Separator: React.ComponentType;
 }
 
@@ -99,10 +106,16 @@ function renderMenuItems({
   capabilities,
   isAdmin,
   callbacks,
+  statementsRefused,
   copyToClipboard,
   Item,
   Separator,
 }: MenuItemsContext): React.ReactNode {
+  // The engine's refusal of its generated statements, drawn under each of the two items it disables.
+  const refusalLine =
+    statementsRefused === null ? null : (
+      <span className="block text-[0.6875rem] text-muted-foreground">{statementsRefused}</span>
+    );
   // Rows that are derived groupings are not addressable objects: a Redis `user:*`
   // row is this server's summary of a key prefix, so profiling it has no target and
   // the provider answers 400 (#427). Gate on the declared capability, never on
@@ -153,14 +166,26 @@ function renderMenuItems({
         <Play strokeWidth={1.5} className="w-3.5 h-3.5 mr-2 text-hue-green" />
         {labels?.selectAction || "Select Top 50"}
       </Item>
-      <Item onClick={() => callbacks.onGenerateSelect?.(table.path)}>
+      <Item
+        disabled={statementsRefused !== null}
+        onClick={statementsRefused === null ? () => callbacks.onGenerateSelect?.(table.path) : undefined}
+      >
         <Funnel strokeWidth={1.5} className="w-3.5 h-3.5 mr-2 text-hue-blue" />
-        {labels?.generateAction || "Generate Query"}
+        <span>
+          {labels?.generateAction || "Generate Query"}
+          {refusalLine}
+        </span>
       </Item>
       {callbacks.onGenerateCount !== undefined && offersCountQuery(capabilities) && (
-        <Item onClick={() => callbacks.onGenerateCount?.(table.path)}>
+        <Item
+          disabled={statementsRefused !== null}
+          onClick={statementsRefused === null ? () => callbacks.onGenerateCount?.(table.path) : undefined}
+        >
           <Hash strokeWidth={1.5} className="w-3.5 h-3.5 mr-2 text-hue-blue" />
-          {"Generate Count Query"}
+          <span>
+            {"Generate Count Query"}
+            {refusalLine}
+          </span>
         </Item>
       )}
       <Item onClick={() => copyToClipboard(table.name, `${labels?.entityName || "Table"} name`)}>
@@ -262,6 +287,7 @@ export const TableItem = React.memo(function TableItem({
   onGenerateCode,
   onGenerateTestData,
   onOpenMaintenance,
+  statementsRefused = null,
 }: TableItemProps) {
   const copyToClipboard = (text: string, label: string) => {
     // The toast waits for the write to report an outcome (B43). It used to fire in the
@@ -356,6 +382,7 @@ export const TableItem = React.memo(function TableItem({
                     capabilities,
                     isAdmin,
                     callbacks,
+                    statementsRefused,
                     copyToClipboard,
                     Item: DropdownMenuItem,
                     Separator: DropdownMenuSeparator,
@@ -372,6 +399,7 @@ export const TableItem = React.memo(function TableItem({
             capabilities,
             isAdmin,
             callbacks,
+            statementsRefused,
             copyToClipboard,
             Item: ContextMenuItem,
             Separator: ContextMenuSeparator,
