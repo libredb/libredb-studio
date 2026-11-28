@@ -73,8 +73,12 @@ import { cleanup, fireEvent, within } from "@testing-library/react";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { ABSENT_TYPE_SENTENCE, MALFORMED_TYPE_SENTENCE, unknownTypeSentence } from "@/lib/db/type-id";
 import { mockToastError } from "../../helpers/mock-sonner";
+import { randomUUID } from "node:crypto";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { unavailableTypeSentence } from "@/lib/db/type-id-sentences";
 
 const { OperationsTab } = await import("@/components/admin/tabs/OperationsTab");
+const { PLANTED_REFUSAL_CODE, plantedClientCatalog } = await import("../../helpers/planted-client-catalog");
 
 const P: DatabaseConnection = {
   id: "p",
@@ -88,11 +92,13 @@ const P2: DatabaseConnection = { ...P, id: "p2", name: "Billing" };
 const U = { ...P, id: "u", name: "Acme", type: "acmefoo" } as unknown as DatabaseConnection;
 const N = { ...P, id: "n", name: "Untyped", type: undefined } as unknown as DatabaseConnection;
 const M = { ...P, id: "m", name: "Malformed", type: { id: "postgres" } } as unknown as DatabaseConnection;
+/** An engine only a refused package names: neutral, served by no package and named by no bundled engine. */
+const GONE = "acmemongone";
 
-function renderTab(connections: DatabaseConnection[], savedId: string | null = null) {
+function renderTab(connections: DatabaseConnection[], savedId: string | null = null, catalog?: ClientCatalog) {
   listedConnections = connections;
   savedActiveId = savedId;
-  const view = render(<OperationsTab />);
+  const view = render(<OperationsTab />, catalog === undefined ? {} : { catalog });
   // The connection select is the tab's first; the database select draws nothing on a connection that lists none.
   const connectionTrigger = () => view.getAllByRole("combobox")[0];
   const openConnections = () => fireEvent.keyDown(connectionTrigger(), { key: "ArrowDown" });
@@ -321,5 +327,21 @@ describe("the Operations tab and a connection whose type names no provider (FND-
     expect(queryByRole("alertdialog")).toBeNull();
     expect(connectionTrigger().textContent).toContain("Billing");
     expect(maintenanceRuns).toEqual([]);
+  });
+
+  test("a pick of a connection whose engine only refused packages name is refused with the server's sentence, never that no provider is installed", () => {
+    const catalog = plantedClientCatalog([], [GONE]).client;
+    const name = `Acme ${randomUUID()}`;
+    const gone = { ...P, id: "g", name, type: GONE } as unknown as DatabaseConnection;
+    const { openConnections, getByRole, connectionTrigger } = renderTab([gone, P], null, catalog);
+
+    openConnections();
+    fireEvent.keyDown(getByRole("option", { name: new RegExp(`^${name}`) }), { key: "Enter" });
+
+    expect(mockToastError).toHaveBeenCalledWith("Connection unavailable", {
+      description: `${name}: ${unavailableTypeSentence(GONE, [PLANTED_REFUSAL_CODE])}`,
+    });
+    expect(connectionTrigger().textContent).toContain("Orders");
+    expect(handed(metadataConnections)).not.toContain("g");
   });
 });

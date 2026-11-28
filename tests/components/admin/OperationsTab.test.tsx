@@ -138,6 +138,9 @@ import React from "react";
 import { OperationsTab } from "@/components/admin/tabs/OperationsTab";
 import { SNOWFLAKE_MONITORING_LABELS } from "@/lib/db/providers/sql/snowflake/monitoring";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
+import { randomUUID } from "node:crypto";
+import { packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
+import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import {
   SYNTHETIC_ENTITY_CAPABILITIES,
   SYNTHETIC_PREVIEW,
@@ -3566,5 +3569,73 @@ describe("OperationsTab", () => {
     });
     expect(view!.queryByText("Global Operations")).not.toBeNull();
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
+  });
+
+  // =========================================================================
+  // A served provider package's engine, read from its entry in the served catalog
+  // =========================================================================
+
+  /** The planted engine that offers overview, active sessions and table statistics. */
+  const CARDS_ID = "acmeopscards";
+  /** The planted engine whose declaration offers no monitoring panel. */
+  const NONE_ID = "acmemonnone";
+  const offering =
+    (offered: readonly string[]) =>
+    (engine: Record<string, Record<string, unknown>>): void => {
+      const monitoring = engine.facets.monitoring as Record<string, string>;
+      for (const panel of Object.keys(monitoring)) {
+        monitoring[panel] = offered.includes(panel) ? "offered" : "not-offered";
+      }
+    };
+  const plantedCatalog = () =>
+    plantedClientCatalog([CARDS_ID, NONE_ID], [], {
+      [CARDS_ID]: offering(["overview", "activeSessions", "tables"]),
+      [NONE_ID]: offering([]),
+    }).client;
+  /** One saved connection of engine `type`, named with a marker generated at run time, the active one. */
+  const savedConnectionOf = (type: string) => {
+    const connection = { ...connectionOfType(type), id: randomUUID(), name: `acme ${randomUUID()}` };
+    mockConnectionsList = [connection];
+    mockActiveConnectionId = connection.id;
+    return connection;
+  };
+
+  test("a connection of a served package engine is drawn available, with the cards its catalog entry's panels offer", async () => {
+    const connection = savedConnectionOf(CARDS_ID);
+    mockMetadata = { capabilities: packageEngineCapabilities() as unknown as Record<string, unknown> };
+    let view: ReturnType<typeof render>;
+    await act(async () => {
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
+    });
+    expect(view!.queryByText("Connection Unavailable")).toBeNull();
+    expect(view!.queryByText("Sessions (1)")).not.toBeNull();
+    expect(view!.queryByText("Tables (1)")).not.toBeNull();
+    expect(monitoredCalls.some(({ connection: read }) => (read as { id?: string } | null)?.id === connection.id)).toBe(
+      true,
+    );
+  });
+
+  test("a connection whose engine's entry offers no monitoring panel reads no monitoring data and says what it offers", async () => {
+    expect(Object.values(ENGINE_FACETS.s3.monitoring).every((state) => state === "not-offered")).toBe(true);
+    /** Draws a saved connection of engine `type` inside `catalog` (the bundled one when undefined) and checks it. */
+    const readsNothingFor = async (type: string, catalog?: ReturnType<typeof plantedCatalog>) => {
+      savedConnectionOf(type);
+      mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
+      monitoredCalls.length = 0;
+      let view: ReturnType<typeof render>;
+      await act(async () => {
+        view = render(<OperationsTab />, catalog === undefined ? {} : { catalog });
+      });
+      expect([type, view!.queryByText("Connection Unavailable") === null]).toEqual([type, true]);
+      expect([type, monitoredCalls.length > 0]).toEqual([type, true]);
+      expect([type, monitoredCalls.filter(({ connection }) => connection !== null)]).toEqual([type, []]);
+      expect([type, view!.getByTestId("operations-nothing-offered").textContent]).toEqual([
+        type,
+        "This engine offers no maintenance, no session list and no table statistics in LibreDB Studio.",
+      ]);
+      cleanup();
+    };
+    await readsNothingFor("s3");
+    await readsNothingFor(NONE_ID, plantedCatalog());
   });
 });
