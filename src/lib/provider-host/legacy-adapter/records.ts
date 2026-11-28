@@ -15,10 +15,10 @@
  * - `statementGrammar`: its row of Studio's grammar table (`sqlGrammarFor`);
  * - `sqlWriting`: its row of Studio's SQL writing (`sqlWritingFor`), by reference;
  * - `statementLanguageRow`: its row as the one resolver (`statementLanguageRow`) answers it from its declaration's
- *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id: the
- *   row compiled from the data where the declaration states some, else the code row (`typeStatementLanguageRow`). The
- *   row is the one object the browser reads by type, compiled once when that module loads, frozen, and read here once,
- *   when the record is composed;
+ *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id
+ *   (`codeStatementLanguageRow`): the row compiled from the data where the declaration states some, else the code row,
+ *   compiled here, once, when the record is composed, and frozen. The browser compiles its own copy from the engine's
+ *   catalog entry (`engineStatementLanguageRow` in src/lib/db/destructive-commands.ts);
  * - `statementLanguageData`: its declaration's statement language data as projected into
  *   `BUNDLED_STATEMENT_LANGUAGE_DATA`, by reference, null where it states none;
  * - `explainReading`: `"declared"`, the explain value its grammar declares;
@@ -44,7 +44,7 @@
 import type { CredentialWarning } from "@libredb/provider-sdk/manifest";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
 import { CONNECTION_FORM, type FieldRuleSpec } from "@/lib/db/connection-form";
-import { typeStatementLanguageRow } from "@/lib/db/destructive-commands";
+import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
 import {
   BUNDLED_CONNECTION_STRING_ACCEPTED,
@@ -72,6 +72,7 @@ import {
 import type { EngineId, EngineOffers, EngineRecord } from "@/lib/db/server-catalog";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { statementLanguageRow } from "@/lib/db/statement-language-row";
 import type { DatabaseType } from "@/lib/types";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION } from "./identity";
 
@@ -149,7 +150,7 @@ function legacyRecord(id: DatabaseType): EngineRecord {
     grants: legacyEngineGrants(id),
     statementGrammar: sqlGrammarFor(id).grammar,
     sqlWriting: sqlWritingFor(id),
-    statementLanguageRow: typeStatementLanguageRow(id),
+    statementLanguageRow: statementLanguageRow(id, BUNDLED_STATEMENT_LANGUAGE_DATA[id], codeStatementLanguageRow(id)),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",
     maintenance: Object.freeze([...ENGINE_FACETS[id].maintenance]),

@@ -77,7 +77,11 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import type { EngineDeclaration, GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { consoleTextByteLimit, typeStatementLanguageRow } from "@/lib/db/destructive-commands";
+import {
+  codeStatementLanguageRow,
+  consoleTextByteLimit,
+  typeStatementLanguageRow,
+} from "@/lib/db/destructive-commands";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { readingOfRecord, readingOfType } from "@/lib/sql/dangerous-query";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
@@ -537,8 +541,8 @@ describe("one engine record for every engine", () => {
   });
 
   test("an engine record offers no statementVocabulary and no consoleTextBound; its console bound is its statement language row's", () => {
-    // A legacy record holds its type's row, compiled from its declared data or Studio's code row of its id, by
-    // identity, and the gate reads it as the reading of the type.
+    // A legacy record holds its type's row, compiled from its declared data or Studio's code row of its id, and the
+    // gate reads it as the reading of the type: a code row by identity, a compiled row as an equal copy.
     for (const id of declaredIds()) {
       assertDatabaseType(id);
       const type: DatabaseType = id;
@@ -546,13 +550,16 @@ describe("one engine record for every engine", () => {
       expect(engine.offers).not.toHaveProperty("statementVocabulary");
       expect(engine.offers).not.toHaveProperty("consoleTextBound");
       expect([id, engine.statementLanguageRow]).toEqual([id, typeStatementLanguageRow(type)]);
-      expect(engine.statementLanguageRow).toBe(typeStatementLanguageRow(type));
+      if (codeStatementLanguageRow(type) !== null) {
+        expect(engine.statementLanguageRow).toBe(typeStatementLanguageRow(type));
+      }
       expect([id, rowTextByteLimit(engine.statementLanguageRow)]).toEqual([id, consoleTextByteLimit(type)]);
       expect(engine.explainReading).toBe("declared");
       const byRecord = readingOfRecord(engine);
       const byType = readingOfType(type);
       expect(Object.keys(byRecord).sort()).toEqual(Object.keys(byType).sort());
       for (const member of Object.keys(byType) as (keyof typeof byType)[]) {
+        if (member === "row") continue;
         expect([id, member, byRecord[member] === byType[member]]).toEqual([id, member, true]);
       }
     }

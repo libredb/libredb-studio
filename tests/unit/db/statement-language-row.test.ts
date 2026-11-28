@@ -4,7 +4,7 @@ import path from "node:path";
 import { LEGACY_KEY, readGrantRegister } from "@libredb/grant-register";
 import { grantEngineClaims, legacyEngineGrants } from "@/lib/db/claim-grants";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
-import { codeStatementLanguageRow, typeStatementLanguageRow } from "@/lib/db/destructive-commands";
+import { codeStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { BUNDLED_CLAIM_REQUESTS } from "@/lib/db/engine-catalog/claims.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -256,15 +256,14 @@ describe("a statement language row's readers", () => {
     let ran = 0;
     for (const type of stating) {
       const declared = declaredData(type) as NonNullable<StatementLanguageData>;
-      // Studio holds no code row for the engine: its row is compiled from its declaration's data, once, and the
-      // browser's by-type resolver and the legacy record hold the same frozen object.
+      // Studio holds no code row for the engine: its legacy record's row is compiled from its declaration's data, once,
+      // when the record is composed, and frozen.
       expect(codeStatementLanguageRow(type)).toBeNull();
-      const compiled = typeStatementLanguageRow(type);
-      if (compiled === null) throw new Error(`${type} has no statement language row`);
-      expect(typeStatementLanguageRow(type)).toBe(compiled);
       const record = LEGACY_ENGINES.get(type);
       if (record === undefined) throw new Error(`the legacy adapter serves no ${type}`);
-      expect(record.statementLanguageRow).toBe(compiled);
+      const compiled = record.statementLanguageRow;
+      if (compiled === null) throw new Error(`${type} has no statement language row`);
+      expect(LEGACY_ENGINES.get(type)?.statementLanguageRow).toBe(compiled);
       expect(Object.isFrozen(compiled)).toBe(true);
       // The row holds its operations, its reader and its claim, and a bound or a safety analysis opt-out only where the
       // data states one: never a typed confirmation or a refusal, which the data cannot state.

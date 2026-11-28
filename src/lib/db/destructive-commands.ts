@@ -98,8 +98,8 @@ export function codeStatementLanguageRow(databaseType?: DatabaseType): Destructi
 
 /**
  * The row of each type whose declaration states its statement language as data (`BUNDLED_STATEMENT_LANGUAGE_DATA`),
- * compiled by the one resolver (`statementLanguageRow`) once, when this module loads, so every reader, in the browser
- * and in the legacy record, reads the same frozen object and no statement recompiles a row. A type whose declaration
+ * compiled by the one resolver (`statementLanguageRow`) once, when this module loads, so every by-type reader in the
+ * browser reads the same frozen object and no statement recompiles a row. A type whose declaration
  * states data while the table above still holds its code row fails here, by name, when the module loads.
  */
 const DECLARED_ROWS: ReadonlyMap<string, DestructiveVocabulary> = new Map(
@@ -114,7 +114,7 @@ const DECLARED_ROWS: ReadonlyMap<string, DestructiveVocabulary> = new Map(
  * The statement language row the confirmation gate reads for `databaseType` by type, as the one resolver orders it:
  * the row compiled from the statement language data its declaration states (`DECLARED_ROWS`), else Studio's code row,
  * read from the table on each call (`codeStatementLanguageRow`), else null; null for no type at all. The browser reads
- * it by type until it reads the engine's record, and the legacy adapter's record holds the same object. Any other value
+ * it by type until it reads the engine's record, and the legacy adapter's record compiles an equal row. Any other value
  * that is not a type id is refused by name (`typeIdRow`, FND-1).
  *
  * @throws {UnknownProviderError} When `databaseType` is defined and is not a type id.
