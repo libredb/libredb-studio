@@ -30,7 +30,8 @@ mock.module("@/components/ui/dropdown-menu", () => {
 });
 
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, fireEvent, cleanup, screen } from "@testing-library/react";
+import { fireEvent, cleanup, screen } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import React from "react";
 
 import { ConnectionItem } from "@/components/sidebar/ConnectionItem";

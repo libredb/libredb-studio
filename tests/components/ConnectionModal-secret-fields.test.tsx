@@ -1,12 +1,13 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 import { getDBConfig, isFileBased, offersSshTunnel, offersSslPanel } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 /**
  * Every field of the connection dialog that holds a secret or key material keeps the browser's spell checker and
@@ -96,7 +97,7 @@ describe("the connection dialog's secret fields turn spell checking, autocorrect
         fireEvent.click(screen.getByRole("button", { name: "verify-full" }));
         collect(found);
       }
-      if (offersSshTunnel(type)) {
+      if (offersSshTunnel(bundledClientCatalog(), type)) {
         if (!screen.queryByText("Enable SSH Tunnel")) clickIfPresent("SSH Tunnel");
         const enable = screen.getByRole("checkbox", { name: "Enable SSH Tunnel" }) as HTMLInputElement;
         if (!enable.checked) fireEvent.click(enable);

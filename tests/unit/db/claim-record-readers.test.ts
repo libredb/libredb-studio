@@ -15,8 +15,9 @@
  *
  * Studio's review of the agent readings is the register's legacy rows' `agentReadings`, which only the grant reader
  * loads. The member is still held by member rather than by name, a request's or a grant table's alike: no module but
- * the grant reader, the claim projection, which reads each declaration's request and never Studio's row, and the agent
- * readers of an engine record's grant, which read the grant the grant reader answers, reads a member named
+ * the grant reader, the claim projection, which reads each declaration's request and never Studio's row, and the
+ * readers of an engine record's grant, the agent's and the client catalog's composer, which read the grant the grant
+ * reader answers, reads a member named
  * `agentReadings`, by a property access, a string element access or a binding pattern key, whatever the object. Each
  * reader of the record's grant is listed by path rather than passed over by the shape of its read, so a new module that
  * reads the grant is refused until it is reviewed and listed. An object literal key and a type member key of that name are no read, so the generated requests and their
@@ -104,7 +105,9 @@ const AGENT_READINGS_READERS: Readonly<Record<string, string>> = {
   "src/lib/db/engine-catalog/projection.ts":
     "the claim projection, which reads each declaration's request and never Studio's row, a CLAIM_READERS entry of tests/unit/db/engine-declaration-readers.test.ts",
   "src/lib/agent/agent-manifest.ts":
-    "reads a legacy engine's grant, `legacyEngineGrants(...).agentReadings`, and an agent engine's `grants.agentReadings`, which the grant reader answers",
+    "reads an agent engine's grant, `grants.agentReadings`, an engine record's or a catalog entry's, which the grant reader answers",
+  "src/lib/catalog/client-catalog-of.ts":
+    "copies the engine record's grant, `grants.agentReadings`, into the client catalog the browser reads, which the grant reader answers",
   "src/lib/agent/run-ledger-ids.ts":
     "reads the engine record's grant, `servedEngineRecord(...).grants.agentReadings`, which the grant reader answers",
   "src/lib/agent/tools.ts":
@@ -348,11 +351,11 @@ describe("the claim record readers", () => {
       ),
     ).toEqual([]);
     // Vacuity: the parse reads the grant reader's named imports, the generated claim requests among them, and each
-    // module's exported names, the grant reader's own projections among them.
+    // module's exported names, the grant reader's own register among them.
     expect(imported).toContain("BUNDLED_CLAIM_REQUESTS");
     const grantReaderModule = modules.find((file) => file.path === GRANT_READER);
     if (grantReaderModule === undefined) throw new Error(`${GRANT_READER} is not among the modules read`);
-    expect(exportsName(grantReaderModule, "GRANTED_WRITE_REACH")).toBe(true);
+    expect(exportsName(grantReaderModule, "STUDIO_GRANT_REGISTER")).toBe(true);
     expect(
       importedNames({ path: "src/lib/a.ts", text: 'import { WRITE_REACH as reach } from "./compatibility";' }),
     ).toEqual(["WRITE_REACH"]);

@@ -19,7 +19,6 @@ export interface InventoryEntry {
   readonly destination: string;
 }
 
-const CLAIM_GRANTS_MODULE = "src/lib/db/claim-grants.ts";
 const COMPATIBILITY = "src/lib/db/compatibility.ts";
 const CONNECTION_FIELDS_MODULE = "src/lib/db/connection-fields.ts";
 const CONNECTION_MODULE = "src/lib/db/engine-catalog/connection.generated.ts";
@@ -65,8 +64,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
     name: "DB_UI_CONFIG",
     destination: "planned segment: presentation, the icon as an SVG asset and the colour",
   },
-  { module: CLAIM_GRANTS_MODULE, name: "GRANTED_SSH_TUNNEL_REFUSAL", destination: GRANTED_DESTINATION },
-  { module: CLAIM_GRANTS_MODULE, name: "GRANTED_WRITE_REACH", destination: GRANTED_DESTINATION },
   {
     module: COMPATIBILITY,
     name: "READS_TRUST_MATERIAL",

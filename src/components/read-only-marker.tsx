@@ -1,20 +1,24 @@
 import { LockKeyhole } from "lucide-react";
-import { GRANTED_WRITE_REACH } from "@/lib/db/claim-grants";
-import { typeIdRow } from "@/lib/db/type-id";
+import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
- * Whether a connection carries the marker: its `readOnly` is true, or its engine's `GRANTED_WRITE_REACH` is
- * `none`, where Studio has no write path at all. The connection form does not write `readOnly` on such
- * an engine, so the record answers for it, and no engine is named here.
+ * Whether a connection carries the marker: its `readOnly` is true, or the write reach Studio grants its engine, read
+ * from the engine's entry in the page's engine catalog (`grants.writeReach`), is `none`, where Studio has no write path
+ * at all. The connection form does not write `readOnly` on such an engine, so the record answers for it, and no engine
+ * is named here.
  *
- * The engine's row is read first, through `typeIdRow` (FND-1), so a type outside the `DatabaseType` union is refused
- * by name with `UnknownProviderError` whatever the record's `readOnly` says, never read as an engine with a write path.
+ * The engine's entry is read first, through `servedEngine`, so a type the catalog does not serve is refused by name
+ * whatever the record's `readOnly` says, never read as an engine with a write path.
  *
- * @throws {UnknownProviderError} When the type is absent, not text, or names no provider.
+ * @throws {UnknownProviderError} When the type is absent, not text, or names no engine the catalog serves.
+ * @throws {ProviderUnavailableError} When the type names an engine only refused packages name.
  */
-export function showsReadOnlyMarker(connection: Pick<DatabaseConnection, "type" | "readOnly">): boolean {
-  const reach = typeIdRow(GRANTED_WRITE_REACH, connection.type);
+export function showsReadOnlyMarker(
+  catalog: ClientCatalog,
+  connection: Pick<DatabaseConnection, "type" | "readOnly">,
+): boolean {
+  const reach = servedEngine(catalog, connection.type).grants.writeReach;
   return connection.readOnly === true || reach === "none";
 }
 

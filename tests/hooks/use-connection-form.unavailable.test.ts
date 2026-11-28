@@ -1,7 +1,7 @@
 import "../setup-dom";
 
 import { describe, test, expect, mock } from "bun:test";
-import { renderHook } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
 import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/connection-form";

@@ -3,7 +3,8 @@ import { mockRouterPush } from "../../helpers/mock-navigation";
 
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, render, fireEvent, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { mockToastError } from "../../helpers/mock-sonner";
 
 // The insecure-context harness, as in tests/components/copy-button.test.tsx: an absent

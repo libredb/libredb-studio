@@ -27,7 +27,7 @@ import { describeAgentCapability } from "@/lib/agent/capability-labels";
   variant says whether its answer may be handed over. It gates nothing: the refusal is
   the route's, and this is a notice about it.
 */
-import { type AgentStatementLanguageId, agentVariant, legacyAgentEngine } from "@/lib/agent/agent-manifest";
+import { type AgentStatementLanguageId, agentVariant } from "@/lib/agent/agent-manifest";
 import {
   AGENT_MAX_OBJECTIVE_LENGTH,
   AGENT_REPORT_RESERVE_MS,
@@ -42,6 +42,8 @@ import { BUNDLED_CLIENT_PACKS, grantedAgentStatementLanguage } from "@/lib/agent
   beside the posture that quotes it.
 */
 import { agentPosture } from "@/lib/agent/posture";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import {
   DEFAULT_AGENT_WORKFLOW_TYPE,
   type AgentChartSpec,
@@ -834,6 +836,8 @@ export const AgentRail = React.memo(function AgentRail({
   onShowArtifact,
   prefill = null,
 }: AgentRailProps) {
+  // The page's engine catalog: the connection's engine's agent grants are read from its entry.
+  const engineCatalog = useEngineCatalog();
   // Everything below asks only "is there an id"; the reason is read once, where the
   // caveat is written.
   const connectionId = connection?.id ?? null;
@@ -1140,7 +1144,7 @@ export const AgentRail = React.memo(function AgentRail({
     const language =
       connectionType === null
         ? "sql"
-        : grantedAgentStatementLanguage(legacyAgentEngine(connectionType), BUNDLED_CLIENT_PACKS);
+        : grantedAgentStatementLanguage(servedEngine(engineCatalog, connectionType), BUNDLED_CLIENT_PACKS);
     const offered =
       mode === "agent" &&
       language !== null &&
@@ -1903,6 +1907,7 @@ export const AgentRail = React.memo(function AgentRail({
     run.openedOn !== null && run.openedOn === connectionId ? connectionRefusalSentence(run.timeline) : null;
   const selectionPosture = agentPosture({
     mode,
+    catalog: engineCatalog,
     engine: connectionType,
     engineLabel,
     // The standing step's tick, and OFF otherwise: nothing has been consented to for a
@@ -1927,7 +1932,9 @@ export const AgentRail = React.memo(function AgentRail({
     state, which is what is true.
   */
   const engineUnsupported =
-    mode === "agent" && connectionType !== null && legacyAgentEngine(connectionType).grants.statementLanguage === null;
+    mode === "agent" &&
+    connectionType !== null &&
+    servedEngine(engineCatalog, connectionType).grants.statementLanguage === null;
 
   /*
     Whether the amber card above is ALREADY saying what the refused start would say, which

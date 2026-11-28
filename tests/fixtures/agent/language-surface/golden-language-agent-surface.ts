@@ -26,12 +26,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createLocalWorld } from "@workflow/world-local";
-import {
-  AGENT_LANGUAGE_COPY,
-  legacyAgentEngine,
-  persistedRunFacts,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { AGENT_LANGUAGE_COPY, persistedRunFacts, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
@@ -39,6 +35,7 @@ import { verifyRunGoal } from "@/lib/agent/goal-verifier";
 import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { DATABASE_TOOL_HANDLERS, runInvestigation } from "@/lib/agent/investigation";
 import { agentPosture, autoExecuteTerms } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { promptedToolContract } from "@/lib/agent/prompted-tools";
 import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
@@ -392,8 +389,20 @@ function postures() {
     ENGINES.map((engine) => [
       engine,
       {
-        reads: agentPosture({ mode: "agent", engine, engineLabel: engine, handover: false }),
-        widened: agentPosture({ mode: "agent", engine, engineLabel: engine, handover: true }),
+        reads: agentPosture({
+          catalog: bundledClientCatalog(),
+          mode: "agent",
+          engine,
+          engineLabel: engine,
+          handover: false,
+        }),
+        widened: agentPosture({
+          catalog: bundledClientCatalog(),
+          mode: "agent",
+          engine,
+          engineLabel: engine,
+          handover: true,
+        }),
       },
     ]),
   );

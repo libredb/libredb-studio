@@ -24,7 +24,11 @@ import {
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { connectionTypeRefusal, typeIdRefusal } from "@/lib/db/type-id";
-import { UNTYPED_CAPABILITIES_SENTENCE } from "@/lib/db/type-id-sentences";
+import {
+  UNTYPED_CAPABILITIES_SENTENCE,
+  unavailableTypeSentence,
+  unknownTypeSentence,
+} from "@/lib/db/type-id-sentences";
 import { EngineCatalogOutsideProviderError, EngineCatalogValue, useEngineCatalog } from "@/hooks/use-client-catalog";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
@@ -218,6 +222,54 @@ describe("client catalog store", () => {
       expect((thrown as Error).message).toContain("GET /api/engines");
       expect((thrown as Error).message).toContain(reason);
     }
+  });
+
+  test("servedEngine refuses each value the catalog does not serve with the error the server raises for it, an unavailable one naming no package", () => {
+    const planted = plantedClientCatalog(["acmestoreone"], ["acmestoregone"]);
+    const catalog = planted.client;
+    for (const engine of catalog.engines) expect(servedEngine(catalog, engine.id)).toBe(engine);
+
+    installServerCatalog(planted.server);
+    for (const value of [...refusedValues(), "acmestoregone"]) {
+      let browser: unknown;
+      let server: unknown;
+      try {
+        servedEngine(catalog, value);
+      } catch (error) {
+        browser = error;
+      }
+      try {
+        servedEngineRecord(value);
+      } catch (error) {
+        server = error;
+      }
+      expect(server).toBeInstanceOf(Error);
+      expect([value, (browser as Error)?.constructor]).toEqual([value, (server as Error).constructor]);
+      expect([value, browser]).toStrictEqual([value, server]);
+    }
+
+    const refused = (() => {
+      try {
+        servedEngine(catalog, "acmestoregone");
+      } catch (error) {
+        return error;
+      }
+      throw new Error("servedEngine answered an unavailable id");
+    })();
+    expect(refused).toBeInstanceOf(ProviderUnavailableError);
+    const unavailable = refused as ProviderUnavailableError;
+    expect([unavailable.typeId, unavailable.codes, unavailable.message]).toEqual([
+      "acmestoregone",
+      [PLANTED_REFUSAL_CODE],
+      unavailableTypeSentence("acmestoregone", [PLANTED_REFUSAL_CODE]),
+    ]);
+    const [package_] = planted.refused;
+    if (package_ === undefined) throw new Error("the planted catalog refused no package");
+    expect(unavailable.message).not.toContain(package_.name);
+
+    const unknown = `acme-${randomUUID()}`;
+    expect(() => servedEngine(catalog, unknown)).toThrow(UnknownProviderError);
+    expect(() => servedEngine(catalog, unknown)).toThrow(unknownTypeSentence(unknown));
   });
 
   test("the hook refuses by name outside a provider", () => {

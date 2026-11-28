@@ -16,6 +16,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { summarizeWriteReach } from "@/lib/db/write-reach";
 import { OXIA_DEFAULT_PORT } from "@/lib/languages/oxiacli/constants";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 
 const writeReach = legacyRegisterTable("writeReach");
 
@@ -163,7 +164,7 @@ describe("the capabilities and the write reach", () => {
     expect(legacyEngineGrants("oxia").readOnlyEnforced).toBe(
       summarizeWriteReach(provider.getCapabilities().writeReach) !== "open",
     );
-    expect(offersSshTunnel("oxia")).toBe(true);
+    expect(offersSshTunnel(bundledClientCatalog(), "oxia")).toBe(true);
     expect(hostUriSchemes("oxia")).toEqual([]);
   });
 });

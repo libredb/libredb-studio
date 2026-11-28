@@ -22,7 +22,7 @@ const EngineCatalogContext = createContext<ClientCatalog | null>(null);
 export class EngineCatalogOutsideProviderError extends Error {
   constructor() {
     super(
-      "useEngineCatalog was called outside an engine catalog provider: Studio's authenticated pages render EngineCatalogProvider and the published StudioWorkspace renders the library's catalog, so this is a defect of the calling component's place.",
+      "useEngineCatalog was called outside an engine catalog provider: Studio's authenticated pages render EngineCatalogProvider and the published StudioWorkspace and each published component that reads the catalog render the library's catalog, so this is a defect of the calling component's place.",
     );
     this.name = "EngineCatalogOutsideProviderError";
   }

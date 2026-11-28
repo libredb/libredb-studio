@@ -104,8 +104,8 @@ function expectNotReviewed(error: unknown, type: DatabaseType): void {
 describe("an engine the review record does not list, though its provider implements queryReadOnly", () => {
   test("the record this process reads is the shipped one without SQLite", async () => {
     // The shipped grant register grants SQLite, so the installed engine record's false grant is this file's narrowing.
-    const { GRANTED_AGENT_EXECUTION_ENGINES } = await import("@/lib/db/claim-grants");
-    expect(GRANTED_AGENT_EXECUTION_ENGINES).toContain("sqlite");
+    const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
+    expect(legacyEngineGrants("sqlite").agentExecution).toBe(true);
     expect(serverCatalogInstalled()).toBe(true);
     expect(servedEngineRecord("sqlite").grants.agentExecution).toBe(false);
     expect(servedEngineRecord("postgres").grants.agentExecution).toBe(true);

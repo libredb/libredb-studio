@@ -3,6 +3,7 @@
 import React, { useId, useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import type { AgentRunMode } from "@/lib/agent/types";
 import type { DatabaseType } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -14,7 +15,7 @@ import { cn } from "@/lib/utils";
  * It renders `src/lib/agent/posture.ts` and decides nothing. That split is the point — the
  * posture module owns every claim and every derived figure, this component owns the palette
  * and the popover — so a restyle here cannot change what the rail asserts, and a change to
- * `GRANTED_AGENT_EXECUTION_ENGINES` or to a policy row reaches this surface without a class being
+ * an engine's agent grants in the engine catalog or to a policy row reaches this surface without a class being
  * touched. Nothing below writes a sentence of its own; grep this file for a full stop
  * outside a comment and you will not find one.
  *
@@ -77,7 +78,8 @@ const TONE_PILL: Readonly<Record<AgentPostureTone, string>> = Object.freeze({
 } satisfies Record<AgentPostureTone, string>);
 
 export function SafetyStrip({ mode, engine, engineLabel, handover, refusedHere = null }: SafetyStripProps) {
-  const posture = agentPosture({ mode, engine, engineLabel, handover, refusedHere });
+  const engineCatalog = useEngineCatalog();
+  const posture = agentPosture({ mode, catalog: engineCatalog, engine, engineLabel, handover, refusedHere });
   const [open, setOpen] = useState(false);
   /*
     The description's id, and the ⓘ's `aria-controls` target. From `useId` rather than a

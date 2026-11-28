@@ -205,7 +205,7 @@ The login page follows the app's premium dark aesthetic:
 | `src/components/login/wire-compatible-line.tsx` | Wire-compatible engine line, both surfaces, from the names the page's server component reads from `WIRE_COMPATIBLE_ENGINES` |
 | `src/lib/db-showcase.ts` | Showcase order and the derived engine list |
 | `src/lib/distribution/channels.generated.ts` | Generated live-channel list (`bun run channels:showcase`) |
-| `src/lib/db/claim-grants.ts` | The engines the agent card may claim execution on (`GRANTED_AGENT_EXECUTION_ENGINES`) |
+| `src/lib/catalog/served-client-catalog.ts` | The count of engines the agent card may claim execution on (`loginCatalogFacts`, each served record's `grants.agentExecution`) |
 | `tests/components/LoginPage.test.tsx` | Component tests — rendering, form submission, OIDC mode, the TOTP step, and the pinned agent claim |
 | `e2e/login.spec.ts` | Browser assertions that both showcase blocks render every derived entry, desktop and mobile |
 
@@ -230,7 +230,7 @@ The login page follows the app's premium dark aesthetic:
 Edit the `features` array and hero text in `login-form.tsx`. Every count and every
 product name in those cards is **derived**, not written: the engine count is
 `listShowcaseDatabases().length`, the channel count is `LIVE_CHANNELS.length`, and the
-agent card's sentence counts the engines in `GRANTED_AGENT_EXECUTION_ENGINES`. Issue #425 exists
+agent card's sentence counts the served engines whose grants hold agent execution. Issue #425 exists
 because the previous copy typed those answers by hand and stopped tracking the product
 three providers and two dozen channels later, so re-introducing a literal here is the one
 edit this page asks you not to make. Change the wording around the values freely.

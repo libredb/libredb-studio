@@ -1,8 +1,9 @@
 /**
  * Each agent mode gate the browser reads answers Studio's grant of its claim, never Studio's review record of it
- * (docs/providers/CONTRACT.md, clause M-83): the agent posture and workflow availability read the granted statement
- * language, and the operations requirement reads the granted agent readings, each from the legacy engine's grants
- * (`legacyEngineGrants`, through `legacyAgentEngine`), which the browser reads by type until M7. The engine pack
+ * (docs/providers/CONTRACT.md, clause M-83): the agent posture reads the granted statement language from the engine's
+ * entry in the browser's engine catalog, whose grants the client catalog copies from each legacy record's grants
+ * (`legacyEngineGrants`), and workflow availability and the operations requirement read the granted statement language
+ * and agent readings from the tests' legacy availability engine (`legacyAgentEngine`), the same grants. The engine pack
  * resolver, the readings `inspect_operations` offers, the run ledger's reading check and the MCP served set and arms
  * read the engine record's grant instead, held by tests/unit/lib/agent/record-grant-readers.test.ts and
  * tests/unit/mcp/record-grant-readers.test.ts.
@@ -31,7 +32,9 @@ mock.module("@/lib/db/claim-grants", () => ({
 
 const { legacyRegisterTable } = await import("../helpers/legacy-register");
 const { agentPosture } = await import("@/lib/agent/posture");
-const { legacyAgentEngine, operationsWorkflowOpens, workflowAvailability } = await import("@/lib/agent/agent-manifest");
+const { operationsWorkflowOpens, workflowAvailability } = await import("@/lib/agent/agent-manifest");
+const { legacyAgentEngine } = await import("../helpers/legacy-agent-engine");
+const { bundledClientCatalog } = await import("../helpers/engine-catalog");
 
 describe("the agent mode gates", () => {
   test("each agent mode gate answers Studio's grant of its claim, not the record", () => {
@@ -42,9 +45,15 @@ describe("the agent mode gates", () => {
 
     // The posture is the unsupported one, availability refuses the language postgres still requests as not reviewed,
     // and plan mode persists no language.
-    expect(agentPosture({ mode: "agent", engine: "postgres", engineLabel: "PostgreSQL", handover: false }).title).toBe(
-      "Agent mode has no read-only statement path on PostgreSQL",
-    );
+    expect(
+      agentPosture({
+        catalog: bundledClientCatalog(),
+        mode: "agent",
+        engine: "postgres",
+        engineLabel: "PostgreSQL",
+        handover: false,
+      }).title,
+    ).toBe("Agent mode has no read-only statement path on PostgreSQL");
     expect(workflowAvailability("agent", "data-analysis", legacyAgentEngine("postgres"))).toEqual({
       open: false,
       cause: "not-reviewed",

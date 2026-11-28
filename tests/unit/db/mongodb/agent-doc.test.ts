@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "@/lib/agent/agent-manifest";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
@@ -131,7 +132,13 @@ describe("the section's refusals end in the run reasons the runtime records", ()
 
 describe("the posture table carries the mongo reads arm in the words the strip renders", () => {
   test("its row names the boundary the qualifier names", () => {
-    const posture = agentPosture({ mode: "agent", engine: "mongodb", engineLabel: "MongoDB", handover: false });
+    const posture = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "mongodb",
+      engineLabel: "MongoDB",
+      handover: false,
+    });
     const boundary = posture.qualifier.split(", ").at(-1) ?? "";
     expect(boundary).toContain("server");
     const row = AGENT_DOC.split("\n").find((line) => line.startsWith("| `reads`") && line.includes(`*${boundary}*`));

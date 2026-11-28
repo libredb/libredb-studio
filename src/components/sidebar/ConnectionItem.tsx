@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ReadOnlyMarker, showsReadOnlyMarker } from "@/components/read-only-marker";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { cn } from "@/lib/utils";
 
 const NO_GROUPS: { id: string; name: string }[] = [];
@@ -77,6 +78,7 @@ export const ConnectionItem = React.memo(function ConnectionItem({
   // says why it cannot be opened.
   const refusal = typeIdRefusal(conn.type);
   const unavailable = refusal !== null;
+  const engineCatalog = useEngineCatalog();
   return (
     <div
       // A real `<button>` cannot wrap the edit/duplicate/delete buttons below (nested
@@ -188,7 +190,7 @@ export const ConnectionItem = React.memo(function ConnectionItem({
             <Star strokeWidth={1.5} className={cn("w-3 h-3", isFavorite && "fill-current")} />
           </button>
         )}
-        {!unavailable && showsReadOnlyMarker(conn) && <ReadOnlyMarker compact />}
+        {!unavailable && showsReadOnlyMarker(engineCatalog, conn) && <ReadOnlyMarker compact />}
         {onMoveToGroup && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

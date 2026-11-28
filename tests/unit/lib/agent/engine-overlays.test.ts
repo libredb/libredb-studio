@@ -1,4 +1,4 @@
-import { legacyAgentEngine } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { existsSync } from "node:fs";

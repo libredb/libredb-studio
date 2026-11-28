@@ -2,7 +2,8 @@ import "../../setup-dom";
 
 import React from "react";
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent } from "@testing-library/react";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { SafetyStrip } from "@/components/agent/SafetyStrip";
 import { type AgentPosture, type AgentPostureTone, agentPosture } from "@/lib/agent/posture";
 import { getDBConfig } from "@/lib/db-ui-config";
@@ -59,6 +60,7 @@ const labelFor = (engine: DatabaseType | null): string => (engine === null ? "" 
 
 const postureFor = (input: StripCase): AgentPosture =>
   agentPosture({
+    catalog: bundledClientCatalog(),
     mode: input.mode,
     engine: input.engine,
     engineLabel: labelFor(input.engine),

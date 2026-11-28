@@ -23,7 +23,7 @@
  *   any other request leaves the engine refused at every open with `UNGRANTED_SINGLE_WRITER_FILE_SENTENCE`, which the
  *   engine's `ungrantedRefusals` holds and the open check's `assertClaimsGranted` raises before anything is touched.
  * - `agentCredentialForm`, unordered: the row where the request equals it, the record's null row read as `pair`, and
- *   `none` otherwise or where no row exists. The granted table keeps the record's vocabulary, null for the pair.
+ *   `none` otherwise or where no row exists. The grant keeps the record's vocabulary, null for the pair.
  * - `maskingExemptColumns`, unordered: the row where the request equals it, column pattern and reason, and null
  *   otherwise or where no row exists.
  * - `connection.opensLocalFile`, restrictive when true: true where the request or the row is, or no row exists.
@@ -37,7 +37,7 @@
  *   only on such an engine, restrictive when false, true only where the request and the row both are.
  * - `connection.sshTunnel`, restrictive as a refusal: a request that refuses keeps its own sentence, an offered request
  *   takes the row's sentence, or null where the row offers one, and takes `UNGRANTED_SSH_TUNNEL_SENTENCE`, core's own,
- *   where no row exists. The granted table keeps the record's vocabulary, the sentence or null.
+ *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
  * - `connection.agentCredential`, unordered: the row where the request equals it, form and superseding fields in order,
  *   and null otherwise or where no row exists.
  * - `agent.statementLanguage`, unordered: the row where the request equals it and the row reviewed the engine's
@@ -97,14 +97,13 @@
  * M-52, M-53 and M-83). A register its schema or its code rules refuse fails this module's load, in the browser as on
  * the server. Studio's review of whether an engine's connections serve one session and whether agent mode executes
  * statements on it, two host facts no declaration requests, is the same legacy rows' `servesOneSession` and
- * `agentExecution`, which each engine's grants carry, and the second is also answered as a list,
- * `GRANTED_AGENT_EXECUTION_ENGINES`; no claim is granted from them. tests/unit/db/claim-record-readers.test.ts holds
+ * `agentExecution`, which each engine's grants carry; no claim is granted from them. tests/unit/db/claim-record-readers.test.ts holds
  * that no other module of Studio's source loads the register, that none but the claim projection and the listed
  * readers of an engine record's grant reads a member named `agentReadings`, that none but the claim projection and the
  * catalog generator reads a member named `commandShaped` and none but this module and the catalog read's admission one
  * named `catalogReadCommandShaped`, and
  * tests/unit/db/engine-declaration-readers.test.ts that no other module reads a request. For every engine Studio ships
- * each request is its review row, so each granted table equals that row there.
+ * each request is its review row, so each grant equals that row there.
  *
  * A built provider's own declaration of its write reach, its file-access posture, a single-writer file, its agent
  * credential form, its masking exemption or its catalog sessions reaches no gate (clause M-57): each gate reads the
@@ -114,11 +113,12 @@
  *
  * Each legacy engine's grants are granted once, when this module loads, from its bundled request and its legacy row,
  * and read through `legacyEngineGrants`, which every legacy record holds and the browser's confirmation gate reads by
- * id, until M7; the tables below are cut from them for the browser modules that still read a table, until M7. The
- * server catalog's composer grants an admitted provider
+ * id, until M7. The browser reads every other grant from the engine's entry in the page's engine catalog
+ * (src/lib/catalog/client-catalog.ts), never from this module. The server catalog's composer grants an admitted provider
  * package's engine through the same `grantEngineClaims`. The module holds literals, generated data and the register's
- * rows only, and the register's reader compiles no code, so the browser's readers, the read-only marker, the
- * connection form and the agent rail, load it as they load the records.
+ * rows only, and the register's reader compiles no code, so the two browser modules that still load it, the
+ * confirmation gate and the published library's records (src/lib/provider-host/legacy-adapter/records.ts, composed when the
+ * library's bundle loads), load it as they load the records.
  */
 import type {
   AgentCredentialFormClaim,
@@ -705,12 +705,6 @@ function grantEngine(
   };
 }
 
-/** The members of `ClaimGrants` a browser module reads as a table, in the order their tables are built. */
-const GRANT_MEMBERS = ["writeReach", "sshTunnel"] as const;
-
-/** The tables of the members of `GRANT_MEMBERS`. */
-type BrowserGrantTables<K extends string> = Pick<ClaimGrants<K>, (typeof GRANT_MEMBERS)[number]>;
-
 /**
  * The SQL text claims of one engine as `grantEngineClaims` reads them, each checked against its claim's vocabulary:
  * `readsSqlText`, `confirmExemptForms` (`sqlText.grammar.confirmExemptForms`) and `redaction` as the declaration
@@ -820,6 +814,26 @@ function grantSqlText(
 export type EngineGrants = EngineGrant & {
   readonly ownWords: RegisterGrants["ownWords"];
   readonly servesOneSession: string | null;
+  /**
+   * Studio's grant of agent execution: whether agent mode executes statements on the engine itself. Every agent and MCP
+   * statement gate reads it at run time, and an engine it does not grant is refused by name whatever its provider
+   * implements: the start of a statement-sending agent run (`workflowAvailability`, src/lib/agent/agent-manifest.ts),
+   * the factory's `agent-read-only` and `agent-handover` acquisition and the core read path every agent, hand-over and
+   * MCP read-only statement passes (`runReadOnlyReading`; plan mode's statistics read under `agent-operations` does
+   * not), both through `assertStatementsReviewed` (src/lib/db/statement-review.ts, `PROFILE_ENGINE_NOT_REVIEWED`), and
+   * MCP's served set (src/lib/mcp/tools/served-engines.ts). A provider's read-only statement path is a second
+   * precondition, required and never enough: a granted engine whose provider has no `queryReadOnly` is still refused
+   * `PROFILE_UNSUPPORTED_BY_PROVIDER`. Each engine's boundary is its row's `reasons.agentExecution` note, where one is
+   * written, and tests/unit/lib/agent/engine-support.test.ts holds the first-party providers to the rows in both
+   * directions.
+   *
+   * Two things it deliberately does not say, because copy that compresses them overclaims (docs/AGENT.md, the "Agent
+   * mode requires" paragraph): plan mode opens on every engine and runs no statement of the model's anywhere, and the
+   * `operations` workflow opens without it in both modes, on every engine whose grants hold a curated reading
+   * (`agentReadings`), because it composes no SQL. On an engine whose catalog read is a composed statement, both send
+   * their grounding read under `agent-read-only`, so it passes this grant like any other statement; off the grant that
+   * acquisition is refused and both run ungrounded. The browser reads it from the engine's entry in its engine catalog.
+   */
   readonly agentExecution: boolean;
   readonly requestsStatementLanguage: boolean;
   readonly redaction: RegisterRedaction;
@@ -983,89 +997,3 @@ export function legacyEngineGrants(id: string): EngineGrants {
   }
   return grants;
 }
-
-/**
- * Member by member over `GRANT_MEMBERS`, the grants of each engine of `engines`, `grantsOf` answering each, transposed
- * into one frozen table per member keyed by `engines` in their order: the tables below, cut from the legacy engines'
- * grants for the browser modules that read a table until M7.
- */
-function grantTables<K extends string>(
-  engines: readonly K[],
-  grantsOf: (engine: K) => EngineGrants,
-): BrowserGrantTables<K> {
-  const grants = engines.map((engine) => [engine, grantsOf(engine)] as const);
-  return Object.freeze(
-    Object.fromEntries(
-      GRANT_MEMBERS.map((member) => [
-        member,
-        Object.freeze(Object.fromEntries(grants.map(([engine, grant]) => [engine, grant[member]]))),
-      ]),
-    ),
-  ) as unknown as BrowserGrantTables<K>;
-}
-
-/** Studio's grant of every legacy engine's claims a browser module reads, as one table per member. */
-const BUNDLED_GRANTS = grantTables(SHIPPED_DATABASE_TYPES, legacyEngineGrants);
-
-/**
- * Studio's grant of `policy.writeReach`, which the connection form reads before a provider exists; the seed schema
- * reads the engine record's `grants.writeReach`. It is no MCP criterion and no MCP code reads it
- * (tests/unit/mcp/no-write-reach.test.ts): whether a machine client may read an engine is the grant of `mcp.exposable`,
- * whatever the engine's write reach.
- */
-export const GRANTED_WRITE_REACH: Readonly<Record<DatabaseType, WriteReach>> = BUNDLED_GRANTS.writeReach;
-
-/**
- * Studio's grant of `connection.sshTunnel`, in the record's vocabulary: the sentence a tunnel that is on is refused
- * with, or null where the engine takes one. The connection dialog reads it; core's tunnel decision and the provider's
- * fields read an engine's record's `grants.sshTunnel`. Core decides a tunnel in `decideTunnel` (./tunnel-decision) on
- * every entry point before any cache lookup, bastion dial or provider build, so no provider refuses a tunnel itself,
- * and the dialog offers the SSH panel, and writes `sshTunnel`, exactly where the grant is null, so the dialog and core
- * cannot disagree. No review row's sentence quotes a value of the connection.
- */
-export const GRANTED_SSH_TUNNEL_REFUSAL: Readonly<Record<DatabaseType, string | null>> = BUNDLED_GRANTS.sshTunnel;
-
-/**
- * Studio's grant of agent execution: the engines on which **agent mode** executes statements itself, Studio's review of
- * the engines agent and MCP statements run on, in catalog order. It is each legacy row's `agentExecution` member of
- * the grant register, a host fact no declaration requests, so no claim is granted from it and an engine with no
- * legacy row is not on it.
- *
- * Every agent and MCP statement gate reads the same grant at run time, and an engine it does not grant is refused by
- * name, whatever its provider implements: the start of a statement-sending agent run (`workflowAvailability`,
- * `src/lib/agent/agent-manifest.ts`), the factory's `agent-read-only` and `agent-handover` acquisition
- * and the core read path every agent, hand-over and MCP read-only statement passes (`runReadOnlyReading`; plan mode's
- * statistics read under `agent-operations` does not), both through `assertStatementsReviewed`
- * (`src/lib/db/statement-review.ts`, `PROFILE_ENGINE_NOT_REVIEWED`), and MCP's served set
- * (`src/lib/mcp/tools/served-engines.ts`) read the engine record's `grants.agentExecution`. A provider's read-only
- * statement path is a second precondition, required and never enough: an engine on the list whose provider has no
- * `queryReadOnly` is still refused `PROFILE_UNSUPPORTED_BY_PROVIDER`, never served `query()`.
- *
- * The engines do not draw the boundary the same way, and the list deliberately says nothing about that: each listed
- * engine's boundary is its legacy row's `reasons.agentExecution` note, where one is written, and each provider's own
- * `queryReadOnly` argues its own case. `tests/unit/lib/agent/engine-support.test.ts` holds the first-party providers to
- * these rows in both directions: it walks every id in the `DatabaseType` union and reads `queryReadOnly` off the real
- * provider class the factory would construct, so a reviewed engine always has its protected read path, and a provider
- * that gains one fails there until its review row is written.
- *
- * Two things it deliberately does NOT say, because user-facing copy that compresses them overclaims (docs/AGENT.md, the
- * "Agent mode requires" paragraph that opens it):
- * - **Plan mode opens on every engine and runs no statement of the model's anywhere.** Since #414 a plan run is
- *   grounded, and this list reaches only that grounding: see below.
- * - **The `operations` workflow opens without this list, in both modes**, because it composes no SQL: its
- *   `agent-operations` acquisition sets `requiresReadOnlyStatements: false`. In agent mode it opens on every engine
- *   whose record grants a curated reading, `grants.agentReadings`.
- *
- * Both are grounded before their first turn, and on an engine whose catalog read is a composed statement (its
- * overlay's `catalogCapture`) that read is sent under `agent-read-only`, so it passes this list like any other
- * statement. On such an engine off the list the acquisition is refused `PROFILE_ENGINE_NOT_REVIEWED` and plan mode and
- * the operations workflow run ungrounded; it is not routed to `agent-operations` instead, because a composed statement
- * is a statement.
- *
- * The browser reads it too, the agent posture, so no provider class or database driver may enter
- * this module's imports: one would drag a driver toward the browser's bundle. Frozen,
- * so no code widens it at run time.
- */
-export const GRANTED_AGENT_EXECUTION_ENGINES: readonly DatabaseType[] = Object.freeze(
-  SHIPPED_DATABASE_TYPES.filter((engine) => legacyEngineGrants(engine).agentExecution),
-);

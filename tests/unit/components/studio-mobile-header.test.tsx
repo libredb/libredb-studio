@@ -1,7 +1,14 @@
 import { describe, test, expect, mock } from "bun:test";
 import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup as renderMarkup } from "react-dom/server";
 import type { DatabaseConnection } from "@/lib/types";
+import { EngineCatalogValue } from "@/hooks/use-client-catalog";
+import { bundledClientCatalog } from "../../helpers/engine-catalog";
+
+/** The header's markup inside the bundled engine catalog, which its read-only marker reads. */
+function renderToStaticMarkup(ui: React.ReactElement): string {
+  return renderMarkup(<EngineCatalogValue catalog={bundledClientCatalog()}>{ui}</EngineCatalogValue>);
+}
 
 // =============================================================================
 // Test Data

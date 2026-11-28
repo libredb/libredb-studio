@@ -1,7 +1,8 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
@@ -124,9 +125,8 @@ describe("ConnectionModal: a declared connection import", () => {
     expect(screen.queryByTestId(CONNECTION_IMPORT_ACTION_ID)).toBeNull();
   });
 
-  test("the package's exported ConnectionModal is this dialog and offers the same action", () => {
+  test("the package's exported ConnectionModal, this dialog inside the library's catalog, offers the same action", () => {
     declareOnPostgres();
-    expect(PackagedConnectionModal).toBe(ConnectionModal);
     render(<PackagedConnectionModal isOpen onClose={() => {}} onConnect={() => {}} />);
     expect(screen.getByTestId(CONNECTION_IMPORT_ACTION_ID).textContent).toBe("Import a test file");
   });

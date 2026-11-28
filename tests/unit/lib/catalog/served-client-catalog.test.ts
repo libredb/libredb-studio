@@ -18,7 +18,7 @@ import {
   servedClientCatalog,
 } from "@/lib/catalog/served-client-catalog";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
-import { GRANTED_AGENT_EXECUTION_ENGINES, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { EXTERNAL_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
   beginServerCatalogBoot,
@@ -30,10 +30,12 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
+import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
+  "agentReadings",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",
@@ -153,7 +155,7 @@ describe("served client catalog", () => {
     // The parity oracle while the bundled lists exist: the served records count what the lists count.
     expect(bundled).toEqual({
       databaseEngines: EXTERNAL_DATABASE_TYPES.length,
-      agentExecutionEngines: GRANTED_AGENT_EXECUTION_ENGINES.length,
+      agentExecutionEngines: legacyRegisterEngines("agentExecution").length,
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
     });
     expect(bundled.databaseEngines).toBeGreaterThan(0);

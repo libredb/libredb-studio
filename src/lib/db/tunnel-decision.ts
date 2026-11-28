@@ -58,8 +58,7 @@ function fieldRefusal(engine: EngineRecord, field: string, expected: string): Da
  *    it) or a whole number from 1 to 65535, and `authMethod` `password` or `privateKey`. Nothing else is checked: a
  *    secret's or a host key fingerprint's shape is the dial's to judge.
  * 4. A tunnel that is on, on an engine whose record's `grants.sshTunnel`, Studio's grant of its tunnel claim (for a
- *    legacy engine its `GRANTED_SSH_TUNNEL_REFUSAL` row in `./claim-grants`), names a reason, is refused with that
- *    sentence.
+ *    legacy engine its legacy row of the grant register), names a reason, is refused with that sentence.
  * 5. A tunnel that is on, for a connection that names no `host` or no `port` (a connection-string record, for one),
  *    is refused: there is nothing to forward to, so no tunnel can be opened, and a provider built anyway would reach
  *    its server past the tunnel the connection asked for.

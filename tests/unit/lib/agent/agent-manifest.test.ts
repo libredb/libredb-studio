@@ -10,7 +10,6 @@ import {
   type AgentWorkflowAvailability,
   type AgentStatementLanguageId,
   agentVariant,
-  legacyAgentEngine,
   noStatementSessionSentence,
   notReviewedSentence,
   openWorkflows,
@@ -22,6 +21,7 @@ import {
   requiredVariant,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { composesCatalogFor, composesEstimatingExplainFor } from "@/lib/agent/composed-sql";
@@ -30,7 +30,6 @@ import { agentToolDefinition } from "@/lib/agent/tools";
 import { AGENT_WORKFLOW_PRESENTS_ANSWER, type AgentRunWorkflowType } from "@/lib/agent/types";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { UnknownProviderError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
@@ -40,7 +39,6 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { typeIdRefusal } from "@/lib/db/type-id";
 import type { DatabaseType } from "@/lib/types";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
@@ -58,8 +56,8 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 const statementLanguage = legacyStatementLanguageTable();
 
 /**
- * The manifest against what each provider declares, as `engine-support.test.ts` holds `GRANTED_AGENT_EXECUTION_ENGINES` to
- * the drivers: the record is the list, so it must answer exactly where a provider has a read-only statement path.
+ * The manifest against what each provider declares, as `engine-support.test.ts` holds each legacy row's agent
+ * execution grant to the drivers: the record is the list, so it must answer exactly where a provider has a read-only statement path.
  */
 describe("the statement language review rows", () => {
   test.each([...SHIPPED_DATABASE_TYPES])(
@@ -499,33 +497,6 @@ describe("workflowAvailability", () => {
       expect(legacyAgentEngine(type).offers.readOnlyStatements, type).toBe(
         servedEngineRecord(type).offers.readOnlyStatements,
       );
-    }
-  });
-
-  test("a browser type that is not a type id is refused by name before its open workflows are read", () => {
-    expect(() => openWorkflows("agent", legacyAgentEngine("acmefoo" as DatabaseType))).toThrow(UnknownProviderError);
-  });
-
-  // A browser connection whose type names no provider (FND-1) reaches no grant read: an unknown name, an inherited key,
-  // a missing type and one that is not text are each refused by the legacy engine's reader with the reason
-  // `typeIdRefusal` gives them, before any availability is decided. The server reads an engine record instead, which
-  // the server catalog refuses the same way (`servedEngineRecord`).
-  test("legacyAgentEngine refuses a type that is not a type id by name, before any workflow's availability is read", () => {
-    for (const type of ["acmefoo", undefined, "constructor", 5] as unknown[]) {
-      const refusal = typeIdRefusal(type);
-      for (const mode of ["agent", "planning"] as const) {
-        for (const workflow of [...statementWorkflows, "operations"] as const) {
-          let thrown: unknown;
-          try {
-            workflowAvailability(mode, workflow, legacyAgentEngine(type as DatabaseType));
-          } catch (error) {
-            thrown = error;
-          }
-          expect(thrown).toBeInstanceOf(UnknownProviderError);
-          expect((thrown as UnknownProviderError).reason).toBe(refusal?.reason as UnknownProviderError["reason"]);
-          expect((thrown as UnknownProviderError).message).toBe(refusal?.sentence as string);
-        }
-      }
     }
   });
 

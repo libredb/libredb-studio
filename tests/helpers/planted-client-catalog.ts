@@ -53,3 +53,28 @@ export function plantedClientCatalog(
   );
   return { server, client, refused };
 }
+
+/**
+ * A copy of the browser's `catalog` whose engine `id` holds `grants` over its own, every other engine and the unavailable
+ * ids as they are: the catalog a server would answer had Studio granted that engine so, which a browser reader cannot
+ * tell from the route's body. Never a mock.
+ *
+ * @throws {Error} When `catalog` serves no engine `id`.
+ */
+export function withGrants(
+  catalog: ClientCatalog,
+  id: string,
+  grants: Partial<ClientCatalog["engines"][number]["grants"]>,
+): ClientCatalog {
+  if (!catalog.engines.some((engine) => engine.id === id)) {
+    throw new Error(`withGrants was handed ${JSON.stringify(id)}, which the catalog does not serve`);
+  }
+  return JSON.parse(
+    JSON.stringify({
+      engines: catalog.engines.map((engine) =>
+        engine.id === id ? { ...engine, grants: { ...engine.grants, ...grants } } : engine,
+      ),
+      unavailable: catalog.unavailable,
+    }),
+  );
+}

@@ -7,10 +7,10 @@ import { describe, expect, test } from "bun:test";
 import {
   AGENT_LANGUAGE_COPY,
   AGENT_WORKFLOW_VARIANTS,
-  legacyAgentEngine,
   planDeliverableOf,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { BUNDLED_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintSparkplugread, sparkplugreadRowCapAdvice } from "@/lib/agent/languages/sparkplugread/adapter";
@@ -21,6 +21,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitSparkplugreadStatement,
   SPARKPLUGREAD_AGENT_MAX_STATEMENT_CHARS,
@@ -146,7 +147,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on Sparkplug", () => {
-  const posture = agentPosture({ mode: "agent", engine: "sparkplug", engineLabel: "Sparkplug B", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "sparkplug",
+    engineLabel: "Sparkplug B",
+    handover: false,
+  });
 
   test("names exactly what the agent reads, its window, what is withheld, and never a write", () => {
     expect(posture.headline).toBe("Reads only");
@@ -164,7 +171,13 @@ describe("the posture on Sparkplug", () => {
   });
 
   test("plan mode says what is true here: nothing is listed, the connection only shakes hands, and why no request", () => {
-    const plan = agentPosture({ mode: "planning", engine: "sparkplug", engineLabel: "Sparkplug B", handover: false });
+    const plan = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "planning",
+      engine: "sparkplug",
+      engineLabel: "Sparkplug B",
+      handover: false,
+    });
     expect(plan.qualifier).toBe(
       "no group, edge node or device is listed for it; opening the connection is a handshake that subscribes to nothing",
     );
@@ -175,7 +188,13 @@ describe("the posture on Sparkplug", () => {
   });
 
   test("the hand-over is never offered", () => {
-    const widened = agentPosture({ mode: "agent", engine: "sparkplug", engineLabel: "Sparkplug B", handover: true });
+    const widened = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "sparkplug",
+      engineLabel: "Sparkplug B",
+      handover: true,
+    });
     expect(widened.headline).toBe("Reads only");
     expect(widened.qualifier).toBe(posture.qualifier);
     expect(AGENT_LANGUAGE_COPY.sparkplugread.subject).toBe("a Sparkplug plant");

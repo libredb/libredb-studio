@@ -13,6 +13,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitOpcuareadStatement,
   OPCUAREAD_AGENT_MAX_STATEMENT_CHARS,
@@ -134,7 +135,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on OPC UA", () => {
-  const posture = agentPosture({ mode: "agent", engine: "opcua", engineLabel: "OPC UA", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "opcua",
+    engineLabel: "OPC UA",
+    handover: false,
+  });
 
   test("names exactly what the agent sends and reads, the units, the read roots, and never a write", () => {
     expect(posture.headline).toBe("Reads only");
@@ -151,7 +158,13 @@ describe("the posture on OPC UA", () => {
   });
 
   test("plan mode says it reads nothing from the server, since no inventory grounds it", () => {
-    const plan = agentPosture({ mode: "planning", engine: "opcua", engineLabel: "OPC UA", handover: false });
+    const plan = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "planning",
+      engine: "opcua",
+      engineLabel: "OPC UA",
+      handover: false,
+    });
     expect(plan.qualifier).toBe(
       "nothing is read from the server to ground it, and the request it drafts is never sent",
     );
@@ -159,7 +172,13 @@ describe("the posture on OPC UA", () => {
   });
 
   test("the hand-over is never offered", () => {
-    const posture = agentPosture({ mode: "agent", engine: "opcua", engineLabel: "OPC UA", handover: true });
+    const posture = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "opcua",
+      engineLabel: "OPC UA",
+      handover: true,
+    });
     expect(posture.headline).toBe("Reads only");
   });
 });

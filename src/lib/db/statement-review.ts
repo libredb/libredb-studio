@@ -14,8 +14,8 @@
  *
  * Its own module rather than a function of the grant reader, so the browser-safe agent manifest, whose
  * `workflowAvailability` opens the start of an agent run, reads the same grant from the engine it is handed (the
- * engine record's `grants.agentExecution` on the server, `legacyAgentEngine` in the browser) and loads no refusal of
- * its own.
+ * engine record's `grants.agentExecution` on the server; the browser's posture reads the engine's catalog entry) and
+ * loads no refusal of its own.
  */
 import { StudioProfileRefusal } from "./errors";
 import { servedEngineRecord } from "./server-catalog";

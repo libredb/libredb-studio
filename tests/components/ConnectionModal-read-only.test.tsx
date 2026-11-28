@@ -1,11 +1,14 @@
 import "../setup-dom";
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { MotionGlobalConfig } from "framer-motion";
 
 import { ConnectionModal as AppConnectionModal } from "@/components/ConnectionModal";
 import { ConnectionModal as PackagedConnectionModal } from "@/exports/components";
+import { EngineCatalogValue } from "@/hooks/use-client-catalog";
+import { LIBRARY_CATALOG } from "@/workspace/library-catalog";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
@@ -44,8 +47,13 @@ function hint(): string | null {
   return document.getElementById("readOnly-hint")?.textContent ?? null;
 }
 
-test("the package exports the app's dialog itself, so both surfaces draw the control below", () => {
-  expect(PackagedConnectionModal).toBe(AppConnectionModal);
+test("the package exports the app's dialog inside the library's catalog, so both surfaces draw the control below", () => {
+  const props = { isOpen: true, onClose: () => {}, onConnect: () => {} };
+  const element = PackagedConnectionModal(props);
+  expect(element.type).toBe(EngineCatalogValue);
+  expect(element.props.catalog).toBe(LIBRARY_CATALOG);
+  expect(element.props.children.type).toBe(AppConnectionModal);
+  expect(element.props.children.props).toEqual(props);
 });
 
 describe.each(SURFACES)("the read-only control in %s", (_surface, Modal) => {

@@ -3,9 +3,9 @@
  *
  * Server only: it reads the installed engine record (`servedEngineRecord`) and the server's registry of client facets
  * composed from the installed catalog (`servedClientPacks`), so nothing a client component imports may reach it. A
- * browser reads the same grant from the legacy engine's grants instead (`legacyAgentEngine`), against its bundled
- * composition. It holds no knowledge of any language: the grant is the engine record's, and the narrowing to the
- * agent's languages is `grantedAgentStatementLanguage`'s.
+ * browser reads the same grant from the engine's entry in its engine catalog instead (`servedEngine` in
+ * src/lib/catalog/client-catalog.ts), against its bundled composition. It holds no knowledge of any language: the grant
+ * is the engine record's, and the narrowing to the agent's languages is `grantedAgentStatementLanguage`'s.
  */
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { AgentStatementLanguageId } from "./agent-manifest";

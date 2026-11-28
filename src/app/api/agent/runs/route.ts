@@ -12,6 +12,7 @@ import { decodeHistoryCursor, type AgentHistoryCursor } from "@/lib/agent/histor
 import { threadContextMaxCharsFor } from "@/lib/agent/models";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import type { AgentRunStatusReport } from "@/lib/agent/run-service";
 import { AgentRunStoreError, AgentRunUnavailableError } from "@/lib/agent/run-store";
 import { driveAgentRun, getAgentRunService } from "@/lib/agent/runtime";
@@ -384,10 +385,10 @@ export async function POST(req: Request) {
 
       An engine with no language is answered with `noAdapterSentence`, the body of the
       posture the rail's own amber card shows as its reason on a legacy engine: it names the
-      engines that DO have such a path, that `operations` runs here where it opens (on every
-      legacy engine with no language it does), and that plan mode drafts here, so a
-      refused user is told both ways forward rather than a third phrasing of the same
-      fact. Every refusal names the engine by its record's display name
+      engines of the served catalog that DO have such a path, that `operations` runs here
+      where it opens (on every legacy engine with no language it does), and that plan mode
+      drafts here, so a refused user is told both ways forward rather than a third phrasing
+      of the same fact. Every refusal names the engine by its record's display name
       (`startRefusalSentence`). The other three refusals carry the same marker, because they are the same kind
       of fact: the request has to change its workflow, its mode or its connection.
 
@@ -410,7 +411,7 @@ export async function POST(req: Request) {
     );
     if (!availability.open) {
       return badRequest(
-        startRefusalSentence(availability, engine),
+        startRefusalSentence(availability, engine, servedClientCatalog().catalog),
         // The only refusal here that a client can already be explaining for itself, so
         // the only one that carries a code (#513).
         "engine-unsupported",

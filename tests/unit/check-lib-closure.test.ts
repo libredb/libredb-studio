@@ -32,13 +32,13 @@ function dist(files: Record<string, string>): string {
 const GOOD = {
   "components.js": "'use strict';\nvar a = require('./chunk-a.js');\nrequire(\"./chunk-b.js\");\n",
   "chunk-a.js": "function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\n",
-  "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\n`,
+  "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\nfunction clientCatalogOf(engines, unavailable) {}\n`,
   "chunk-k.js": 'const yaml = require("yaml");\nfunction importKubeconfig(text) {}\n',
   "workspace.js": "'use strict';\nrequire('./chunk-c.js');\n",
   "chunk-c.js": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
   "components.mjs": "import { ConnectionModal } from './chunk-a.mjs';\nimport \"./chunk-b.mjs\";\n",
   "chunk-a.mjs": "function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\n",
-  "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\n`,
+  "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\nfunction clientCatalogOf(engines, unavailable) {}\n`,
   "chunk-k.mjs": 'import { parseDocument } from "yaml";\nfunction importKubeconfig(text) {}\n',
   "workspace.mjs": "import { StudioWorkspace } from './chunk-c.mjs';\n",
   "chunk-c.mjs": "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\n",
@@ -108,7 +108,10 @@ describe("checkLibClosure", () => {
   });
 
   test("reports a components closure without the import action, while the frame holds", () => {
-    const root = dist({ ...GOOD, "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\n` });
+    const root = dist({
+      ...GOOD,
+      "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
+    });
     expect(checkLibClosure(root)).toEqual([
       `dist/components.mjs: its import closure does not hold the import action "${CONNECTION_IMPORT_ACTION_ID}", so a host mounting ConnectionModal would offer no declared import.`,
       "dist/components.mjs: its import closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.",
@@ -150,6 +153,18 @@ describe("checkLibClosure", () => {
     ]);
   });
 
+  test("reports a components closure without the library's catalog composer, or one that loads node:crypto", () => {
+    const root = dist({
+      ...GOOD,
+      "chunk-b.js": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.js');\n`,
+      "chunk-b.mjs": `const frame = "${CREDENTIAL_WARNING_FRAME}";\nconst action = "${CONNECTION_IMPORT_ACTION_ID}";\nconst load = () => import('./chunk-k.mjs');\nimport { createHash } from "node:crypto";\nfunction clientCatalogOf(engines, unavailable) {}\n`,
+    });
+    expect(checkLibClosure(root)).toEqual([
+      "dist/components.js: its require closure holds no clientCatalogOf function, so the published ConnectionModal composes no engine catalog to serve.",
+      "dist/components.mjs: its import closure loads node:crypto, which the browser the library runs in does not have.",
+    ]);
+  });
+
   test("reports each broken claim in its own sentence", () => {
     const root = dist({
       ...GOOD,
@@ -163,6 +178,7 @@ describe("checkLibClosure", () => {
       `dist/components.js: its require closure does not hold the import action "${CONNECTION_IMPORT_ACTION_ID}", so a host mounting ConnectionModal would offer no declared import.`,
       "dist/components.js: its require closure holds no ConnectionModal function, so the workspace check would prove nothing.",
       "dist/components.js: its require closure holds no kubeconfig importer behind a dynamic import, so the eager check would prove nothing.",
+      "dist/components.js: its require closure holds no clientCatalogOf function, so the published ConnectionModal composes no engine catalog to serve.",
       "dist/workspace.js: its require closure holds the ConnectionModal module.",
       "dist/workspace.js: its require closure holds the useConnectionForm module.",
       "dist/workspace.js: its require closure holds no clientCatalogOf function, so StudioWorkspace composes no engine catalog to serve.",

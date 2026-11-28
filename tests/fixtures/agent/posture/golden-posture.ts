@@ -18,6 +18,7 @@
  */
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { getDBConfig } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
 
@@ -33,6 +34,9 @@ export type PostureArm = (typeof POSTURE_ARMS)[number];
 export const UNRESOLVED_ARMS = ["plan", "agent"] as const;
 export type UnresolvedArm = (typeof UNRESOLVED_ARMS)[number];
 
+/** The catalog the strip reads: the browser's copy of the bundled catalog, GET /api/engines with nothing installed. */
+const CATALOG = bundledClientCatalog();
+
 /** Every engine the walk covers: every engine Studio ships, in catalog order. */
 export const POSTURE_ENGINES: DatabaseType[] = [...SHIPPED_DATABASE_TYPES];
 
@@ -41,21 +45,27 @@ export function postureOf(engine: DatabaseType, arm: PostureArm) {
   const base = { engine, engineLabel: getDBConfig(engine).label };
   switch (arm) {
     case "plan":
-      return agentPosture({ ...base, mode: "planning", handover: false });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "planning", handover: false });
     case "plan-handover":
-      return agentPosture({ ...base, mode: "planning", handover: true });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "planning", handover: true });
     case "reads":
-      return agentPosture({ ...base, mode: "agent", handover: false });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: false });
     case "widened":
-      return agentPosture({ ...base, mode: "agent", handover: true });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: true });
     case "refused":
-      return agentPosture({ ...base, mode: "agent", handover: false, refusedHere: POSTURE_REFUSAL });
+      return agentPosture({ catalog: CATALOG, ...base, mode: "agent", handover: false, refusedHere: POSTURE_REFUSAL });
   }
 }
 
 /** What the strip renders with no resolved connection. The label is a label for nothing, so it is empty. */
 export function unresolvedPostureOf(arm: UnresolvedArm) {
-  return agentPosture({ mode: arm === "plan" ? "planning" : "agent", engine: null, engineLabel: "", handover: false });
+  return agentPosture({
+    catalog: CATALOG,
+    mode: arm === "plan" ? "planning" : "agent",
+    engine: null,
+    engineLabel: "",
+    handover: false,
+  });
 }
 
 export function goldenPosture(): string {

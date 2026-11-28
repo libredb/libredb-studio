@@ -17,8 +17,8 @@
  * - `engineRefusal` is the one client type gate on the served engines: null for an engine the catalog serves, legacy or
  *   package alike; otherwise the refusal and its sentence, the FND-1 sentences of ./type-id for an absent, malformed or
  *   unknown value, and the server's own sentence for an engine only refused packages name, which names no package;
- * - `servedEngine` answers the served engine a reader past the availability gate holds, raising any other value as
- *   `engineRefusalError` raises its refusal;
+ * - `servedEngine` answers the served engine a value names, raising any other value as the server raises it for the
+ *   same value;
  * - `connectionEngineRefusal` is the gate of a published component a host hands a connection's type and capabilities.
  * A value is never normalised (no trimming, no lowercasing), and each lookup is a `Map` lookup, so a value such as
  * `"constructor"` is unknown rather than answered by `Object.prototype`.
@@ -36,9 +36,10 @@ import {
 
 /**
  * The grants of an engine's claims the browser reads, each Studio's grant from the engine's record (`grants`): the write
- * reach, the SSH tunnel refusal, the masking exemption, agent execution, the agent statement language, and whether the
- * engine's statement language decides the confirmation gate's answer alone and whether its text is read as SQL, which
- * stand beside the declared confirmation part of its client facts (`languageConfirmation`).
+ * reach, the SSH tunnel refusal, the masking exemption, agent execution, the agent statement language, the agent
+ * readings Studio grants, which decide whether the operations workflow opens, and whether the engine's statement
+ * language decides the confirmation gate's answer alone and whether its text is read as SQL, which stand beside the
+ * declared confirmation part of its client facts (`languageConfirmation`).
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -46,6 +47,7 @@ export type ClientEngineGrants = Pick<
   | "sshTunnel"
   | "maskingExemptColumns"
   | "agentExecution"
+  | "agentReadings"
   | "statementLanguage"
   | "decidesAlone"
   | "readsSqlText"
@@ -142,7 +144,14 @@ export function engineOf(catalog: ClientCatalog, value: unknown): ClientEngine |
  * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
  */
 export function engineRefusal(catalog: ClientCatalog, value: unknown): EngineRefusal | null {
-  if (engineOf(catalog, value) !== null) return null;
+  return engineOf(catalog, value) === null ? unservedRefusal(catalog, value) : null;
+}
+
+/**
+ * Why `catalog` refuses `value`, which it does not serve: `engineRefusal`'s answer for every such value, which both it
+ * and `servedEngine` read, so neither reads a refusal that could be null for a value the catalog does not serve.
+ */
+function unservedRefusal(catalog: ClientCatalog, value: unknown): EngineRefusal {
   if (value === undefined || value === null || value === "")
     return { reason: "absent", sentence: ABSENT_TYPE_SENTENCE };
   if (typeof value !== "string") return { reason: "malformed", sentence: MALFORMED_TYPE_SENTENCE };
@@ -169,17 +178,20 @@ export function engineRefusalError(refusal: EngineRefusal): UnknownProviderError
 }
 
 /**
- * The served engine `value` names in `catalog`. A reader past the availability gate (the connection manager decides a
- * connection with `engineRefusal` before it opens it) only ever holds a served engine's id, so any other value is a
- * defect of the caller, raised by name rather than read as some default engine.
+ * The served engine `value` names in `catalog`. A browser read refuses what the server refuses for the same value, with
+ * the same error: `engineRefusal`'s refusal raised as the server's `servedEngineRecord` raises it. A reader past the
+ * availability gate (the connection manager decides a connection with `engineRefusal` before it opens it) only ever
+ * holds a served engine's id, so any other value is a defect of the caller, raised by name rather than read as some
+ * default engine.
  *
- * @throws {UnknownProviderError | ProviderUnavailableError} For any other value, with `engineRefusal`'s sentence, as
- * `engineRefusalError` raises it.
+ * @throws {UnknownProviderError} For an absent, malformed or unknown value, with the FND-1 sentence.
+ * @throws {ProviderUnavailableError} For an id only refused packages name, with the server's sentence and codes.
+ * @throws {Error} For a catalog that names an id twice, or both served and unavailable: a host defect.
  */
 export function servedEngine(catalog: ClientCatalog, value: unknown): ClientEngine {
   const engine = engineOf(catalog, value);
   if (engine !== null) return engine;
-  throw engineRefusalError(engineRefusal(catalog, value) as EngineRefusal);
+  throw engineRefusalError(unservedRefusal(catalog, value));
 }
 
 /**

@@ -51,6 +51,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { CONNECTION_FORM_DEFAULTS, useConnectionForm } from "@/hooks/use-connection-form";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { WireCompatibilityHint } from "@/components/WireCompatibilityHint";
 import { ConnectionImportPanel } from "@/components/ConnectionImportPanel";
 import { PASTE_FORMATS_TEXT } from "@/lib/connection-paste-formats";
@@ -114,7 +115,7 @@ function FixStatement({ statement }: { readonly statement: string }) {
   );
 }
 
-interface ConnectionModalProps {
+export interface ConnectionModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConnect: (conn: DatabaseConnection) => void;
@@ -138,6 +139,7 @@ export function ConnectionModal({
   onTestConnection,
 }: ConnectionModalProps) {
   const isMobile = useIsMobile();
+  const engineCatalog = useEngineCatalog();
   const {
     // Connection fields
     type,
@@ -256,6 +258,8 @@ export function ConnectionModal({
    */
   const layout = connectionFormLayout(uiConfig, fieldValues);
   const takesInsecureAuthConsent = layout.takesInsecureAuthConsent;
+  /** Whether this engine takes an SSH tunnel: Studio's grant, read from the engine's entry in the page's catalog. */
+  const offersTunnel = offersSshTunnel(engineCatalog, type);
   /** Whether this engine's address has a port of its own, beside the host box. */
   const takesPort = layout.takesPort;
   /** The answer panel, so the press that produced it can bring it on screen (below). */
@@ -819,7 +823,7 @@ export function ConnectionModal({
           )}
 
           {/* SSL/TLS & SSH Panels - only for non-file-based providers, each half only where offered */}
-          {!isFileBased(type) && (offersSslPanel(type) || offersSshTunnel(type) || takesInsecureAuthConsent) && (
+          {!isFileBased(type) && (offersSslPanel(type) || offersTunnel || takesInsecureAuthConsent) && (
             <div className="space-y-2">
               {offersSslPanel(type) && (
                 <>
@@ -965,7 +969,7 @@ export function ConnectionModal({
                 so its TLS panel above stays and this does not; `buildConnection` reads the same
                 rule, so a tunnel switched on under another engine is not sent either.
               */}
-              {offersSshTunnel(type) && (
+              {offersTunnel && (
                 <>
                   {/* SSH Tunnel Toggle */}
                   <button

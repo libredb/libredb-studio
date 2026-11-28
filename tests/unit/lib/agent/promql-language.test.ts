@@ -14,6 +14,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitPromqlStatement,
   PROMQL_AGENT_MAX_STATEMENT_CHARS,
@@ -122,7 +123,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on Prometheus", () => {
-  const posture = agentPosture({ mode: "agent", engine: "prometheus", engineLabel: "Prometheus", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "prometheus",
+    engineLabel: "Prometheus",
+    handover: false,
+  });
 
   test("names what the agent reads, what is withheld and that it cannot write, and counts nothing it never named", () => {
     expect(posture.headline).toBe("Reads only");
@@ -139,13 +146,25 @@ describe("the posture on Prometheus", () => {
     expect(posture.body).toContain(
       "The projection goes by a value's shape, so two reads reach what the server stores: a label value a read rewrites with label_replace so that it no longer reads as a URL or an address is answered as the read wrote it, and a label matcher selects on the value the server stores, so a read can test a value the projection withholds.",
     );
-    const widened = agentPosture({ mode: "agent", engine: "prometheus", engineLabel: "Prometheus", handover: true });
+    const widened = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "prometheus",
+      engineLabel: "Prometheus",
+      handover: true,
+    });
     expect(widened).toEqual(posture);
     expect(PROMQL_CLIENT_PACK.posture.handoverTerms()).toContain("the hand-over is not offered on this engine");
   });
 
   test("plan mode reads its own strip, since the grounding is several read endpoints", () => {
-    const plan = agentPosture({ mode: "planning", engine: "prometheus", engineLabel: "Prometheus", handover: false });
+    const plan = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "planning",
+      engine: "prometheus",
+      engineLabel: "Prometheus",
+      handover: false,
+    });
     expect(plan.qualifier).toBe("the server's read endpoints ground it, and no PromQL it drafted is evaluated");
     expect(plan.body).toContain("Plan mode never sends the PromQL it wrote.");
     expect(plan.body).toContain("the server's flags are not read");

@@ -700,7 +700,7 @@ mock.module("@/lib/db-ui-config", () => ({
   }),
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   // The real rule: the engine's legacy register row of the tunnel claim.
-  offersSshTunnel: (type: string) => sshTunnel[type as DatabaseType] === null,
+  offersSshTunnel: (_catalog: unknown, type: string) => sshTunnel[type as DatabaseType] === null,
   offersSslPanel: (type: string) => ({ ...MOCK_FIELD_COPY[type], ...mockDeclaredCopy }).showSslPanel !== false,
   // The real pair's rule, mirrored the way `isFileBased` below mirrors its own: the modal reads
   // its field copy through these two, and the real ones run in tests/unit/lib/db-ui-config.test.ts.
@@ -755,7 +755,8 @@ mock.module("lucide-react", () => {
 
 // ── Imports AFTER mocks ─────────────────────────────────────────────────────
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import { render, fireEvent, cleanup, act } from "@testing-library/react";
+import { fireEvent, cleanup, act } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { ConnectionModal } from "@/components/ConnectionModal";
 
 // =============================================================================

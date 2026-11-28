@@ -5,6 +5,7 @@ import { AGENT_MAX_OBJECTIVE_LENGTH } from "@/lib/agent/execution-policy";
 import { grantedAgentStatementLanguage } from "@/lib/agent/languages/client";
 import { servedAvailabilityTables, servedClientPacks } from "@/lib/agent/languages/server";
 import { startRefusalSentence } from "@/lib/agent/posture";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { DEFAULT_AGENT_WORKFLOW_TYPE } from "@/lib/agent/types";
 import { type AgentWorkflowClassification, classifyAgentWorkflow } from "@/lib/agent/workflow-classifier";
 import { createErrorResponse } from "@/lib/api/errors";
@@ -125,7 +126,10 @@ export async function POST(req: Request) {
       const fallback = workflowAvailability(mode, DEFAULT_AGENT_WORKFLOW_TYPE, engine, tables);
       if (workflows.length === 0 && !fallback.open) {
         return NextResponse.json(
-          { error: startRefusalSentence(fallback, engine), refused: "engine-unsupported" },
+          {
+            error: startRefusalSentence(fallback, engine, servedClientCatalog().catalog),
+            refused: "engine-unsupported",
+          },
           { status: 400 },
         );
       }

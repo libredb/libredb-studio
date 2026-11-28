@@ -85,6 +85,7 @@ import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import type { DatabaseConnection } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { DB_UI_CONFIG, offersSshTunnel } from "@/lib/db-ui-config";
 
 // ============================================================================
@@ -1411,7 +1412,7 @@ describe("what the provider does not offer", () => {
 
   test("no SSH tunnel and no connection string are offered, by core's row, the dialog and the capabilities", () => {
     expect(legacyRegisterTable("sshTunnel").kafka).not.toBeNull();
-    expect(offersSshTunnel("kafka")).toBe(false);
+    expect(offersSshTunnel(bundledClientCatalog(), "kafka")).toBe(false);
     expect(DB_UI_CONFIG.kafka.showConnectionStringToggle).toBe(false);
     expect(new KafkaProvider(KAFKA).getCapabilities().supportsConnectionString).toBe(false);
   });

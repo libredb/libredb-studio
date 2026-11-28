@@ -4,12 +4,8 @@
  * names.
  */
 import { describe, expect, test } from "bun:test";
-import {
-  AGENT_LANGUAGE_COPY,
-  AGENT_WORKFLOW_VARIANTS,
-  legacyAgentEngine,
-  workflowAvailability,
-} from "@/lib/agent/agent-manifest";
+import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { fingerprintMtconnectread, mtconnectreadRowCapAdvice } from "@/lib/agent/languages/mtconnectread/adapter";
 import {
@@ -19,6 +15,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitMtconnectreadStatement,
   MTCONNECTREAD_AGENT_MAX_STATEMENT_CHARS,
@@ -131,7 +128,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on MTConnect", () => {
-  const posture = agentPosture({ mode: "agent", engine: "mtconnect", engineLabel: "MTConnect", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "mtconnect",
+    engineLabel: "MTConnect",
+    handover: false,
+  });
 
   test("names exactly what the agent sends and reads, the withheld adapter connections, and never a write", () => {
     expect(posture.headline).toBe("Reads only");
@@ -149,12 +152,24 @@ describe("the posture on MTConnect", () => {
   });
 
   test("plan mode takes the shared posture: the device model read when the connection opens is its one read", () => {
-    const plan = agentPosture({ mode: "planning", engine: "mtconnect", engineLabel: "MTConnect", handover: false });
+    const plan = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "planning",
+      engine: "mtconnect",
+      engineLabel: "MTConnect",
+      handover: false,
+    });
     expect(plan.qualifier).toBe("one schema read grounds it, nothing else reaches the database");
   });
 
   test("the hand-over is never offered", () => {
-    const widened = agentPosture({ mode: "agent", engine: "mtconnect", engineLabel: "MTConnect", handover: true });
+    const widened = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "mtconnect",
+      engineLabel: "MTConnect",
+      handover: true,
+    });
     expect(widened.headline).toBe("Reads only");
     expect(widened.qualifier).toBe(posture.qualifier);
   });

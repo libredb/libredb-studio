@@ -61,6 +61,7 @@ import { createAgentModel } from "./model-adapter";
 import { statementFamilyOf } from "./languages/client";
 import { servedAvailabilityTables } from "./languages/server";
 import { startRefusalSentence } from "./posture";
+import { servedClientCatalog } from "@/lib/catalog/served-client-catalog";
 import { AgentRepairLedger } from "./repair-ledger";
 import { AgentRunService, AgentRunServiceError } from "./run-service";
 import { AgentRunStore, resolveAgentLedgerWorld } from "./run-store";
@@ -258,7 +259,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
       );
       if (!availability.open) {
         throw new StudioProfileRefusal(
-          startRefusalSentence(availability, engine),
+          startRefusalSentence(availability, engine, servedClientCatalog().catalog),
           availability.cause === "not-reviewed" ? "PROFILE_ENGINE_NOT_REVIEWED" : "PROFILE_UNSUPPORTED_BY_PROVIDER",
         );
       }

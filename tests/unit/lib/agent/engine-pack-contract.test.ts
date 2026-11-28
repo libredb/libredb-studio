@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { legacyAgentEngine, workflowAvailability } from "@/lib/agent/agent-manifest";
+import { workflowAvailability } from "@/lib/agent/agent-manifest";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import type { AgentCatalogKind, AgentCatalogRead, AgentCatalogSelector } from "@/lib/agent/composed-sql-primitives";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";

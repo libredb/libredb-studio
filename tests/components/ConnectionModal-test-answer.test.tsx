@@ -1,7 +1,8 @@
 import "../setup-dom";
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 
 import { ConnectionModal } from "@/components/ConnectionModal";
 

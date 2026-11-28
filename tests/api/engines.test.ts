@@ -58,6 +58,7 @@ const { GET, dynamic } = await import("@/app/api/engines/route");
 /** The grants of an engine the browser reads. */
 const CLIENT_GRANT_KEYS = [
   "agentExecution",
+  "agentReadings",
   "decidesAlone",
   "maskingExemptColumns",
   "readsSqlText",

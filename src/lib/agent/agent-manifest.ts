@@ -3,30 +3,28 @@
  * browser bundle may hold.
  *
  * Client-safe on purpose, like `engine-support.ts`: besides types it imports only the language packs' and the engines'
- * client facets (`languages/client.ts`, `languages/engines/client.ts`), the leaf `workflow-tool-sets.ts`, the type id
- * check `@/lib/db/type-id.ts`, the shipped type ids of `@/lib/db/compatibility.ts` and Studio's grant reader
- * `@/lib/db/claim-grants.ts` (the grant register's rows and the generated claim requests), which are client-safe
- * themselves, because the rail, the safety strip and the posture read it, and a provider module or `node:crypto` here
+ * client facets (`languages/client.ts`, `languages/engines/client.ts`), the leaf `workflow-tool-sets.ts` and the
+ * shipped type ids of `@/lib/db/compatibility.ts`, which are client-safe themselves, because the rail, the safety strip
+ * and the posture read it, and a provider module or `node:crypto` here
  * would reach a browser bundle. What a language DOES (its fingerprint, its advice, its admission) is server code and
  * lives in `languages/server.ts`.
  *
  * Availability is decided over an engine, `AgentEngine`: its id and the grants of its engine record, so no table here
  * is keyed by an engine. On the server the caller hands the connection's engine record (`servedEngineRecord`), a legacy
- * engine's or a provider package's alike; the browser, which holds a legacy connection type and no record until M7,
- * hands `legacyAgentEngine(type)`, the legacy grants the legacy record holds. The statement language an engine speaks
- * is Studio's grant of the claim its declaration requests, `grants.statementLanguage` (docs/providers/CONTRACT.md,
- * clause M-83), read through `grantedAgentStatementLanguage` of `languages/client.ts`; Studio's review of it is the
- * `statementLanguage` member of the engine's row in the grant register, and `tests/unit/lib/agent/agent-manifest.test.ts`
- * holds each legacy row to its provider: an engine has a language exactly when its provider has `queryReadOnly`.
+ * engine's or a provider package's alike; the browser reads the engine's entry in its engine catalog (`servedEngine` in
+ * src/lib/catalog/client-catalog.ts), which carries the grants the posture reads. The statement language an engine
+ * speaks is Studio's grant of the claim its declaration requests, `grants.statementLanguage`
+ * (docs/providers/CONTRACT.md, clause M-83), read through `grantedAgentStatementLanguage` of `languages/client.ts`;
+ * Studio's review of it is the `statementLanguage` member of the engine's row in the grant register, and
+ * `tests/unit/lib/agent/agent-manifest.test.ts` holds each legacy row to its provider: an engine has a language exactly
+ * when its provider has `queryReadOnly`.
  *
  * Every reader here that resolves a language is handed the registry of client facets it reads
  * (`AgentClientPacks`): the server hands its registry composed from the installed catalog (`servedClientPacks` and
  * `servedAvailabilityTables` in `languages/server.ts`), so a language only a provider package declares is known there,
  * and the browser hands its bundled composition (`BUNDLED_CLIENT_PACKS`) until it reads the server's catalog.
  */
-import { type EngineGrants, legacyEngineGrants } from "@/lib/db/claim-grants";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { assertDatabaseType } from "@/lib/db/type-id";
+import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { DatabaseType } from "@/lib/types";
 import type { AgentGoalVerifierId } from "./goal-verifier";
 import {
@@ -345,9 +343,9 @@ export type AgentWorkflowAvailability =
  * The engine availability is decided over: its id, the grants of its engine record availability reads, the statement
  * language granted and requested, agent execution and the curated readings, and whether its record offers a read-only
  * statement session (`readOnlyStatements`), the session agent mode sends statements through. An engine record
- * (`EngineRecord` in `@/lib/db/server-catalog`) is one, a legacy engine's or a provider package's; in the browser,
- * which holds a legacy connection type and no record until M7, `legacyAgentEngine` answers one. The offer is declared
- * here rather than imported, since this module is loaded by the browser and the record's module is the server's.
+ * (`EngineRecord` in `@/lib/db/server-catalog`) is one, a legacy engine's or a provider package's; the browser reads
+ * the grants the posture needs from the engine's entry in its engine catalog instead. The offer is declared here rather
+ * than imported, since this module is loaded by the browser and the record's module is the server's.
  */
 export interface AgentEngine {
   readonly id: string;
@@ -356,25 +354,6 @@ export interface AgentEngine {
     "statementLanguage" | "requestsStatementLanguage" | "agentExecution" | "agentReadings"
   >;
   readonly offers: { readonly readOnlyStatements: boolean };
-}
-
-/**
- * What every legacy engine's record offers of what availability reads: a read-only statement session, through the
- * execution-profile acquisition of its provider.
- */
-const LEGACY_AGENT_OFFERS: AgentEngine["offers"] = Object.freeze({ readOnlyStatements: true });
-
-/**
- * Legacy engine `type` as availability reads it: its id, the legacy grants its legacy record holds
- * (`legacyEngineGrants`), the very object, so the browser and the server read one grant, and the read-only statement
- * session every legacy record offers. A value that is not a type id is refused by name first (FND-1), so no grant
- * answers for it.
- *
- * @throws {UnknownProviderError} When `type` is absent, not text, or names no provider.
- */
-export function legacyAgentEngine(type: DatabaseType): AgentEngine {
-  assertDatabaseType(type);
-  return Object.freeze({ id: type, grants: legacyEngineGrants(type), offers: LEGACY_AGENT_OFFERS });
 }
 
 /**
@@ -401,9 +380,10 @@ const MANIFEST_TABLES: AgentAvailabilityTables = Object.freeze({
 /**
  * Whether the operations workflow opens in agent mode on `engine`: its engine record grants agent mode at least one
  * curated reading, the variant requirement `agent-readings`. Read by the availability arm, the start route's
- * not-reviewed sentence and the posture, so none names the workflow as a way forward where it does not open.
+ * not-reviewed sentence and the posture, so none names the workflow as a way forward where it does not open. It reads
+ * only the agent readings grant, so an engine record and a catalog entry both answer.
  */
-export function operationsWorkflowOpens(engine: Pick<AgentEngine, "grants">): boolean {
+export function operationsWorkflowOpens(engine: { readonly grants: Pick<EngineGrants, "agentReadings"> }): boolean {
   return engine.grants.agentReadings.length > 0;
 }
 

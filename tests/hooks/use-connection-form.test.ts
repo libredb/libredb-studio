@@ -2,7 +2,10 @@ import "../setup-dom";
 
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { useEffect, useRef } from "react";
-import { renderHook, act } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
 // ── Shared mocks — process-wide singletons (no contamination) ────────────────
@@ -10,6 +13,9 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 // ── Mock @/lib/db-ui-config ─────────────────────────────────────────────────
+/** Every catalog the hook handed the mocked `offersSshTunnel`, in order. */
+const sshTunnelCatalogs: ClientCatalog[] = [];
+
 const DEFAULT_PORTS: Record<string, string> = {
   mysql: "3306",
   mongodb: "27017",
@@ -173,8 +179,12 @@ mock.module("@/lib/db-ui-config", () => ({
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   connectionFieldRefusal: mockFieldRefusal,
   connectionFieldShown: mockFieldShown,
-  // The real rule: the engine's legacy register row of the tunnel claim (FND-2 slice 5).
-  offersSshTunnel: (type: string) => sshTunnel[type as DatabaseType] === null,
+  // The real rule: the engine's legacy register row of the tunnel claim (FND-2 slice 5). Each catalog the hook hands it
+  // is recorded, so a test can hold that the hook reads the catalog it is rendered in.
+  offersSshTunnel: (catalog: ClientCatalog, type: string) => {
+    sshTunnelCatalogs.push(catalog);
+    return sshTunnel[type as DatabaseType] === null;
+  },
   offersSslPanel: (type: string) => type !== "bigquery" && type !== "firestore",
 }));
 
@@ -2645,6 +2655,38 @@ describe("useConnectionForm", () => {
 
     rerender({ ...defaultProps, editConnection: plain });
     expect(result.current.readOnly).toBe(false);
+  });
+
+  test("the read-only control and the saved readOnly follow the write reach of the type's catalog entry", async () => {
+    const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
+    const props = { ...defaultProps, onConnect, onTestConnection: async () => ({ success: true }) };
+    const catalog = withGrants(bundledClientCatalog(), "postgres", { writeReach: "guarded" });
+    sshTunnelCatalogs.length = 0;
+    const guarded = renderHook(() => useConnectionForm(props), { catalog });
+    act(() => guarded.result.current.setType("postgres"));
+    expect(guarded.result.current.readOnlyControl).toBe("toggle");
+    act(() => guarded.result.current.setReadOnly(true));
+    // A tunnel switched on, so the saved connection reads the tunnel grant too.
+    act(() => {
+      guarded.result.current.setSSHEnabled(true);
+      guarded.result.current.setSSHHost("bastion.test.com");
+      guarded.result.current.setSSHUsername("tunnel");
+    });
+    await act(async () => {
+      await guarded.result.current.handleConnect();
+    });
+    expect(onConnect).toHaveBeenCalledTimes(1);
+    expect(onConnect.mock.calls[0][0]).toMatchObject({ type: "postgres", readOnly: true });
+    // The tunnel grant is read from the same catalog the hook is rendered in.
+    expect(sshTunnelCatalogs.length).toBeGreaterThan(0);
+    expect(sshTunnelCatalogs.every((handed) => handed === catalog)).toBe(true);
+
+    // Inside the bundled catalog postgres is open and qdrant has no write path, as their entries say.
+    const bundled = renderHook(() => useConnectionForm(props));
+    act(() => bundled.result.current.setType("postgres"));
+    expect(bundled.result.current.readOnlyControl).toBe("none");
+    act(() => bundled.result.current.setType("qdrant"));
+    expect(bundled.result.current.readOnlyControl).toBe("fixed");
   });
 
   test("draws no read-only control on an engine whose reach is open", () => {

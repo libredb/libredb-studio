@@ -99,10 +99,12 @@ const {
   AGENT_PLAN_ESTIMATE_OPERATION,
   AGENT_WORKFLOW_VARIANTS,
   agentVariant,
-  legacyAgentEngine,
   workflowAvailability,
 } = await import("@/lib/agent/agent-manifest");
+const { legacyAgentEngine } = await import("../../../helpers/legacy-agent-engine");
 const { agentPosture } = await import("@/lib/agent/posture");
+const { bundledClientCatalog } = await import("../../../helpers/engine-catalog");
+const { withGrants } = await import("../../../helpers/planted-client-catalog");
 const {
   AGENT_EVIDENCE_EVENTS,
   AGENT_PACK_REQUIREMENTS,
@@ -251,7 +253,17 @@ describe("a data-declared language in the language registries", () => {
     expect(workflowToolRules()[ACME]?.investigation).toBe(AGENT.text.investigation.toolRule as string);
 
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
-    expect(agentPosture({ mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: true })).toEqual({
+    expect(
+      agentPosture({
+        catalog: withGrants(bundledClientCatalog(), "mqtt", {
+          statementLanguage: legacyAgentEngine("mqtt").grants.statementLanguage,
+        }),
+        mode: "agent",
+        engine: "mqtt",
+        engineLabel: "MQTT",
+        handover: true,
+      }),
+    ).toEqual({
       tone: "reads",
       headline: "Reads only",
       ...client.posture.reads(bounds),

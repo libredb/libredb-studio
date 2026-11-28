@@ -30,6 +30,7 @@ import * as engineClientResolvers from "@/lib/agent/languages/engines/client";
 import * as enginePackResolvers from "@/lib/agent/languages/engines/index";
 import * as engineServerResolvers from "@/lib/agent/languages/engines/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../helpers/engine-catalog";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_PRINCIPAL_STATEMENTS } from "@/lib/db/providers/sql/oracle/agent-read";
@@ -204,14 +205,43 @@ describe("the panel's documentation describes the rail in the words it renders",
     const label = "`<engine>`";
     const engines = SHIPPED_DATABASE_TYPES;
     const postures = [
-      agentPosture({ mode: "planning", engine: null, engineLabel: label, handover: false }),
-      ...engines.map((engine) => agentPosture({ mode: "planning", engine, engineLabel: label, handover: false })),
-      agentPosture({ mode: "agent", engine: null, engineLabel: label, handover: false }),
+      agentPosture({
+        catalog: bundledClientCatalog(),
+        mode: "planning",
+        engine: null,
+        engineLabel: label,
+        handover: false,
+      }),
+      ...engines.map((engine) =>
+        agentPosture({
+          catalog: bundledClientCatalog(),
+          mode: "planning",
+          engine,
+          engineLabel: label,
+          handover: false,
+        }),
+      ),
+      agentPosture({
+        catalog: bundledClientCatalog(),
+        mode: "agent",
+        engine: null,
+        engineLabel: label,
+        handover: false,
+      }),
       ...engines.flatMap((engine) =>
-        [false, true].map((handover) => agentPosture({ mode: "agent", engine, engineLabel: label, handover })),
+        [false, true].map((handover) =>
+          agentPosture({ catalog: bundledClientCatalog(), mode: "agent", engine, engineLabel: label, handover }),
+        ),
       ),
       ...engines.map((engine) =>
-        agentPosture({ mode: "agent", engine, engineLabel: label, handover: false, refusedHere: "Refused." }),
+        agentPosture({
+          catalog: bundledClientCatalog(),
+          mode: "agent",
+          engine,
+          engineLabel: label,
+          handover: false,
+          refusedHere: "Refused.",
+        }),
       ),
     ];
     const readings = [...new Set(postures.map((posture) => `*${posture.headline}* | *${posture.qualifier}*`))].sort();
@@ -534,7 +564,7 @@ const rancherSubmittedCopy = (): string => {
 
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
-   * GRANTED_AGENT_EXECUTION_ENGINES is the list, and every sentence that names the engines agent mode and
+   * The engines whose legacy rows grant agent execution are the list, and every sentence that names the engines agent mode and
    * run_read_query execute on is derived from it. These three said PostgreSQL and SQLite long after
    * DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
@@ -749,7 +779,13 @@ describe("docs/AGENT.md states agent execution on Kubernetes as the code decides
   });
 
   test("the posture table carries the kubectl reads arm in the words the strip renders", () => {
-    const posture = agentPosture({ mode: "agent", engine: "kubernetes", engineLabel: "Kubernetes", handover: false });
+    const posture = agentPosture({
+      catalog: bundledClientCatalog(),
+      mode: "agent",
+      engine: "kubernetes",
+      engineLabel: "Kubernetes",
+      handover: false,
+    });
     const boundary = posture.qualifier.split(", ").at(-1) ?? "";
     expect(boundary).toContain("request allowlist");
     const row = AGENT_DOC.split("\n").find((line) => line.startsWith("| `reads`") && line.includes(`*${boundary}*`));

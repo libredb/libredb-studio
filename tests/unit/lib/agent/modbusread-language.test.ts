@@ -13,6 +13,7 @@ import {
   workflowToolRules,
 } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import {
   admitModbusreadStatement,
   MODBUSREAD_AGENT_MAX_STATEMENT_CHARS,
@@ -131,7 +132,13 @@ describe("the prompt texts", () => {
 });
 
 describe("the posture on Modbus", () => {
-  const posture = agentPosture({ mode: "agent", engine: "modbus", engineLabel: "Modbus", handover: false });
+  const posture = agentPosture({
+    catalog: bundledClientCatalog(),
+    mode: "agent",
+    engine: "modbus",
+    engineLabel: "Modbus",
+    handover: false,
+  });
 
   test("names exactly what the agent sends and reads, and never a write", () => {
     expect(posture.headline).toBe("Reads only");
