@@ -2,7 +2,8 @@
  * The literal, identifier and placeholder forms more than one engine spells alike.
  *
  * Studio's SQL writing function table (./index.ts, `SQL_WRITING_FUNCTIONS`) binds each by
- * name to the engines whose declaration names its slot, and an engine's own SQL writing
+ * its export name, its vocabulary name in the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for
+ * every engine whose declaration names it, and an engine's own SQL writing
  * function imports the one it reads, so a change here shows in the golden output of every
  * engine bound to it, and nowhere else. This module is a leaf: it imports nothing from the
  * tree but types, so any engine's own SQL writing module can import it first in a fresh

@@ -47,7 +47,9 @@
  * row from that data (`statementLanguageRow` in ./statement-language-row; none where it declares none) and holds the
  * data itself by reference, reads its
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
- * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, and gives each the
+ * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, composes its SQL
+ * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
+ * and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
  * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The boot
  * hands it Studio's register, `STUDIO_GRANT_REGISTER`; a test may hand it a register of its own. It maps each engine a
@@ -64,6 +66,7 @@ import { packageFieldRules } from "./connection-form";
 import { grammarSha256 } from "./grammar-digest";
 import { languageDataSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
+import { composeSharedSqlWriting } from "./sql-writing";
 import { statementLanguageRow } from "./statement-language-row";
 import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
 import {
@@ -468,6 +471,9 @@ export function composeServerCatalog(
         // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
         // clause S-8). An engine that states no SQL text has none (clause S-3).
         statementGrammar: engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar),
+        // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
+        // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
+        sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
         // The row compiled from the statement language data the declaration states, which the gate counts only as the
         // grants above grant it; Studio holds no code row of a package's engine, whose id is never a legacy id.
         statementLanguageRow: statementLanguageRow(id, engine.statementLanguageData, null),

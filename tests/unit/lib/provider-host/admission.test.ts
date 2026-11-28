@@ -1180,14 +1180,14 @@ describe("the import and the record", () => {
     expect(objects).toBeGreaterThan(50);
   });
 
-  test("a package naming functions in every slot, none of which Studio's tables hold, is admitted", async () => {
+  test("a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted", async () => {
     const own = names();
     const manifest = manifestFor(own.id);
     const engine = manifest.engines[0] as Record<string, Record<string, unknown>>;
     const fresh = (slot: string): string => `acme${slot}${counter}`;
-    const writing = engine.sqlWriting as Record<string, unknown>;
-    for (const slot of ["escapeLiteral", "unescapeLiteral", "quoteIdentifier"]) writing[slot] = fresh(slot);
-    (writing.export as Record<string, unknown>).binaryLiteral = fresh("binaryLiteral");
+    // Its SQL writing names Studio's shared functions, the only names a package's engine states there (S-16).
+    const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
+    expect([writing.escapeLiteral, writing.export?.binaryLiteral]).toEqual(["literalStandard", "binaryStandardHex"]);
     const ddl = engine.migrationDdl as Record<string, unknown>;
     for (const slot of ["columnDef", "createIndex", "dropIndex", "addColumn", "dropTable"]) ddl[slot] = fresh(slot);
     const generators = engine.sqlGenerators as Record<string, unknown>;
@@ -1195,6 +1195,51 @@ describe("the import and the record", () => {
     generators.selectList = fresh("selectList");
     const written = write({ name: own.name, id: own.id, manifest });
     expect(await outcome(verified(written))).toBe("admitted");
+  });
+
+  test("a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+    type Writing = Record<string, unknown> & { inlineEdit: Record<string, unknown>; export: Record<string, unknown> };
+    const writingOf = (manifest: Manifest): Writing => (manifest.engines[0] as { sqlWriting: Writing }).sqlWriting;
+    // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
+    const slotOwn = names();
+    const slotOwnManifest = manifestFor(slotOwn.id);
+    writingOf(slotOwnManifest).escapeLiteral = "escapeLiteral";
+    const slotOwnWritten = write({ name: slotOwn.name, id: slotOwn.id, manifest: slotOwnManifest });
+    const refusal = refusalOf(await admit(verified(slotOwnWritten)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "value-not-allowed",
+      name: slotOwn.name,
+      version: "1.0.0",
+      pointer: "/engines/0/sqlWriting/escapeLiteral",
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${slotOwn.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlWriting/escapeLiteral`,
+    });
+    expect(fs.existsSync(slotOwnWritten.sentinel)).toBe(false);
+
+    // Two names of the package's own, generated so no table holds them: the first slot in member order, one more.
+    const two = names();
+    const twoManifest = manifestFor(two.id);
+    const typed = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const edit = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    writingOf(twoManifest).export.typedLiteral = typed;
+    writingOf(twoManifest).inlineEdit.boundEdit = edit;
+    const twoWritten = write({ name: two.name, id: two.id, manifest: twoManifest });
+    const twoRefusal = refusalOf(await admit(verified(twoWritten)));
+    expect([twoRefusal.code, twoRefusal.rule, twoRefusal.pointer, twoRefusal.more]).toEqual([
+      "PROVIDER_SCHEMA_INVALID",
+      "value-not-allowed",
+      "/engines/0/sqlWriting/inlineEdit/boundEdit",
+      1,
+    ]);
+    // No refusal carries a name the package states.
+    expect(JSON.stringify(twoRefusal).includes(typed) || JSON.stringify(twoRefusal).includes(edit)).toBe(false);
+    expect(fs.existsSync(twoWritten.sentinel)).toBe(false);
+
+    // The SDK's minimal manifest names shared functions only, and is admitted.
+    const shared = names();
+    const sharedWritten = write({ name: shared.name, id: shared.id, manifest: manifestFor(shared.id) });
+    expect(await outcome(verified(sharedWritten))).toBe("admitted");
   });
 
   test("admission refuses no claim request and grants none", async () => {

@@ -286,10 +286,10 @@
     }
   },
   "sqlWriting": {
-    "escapeLiteral": "escapeLiteral",
-    "unescapeLiteral": "unescapeLiteral",
-    "quoteIdentifier": "quoteIdentifier",
-    "placeholder": "placeholder",
+    "escapeLiteral": "literalDoubleAndBackslash",
+    "unescapeLiteral": "unquoteDoubleAndBackslash",
+    "quoteIdentifier": "identifierBacktickDoubled",
+    "placeholder": "placeholderQuestion",
     "temporalLiteral": null,
     "inlineEdit": {
       "instantTypeNames": [
@@ -426,7 +426,7 @@
           "flags": ""
         }
       },
-      "binaryLiteral": "binaryLiteral",
+      "binaryLiteral": "binaryStandardHex",
       "nonFinite": {
         "NaN": "NULL",
         "Infinity": "NULL",

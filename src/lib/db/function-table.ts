@@ -36,10 +36,11 @@ export function boundFunction<Bound>(id: DatabaseType, table: FunctionTable<Boun
  * The table of one slot kind whose every function is named by the slot's own `name`: each engine of `functions` mapped
  * to its function, held under `name` alone, both levels frozen.
  *
- * Studio's declarations name each SQL writing, migration DDL and SQL generator function by the slot it fills
- * (docs/providers/CONTRACT.md, clause M-31), so those three tables build each of their slot kinds here from the engines
- * that fill the slot. The helper invents no binding: the compose tests of each,
- * tests/unit/db/sql-writing/compose.test.ts, tests/unit/db/migration-ddl/compose.test.ts and
+ * Studio's declarations name each migration DDL and SQL generator function, and each SQL writing function an engine
+ * holds of its own, by the slot it fills (docs/providers/CONTRACT.md, clauses M-31 and S-16), so those three tables
+ * build each of their slot kinds here from the engines that fill the slot; a shared SQL writing function is named by
+ * its vocabulary name instead and bound in the SQL writing table's `shared` member. The helper invents no binding: the
+ * compose tests of each, tests/unit/db/sql-writing/compose.test.ts, tests/unit/db/migration-ddl/compose.test.ts and
  * tests/unit/lib/query-generators-compose.test.ts, hold each table to exactly the names the committed declarations
  * give.
  */

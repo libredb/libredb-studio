@@ -356,11 +356,13 @@ describe("each projection of the admitted declarations, built with and without a
     expect(entry.export.standsAlone).toEqual(["acmetext"]);
     expect(Object.values(shipped)).not.toContainEqual(entry);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
-    // Its function names are its slots' names, which Studio's SQL writing function table holds for no fixture engine,
-    // so composing its row is refused by name: the answer a package's declaration gets until a package fills a slot.
-    expect(entry.escapeLiteral).toBe("escapeLiteral");
+    // Its shared functions bind by their vocabulary names, with no engine, and its own typed literal is named by its
+    // slot's own name, which Studio's SQL writing function table holds for no fixture engine, so composing its row is
+    // refused by name there.
+    expect(entry.escapeLiteral).toBe("literalStandard");
+    expect(entry.export.typedLiteral).toBe("typedLiteral");
     expect(() => composeSqlWriting(FIXTURE.id as DatabaseType, entry, SQL_WRITING_FUNCTIONS)).toThrow(
-      'acmefoo names the function "escapeLiteral", which Studio holds no function for.',
+      'acmefoo names the function "typedLiteral", which Studio holds no function for.',
     );
 
     const removed = projectSqlWriting([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));

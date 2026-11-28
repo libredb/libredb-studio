@@ -280,7 +280,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "every function a connection string row holds is named by its engine's declaration",
         "every function a grammar row or a statement redaction holds is, through the census's own resolver, the very slot its declaration names",
         "every function a grammar row or a statement redaction holds is named by its engine's declaration",
-        "every name an SQL writing declaration states is its member's slot, and Studio's SQL writing function table binds it there to the function the engine's row runs",
+        "every name an SQL writing declaration states is a shared function's vocabulary name or its member's slot, and Studio's SQL writing function table binds it there to the function the engine's row runs",
         "every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named",
         "every name a migration DDL declaration states is its member's slot, and Studio's migration DDL function table binds it there to the function the engine's row runs",
         "every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named",
@@ -1691,6 +1691,31 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a wrapper whose group is absent ends the unwrapping",
       ],
     },
+  },
+  "S-16": {
+    tests: {
+      "packages/provider-sdk/tests/sql/sql-writing.test.ts": [
+        "SHARED_SQL_WRITING_FUNCTIONS lists every function slot of sqlWriting, each name once in the functionName form and none a slot's own name",
+      ],
+      "tests/unit/db/sql-writing/compose.test.ts": [
+        "a shared function is bound by its vocabulary name, never by an engine",
+        "every committed declaration names a shared block or one of the engine-own functions",
+      ],
+      "tests/unit/lib/provider-host/sql-writing-names.test.ts": [
+        "an SQL writing name outside Studio's shared functions is answered by its slot's pointer, in member order, and a shared name or null by none",
+      ],
+      "tests/unit/lib/provider-host/admission.test.ts": [
+        "a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot",
+      ],
+      "tests/unit/lib/provider-host/boot.test.ts": [
+        "a package naming an SQL writing function outside Studio's shared functions is logged with PROVIDER_SCHEMA_INVALID and serves no engine",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package naming shared blocks gets their composed SQL writing",
+        "a package naming a SQL writing function outside the shared vocabulary is refused by its slot",
+      ],
+    },
+    schema: ["/$defs/sqlWriting"],
   },
   "S-17": {
     tests: {
@@ -3114,7 +3139,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-99": {
     tests: {
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "a package naming functions in every slot, none of which Studio's tables hold, is admitted",
+        "a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted",
+        "a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot",
         "admission reads no table of Studio's keyed by engine id",
       ],
     },
@@ -3223,7 +3249,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a refused package's engine is unavailable naming every code that refused it, and a bundled id stays bundled",
         "a type a client sends that is an Object.prototype key is unknown, never an inherited member",
         "the catalog composes once: a second install is refused by name, and nothing installed answers the bundled catalog",
-        "the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts",
+        "the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts",
+        "a package naming shared blocks gets their composed SQL writing",
         "composing a set that still conflicts, or an engine both served and unavailable, is a host defect",
         "a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field",
         "a fence alias or an engine id two claimants state refuses every admitted claimant, whatever their order",

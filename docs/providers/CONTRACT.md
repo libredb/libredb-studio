@@ -12,7 +12,7 @@ The SDK package `@libredb/provider-sdk`, under [`packages/provider-sdk`](../../p
 - [`codec.ts`](../../packages/provider-sdk/src/values/codec.ts), the value codec, exported from `@libredb/provider-sdk/values`.
 - [`errors/index.ts`](../../packages/provider-sdk/src/errors/index.ts), the error record's shape and vocabularies, the kinds a provider may raise and the driver error row contract, exported from `@libredb/provider-sdk/errors`.
 - [`calls/index.ts`](../../packages/provider-sdk/src/calls/index.ts), the call and context types, `defineProvider`, `checkProviderModule` and `envReader`, the host's checks of a call, `checkExecuteRequest`, `checkConsoleFacet`, `checkRefinement` and `sessionCalls`, `freezeContext` and `freezeData`, the byte budgets `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES` with `encodedRowBytes`, `rowsSource` and `pumpPage`, and a call's deadline, `deadlineSignal`, `checkCallStart` and `awaitWithin`, and the host's default connect budget, `DEFAULT_CONNECT_BUDGET_MS`, exported from `@libredb/provider-sdk/calls`.
-- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, and `hashRunIsAmbiguous`, exported from `@libredb/provider-sdk/sql`.
+- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, and the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, exported from `@libredb/provider-sdk/sql`.
 - [`testing/index.ts`](../../packages/provider-sdk/src/testing/index.ts), `serve`, `readFrame`, `roundTripRefusals` and the frame refusals, exported from `@libredb/provider-sdk/testing` only.
 
 The package root exports every entry's surface but the testing entry's, which only tests import (C-18).
@@ -186,7 +186,7 @@ An engine declares at most one `no-secret` warning, and each warning reads only 
 ### M-31 (normative): A function is named, never carried
 
 The manifest holds no code: where an engine has a function, its declaration names it and the package exports it.
-A name is the schema's `functionName`, local to its engine, and a package names its functions freely.
+A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16).
 
 ### M-32 (informative): How a package's named functions are found and called
 
@@ -637,7 +637,7 @@ Where a package's completion reader runs is decided with the first package that 
 ### S-11 (normative): The SQL writing segment
 
 An engine states, in `sqlWriting`, how a generated statement spells a literal, a name, a bind and a temporal literal for it, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where it has no SQL writing.
-Every member is required: a function the engine lacks is null, and every other function is named by the slot it fills.
+Every member is required: a function the engine lacks is null, and every other function is named as S-16 says.
 
 ### S-12 (normative): The type names an inline edit and an export read
 
@@ -664,11 +664,10 @@ Each pattern is a `source` of 2 to 512 characters written with `^` and `$`, and 
 A host compiles each type pattern once, when it reads the declaration, and takes a wrapper off only while the pattern matches and its capture is a strictly shorter type, so a capture as long as the type, or none, ends the unwrapping.
 Backtracking is not checked yet, as M-35 says of a field rule's pattern.
 
-### S-16 (informative): Where an SQL writing function runs
+### S-16 (normative): The SQL writing functions an engine names
 
-Studio runs the SQL writing functions in the browser and on its server.
-A package that fills a slot is admitted with its names read for their form only (C-99), and its engine gets no SQL writing in this contract.
-How a package's SQL writing functions are called and granted is decided in provider isolation milestone M7, where the browser reads the engine catalog at run time.
+A slot of `sqlWriting` names one of Studio's shared SQL writing functions, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, or null where the engine lacks the function, and Studio runs a shared function in the browser and on its server.
+An engine Studio still serves through its legacy adapter may name its own function instead, bound in Studio's table under its engine; a package's engine names only shared functions, and admission refuses any other name by its slot.
 
 ### S-17 (normative): The migration DDL segment
 
@@ -1167,10 +1166,10 @@ Admission reads `libredb-provider.json` as bytes within 2 MiB, never by importin
 A contract of the envelope's form other than Studio's, `0.1`, is refused as `PROVIDER_CONTRACT_UNSUPPORTED` before the schema is applied, naming Studio's contract, not the manifest's.
 The SDK's validator then applies the schema and its code rules, a refusal being `PROVIDER_SCHEMA_INVALID`, and the manifest admitted is deep-frozen.
 
-### C-99 (normative): A package's named functions are read for their form only
+### C-99 (normative): Admission binds no package's named function to code
 
 Admission reads a package's function names for their form only and binds none of them to code, so an engine Studio does not ship is never refused because a table of Studio's lacks its id.
-A package's engine gets no SQL writing (S-16).
+A name in `sqlWriting` is read against Studio's shared SQL writing functions instead (S-16).
 
 ### C-100 (normative): A package serves no engine another serves, in Studio's catalog or in this process
 
@@ -1212,7 +1211,7 @@ Only the packages the catalog's set rules keep (C-106) are registered, each refu
 ### C-106 (normative): The server's engine catalog is Studio's bundled catalog and the admitted packages' engines, composed once
 
 A package never shadows a bundled engine: the server's engine catalog, composed once at boot, answers a bundled engine first, then an admitted package's engine, then an engine only refused packages name, and a process with no boot admission, the published library and the VS Code backend among them, serves the bundled catalog.
-A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, and its connection form and connection string as declared data the browser is served (C-116), and no SQL writing, migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
+A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing its declaration states in shared names (S-16), and no migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
 The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name and MCP statement tool name, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
 
 ### C-107 (normative): A connection of an engine no admitted package serves names why

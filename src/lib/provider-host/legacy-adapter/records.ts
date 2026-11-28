@@ -13,6 +13,7 @@
  *   only where the entry states it, so a named check is the function Studio's own source holds for the engine;
  * - `grants`: Studio's grant of its claims against its legacy row of the grant register (`legacyEngineGrants`);
  * - `statementGrammar`: its row of Studio's grammar table (`sqlGrammarFor`);
+ * - `sqlWriting`: its row of Studio's SQL writing (`sqlWritingFor`), by reference;
  * - `statementLanguageRow`: its row as the one resolver (`statementLanguageRow`) answers it from its declaration's
  *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id: the
  *   row compiled from the data where the declaration states some, else the code row (`typeStatementLanguageRow`). The
@@ -67,6 +68,7 @@ import {
 } from "@/lib/db/engine-catalog/connection.generated";
 import type { EngineId, EngineOffers, EngineRecord } from "@/lib/db/server-catalog";
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import { sqlWritingFor } from "@/lib/db/sql-writing";
 import type { DatabaseType } from "@/lib/types";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION } from "./identity";
 
@@ -143,6 +145,7 @@ function legacyRecord(id: DatabaseType): EngineRecord {
     fieldRules: fieldRulesOf(id),
     grants: legacyEngineGrants(id),
     statementGrammar: sqlGrammarFor(id).grammar,
+    sqlWriting: sqlWritingFor(id),
     statementLanguageRow: typeStatementLanguageRow(id),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",

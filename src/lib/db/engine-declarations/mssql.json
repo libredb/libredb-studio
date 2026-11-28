@@ -266,10 +266,10 @@
     }
   },
   "sqlWriting": {
-    "escapeLiteral": "escapeLiteral",
-    "unescapeLiteral": "unescapeLiteral",
-    "quoteIdentifier": "quoteIdentifier",
-    "placeholder": "placeholder",
+    "escapeLiteral": "literalUnicode",
+    "unescapeLiteral": "unquoteUnicode",
+    "quoteIdentifier": "identifierBracket",
+    "placeholder": "placeholderAtP",
     "temporalLiteral": null,
     "inlineEdit": {
       "instantTypeNames": [
@@ -389,7 +389,7 @@
           "flags": ""
         }
       },
-      "binaryLiteral": "binaryLiteral",
+      "binaryLiteral": "binaryZeroX",
       "nonFinite": {
         "NaN": "NULL",
         "Infinity": "NULL",

@@ -4,15 +4,19 @@
  *
  * - the SQL writing each engine's declaration authors, its whole `sqlWriting` segment, projected into
  *   src/lib/db/engine-catalog/sql-writing.generated.ts as `BUNDLED_SQL_WRITING`;
- * - Studio's SQL writing function table, `SQL_WRITING_FUNCTIONS`, which binds each function name a declaration gives
- *   to the function Studio's own source holds for that engine at that slot.
+ * - Studio's SQL writing function table, `SQL_WRITING_FUNCTIONS`, which binds each function name a declaration gives:
+ *   a shared function by its vocabulary name, the SDK's `SHARED_SQL_WRITING_FUNCTIONS`, for any engine, and an engine's
+ *   own function by its slot's own name under that engine (docs/providers/CONTRACT.md, clause S-16).
  *
  * Each type name list becomes a set in its declared order, each type pattern is compiled once, here, and a function a
  * declaration states as null is left out of the row, or is the row's null where the row's member takes one
  * (`placeholder` and `temporalLiteral`). A declaration's SQL writing facts and the names of its functions are therefore
  * edited in its file under src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function
- * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS`.
+ * an engine needs of its own is added to `SQL_WRITING_FUNCTIONS` under its engine. `composeSharedSqlWriting` composes
+ * the row of an engine Studio holds no function of its own for, a package's engine among them, from the shared
+ * functions alone, reading no table keyed by engine id.
  */
+import type { SharedSqlWritingFunction, SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
@@ -67,12 +71,42 @@ import type { ExportSpec, ExportTypeVocabulary, InferredKind, InlineEditSpec, Sq
 
 type CreateTableKeyClause = NonNullable<ExportSpec["createTableKey"]>["clause"];
 
+/** The function each slot of the shared vocabulary (`SqlWritingSlot`) binds a name to. */
+interface SlotFunctions {
+  readonly escapeLiteral: SqlWritingSpec["escapeLiteral"];
+  readonly unescapeLiteral: SqlWritingSpec["unescapeLiteral"];
+  readonly quoteIdentifier: SqlWritingSpec["quoteIdentifier"];
+  readonly placeholder: NonNullable<SqlWritingSpec["placeholder"]>;
+  readonly temporalLiteral: NonNullable<SqlWritingSpec["temporalLiteral"]>;
+  readonly insertDocuments: NonNullable<SqlWritingSpec["insertDocuments"]>;
+  readonly boundEdit: NonNullable<InlineEditSpec["boundEdit"]>;
+  readonly binaryLiteral: ExportSpec["binaryLiteral"];
+  readonly rewriteDeclared: NonNullable<ExportSpec["rewriteDeclared"]>;
+  readonly declareFromSample: NonNullable<ExportSpec["declareFromSample"]>;
+  readonly typedLiteral: NonNullable<ExportSpec["typedLiteral"]>;
+  readonly columnWriters: NonNullable<ExportSpec["columnWriters"]>;
+  readonly createTableKeyClause: CreateTableKeyClause;
+}
+
+/** The function slot `S` binds; a slot the SDK adds does not compile until `SlotFunctions` states it. */
+type SlotFunction<S extends SqlWritingSlot> = SlotFunctions[S];
+
 /**
- * Studio's SQL writing function table: for each slot kind a declaration names a function at, the functions Studio's own
- * source holds, per engine and name. A name is bound only at its own kind, so a typed literal writer is never run as a
- * bound edit.
+ * Studio's shared SQL writing functions by slot and vocabulary name, exactly the SDK's `SHARED_SQL_WRITING_FUNCTIONS`:
+ * a vocabulary name with no function, or a function under a name the vocabulary lacks, does not compile.
+ */
+export type SharedSqlWritingFunctions = {
+  readonly [S in SqlWritingSlot]: Readonly<Record<SharedSqlWritingFunction<S>, SlotFunction<S>>>;
+};
+
+/**
+ * Studio's SQL writing function table: the shared functions by slot and vocabulary name, which bind with no engine, and
+ * for each slot kind a declaration names a function at, the functions an engine's own source holds, per engine and
+ * name. A name is bound only at its own slot, so a typed literal writer is never run as a bound edit.
  */
 export interface SqlWritingFunctions {
+  /** Studio's shared functions, each bound by its vocabulary name at its slot for every engine alike. */
+  readonly shared: SharedSqlWritingFunctions;
   /** `escapeLiteral`: a text as the engine's whole quoted literal. */
   readonly escapeLiterals: FunctionTable<SqlWritingSpec["escapeLiteral"]>;
   /** `unescapeLiteral`: a whole literal read back to its text. */
@@ -101,165 +135,57 @@ export interface SqlWritingFunctions {
   readonly createTableKeyClauses: FunctionTable<CreateTableKeyClause>;
 }
 
+/** `table` and each of its slots frozen, so no importer changes a binding for another. */
+function frozenSlots<T extends object>(table: T): T {
+  for (const slot of Object.values(table)) Object.freeze(slot);
+  return Object.freeze(table);
+}
+
 /**
- * The functions the committed declarations name, each the one Studio's source holds for that engine at that slot: 181
- * of them a building block of ./shared.ts or ./export-shared.ts, and 17 an engine's own, from the module beside its
- * provider. Every declaration names each function by its slot's own name (clause M-31), so each kind is built by
- * `slotFunctionTable`, and tests/unit/db/sql-writing/compose.test.ts holds the table to exactly the names the committed
- * declarations give.
+ * The functions the committed declarations name: in `shared`, the building blocks of ./shared.ts and ./export-shared.ts,
+ * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the 17
+ * functions an engine holds of its own, from the module beside its provider, each named by its slot's own name under
+ * its engine (clause M-31), so each kind is built by `slotFunctionTable` and a kind no engine fills of its own is
+ * empty. tests/unit/db/sql-writing/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables
+ * to exactly the names the committed declarations give that are no vocabulary name.
  *
- * SQL writing runs in the browser and on the server, so only Studio's own functions are bound here: a name this table
- * does not hold, a package's included, is refused when the row is composed. Whether a declaration may choose a shared
- * building block by name is decided with the first package that fills a slot, and how a package's own SQL writing
- * functions are called and granted in provider isolation milestone M7 (clause S-16).
+ * SQL writing runs in the browser and on the server, so only Studio's own functions are bound here (clause S-16): a
+ * package's engine names shared functions only, which admission holds it to, and a name this table does not hold is
+ * refused when the row is composed.
  */
 export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
-  escapeLiterals: slotFunctionTable("escapeLiteral", {
-    bigquery: literalBackslash,
-    cassandra: literalStandard,
-    clickhouse: literalDoubleAndBackslash,
-    couchbase: literalBackslash,
-    databend: literalDoubleAndBackslash,
-    db2: literalStandard,
-    druid: literalStandard,
-    duckdb: literalStandard,
-    elasticsearch: literalStandard,
-    etcd: literalStandard,
-    firestore: literalStandard,
-    influxdb: literalBackslash,
-    influxdb3: literalStandard,
-    kafka: literalStandard,
-    kubernetes: literalStandard,
-    libredb: literalStandard,
-    libsql: literalStandard,
-    milvus: literalStandard,
-    modbus: literalStandard,
-    mongodb: literalStandard,
-    mqtt: literalStandard,
-    mssql: literalUnicode,
-    mtconnect: literalStandard,
-    mysql: literalDoubleAndBackslash,
-    neo4j: literalBackslash,
-    netconf: literalStandard,
-    opcua: literalStandard,
-    opensearch: literalDoubleAndBackslash,
-    oracle: literalStandard,
-    oxia: literalStandard,
-    postgres: literalStandard,
-    prometheus: literalStandard,
-    qdrant: literalStandard,
-    rabbitmq: literalStandard,
-    redis: literalStandard,
-    s3: literalStandard,
-    snmp: literalStandard,
-    snowflake: literalDoubleAndBackslash,
-    spark: literalBackslash,
-    sparkplug: literalStandard,
-    sqlite: literalStandard,
-    trino: literalStandard,
-    weaviate: literalStandard,
-  }),
-  unescapeLiterals: slotFunctionTable("unescapeLiteral", {
-    bigquery: unquoteBackslash,
-    cassandra: unquoteStandard,
-    clickhouse: unquoteDoubleAndBackslash,
-    couchbase: unquoteBackslash,
-    databend: unquoteDoubleAndBackslash,
-    db2: unquoteStandard,
-    druid: unquoteStandard,
-    duckdb: unquoteStandard,
-    elasticsearch: unquoteStandard,
-    etcd: unquoteStandard,
-    firestore: unquoteStandard,
-    influxdb: unquoteBackslash,
-    influxdb3: unquoteStandard,
-    kafka: unquoteStandard,
-    kubernetes: unquoteStandard,
-    libredb: unquoteStandard,
-    libsql: unquoteStandard,
-    milvus: unquoteStandard,
-    modbus: unquoteStandard,
-    mongodb: unquoteStandard,
-    mqtt: unquoteStandard,
-    mssql: unquoteUnicode,
-    mtconnect: unquoteStandard,
-    mysql: unquoteDoubleAndBackslash,
-    neo4j: unquoteBackslash,
-    netconf: unquoteStandard,
-    opcua: unquoteStandard,
-    opensearch: unquoteDoubleAndBackslash,
-    oracle: unquoteStandard,
-    oxia: unquoteStandard,
-    postgres: unquoteStandard,
-    prometheus: unquoteStandard,
-    qdrant: unquoteStandard,
-    rabbitmq: unquoteStandard,
-    redis: unquoteStandard,
-    s3: unquoteStandard,
-    snmp: unquoteStandard,
-    snowflake: unquoteDoubleAndBackslash,
-    spark: unquoteBackslash,
-    sparkplug: unquoteStandard,
-    sqlite: unquoteStandard,
-    trino: unquoteStandard,
-    weaviate: unquoteStandard,
-  }),
-  quoteIdentifiers: slotFunctionTable("quoteIdentifier", {
-    bigquery: identifierBacktickBackslash,
-    cassandra: identifierDoubleQuoted,
-    clickhouse: identifierDoubleQuoted,
-    couchbase: identifierDoubleQuoted,
-    databend: identifierBacktickDoubled,
-    db2: identifierDoubleQuoted,
-    druid: identifierDoubleQuoted,
-    duckdb: identifierDoubleQuoted,
-    elasticsearch: identifierDoubleQuoted,
-    etcd: identifierDoubleQuoted,
-    firestore: identifierDoubleQuoted,
-    influxdb: identifierDoubleQuoted,
-    influxdb3: identifierDoubleQuoted,
-    kafka: identifierDoubleQuoted,
-    kubernetes: identifierDoubleQuoted,
-    libredb: identifierDoubleQuoted,
-    libsql: identifierDoubleQuoted,
-    milvus: identifierDoubleQuoted,
-    modbus: identifierDoubleQuoted,
-    mongodb: identifierDoubleQuoted,
-    mqtt: identifierDoubleQuoted,
-    mssql: identifierBracket,
-    mtconnect: identifierDoubleQuoted,
-    mysql: identifierBacktickDoubled,
-    neo4j: identifierDoubleQuoted,
-    netconf: identifierDoubleQuoted,
-    opcua: identifierDoubleQuoted,
-    opensearch: identifierBacktickDoubled,
-    oracle: identifierDoubleQuoted,
-    oxia: identifierDoubleQuoted,
-    postgres: identifierDoubleQuoted,
-    prometheus: identifierDoubleQuoted,
-    qdrant: identifierDoubleQuoted,
-    rabbitmq: identifierDoubleQuoted,
-    redis: identifierDoubleQuoted,
-    s3: identifierDoubleQuoted,
-    snmp: identifierDoubleQuoted,
-    snowflake: identifierDoubleQuoted,
-    spark: identifierBacktickDoubled,
-    sparkplug: identifierDoubleQuoted,
-    sqlite: identifierDoubleQuoted,
-    trino: identifierDoubleQuoted,
-    weaviate: identifierDoubleQuoted,
-  }),
-  placeholders: slotFunctionTable("placeholder", {
-    couchbase: placeholderDollar,
-    db2: placeholderQuestion,
-    druid: placeholderQuestion,
-    duckdb: placeholderQuestion,
-    mssql: placeholderAtP,
-    mysql: placeholderQuestion,
-    oracle: placeholderColon,
-    postgres: placeholderDollar,
-    sqlite: placeholderQuestion,
-  }),
+  shared: frozenSlots({
+    escapeLiteral: { literalBackslash, literalDoubleAndBackslash, literalStandard, literalUnicode },
+    unescapeLiteral: { unquoteBackslash, unquoteDoubleAndBackslash, unquoteStandard, unquoteUnicode },
+    quoteIdentifier: {
+      identifierBacktickBackslash,
+      identifierBacktickDoubled,
+      identifierBracket,
+      identifierDoubleQuoted,
+    },
+    placeholder: { placeholderAtP, placeholderColon, placeholderDollar, placeholderQuestion },
+    temporalLiteral: {},
+    insertDocuments: {},
+    boundEdit: {},
+    binaryLiteral: {
+      binaryBinaryHex,
+      binaryHexToRaw,
+      binaryPgBytea,
+      binaryStandardHex,
+      binaryTextBackslash,
+      binaryUnhex,
+      binaryZeroX,
+    },
+    rewriteDeclared: {},
+    declareFromSample: {},
+    typedLiteral: {},
+    columnWriters: {},
+    createTableKeyClause: {},
+  } satisfies SharedSqlWritingFunctions),
+  escapeLiterals: slotFunctionTable<SqlWritingSpec["escapeLiteral"]>("escapeLiteral", {}),
+  unescapeLiterals: slotFunctionTable<SqlWritingSpec["unescapeLiteral"]>("unescapeLiteral", {}),
+  quoteIdentifiers: slotFunctionTable<SqlWritingSpec["quoteIdentifier"]>("quoteIdentifier", {}),
+  placeholders: slotFunctionTable<NonNullable<SqlWritingSpec["placeholder"]>>("placeholder", {}),
   temporalLiterals: slotFunctionTable("temporalLiteral", {
     oracle: ORACLE_TEMPORAL_LITERAL,
   }),
@@ -270,51 +196,7 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
     mssql: MSSQL_BOUND_EDIT,
     oracle: ORACLE_BOUND_EDIT,
   }),
-  binaryLiterals: slotFunctionTable("binaryLiteral", {
-    bigquery: binaryTextBackslash,
-    cassandra: binaryZeroX,
-    clickhouse: binaryUnhex,
-    couchbase: binaryTextBackslash,
-    databend: binaryUnhex,
-    db2: binaryBinaryHex,
-    druid: binaryStandardHex,
-    duckdb: binaryUnhex,
-    elasticsearch: binaryStandardHex,
-    etcd: binaryStandardHex,
-    firestore: binaryStandardHex,
-    influxdb: binaryStandardHex,
-    influxdb3: binaryStandardHex,
-    kafka: binaryStandardHex,
-    kubernetes: binaryStandardHex,
-    libredb: binaryStandardHex,
-    libsql: binaryStandardHex,
-    milvus: binaryStandardHex,
-    modbus: binaryStandardHex,
-    mongodb: binaryStandardHex,
-    mqtt: binaryStandardHex,
-    mssql: binaryZeroX,
-    mtconnect: binaryStandardHex,
-    mysql: binaryStandardHex,
-    neo4j: binaryStandardHex,
-    netconf: binaryStandardHex,
-    opcua: binaryStandardHex,
-    opensearch: binaryStandardHex,
-    oracle: binaryHexToRaw,
-    oxia: binaryStandardHex,
-    postgres: binaryPgBytea,
-    prometheus: binaryStandardHex,
-    qdrant: binaryStandardHex,
-    rabbitmq: binaryStandardHex,
-    redis: binaryStandardHex,
-    s3: binaryStandardHex,
-    snmp: binaryStandardHex,
-    snowflake: binaryStandardHex,
-    spark: binaryStandardHex,
-    sparkplug: binaryStandardHex,
-    sqlite: binaryStandardHex,
-    trino: binaryStandardHex,
-    weaviate: binaryStandardHex,
-  }),
+  binaryLiterals: slotFunctionTable<ExportSpec["binaryLiteral"]>("binaryLiteral", {}),
   rewriteDeclareds: slotFunctionTable("rewriteDeclared", {
     cassandra: cqlFrozenNested,
   }),
@@ -340,9 +222,89 @@ export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   }),
 });
 
-/** The function `table` binds for engine `id` under `name`, or null where the declaration states none. */
-function boundOrNull<Bound>(id: DatabaseType, table: FunctionTable<Bound>, name: string | null): Bound | null {
-  return name === null ? null : boundFunction(id, table, name);
+/**
+ * How a composition binds the name a declaration gives at a slot to a function, or refuses it by name: an engine's
+ * binder (`composeSqlWriting`) or the shared functions' alone (`composeSharedSqlWriting`).
+ */
+type Binder = <S extends SqlWritingSlot>(slot: S, name: string) => SlotFunction<S>;
+
+/** The table of an engine's own functions each slot binds a name in. */
+const OWN_TABLES: {
+  readonly [S in SqlWritingSlot]: (functions: SqlWritingFunctions) => FunctionTable<SlotFunction<S>>;
+} = {
+  escapeLiteral: (functions) => functions.escapeLiterals,
+  unescapeLiteral: (functions) => functions.unescapeLiterals,
+  quoteIdentifier: (functions) => functions.quoteIdentifiers,
+  placeholder: (functions) => functions.placeholders,
+  temporalLiteral: (functions) => functions.temporalLiterals,
+  insertDocuments: (functions) => functions.insertDocuments,
+  boundEdit: (functions) => functions.boundEdits,
+  binaryLiteral: (functions) => functions.binaryLiterals,
+  rewriteDeclared: (functions) => functions.rewriteDeclareds,
+  declareFromSample: (functions) => functions.declareFromSamples,
+  typedLiteral: (functions) => functions.typedLiterals,
+  columnWriters: (functions) => functions.columnWriters,
+  createTableKeyClause: (functions) => functions.createTableKeyClauses,
+};
+
+/** Each slot's path in an engine declaration, the one a refusal names. */
+const SLOT_PATHS: Readonly<Record<SqlWritingSlot, string>> = {
+  escapeLiteral: "sqlWriting.escapeLiteral",
+  unescapeLiteral: "sqlWriting.unescapeLiteral",
+  quoteIdentifier: "sqlWriting.quoteIdentifier",
+  placeholder: "sqlWriting.placeholder",
+  temporalLiteral: "sqlWriting.temporalLiteral",
+  insertDocuments: "sqlWriting.insertDocuments",
+  boundEdit: "sqlWriting.inlineEdit.boundEdit",
+  binaryLiteral: "sqlWriting.export.binaryLiteral",
+  rewriteDeclared: "sqlWriting.export.rewriteDeclared",
+  declareFromSample: "sqlWriting.export.declareFromSample",
+  typedLiteral: "sqlWriting.export.typedLiteral",
+  columnWriters: "sqlWriting.export.columnWriters",
+  createTableKeyClause: "sqlWriting.export.createTableKey.clause",
+};
+
+/**
+ * The shared function `functions` holds under `name` at `slot`, or undefined: an own property of the slot's table, so
+ * a name `Object.prototype` holds, such as `toString`, binds nothing.
+ */
+function sharedFunction<S extends SqlWritingSlot>(
+  functions: SqlWritingFunctions,
+  slot: S,
+  name: string,
+): SlotFunction<S> | undefined {
+  const table = functions.shared[slot] as Readonly<Record<string, SlotFunction<S>>>;
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
+/**
+ * Engine `id`'s binder over `functions`: a shared function by its vocabulary name, else the engine's own function under
+ * the name, which `boundFunction` refuses by name where `functions` holds none. No vocabulary name is a slot's own name
+ * (tests/unit/db/sql-writing/compose.test.ts), so an engine's own name is never read as a shared one.
+ */
+function engineBinder(id: DatabaseType, functions: SqlWritingFunctions): Binder {
+  return (slot, name) => sharedFunction(functions, slot, name) ?? boundFunction(id, OWN_TABLES[slot](functions), name);
+}
+
+/**
+ * The binder of `engine`, an engine Studio holds no functions of its own for: the shared function of the vocabulary
+ * name only, and any other name refused naming the engine, the name and the slot.
+ */
+function sharedBinder(engine: string): Binder {
+  return (slot, name) => {
+    const bound = sharedFunction(SQL_WRITING_FUNCTIONS, slot, name);
+    if (bound === undefined) {
+      throw new Error(
+        `${engine} names the SQL writing function ${JSON.stringify(name)} at ${SLOT_PATHS[slot]}, which is none of Studio's shared SQL writing functions.`,
+      );
+    }
+    return bound;
+  };
+}
+
+/** The function `bind` binds `name` to at `slot`, or null where the declaration states none. */
+function boundOrNull<S extends SqlWritingSlot>(bind: Binder, slot: S, name: string | null): SlotFunction<S> | null {
+  return name === null ? null : bind(slot, name);
 }
 
 /**
@@ -354,13 +316,13 @@ function typeNameSet(names: readonly string[]): ReadonlySet<string> {
 }
 
 /** The inline edit `edit` declares: each type name list a set, `all` kept as itself, and the bound edit bound. */
-function inlineEditOf(id: DatabaseType, edit: SqlWritingEntry["inlineEdit"], functions: SqlWritingFunctions) {
+function inlineEditOf(edit: SqlWritingEntry["inlineEdit"], bind: Binder) {
   const { float64TypeNames, boundEdit } = edit;
   return Object.freeze({
     instantTypeNames: typeNameSet(edit.instantTypeNames),
     exactDecimalTypeNames: typeNameSet(edit.exactDecimalTypeNames),
     float64TypeNames: float64TypeNames === "all" ? float64TypeNames : typeNameSet(float64TypeNames),
-    ...(boundEdit === null ? {} : { boundEdit: boundFunction(id, functions.boundEdits, boundEdit) }),
+    ...(boundEdit === null ? {} : { boundEdit: bind("boundEdit", boundEdit) }),
   }) satisfies InlineEditSpec;
 }
 
@@ -384,48 +346,60 @@ function vocabularyOf(vocabulary: SqlWritingEntry["export"]["typeVocabulary"]): 
   });
 }
 
-/** The export hooks `facts` declares, each bound through `functions`, a hook stated as null left out. */
-function optionalHooksOf(id: DatabaseType, facts: SqlWritingEntry["export"], functions: SqlWritingFunctions) {
+/** The export hooks `facts` declares, each bound through `bind`, a hook stated as null left out. */
+function optionalHooksOf(facts: SqlWritingEntry["export"], bind: Binder) {
   const { rewriteDeclared, declareFromSample, typedLiteral, columnWriters, createTableKey } = facts;
   return {
-    ...(rewriteDeclared === null
-      ? {}
-      : { rewriteDeclared: boundFunction(id, functions.rewriteDeclareds, rewriteDeclared) }),
-    ...(declareFromSample === null
-      ? {}
-      : { declareFromSample: boundFunction(id, functions.declareFromSamples, declareFromSample) }),
-    ...(typedLiteral === null ? {} : { typedLiteral: boundFunction(id, functions.typedLiterals, typedLiteral) }),
-    ...(columnWriters === null ? {} : { columnWriters: boundFunction(id, functions.columnWriters, columnWriters) }),
+    ...(rewriteDeclared === null ? {} : { rewriteDeclared: bind("rewriteDeclared", rewriteDeclared) }),
+    ...(declareFromSample === null ? {} : { declareFromSample: bind("declareFromSample", declareFromSample) }),
+    ...(typedLiteral === null ? {} : { typedLiteral: bind("typedLiteral", typedLiteral) }),
+    ...(columnWriters === null ? {} : { columnWriters: bind("columnWriters", columnWriters) }),
     ...(createTableKey === null
       ? {}
       : {
           createTableKey: Object.freeze({
             note: createTableKey.note,
-            clause: boundFunction(id, functions.createTableKeyClauses, createTableKey.clause),
+            clause: bind("createTableKeyClause", createTableKey.clause),
           }),
         }),
   } satisfies Partial<ExportSpec>;
 }
 
 /** The export `facts` declares: its data as frozen copies in the declared member order, and its functions bound. */
-function exportOf(id: DatabaseType, facts: SqlWritingEntry["export"], functions: SqlWritingFunctions): ExportSpec {
+function exportOf(facts: SqlWritingEntry["export"], bind: Binder): ExportSpec {
   return Object.freeze({
     ddlTypes: Object.freeze({ ...facts.ddlTypes }),
     standsAlone: Object.freeze([...facts.standsAlone]),
     bareSpelling: Object.freeze(Object.fromEntries(facts.bareSpelling.map(({ name, spelling }) => [name, spelling]))),
     typeVocabulary: vocabularyOf(facts.typeVocabulary),
-    binaryLiteral: boundFunction(id, functions.binaryLiterals, facts.binaryLiteral),
+    binaryLiteral: bind("binaryLiteral", facts.binaryLiteral),
     nonFinite: Object.freeze({ ...facts.nonFinite }),
     insertForm: facts.insertForm,
-    ...optionalHooksOf(id, facts, functions),
+    ...optionalHooksOf(facts, bind),
+  });
+}
+
+/** The SQL writing row `entry` declares, each function bound through `bind`. */
+function composeWith(entry: SqlWritingEntry, bind: Binder): SqlWritingSpec {
+  const { insertDocuments } = entry;
+  return Object.freeze({
+    escapeLiteral: bind("escapeLiteral", entry.escapeLiteral),
+    unescapeLiteral: bind("unescapeLiteral", entry.unescapeLiteral),
+    quoteIdentifier: bind("quoteIdentifier", entry.quoteIdentifier),
+    placeholder: boundOrNull(bind, "placeholder", entry.placeholder),
+    temporalLiteral: boundOrNull(bind, "temporalLiteral", entry.temporalLiteral),
+    inlineEdit: inlineEditOf(entry.inlineEdit, bind),
+    export: exportOf(entry.export, bind),
+    ...(insertDocuments === null ? {} : { insertDocuments: bind("insertDocuments", insertDocuments) }),
   });
 }
 
 /**
  * Engine `id`'s SQL writing row, composed from `entry`, its projected SQL writing, and `functions`: each function
- * bound through `functions`, `placeholder` and `temporalLiteral` bound or null, `insertDocuments` bound or left out,
- * the inline edit by `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type
- * pattern apart; a type name set is read-only by its `ReadonlySet` type, since freezing a Set does not stop its `add`.
+ * bound through `functions`, a shared function by its vocabulary name for any engine and an engine's own function under
+ * its engine, `placeholder` and `temporalLiteral` bound or null, `insertDocuments` bound or left out, the inline edit by
+ * `inlineEditOf` and the export by `exportOf`. The row and every record in it are frozen, a type pattern apart; a type
+ * name set is read-only by its `ReadonlySet` type, since freezing a Set does not stop its `add`.
  *
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot, a name it
  * holds only at another slot included.
@@ -435,19 +409,21 @@ export function composeSqlWriting(
   entry: SqlWritingEntry,
   functions: SqlWritingFunctions,
 ): SqlWritingSpec {
-  const { insertDocuments } = entry;
-  return Object.freeze({
-    escapeLiteral: boundFunction(id, functions.escapeLiterals, entry.escapeLiteral),
-    unescapeLiteral: boundFunction(id, functions.unescapeLiterals, entry.unescapeLiteral),
-    quoteIdentifier: boundFunction(id, functions.quoteIdentifiers, entry.quoteIdentifier),
-    placeholder: boundOrNull(id, functions.placeholders, entry.placeholder),
-    temporalLiteral: boundOrNull(id, functions.temporalLiterals, entry.temporalLiteral),
-    inlineEdit: inlineEditOf(id, entry.inlineEdit, functions),
-    export: exportOf(id, entry.export, functions),
-    ...(insertDocuments === null
-      ? {}
-      : { insertDocuments: boundFunction(id, functions.insertDocuments, insertDocuments) }),
-  });
+  return composeWith(entry, engineBinder(id, functions));
+}
+
+/**
+ * The SQL writing row of `engine`, an engine Studio holds no functions of its own for, a package's engine among them
+ * (docs/providers/CONTRACT.md, clause S-16), composed from `entry` as `composeSqlWriting` composes one, each function
+ * bound by its vocabulary name from Studio's shared functions alone. It reads no table keyed by engine id, so `engine`
+ * is any text and is only named in a refusal.
+ *
+ * @throws {Error} Naming the engine, the name and the slot's path, for a name that is none of Studio's shared SQL
+ * writing functions at its slot: a slot's own name, another slot's vocabulary name and an inherited member of an object
+ * among them.
+ */
+export function composeSharedSqlWriting(engine: string, entry: SqlWritingEntry): SqlWritingSpec {
+  return composeWith(entry, sharedBinder(engine));
 }
 
 /**

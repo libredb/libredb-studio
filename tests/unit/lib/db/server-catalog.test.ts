@@ -81,6 +81,10 @@ import { consoleTextByteLimit, typeStatementLanguageRow } from "@/lib/db/destruc
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { readingOfRecord, readingOfType } from "@/lib/sql/dangerous-query";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
+import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
+import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
+import { sqlWritingFor } from "@/lib/db/sql-writing";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import ts from "typescript";
 import {
   admittedFor,
@@ -114,6 +118,7 @@ const RECORD_KEYS = [
   "maintenance",
   "offers",
   "source",
+  "sqlWriting",
   "statementGrammar",
   "statementLanguageData",
   "statementLanguageRow",
@@ -888,7 +893,7 @@ describe("one engine record for every engine", () => {
 });
 
 describe("what the catalog composes", () => {
-  test("the composed catalog holds no engine knowledge the declaration did not state: no SQL writing, grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts", () => {
+  test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-keys", admittedManifest("acmekeys"))], [], STUDIO_GRANT_REGISTER),
     );
@@ -927,6 +932,113 @@ describe("what the catalog composes", () => {
       engine.offers,
     ]) {
       expect(Object.isFrozen(value)).toBe(true);
+    }
+  });
+
+  test("a package naming shared blocks gets their composed SQL writing", () => {
+    // Every committed declaration whose SQL writing names only Studio's shared functions, found at run time.
+    const sharedAt = (slot: keyof typeof SHARED_SQL_WRITING_FUNCTIONS, name: string | null) =>
+      name === null || (SHARED_SQL_WRITING_FUNCTIONS[slot] as readonly string[]).includes(name);
+    const sharedOnly = (Object.keys(BUNDLED_SQL_WRITING) as DatabaseType[]).filter((id) => {
+      const w = BUNDLED_SQL_WRITING[id];
+      return (
+        sharedAt("escapeLiteral", w.escapeLiteral) &&
+        sharedAt("unescapeLiteral", w.unescapeLiteral) &&
+        sharedAt("quoteIdentifier", w.quoteIdentifier) &&
+        sharedAt("placeholder", w.placeholder) &&
+        sharedAt("temporalLiteral", w.temporalLiteral) &&
+        sharedAt("insertDocuments", w.insertDocuments) &&
+        sharedAt("boundEdit", w.inlineEdit.boundEdit) &&
+        sharedAt("binaryLiteral", w.export.binaryLiteral) &&
+        sharedAt("rewriteDeclared", w.export.rewriteDeclared) &&
+        sharedAt("declareFromSample", w.export.declareFromSample) &&
+        sharedAt("typedLiteral", w.export.typedLiteral) &&
+        sharedAt("columnWriters", w.export.columnWriters) &&
+        sharedAt("createTableKeyClause", w.export.createTableKey?.clause ?? null)
+      );
+    });
+    // Vacuity: most engines name shared blocks only, and some of them state a placeholder.
+    expect(sharedOnly.length).toBeGreaterThan(25);
+    expect(sharedOnly.some((id) => BUNDLED_SQL_WRITING[id].placeholder !== null)).toBe(true);
+    const planted = sharedOnly.map((id, index) => {
+      const engineId = `acmewriting${index}`;
+      const manifest = admittedManifest(engineId, (engine) => {
+        engine.sqlWriting = structuredClone(BUNDLED_SQL_WRITING[id]) as unknown as Record<string, unknown>;
+      });
+      return { id, engineId, pkg: admittedFor(`acme-writing-${index}`, manifest) };
+    });
+    const unwritten = admittedManifest("acmenowriting", (engine) => {
+      (engine as Record<string, unknown>).sqlWriting = null;
+    });
+    installServerCatalog(
+      composeServerCatalog(
+        [...planted.map(({ pkg }) => pkg), admittedFor("acme-no-writing", unwritten)],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const functionsOf = (w: SqlWritingSpec) => [
+      w.escapeLiteral,
+      w.unescapeLiteral,
+      w.quoteIdentifier,
+      w.placeholder,
+      w.temporalLiteral,
+      w.insertDocuments,
+      w.inlineEdit.boundEdit,
+      w.export.binaryLiteral,
+      w.export.rewriteDeclared,
+      w.export.declareFromSample,
+      w.export.typedLiteral,
+      w.export.columnWriters,
+      w.export.createTableKey?.clause,
+    ];
+    for (const { id, engineId } of planted) {
+      const composed = servedRecord(engineId).sqlWriting;
+      const legacy = servedRecord(id).sqlWriting;
+      if (composed === null || legacy === null) throw new Error(`no SQL writing for ${engineId} or its legacy engine`);
+      // The same function at every slot as the legacy engine's composition of the same names, by identity, and the
+      // same data, composed once and frozen.
+      const same = functionsOf(composed).every((fn, slot) => fn === functionsOf(legacy)[slot]);
+      expect({ engineId, same }).toEqual({ engineId, same: true });
+      expect(composed).toEqual(legacy);
+      expect(composed).not.toBe(legacy);
+      expect(Object.isFrozen(composed) && Object.isFrozen(composed.export)).toBe(true);
+      expect(servedRecord(engineId).sqlWriting).toBe(composed);
+    }
+    // A package whose engine states no SQL writing gets none.
+    expect(servedRecord("acmenowriting").sqlWriting).toBeNull();
+    // Every legacy record holds its row of Studio's SQL writing by reference.
+    for (const id of LEGACY_ENGINE_IDS) {
+      expect({ id, same: servedRecord(id).sqlWriting === sqlWritingFor(id) }).toEqual({ id, same: true });
+    }
+  });
+
+  test("a package naming a SQL writing function outside the shared vocabulary is refused by its slot", () => {
+    // The SDK's validator reads a name for its form only, so such a manifest reaches the composer only past admission,
+    // which refuses it: the composer raises it as a host defect, naming the engine, the name and the slot.
+    const own = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const cases: [(writing: Record<string, Record<string, unknown>>) => void, string, string][] = [
+      [
+        (w) => ((w as Record<string, unknown>).escapeLiteral = "escapeLiteral"),
+        "escapeLiteral",
+        "sqlWriting.escapeLiteral",
+      ],
+      [(w) => ((w.export as Record<string, unknown>).typedLiteral = own), own, "sqlWriting.export.typedLiteral"],
+      [
+        (w) => ((w as Record<string, unknown>).quoteIdentifier = "binaryStandardHex"),
+        "binaryStandardHex",
+        "sqlWriting.quoteIdentifier",
+      ],
+    ];
+    for (const [change, name, slot] of cases) {
+      const manifest = admittedManifest("acmeunshared", (engine) => {
+        const writing = structuredClone(engine.sqlWriting) as Record<string, Record<string, unknown>>;
+        change(writing);
+        engine.sqlWriting = writing;
+      });
+      expect(() => composeServerCatalog([admittedFor("acme-unshared", manifest)], [], STUDIO_GRANT_REGISTER)).toThrow(
+        `acmeunshared names the SQL writing function ${JSON.stringify(name)} at ${slot}, which is none of Studio's shared SQL writing functions.`,
+      );
     }
   });
 

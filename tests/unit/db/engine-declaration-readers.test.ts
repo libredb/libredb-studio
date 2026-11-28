@@ -440,7 +440,13 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       ...STATEMENT_LANGUAGE_MEMBERS,
     ],
     reason:
-      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes and its statement language data, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants and grammar it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
+      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes and its statement language data, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and SQL writing it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
+  },
+  {
+    path: "src/lib/provider-host/sql-writing-names.ts",
+    members: SQL_WRITING_MEMBERS,
+    reason:
+      "the check that each SQL writing function name a package's declaration states is one of Studio's shared SQL writing functions at its slot, the SDK's vocabulary, which admission runs",
   },
   {
     path: "src/lib/sql/fence-tags.ts",

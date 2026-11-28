@@ -351,9 +351,9 @@
     }
   },
   "sqlWriting": {
-    "escapeLiteral": "escapeLiteral",
-    "unescapeLiteral": "unescapeLiteral",
-    "quoteIdentifier": "quoteIdentifier",
+    "escapeLiteral": "literalBackslash",
+    "unescapeLiteral": "unquoteBackslash",
+    "quoteIdentifier": "identifierBacktickDoubled",
     "placeholder": null,
     "temporalLiteral": null,
     "inlineEdit": {
@@ -464,7 +464,7 @@
           "flags": ""
         }
       },
-      "binaryLiteral": "binaryLiteral",
+      "binaryLiteral": "binaryStandardHex",
       "nonFinite": {
         "NaN": "CAST('NaN' AS DOUBLE)",
         "Infinity": "CAST('Infinity' AS DOUBLE)",

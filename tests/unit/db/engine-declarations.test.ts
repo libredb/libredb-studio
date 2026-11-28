@@ -73,6 +73,7 @@ import type {
   ScriptGrammar,
   SqlGrammar,
 } from "@libredb/provider-sdk/sql";
+import { SHARED_SQL_WRITING_FUNCTIONS, type SqlWritingSlot } from "@libredb/provider-sdk/sql";
 import type { BundledDeclaration } from "../../../scripts/generate-engine-catalog";
 import {
   AUTHORED_MEMBERS,
@@ -606,7 +607,7 @@ interface SchemaMember {
 const SQL_WRITING_FUNCTION_PATHS = schemaFunctionPaths("sqlWriting");
 
 /** The slot kind of Studio's SQL writing function table that binds the name a declaration states at each path. */
-const SQL_WRITING_SLOT_KINDS: Readonly<Record<string, keyof SqlWritingFunctions>> = {
+const SQL_WRITING_SLOT_KINDS: Readonly<Record<string, Exclude<keyof SqlWritingFunctions, "shared">>> = {
   escapeLiteral: "escapeLiterals",
   unescapeLiteral: "unescapeLiterals",
   quoteIdentifier: "quoteIdentifiers",
@@ -621,6 +622,36 @@ const SQL_WRITING_SLOT_KINDS: Readonly<Record<string, keyof SqlWritingFunctions>
   "export.columnWriters": "columnWriters",
   "export.createTableKey.clause": "createTableKeyClauses",
 };
+
+/** The slot of the shared SQL writing vocabulary (`SHARED_SQL_WRITING_FUNCTIONS`) each path of `sqlWriting` names at. */
+const SQL_WRITING_SHARED_SLOTS: Readonly<Record<string, SqlWritingSlot>> = {
+  escapeLiteral: "escapeLiteral",
+  unescapeLiteral: "unescapeLiteral",
+  quoteIdentifier: "quoteIdentifier",
+  placeholder: "placeholder",
+  temporalLiteral: "temporalLiteral",
+  insertDocuments: "insertDocuments",
+  "inlineEdit.boundEdit": "boundEdit",
+  "export.binaryLiteral": "binaryLiteral",
+  "export.rewriteDeclared": "rewriteDeclared",
+  "export.declareFromSample": "declareFromSample",
+  "export.typedLiteral": "typedLiteral",
+  "export.columnWriters": "columnWriters",
+  "export.createTableKey.clause": "createTableKeyClause",
+};
+
+/**
+ * The function Studio's SQL writing function table binds `name` to at the `sqlWriting` path `path`: the shared function
+ * of that vocabulary name, which binds with no engine, else the engine's own function under its slot's own name.
+ */
+function sqlWritingBinding(type: DatabaseType, path: string, name: string): unknown {
+  const slot = SQL_WRITING_SHARED_SLOTS[path];
+  const kind = SQL_WRITING_SLOT_KINDS[path];
+  if (slot === undefined || kind === undefined) return undefined;
+  const shared = SQL_WRITING_FUNCTIONS.shared[slot] as Readonly<Record<string, unknown>>;
+  if ((SHARED_SQL_WRITING_FUNCTIONS[slot] as readonly string[]).includes(name)) return shared[name];
+  return SQL_WRITING_FUNCTIONS[kind][type]?.[name];
+}
 
 /** The function members of a declaration's `migrationDdl`, in either form, by their dotted paths, read off the schema. */
 const MIGRATION_DDL_FUNCTION_PATHS = schemaFunctionPaths("migrationDdl");
@@ -3647,31 +3678,42 @@ describe("the census", () => {
     expect(SHIPPED_DATABASE_TYPES.some((type) => declared(type).sqlWriting.export.createTableKey !== null)).toBe(true);
   });
 
-  test("every name an SQL writing declaration states is its member's slot, and Studio's SQL writing function table binds it there to the function the engine's row runs", () => {
+  test("every name an SQL writing declaration states is a shared function's vocabulary name or its member's slot, and Studio's SQL writing function table binds it there to the function the engine's row runs", () => {
     const slots = DECLARED_SLOTS as Readonly<Record<string, { readonly path: string }>>;
+    const sharedAt = (path: string, name: string) => {
+      const slot = SQL_WRITING_SHARED_SLOTS[path];
+      return slot !== undefined && (SHARED_SQL_WRITING_FUNCTIONS[slot] as readonly string[]).includes(name);
+    };
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         sqlWritingNames(declared(type)).flatMap(([path, name]) => {
           const held = valueAt(SQL_WRITING[type], path);
-          const kind = SQL_WRITING_SLOT_KINDS[path];
-          const bound = kind === undefined ? undefined : SQL_WRITING_FUNCTIONS[kind][type]?.[name];
+          const bound = sqlWritingBinding(type, path, name);
           const isSlot = slots[name]?.path === path;
-          return isSlot && typeof bound === "function" && bound === held ? [] : [`${type}:${path}=${name}`];
+          return (isSlot || sharedAt(path, name)) && typeof bound === "function" && bound === held
+            ? []
+            : [`${type}:${path}=${name}`];
         }),
       ),
     ).toEqual([]);
-    // Vacuity: the schema states every slot of the table as a function member, and the declarations name them.
+    // Vacuity: the schema states every slot of the table as a function member, and the declarations name them, most by
+    // a shared function's vocabulary name and the rest by the slot's own name.
     expect(sorted(SQL_WRITING_FUNCTION_PATHS)).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_WRITING")));
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type))).length).toBeGreaterThan(190);
+    expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
+    const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
+    expect(names.length).toBeGreaterThan(190);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(170);
+    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(10);
   });
 
   test("every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
     expect(
       SHIPPED_DATABASE_TYPES.flatMap((type) =>
         functionPaths(SQL_WRITING[type], "").flatMap((path) => {
-          const name = slotNameAt("SQL_WRITING", path);
-          return name !== undefined && valueAt(declared(type).sqlWriting, path) === name ? [] : [`${type}:${path}`];
+          const name = valueAt(declared(type).sqlWriting, path);
+          const held = valueAt(SQL_WRITING[type], path);
+          return typeof name === "string" && sqlWritingBinding(type, path, name) === held ? [] : [`${type}:${path}`];
         }),
       ),
     ).toEqual([]);

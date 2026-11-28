@@ -192,7 +192,12 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     );
     expect(outside).toEqual([]);
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
-    expect(sdkFiles.sort()).toEqual([`${SDK_SQL_SOURCE}grammar.ts`, `${SDK_SQL_SOURCE}index.ts`]);
+    // The entry re-exports the shared SQL writing vocabulary beside the grammar facts, a frozen list with no import.
+    expect(sdkFiles.sort()).toEqual([
+      `${SDK_SQL_SOURCE}grammar.ts`,
+      `${SDK_SQL_SOURCE}index.ts`,
+      `${SDK_SQL_SOURCE}sql-writing.ts`,
+    ]);
     for (const file of sdkFiles) {
       for (const specifier of valueSpecifiers(fs.readFileSync(path.join(ROOT, file), "utf8"))) {
         expect(resolve(specifier, file).startsWith(SDK_SQL_SOURCE)).toBe(true);
