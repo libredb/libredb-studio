@@ -42,16 +42,16 @@
  * fails on any byte of difference, holds each to the schema, and reads each back to every table with read-back
  * functions of its own.
  *
- * A function a table holds is named, never carried, and named by the slot it fills, one convention for every
- * engine, a shared SQL writing function apart (below): written by hand in the authored connection string members, `urlTls` for the connection string's URL TLS
- * reader, `pasteReader` for its paste reader (one name for the reader's claims, names and parse) and `seedCheck` for
- * its seed load check, which Studio's connection string function table in src/lib/db/connection-string/index.ts binds,
- * and, written by hand in the authored connection form members, `<field>Check` for a field rule's check (`hostCheck`),
- * `hostHint` and `hostIdentity` for the Host text readers and `importer` for the connection import's parser, which
- * Studio's function table in src/lib/db/connection-form.ts binds. The name is read from where the function sits, never
- * from the function itself, so this script imports no provider module directly and reads no function's `name`; the
- * census resolves each name with a table of its own and holds it, by identity, to the function the connection form or
- * the connection string row holds.
+ * A function a table holds is named, never carried, and named by the slot it fills, one convention for every engine, a
+ * shared SQL writing function apart (below): written by hand in the authored connection string members, `urlTls` for
+ * the connection string's URL TLS reader, `pasteReader` for its paste reader (one name for the reader's claims, names
+ * and parse) and `seedCheck` for its seed load check, which Studio's connection string function table in
+ * src/lib/db/connection-string/index.ts binds, and, written by hand in the authored connection form members,
+ * `<field>Check` for a field rule's check (`hostCheck`), `hostHint` and `hostIdentity` for the Host text readers and
+ * `importer` for the connection import's parser, which Studio's function table in src/lib/db/connection-form.ts binds.
+ * The name is read from where the function sits, never from the function itself, so this script imports no provider
+ * module directly and reads no function's `name`; the census resolves each name with a table of its own and holds it,
+ * by identity, to the function the connection form or the connection string row holds.
  *
  * The SQL text's `readsSqlText`, `grammar`, `redaction`, `updateTarget` and `completion` are authored, written back as
  * the committed file states them; the catalog generator projects all but the redaction into

@@ -135,6 +135,12 @@ export interface SqlWritingFunctions {
   readonly createTableKeyClauses: FunctionTable<CreateTableKeyClause>;
 }
 
+/** `table` and each of its slots frozen, so no importer changes a binding for another. */
+function frozenSlots<T extends object>(table: T): T {
+  for (const slot of Object.values(table)) Object.freeze(slot);
+  return Object.freeze(table);
+}
+
 /**
  * The functions the committed declarations name: in `shared`, the building blocks of ./shared.ts and ./export-shared.ts,
  * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the 17
@@ -147,12 +153,6 @@ export interface SqlWritingFunctions {
  * package's engine names shared functions only, which admission holds it to, and a name this table does not hold is
  * refused when the row is composed.
  */
-/** `table` and each of its slots frozen, so no importer changes a binding for another. */
-function frozenSlots<T extends object>(table: T): T {
-  for (const slot of Object.values(table)) Object.freeze(slot);
-  return Object.freeze(table);
-}
-
 export const SQL_WRITING_FUNCTIONS: SqlWritingFunctions = Object.freeze({
   shared: frozenSlots({
     escapeLiteral: { literalBackslash, literalDoubleAndBackslash, literalStandard, literalUnicode },
