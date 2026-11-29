@@ -1105,23 +1105,26 @@ describe("a connection whose last run was refused for the connection itself", ()
     expect(posture.body).toStartWith(refusal);
   });
 
-  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
-    "the refused arm on an engine without a reading does not say the operations workflow runs (%s)",
-    (engine) => {
-      const posture = agentPosture({
-        catalog: CATALOG,
-        mode: "agent",
-        engine,
-        engineLabel: getDBConfig(engine).label,
-        handover: false,
-        refusedHere: refusal,
-      });
-      expect(posture.tone).toBe("blocked");
-      expect(posture.qualifier).toBe("plan mode drafts here");
-      expect(posture.body).toBe(`${refusal} Plan mode drafts on every connection.`);
-      expect(`${posture.qualifier} ${posture.body}`).not.toContain("operations workflow");
-    },
-  );
+  test("the refused arm on an engine without a reading does not say the operations workflow runs", () => {
+    // A served package engine granted a statement language and agent execution, and no reading.
+    const catalog = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
+      statementLanguage: "sql",
+      agentExecution: true,
+      agentReadings: [],
+    });
+    const posture = agentPosture({
+      catalog,
+      mode: "agent",
+      engine: "acmestoreone" as DatabaseType,
+      engineLabel: "Acme Store",
+      handover: false,
+      refusedHere: refusal,
+    });
+    expect(posture.tone).toBe("blocked");
+    expect(posture.qualifier).toBe("plan mode drafts here");
+    expect(posture.body).toBe(`${refusal} Plan mode drafts on every connection.`);
+    expect(`${posture.qualifier} ${posture.body}`).not.toContain("operations workflow");
+  });
 
   test("the refused arm on an engine with a reading still names the operations workflow", () => {
     const posture = agentPosture({

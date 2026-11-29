@@ -20,6 +20,7 @@ import { publishedPackageAgentLanguages } from "../../../helpers/published-engin
 import {
   admittedFor,
   admittedManifest,
+  craftedCatalog,
   declaredLanguageSha256,
   packageRow,
   withCatalog,
@@ -415,12 +416,20 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test("a planning operations header on such an engine is read", () => {
-    expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "sparkplug" })).toBeNull();
+  test("a planning operations header on such an engine is read", async () => {
+    // etcd's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "etcd" })).toBeNull();
+    });
   });
 
-  test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "sparkplugread", engine: "sparkplug" })).toBeNull();
+  test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", async () => {
+    // etcd's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ etcd: { agentReadings: [] } }), () => {
+      expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine: "etcd" })?.field).toBe("workflowType");
+      expect(runHeaderRefusal({ ...AGENT, statementLanguage: "etcdctl", engine: "etcd" })).toBeNull();
+    });
   });
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {

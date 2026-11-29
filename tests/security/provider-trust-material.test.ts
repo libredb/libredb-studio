@@ -90,10 +90,10 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
     expect(pathsToObject(db2, callers)).toEqual([]);
     expect(markersReachableFrom(db2, callers.certificates)).toEqual([]);
 
-    // Sparkplug B keeps its whole build context, so a copied caller's field would sit there.
-    const sparkplug = await createDatabaseProvider(CENSUS_CONNECTION.sparkplug, {}, context);
-    expect(pathsToObject(sparkplug, trustMaterial())).toEqual([]);
-    expect(pathsToObject(sparkplug, callers)).toEqual([]);
+    // etcd keeps its whole build context, so a copied caller's field would sit there.
+    const etcd = await createDatabaseProvider(CENSUS_CONNECTION.etcd, {}, context);
+    expect(pathsToObject(etcd, trustMaterial())).toEqual([]);
+    expect(pathsToObject(etcd, callers)).toEqual([]);
   });
 
   test("an invalid bundle refuses a Db2 build by name before anything is built, and a PostgreSQL build goes on as before", async () => {

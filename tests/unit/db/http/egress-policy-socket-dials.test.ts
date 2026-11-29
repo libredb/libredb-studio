@@ -2,15 +2,15 @@
  * The socket dials take the egress decision their provider was built with (FND-2 slice 2b-2, docs/SECURITY.md row
  * 0.6).
  *
- * Sparkplug B, NETCONF, Modbus and RabbitMQ's AMQP each open their own socket through the shared rule,
+ * NETCONF, Modbus and RabbitMQ's AMQP each open their own socket through the shared rule,
  * `socketEgress` in `src/lib/db/http/egress-policy.ts`, which decides by the decision it is handed and reads no
  * setting. Each provider here is built directly, as a test or a live script builds it outside Studio's factory, with a
  * decision the test hands it, and dials a TCP listener on 127.0.0.1 that counts and closes every connection. Where the
  * variable is written, it is written to the opposite of the decision handed, so a dial that read it would fail the case.
  *
  * The agent read of an agent-mode handle dials through the same rule with the same decision, by a path of its own in
- * every provider but RabbitMQ, whose stream read is the one above: a fresh session per read for Sparkplug B and
- * NETCONF, and a socket per read for Modbus. Those reads are driven here too, and the last cases pin what the rule
+ * every provider but RabbitMQ, whose stream read is the one above: a fresh session per read for NETCONF, and a socket
+ * per read for Modbus. Those reads are driven here too, and the last cases pin what the rule
  * refuses whatever decision is handed (a link-local literal), and that a name is checked at the lookup the socket dials
  * through.
  *
@@ -32,7 +32,6 @@ import {
 } from "@/lib/db/http/egress-policy";
 import { MODBUS_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/modbus/agent-read";
 import { ModbusProvider } from "@/lib/db/providers/industrial/modbus/index";
-import { SparkplugProvider } from "@/lib/db/providers/industrial/sparkplug/index";
 import { NETCONF_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/network/netconf/agent-read";
 import { type DeviceReader, NetconfProvider } from "@/lib/db/providers/network/netconf/index";
 import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
@@ -61,11 +60,6 @@ interface CountingListener {
   close(): Promise<void>;
 }
 
-/** What the listener writes to the first connection before it holds it open for its peer to close: a broker's CONNACK. */
-interface ListenerOptions {
-  readonly greetFirst?: Buffer;
-}
-
 const listeners: CountingListener[] = [];
 
 afterEach(async () => {
@@ -86,7 +80,7 @@ function bind(server: Server, port: number, host: string): Promise<number> {
 const closeServer = (server: Server) =>
   new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
 
-async function countingListener(options: ListenerOptions = {}): Promise<CountingListener> {
+async function countingListener(): Promise<CountingListener> {
   let count = 0;
   const waiting: { count: number; resolve: () => void }[] = [];
   const sockets = new Set<Socket>();
@@ -94,10 +88,7 @@ async function countingListener(options: ListenerOptions = {}): Promise<Counting
     count += 1;
     sockets.add(socket);
     socket.on("error", () => undefined);
-    const greeting = count === 1 ? options.greetFirst : undefined;
-    // The greeting answers the peer's first packet; every other connection is closed at once.
-    if (greeting === undefined) socket.destroy();
-    else socket.once("data", () => socket.write(greeting));
+    socket.destroy();
     for (const waiter of waiting.filter((entry) => entry.count <= count)) {
       waiting.splice(waiting.indexOf(waiter), 1);
       waiter.resolve();
@@ -167,7 +158,7 @@ function connectedStub(): ManagementStub {
 /** The build context a case hands: a decision, or none at all. */
 type Context = { readonly egress?: EgressDecision };
 
-/** A provider of one of the four, built directly with `context`, and the operation of it that dials. */
+/** A provider of one of the three, built directly with `context`, and the operation of it that dials. */
 interface Built {
   readonly provider: DatabaseProvider;
   readonly dial: () => Promise<unknown>;
@@ -180,13 +171,6 @@ function connection(type: DatabaseConnection["type"], host: string, port: number
 }
 
 const BUILDS: readonly [string, Build][] = [
-  [
-    "Sparkplug B",
-    (host, port, context) => {
-      const provider = new SparkplugProvider(connection("sparkplug", host, port), {}, context);
-      return { provider, dial: () => provider.connect() };
-    },
-  ],
   [
     "NETCONF",
     (host, port, context) => {
@@ -276,9 +260,6 @@ describe("a socket-dial provider dials by the egress decision it was built with 
 /** The agent read-only profile, under which a handle answers `queryReadOnly`. */
 const AGENT = { readOnly: true, sendsStatements: true } as const;
 
-/** A 5.0 CONNACK that accepts: the broker's answer a Sparkplug B agent-mode handle's `connect()` handshake waits for. */
-const CONNACK = Buffer.from([0x20, 0x03, 0x00, 0x00, 0x00]);
-
 /** The device layer `connect()` opens on a NETCONF handle; the agent read never uses it, so it reads nothing. */
 const NETCONF_READER: DeviceReader = {
   facts: { datastores: ["running"], modules: ["ex-if"], nmda: false, capabilities: [], sessionId: "1" },
@@ -316,9 +297,9 @@ const budget = (): ReadOnlyStatementBudget => ({
 });
 
 /**
- * An agent-mode handle of one of the three whose agent read dials a socket of its own, and that read.
- * `connects` is whether the read needs `connect()` first: it does for Sparkplug B and NETCONF, and not for Modbus,
- * whose agent read dials on its own.
+ * An agent-mode handle of one of the two whose agent read dials a socket of its own, and that read.
+ * `connects` is whether the read needs `connect()` first: it does for NETCONF, and not for Modbus, whose agent read
+ * dials on its own.
  */
 interface AgentHandle {
   readonly provider: DatabaseProvider;
@@ -329,22 +310,12 @@ interface AgentHandle {
 type AgentBuild = (port: number, context: Context) => AgentHandle;
 
 /**
- * Each agent read with the handle that builds it. The number is how many connections `connect()` makes to the listener
- * before the read: one handshake for Sparkplug B, none for NETCONF, whose device layer is the seam above, and
- * none for Modbus, whose `connect()` is not called.
+ * Each agent read with the handle that builds it. `connect()` makes no connection to the listener before the read:
+ * NETCONF's device layer is the seam above, and Modbus's `connect()` is not called.
  */
-const AGENT_READS: readonly [string, number, AgentBuild][] = [
-  [
-    "Sparkplug B",
-    1,
-    (port, context) => {
-      const provider = new SparkplugProvider(connection("sparkplug", "127.0.0.1", port), {}, { ...AGENT, ...context });
-      return { provider, connects: true, read: () => provider.queryReadOnly('{"read": "window"}', budget()) };
-    },
-  ],
+const AGENT_READS: readonly [string, AgentBuild][] = [
   [
     "NETCONF",
-    0,
     (port, context) => {
       const provider = new NetconfProvider(
         netconfConfig("127.0.0.1", port),
@@ -358,7 +329,6 @@ const AGENT_READS: readonly [string, number, AgentBuild][] = [
   ],
   [
     "Modbus",
-    0,
     (port, context) => {
       const provider = new ModbusProvider(modbusConfig("127.0.0.1", port), {}, { ...AGENT, ...context });
       return { provider, connects: false, read: () => provider.queryReadOnly('{"read": ["volts"]}', budget()) };
@@ -380,10 +350,9 @@ async function agentRead(handle: AgentHandle): Promise<unknown> {
 describe("an agent read dials by the egress decision its handle was built with (FND-2 slice 2b-2)", () => {
   test.each(AGENT_READS)(
     "%s's agent read handed an allowing decision reaches a local listener while DB_HTTP_BLOCK_PRIVATE_HOSTS is true",
-    async (_name, opens, build) => {
+    async (_name, build) => {
       setEgressFlag("true");
-      // A handle whose connect() dials gets its handshake answered; the read's own connection is closed at once.
-      const listener = await countingListener(opens === 0 ? {} : { greetFirst: CONNACK });
+      const listener = await countingListener();
       const handle = build(listener.port, { egress: ALLOWS_PRIVATE_HOSTS });
       const outcome = await agentRead(handle);
       // The engine's own outcome against a listener that closes the read's connection at once, never a refusal of
@@ -393,15 +362,14 @@ describe("an agent read dials by the egress decision its handle was built with (
       expect(message).not.toBe(EGRESS_DECISION_MISSING);
       expect(message).not.toBe(NETCONF_AGENT_FAILURE_SENTENCES.settings);
       expect(message).not.toBe(MODBUS_AGENT_FAILURE_SENTENCES.settings);
-      await listener.arrivals(opens + 1);
-      expect(listener.accepted()).toBe(opens + 1);
+      await listener.arrivals(1);
+      expect(listener.accepted()).toBe(1);
     },
   );
 
-  // Sparkplug B's connect() dials through the same rule first, so the cases above already hold its refusal.
-  test.each(AGENT_READS.filter(([, opens]) => opens === 0))(
+  test.each(AGENT_READS)(
     "%s's agent read on a handle built without an egress decision is refused by name before any socket opens",
-    async (_name, _opens, build) => {
+    async (_name, build) => {
       setEgressFlag(undefined);
       const listener = await countingListener();
       const failure = await agentRead(build(listener.port, {}));
@@ -411,9 +379,9 @@ describe("an agent read dials by the egress decision its handle was built with (
     },
   );
 
-  test.each(AGENT_READS.filter(([, opens]) => opens === 0))(
+  test.each(AGENT_READS)(
     "%s's agent read handed a blocking decision opens no socket while DB_HTTP_BLOCK_PRIVATE_HOSTS is unset",
-    async (_name, _opens, build) => {
+    async (_name, build) => {
       setEgressFlag(undefined);
       const listener = await countingListener();
       const failure = await agentRead(build(listener.port, { egress: BLOCKS_PRIVATE_HOSTS }));
@@ -424,31 +392,15 @@ describe("an agent read dials by the egress decision its handle was built with (
 });
 
 describe("where a socket dial may connect, whatever the decision allows or blocks", () => {
-  test("Sparkplug B refuses a link-local literal under an allowing decision, before any socket opens", async () => {
+  test("NETCONF refuses a link-local literal under an allowing decision, before any socket opens", async () => {
     setEgressFlag(undefined);
-    const provider = new SparkplugProvider(
-      connection("sparkplug", "169.254.169.254", 1883),
-      {},
-      { egress: ALLOWS_PRIVATE_HOSTS },
-    );
+    const provider = new NetconfProvider(netconfConfig("169.254.169.254", 830), {}, { egress: ALLOWS_PRIVATE_HOSTS });
     const failure = await dialled({ provider, dial: () => provider.connect() });
     expect(failure).toBeInstanceOf(DatabaseConfigError);
     expect((failure as Error).message).toBe(LINK_LOCAL_HOST);
   });
 
   test.each([
-    [
-      "Sparkplug B",
-      (port: number) => {
-        const provider = new SparkplugProvider(
-          connection("sparkplug", "localhost", port),
-          {},
-          { egress: BLOCKS_PRIVATE_HOSTS },
-        );
-        return { provider, dial: () => provider.connect() };
-      },
-      null,
-    ],
     [
       "Modbus",
       (port: number) => {
@@ -482,10 +434,8 @@ describe("where a socket dial may connect, whatever the decision allows or block
       setEgressFlag(undefined);
       const listener = await countingListener();
       const failure = await dialled(build(listener.port));
-      // Sparkplug B words a refusal at the lookup as a dial that never opened (ledger note L1), so for it the count
-      // decides; Modbus refuses with the shared sentence its provider doc names.
       expect(failure).toBeInstanceOf(Error);
-      if (sentence !== null) expect((failure as Error).message).toBe(sentence);
+      expect((failure as Error).message).toBe(sentence);
       expect(listener.accepted()).toBe(0);
     },
   );

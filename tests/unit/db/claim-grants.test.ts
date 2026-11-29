@@ -850,7 +850,8 @@ describe("Studio's grant of each agent mode claim", () => {
     expect(cases.some(({ requested, expected }) => expected.length > 0 && expected.length < requested.length)).toBe(
       true,
     );
-    expect(of("sparkplug", [...CURATED_OPERATION_KINDS])).toEqual([]);
+    // A row that reviews no reading grants none, whatever the request.
+    expect(of("postgres", [...CURATED_OPERATION_KINDS], rowWith("postgres", { agentReadings: [] }))).toEqual([]);
     // No row: the empty list, whatever the request.
     expect(of(UNRECORDED, [...CURATED_OPERATION_KINDS])).toEqual([]);
     expect(Object.isFrozen(of(UNRECORDED, ["health"]))).toBe(true);
