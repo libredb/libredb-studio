@@ -468,7 +468,6 @@ const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = {
   prometheus: "src/lib/db/providers/timeseries/prometheus/index.ts",
   opcua: "src/lib/db/providers/industrial/opcua/index.ts",
   mtconnect: "src/lib/db/providers/industrial/mtconnect/index.ts",
-  mqtt: "src/lib/db/providers/keyvalue/mqtt/index.ts",
   sparkplug: "src/lib/db/providers/industrial/sparkplug/index.ts",
   trino: "src/lib/db/providers/sql/trino/index.ts",
 };

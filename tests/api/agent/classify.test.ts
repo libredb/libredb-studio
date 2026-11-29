@@ -366,10 +366,10 @@ describe("POST /api/agent/classify", () => {
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
-    Automatic run is never classified into a workflow Start then refuses. In agent mode these four engines offer no
+    Automatic run is never classified into a workflow Start then refuses. In agent mode these three engines offer no
     operations reading, so the operations workflow does not open there; plan mode opens every workflow.
   */
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
     "an agent-mode run on %s is offered no operations workflow",
     async (type) => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
@@ -385,7 +385,7 @@ describe("POST /api/agent/classify", () => {
     },
   );
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
     "a plan-mode run on %s is offered every workflow",
     async (type) => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });

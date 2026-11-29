@@ -17,7 +17,6 @@ import { MANIFEST_SCHEMA_TEXT } from "@libredb/provider-sdk/manifest-schema";
 import { namedList } from "@/lib/agent/engine-support";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import { getDBConfig } from "@/lib/db-ui-config";
-import { MQTT_COMPLETENESS } from "@/lib/db/providers/keyvalue/mqtt/agent-read";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { MCP_INSTRUCTIONS } from "@/lib/mcp/server";
 import { INSPECT_SCHEMA_DESCRIPTION, InspectSchemaInputSchema } from "@/lib/mcp/tools/inspect-schema";
@@ -30,7 +29,6 @@ import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPE
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import { shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import {
   legacyRegisterEngines,
   legacyRegisterTable,
@@ -49,7 +47,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
@@ -146,9 +143,9 @@ describe("the tool descriptions", () => {
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // A census pin: MQTT's is the one bundled declaration that states an MCP tool, since Kafka moved into its provider
-    // package, whose tool admission reads against the same rule; the loop holds the rule for each.
-    expect(stating.map(({ id }) => id)).toEqual(["mqtt"]);
+    // A census pin: no bundled declaration states an MCP tool since MQTT moved into its provider package, whose tool
+    // admission reads against the same rule; the loop holds the rule for each one that does.
+    expect(stating.map(({ id }) => id)).toEqual([]);
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
       const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;
@@ -208,18 +205,6 @@ describe("the tool descriptions", () => {
     expect(RUN_QDRANT_READ_ARM.description).toContain("Runs on Qdrant; other engines refuse it.");
     expect(RUN_QDRANT_READ_ARM.description).toContain("names, counts and flags only, never a stored payload or vector");
     expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_mqtt_read names MQTT, says it answers totals only, carries the completeness sentence and its least timeout", () => {
-    expect(RUN_MQTT_READ_ARM.description).toContain("Runs on MQTT; other engines refuse it.");
-    expect(RUN_MQTT_READ_ARM.description).toContain("answers totals only");
-    expect(RUN_MQTT_READ_ARM.description).toContain("never a topic name");
-    expect(RUN_MQTT_READ_ARM.description).toContain(MQTT_COMPLETENESS);
-    expect(RUN_MQTT_READ_ARM.description).toContain("The first call on a connection opens two broker sessions");
-    expect(RUN_MQTT_READ_ARM.description).toContain("a later call opens the read alone");
-    expect(RUN_MQTT_READ_ARM.description).toContain("timeout_ms must be at least 5000");
-    expect(RUN_MQTT_READ_ARM.description).toContain("inspect_schema refuses an MQTT connection");
-    expect(RUN_MQTT_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_sparkplug_read names Sparkplug B, says it names no id, carries the completeness sentence and its least timeout", () => {

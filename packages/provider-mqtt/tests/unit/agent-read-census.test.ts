@@ -9,7 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { type AgentRequestForm, admitDeclaredRequest, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import { readMqttAgentStatement } from "../../src/agent-statement";
+import { MQTT_AGENT_SENTENCES, readMqttAgentStatement } from "../../src/agent-statement";
 import { mqttreadCorpus } from "../helpers/mqttread-corpus";
 
 /** The read request form MQTT's manifest declares for its agent reads. */
@@ -66,5 +66,37 @@ describe("MQTT's agent read request census", () => {
     const named = disagreements(drifted, corpus);
     expect(named.length).toBeGreaterThan(0);
     for (const line of named) expect(line).toContain("Drifted.");
+  });
+
+  test("mqttread's declared form answers the provider reader's verdict, code and sentence on every census request", () => {
+    const form = declaredForm(manifestJson as unknown as ProviderManifest);
+    const corpus = mqttreadCorpus();
+    expect(corpus.length).toBeGreaterThan(2000);
+    expect(disagreements(form, corpus)).toEqual([]);
+    // Vacuity: the corpus reaches every sentence the reader answers.
+    const answered = new Set(
+      corpus.flatMap((text) => {
+        const reading = readMqttAgentStatement(text);
+        return reading.ok ? [] : [reading.message];
+      }),
+    );
+    for (const sentence of Object.values(MQTT_AGENT_SENTENCES)) expect(answered).toContain(sentence);
+    // The topic rule admits every code point but NUL, as the reader does: one range, U+0001 to U+10FFFF.
+    const topicRead = form.reads.find(({ value }) => value === "topic");
+    const rule = topicRead?.checks.find(({ key }) => key === "topic")?.rule;
+    expect(rule?.kind === "name" ? rule.characters : null).toEqual([{ from: "\u0001", to: "\u{10FFFF}" }]);
+    // The agent's own bound, 4,096 characters with the agent's sentence: admitted at it, refused one past it.
+    const ofLength = (length: number) => {
+      const shell = '{"read":"topic","topic":""}';
+      return `{"read":"topic","topic":"${"a".repeat(length - shell.length)}"}`;
+    };
+    expect(ofLength(4096).length).toBe(4096);
+    expect(admitDeclaredRequest(form, ofLength(4096))).toBeNull();
+    expect(readMqttAgentStatement(ofLength(4096)).ok).toBe(true);
+    expect(admitDeclaredRequest(form, ofLength(4097))).toEqual({
+      code: "agent-too-large",
+      message:
+        "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent.",
+    });
   });
 });

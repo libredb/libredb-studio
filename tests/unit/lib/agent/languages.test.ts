@@ -306,7 +306,6 @@ describe("the language packs", () => {
       "opcuaread",
       "mtconnectread",
       "sparkplugread",
-      "mqttread",
     ]);
     expect(Object.isFrozen(languageToolArms())).toBe(true);
   });
@@ -468,7 +467,6 @@ describe("the prompt tables the packs hold", () => {
       "opcuaread",
       "mtconnectread",
       "sparkplugread",
-      "mqttread",
     ]);
     expect(Object.isFrozen(workflowToolRules())).toBe(true);
     for (const id of ids) {
@@ -586,7 +584,6 @@ describe("the client packs", () => {
         "opcuaread",
         "mtconnectread",
         "sparkplugread",
-        "mqttread",
       ]);
     }
   });
@@ -616,7 +613,6 @@ describe("the client packs", () => {
       promql: null,
       opcuaread: null,
       mtconnectread: null,
-      mqttread: null,
       sparkplugread: null,
     });
   });
@@ -641,9 +637,9 @@ describe("the client packs", () => {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
       return data?.agent ? [{ type, name: data.name }] : [];
     });
-    // A census pin: MQTT's is the one bundled declaration that states agent data, since Kafka moved into its provider
-    // package; the loop holds the rule for each.
-    expect(declaring).toEqual([{ type: "mqtt", name: "mqttread" }]);
+    // A census pin: no bundled declaration states agent data since MQTT moved into its provider package; the loop holds
+    // the rule for each one that does.
+    expect(declaring).toEqual([]);
     for (const { type, name } of declaring) {
       expect({ type, granted: grantedAgentStatementLanguage(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) }).toEqual({
         type,

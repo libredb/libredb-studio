@@ -52,7 +52,6 @@ const COLUMN_GRAMMAR: Record<BundledEngineId, [string, string] | null> = {
   spark: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
   s3: null,
   kubernetes: null,
-  mqtt: null,
   firestore: null,
   rabbitmq: null,
   // No migration dialect: a node has attributes defined by its type in the server's model (#1677).

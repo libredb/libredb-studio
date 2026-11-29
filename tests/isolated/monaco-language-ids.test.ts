@@ -383,8 +383,9 @@ describe("the installed editor's language ids", () => {
       // 146 with that pair, and 148 since Sparkplug B's two kinds joined (#1720): a node and a device
       // each declare `json`, the payload this provider decodes a birth certificate into. 149 since Weaviate's
       // collection joined (#1566), declaring `json`, the two-part Source of its schema and its state. 146 since Kafka's
-      // topic, consumer group and broker, each declaring `json`, moved with Kafka into its provider package.
-      expect(declared).toHaveLength(146);
+      // topic, consumer group and broker, each declaring `json`, moved with Kafka into its provider package. 145 since
+      // MQTT's topic, declaring `json`, moved with MQTT into its own.
+      expect(declared).toHaveLength(145);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This

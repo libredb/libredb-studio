@@ -361,9 +361,9 @@ describe("GET /api/engines", () => {
     });
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one planted sentence, and the sentences of MQTT's mqttread, the one bundled
-    // language stated as data.
-    expect(bundled.length).toBeGreaterThan(0);
+    // Vacuity: the census reads at least one planted sentence. No committed declaration states a language as data
+    // since MQTT moved into its provider package, so the bundled half reads none, and holds any one that comes.
+    expect(bundled).toEqual([]);
     expect(planted.length).toBeGreaterThan(0);
     const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
@@ -377,10 +377,10 @@ describe("GET /api/engines", () => {
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
     // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
-    // MQTT is the one granted one, since Kafka moved into its provider package.
+    // None is granted one since MQTT moved into its provider package.
     const bundled = (await catalogOf(await get())).catalog;
     const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    expect(worded).toEqual(["mqtt"]);
+    expect(worded).toEqual([]);
     for (const engine of bundled.engines) {
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
     }

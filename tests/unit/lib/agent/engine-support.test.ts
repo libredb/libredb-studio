@@ -141,12 +141,6 @@ describe("the agent execution review rows", () => {
     expect(AGENT_EXECUTION).toContain("firestore");
   });
 
-  test("mqtt now offers the read-only statement path, so agent mode executes on it", async () => {
-    expect(databaseTypes).toContain("mqtt");
-    expect(await hasReadOnlyPath("mqtt")).toBe(true);
-    expect(AGENT_EXECUTION).toContain("mqtt");
-  });
-
   test("sparkplug now offers the read-only statement path, so agent mode executes on it", async () => {
     expect(databaseTypes).toContain("sparkplug");
     expect(await hasReadOnlyPath("sparkplug")).toBe(true);

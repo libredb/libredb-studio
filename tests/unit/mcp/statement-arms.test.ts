@@ -18,10 +18,6 @@ import {
   MODULE_MCP_TOOLS,
 } from "@/lib/agent/languages/mcp";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
-import { composeDeclaredMcpFacet } from "@/lib/agent/languages/declared-mcp";
-import { shippedStatementLanguages } from "../../helpers/declared-language-census";
-import { shippedDeclaredLanguage, shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import { languageServer, serverLanguageClientPack } from "@/lib/agent/languages/server";
 import { namedList } from "@/lib/agent/engine-support";
 import { getDBConfig } from "@/lib/db-ui-config";
@@ -89,7 +85,6 @@ const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 const RUN_WEAVIATE_READ_ARM = mcpStatementArm("run_weaviate_read");
 const RUN_MTCONNECT_READ_ARM = mcpStatementArm("run_mtconnect_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
@@ -195,7 +190,7 @@ describe("the statement arms", () => {
       ARMS.filter((arm) => (agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet).leastTimeout).map(
         (arm) => arm.tool,
       ),
-    ).toEqual(["run_sparkplug_read", "run_mqtt_read"]);
+    ).toEqual(["run_sparkplug_read"]);
   });
 
   test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
@@ -206,13 +201,7 @@ describe("the statement arms", () => {
     // The window tools say what a window cannot; SNMP names the withheld subtrees a read stepped over or answered; S3
     // says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
     // references that lead outside them.
-    for (const arm of [
-      RUN_MQTT_READ_ARM,
-      RUN_SPARKPLUG_READ_ARM,
-      RUN_SNMP_READ_ARM,
-      RUN_S3_READ_ARM,
-      RUN_OPCUA_READ_ARM,
-    ])
+    for (const arm of [RUN_SPARKPLUG_READ_ARM, RUN_SNMP_READ_ARM, RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM])
       expect(arm.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
@@ -225,9 +214,7 @@ describe("the statement arms", () => {
     }
     expect<readonly string[]>(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([
       "run_sparkplug_read",
-      "run_mqtt_read",
     ]);
-    expect(mcpWithholdsDatabase("mqtt")).toBe(true);
     expect(mcpWithholdsDatabase("sparkplug")).toBe(true);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
     // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
@@ -256,9 +243,8 @@ describe("the statement arms", () => {
     const declared = new Set(
       [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
     );
-    // A census pin: MQTT's mqttread is the one bundled language stated as data, since Kafka moved into its provider
-    // package.
-    expect([...declared]).toEqual(["mqttread"]);
+    // A census pin: no bundled language is stated as data since MQTT moved into its provider package.
+    expect([...declared]).toEqual([]);
     const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
       facet === null || declared.has(language) ? [] : [facet.tool],
     );
@@ -1806,7 +1792,7 @@ describe("the rabbitread arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl, MQTT and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
+  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
@@ -1823,8 +1809,6 @@ describe("the arms whose engines hold no table", () => {
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
     expect(RUN_REDIS_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_MTCONNECT_READ_ARM.holdsNoTables).toBe(false);
-    // An MQTT broker declares no relation kind: a topic is a key, so inspect_schema refuses it by name.
-    expect(RUN_MQTT_READ_ARM.holdsNoTables).toBe(true);
     // An edge node and a device are relation kinds; an agent-mode handle declares none, so inspect_schema answers an
     // empty page.
     expect(RUN_SPARKPLUG_READ_ARM.holdsNoTables).toBe(false);
@@ -1972,58 +1956,5 @@ describe("a provider package's own language", () => {
     expect(least.properties.ms.maximum).toBe(
       RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,
     );
-  });
-});
-
-describe("run_mqtt_read", () => {
-  test("run_mqtt_read is served from MQTT's declared data with its least timeout and its withheld database", () => {
-    const data = shippedStatementLanguages().find(({ engine }) => engine === "mqtt")?.data;
-    if (data?.agent === null || data?.agent === undefined) throw new Error("MQTT's declaration states no agent data.");
-    const composed = composeDeclaredMcpFacet(data.agent);
-    const arm = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
-    const facet = agentLanguageMcpFacets()[shippedDeclaredLanguage("mqttread")];
-
-    // mqttread is a declared language, never a module of Studio's.
-    expect(Object.hasOwn(MODULE_CLIENT_PACKS, "mqttread")).toBe(false);
-    expect(MODULE_MCP_TOOLS).not.toContain("run_mqtt_read");
-    // The served facet is the one composed from the data, member for member.
-    const members = (value: AgentLanguageMcpFacet | null) => ({
-      paging: value?.paging,
-      fence: value?.fence,
-      tool: value?.tool,
-      title: value?.title,
-      holdsNoTables: value?.holdsNoTables,
-      leastTimeout: value?.leastTimeout,
-      answersWarnings: value?.answersWarnings,
-      withholdsDatabase: value?.withholdsDatabase,
-      description: value?.describe({ engines: "MQTT", limits: "Limits" }),
-      words:
-        value?.paging === "none"
-          ? [value.words.fewerFields, value.words.readPast(1, "max_rows", "{}"), value.words.rowOverCap]
-          : null,
-    });
-    expect(members(facet)).toEqual(members(composed));
-    expect(members(facet)).toMatchObject({
-      paging: "none",
-      fence: "language-admission",
-      tool: "run_mqtt_read",
-      holdsNoTables: true,
-      leastTimeout: { ms: 5000 },
-      answersWarnings: true,
-      withholdsDatabase: true,
-    });
-    expect(arm.answersWarnings).toBe(true);
-    expect(arm.withholdsDatabase).toBe(true);
-    expect(mcpWithholdsDatabase("mqtt")).toBe(true);
-    // A timeout below the least is refused in main's words, before anything is acquired; the least itself is taken.
-    const timeoutIssues = (timeout_ms: number) =>
-      (
-        arm.inputSchema.safeParse({ connection_id: "seed:c", statement: '{"read":"window"}', timeout_ms }).error
-          ?.issues ?? []
-      ).map((issue) => issue.message);
-    expect(timeoutIssues(4999)).toEqual([
-      "timeout_ms must be at least 5000 for run_mqtt_read: an MQTT read listens for a 3,000 ms window and needs 4,000 ms with its dial, after the connection's own handshake, and a window is never shortened, so nothing was sent.",
-    ]);
-    expect(timeoutIssues(5000)).toEqual([]);
   });
 });

@@ -138,7 +138,6 @@ const ALL_TYPES: BundledEngineId[] = [
   "spark",
   "s3",
   "kubernetes",
-  "mqtt",
   "firestore",
   "rabbitmq",
   "opcua",
@@ -1039,14 +1038,14 @@ describe("declared connection-field copy (#1085)", () => {
     // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
     // hint would draw an empty paragraph under the box (InfluxDB spec R4).
     const taking = ALL_TYPES.filter((type) => takesConnectionField(type, "allowInsecureAuth"));
-    expect(taking).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "mqtt", "rabbitmq", "snmp"]);
+    expect(taking).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "rabbitmq", "snmp"]);
     for (const type of taking) {
       const hint = connectionFieldHint(getDBConfig(type), "allowInsecureAuth");
       expect({ type, hint: typeof hint, empty: hint?.length === 0 }).toEqual({ type, hint: "string", empty: false });
     }
   });
 
-  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
+  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
     const declared = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
       .map(([type]) => type);
@@ -1075,7 +1074,6 @@ describe("declared connection-field copy (#1085)", () => {
       "spark",
       "s3",
       "kubernetes",
-      "mqtt",
       "firestore",
       "rabbitmq",
       // OPC UA relabels Host as the endpoint URL and adds its own two boxes, each with a hint (#1677).
@@ -1597,11 +1595,7 @@ describe("db-showcase", () => {
         // Behind S3 and ahead of libSQL: the platform a cloud-native team runs its databases on, met beside the
         // databases rather than as one of them, and the newest name on this page.
         "kubernetes",
-        // Behind Kubernetes and ahead of libSQL (#1635): the broker a team runs beside its databases, met beside
-        // them rather than as one of them, and the newest name on this page, so only libSQL and the embedded store
-        // move (the Milvus, Qdrant, Oxia, Databend, S3 and Kubernetes precedent).
-        "mqtt",
-        // Behind MQTT and ahead of libSQL: the cloud data warehouse a team runs beside its databases, so only libSQL
+        // Behind Kubernetes and ahead of libSQL: the cloud data warehouse a team runs beside its databases, so only libSQL
         // and the embedded store move, as they did for Databend.
         "bigquery",
         // Behind BigQuery and ahead of libSQL: the document database a Google Cloud team runs beside its databases,

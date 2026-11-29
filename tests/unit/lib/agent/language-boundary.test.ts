@@ -993,7 +993,6 @@ describe("the agent core names no language a pack owns", () => {
       "opcuaread",
       "mtconnectread",
       "sparkplugread",
-      "mqttread",
     ]);
   });
 

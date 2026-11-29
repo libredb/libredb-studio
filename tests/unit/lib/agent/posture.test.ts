@@ -809,9 +809,9 @@ describe("what a language pack supplies to the posture", () => {
       .map((entry) => entry.name);
     // Every language has a pack module but one a declaration states as data, which has no module of its own.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // A census pin: MQTT's mqttread is the one bundled language stated as data, since Kafka moved into its provider
-    // package.
-    expect([...dataDeclared]).toEqual(["mqttread"]);
+    // A census pin: no bundled language is stated as data since MQTT moved into its provider package, whose manifest
+    // states its language.
+    expect([...dataDeclared]).toEqual([]);
     expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");

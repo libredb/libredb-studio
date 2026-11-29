@@ -43,8 +43,6 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
  *   existed: an instant query has no row offset, and the provider bounds series itself.
  * - `false` for `etcd` (#1089), whose own `prepareQuery` pins the command it is given: a command
  *   carries its own `--limit`, and no offset can page it.
- * - `false` for `mqtt` (#1635), whose own `prepareQuery` hands the statement on with `wasLimited: false`: one
- *   subscribe returns the messages it saw while it ran, and no offset can ask the broker for the ones it did not.
  * - `false` for `firestore`, whose own `prepareQuery` hands the statement on with `offset: 0`: a page is the statement's
  *   own `.limit(n)` and `.startAfter(...)`, and no offset of the route's can ask Firestore for the next one.
  * - `false` for `neo4j`, whose `prepareQuery` (`GraphBaseProvider`) hands the statement on untouched:
@@ -102,9 +100,6 @@ const EXPECTED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   s3: false,
   // The list form of a single-type get, through the provider's own paging line (console/paging.ts).
   kubernetes: true,
-  // One subscribe returns what it saw, and the cursor of `MQTT_KEY_SCAN` says there is no page two; its own
-  // `prepareQuery` hands every statement on with `wasLimited: false` (#1635).
-  mqtt: false,
   // One statement is one request, and its own `prepareQuery` hands the text on with `offset: 0`: a page is the
   // statement's own `.limit(n)` and `.startAfter(...)`, which the user writes (Firestore spec 3.4).
   firestore: false,

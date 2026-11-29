@@ -159,6 +159,32 @@ describe("mqttread's declared data", () => {
       expect(written(text)).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
     }
   });
+
+  test("the grants state mqttread as the statement language, with the review of the boundary its digest reviewed", () => {
+    const data = (engine as { readonly statementLanguageData?: StatementLanguageData }).statementLanguageData;
+    const stated = engine.grants;
+    if (stated === undefined) throw new Error("The manifest's engine states no grants.");
+    expect(stated.grants.statementLanguage).toBe(data?.name ?? null);
+    // The review note is the read boundary the MQTT agent execution design review verified, which the data's one
+    // engine-neutral descriptor does not state.
+    const note = stated.reasons?.languageSha256 ?? "";
+    expect(note.startsWith("MQTT: the provider's structural closed table: one read of a closed table of two")).toBe(
+      true,
+    );
+    expect(note).toContain("every answer is projected to counts and flags");
+    expect(note.endsWith("a result past the byte budget is refused, never truncated.")).toBe(true);
+  });
+
+  test("run_mqtt_read's description says it answers totals only, names no topic, opens two broker sessions on a first call and takes no offset", () => {
+    const data = (engine as { readonly statementLanguageData?: StatementLanguageData }).statementLanguageData;
+    const description = written(data?.agent?.mcp?.text.description ?? "");
+    expect(description).toContain("answers totals only");
+    expect(description).toContain("never a topic name");
+    expect(description).toContain("The first call on a connection opens two broker sessions");
+    expect(description).toContain("a later call opens the read alone");
+    expect(description).toContain("inspect_schema refuses an MQTT connection");
+    expect(description).toContain("this tool takes no offset");
+  });
 });
 
 describe("the agent read's metadata-only operations", () => {

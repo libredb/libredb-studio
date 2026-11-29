@@ -823,8 +823,8 @@ describe("POST /api/agent/runs", () => {
     expect(mockStart).not.toHaveBeenCalled();
   });
 
-  test("an operations run on mqtt is refused 400 with the requirement's sentence before a run is opened", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "mqtt" });
+  test("an operations run on sparkplug is refused 400 with the requirement's sentence before a run is opened", async () => {
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "sparkplug" });
 
     const res = await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }));
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);

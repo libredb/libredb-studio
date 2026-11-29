@@ -135,8 +135,8 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
 
     expect(rows.flatMap(confirmationClaimProblems)).toEqual([]);
-    expect(rows.filter((row) => !row.grants.readsSqlText)).toHaveLength(21);
-    expect(rows.filter((row) => row.grants.decidesAlone)).toHaveLength(19);
+    expect(rows.filter((row) => !row.grants.readsSqlText)).toHaveLength(20);
+    expect(rows.filter((row) => row.grants.decidesAlone)).toHaveLength(18);
     expect(rows.flatMap((row) => row.grants.confirmExemptForms)).toHaveLength(2);
     // Vacuity: a planted row whose claim has no note, or whose claim no shipped row makes, fails by name.
     const snowflake = rows.find((row) => row.engine === "snowflake") as RegisterRow;
@@ -170,7 +170,7 @@ describe("the legacy rows' SQL text members", () => {
     const kinds = rows.map((row) => row.grants.redaction.kind);
     expect(kinds.filter((kind) => kind === "sql")).toHaveLength(18);
     expect(kinds.filter((kind) => kind === "command")).toHaveLength(2);
-    expect(kinds.filter((kind) => kind === "none")).toHaveLength(22);
+    expect(kinds.filter((kind) => kind === "none")).toHaveLength(21);
   });
 
   test("every legacy row's language digest equals the digest of its declaration's statement language data, null for null", () => {
@@ -192,9 +192,9 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
     const stating = rows.filter(({ engine }) => declaredLanguageData(engine) !== null);
 
-    // A census pin: MQTT's is the one legacy engine's declaration that states statement language data, since Kafka
-    // moved into its provider package.
-    expect(stating.map(({ engine }) => engine)).toEqual(["mqtt"]);
+    // A census pin: no legacy engine's declaration states statement language data since MQTT moved into its provider
+    // package; the loop holds the rule for each row.
+    expect(stating.map(({ engine }) => engine)).toEqual([]);
     for (const { engine, grants, reasons } of rows) {
       const data = declaredLanguageData(engine);
       expect({ engine, noted: reasons?.languageSha256 !== undefined }).toEqual({ engine, noted: data !== null });
@@ -206,23 +206,6 @@ describe("the legacy rows' SQL text members", () => {
         expect({ engine, note: (reasons?.languageSha256 ?? "").length > 0 }).toEqual({ engine, note: true });
       }
     }
-  });
-
-  test("mqtt's legacy row states the digest of its declaration's statement language data, with the review of the boundary it reviewed", () => {
-    const mqtt = legacyRows().find((row) => row.engine === "mqtt") as RegisterRow;
-    const data = declaredLanguageData("mqtt");
-    if (data === null) throw new Error("mqtt's declaration states no statement language data");
-
-    expect(mqtt.grants.languageSha256).toBe(languageDataSha256(data));
-    expect(mqtt.grants.statementLanguage).toBe(data.name);
-    // The review note is the read boundary the MQTT agent execution design review verified, which the data's one
-    // engine-neutral descriptor no longer states.
-    const note = mqtt.reasons?.languageSha256 ?? "";
-    expect(note.startsWith("MQTT: the provider's structural closed table: one read of a closed table of two")).toBe(
-      true,
-    );
-    expect(note).toContain("every answer is projected to counts and flags");
-    expect(note.endsWith("a result past the byte budget is refused, never truncated.")).toBe(true);
   });
 });
 

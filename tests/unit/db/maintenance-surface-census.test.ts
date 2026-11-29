@@ -110,7 +110,6 @@ const EXPECTED: Readonly<Record<BundledEngineId, SurfaceRow>> = {
   spark: NONE,
   s3: NONE,
   kubernetes: NONE,
-  mqtt: NONE,
   firestore: NONE,
   rabbitmq: NONE,
   // Maintenance would be a write, and this provider has no code that can write to a server (#1677).

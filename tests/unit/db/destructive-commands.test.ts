@@ -381,7 +381,7 @@ describe("a code row's named operations (rowNamesAsked)", () => {
 describe("a code row deciding alone (rowDecidesAlone)", () => {
   // The rows the gate reads without its SQL keyword test in front. MongoDB and Redis keep that
   // test as a backstop; a type with no row is read by the SQL half entirely.
-  test("is true for prometheus, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
+  test("is true for prometheus, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual([
       "etcd",
       "firestore",
@@ -389,7 +389,6 @@ describe("a code row deciding alone (rowDecidesAlone)", () => {
       "kubernetes",
       "milvus",
       "modbus",
-      "mqtt",
       "mtconnect",
       "neo4j",
       "netconf",
@@ -514,10 +513,9 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const notSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type));
     expect(SHIPPED_DATABASE_TYPES.filter((type) => typeStatementLanguageRow(type) !== null)).toEqual(notSql);
     // The code table holds the rest: a type whose declaration states its language as data has its row compiled from
-    // it, and none here. MQTT's is the one bundled declaration that states one, since Kafka moved into its provider
-    // package.
+    // it, and none here. No bundled declaration states one since MQTT moved into its provider package.
     const declared = notSql.filter((type) => BUNDLED_STATEMENT_LANGUAGE_DATA[type] !== null);
-    expect(declared).toEqual(["mqtt"]);
+    expect(declared).toEqual([]);
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       notSql.filter((type) => !declared.includes(type)).sort(),
     );
@@ -655,7 +653,7 @@ describe("vocabularySendsToModel", () => {
 
   // What the dialog did for every engine before the field existed, but for etcd, whose row keeps its statements,
   // values included, on this deployment (#1089 E10).
-  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, MQTT's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
+  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual([
       "etcd",
       "firestore",
@@ -663,7 +661,6 @@ describe("vocabularySendsToModel", () => {
       "kubernetes",
       "milvus",
       "modbus",
-      "mqtt",
       "mtconnect",
       "netconf",
       "opcua",

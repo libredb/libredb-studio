@@ -38,7 +38,6 @@ const REFUSED: DatabaseType[] = [
   "oxia",
   "s3",
   "kubernetes",
-  "mqtt",
   "firestore",
   "rabbitmq",
   "opcua",

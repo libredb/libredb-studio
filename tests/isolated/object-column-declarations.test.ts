@@ -137,7 +137,6 @@ const EXPECTED_COLUMN_KINDS: Readonly<Record<BundledEngineId, readonly string[]>
   s3: [],
   // Every Kubernetes kind is config with a YAML source and no columns: a click opens the YAML.
   kubernetes: [],
-  mqtt: [],
   // A collection's columns are `__name__` and the fields a 20-document sample shows; a document opens its Source tab.
   firestore: ["collection"],
   // One kind with columns: a stream, whose columns are the fixed shape of a read result.
@@ -246,12 +245,12 @@ describe("the fleet census of object column declarations", () => {
     expect([...CENSUS_TYPES].sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
     expect(Object.keys(EXPECTED_COLUMN_KINDS).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
     // A row naming nothing would make its type-id's census pass on the empty set, so the design's
-    // table has three such rows, and they are named here: every engine but Oxia, S3, Kubernetes, MQTT, OPC UA and Modbus has at least one
+    // table has three such rows, and they are named here: every engine but Oxia, S3, Kubernetes, OPC UA and Modbus has at least one
     // kind with columns; Oxia's shard and key and S3's bucket and object declare none (consistency ruling 24), and
     // every Kubernetes kind opens its YAML instead. A Modbus point is one value rather than a
     // shape the tree can show beneath it (#1723).
     const empty = CENSUS_TYPES.filter((type) => EXPECTED_COLUMN_KINDS[type].length === 0);
-    expect(empty).toEqual(["kubernetes", "modbus", "mqtt", "opcua", "oxia", "s3"]);
+    expect(empty).toEqual(["kubernetes", "modbus", "opcua", "oxia", "s3"]);
   });
 
   test("every kind id the expectation names is a kind its provider actually declares", async () => {

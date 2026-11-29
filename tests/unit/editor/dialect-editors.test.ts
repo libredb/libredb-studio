@@ -14,7 +14,6 @@ describe("DIALECT_EDITORS", () => {
       "milvus",
       "modbus",
       "mongodb",
-      "mqtt",
       "mtconnect",
       "netconf",
       "opcua",
@@ -38,7 +37,6 @@ describe("DIALECT_EDITORS", () => {
     expect(monacoIds).toEqual({
       sql: "sql",
       mongodb: "json",
-      mqtt: "json",
       modbus: "json",
       opcua: "json",
       mtconnect: "mtconnect",

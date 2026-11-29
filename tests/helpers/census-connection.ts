@@ -121,7 +121,6 @@ export const CENSUS_CONNECTION: Readonly<Record<BundledEngineId, DatabaseConnect
   // UNCONNECTED without a user, which core refuses: the constructor validates nothing and opens nothing; the fields are
   // read at connect, which no census reaches.
   kubernetes: unconnectedWithoutUser("kubernetes"),
-  mqtt: unconnected("mqtt"),
   // No field beyond UNCONNECTED: `census` is a well-formed project id, and the constructor reads no credential and
   // opens nothing; the credential is resolved at connect, which no census reaches.
   firestore: unconnected("firestore"),

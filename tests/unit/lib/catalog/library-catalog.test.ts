@@ -59,9 +59,9 @@ describe("library catalog", () => {
   test("the library composes the bundled catalog", () => {
     forgetServerCatalog();
     const served = servedClientCatalog().catalog;
-    // MQTT is the one legacy engine that carries rail words, granted a language declared as data, since Kafka moved
-    // into its provider package; the library carries none, its packages' engines included.
-    expect(served.engines.filter(({ agentRail }) => agentRail !== null).map(({ id }) => id)).toEqual(["mqtt"]);
+    // No legacy engine carries rail words since MQTT, the one granted a language declared as data, moved into its
+    // provider package; the library carries none, its packages' engines included.
+    expect(served.engines.filter(({ agentRail }) => agentRail !== null).map(({ id }) => id)).toEqual([]);
     expect(LIBRARY_CATALOG.engines.every(({ agentRail }) => agentRail === null)).toBe(true);
     const withoutRail = { ...served, engines: served.engines.map((engine) => ({ ...engine, agentRail: null })) };
     expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));

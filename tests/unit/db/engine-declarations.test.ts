@@ -1236,7 +1236,7 @@ describe("the committed declarations", () => {
     ).toEqual([]);
     // Vacuity: some engine requests a statement language, so the agent census reads a request.
     expect(SHIPPED_DATABASE_TYPES.some((type) => authored(type).agent.statementLanguage !== null)).toBe(true);
-    expect(authored("mqtt").facets.agentReadings).toEqual([]);
+    expect(authored("opcua").facets.agentReadings).toEqual([]);
     // The SQL writing segment holds no claim, so the whole segment is authored.
     expect(authored("cassandra").sqlWriting).toEqual(declared("cassandra").sqlWriting);
     // The redaction is a claim, authored as the engine's request: only Studio's grant of it reaches the query event log.
@@ -1583,9 +1583,9 @@ describe("the committed declarations", () => {
     const lacking = SHIPPED_DATABASE_TYPES.filter((type) => !Object.hasOwn(declared(type), "statementLanguageData"));
 
     expect(lacking).toEqual([]);
-    // A census pin: MQTT's is the one shipped engine's declaration that states statement language data, since Kafka
-    // moved into its provider package.
-    expect(stating).toEqual(["mqtt"]);
+    // A census pin: no shipped engine's declaration states statement language data since MQTT, the one that did, moved
+    // into its provider package.
+    expect(stating).toEqual([]);
     // One generated module of the engine catalog projects the member, each engine's row the member as declared.
     const catalog = path.join(ROOT, "src/lib/db/engine-catalog");
     const generated = readdirSync(catalog).filter((file) => file.endsWith(".generated.ts"));
@@ -2969,7 +2969,7 @@ describe("the census", () => {
       count(
         (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
       ),
-    ).toBe(27);
+    ).toBe(26);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -3725,7 +3725,7 @@ describe("the census", () => {
     expect(sorted(Object.keys(SQL_WRITING_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
-    expect(names.length).toBeGreaterThan(190);
+    expect(names.length).toBeGreaterThan(180);
     expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(170);
     expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(10);
   });
@@ -4155,7 +4155,7 @@ describe("the census", () => {
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
     expect(Object.keys(languages).length).toBe(16);
-    expect(Object.keys(tabTypes).length).toBe(23);
+    expect(Object.keys(tabTypes).length).toBe(22);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {
