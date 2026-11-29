@@ -366,25 +366,6 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 
   /*
-    #1088. The planning contract asks for a block tagged with the connection's type-id, so a Kafka
-    run fences its read request as ```kafka, and that block is its deliverable. It names one engine
-    like any type-id, so on another connection it is the `mysql` case above.
-  */
-  test("a read request fenced as kafka is the deliverable of a Kafka run, and of no other engine's", () => {
-    const request = '{"topic": "orders", "from": "latest", "limit": 50}';
-    const kafka = ["```kafka", request, "```"].join("\n");
-
-    expect(readPlanStatement(kafka, BUNDLED_FENCE_TAGS, { engine: "kafka", dialect: "kafka" })).toEqual({
-      kind: "statement",
-      sql: request,
-      tag: "kafka",
-    });
-    expect(readPlanStatement(kafka, BUNDLED_FENCE_TAGS, { engine: "mongodb", dialect: "mongodb" })).toEqual({
-      kind: "absent",
-    });
-  });
-
-  /*
     #1089. An etcd run fences its command as ```etcd, the connection's type-id, and that block is its
     deliverable; the shell tags a model might write instead name no engine (fence-tags.ts).
   */

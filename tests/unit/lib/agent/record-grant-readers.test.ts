@@ -62,8 +62,8 @@ describe("the agent readers of a grant", () => {
   test("each agent reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
     expect(agentEnginePack("postgres").id).toBe("sql");
-    expect(RUN_HEADER_VOCABULARY.hasReading("kafka")).toBe(true);
-    expect(agentReadingsOf("kafka" as DatabaseType).length).toBeGreaterThan(0);
+    expect(RUN_HEADER_VOCABULARY.hasReading("spark")).toBe(true);
+    expect(agentReadingsOf("spark" as DatabaseType).length).toBeGreaterThan(0);
     expect(thrownBy(() => assertStatementsReviewed("sqlite"))).toBeNull();
     expectNotReviewed(
       thrownBy(() => assertStatementsReviewed("spark")),
@@ -72,16 +72,15 @@ describe("the agent readers of a grant", () => {
 
     const catalog = craftedCatalog({
       postgres: { statementLanguage: null },
-      kafka: { agentReadings: Object.freeze([]) },
       sqlite: { agentExecution: false },
-      spark: { agentExecution: true },
+      spark: { agentExecution: true, agentReadings: Object.freeze([]) },
     });
     await withCatalog(catalog, () => {
       expect(thrownBy(() => agentEnginePack("postgres"))).toEqual(
         new Error("no engine pack for postgres: Studio grants it no statement language"),
       );
-      expect(RUN_HEADER_VOCABULARY.hasReading("kafka")).toBe(false);
-      expect(agentReadingsOf("kafka" as DatabaseType)).toEqual([]);
+      expect(RUN_HEADER_VOCABULARY.hasReading("spark")).toBe(false);
+      expect(agentReadingsOf("spark" as DatabaseType)).toEqual([]);
       expectNotReviewed(
         thrownBy(() => assertStatementsReviewed("sqlite")),
         "sqlite",
