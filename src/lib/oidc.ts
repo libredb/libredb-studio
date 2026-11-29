@@ -396,7 +396,9 @@ export function getPublicOrigin(request: Request, purpose?: "oidc-sign-in"): str
   if (configured) {
     const url = URL.parse(configured);
     if (!url || !/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(configured)) {
-      throw new AuthConfigError("OIDC_PUBLIC_URL must be an absolute HTTP(S) origin without credentials, path, query or fragment");
+      throw new AuthConfigError(
+        "OIDC_PUBLIC_URL must be an absolute HTTP(S) origin without credentials, path, query or fragment",
+      );
     }
     return url.origin;
   }

@@ -995,7 +995,9 @@ describe("getPublicOrigin", () => {
 
   test("uses the configured origin before proxy headers and otherwise follows the request", () => {
     const direct = new Request("http://studio:3000");
-    const proxied = new Request(direct, { headers: { "x-forwarded-host": "proxy.example", "x-forwarded-proto": "https" } });
+    const proxied = new Request(direct, {
+      headers: { "x-forwarded-host": "proxy.example", "x-forwarded-proto": "https" },
+    });
     delete process.env.OIDC_PUBLIC_URL;
     process.env.TRUST_PROXY_HEADERS = "true";
     expect(getPublicOrigin(direct, "oidc-sign-in")).toBe("http://studio:3000");
@@ -1004,7 +1006,14 @@ describe("getPublicOrigin", () => {
     for (const request of [direct, proxied]) {
       expect(getPublicOrigin(request, "oidc-sign-in")).toBe("https://studio.example:8443");
     }
-    for (const invalid of ["studio", "ftp://studio", "https://user@studio", "https://studio/path", "https://studio?", "https://studio#"]) {
+    for (const invalid of [
+      "studio",
+      "ftp://studio",
+      "https://user@studio",
+      "https://studio/path",
+      "https://studio?",
+      "https://studio#",
+    ]) {
       process.env.OIDC_PUBLIC_URL = invalid;
       expect(() => getPublicOrigin(direct, "oidc-sign-in")).toThrow(AuthConfigError);
     }
