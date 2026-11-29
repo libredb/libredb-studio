@@ -388,7 +388,7 @@ export async function testConnection(
   // Through the tunnel, never around it (#457), where the record offers one, a legacy engine's or a granted package
   // engine's: `withEngineOneShotTunnel` owns the tunnel's whole lifetime because nothing here is cached, so no eviction
   // would ever close a pooled one - and every failed test click would strand it.
-  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, test) : test(connection);
+  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, scrub, test) : test(connection);
   // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening.
   return await within(tested);
 }

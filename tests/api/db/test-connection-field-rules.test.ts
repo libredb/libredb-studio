@@ -67,6 +67,7 @@ mock.module("@/lib/db/factory", () => ({
   withEngineOneShotTunnel: async (
     connection: DatabaseConnection,
     _engine: unknown,
+    _scrub: unknown,
     run: (effective: DatabaseConnection) => Promise<unknown>,
   ) => {
     tunnelled.push(connection);

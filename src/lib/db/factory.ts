@@ -448,7 +448,10 @@ export async function withOneShotTunnel<T>(
   run: (effective: DatabaseConnection) => Promise<T>,
 ): Promise<T> {
   // First, before the tunnel is dialled: a type that names no provider is refused by name (FND-1).
-  return await withEngineOneShotTunnel(connection, legacyProviderEngine(connection.type), run);
+  const engine = legacyProviderEngine(connection.type);
+  // The scrub reaches every provider of the connection (`"any"`), as the callers build theirs with the connection's own
+  // credentials.
+  return await withEngineOneShotTunnel(connection, engine, providerTextScrub(connection, "any"), run);
 }
 
 /**
@@ -456,11 +459,13 @@ export async function withOneShotTunnel<T>(
  * legacy engine's or a provider package's: Test Connection's tunnel (`testConnection` in src/lib/api/test-connection.ts)
  * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
  * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
- * before this scope closes the tunnel.
+ * before this scope closes the tunnel. A failure to close the tunnel is logged through `scrub`, the caller's scrub of
+ * the connection.
  */
 export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
   connection: C,
   engine: EngineRecord,
+  scrub: ProviderTextScrub,
   run: (effective: C) => Promise<T>,
 ): Promise<T> {
   // The checks below read the engine's record (./open-check).
@@ -486,10 +491,8 @@ export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
     return await run(tunnelledConnection(connection, tunnel));
   } finally {
     // Logged through the connection's scrub, not rethrown: a failing teardown must not replace the caller's error,
-    // which is the one that says why the database connection did not work. The scrub reaches every provider of the
-    // connection (`"any"`), as the callers build theirs with the connection's own credentials.
+    // which is the one that says why the database connection did not work.
     await tunnel.close().catch((error: unknown) => {
-      const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
       logger.warn(`[DB] Error closing a one-shot SSH tunnel`, {
         connectionId: connection.id,
         error: String(withholdProviderError(scrub, error)),

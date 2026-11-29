@@ -98,6 +98,7 @@ const mockWithEngineOneShotTunnel = mock(
   async (
     connection: Record<string, unknown>,
     _engine: unknown,
+    _scrub: unknown,
     run: (c: Record<string, unknown>) => Promise<unknown>,
   ) => {
     try {

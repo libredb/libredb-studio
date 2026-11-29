@@ -63,6 +63,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "getOrCreateMetadataProvider",
     "acquireExecutionProfileProvider",
     "withOneShotTunnel",
+    "withEngineOneShotTunnel",
     "findCachedEditorEntry",
     "getOrCreateEditorSession",
     "getOrCreateMetadataSession",
@@ -302,9 +303,11 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
   },
   withOneShotTunnel: {
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
+  },
+  withEngineOneShotTunnel: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the tunnel of the connection its caller hands it, and its one caller, POST /api/db/test-connection, resolved it through resolveServedConnection first",
-    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
