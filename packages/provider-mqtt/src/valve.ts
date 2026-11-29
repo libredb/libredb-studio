@@ -1,5 +1,5 @@
 /**
- * The one-way valve (`docs/providers/mqtt.md` section 3.2): the last thing every byte passes on its way to the
+ * The one-way valve (`docs/mqtt.md`, "Read-only by construction"): the last thing every byte passes on its way to the
  * broker, and the first
  * thing every byte passes on its way back.
  *
@@ -9,8 +9,8 @@
  * inbound size limit can live, because no MQTT package we measured lets us set one that is applied before the
  * body is buffered.
  *
- * It is not an optimisation and it is not optional. `docs/providers/mqtt.md` section 3.3 records that of twenty
- * six packages none exposes an inbound bound of our own, so this layer is required whichever library is chosen.
+ * It is not an optimisation and it is not optional. Of the twenty-six MQTT packages measured
+ * when the provider was written, none exposes an inbound bound of our own, so this layer is required whichever library is chosen.
  */
 import { MQTT_MAX_INBOUND_BYTES } from "./constants";
 import {

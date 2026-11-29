@@ -1,5 +1,5 @@
 /**
- * One MQTT connection and one read over it (`docs/providers/mqtt.md` sections 4 and 5).
+ * One MQTT connection and one read over it (`docs/mqtt.md`, "Connection" and "The Keys panel").
  *
  * THE READ IS A SAMPLE AND THE SESSION SAYS SO. MQTT has no command that lists topics: the tree is whatever a
  * subscription delivered before our own budget ended the read. Nothing here infers that a read was complete,
@@ -177,8 +177,8 @@ export interface MqttSessionOptions {
   /**
    * Whether the broker's certificate is checked.
    *
-   * RESOLVED BY THE CALLER, because only the caller knows the SSL mode. The house rule, stated in
-   * `src/lib/types.ts` and followed by Redis, MongoDB, Couchbase, Kafka and Prometheus, is
+   * RESOLVED BY THE CALLER, because only the caller knows the SSL mode. Studio's rule for an SSL mode, which its
+   * other providers follow too, is
    * `ssl.rejectUnauthorized ?? ssl.mode !== "require"`: `require` encrypts and verifies nothing, because a
    * self-hosted broker ordinarily presents a self-signed certificate and refusing it would make the ordinary
    * local TLS deployment unreachable; every `verify-` mode verifies. This provider read `?? true` instead,
@@ -260,7 +260,7 @@ const MQTT_NO_EGRESS_SERVICE =
  * a broker addressed by IP, however correct its IP SAN. Through an SSH tunnel it was worse: the host is the
  * local forward, so the certificate was checked against `127.0.0.1` rather than against the broker.
  *
- * The answer is the one `tlsAgentOptions` in `src/lib/db/http/node-transport.ts` already gives: send a server
+ * The answer is the one Studio's own HTTP transport gives: send a server
  * name only when the identity is a DNS name, and check the certificate against the IDENTITY, which through a
  * tunnel is the far end and never the local forward. Node's own check reads an IP SAN for an IP identity.
  *
@@ -546,8 +546,8 @@ export async function readTopics(options: MqttSessionOptions): Promise<MqttReadO
      *
      * THIS KILLED THE SERVER PROCESS. Every call below runs inside a `node:net` or `node:tls` listener, and
      * a throw escaping one of those is an uncaught exception: under Node, which is what production runs
-     * (`next start`, and the image's `node server.js`), the process exits, with code 70 since the
-     * uncaught-exception exit (src/lib/uncaught-exception.ts). The tests run under bun, which
+     * (`next start`, and the image's `node server.js`), the process exits, with code 70 since Studio's
+     * uncaught-exception exit. The tests run under bun, which
      * turns the same throw into a socket `error` event and a clean rejection, so no test in this suite could
      * see it, and a 100% line-coverage gate says nothing about it. Measured both ways on the same bundle:
      * bun rejected, Node died.

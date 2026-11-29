@@ -1,5 +1,5 @@
 /**
- * The agent's reader of one MQTT read request (`docs/providers/mqtt.md` section 14.2): the closed table of two reads,
+ * The agent's reader of one MQTT read request (`docs/mqtt.md`, "Agent mode and MCP"): the closed table of two reads,
  * and every request outside it refused before anything is sent, in agent mode's words with the list of reads.
  */
 import { describe, expect, test } from "bun:test";

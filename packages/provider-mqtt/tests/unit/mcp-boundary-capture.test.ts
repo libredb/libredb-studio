@@ -2,7 +2,7 @@
  * What `run_mqtt_read` answered on the pinned brokers, held to the capture Studio's legacy recorder
  * `tests/live/mqtt-mcp-boundary.ts` wrote on the brokers its `run.sh` starts, frozen since
  * (tests/fixtures/mqtt/mosquitto-2.1.2/mcp-boundary/boundary.json), so the data-scope claims of
- * `docs/providers/mqtt.md` section 15 stay tied to a measurement: a call opens two broker sessions with ids of their
+ * `docs/mqtt.md`, "Agent mode and MCP", stay tied to a measurement: a call opens two broker sessions with ids of their
  * own; the projection names no topic and carries no credential; behind Mosquitto's ACL a narrow login's window counts
  * its own topics alone and a topic outside the ACL answers alike whether it holds a message or does not exist; every
  * refused form sends nothing past the handshake; the reads change no retained message; and a stock EMQX refuses the

@@ -1,5 +1,5 @@
 /**
- * The MQTT session's two decisions a reader sees directly (`docs/providers/mqtt.md` sections 4.2 and 10.1).
+ * The MQTT session's two decisions a reader sees directly (`docs/mqtt.md`, "Connection" and "Errors").
  *
  * The client id and the CONNACK sentence are both small and both load-bearing: a colliding id disconnects
  * another client, and a refused connection with a vague sentence sends a reader to the wrong place.

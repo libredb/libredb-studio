@@ -1,5 +1,5 @@
 /**
- * Verified TLS against a real socket, which is where this provider was broken (`docs/providers/mqtt.md` 4.5).
+ * Verified TLS against a real socket, which is where this provider was broken (`docs/mqtt.md`, "TLS").
  *
  * THE SERVER NAME AND THE IDENTITY ARE TWO DIFFERENT THINGS, and conflating them made every `verify-` mode
  * unusable. Node refuses an IP literal as `servername`, so the first version substituted the unresolvable

@@ -16,7 +16,6 @@ import { MTCONNECT_GENERATORS } from "@/lib/db/providers/industrial/mtconnect/ge
 import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators";
 import { SPARKPLUG_GENERATORS } from "@/lib/db/providers/industrial/sparkplug/generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
-import { MQTT_GENERATORS } from "@/lib/db/providers/keyvalue/mqtt/generators";
 import { OXIA_GENERATORS } from "@/lib/db/providers/keyvalue/oxia/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
 import { NETCONF_GENERATORS } from "@/lib/db/providers/network/netconf/generators";
@@ -71,7 +70,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   qdrant: QDRANT_GENERATORS,
   weaviate: WEAVIATE_GENERATORS,
   oxia: OXIA_GENERATORS,
-  mqtt: MQTT_GENERATORS,
   firestore: FIRESTORE_GENERATORS,
   rabbitmq: RABBITMQ_GENERATORS,
   s3: S3_GENERATORS,

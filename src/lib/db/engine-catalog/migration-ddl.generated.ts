@@ -263,15 +263,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
     transactionWrapper: null,
     reasons: Object.freeze(["Collections are schemaless, so there is no column definition to change."] as const),
   }),
-  mqtt: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- MQTT: Cannot generate table DDL. A broker keeps no schema and no catalog, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A broker keeps no schema and no catalog, so there is no column definition to change.",
-    ] as const),
-  }),
   mssql: Object.freeze({
     tableDdl: "written",
     transactionWrapper: Object.freeze({ begin: "BEGIN TRANSACTION;", commit: "COMMIT;" }),

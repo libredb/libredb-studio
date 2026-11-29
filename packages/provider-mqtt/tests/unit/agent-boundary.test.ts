@@ -1,5 +1,5 @@
 /**
- * The MQTT agent boundary as the pinned brokers answered it (`docs/providers/mqtt.md` section 14), read from the
+ * The MQTT agent boundary as the pinned brokers answered it (`docs/mqtt.md`, "Agent mode and MCP"), read from the
  * capture `tests/fixtures/mqtt/mosquitto-2.1.2/agent-boundary/boundary.json`, recorded by Studio's legacy recorder
  * `tests/live/mqtt-agent-boundary.ts` on the brokers its `run.sh` starts, and frozen since. Each claim the provider doc
  * makes about a broker is held to the capture here.

@@ -17,7 +17,6 @@ import { LIBSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/libsql/engine-facet
 import { MILVUS_ENGINE_FACETS } from "@/lib/db/providers/vector/milvus/engine-facets";
 import { MODBUS_ENGINE_FACETS } from "@/lib/db/providers/industrial/modbus/engine-facets";
 import { MONGODB_ENGINE_FACETS } from "@/lib/db/providers/document/mongodb/engine-facets";
-import { MQTT_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/mqtt/engine-facets";
 import { MSSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mssql-engine-facets";
 import { MTCONNECT_ENGINE_FACETS } from "@/lib/db/providers/industrial/mtconnect/engine-facets";
 import { MYSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/mysql-engine-facets";
@@ -73,7 +72,6 @@ export const ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Ob
   milvus: MILVUS_ENGINE_FACETS,
   modbus: MODBUS_ENGINE_FACETS,
   mongodb: MONGODB_ENGINE_FACETS,
-  mqtt: MQTT_ENGINE_FACETS,
   mssql: MSSQL_ENGINE_FACETS,
   mtconnect: MTCONNECT_ENGINE_FACETS,
   mysql: MYSQL_ENGINE_FACETS,

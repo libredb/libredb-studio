@@ -9,7 +9,7 @@
 # default 17884), in containers named with MQTT_PREFIX (default libredb-agent-mqtt-). The user names and passwords are
 # made for the run and kept only in its work directory. The containers and the work directory are removed when the run ends.
 #
-# The recorder that wrote boundary.json, Studio's legacy tests/live/mqtt-agent-boundary.ts, leaves with MQTT's legacy
+# The recorder that wrote boundary.json, Studio's legacy tests/live/mqtt-agent-boundary.ts, left with MQTT's legacy
 # provider and was not ported, so boundary.json is frozen evidence and this script records nothing; it keeps the
 # brokers' shape the capture was taken on.
 set -eu

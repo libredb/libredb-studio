@@ -58,7 +58,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["mongodb://"] as const) }),
     seedCheck: null,
   }),
-  mqtt: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   mssql: Object.freeze({
     scheme: "mssql",
     urlTls: "urlTls",

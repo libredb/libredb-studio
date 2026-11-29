@@ -1,5 +1,5 @@
 /**
- * The agent path can send no PUBLISH and no Will (`docs/providers/mqtt.md` sections 3.1, 3.2 and 14.1).
+ * The agent path can send no PUBLISH and no Will (`docs/mqtt.md`, "Read-only by construction" and "Agent mode and MCP").
  *
  * The boundary is structural: the encoder has five packets and no PUBLISH, CONNECT takes no Will, and the valve
  * re-checks every outbound byte. This file pins it from the agent's side: every read the agent can send, and every

@@ -671,49 +671,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  mqtt: Object.freeze({
-    displayName: "MQTT",
-    defaults: Object.freeze({ port: 1883 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "database", text: "Topic filter" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address only. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-        }),
-        Object.freeze({
-          field: "user",
-          text: "A broker username, if the broker checks one; empty for a broker that does not.",
-        }),
-        Object.freeze({
-          field: "password",
-          text: "The password for that username. A password needs an SSL mode other than disable, unless the host is this machine or an SSH tunnel carries the connection.",
-        }),
-        Object.freeze({
-          field: "database",
-          text: "What to subscribe to. Empty means #, every topic except the broker's own $SYS tree, which no # filter reaches. A narrower filter reads less and finishes sooner. $share/, $queue/ and $exclusive/ are refused: each one takes messages away from the devices that need them, and no broker reports that it happened.",
-        }),
-        Object.freeze({
-          field: "allowInsecureAuth",
-          text: "With no SSL mode the username and password cross the network in cleartext. A password sent without TLS to a host that is not this machine is refused unless this is ticked. Choose an SSL mode under SSL / TLS instead wherever the broker offers one.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "#" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   mssql: Object.freeze({
     displayName: "SQL Server",
     defaults: Object.freeze({ port: 1433 }),

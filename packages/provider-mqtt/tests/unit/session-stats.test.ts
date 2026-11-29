@@ -1,6 +1,6 @@
 /**
  * What a read counts besides the topic tree, the handshake-only session, and the kind each session failure carries
- * (`docs/providers/mqtt.md` section 14): the figures and kinds agent mode answers and words its failures by.
+ * (`docs/mqtt.md`, "Agent mode and MCP"): the figures and kinds agent mode answers and words its failures by.
  */
 import { describe, expect, test } from "bun:test";
 import { MqttSessionError, readTopics } from "../../src/session";

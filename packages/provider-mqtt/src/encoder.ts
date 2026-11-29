@@ -1,5 +1,5 @@
 /**
- * The only MQTT packets this provider can write (`docs/providers/mqtt.md` section 3.1).
+ * The only MQTT packets this provider can write (`docs/mqtt.md`, "Read-only by construction").
  *
  * THE READ-ONLY GUARANTEE OF THIS PROVIDER IS THIS MODULE'S SHAPE, not a flag checked at run time. Five packets
  * are encodable here: CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT. There is no function that writes

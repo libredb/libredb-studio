@@ -35,7 +35,6 @@ import {
   DatabendIcon,
   BigQueryIcon,
   S3Icon,
-  MqttIcon,
   FirestoreIcon,
   RabbitMQIcon,
   KubernetesIcon,
@@ -205,12 +204,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // `hue-amber` is MySQL's; its `-alt` step joins IDENTITY_ALTS with this entry, measured in
   // tests/unit/theme-accent-contrast.test.ts.
   kubernetes: branded(CONNECTION_FORM.kubernetes, KubernetesIcon, "text-hue-amber-alt"),
-  // A mark drawn for Studio, never a product's logo: a node with the arcs of a broadcast.
-  // Every identity `-alt` theme.css declared was taken again, so `pink` joined IDENTITY_ALTS with this entry:
-  // of the two hues with none left (pink, cyan), `pink-alt` was tried first and cleared every test - it leaves
-  // both closest pairs exactly where Kubernetes's `amber-alt` left them, 0.0205 in light against 0.0160 in dark
-  // (tests/unit/theme-accent-contrast.test.ts). It is also the step nearest MQTT's own magenta mark.
-  mqtt: branded(CONNECTION_FORM.mqtt, MqttIcon, "text-hue-pink-alt"),
   // A mark drawn for Studio, never the Firebase or Google Cloud logo: a document with a second one behind it.
   // Every identity hue and every `-alt` step was an engine's already, so `lime` joined the identity palette with this
   // entry: lime-800 in light and lime-400 in dark leave both closest pairs where they were (0.0205 in light, 0.0160 in
