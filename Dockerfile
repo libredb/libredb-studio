@@ -23,6 +23,19 @@ COPY packages/grant-register/package.json ./packages/grant-register/
 COPY packages/provider-sdk/package.json ./packages/provider-sdk/
 RUN bun install --frozen-lockfile
 
+# Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
+# directory"): the bundled step packs and locks the packages
+# distribution/bundled-providers.json lists. It runs under Bun on the deps
+# stage's workspace install, which only this stage has, so it gets a stage of
+# its own built on deps, and the builder below stays Node only. It writes into
+# an existing empty directory outside the source tree, as the step requires
+# (scripts/bundled-providers.ts); the runner copies that directory to
+# /app/providers. A packed package is JavaScript with no native addon (the pack
+# step refuses one), so the result does not depend on the build platform.
+FROM deps AS bundled-providers
+COPY . .
+RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 # trixie-slim keeps the toolchain consistent with the oven/bun deps stage, but
 # it is no longer load-bearing for the better-sqlite3 native module: v13 ships
@@ -78,8 +91,10 @@ RUN node scripts/build-lock-module.mjs
 # to run against anything that is not an assembled payload, and the asserts below
 # are what turn an over-eager future entry into a failed build rather than a
 # provider failing at runtime. `seed-assets/` is not on the list and is COPYed
-# explicitly below in any case, where SEED_ASSETS_DIR names it for the server;
-# nothing else under /app is read at runtime.
+# explicitly below in any case, where SEED_ASSETS_DIR names it for the server,
+# and so is `providers/`, from the bundled-providers stage, where
+# LIBREDB_BUNDLED_PROVIDERS_DIR names it; nothing else under /app is read at
+# runtime.
 #
 # HERE rather than in the runner: an `rm` after a COPY deletes the files in a
 # later layer while leaving every byte of them in the layer the COPY created.
@@ -253,6 +268,12 @@ COPY --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt ./THIRD_PARTY_NOTICES.t
 # for the server, so finding them does not depend on the working directory.
 COPY --from=builder /usr/src/app/seed-assets ./seed-assets
 ENV SEED_ASSETS_DIR=/app/seed-assets
+# Studio's bundled providers directory, packed and locked in the bundled-providers
+# stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
+# chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
+# "Bundled providers directory").
+COPY --from=bundled-providers /usr/src/bundled-providers ./providers
+ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 
 # Create non-root user for security
 #

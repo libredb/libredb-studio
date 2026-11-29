@@ -134,6 +134,30 @@ function packagesReachedFromInstrumentation(): Set<string> {
   return packages;
 }
 
+/** The bundled step's RUN instruction, capturing its `--out` directory. */
+const BUNDLED_STEP = /^RUN .*\bbun scripts\/bundled-providers\.ts --out (\S+)/;
+
+/** A Dockerfile's stages in order: each `FROM <base> AS <name>` and its instruction lines after it. */
+function dockerStages(dockerfile: string): { base: string; name: string; lines: string[] }[] {
+  const stages: { base: string; name: string; lines: string[] }[] = [];
+  for (const line of instructions(dockerfile)) {
+    const from = /^FROM\s+(?:--platform=\S+\s+)?(\S+)\s+AS\s+(\S+)$/i.exec(line);
+    if (from) stages.push({ base: from[1] as string, name: from[2] as string, lines: [] });
+    else stages.at(-1)?.lines.push(line);
+  }
+  return stages;
+}
+
+/** The last WORKDIR among instruction lines, the directory a relative destination resolves against. */
+function workdirOf(lines: string[]): string {
+  const workdir = lines
+    .filter((line) => /^WORKDIR\s/.test(line))
+    .map((line) => line.replace(/^WORKDIR\s+/, ""))
+    .at(-1);
+  if (workdir === undefined) throw new Error("the stage sets no WORKDIR");
+  return workdir;
+}
+
 /**
  * The paths a Dockerfile's stages before the runner delete, with a `for root in ...` loop's `$root/<x>` expanded to
  * each tree the loop names.
@@ -566,6 +590,65 @@ describe("published image variants", () => {
       const expected = posix.resolve(workdir ?? "", destination ?? "");
       expect(settings).toEqual([`ENV SEED_ASSETS_DIR=${expected}`]);
       expect(expected).toBe("/app/seed-assets");
+    },
+  );
+
+  test.each(VARIANTS)(
+    "%s packs and locks the listed provider packages in a stage built on its deps stage, outside the source tree",
+    (variant) => {
+      // The bundled step runs under Bun on the workspace install (scripts/bundled-providers.ts), which only the deps
+      // stage has, and writes into an existing empty directory outside the repository (docs/DISTRIBUTION.md, "Bundled
+      // providers directory").
+      const stages = dockerStages(readRepoFile(variant));
+      const running = stages.filter((stage) => stage.lines.some((line) => BUNDLED_STEP.test(line)));
+      expect(running.map((stage) => stage.name)).toHaveLength(1);
+      const [stage] = running;
+      const deps = stages.find((candidate) => candidate.name === "deps");
+      expect(deps?.base).toMatch(/^oven\/bun:/);
+      expect(stage.base).toBe("deps");
+
+      const stepIndex = stage.lines.findIndex((line) => BUNDLED_STEP.test(line));
+      expect(stage.lines.slice(0, stepIndex)).toContain("COPY . .");
+      const step = stage.lines[stepIndex];
+      const out = BUNDLED_STEP.exec(step)?.[1] ?? "";
+      expect(posix.isAbsolute(out)).toBe(true);
+      const workdir = workdirOf(deps!.lines.concat(stage.lines));
+      expect(out === workdir || out.startsWith(`${workdir}/`)).toBe(false);
+      expect(step.split(/&&/).map((command) => command.replace(/^RUN\s+/, "").trim())).toContain(`mkdir ${out}`);
+    },
+  );
+
+  test.each(VARIANTS)(
+    "%s sets LIBREDB_BUNDLED_PROVIDERS_DIR to the directory its runner stage copies the bundled providers into",
+    (variant) => {
+      // The server reads Studio's bundled providers directory from LIBREDB_BUNDLED_PROVIDERS_DIR (docs/DISTRIBUTION.md,
+      // "Bundled providers directory"); the chart and the operator inherit the image's ENV. The runner gets no Bun.
+      const stages = dockerStages(readRepoFile(variant));
+      const runner = stages.find((stage) => stage.name === "runner");
+      expect(runner).toBeDefined();
+      expect(runner!.base).not.toMatch(/^oven\/bun\b/);
+      const bundled = stages.find((stage) => stage.lines.some((line) => BUNDLED_STEP.test(line)));
+      expect(bundled).toBeDefined();
+      const out = BUNDLED_STEP.exec(bundled!.lines.find((line) => BUNDLED_STEP.test(line)) ?? "")?.[1];
+
+      const copyFlags = (line: string) =>
+        line
+          .split(/\s+/)
+          .slice(1)
+          .filter((word) => word.startsWith("--") && !word.startsWith("--from="));
+      const seedAssetsCopy = runner!.lines.find((line) => /^COPY .*\/usr\/src\/app\/seed-assets\s+\S+$/.test(line));
+      const providersCopies = runner!.lines.filter((line) => line.includes(`--from=${bundled!.name}`));
+      expect(providersCopies).toHaveLength(1);
+      const copy = providersCopies[0];
+      const words = copy.split(/\s+/);
+      expect(words.at(-2)).toBe(out);
+      expect(copyFlags(copy)).toEqual(copyFlags(seedAssetsCopy ?? ""));
+      const expected = posix.resolve(workdirOf(runner!.lines), words.at(-1) ?? "");
+      expect(expected).toBe("/app/providers");
+
+      const settings = (lines: string[]) => lines.filter((line) => /^ENV\s+LIBREDB_BUNDLED_PROVIDERS_DIR\b/.test(line));
+      expect(settings(runner!.lines)).toEqual([`ENV LIBREDB_BUNDLED_PROVIDERS_DIR=${expected}`]);
+      expect(stages.filter((stage) => stage !== runner).flatMap((stage) => settings(stage.lines))).toEqual([]);
     },
   );
 

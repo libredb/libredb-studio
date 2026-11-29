@@ -50,6 +50,19 @@ COPY packages/grant-register/package.json ./packages/grant-register/
 COPY packages/provider-sdk/package.json ./packages/provider-sdk/
 RUN bun install --frozen-lockfile
 
+# Studio's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers
+# directory"): the bundled step packs and locks the packages
+# distribution/bundled-providers.json lists. It runs under Bun on the deps
+# stage's workspace install, which only this stage has, so it gets a stage of
+# its own built on deps, and the builder below stays Node only. It writes into
+# an existing empty directory outside the source tree, as the step requires
+# (scripts/bundled-providers.ts); the runner copies that directory to
+# /app/providers. A packed package is JavaScript with no native addon (the pack
+# step refuses one), so the result does not depend on the build platform.
+FROM deps AS bundled-providers
+COPY . .
+RUN mkdir /usr/src/bundled-providers && bun scripts/bundled-providers.ts --out /usr/src/bundled-providers
+
 # Build with Node.js to avoid Bun/QEMU segfaults on ARM64.
 #
 # EVERY STAGE HERE IS musl, and that is load-bearing in the mirror image of the
@@ -299,6 +312,12 @@ COPY --chown=nextjs:nodejs --from=builder /usr/src/app/THIRD_PARTY_NOTICES.txt .
 # for the server, so finding them does not depend on the working directory.
 COPY --chown=nextjs:nodejs --from=builder /usr/src/app/seed-assets ./seed-assets
 ENV SEED_ASSETS_DIR=/app/seed-assets
+# Studio's bundled providers directory, packed and locked in the bundled-providers
+# stage above; LIBREDB_BUNDLED_PROVIDERS_DIR names it for the server, and the Helm
+# chart and the OpenShift operator inherit this ENV (docs/DISTRIBUTION.md,
+# "Bundled providers directory").
+COPY --chown=nextjs:nodejs --from=bundled-providers /usr/src/bundled-providers ./providers
+ENV LIBREDB_BUNDLED_PROVIDERS_DIR=/app/providers
 
 # Group 0 with the owner's bits on the two paths the app writes at run time, so
 # an arbitrary UID whose only group is 0 can write them, which is how
