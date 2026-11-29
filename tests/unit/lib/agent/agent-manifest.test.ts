@@ -690,7 +690,10 @@ describe("workflowAvailability", () => {
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
-    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("sparkplug"))).toEqual({
+    // etcd's language has no query-optimization variant; its grants here hold no agent reading.
+    const etcd = legacyAgentEngine("etcd");
+    const unread = { id: etcd.id, grants: { ...etcd.grants, agentReadings: [] }, offers: etcd.offers };
+    expect(workflowAvailability("agent", "query-optimization", unread)).toEqual({
       open: false,
       cause: "no-variant",
       sentence: "Agent mode does not offer this workflow on this engine. Plan mode drafts here.",

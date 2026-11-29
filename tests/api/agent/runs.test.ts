@@ -823,10 +823,13 @@ describe("POST /api/agent/runs", () => {
     expect(mockStart).not.toHaveBeenCalled();
   });
 
-  test("an operations run on sparkplug is refused 400 with the requirement's sentence before a run is opened", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "sparkplug" });
+  test("an operations run on an engine that offers agent mode no reading is refused 400 with the requirement's sentence before a run is opened", async () => {
+    // PostgreSQL's record, crafted to offer agent mode no reading.
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type: "postgres" });
 
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }));
+    const res = await withCatalog(craftedCatalog({ postgres: { agentReadings: [] } }), () =>
+      POST(startRequest({ ...VALID_BODY, workflowType: "operations" })),
+    );
     const body = await parseResponseJSON<{ error: string; refused?: string }>(res);
 
     expect(res.status).toBe(400);

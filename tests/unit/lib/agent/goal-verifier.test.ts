@@ -13,7 +13,10 @@ import type {
   AgentRunRecord,
   AgentRunWorkflowType,
 } from "@/lib/agent/types";
+import type { AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { acmereadText } from "../../../helpers/declared-agent-language";
 
 /**
  * The goal verifier (#330 T1): the thing that can see a run which finished
@@ -313,20 +316,28 @@ describe("a planning run is judged by what planning mode can produce", () => {
   });
 
   test("a plan whose variant's deliverable is prose keeps the prose rule, whatever its workflow", () => {
-    // Sparkplug B's investigation plan is prose (`planDeliverable` in sparkplugread's pack): a Sparkplug B
-    // connection has no query console to run a drafted request in, so its plan-mode prompt asks for
-    // prose, and the verdict must not then fail it for drafting no statement.
+    // A planted language whose investigation plan is prose (`planDeliverable` in its pack): an engine with no query
+    // console to run a drafted request in asks for prose in its plan-mode prompt, and the verdict must not then fail
+    // it for drafting no statement.
+    const text = acmereadText();
+    const packs = {
+      ...BUNDLED_CLIENT_PACKS,
+      acmeread: composeDeclaredClientPack({
+        ...text,
+        investigation: { ...text.investigation, planDeliverable: "prose" },
+      }),
+    };
     const prose = {
       ...run("planning", "succeeded", [lecture]),
-      statementLanguage: "sparkplugread" as const,
+      statementLanguage: "acmeread" as AgentDeclaredLanguageId,
     };
 
-    expect(verifyRunGoal(prose, BUNDLED_CLIENT_PACKS)).toEqual({
+    expect(verifyRunGoal(prose, packs)).toEqual({
       outcome: "answered",
       verifier: "agent-planning.1",
       unmet: [],
     });
-    expect(verifyRunGoal({ ...prose, events: [] }, BUNDLED_CLIENT_PACKS).unmet).toEqual(["no-plan"]);
+    expect(verifyRunGoal({ ...prose, events: [] }, packs).unmet).toEqual(["no-plan"]);
   });
 
   test("a cancelled plan run that got as far as prose still reports the cancellation", () => {

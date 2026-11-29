@@ -24,6 +24,7 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
 
 /**
  * The curated readings agent mode is offered (FND-4 slice 3): `inspect_operations` offers each run exactly the kinds
@@ -120,10 +121,13 @@ describe("the inspect_operations definition a run is offered", () => {
     expect(tools.map((tool) => tool.name)).not.toContain("inspect_operations");
   });
 
-  test("an engine that offers no reading has no inspect_operations to build", () => {
-    expect(() => selectAgentTools(operationsRun("sparkplug", "sparkplugread"))).toThrow(
-      "agent tool layer: no operations reading to offer",
-    );
+  test("an engine that offers no reading has no inspect_operations to build", async () => {
+    // DuckDB's record, crafted to offer agent mode no reading.
+    await withCatalog(craftedCatalog({ duckdb: { agentReadings: [] } }), () => {
+      expect(() => selectAgentTools(operationsRun("duckdb"))).toThrow(
+        "agent tool layer: no operations reading to offer",
+      );
+    });
   });
 });
 
