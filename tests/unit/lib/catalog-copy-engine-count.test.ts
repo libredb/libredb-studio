@@ -29,7 +29,11 @@ import { join } from "node:path";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
-import { publishedConnectableProductCount, publishedExternalEngines } from "../../helpers/published-engines";
+import {
+  publishedConnectableProductCount,
+  publishedExternalEngines,
+  publishedPackageEngineDeclarations,
+} from "../../helpers/published-engines";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 
@@ -323,9 +327,16 @@ describe("the published engine set", () => {
   }
 
   test("the external engine count is the bundled declarations' plus the listed packages' engines", () => {
-    // The repository's list bundles no package yet: the published set is the bundled declarations' external engines.
-    expect(publishedExternalEngines().map(({ type }) => type)).toEqual([...EXTERNAL_DATABASE_TYPES]);
-    expect(publishedConnectableProductCount()).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
+    // The repository's list bundles its provider packages: the published set is the bundled declarations' external
+    // engines, then each listed package's external engines, in the list's order.
+    const listed = publishedPackageEngineDeclarations()
+      .filter((engine) => engine.location === "external")
+      .map(({ id }) => id);
+    expect(listed.length).toBeGreaterThan(0);
+    expect(publishedExternalEngines().map(({ type }) => type)).toEqual([...EXTERNAL_DATABASE_TYPES, ...listed]);
+    expect(publishedConnectableProductCount()).toBe(
+      EXTERNAL_DATABASE_TYPES.length + listed.length + WIRE_COMPATIBLE_ENGINES.length,
+    );
 
     const root = plantedList([
       { id: "acmeplantedext", displayName: "Acme Planted External", location: "external" },

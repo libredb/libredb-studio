@@ -38,6 +38,7 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
@@ -127,13 +128,15 @@ describe("served client catalog", () => {
 
   test("the client catalog composes each engine's rail words from the server's registry of client facets", () => {
     const bounds = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
+    // The published catalog, whose listed packages state languages as data, so the census reads composed rail words.
+    installServerCatalog(publishedServerCatalog());
     const { catalog } = servedClientCatalog();
     const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
     const declared = catalog.engines.filter(({ grants }) => {
       const granted = grants.statementLanguage;
       return granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted);
     });
-    // Vacuity: the bundled set grants at least one engine a language declared as data.
+    // Vacuity: the published set grants at least one engine a language declared as data.
     expect(declared.length).toBeGreaterThan(0);
     for (const engine of catalog.engines) {
       const granted = engine.grants.statementLanguage;

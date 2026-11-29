@@ -300,9 +300,21 @@ describe("the build output check", () => {
     const passed = spawn(["--standalone", payload, named]);
     expect(passed.exitCode).toBe(0);
     expect(passed.err).toEqual([]);
-    expect(passed.out).toEqual([
+    // One line for each of the repository's own provider packages, which the command always checks, by name, then the
+    // planted one.
+    const repositoryNames = providerPackageDirectories(ROOT).map(
+      (directory: string) =>
+        (JSON.parse(fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as { name: string }).name,
+    );
+    expect(passed.out.map((line) => line.slice(0, line.indexOf(": ")))).toEqual([...repositoryNames, "cli-provider"]);
+    for (const line of passed.out.slice(0, -1)) {
+      expect(line).toContain(
+        `: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its`,
+      );
+    }
+    expect(passed.out.at(-1)).toBe(
       `cli-provider: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name`,
-    ]);
+    );
     const copied = standalone({ ".next/copy.js": "export const cli = 1;\n" });
     expect(spawn(["--standalone", copied, named])).toEqual({
       exitCode: 1,
@@ -460,13 +472,10 @@ describe("the build output check", () => {
     ]);
   });
 
-  test("the exception list is empty while the repository holds no provider package", () => {
-    // Fails on purpose when the first provider package lands: its change decides whether a core module still imports
-    // one of its drivers, and lists the importer if so.
-    expect({ packages: providerPackageDirectories(ROOT), exceptions: check.CORE_IMPORTED_DRIVERS }).toEqual({
-      packages: [],
-      exceptions: [],
-    });
+  test("the exception list is empty: core imports no driver of any repository provider package", () => {
+    // The repository holds provider packages, and core imports none of their drivers, so no importer is listed.
+    expect(providerPackageDirectories(ROOT).length).toBeGreaterThan(0);
+    expect(check.CORE_IMPORTED_DRIVERS).toEqual([]);
   });
 });
 
