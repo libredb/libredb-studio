@@ -22,13 +22,15 @@
  * this reader agree on every fixture.
  *
  * A refusal names its rule and the JSON Pointer of the value, and never a value of the document read beyond a key's
- * name; a refusal of `const` or `enum` names the values the schema allows.
+ * name, which a key rule also answers as its `key`; a refusal of `const` or `enum` names the values the schema allows.
  */
 
-/** One refusal of a value: its rule, the JSON Pointer of the value, and a sentence. */
+/** One refusal of a value: its rule, the JSON Pointer of the value, the key a key rule names, and a sentence. */
 export interface SchemaRefusal {
   readonly rule: string;
   readonly pointer: string;
+  /** For `missing-key` and `unknown-key`: the key, which the pointer's object lacks or holds. */
+  readonly key?: string;
   readonly sentence: string;
 }
 
@@ -199,8 +201,8 @@ function schemaProblems(schema: unknown): string[] {
   return problems;
 }
 
-function refusal(rule: string, pointer: string, sentence: string): SchemaRefusal {
-  return { rule, pointer, sentence };
+function refusal(rule: string, pointer: string, sentence: string, key?: string): SchemaRefusal {
+  return key === undefined ? { rule, pointer, sentence } : { rule, pointer, key, sentence };
 }
 
 function check(node: JsonObject, defs: JsonObject, value: unknown, pointer: string, out: SchemaRefusal[]): void {
@@ -253,14 +255,21 @@ function check(node: JsonObject, defs: JsonObject, value: unknown, pointer: stri
     for (const key of (node.required ?? []) as readonly string[]) {
       if (!own(value, key)) {
         out.push(
-          refusal("missing-key", pointer, `the key ${JSON.stringify(key)} is missing, which the schema requires here`),
+          refusal(
+            "missing-key",
+            pointer,
+            `the key ${JSON.stringify(key)} is missing, which the schema requires here`,
+            key,
+          ),
         );
       }
     }
     for (const key of Object.keys(value)) {
       if (own(properties, key)) check(properties[key] as JsonObject, defs, value[key], `${pointer}/${token(key)}`, out);
       else if (node.additionalProperties === false) {
-        out.push(refusal("unknown-key", pointer, `the key ${JSON.stringify(key)} is not one the schema defines here`));
+        out.push(
+          refusal("unknown-key", pointer, `the key ${JSON.stringify(key)} is not one the schema defines here`, key),
+        );
       }
     }
   }

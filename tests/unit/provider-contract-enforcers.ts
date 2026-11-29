@@ -1208,6 +1208,24 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/provider-host/boot.test.ts": [
         "an admitted package's engine record carries its lock entry's verified digest",
+        "a bundled lock entry's grant is its engine's register row at the set rules and at composition",
+        "each claim an operator grant loosens is named once at boot",
+        "a lock grant whose key the handed register already holds is thrown as duplicate-key",
+      ],
+      "tests/unit/lib/provider-host/providers-lock.test.ts": [
+        "a lock entry's grant is read for its own name, version and digest, and a version-1 lock with one is refused",
+        "a lock grant outside the register row schema or its entry's engines is refused as PROVIDER_LOCK_INVALID by pointer, never by value",
+      ],
+      "tests/unit/scripts/bundled-providers.test.ts": [
+        "the bundled step writes each listed package's reviewed grants into its lock entry",
+        "a reviewed grant for a package the list does not name, or for another digest, fails the step by name and writes no lock",
+      ],
+      "tests/unit/db/register-package-row-census.test.ts": [
+        "the reviewed grants of each bundled package match the digests the key command prints",
+      ],
+      "tests/unit/db/grant-register-legacy-rows.test.ts": ["the committed register holds legacy rows only"],
+      "tests/unit/lib/db/library-admission.test.ts": [
+        "a bundled package's lock grant is its engine's grant in the library",
       ],
       "packages/grant-register/tests/reader.test.ts": [
         "a package row is answered only for its exact name, version, digest and engine",
@@ -3222,6 +3240,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/scripts/providers-lock.test.ts": [
         "the lock the command writes is admitted unchanged, and a later edit to the artifact is refused",
+        "the lock command writes an operator's grants for a package of the directory, and refuses one for any other",
+        "a grants file the register's reader refuses writes nothing",
       ],
       "tests/unit/launcher-utils.test.ts": ["the launcher dispatches providers lock before any download"],
       "tests/unit/check-lib-lock.test.ts": [

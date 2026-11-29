@@ -32,7 +32,8 @@
  * server").
  *
  * One subcommand runs before all of that: `providers lock --dir <absolute
- * directory>` writes the lock of a providers directory (docs/DISTRIBUTION.md,
+ * directory> [--grants <absolute file>]` writes the lock of a providers
+ * directory, with an operator's grants when given (docs/DISTRIBUTION.md,
  * "Locking a providers directory"). It imports the lock command's module,
  * dist/providers-lock.mjs, which `build:lib` builds into the package
  * (scripts/build-lock-module.mjs), and runs its `main`, so it needs no
@@ -81,7 +82,7 @@ const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.ur
 const USAGE = `LibreDB Studio ${pkg.version} launcher
 
 Usage: npx @libredb/studio [options]
-       npx @libredb/studio providers lock --dir <absolute directory>
+       npx @libredb/studio providers lock --dir <absolute directory> [--grants <absolute file>]
 
 Starts the LibreDB Studio standalone server. On first run the launcher
 downloads the release archive for this platform (tar.gz; zip on Windows)
@@ -113,9 +114,11 @@ Options:
   --help, -h        Show this help
 
 Commands:
-  providers lock --dir <absolute directory>
+  providers lock --dir <absolute directory> [--grants <absolute file>]
                     Write the lock of a providers directory,
-                    providers.lock.json, and exit. It downloads nothing,
+                    providers.lock.json, and exit; --grants writes the
+                    grants a file of grant register package rows holds
+                    into its packages' entries. It downloads nothing,
                     reads no cache and starts no server.
 
 The server binds to 127.0.0.1 by default; exposing it on the network is an

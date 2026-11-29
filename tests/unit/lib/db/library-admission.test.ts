@@ -28,6 +28,7 @@ import { LibraryProvidersLockError, libraryAdmission } from "@/lib/provider-host
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import type { DatabaseConnection } from "@/lib/types";
+import { packageRow } from "../../../helpers/package-catalog";
 import { type SessionPackage, sessionPackageFiles } from "../../../helpers/package-session-fixture";
 import {
   lockEntryOf,
@@ -224,5 +225,20 @@ describe("the published library's admission", () => {
     } finally {
       forgetProvidersDirectory();
     }
+  });
+
+  test("a bundled package's lock grant is its engine's grant in the library", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-granted", engine: "acmegranted" };
+    const providers = path.join(scratch, "granted");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    const entry = lockEntryOf(providers, fixture);
+    const { grants } = packageRow(entry, pkg.engine, { agentExecution: true });
+    writeLock(providers, [{ ...entry, grants: [{ engine: pkg.engine, grants }] }]);
+    await libraryAdmission(providers).admitBundledProviders();
+    const answer = serverEngine("acmegranted");
+    if (answer.kind !== "served") throw new Error(`acmegranted answered ${answer.kind}`);
+    expect(answer.engine.grants.agentExecution).toBe(true);
   });
 });

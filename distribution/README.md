@@ -26,3 +26,5 @@ a channel, `last_bump_pr` maintenance - lives in
 Keep this README a pointer; do not duplicate that content here.
 
 [`bundled-providers.json`](bundled-providers.json) lists the provider packages every server payload bundles in its `providers/`: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).
+
+[`provider-grants.json`](provider-grants.json) holds LibreDB's reviewed grants of those packages, which the bundled step writes into the bundled lock: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).

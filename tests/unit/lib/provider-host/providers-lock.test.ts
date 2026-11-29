@@ -60,8 +60,15 @@ import {
   runInChild,
 } from "../../../helpers/special-files";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
+import { generatedDigest, packageRow } from "../../../helpers/package-catalog";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
+
+/** A complete grants object, every member at a value the register's schema reads, with `overrides` laid over it. */
+function registerGrants(overrides: Parameters<typeof packageRow>[2] = {}) {
+  return packageRow({ name: "@acme/granted", version: "1.0.0", digest: generatedDigest() }, "acmegranted", overrides)
+    .grants;
+}
 const LOCK_READER = "src/lib/provider-host/providers-lock.ts";
 /**
  * The modules outside src/lib/provider-host that may import the lock reader, each with its reason, and each deciding no
@@ -708,7 +715,7 @@ describe("the lock's format", () => {
       ["lockVersion missing", '{"entries":[]}', { rule: "missing-key", pointer: "", key: "lockVersion" }],
       ["entries missing", '{"lockVersion":1}', { rule: "missing-key", pointer: "", key: "entries" }],
       ["lockVersion a string", '{"lockVersion":"1","entries":[]}', { rule: "wrong-type", pointer: "/lockVersion" }],
-      ["lockVersion 2", '{"lockVersion":2,"entries":[]}', { rule: "value-not-allowed", pointer: "/lockVersion" }],
+      ["lockVersion 3", '{"lockVersion":3,"entries":[]}', { rule: "value-not-allowed", pointer: "/lockVersion" }],
       ["entries an object", '{"lockVersion":1,"entries":{}}', { rule: "wrong-type", pointer: "/entries" }],
       ["an entry an array", '{"lockVersion":1,"entries":[[]]}', { rule: "wrong-type", pointer: "/entries/0" }],
       [
@@ -798,6 +805,154 @@ describe("the lock's format", () => {
     expect(result.read === false && result.refusal.sentence).toBe(
       `PROVIDER_LOCK_INVALID: ${path.join(providers, LOCK_FILE_NAME)}: duplicate at /entries/1/name: the value appears twice`,
     );
+  });
+
+  test("a lock entry's grant is read for its own name, version and digest, and a version-1 lock with one is refused", () => {
+    const pkg = fixture("@acme/granted", ["acmegranteda", "acmegrantedb"]);
+    const providers = freshProviders();
+    writeArtifact(providers, pkg);
+    const locked = lockEntryOf(providers, pkg);
+    const granted = registerGrants({
+      hostPathFields: ["clientCertificatePath"],
+      agentCredential: { form: "pair", supersededBy: ["apiKeyId"] },
+    });
+    const grant = { engine: "acmegrantedb", grants: granted, reasons: { writeReach: "A planted review note." } };
+
+    // Version 2, as the serializer writes it, with a grant for one of the entry's engines.
+    writeLock(providers, [{ ...locked, grants: [grant as never] }]);
+    expect(JSON.parse(fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8")).lockVersion).toBe(2);
+    const [read] = readPackages(providers);
+    if (!read?.verified) throw new Error("the granted package was not verified");
+    expect(read.grants).toEqual([grant] as never);
+    expect(Object.isFrozen(read.grants)).toBe(true);
+    expect(Object.isFrozen(read.grants[0])).toBe(true);
+    expect(Object.isFrozen(read.grants[0]?.grants)).toBe(true);
+    expect(Object.isFrozen(read.grants[0]?.grants.agentCredential?.supersededBy)).toBe(true);
+    expect(Object.isFrozen(read.grants[0]?.reasons)).toBe(true);
+    // The grant is no part of the artifact: the digest the entry pins is the one it pins without it.
+    expect(read.digest).toBe(locked.digest);
+
+    // The serializer writes grants by engine id and each grant's members in the register schema's order, so equal
+    // grants in any order give equal bytes.
+    const other = { engine: "acmegranteda", grants: registerGrants() };
+    const shuffled = Object.fromEntries(Object.entries(granted).reverse());
+    expect(serializeProvidersLock([{ ...locked, grants: [{ ...grant, grants: shuffled }, other] as never }])).toBe(
+      serializeProvidersLock([{ ...locked, grants: [other, grant] as never }]),
+    );
+
+    // Version 2 with no grant, and version 1 without one, read as before: no grant.
+    for (const lockVersion of [2, 1]) {
+      lockOf(providers, { lockVersion, entries: [locked] });
+      const [plain] = readPackages(providers);
+      expect([lockVersion, plain?.verified && plain.grants]).toEqual([lockVersion, []]);
+    }
+    // Version 1 never held a grant: an entry with one is refused, naming the key and not its value.
+    const marker = `planted-${randomUUID()}`;
+    lockOf(providers, {
+      lockVersion: 1,
+      entries: [{ ...locked, grants: [{ ...grant, reasons: { writeReach: marker } }] }],
+    });
+    expect(lockRefusal(providers)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "grants" });
+    const refused = readProvidersLock(providers, []);
+    expect(refused.read === false && refused.refusal.sentence.includes(marker)).toBe(false);
+  });
+
+  test("a lock grant outside the register row schema or its entry's engines is refused as PROVIDER_LOCK_INVALID by pointer, never by value", () => {
+    const providers = freshProviders();
+    const marker = `planted-${randomUUID()}`;
+    const engine = VALID_ENTRY.engines[0] as string;
+    const valid = { engine, grants: registerGrants({ sshTunnel: marker }), reasons: { writeReach: marker } };
+    const withGrants = (grants: unknown): unknown => ({ lockVersion: 2, entries: [{ ...VALID_ENTRY, grants }] });
+    const withGrant = (overrides: Record<string, unknown>): unknown => withGrants([{ ...valid, ...overrides }]);
+    const withMembers = (members: Record<string, unknown>): unknown =>
+      withGrant({ grants: { ...valid.grants, ...members } });
+    const at = "/entries/0/grants";
+    const cases: [string, unknown, Record<string, string>][] = [
+      ["grants not a list", withGrants({ [engine]: valid }), { rule: "wrong-type", pointer: at }],
+      ["grants empty", withGrants([]), { rule: "too-few", pointer: at }],
+      [
+        "more grants than an entry has engine ids, counted before any is read",
+        withGrants(Array(LOCK_ENGINE_CAP + 1).fill(marker)),
+        { rule: "too-many", pointer: at },
+      ],
+      ["a grant not an object", withGrants([marker]), { rule: "wrong-type", pointer: `${at}/0` }],
+      [
+        "a grant naming a package of its own",
+        withGrant({ package: { name: "acme-other", version: "1.0.0", digest: UNMATCHED_DIGEST } }),
+        { rule: "unknown-key", pointer: `${at}/0`, key: "package" },
+      ],
+      [
+        "a grant without its grants",
+        withGrants([{ engine, reasons: valid.reasons }]),
+        { rule: "missing-key", pointer: `${at}/0`, key: "grants" },
+      ],
+      [
+        "an engine id out of its form",
+        withGrant({ engine: "Acme" }),
+        { rule: "pattern-mismatch", pointer: `${at}/0/engine` },
+      ],
+      [
+        "an engine the entry does not serve",
+        withGrant({ engine: "acmeother" }),
+        { rule: "value-not-allowed", pointer: `${at}/0/engine` },
+      ],
+      ["one engine granted twice", withGrants([valid, valid]), { rule: "duplicate", pointer: `${at}/1/engine` }],
+      [
+        "an unknown grant member",
+        withMembers({ planted: marker }),
+        { rule: "unknown-key", pointer: `${at}/0/grants`, key: "planted" },
+      ],
+      [
+        "a missing grant member",
+        withGrant({ grants: Object.fromEntries(Object.entries(valid.grants).filter(([key]) => key !== "exposable")) }),
+        { rule: "missing-key", pointer: `${at}/0/grants`, key: "exposable" },
+      ],
+      [
+        "a wrong-typed member",
+        withMembers({ exposable: marker }),
+        { rule: "wrong-type", pointer: `${at}/0/grants/exposable` },
+      ],
+      [
+        "a member outside its vocabulary",
+        withMembers({ writeReach: marker }),
+        { rule: "value-not-allowed", pointer: `${at}/0/grants/writeReach` },
+      ],
+      [
+        "a member outside its length",
+        withMembers({ sshTunnel: "" }),
+        { rule: "out-of-range", pointer: `${at}/0/grants/sshTunnel` },
+      ],
+      [
+        "a command redaction",
+        withMembers({ redaction: { kind: "command", reader: "redactionReader" } }),
+        { rule: "package-command-redaction", pointer: `${at}/0/grants/redaction` },
+      ],
+      [
+        "a statement language other than SQL with no language digest",
+        withMembers({ statementLanguage: "acmelanguage" }),
+        { rule: "package-language-unreviewed", pointer: `${at}/0/grants/languageSha256` },
+      ],
+      [
+        "an unknown reason",
+        withGrant({ reasons: { planted: marker } }),
+        { rule: "unknown-key", pointer: `${at}/0/reasons`, key: "planted" },
+      ],
+    ];
+    for (const [label, value, expected] of cases) {
+      lockOf(providers, value);
+      expect<unknown>([label, lockRefusal(providers)]).toEqual([label, expected]);
+      const result = readProvidersLock(providers, []);
+      expect([label, result.read === false && result.refusal.sentence.includes(marker)]).toEqual([label, false]);
+    }
+    // A grant member's length is bounded on both sides, and the sentence says so.
+    lockOf(providers, withMembers({ sshTunnel: "" }));
+    const short = readProvidersLock(providers, []);
+    expect(short.read === false && short.refusal.sentence).toBe(
+      `PROVIDER_LOCK_INVALID: ${path.join(providers, LOCK_FILE_NAME)}: out-of-range at ${at}/0/grants/sshTunnel: the value is outside the length its form allows`,
+    );
+    // Vacuity: the valid grant is read.
+    lockOf(providers, withGrants([valid]));
+    expect(readProvidersLock(providers, []).read).toBe(true);
   });
 
   test("a lock entry's import record is closed and capped, each import in its forms and listed once", () => {
@@ -1218,6 +1373,7 @@ describe("what a refusal carries", () => {
           entryFile: path.join(directory, "dist", "index.mjs"),
           files: walked.files,
           imports: [],
+          grants: [],
         },
       ],
     });

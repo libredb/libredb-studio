@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { RegisterGrants, RegisterRow } from "@libredb/grant-register";
+import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
@@ -182,7 +182,7 @@ export function packageRow(
   pkg: Pick<AdmittedForCatalog, "name" | "version" | "digest">,
   engine: string,
   grants: Partial<RegisterGrants> = {},
-): RegisterRow {
+): RegisterPackageRow {
   return {
     package: { name: pkg.name, version: pkg.version, digest: pkg.digest },
     engine,

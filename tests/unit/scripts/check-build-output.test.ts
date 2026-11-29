@@ -1,7 +1,7 @@
 /**
  * The build output check (scripts/check-build-output.ts): no file under a standalone build's `.next` or traced
- * `node_modules` equals a file of a provider package's source or of a driver it declares, or holds the package's name
- * outside the grant register row that grants it; an empty file or an empty ES module is never compared;
+ * `node_modules` equals a file of a provider package's source or of a driver it declares, or holds the package's name;
+ * an empty file or an empty ES module is never compared;
  * a driver a core module still imports is excepted only by a closed list naming its importer.
  *
  * Every planted root and standalone lives under the system's temporary directory, never under the repository's
@@ -105,7 +105,6 @@ function run(
   options: {
     packageDirectories?: string[];
     exceptions?: readonly check.CoreImportedDriver[];
-    grantedPackages?: readonly check.GrantedPackage[];
     chunkSize?: number;
   } = {},
 ): check.CheckResult {
@@ -114,7 +113,6 @@ function run(
     standalone: standaloneDirectory,
     packageDirectories: options.packageDirectories ?? [],
     exceptions: options.exceptions ?? [],
-    grantedPackages: options.grantedPackages ?? [],
     chunkSize: options.chunkSize,
   });
 }
@@ -250,7 +248,7 @@ describe("the build output check", () => {
     // Two payload files; the package's source holds three files that are not empty (package.json, the manifest and
     // src/index.ts); alpha-driver holds two outside its nested node_modules.
     expect(passed.lines).toEqual([
-      `${PACKAGE_NAME}: none of 2 files under ${path.join(clean, ".next")} and node_modules equals one of its 3 source files or 2 files of its drivers (alpha-driver), or holds its name outside a grant register row that grants it`,
+      `${PACKAGE_NAME}: none of 2 files under ${path.join(clean, ".next")} and node_modules equals one of its 3 source files or 2 files of its drivers (alpha-driver), or holds its name`,
     ]);
 
     // The scan itself: a file is named by the label of the file it equals and by each needle it holds, every regular
@@ -264,55 +262,23 @@ describe("the build output check", () => {
     const labelled = new Map([
       [new Bun.CryptoHasher("sha256").update("module.exports = {};\n").digest("hex"), "a label"],
     ]);
-    const needle = (text: string, within: readonly string[] = []) => ({ text, within });
-    expect(check.scanProblems(files, [needle("'quoted'"), needle("core =")], labelled, 4)).toEqual([
+    expect(check.scanProblems(files, ["'quoted'", "core ="], labelled, 4)).toEqual([
       `${files[0]} holds core =`,
       `${files[2]} equals a label`,
     ]);
-    // A needle inside one of its `within` texts is not counted; one outside them is.
-    expect(check.scanProblems(files, [needle("core", ["const core ="])], new Map(), 4)).toEqual([]);
-    expect(() => check.scanProblems(files, [needle("core", ["export const"])], new Map(), 4)).toThrow(
-      'The text "export const" a needle is accepted within holds the needle "core" 0 times, not once',
-    );
-    expect(check.scanProblems([], [needle(PACKAGE_NAME)], new Map(), 4)).toEqual([
-      "the build scan found no file to read",
-    ]);
+    expect(check.scanProblems([], [PACKAGE_NAME], new Map(), 4)).toEqual(["the build scan found no file to read"]);
   });
 
-  test("a provider package's name inside the grant register row that grants it is core's register naming the package and passes, and the name anywhere else in the same file fails, across a chunk boundary", () => {
+  test("a payload file naming a provider package is refused wherever it names it", () => {
+    // A grant row naming the package by its key is no exception: the payload names the package there too.
     const root = repository();
-    const granted = { name: PACKAGE_NAME, version: "1.0.0", digest: `sha256:${"a".repeat(64)}` };
-    const rowText = `JSON.parse('[{"package":${JSON.stringify(granted)},"engine":"alpha"}]')`;
-    const registered = standalone({ ".next/server/chunks/register.js": rowText });
-    const holds = `${path.join(registered, ".next", "server", "chunks", "register.js")} holds ${PACKAGE_NAME}`;
-    expect(run(root, registered, { grantedPackages: [granted], chunkSize: 4 }).problems).toEqual([]);
-
-    // Without the row's key among the granted packages, or with another digest, the same text fails.
-    expect(run(root, registered, { chunkSize: 4 }).problems).toEqual([holds]);
-    const other = { ...granted, digest: `sha256:${"b".repeat(64)}` };
-    expect(run(root, registered, { grantedPackages: [other], chunkSize: 4 }).problems).toEqual([holds]);
-
-    // The row and an import of the package in one file: the import fails it.
-    const imported = standalone({
-      ".next/server/chunks/register.js": `${rowText};require("${PACKAGE_NAME}");`,
+    const key = { name: PACKAGE_NAME, version: "1.0.0", digest: `sha256:${"a".repeat(64)}` };
+    const registered = standalone({
+      ".next/server/chunks/register.js": `JSON.parse('[{"package":${JSON.stringify(key)},"engine":"alpha"}]')`,
     });
-    expect(run(root, imported, { grantedPackages: [granted], chunkSize: 4 }).problems).toEqual([
-      `${path.join(imported, ".next", "server", "chunks", "register.js")} holds ${PACKAGE_NAME}`,
+    expect(run(root, registered, { chunkSize: 4 }).problems).toEqual([
+      `${path.join(registered, ".next", "server", "chunks", "register.js")} holds ${PACKAGE_NAME}`,
     ]);
-  });
-
-  test("the granted packages are the package keys of the committed grant register, in its order, and a register that is not a list is refused naming its file", () => {
-    const committed = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "packages", "grant-register", "src", "register.json"), "utf8"),
-    ) as { package?: check.GrantedPackage }[];
-    const keys = committed.flatMap((row) => (row.package === undefined ? [] : [row.package]));
-    expect(keys.length).toBeGreaterThan(0);
-    expect(check.grantedPackages(ROOT)).toEqual(keys);
-
-    const notList = planted("register-not-list", { "packages/grant-register/src/register.json": "{}\n" });
-    expect(() => check.grantedPackages(notList)).toThrow(
-      `${path.join(notList, "packages", "grant-register", "src", "register.json")} is not a JSON list of register rows`,
-    );
   });
 
   test("the packages are every provider package of the repository and each one named, each once, and none at all is refused", () => {
@@ -387,7 +353,7 @@ describe("the build output check", () => {
       );
     }
     expect(passed.out.at(-1)).toBe(
-      `cli-provider: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name outside a grant register row that grants it`,
+      `cli-provider: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its 2 source files or 0 files of its drivers (none), or holds its name`,
     );
     const copied = standalone({ ".next/copy.js": "export const cli = 1;\n" });
     expect(spawn(["--standalone", copied, named])).toEqual({

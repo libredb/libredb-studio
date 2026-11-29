@@ -1,8 +1,10 @@
 /**
- * The in-repo register row census: every grant register package row whose package name is a provider package of this
- * repository (`providerPackageDirectories` in scripts/workspace-packages.mjs: `packages/provider-*` but the SDK) is
- * held equal to that package as the pack step builds it, so a change to a package's bytes fails here until its rows
- * are reviewed again and regenerated from the key command (`bun run providers:key -- --dir <artifact directory>`).
+ * The reviewed grant census: every row of LibreDB's reviewed grants, `distribution/provider-grants.json`, whose package
+ * name is a provider package of this repository (`providerPackageDirectories` in scripts/workspace-packages.mjs:
+ * `packages/provider-*` but the SDK) is held equal to that package as the pack step builds it, so a change to a
+ * package's bytes fails here until its rows are reviewed again and regenerated from the key command
+ * (`bun run providers:key -- --dir <artifact directory>`). The bundled step writes these rows into the bundled lock,
+ * and fails on a row whose digest is not its pack's, so this census is the same check on every test platform.
  *
  * For each such package, in the order of its first row, the census packs it twice with the pack step's own
  * `packProviders` (scripts/providers-pack.ts), into two output directories and two temporary roots, and holds the two
@@ -16,9 +18,9 @@
  * package; no planted case reaches a difference, since both read one artifact's bytes through `artifactEntry` and the
  * census has no seam between its pack and its key, so the planted tests assert that equality on every pack they key.
  *
- * The register is the one Studio grants from, `STUDIO_GRANT_REGISTER`, read through its reader's `packageRows`; the
- * census never parses register.json itself. On today's tree the register holds legacy rows only and the repository no
- * provider package, so the first test holds no row; a planted root proves the census fails and passes. A planted
+ * The rows are read as the lock command reads them, by the grant register's own reader (`reviewedPackageGrants` in
+ * tests/helpers/published-engines.ts, its `packageRows`); a planted case writes its rows into the planted root's own
+ * reviewed grants file and reads them the same way, so a planted root proves the census fails and passes. A planted
  * package lives in a planted root under the system's temporary directory, never under the repository's packages/: the
  * isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. Its build is a fixed script run
  * by Node.js on PATH, with built-ins only, so the planted root needs no node_modules.
@@ -32,13 +34,13 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import path from "node:path";
-import { type GrantRegister, parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { generatedDigest, packageRow, rawManifest, withStatementLanguageData } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-import { bundledProviderPackages } from "../../../scripts/bundled-providers";
+import { reviewedPackageGrants } from "../../helpers/published-engines";
+import { bundledProviderPackages, PROVIDER_GRANTS } from "../../../scripts/bundled-providers";
 import { packageKeys } from "../../../scripts/providers-key";
 import { type PackedPackage, packProviders } from "../../../scripts/providers-pack";
 import { providerPackageDirectories, workspacePackageManifests } from "../../../scripts/workspace-packages.mjs";
@@ -46,7 +48,7 @@ import { providerPackageDirectories, workspacePackageManifests } from "../../../
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const CENSUS_TIMEOUT_MS = 60_000;
 
-const scratch = scratchDirectory("libredb-register-row-census-");
+const scratch = scratchDirectory("libredb-reviewed-grant-census-");
 const roots: string[] = [];
 let counter = 0;
 
@@ -57,7 +59,7 @@ afterAll(() => {
 
 /** What the census held and every problem it found. */
 interface Census {
-  /** `<name> <row version> <engine>` of each row it held, in the register's order. */
+  /** `<name> <row version> <engine>` of each row it held, in the reviewed grants' order. */
   readonly held: string[];
   readonly problems: string[];
 }
@@ -101,10 +103,10 @@ function packInto(root: string, name: string, directory: string, work: string, r
 }
 
 /**
- * The census of `register` against the provider packages of the repository at `root`, a real path, writing only under
- * `scratch`; see the module's docblock.
+ * The census of the reviewed grants `register` against the provider packages of the repository at `root`, a real path,
+ * writing only under `scratch`; see the module's docblock.
  */
-function registerPackageRowCensus(root: string, register: GrantRegister, scratch: string): Census {
+function reviewedGrantCensus(root: string, register: GrantRegister, scratch: string): Census {
   const directories = inRepoPackages(root);
   const held: string[] = [];
   const rows = register.packageRows();
@@ -284,9 +286,12 @@ function keyRows(root: string, directory: string): RegisterRow[] {
   );
 }
 
-/** The census of `rows` and the control rows against the planted root `root`. */
+/** The census of `rows` and the control rows, written as the reviewed grants file of the planted root `root`. */
 function census(root: string, rows: readonly RegisterRow[]): Census {
-  return registerPackageRowCensus(root, parseGrantRegister([...rows, ...controlRows()], []), fresh("census"));
+  const file = path.join(root, ...PROVIDER_GRANTS.split("/"));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify([...rows, ...controlRows()], null, 2)}\n`);
+  return reviewedGrantCensus(root, reviewedPackageGrants(root), fresh("census"));
 }
 
 /** Rewrites the planted file `relative` of `root` by `edit`. */
@@ -310,25 +315,21 @@ function editEngine(root: string, change: (engine: PlantedEngine) => void): void
   });
 }
 
-describe("the in-repo register row census", () => {
+describe("the reviewed grant census", () => {
   test(
-    "every register package row of an in-repo package equals the keys of its pack",
+    "the reviewed grants of each bundled package match the digests the key command prints",
     () => {
-      const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, scratch);
+      const reviewed = reviewedPackageGrants(REPOSITORY_ROOT);
+      const answered = reviewedGrantCensus(REPOSITORY_ROOT, reviewed, scratch);
       expect(answered.problems).toEqual([]);
-      // The census holds exactly the register's package rows that name a provider package of this repository.
-      const inRepo = inRepoPackages(REPOSITORY_ROOT);
-      expect(answered.held).toEqual(
-        STUDIO_GRANT_REGISTER.packageRows()
-          .filter((row) => inRepo.has(row.package.name))
-          .map(rowLabel),
-      );
+      // The census holds every reviewed row: each names a provider package of this repository.
+      expect(answered.held).toEqual(reviewed.packageRows().map(rowLabel));
     },
     CENSUS_TIMEOUT_MS,
   );
 
   test(
-    "every bundled provider package has a register row for each engine it declares, at its version, carrying the digests the key command prints for its pack",
+    "every bundled provider package has a reviewed grant for each engine it declares, at its version, carrying the digests the key command prints for its pack",
     () => {
       const listed = bundledProviderPackages(REPOSITORY_ROOT);
       if (!listed.ok) throw new Error(listed.refusal);
@@ -343,7 +344,7 @@ describe("the in-repo register row census", () => {
         };
         return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);
       });
-      const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, fresh("bundled"));
+      const answered = reviewedGrantCensus(REPOSITORY_ROOT, reviewedPackageGrants(REPOSITORY_ROOT), fresh("bundled"));
       // Each listed package's rows are among those the census held equal to the key command's answer for its pack.
       expect(answered.problems).toEqual([]);
       expect(expected.filter((label) => !answered.held.includes(label))).toEqual([]);

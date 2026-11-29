@@ -323,7 +323,7 @@ Each claim has a restrictive value, the answer under which the gates that read i
 
 ### M-54 (normative): How a host grants a claim
 
-A host reads each claim as the more restrictive of the manifest's request and Studio's grant, which for an admitted package's engine is its register row (M-84), or the claim's restrictive value (M-53) where no row exists.
+A host reads each claim as the more restrictive of the manifest's request and Studio's grant, which for an admitted package's engine is its lock entry's grant (M-84), or the claim's restrictive value (M-53) where no row exists.
 So a restrictive request is read as made, a looser one only as far as a grant allows, a declared claim alone never loosens a gate, a request outside its claim's vocabulary is refused by name, and a package carries no grant of its own in this contract.
 The claim's form decides what "more restrictive" means:
 
@@ -445,9 +445,9 @@ Any other such reading is refused as `agent-reading-panel-not-offered` at the re
 
 ### M-84 (normative): The register
 
-A grant to an admitted package's engine is a row of Studio's register, keyed by the package's name, version and digest (C-93) and by the engine, so a new version or digest of a package has no row until LibreDB reviews it.
-A row grants claims as M-54 reads them, and may also grant the engine its own words through core's scrub (C-112), never by default.
-A row is LibreDB's review, kept in Studio's repository until the providers move to repositories of their own, and no manifest member, lock entry or admission step writes one.
+A grant to an admitted package's engine is the `grants` member of the package's entry in the lock of the providers directory that holds it, keyed by the entry's name, version and digest (C-93), so a new version or digest of a package carries no grant until its lock entry is written again; the other clauses call an engine's grant in that member its register row, which grants claims as M-54 reads them and may also grant the engine its own words through core's scrub (C-112), never by default.
+Studio's bundled providers directory carries the grants LibreDB reviewed; an operator's lock carries the grant its operator wrote, which Studio names at boot claim by claim.
+No manifest member or admission step writes a grant, and a package with no grant runs with every loosening claim at its restrictive value (M-53).
 
 ### M-85 (normative): An engine's statement language is data of its declaration
 
@@ -1130,7 +1130,7 @@ An import that settles after its deadline is never answered as loaded: its succe
 
 ### C-91 (normative): A package is read from the providers directory only where its lock entry names it
 
-An operator names the providers directory with `LIBREDB_PROVIDERS_DIR`, holding the lock, `providers.lock.json`, written by Studio's command `libredb-studio providers lock --dir <absolute directory>` and never by a package, and each package as `<name>/<version>/`, or `@scope/<name>/<version>/`, the name an npm package name of at most 214 characters and the version an exact version of at most 64.
+An operator names the providers directory with `LIBREDB_PROVIDERS_DIR`, holding the lock, `providers.lock.json`, written by Studio's command `libredb-studio providers lock --dir <absolute directory>`, with an operator's grants from `--grants <file>` where given, and never by a package, and each package as `<name>/<version>/`, or `@scope/<name>/<version>/`, the name an npm package name of at most 214 characters and the version an exact version of at most 64.
 A package's directory is resolved by real path, a link that stays inside the providers directory followed, and a directory or manifest entry that resolves outside it, or an entry that is not a regular file of the directory, is refused as `PROVIDER_PATH_OUTSIDE`.
 No connection's database file or host path may name the providers directory, a path in it or its lock.
 

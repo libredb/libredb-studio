@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "c3bcba641b444dd75d9dda536652f6ceaf8b270577bd76baa0af8c3c7c555c82";
+export const MANIFEST_SCHEMA_SHA256 = "5d55c23c2404923b114a69c4b3faeeb0b318e3c009ae9c126ca08e13a49b567d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -596,7 +596,7 @@ export type CatalogRead = {
   /** The function that folds a selector's schema to the name a policy target declares, named by its slot, declaredSchema; null where the name is declared as written. */
   readonly declaredSchema: FunctionName | null;
   readonly retry: CatalogRetry;
-  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's row of Studio's grant register allows, and read at its restrictive value where no row exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
+  /** Whether the engine's catalog answers only to a command rather than to a SELECT, so the statement fence admits each composed catalog statement by identity, on the catalog read alone, still refusing a comment or a word with a side effect. A claim: a request, never a fact Studio believes as declared, granted only as far as the engine's grant in its package's providers lock entry allows, and read at its restrictive value where no grant exists. Restrictive value: false, under which the composed command meets the fence's ordinary refusal, as the same text written by the model does. */
   readonly commandShaped: boolean;
   /** The function that turns the rows of one kind as the engine answered them into the catalog rows that kind reads as, named by its slot, mapRows; null where the composed statement answers the catalog rows itself. */
   readonly mapRows: FunctionName | null;
@@ -1375,7 +1375,7 @@ export type SqlGenerators = {
 /** The count Generate Count Query writes for the engine, COUNT(*) where the engine's is the shared one: one aggregate call over every row, a letter, then letters, digits or underscores, then (*), up to 64 characters, so it fills one expression of the statement Studio writes and never adds a clause or a statement. */
 export type CountExpression = string;
 
-/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's row of Studio's grant register allows, a row keyed by the package's name, version and digest, and reads a claim where no row exists at its restrictive value, named at the end of each member's description. */
+/** What the engine asks of the gates Studio decides before or around a provider. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant in its package's providers lock entry allows, a grant keyed by the package's name, version and digest, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. */
 export interface PolicyClaims {
   readonly writeReach: WriteReachClaim;
   /** Whether the engine's provider opens its handle under a file-access posture, opening with external file access off where the caller's is denied, so a denied handle and a full-reach one never share a cached provider or a borrowed handle. Restrictive value: true. */
@@ -1404,7 +1404,7 @@ export type MaskingExemption = {
 /** What Studio's code can write on the engine. none: no code of the provider can send a write on any write path. guarded: every write path it has is refused by a named gate while read-only mode holds. open: at least one path sends a write no Studio gate refuses. Studio keeps a connection's read-only mode only where the reach is not open, so no manifest states read-only enforcement. Restrictive value: open, under which read-only mode is refused, ordered open, guarded, none from the most restrictive. */
 export type WriteReachClaim = "none" | "guarded" | "open";
 
-/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's row of Studio's grant register allows, a row keyed by the package's name, version and digest, and reads a claim where no row exists at its restrictive value, named at the end of each member's description. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
+/** What the engine asks of the gates Studio's MCP server decides. Every member is a claim: a request, never a fact Studio believes as declared. Studio grants a request only as far as the engine's grant in its package's providers lock entry allows, a grant keyed by the package's name, version and digest, and reads a claim where no grant exists at its restrictive value, named at the end of each member's description. The engines agent and MCP statements run on are Studio's own record, which no manifest states. */
 export interface McpClaims {
   /** Whether a connection of the engine may be exposed to MCP clients at all. Restrictive value: false. */
   readonly exposable: boolean;

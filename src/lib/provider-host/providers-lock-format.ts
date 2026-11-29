@@ -1,8 +1,9 @@
 /**
- * The providers lock's format, `providers.lock.json` (docs/providers/CONTRACT.md, clause C-91): closed at both levels,
+ * The providers lock's format, `providers.lock.json` (docs/providers/CONTRACT.md, clause C-91): closed at every level,
  * capped, and read without walking any value it does not name.
  *
- *     { "lockVersion": 1, "entries": [ { "name", "version", "engines", "entry", "digest", "source", "imports" } ] }
+ *     { "lockVersion": 2,
+ *       "entries": [ { "name", "version", "engines", "entry", "digest", "source", "imports", "grants"? } ] }
  *
  * - `name`: an npm package name, `version`: an exact version, `engines`: 1 to 64 distinct engine ids, `entry`: the
  *   package-relative path of its ES module entry, each the form the SDK's manifest schema gives it, so a lock entry
@@ -11,31 +12,47 @@
  *   C-102), each static import of each module file of the package as `{ "from", "specifier" }`, the module file's path
  *   in the package and the specifier as written, each pair once, at most `LOCK_IMPORT_CAP` pairs. The lock command
  *   records it and the entry's digest covers it, so the record is the package's as much as its files are.
+ * - `grants`, optional: the package's grants (clause M-84), a list of 1 to `LOCK_ENGINE_CAP` grants, each
+ *   `{ "engine", "grants", "reasons"? }` for one of the entry's own engine ids, at most one an engine. A grant is read
+ *   as the grant register's package row of the entry's own name, version and digest and its engine
+ *   (`registerRefusals` of `@libredb/grant-register/parse`, the register's schema and code rules, without the committed
+ *   register's rows), so it cannot name another package, and the first refusal of that read refuses the lock under the
+ *   register's rule at the pointer of the value in the lock. The entry's digest does not cover it: the grant is keyed
+ *   by the digest, not part of the artifact.
+ * - `lockVersion`: 2 is the version written; a version-1 lock, written before grants were, is read as well, and an
+ *   entry of it holding `grants` is refused as `unknown-key`.
  * - Caps, checked before any value is walked: `LOCK_BYTE_CAP` bytes (the reader's, `./providers-lock`),
  *   `LOCK_ENTRY_CAP` entries, `LOCK_ENGINE_CAP` engine ids and `LOCK_IMPORT_CAP` imports an entry, and each string's
  *   length before its pattern. The byte cap binds first: a lock of entries at their longest import records is many times
  *   over it, and the reader refuses one as `lock-over-cap`. The lock command refuses to write a lock over any of the
  *   four caps, so every lock it writes is read.
- * - The check reads only the keys of the format at their depths, with `Object.keys` on the two objects it reads, and
- *   answers values built from the primitives it checked, so a deep value under an unknown key or in place of an engine
- *   id is refused without being walked. `JSON.parse` keeps the last of two equal keys, so a duplicate key cannot be
+ * - The check reads only the keys of the format at their depths, with `Object.keys` on the objects it reads, a grant's
+ *   members through the register schema's reader, which reads only the keys its schema defines, and answers values
+ *   built from the primitives it checked, a grant a frozen copy of the value the reader admitted, so a deep value under
+ *   an unknown key or in place of an engine id is refused without being walked. `JSON.parse` keeps the last of two equal keys, so a duplicate key cannot be
  *   told apart; the lock is the operator's own file.
  * - Any violation refuses the whole lock as `PROVIDER_LOCK_INVALID`, naming the rule (the SDK validator's shape
- *   vocabulary) and the JSON pointer of the value. One name in two entries is `duplicate`, since the loader's registry
+ *   vocabulary, and for a grant the register's two package code rules) and the JSON pointer of the value, never the
+ *   value. One name in two entries is `duplicate`, since the loader's registry
  *   is keyed by name (C-90).
  *
  * This module is pure: it reads no file. The lock reader reads the bytes; the lock command writes the text
  * `serializeProvidersLock` gives, which is the same for the same entries in any order, under the file name
  * `LOCK_FILE_NAME` in the providers directory.
  */
-import { lockRefusal } from "./lock-refusals";
+import { type RegisterGrants, type RegisterReasons, registerRefusals } from "@libredb/grant-register/parse";
+import registerSchema from "@libredb/grant-register/register.schema.json";
+import { LOCK_SHAPE_RULES, lockRefusal } from "./lock-refusals";
 import type { LockRefusal, LockShapeRule } from "./provider-refusals";
 
 /** The lock's file name in the providers directory. */
 export const LOCK_FILE_NAME = "providers.lock.json";
 
-/** The format's version. */
-const LOCK_VERSION = 1;
+/** The format's version, the one the serializer writes. */
+const LOCK_VERSION = 2;
+
+/** The version written before an entry held grants, still read. */
+const LOCK_VERSION_WITHOUT_GRANTS = 1;
 
 /** The lock's byte cap: 1 MiB. */
 export const LOCK_BYTE_CAP = 1024 * 1024;
@@ -113,6 +130,13 @@ export interface ModuleImport {
   readonly kind: ImportKind;
 }
 
+/** One grant of a lock entry: the grant register row of the entry's package for `engine`, without its key. */
+export interface LockGrant {
+  readonly engine: string;
+  readonly grants: RegisterGrants;
+  readonly reasons?: RegisterReasons;
+}
+
 /** One entry of the lock. */
 export interface LockEntry {
   readonly name: string;
@@ -123,6 +147,8 @@ export interface LockEntry {
   readonly source: typeof LOCAL_SOURCE;
   /** Its import record, in any order: the serializer and the digest sort it. */
   readonly imports: readonly ModuleImport[];
+  /** Its grants, in any order, absent when it holds none: the serializer sorts them by engine id. */
+  readonly grants?: readonly LockGrant[];
 }
 
 /** The lock's checked entries, or its refusal. */
@@ -133,6 +159,7 @@ export type LockCheck =
 const TOP_KEYS: readonly string[] = ["lockVersion", "entries"];
 const ENTRY_KEYS: readonly string[] = ["name", "version", "engines", "entry", "digest", "source", "imports"];
 const IMPORT_KEYS: readonly string[] = ["from", "specifier", "kind"];
+const GRANT_KEYS: readonly string[] = ["engine", "grants"];
 
 /** A shape violation found while checking. */
 class ShapeViolation {
@@ -148,9 +175,14 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Refuses an object with a key outside `keys` or without one of them. */
-function checkKeys(value: Record<string, unknown>, keys: readonly string[], pointer: string): void {
-  const unknown = Object.keys(value).find((key) => !keys.includes(key));
+/** Refuses an object with a key outside `keys` and `optional`, or without one of `keys`. */
+function checkKeys(
+  value: Record<string, unknown>,
+  keys: readonly string[],
+  pointer: string,
+  optional: readonly string[] = [],
+): void {
+  const unknown = Object.keys(value).find((key) => !keys.includes(key) && !optional.includes(key));
   if (unknown !== undefined) throw new ShapeViolation("unknown-key", pointer, unknown);
   const missing = keys.find((key) => !Object.hasOwn(value, key));
   if (missing !== undefined) throw new ShapeViolation("missing-key", pointer, missing);
@@ -208,10 +240,60 @@ function checkKind(value: unknown, pointer: string): ImportKind {
   return kind;
 }
 
-/** One entry, built from its checked values. */
-function checkEntry(value: unknown, pointer: string): LockEntry {
+/** `value` and everything in it, frozen. */
+function deepFreeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null) {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+/** `rule`, a rule of the grant register's reader, as the rule of the lock's shape it is. */
+function shapeRule(rule: string): LockShapeRule {
+  const known = LOCK_SHAPE_RULES.find((shape) => shape === rule);
+  if (known === undefined) throw new Error(`The grant register's rule ${rule} is no rule of the lock's shape`);
+  return known;
+}
+
+/**
+ * An entry's grants, in the lock's order: 1 to `LOCK_ENGINE_CAP` grants, the count checked first, each for one of
+ * `engines` and at most one an engine, each read as the register's package row of `key`.
+ */
+function checkGrants(
+  value: unknown,
+  pointer: string,
+  key: { readonly name: string; readonly version: string; readonly digest: string },
+  engines: readonly string[],
+): LockGrant[] {
+  if (!Array.isArray(value)) throw new ShapeViolation("wrong-type", pointer);
+  if (value.length === 0) throw new ShapeViolation("too-few", pointer);
+  if (value.length > LOCK_ENGINE_CAP) throw new ShapeViolation("too-many", pointer);
+  const grants: LockGrant[] = [];
+  value.forEach((item: unknown, index) => {
+    const at = `${pointer}/${index}`;
+    if (!isObject(item)) throw new ShapeViolation("wrong-type", at);
+    checkKeys(item, GRANT_KEYS, at, ["reasons"]);
+    const engine = checkString(item.engine, ENGINE_ID_FORM, `${at}/engine`);
+    if (!engines.includes(engine)) throw new ShapeViolation("value-not-allowed", `${at}/engine`);
+    if (grants.some((earlier) => earlier.engine === engine)) throw new ShapeViolation("duplicate", `${at}/engine`);
+    const reasons = Object.hasOwn(item, "reasons") ? { reasons: item.reasons } : {};
+    // The row's key members are the entry's, already in the forms the register's schema gives them, so every refusal
+    // is of the grant's own members, at `/0/<member>` of the one-row register.
+    const row = { package: { ...key }, engine, grants: item.grants, ...reasons };
+    const [refusal] = registerRefusals([row], []);
+    if (refusal !== undefined) {
+      throw new ShapeViolation(shapeRule(refusal.rule), `${at}${refusal.pointer.slice("/0".length)}`, refusal.key);
+    }
+    grants.push(deepFreeze(structuredClone({ engine, grants: item.grants, ...reasons }) as LockGrant));
+  });
+  return grants;
+}
+
+/** One entry of a lock of `lockVersion`, built from its checked values. */
+function checkEntry(value: unknown, pointer: string, lockVersion: number): LockEntry {
   if (!isObject(value)) throw new ShapeViolation("wrong-type", pointer);
-  checkKeys(value, ENTRY_KEYS, pointer);
+  checkKeys(value, ENTRY_KEYS, pointer, lockVersion === LOCK_VERSION ? ["grants"] : []);
   const name = checkString(value.name, PACKAGE_NAME_FORM, `${pointer}/name`);
   const version = checkString(value.version, PACKAGE_VERSION_FORM, `${pointer}/version`);
   const engines = checkEngines(value.engines, `${pointer}/engines`);
@@ -220,6 +302,9 @@ function checkEntry(value: unknown, pointer: string): LockEntry {
   if (typeof value.source !== "string") throw new ShapeViolation("wrong-type", `${pointer}/source`);
   if (value.source !== LOCAL_SOURCE) throw new ShapeViolation("value-not-allowed", `${pointer}/source`);
   const imports = checkImports(value.imports, `${pointer}/imports`);
+  const grants = Object.hasOwn(value, "grants")
+    ? { grants: Object.freeze(checkGrants(value.grants, `${pointer}/grants`, { name, version, digest }, engines)) }
+    : {};
   return Object.freeze({
     name,
     version,
@@ -228,6 +313,7 @@ function checkEntry(value: unknown, pointer: string): LockEntry {
     digest,
     source: LOCAL_SOURCE,
     imports: Object.freeze(imports),
+    ...grants,
   });
 }
 
@@ -236,12 +322,15 @@ function checkLock(value: unknown): LockEntry[] {
   if (!isObject(value)) throw new ShapeViolation("wrong-type", "");
   checkKeys(value, TOP_KEYS, "");
   if (typeof value.lockVersion !== "number") throw new ShapeViolation("wrong-type", "/lockVersion");
-  if (value.lockVersion !== LOCK_VERSION) throw new ShapeViolation("value-not-allowed", "/lockVersion");
+  const lockVersion = value.lockVersion;
+  if (lockVersion !== LOCK_VERSION && lockVersion !== LOCK_VERSION_WITHOUT_GRANTS) {
+    throw new ShapeViolation("value-not-allowed", "/lockVersion");
+  }
   if (!Array.isArray(value.entries)) throw new ShapeViolation("wrong-type", "/entries");
   if (value.entries.length > LOCK_ENTRY_CAP) throw new ShapeViolation("too-many", "/entries");
   const entries: LockEntry[] = [];
   value.entries.forEach((item: unknown, index) => {
-    const entry = checkEntry(item, `/entries/${index}`);
+    const entry = checkEntry(item, `/entries/${index}`, lockVersion);
     if (entries.some((earlier) => earlier.name === entry.name)) {
       throw new ShapeViolation("duplicate", `/entries/${index}/name`);
     }
@@ -279,25 +368,76 @@ export function sortImports(imports: readonly ModuleImport[]): ModuleImport[] {
   );
 }
 
+/** A node of the grant register's schema, as the serializer reads it: its reference, properties and items. */
+interface SchemaNode {
+  readonly $ref?: string;
+  readonly properties?: Readonly<Record<string, SchemaNode>>;
+  readonly items?: SchemaNode;
+}
+
+const SCHEMA_DEFINITIONS = (registerSchema as { readonly $defs: Readonly<Record<string, SchemaNode>> }).$defs;
+
 /**
- * The lock's text for `entries`: entries by name, each entry's engine ids in ascending order and its imports by
- * `sortImports`, two-space JSON and one final newline, so the same entries in any order give the same bytes.
+ * `value`, a value the register's schema admits at `node`, with each object's members in the order of the schema's
+ * `properties` there, or in code-unit order where the schema lists none (a member of an `enum` of objects), at every
+ * depth, so equal values give equal text.
+ */
+function inSchemaOrder(node: SchemaNode, value: unknown): unknown {
+  const resolved = node.$ref === undefined ? node : SCHEMA_DEFINITIONS[node.$ref.slice("#/$defs/".length)];
+  if (resolved === undefined) throw new Error(`The grant register's schema defines no ${node.$ref}`);
+  if (Array.isArray(value)) {
+    const items = resolved.items ?? {};
+    return value.map((item: unknown) => inSchemaOrder(items, item));
+  }
+  if (typeof value !== "object" || value === null) return value;
+  const properties = resolved.properties ?? {};
+  const own = Object.keys(value);
+  const ordered =
+    resolved.properties === undefined
+      ? [...own].sort(byCodeUnits)
+      : Object.keys(properties).filter((key) => own.includes(key));
+  return Object.fromEntries(
+    ordered.map((key) => [key, inSchemaOrder(properties[key] ?? {}, (value as Record<string, unknown>)[key])]),
+  );
+}
+
+/** A lock grant as the serializer writes it: `engine`, `grants` and `reasons`, each in the register schema's order. */
+function serializedGrant(grant: LockGrant): Record<string, unknown> {
+  return {
+    engine: grant.engine,
+    grants: inSchemaOrder({ $ref: "#/$defs/grants" }, grant.grants),
+    ...(grant.reasons === undefined ? {} : { reasons: inSchemaOrder({ $ref: "#/$defs/reasons" }, grant.reasons) }),
+  };
+}
+
+/**
+ * The lock's text for `entries`: entries by name, each entry's engine ids in ascending order, its imports by
+ * `sortImports` and its grants, when it holds any, by engine id with their members in the grant register schema's
+ * order, version 2, two-space JSON and one final newline, so the same entries in any order give the same bytes.
  */
 export function serializeProvidersLock(entries: readonly LockEntry[]): string {
   const sorted = [...entries]
     .sort((a, b) => byCodeUnits(a.name, b.name))
-    .map((entry) => ({
-      name: entry.name,
-      version: entry.version,
-      engines: [...entry.engines].sort(byCodeUnits),
-      entry: entry.entry,
-      digest: entry.digest,
-      source: entry.source,
-      imports: sortImports(entry.imports).map((pair) => ({
-        from: pair.from,
-        specifier: pair.specifier,
-        kind: pair.kind,
-      })),
-    }));
+    .map((entry) => {
+      const written: Record<string, unknown> = {
+        name: entry.name,
+        version: entry.version,
+        engines: [...entry.engines].sort(byCodeUnits),
+        entry: entry.entry,
+        digest: entry.digest,
+        source: entry.source,
+        imports: sortImports(entry.imports).map((pair) => ({
+          from: pair.from,
+          specifier: pair.specifier,
+          kind: pair.kind,
+        })),
+      };
+      if (entry.grants !== undefined && entry.grants.length > 0) {
+        written.grants = [...entry.grants]
+          .sort((a, b) => byCodeUnits(a.engine, b.engine))
+          .map((grant) => serializedGrant(grant));
+      }
+      return written;
+    });
   return `${JSON.stringify({ lockVersion: LOCK_VERSION, entries: sorted }, null, 2)}\n`;
 }
