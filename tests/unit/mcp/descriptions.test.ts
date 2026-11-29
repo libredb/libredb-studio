@@ -30,6 +30,7 @@ import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPE
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
+import { shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import {
   legacyRegisterEngines,
   legacyRegisterTable,
@@ -48,7 +49,7 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm("run_mqtt_read");
+const RUN_MQTT_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
@@ -145,9 +146,9 @@ describe("the tool descriptions", () => {
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // A census pin: no bundled declaration states an MCP tool since Kafka, the one engine that did, moved into its
-    // provider package, whose tool admission reads against the same rule; the loop holds the rule for the next one.
-    expect(stating).toEqual([]);
+    // A census pin: MQTT's is the one bundled declaration that states an MCP tool, since Kafka moved into its provider
+    // package, whose tool admission reads against the same rule; the loop holds the rule for each.
+    expect(stating.map(({ id }) => id)).toEqual(["mqtt"]);
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
       const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;

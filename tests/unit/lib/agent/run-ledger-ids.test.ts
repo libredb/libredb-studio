@@ -63,7 +63,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   promql: true,
   opcuaread: true,
   mtconnectread: true,
-  mqttread: true,
   sparkplugread: true,
 };
 

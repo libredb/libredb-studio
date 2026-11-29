@@ -15,12 +15,16 @@ import type { AgentRequestForm, AgentRequestRefusal } from "@libredb/provider-sd
 import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
+import { languageServerPack } from "@/lib/agent/languages/server";
+import { MQTT_AGENT_SENTENCES, readMqttAgentStatement } from "@/lib/db/providers/keyvalue/mqtt/agent-statement";
 import {
   censusDisagreements,
+  mqttreadCorpus,
   type ProviderReading,
   READER_ENROLLMENTS,
   shippedStatementLanguages,
 } from "../../../helpers/declared-language-census";
+import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 
 /** A refusal whose code opens with `label` and whose sentence is generated, both distinct for each call. */
 function generatedRefusal(label: string): AgentRequestRefusal {
@@ -480,5 +484,73 @@ describe("the census of a declared request form", () => {
     expect(fingerprint('{"read":"list"}')).toBe(fingerprint('{ "read": "list" }'));
     // Vacuity: two reads of different names are two classes.
     expect(fingerprint('{"read":"get","name":"beta"}')).not.toBe(fingerprint('{"read":"get","name":"gamma"}'));
+  });
+
+  test("mqttread's declared form answers the provider reader's verdict, code and sentence on every census request", () => {
+    const stated = shippedStatementLanguages().find(({ data }) => data.name === "mqttread");
+    expect(stated).toMatchObject({ engine: "mqtt", source: "declaration" });
+    const form = stated?.data.agent?.request;
+    if (form === undefined) throw new Error("MQTT's declaration states no mqttread request form.");
+    const enrollment = READER_ENROLLMENTS.get("mqttread");
+    if (enrollment === undefined) throw new Error("mqttread is not enrolled in the census.");
+
+    expect(enrollment.corpus).toEqual(mqttreadCorpus());
+    expect(enrollment.corpus.length).toBeGreaterThan(2000);
+    expect(censusDisagreements("mqttread", form, enrollment.reader, enrollment.corpus)).toEqual([]);
+    // Vacuity: the corpus reaches every sentence the reader answers.
+    const answered = new Set(
+      enrollment.corpus.flatMap((text) => {
+        const reading = readMqttAgentStatement(text);
+        return reading.ok ? [] : [reading.message];
+      }),
+    );
+    for (const sentence of Object.values(MQTT_AGENT_SENTENCES)) expect(answered).toContain(sentence);
+    // The topic rule admits every code point but NUL, as the reader does: one range, U+0001 to U+10FFFF.
+    const topicRead = form.reads.find(({ value }) => value === "topic");
+    const rule = topicRead?.checks.find(({ key }) => key === "topic")?.rule;
+    expect(rule?.kind === "name" ? rule.characters : null).toEqual([{ from: "\u0001", to: "\u{10FFFF}" }]);
+    // The agent's own bound, main's 4,096 characters with main's sentence: admitted at it, refused one past it.
+    const ofLength = (length: number) => {
+      const shell = '{"read":"topic","topic":""}';
+      return `{"read":"topic","topic":"${"a".repeat(length - shell.length)}"}`;
+    };
+    expect(ofLength(4096).length).toBe(4096);
+    expect(admitDeclaredRequest(form, ofLength(4096))).toBeNull();
+    expect(readMqttAgentStatement(ofLength(4096)).ok).toBe(true);
+    expect(admitDeclaredRequest(form, ofLength(4097))).toEqual({
+      code: "agent-too-large",
+      message:
+        "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent.",
+    });
+  });
+
+  test("mqttread's composed repair fingerprint groups the census corpus as the provider reader's plans do", () => {
+    const { fingerprint } = languageServerPack(shippedDeclaredLanguage("mqttread")).adapter;
+    // The provider reader's identity of a request: the plan it sends, or the raw text of a request it refuses. Two
+    // requests share a fingerprint exactly when they share this identity, so the partitions are the same.
+    const identity = (text: string) => {
+      const reading = readMqttAgentStatement(text);
+      return reading.ok ? `plan:${JSON.stringify(reading.plan)}` : `raw:${text}`;
+    };
+    const corpus = mqttreadCorpus();
+    const byFingerprint = new Map<string, string>();
+    const byIdentity = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const text of corpus) {
+      const print = fingerprint(text);
+      const own = identity(text);
+      if ((byFingerprint.get(print) ?? own) !== own) clashes.push(`${JSON.stringify(text)} joins another read's class`);
+      if ((byIdentity.get(own) ?? print) !== print) clashes.push(`${JSON.stringify(text)} splits its read's class`);
+      byFingerprint.set(print, own);
+      byIdentity.set(own, print);
+    }
+    expect(clashes).toEqual([]);
+    expect(byFingerprint.size).toBe(byIdentity.size);
+    // Vacuity: the corpus holds reads written in more than one spelling, and refused requests.
+    expect(byIdentity.size).toBeLessThan(corpus.length);
+    expect([...byIdentity.keys()].some((key) => key.startsWith("raw:"))).toBe(true);
+    // One read written two ways is one identity; a refused request is identified by its raw text, so it is refused again.
+    expect(fingerprint('{"read":"topic","topic":"a/b"}')).toBe(fingerprint('{ "topic" : "a/b", "read" : "topic" }'));
+    expect(fingerprint('{"read":"window","qos":1}')).not.toBe(fingerprint('{"qos":1,"read":"window"}'));
   });
 });

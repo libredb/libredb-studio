@@ -1583,9 +1583,9 @@ describe("the committed declarations", () => {
     const lacking = SHIPPED_DATABASE_TYPES.filter((type) => !Object.hasOwn(declared(type), "statementLanguageData"));
 
     expect(lacking).toEqual([]);
-    // A census pin: no shipped engine's declaration states statement language data since Kafka, the one that did, moved
-    // into its provider package.
-    expect(stating).toEqual([]);
+    // A census pin: MQTT's is the one shipped engine's declaration that states statement language data, since Kafka
+    // moved into its provider package.
+    expect(stating).toEqual(["mqtt"]);
     // One generated module of the engine catalog projects the member, each engine's row the member as declared.
     const catalog = path.join(ROOT, "src/lib/db/engine-catalog");
     const generated = readdirSync(catalog).filter((file) => file.endsWith(".generated.ts"));

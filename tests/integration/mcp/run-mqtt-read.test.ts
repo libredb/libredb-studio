@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test, b
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MQTT_MCP_LEAST_TIMEOUT_MS } from "@/lib/agent/languages/mqttread/mcp";
+import { type AgentLanguageMcpFacet, agentLanguageMcpFacets } from "@/lib/agent/languages/mcp";
 import { languageServer } from "@/lib/agent/languages/server";
 import { getServerAuditBuffer } from "@/lib/audit";
 import type { ExecutionProfile } from "@/lib/db/factory";
@@ -28,6 +28,7 @@ import { mcpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import type { ManagedConnection } from "@/lib/seed";
 import type { DatabaseConnection } from "@/lib/types";
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { shippedDeclaredLanguage, shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
 import { type FakeBroker, type FakeBrokerScript, fakeBroker, subscribeFilters } from "../../unit/db/mqtt/fake-broker";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -43,8 +44,8 @@ pinMcpTestEnvironment();
 
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-mqtt-"));
 const serve = handlerServe(testAuthInfo());
-const server = languageServer("mqttread");
-const RUN_MQTT_READ_ARM = mcpStatementArm("run_mqtt_read");
+const server = languageServer(shippedDeclaredLanguage("mqttread"));
+const RUN_MQTT_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 /** A seed is plain data, so its password is written as the operator writes it. */
 const BROKER_SEED = {
   id: "plant",
@@ -165,7 +166,8 @@ describe("the tool", () => {
   });
 
   test("takes 5,000 ms at the least: the window and its dial, after the handshake", () => {
-    expect(MQTT_MCP_LEAST_TIMEOUT_MS).toBe(5000);
+    const facet: AgentLanguageMcpFacet | null = agentLanguageMcpFacets()[shippedDeclaredLanguage("mqttread")];
+    expect(facet?.leastTimeout?.ms).toBe(5000);
     expect(RUN_MQTT_READ_ARM.engines).toBe("MQTT");
   });
 

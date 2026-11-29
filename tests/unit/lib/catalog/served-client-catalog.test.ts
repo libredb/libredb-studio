@@ -12,6 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
@@ -139,7 +140,7 @@ describe("served client catalog", () => {
     // The published catalog, whose listed packages state languages as data, so the census reads composed rail words.
     installServerCatalog(publishedServerCatalog());
     const { catalog } = servedClientCatalog();
-    const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
+    const packs = servedClientPacks() as Readonly<Record<string, AgentLanguageClientPack>>;
     const declared = catalog.engines.filter(({ grants }) => {
       const granted = grants.statementLanguage;
       return granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted);
@@ -148,7 +149,15 @@ describe("served client catalog", () => {
     expect(declared.length).toBeGreaterThan(0);
     for (const engine of catalog.engines) {
       const granted = engine.grants.statementLanguage;
-      const expected = declared.includes(engine) ? { reads: packs[granted as string]?.posture.reads(bounds) } : null;
+      // The rail carries the plan words too where the language states its own, as MQTT's mqttread does.
+      const posture = packs[granted as string]?.posture;
+      const plan = posture?.plan?.();
+      const expected = declared.includes(engine)
+        ? {
+            reads: posture?.reads(bounds),
+            ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+          }
+        : null;
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expected as never]);
     }
   });

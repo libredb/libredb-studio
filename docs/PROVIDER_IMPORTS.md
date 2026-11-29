@@ -201,10 +201,6 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/agent/languages/modbusread/adapter.ts` | 1 statement reader module | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/agent/languages/modbusread/definitions.ts` | 3 agent fact and reader modules | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/agent/languages/modbusread/server.ts` | 2 agent fact and reader modules | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
-| `src/lib/agent/languages/mqttread/adapter.ts` | 1 statement reader module | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/definitions.ts` | 3 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/mcp.ts` | 2 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
-| `src/lib/agent/languages/mqttread/server.ts` | 2 agent fact and reader modules | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
 | `src/lib/agent/languages/mtconnectread/adapter.ts` | 1 statement reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/agent/languages/mtconnectread/definitions.ts` | 2 agent fact and reader modules | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/agent/languages/mtconnectread/mcp.ts` | 1 agent fact and reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
@@ -245,7 +241,6 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/operations/milvusrpc-admission.ts` | 1 statement reader module | PR 8 milvusrpc | the milvusrpc family, `src/lib/languages/milvusrpc/` |
 | `src/lib/db/operations/modbusread-admission.ts` | 1 statement reader module | PR 8 modbusread | the modbusread family, `src/lib/languages/modbusread/` |
 | `src/lib/db/operations/mongo-admission.ts` | 1 statement reader module | PR 8 mongo | the mongo family, `src/lib/languages/mongo/` |
-| `src/lib/db/operations/mqttread-admission.ts` | 1 statement reader module | PR 8 mqttread | the mqttread family, `src/lib/languages/mqttread/` |
 | `src/lib/db/operations/mtconnectread-admission.ts` | 1 statement reader module | PR 8 mtconnectread | the mtconnectread family, `src/lib/languages/mtconnectread/` |
 | `src/lib/db/operations/netconfrpc-admission.ts` | 1 statement reader module | PR 8 netconfrpc | the netconfrpc family, `src/lib/languages/netconfrpc/` |
 | `src/lib/db/operations/opcuaread-admission.ts` | 1 statement reader module | PR 8 opcuaread | the opcuaread family, `src/lib/languages/opcuaread/` |

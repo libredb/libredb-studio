@@ -16,6 +16,7 @@ import { NextRequest } from "next/server";
 import * as realAuth from "@/lib/auth";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
@@ -212,14 +213,29 @@ function entryOf(catalog: ClientCatalog, id: string) {
 function expectedRail(entry: { readonly grants: { readonly statementLanguage: string | null } }) {
   const granted = entry.grants.statementLanguage;
   if (granted === null || Object.hasOwn(MODULE_CLIENT_PACKS, granted)) return null;
-  const packs = servedClientPacks() as Readonly<Record<string, (typeof MODULE_CLIENT_PACKS)["sql"]>>;
-  return { reads: packs[granted]?.posture.reads(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets) };
+  const packs = servedClientPacks() as Readonly<Record<string, AgentLanguageClientPack>>;
+  const posture = packs[granted]?.posture;
+  const plan = posture?.plan?.();
+  return {
+    reads: posture?.reads(AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets),
+    ...(plan === undefined ? {} : { plan: { qualifier: plan.qualifier, title: plan.title, body: plan.body } }),
+  };
 }
 
-/** The posture texts of the statement language data `data`'s agent part: the only text of it the body may carry. */
+/**
+ * The posture texts of the statement language data `data`'s agent part, its plan posture's included where it states
+ * one: the only text of it the body may carry.
+ */
 function postureTextsOf(data: NonNullable<StatementLanguageData>): unknown[] {
   const posture = data.agent?.text.posture;
-  return posture === undefined ? [] : [posture.qualifier, posture.title, posture.body];
+  if (posture === undefined) return [];
+  const plan = posture.plan ?? null;
+  return [
+    posture.qualifier,
+    posture.title,
+    posture.body,
+    ...(plan === null ? [] : [plan.qualifier, plan.title, plan.body]),
+  ];
 }
 
 /** Every key of every object `value` holds, itself included, with its path. */
@@ -345,9 +361,9 @@ describe("GET /api/engines", () => {
     });
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one planted sentence. No bundled declaration states a language as data since
-    // Kafka, the one engine that did, moved into its provider package.
-    expect(bundled).toEqual([]);
+    // Vacuity: the census reads at least one planted sentence, and the sentences of MQTT's mqttread, the one bundled
+    // language stated as data.
+    expect(bundled.length).toBeGreaterThan(0);
     expect(planted.length).toBeGreaterThan(0);
     const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
@@ -361,10 +377,10 @@ describe("GET /api/engines", () => {
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
     // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
-    // None is granted one since Kafka, the one engine that was, moved into its provider package.
+    // MQTT is the one granted one, since Kafka moved into its provider package.
     const bundled = (await catalogOf(await get())).catalog;
     const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    expect(worded).toEqual([]);
+    expect(worded).toEqual(["mqtt"]);
     for (const engine of bundled.engines) {
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
     }

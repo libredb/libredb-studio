@@ -15,7 +15,6 @@ import { typeIdRow } from "@/lib/db/type-id";
 import type { TypedConfirmationAsk } from "@/lib/db/types";
 import { MODBUS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/modbusread/destructive";
 import { MONGODB_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mongo/destructive";
-import { MQTT_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mqttread/destructive";
 import { MTCONNECT_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/mtconnectread/destructive";
 import { NETCONF_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/netconfrpc/destructive";
 import { OPCUA_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/opcuaread/destructive";
@@ -70,7 +69,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   milvus: MILVUS_DESTRUCTIVE_VOCABULARY,
   modbus: MODBUS_DESTRUCTIVE_VOCABULARY,
   mongodb: MONGODB_DESTRUCTIVE_VOCABULARY,
-  mqtt: MQTT_DESTRUCTIVE_VOCABULARY,
   mtconnect: MTCONNECT_DESTRUCTIVE_VOCABULARY,
   neo4j: NEO4J_DESTRUCTIVE_VOCABULARY,
   netconf: NETCONF_DESTRUCTIVE_VOCABULARY,

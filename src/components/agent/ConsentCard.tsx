@@ -134,7 +134,6 @@ const HANDOVER_CHIPS: Readonly<Record<AgentModuleLanguageId, readonly HandoverCh
   promql: [],
   opcuaread: [],
   mtconnectread: [],
-  mqttread: [],
   sparkplugread: [],
 };
 

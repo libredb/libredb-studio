@@ -70,7 +70,6 @@ export type AgentModuleLanguageId =
   | "promql"
   | "opcuaread"
   | "mtconnectread"
-  | "mqttread"
   | "sparkplugread";
 
 declare const declaredLanguage: unique symbol;

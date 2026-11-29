@@ -477,7 +477,7 @@ function rowsNotFromARowModule(source: ts.SourceFile): string[] {
 }
 
 describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
-  test("carries a row for exactly the nineteen types whose text is not SQL", () => {
+  test("carries a row for exactly the twenty types whose text is not SQL and whose language is a module of Studio's", () => {
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual([
       "etcd",
       "firestore",
@@ -486,7 +486,6 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       "milvus",
       "modbus",
       "mongodb",
-      "mqtt",
       "mtconnect",
       "neo4j",
       "netconf",
@@ -515,10 +514,10 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const notSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type));
     expect(SHIPPED_DATABASE_TYPES.filter((type) => typeStatementLanguageRow(type) !== null)).toEqual(notSql);
     // The code table holds the rest: a type whose declaration states its language as data has its row compiled from
-    // it, and none here. No bundled declaration states one since Kafka, the one that did, moved into its provider
+    // it, and none here. MQTT's is the one bundled declaration that states one, since Kafka moved into its provider
     // package.
     const declared = notSql.filter((type) => BUNDLED_STATEMENT_LANGUAGE_DATA[type] !== null);
-    expect(declared).toEqual([]);
+    expect(declared).toEqual(["mqtt"]);
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       notSql.filter((type) => !declared.includes(type)).sort(),
     );

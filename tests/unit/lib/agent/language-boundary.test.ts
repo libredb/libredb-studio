@@ -235,7 +235,6 @@ const ALLOWLIST: Readonly<Record<string, number>> = Object.freeze({
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "promql"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "opcuaread"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mtconnectread"`]: 1,
-  [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "mqttread"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R1a "sparkplugread"`]: 1,
   [`${AGENT}/agent-manifest.ts#AgentModuleLanguageId: R5a "sql"`]: 1,
   // The provider capability `queryLanguage`, whose value "influxql" names the editor's language and is spelled as the
@@ -993,8 +992,8 @@ describe("the agent core names no language a pack owns", () => {
       "promql",
       "opcuaread",
       "mtconnectread",
-      "mqttread",
       "sparkplugread",
+      "mqttread",
     ]);
   });
 
@@ -1044,7 +1043,7 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
     const exported = sourcesUnder(LANGUAGES)
       .filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file))
       .flatMap((file) => Array.from(read(file).matchAll(/^export const (\w+_(SERVER|CLIENT)_OVERLAY)\b/gm)));
-    expect(exported).toHaveLength(76);
+    expect(exported).toHaveLength(74);
   });
 
   test("an overlay that drops its satisfies fails R6", () => {

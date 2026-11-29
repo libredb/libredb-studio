@@ -24,6 +24,7 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 
 /**
  * The curated readings agent mode is offered (FND-4 slice 3): `inspect_operations` offers each run exactly the kinds
@@ -121,7 +122,7 @@ describe("the inspect_operations definition a run is offered", () => {
   });
 
   test("an engine that offers no reading has no inspect_operations to build", () => {
-    expect(() => selectAgentTools(operationsRun("mqtt", "mqttread"))).toThrow(
+    expect(() => selectAgentTools(operationsRun("mqtt", shippedDeclaredLanguage("mqttread")))).toThrow(
       "agent tool layer: no operations reading to offer",
     );
   });

@@ -18,6 +18,10 @@ import {
   MODULE_MCP_TOOLS,
 } from "@/lib/agent/languages/mcp";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
+import { composeDeclaredMcpFacet } from "@/lib/agent/languages/declared-mcp";
+import { shippedStatementLanguages } from "../../helpers/declared-language-census";
+import { shippedDeclaredLanguage, shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import { languageServer, serverLanguageClientPack } from "@/lib/agent/languages/server";
 import { namedList } from "@/lib/agent/engine-support";
 import { getDBConfig } from "@/lib/db-ui-config";
@@ -85,7 +89,7 @@ const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 const RUN_WEAVIATE_READ_ARM = mcpStatementArm("run_weaviate_read");
 const RUN_MTCONNECT_READ_ARM = mcpStatementArm("run_mtconnect_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_MQTT_READ_ARM = mcpStatementArm("run_mqtt_read");
+const RUN_MQTT_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
@@ -187,11 +191,11 @@ describe("the statement arms", () => {
         ]);
       }
     }
-    expect(
+    expect<readonly string[]>(
       ARMS.filter((arm) => (agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet).leastTimeout).map(
         (arm) => arm.tool,
       ),
-    ).toEqual(["run_mqtt_read", "run_sparkplug_read"]);
+    ).toEqual(["run_sparkplug_read", "run_mqtt_read"]);
   });
 
   test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
@@ -219,9 +223,9 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
     }
-    expect(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([
-      "run_mqtt_read",
+    expect<readonly string[]>(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([
       "run_sparkplug_read",
+      "run_mqtt_read",
     ]);
     expect(mcpWithholdsDatabase("mqtt")).toBe(true);
     expect(mcpWithholdsDatabase("sparkplug")).toBe(true);
@@ -252,9 +256,9 @@ describe("the statement arms", () => {
     const declared = new Set(
       [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
     );
-    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package; the filter holds the rule for the next one.
-    expect([...declared]).toEqual([]);
+    // A census pin: MQTT's mqttread is the one bundled language stated as data, since Kafka moved into its provider
+    // package.
+    expect([...declared]).toEqual(["mqttread"]);
     const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
       facet === null || declared.has(language) ? [] : [facet.tool],
     );
@@ -1968,5 +1972,58 @@ describe("a provider package's own language", () => {
     expect(least.properties.ms.maximum).toBe(
       RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,
     );
+  });
+});
+
+describe("run_mqtt_read", () => {
+  test("run_mqtt_read is served from MQTT's declared data with its least timeout and its withheld database", () => {
+    const data = shippedStatementLanguages().find(({ engine }) => engine === "mqtt")?.data;
+    if (data?.agent === null || data?.agent === undefined) throw new Error("MQTT's declaration states no agent data.");
+    const composed = composeDeclaredMcpFacet(data.agent);
+    const arm = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
+    const facet = agentLanguageMcpFacets()[shippedDeclaredLanguage("mqttread")];
+
+    // mqttread is a declared language, never a module of Studio's.
+    expect(Object.hasOwn(MODULE_CLIENT_PACKS, "mqttread")).toBe(false);
+    expect(MODULE_MCP_TOOLS).not.toContain("run_mqtt_read");
+    // The served facet is the one composed from the data, member for member.
+    const members = (value: AgentLanguageMcpFacet | null) => ({
+      paging: value?.paging,
+      fence: value?.fence,
+      tool: value?.tool,
+      title: value?.title,
+      holdsNoTables: value?.holdsNoTables,
+      leastTimeout: value?.leastTimeout,
+      answersWarnings: value?.answersWarnings,
+      withholdsDatabase: value?.withholdsDatabase,
+      description: value?.describe({ engines: "MQTT", limits: "Limits" }),
+      words:
+        value?.paging === "none"
+          ? [value.words.fewerFields, value.words.readPast(1, "max_rows", "{}"), value.words.rowOverCap]
+          : null,
+    });
+    expect(members(facet)).toEqual(members(composed));
+    expect(members(facet)).toMatchObject({
+      paging: "none",
+      fence: "language-admission",
+      tool: "run_mqtt_read",
+      holdsNoTables: true,
+      leastTimeout: { ms: 5000 },
+      answersWarnings: true,
+      withholdsDatabase: true,
+    });
+    expect(arm.answersWarnings).toBe(true);
+    expect(arm.withholdsDatabase).toBe(true);
+    expect(mcpWithholdsDatabase("mqtt")).toBe(true);
+    // A timeout below the least is refused in main's words, before anything is acquired; the least itself is taken.
+    const timeoutIssues = (timeout_ms: number) =>
+      (
+        arm.inputSchema.safeParse({ connection_id: "seed:c", statement: '{"read":"window"}', timeout_ms }).error
+          ?.issues ?? []
+      ).map((issue) => issue.message);
+    expect(timeoutIssues(4999)).toEqual([
+      "timeout_ms must be at least 5000 for run_mqtt_read: an MQTT read listens for a 3,000 ms window and needs 4,000 ms with its dial, after the connection's own handshake, and a window is never shortened, so nothing was sent.",
+    ]);
+    expect(timeoutIssues(5000)).toEqual([]);
   });
 });

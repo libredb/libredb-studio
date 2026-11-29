@@ -1,100 +1,93 @@
 /**
- * The mqttread request language: its server adapter, its admission, its prompt texts and its posture, each held to the
- * provider's own reader and constants so no copy of the reads, the window or the completeness sentence can drift from
- * what it names.
+ * MQTT's statement language, mqttread, as its declaration states it (`statementLanguageData` in
+ * src/lib/db/engine-declarations/mqtt.json): the numbers its texts write out are held to the provider's constants, and
+ * the texts agent mode composes from it are held to what the provider reads and withholds, so no copy of the reads, the
+ * window or the completeness sentence can drift from what it names. The census of its request form against the
+ * provider's reader is tests/unit/lib/agent/declared-language-admission.test.ts's.
  */
 import { describe, expect, test } from "bun:test";
+import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { planDeliverableOf } from "@/lib/agent/agent-manifest";
-import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { fingerprintMqttread, mqttreadRowCapAdvice } from "@/lib/agent/languages/mqttread/adapter";
-import {
-  languageServer,
-  languageServerPack,
-  LANGUAGE_BASE_DEFINITIONS,
-  workflowToolRules,
-} from "@/lib/agent/languages/server";
+import { languageServerPack, workflowToolRules } from "@/lib/agent/languages/server";
 import { agentPosture } from "@/lib/agent/posture";
-import { bundledClientCatalog } from "../../../helpers/engine-catalog";
-import {
-  admitMqttreadStatement,
-  MQTTREAD_AGENT_MAX_STATEMENT_CHARS,
-  mqttreadAgentReadInput,
-} from "@/lib/db/operations/mqttread-admission";
-import { MQTT_COMPLETENESS } from "@/lib/db/providers/keyvalue/mqtt/agent-read";
-import { MQTT_AGENT_READS, MQTT_AGENT_SENTENCES } from "@/lib/db/providers/keyvalue/mqtt/agent-statement";
+import { MQTT_AGENT_MIN_STATEMENT_MS, MQTT_COMPLETENESS } from "@/lib/db/providers/keyvalue/mqtt/agent-read";
+import { MQTT_AGENT_READS } from "@/lib/db/providers/keyvalue/mqtt/agent-statement";
 import { MQTT_TOPICS_WITHHELD_SENTENCE } from "@/lib/db/providers/keyvalue/mqtt/agent-surface";
 import { MQTT_READ_BUDGET_MS } from "@/lib/db/providers/keyvalue/mqtt/constants";
 import {
-  AGENT_LANGUAGE_COPY,
   AGENT_WORKFLOW_VARIANTS,
   BUNDLED_CLIENT_PACKS,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
+import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
+import { bundledClientCatalog } from "../../../helpers/engine-catalog";
+import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
+import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 
-const READ = '{"read": "topic", "topic": "plant/line1/temp"}';
 const BUDGETS = AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets;
 
-describe("the server adapter", () => {
-  test("the fingerprint is the plan the reader sends, so one request written two ways is one identity", () => {
-    const one = fingerprintMqttread(READ);
-    expect(fingerprintMqttread('{ "topic": "plant/line1/temp", "read": "topic" }')).toBe(one);
-    expect(fingerprintMqttread('{"read": "topic", "topic": "plant/line1/temq"}')).not.toBe(one);
-    expect(fingerprintMqttread('{"read": "window"}')).not.toBe(one);
-  });
+/** MQTT's declared statement language data, as its committed declaration states it. */
+function mqttData(): NonNullable<StatementLanguageData> {
+  const stated = shippedStatementLanguages().find(
+    ({ engine, source }) => engine === "mqtt" && source === "declaration",
+  );
+  if (stated === undefined) throw new Error("MQTT's declaration states no statement language data.");
+  return stated.data;
+}
 
-  test("the fingerprint is total: a refused request is identified by its raw text, so it is refused again", () => {
-    const raw = '{"read": "publish"}';
-    expect(fingerprintMqttread(raw)).toBe(fingerprintMqttread(raw));
-    expect(fingerprintMqttread(raw)).toMatch(/^[0-9a-f]{64}$/);
-    expect(fingerprintMqttread(`${raw} `)).not.toBe(fingerprintMqttread(raw));
-  });
+/** A declared text as one string, each fill written as its name in braces. */
+function written(text: string | readonly (string | { readonly fill: string })[]): string {
+  return typeof text === "string"
+    ? text
+    : text.map((part) => (typeof part === "string" ? part : `{${part.fill}}`)).join("");
+}
 
-  test("the row-cap advice says every read is one row", () => {
-    expect(AGENT_LANGUAGE_COPY.mqttread.adviceKeys).toEqual([]);
-    expect(mqttreadRowCapAdvice(READ, "0")).toBe(
-      "Ask for at most 0 rows: an MQTT read answers one row, the window's totals or one topic's metadata, so a row budget of 1 holds every read.",
+/** A number as the texts write it out, grouped as English groups it. */
+const ms = (value: number) => value.toLocaleString("en-US");
+
+describe("mqttread's declared data", () => {
+  test("the numbers MQTT's declared language writes out are the provider's constants", () => {
+    const data = mqttData();
+    const agent = data.agent;
+    if (agent === null) throw new Error("MQTT's declaration states no agent part.");
+    const mcp = agent.mcp;
+    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+      throw new Error("MQTT's declaration states no MCP tool with a least timeout.");
+    }
+
+    expect(data.name).toBe("mqttread");
+    // The least timeout is the read's own least plus the 1,000 ms a call leaves the acquisition's handshake, which
+    // dials the broker and waits for its CONNACK before the read's time is counted.
+    expect(mcp.leastTimeout.ms).toBe(MQTT_AGENT_MIN_STATEMENT_MS + 1_000);
+    const why = written(mcp.leastTimeout.why);
+    expect(why).toContain(`listens for a ${ms(MQTT_READ_BUDGET_MS)} ms window`);
+    expect(why).toContain(`needs ${ms(MQTT_AGENT_MIN_STATEMENT_MS)} ms with its dial`);
+    const description = written(mcp.text.description);
+    expect(description).toContain(`for one ${ms(MQTT_READ_BUDGET_MS)} ms window`);
+    expect(description).toContain(`timeout_ms must be at least ${mcp.leastTimeout.ms}.`);
+    expect(description).toContain(MQTT_COMPLETENESS);
+    // The request bound is the number its refusal names.
+    expect(written(agent.request.refusals.tooLong.sentence)).toContain(
+      `longer than ${agent.request.maxCharacters} characters`,
     );
-    expect(languageServer("mqttread").shapeAdvice).toContain("a bounded MQTT read");
-    expect(languageServer("mqttread").readOperation).toBe("mqttread.query.read");
-  });
-});
-
-describe("the admission", () => {
-  test("is the provider's reader, plus a length the agent's contract names", () => {
-    expect(admitMqttreadStatement(READ)).toBeNull();
-    expect(admitMqttreadStatement('{"read": "topic", "topic": "plant/#"}')).toEqual({
-      code: "metadata-only",
-      message: MQTT_AGENT_SENTENCES.wildcard,
-    });
-    const long = JSON.stringify({ read: "topic", topic: "a".repeat(MQTTREAD_AGENT_MAX_STATEMENT_CHARS) });
-    expect(admitMqttreadStatement(long)).toEqual({
-      code: "agent-too-large",
-      message: `The request is longer than ${MQTTREAD_AGENT_MAX_STATEMENT_CHARS} characters, the most an agent read takes: shorten it. Nothing was sent.`,
-    });
-    // At the bound and not past it.
-    const at = JSON.stringify({ read: "topic", topic: "a".repeat(MQTTREAD_AGENT_MAX_STATEMENT_CHARS - 27) });
-    expect(at.length).toBe(MQTTREAD_AGENT_MAX_STATEMENT_CHARS);
-    expect(admitMqttreadStatement(at)).toBeNull();
-    expect(languageServer("mqttread").admit?.(READ)).toBeNull();
-  });
-
-  test("the descriptor's input is strict, carries the statement, and refuses what the admission refuses", () => {
-    expect(mqttreadAgentReadInput.safeParse({ statement: READ }).success).toBe(true);
-    expect(mqttreadAgentReadInput.safeParse({ statement: READ, sql: "x" }).success).toBe(false);
-    const refused = mqttreadAgentReadInput.safeParse({ statement: '{"read": "publish"}' });
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
-    expect(refused.error?.issues[0]?.message).toBe(MQTT_AGENT_SENTENCES.notARead);
+    // The window's seconds, written out in the posture.
+    expect(written(agent.text.posture.qualifier)).toContain(
+      `each read one ${MQTT_READ_BUDGET_MS / 1000}-second window`,
+    );
+    expect(written(agent.text.posture.body)).toContain(`for ${MQTT_READ_BUDGET_MS / 1000} seconds`);
+    // The provider's own sentences, word for word.
+    const investigation = agent.text.investigation;
+    expect(written(investigation.toolDescription)).toContain(MQTT_AGENT_READS);
+    for (const text of [investigation.toolDescription, investigation.toolRule, agent.text.grounding.omissionAdvice]) {
+      expect(written(text)).toContain(MQTT_COMPLETENESS);
+      expect(written(text)).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
+    }
   });
 });
 
 describe("the prompt texts", () => {
-  test("the list of reads names the window as the provider runs it", () => {
-    expect(MQTT_AGENT_READS).toContain(`for a window of ${MQTT_READ_BUDGET_MS / 1000} seconds`);
-    expect(MQTT_AGENT_READS).toContain("never a topic name");
-    expect(MQTT_AGENT_READS).toContain("never its payload");
-  });
+  const MQTTREAD = shippedDeclaredLanguage("mqttread");
 
   test("the topic read's flag, QoS and size are named as the last message's, never as a total", () => {
     // Seen in a browser pass: a model read `payload_bytes` of a topic with seven messages as their combined size, and
@@ -112,20 +105,8 @@ describe("the prompt texts", () => {
     expect(posture.body).toContain(lastMessage);
   });
 
-  test("the tool description names both reads, the window's columns, the completeness sentence and what is withheld", () => {
-    const description = languageServerPack("mqttread").toolOverrides.investigation?.run_read_query?.description ?? "";
-    expect(description).toContain(MQTT_AGENT_READS);
-    expect(description).toContain("its scope, which is never complete");
-    expect(description).toContain(MQTT_COMPLETENESS);
-    expect(description).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
-    expect(description).toContain("refused before anything is sent");
-    // The one "does not exist" is the completeness sentence's own "never proof that a topic does not exist".
-    expect(description.replace(MQTT_COMPLETENESS, "")).not.toContain("does not exist");
-    expect(Object.keys(LANGUAGE_BASE_DEFINITIONS)).not.toContain("mqttread");
-  });
-
   test("the rule reads a named topic directly, never guesses one, and never reports one absent", () => {
-    const rule = workflowToolRules().mqttread.investigation as string;
+    const rule = workflowToolRules()[MQTTREAD]?.investigation as string;
     expect(rule).toContain("When the question names a topic in full, read that topic directly");
     expect(rule).toContain("read the window");
     expect(rule).toContain("only for the broker's totals, never to look for a topic");
@@ -133,7 +114,7 @@ describe("the prompt texts", () => {
     expect(rule).toContain("report a topic not seen as not seen in that window, never as absent");
     expect(rule).toContain(MQTT_COMPLETENESS);
     expect(rule).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
-    const grounding = languageServerPack("mqttread").grounding;
+    const grounding = languageServerPack(MQTTREAD).grounding;
     expect(grounding.omissionAdvice).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
     expect(grounding.omissionAdvice).toContain(MQTT_COMPLETENESS);
     expect(grounding.relations).toBe(false);
@@ -145,9 +126,9 @@ describe("the prompt texts", () => {
   });
 
   test("only the investigation and the operations variants are held, the operations workflow opens nowhere here, a plan is prose, and nothing auto-executes", () => {
-    expect(Object.keys(AGENT_WORKFLOW_VARIANTS.mqttread).sort()).toEqual(["investigation", "operations"]);
-    expect(AGENT_WORKFLOW_VARIANTS.mqttread.investigation?.canAutoExecute).toBe(false);
-    expect(planDeliverableOf("mqttread", "investigation", BUNDLED_CLIENT_PACKS)).toEqual({ kind: "prose" });
+    expect(Object.keys(AGENT_WORKFLOW_VARIANTS[MQTTREAD]).sort()).toEqual(["investigation", "operations"]);
+    expect(AGENT_WORKFLOW_VARIANTS[MQTTREAD].investigation?.canAutoExecute).toBe(false);
+    expect(planDeliverableOf(MQTTREAD, "investigation", BUNDLED_CLIENT_PACKS)).toEqual({ kind: "prose" });
     expect(workflowAvailability("agent", "investigation", legacyAgentEngine("mqtt")).open).toBe(true);
     // The language holds an operations variant, and the workflow still does not open: the engine offers agent mode no
     // curated reading (its legacy row in the grant register lists none).

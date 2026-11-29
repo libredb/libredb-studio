@@ -524,8 +524,8 @@ describe("one engine record for every engine", () => {
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
       if (projected !== null) stating += 1;
     }
-    // No legacy engine states data since Kafka, the one engine whose declaration did, moved into its provider package.
-    expect(stating).toBe(0);
+    // MQTT is the one legacy engine that states data, since Kafka moved into its provider package.
+    expect(stating).toBe(1);
 
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
@@ -1680,9 +1680,9 @@ describe("the set rules", () => {
     const bundledTools = [...LEGACY_ENGINES.values()].flatMap(
       (record) => record.statementLanguageData?.agent?.mcp?.tool ?? [],
     );
-    // An empty set: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package; the loop holds the rule for the next one.
-    expect(bundledTools).toEqual([]);
+    // A census pin: MQTT's is the one bundled declaration that states a language as data, since Kafka moved into its
+    // provider package; the loop holds the rule for each.
+    expect(bundledTools).toEqual(["run_mqtt_read"]);
     for (const bundled of bundledTools) {
       const claimant = languagePackage("acme-bundled", "acmebundled", acmereadData(generatedLanguage(), bundled));
       expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), bundled).toEqual([
