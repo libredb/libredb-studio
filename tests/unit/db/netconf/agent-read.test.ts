@@ -23,7 +23,7 @@ import { XmlReaderError } from "@/lib/db/providers/network/netconf/reader-port";
 import { ALLOWED_OPERATIONS } from "@/lib/db/providers/network/netconf/requests";
 import { NetconfSessionError } from "@/lib/db/providers/network/netconf/session";
 import { netconfXmlPort } from "@/lib/db/providers/network/netconf/xml";
-import { MetadataProjectionError } from "@/lib/db/redaction/metadata-only";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
 import { byteBudgetSentence, rowBudgetSentence } from "@/lib/db/read-only-budget";
 import {
   FAKE_HASH,

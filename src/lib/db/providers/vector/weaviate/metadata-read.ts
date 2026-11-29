@@ -10,10 +10,10 @@
  *   answer does not list, an answer other than 200 (anonymous is 401, `own-info-anonymous`) or any shape Studio does
  *   not read refuses the profile. It runs before every agent request with no verdict kept, so a role widened between
  *   two requests (`own-info-drift-before`, `own-info-drift-after`) is refused at the next one.
- * - **Metadata only.** Every answer is projected through `src/lib/db/redaction/metadata-only.ts`: per operation a
- *   declared list of columns, each a name, a count or a flag read from a fixed place in the server's answer, so no
- *   stored property, vector or payload, and no description, module setting or base URL, reaches a row, a column name
- *   or a nested cell.
+ * - **Metadata only.** Every answer is projected through `packages/provider-sdk/src/calls/metadata-only.ts`: per
+ *   operation a declared list of columns, each a name, a count or a flag read from a fixed place in the server's
+ *   answer, so no stored property, vector or payload, and no description, module setting or base URL, reaches a row,
+ *   a column name or a nested cell.
  * - **Failures without the server's words.** A refusal is worded by its HTTP status and category alone, since the
  *   server's message can echo what a request carried, and a named collection, alias, tenant or shard the key may not
  *   read is worded as one that does not exist (`data-scope/alias-docs-scoped`, `alias-missing-scoped`).
@@ -46,7 +46,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { type WeaviateAnswer, WeaviateError, type WeaviateErrorCategory, type WeaviateRequest } from "./client";

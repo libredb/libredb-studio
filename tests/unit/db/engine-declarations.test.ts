@@ -164,7 +164,7 @@ import type { EditorLanguageContribution } from "@/lib/db/editor-language/types"
 import { SQL_GENERATOR_FUNCTIONS, type SqlGeneratorFunctions, sqlFormsOf } from "@/lib/db/query-generators";
 import type { SqlEngineGenerators } from "@/lib/db/query-generators/types";
 import { SQL_WRITING, SQL_WRITING_FUNCTIONS, type SqlWritingFunctions } from "@/lib/db/sql-writing";
-import type { MetadataKind } from "@/lib/db/redaction/metadata-only";
+import type { MetadataKind } from "@libredb/provider-sdk/calls";
 import { summarizeWriteReach, WRITE_PATHS, type WriteReach } from "@/lib/db/write-reach";
 import type {
   ExportSpec,

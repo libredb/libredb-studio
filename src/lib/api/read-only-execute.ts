@@ -80,7 +80,8 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * paged call sends the caller's page; the host core refuses a non-zero offset the package does not honour before the call, which the
  * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
  * allowance, which stays with the host (clause C-78). The page is read into a result (`readOnlyPageResult` in
- * ./session-target), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
+ * ./session-target), under the first result's columns, or the stated operation's column names with no type for a page
+ * the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
  * again to the budget as the provider arm's, and its warnings answered by the engine record's words grant: as Studio's
  * one sentence naming their count, each logged once through core's scrub (`packageWarnings` in ./package-errors), where
  * the grant is code-only, and through the scrub where it is scrubbed. A failure the package raised, or a refusal of what
@@ -277,7 +278,8 @@ async function readOnlySessionPage(
       ...(mode === undefined ? {} : { mode }),
     },
   };
-  // The first result's columns, kept from the answer the pump reads, since a page record carries none.
+  // The first result's columns, kept from the answer the pump reads, since a page record carries none; a page held to a
+  // metadata-only operation is answered under that operation's names instead (`readOnlyPageResult`).
   let columns: readonly Column[] = [];
   const pumpLimits = (answer: ExecuteAnswer): PumpLimits => {
     columns = answer.results[0]?.columns ?? [];

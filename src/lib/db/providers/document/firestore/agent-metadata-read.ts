@@ -40,7 +40,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { QueryResult, QueryWarning, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { type FirestoreAgentCall, type FirestoreAgentClient, isStudioWorded, studioWorded } from "./agent-client";
 import type { FirestoreAgentOperation, FirestoreAgentPlan } from "./agent-statement";

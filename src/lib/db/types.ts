@@ -30,7 +30,7 @@ import type {
 import type { MonitoringPanel } from "./engine-facets/types";
 import { declaresDialect, dialectSpec } from "./query-dialects";
 import type { RunReadAllowance } from "./read-allowance";
-import type { MetadataOnlyDeclaration } from "./redaction/metadata-only";
+import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
 
 // ============================================================================
 // Pool Configuration
@@ -1519,8 +1519,8 @@ export interface ProviderCapabilities {
    * values (objects, vectors, payloads, message bodies) that no machine surface may pass on: per metadata operation the
    * provider permits, the typed output projection its answer is built from, column by column, each a name, a count
    * or a flag. Every other operation is refused before anything is sent. Absent: the provider answers as it reads.
-   * The projection helpers are provider-neutral, in `src/lib/db/redaction/metadata-only.ts`, which derives this
-   * declaration from the provider's projections, so the two cannot differ. Separate from `machineRedaction`, which
+   * The projection helpers are provider-neutral, in `packages/provider-sdk/src/calls/metadata-only.ts`, which derives
+   * this declaration from the provider's projections, so the two cannot differ. Separate from `machineRedaction`, which
    * masks names and neither names nor withholds a value. The engine declaration states it at `safeguards.metadataOnly`,
    * read back to this declaration by the census (docs/providers/CONTRACT.md, clause M-60).
    *

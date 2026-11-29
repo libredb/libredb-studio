@@ -30,7 +30,7 @@ import {
   type ResultSource,
   rowsSource,
 } from "@libredb/provider-sdk/calls";
-import type { Calls } from "@libredb/provider-sdk/manifest";
+import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   cancelCall,
@@ -763,6 +763,174 @@ describe("executeCall", () => {
     expect(beside).toBeInstanceOf(AggregateError);
     expect((beside as AggregateError).errors[0]).toBe(pulled);
     expect((beside as AggregateError).errors[1]).toBe(closeError);
+  });
+});
+
+/** One stated metadata-only operation of neutral names: a name, a count and a flag. */
+const THINGS: MetadataOnlyOperation = Object.freeze({
+  operation: "things",
+  columns: Object.freeze([
+    Object.freeze({ column: "label", kind: "name" as const }),
+    Object.freeze({ column: "total", kind: "count" as const }),
+    Object.freeze({ column: "live", kind: "flag" as const }),
+  ]),
+});
+
+/**
+ * A source of columns named `names` answering `rows` one row per pull, so a page of two rows takes a second batch and
+ * with it the large-page slot, counting its pulls and closes.
+ */
+function rowPerPull(names: readonly string[], rows: readonly (readonly unknown[])[]) {
+  const seen = { pulls: 0, closes: 0 };
+  let next = 0;
+  const source: ResultSource = {
+    columns: names.map((name) => ({ name })),
+    next: async () => {
+      seen.pulls += 1;
+      const row = rows[next];
+      next += 1;
+      return { rows: row === undefined ? [] : [row], done: next >= rows.length };
+    },
+    close: async () => {
+      seen.closes += 1;
+    },
+  };
+  return { source, seen };
+}
+
+describe("a package's metadata-only answer (clause M-62)", () => {
+  test("a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise", async () => {
+    const budget = createPageBudget(1);
+    const { executeCall: run } = consoleCalls(budget);
+    const { ports } = portsOf();
+    const readOnly = { budget: { maxRows: 200, maxBytes: 262144 } };
+    const calls = callsOf({ honours: ["params", "offset", "readOnly"] });
+    const session = (
+      answer: () => ExecuteAnswer,
+      over: Partial<ConsoleSession> = { readOnlyStatements: true, metadataOnly: [THINGS] },
+    ): ConsoleSession => ({ calls, readOnlyStatements: false, execute: async () => answer(), ...over });
+    const names = ["label", "total", "live"];
+
+    const first: unknown[] = ["a", 1, true];
+    const fits = rowPerPull(names, [first, [null, null, null]]);
+    const held = await run(
+      session(() => answerOf([fits.source])),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    if (held.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(held)}`);
+    expect(held.page.rows).toEqual([
+      ["a", 1, true],
+      [null, null, null],
+    ]);
+    expect(held.page.rows[0]).not.toBe(first);
+    expect(Object.isFrozen(held.page.rows[0])).toBe(true);
+    first[0] = marker();
+    expect(held.page.rows[0]).toEqual(["a", 1, true]);
+    // The record names the declared operation's columns, never the package's column objects.
+    expect(held.metadataColumns).toEqual(names);
+    expect(Object.isFrozen(held.metadataColumns)).toBe(true);
+    held.release();
+
+    // A package that renames its column during the pump, after the column check, is answered the declared names.
+    const renamed = rowPerPull(names, [["a", 1, true]]);
+    const pull = renamed.source.next;
+    const renamedName = marker();
+    const renaming: ResultSource = {
+      ...renamed.source,
+      next: (limit) => {
+        (renamed.source.columns[0] as { name: string }).name = renamedName;
+        return pull(limit);
+      },
+    };
+    const late = await run(
+      session(() => answerOf([renaming])),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    if (late.kind !== "page") throw new Error(`the answer was not a page: ${JSON.stringify(late)}`);
+    expect(renamed.source.columns[0]?.name).toBe(renamedName);
+    expect(late.metadataColumns).toEqual(names);
+    late.release();
+
+    const planted = marker();
+    const columnCases: readonly (readonly string[])[] = [
+      ["total", "label", "live"],
+      ["label", "total", "live", planted],
+    ];
+    for (const columns of columnCases) {
+      const wrong = rowPerPull(columns, [["a", 1, true, 1]]);
+      const other = counted([[1]]);
+      const record = await run(
+        session(() => answerOf([wrong.source, other.source])),
+        requestOf({ readOnly }),
+        contextOf(),
+        () => LIMITS,
+        ports,
+      );
+
+      expect(record).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "metadata-only-answer-unreadable", pointer: "/results/0/columns" }],
+      });
+      expect(wrong.seen).toEqual({ pulls: 0, closes: 1 });
+      expect(other.seen).toEqual({ pulls: 0, closes: 1 });
+      expect(JSON.stringify(record)).not.toContain(planted);
+    }
+
+    const cellCases: readonly (readonly [readonly unknown[], string, string])[] = [
+      [["b", planted, true], "/rows/1/1", "total"],
+      [["b", 2, planted], "/rows/1/2", "live"],
+    ];
+    for (const [row, pointer, column] of cellCases) {
+      const wrong = rowPerPull(names, [["a", 1, true], row]);
+      const other = counted([[1]]);
+      const record = await run(
+        session(() => answerOf([wrong.source, other.source])),
+        requestOf({ readOnly }),
+        contextOf(),
+        () => LIMITS,
+        ports,
+      );
+
+      expect(record).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "metadata-only-answer-unreadable", pointer, name: column }],
+      });
+      expect(wrong.seen).toEqual({ pulls: 2, closes: 1 });
+      expect(other.seen).toEqual({ pulls: 0, closes: 1 });
+      expect(budget.state().held).toBe(0);
+      expect(JSON.stringify(record)).not.toContain(planted);
+    }
+
+    // A session that states no metadata-only operation, and a plain execute on one that states some, answer as before.
+    const unheld = await run(
+      session(() => answerOf([rowPerPull(names, [["b", planted, true]]).source]), { readOnlyStatements: true }),
+      requestOf({ readOnly }),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    const plain = await run(
+      session(() => answerOf([rowPerPull(["total", "label"], [[planted, 1]]).source]), { metadataOnly: [THINGS] }),
+      requestOf(),
+      contextOf(),
+      () => LIMITS,
+      ports,
+    );
+    for (const record of [unheld, plain]) {
+      expect(record.kind).toBe("page");
+      if (record.kind === "page") {
+        expect("metadataColumns" in record).toBe(false);
+        record.release();
+      }
+    }
   });
 });
 

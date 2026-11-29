@@ -1,6 +1,6 @@
 /**
  * What the host refuses of a call or of its answer (docs/providers/CONTRACT.md, clauses C-9, C-10, C-15, C-17, C-27,
- * C-57, C-62, C-67, C-71, C-78, C-112, C-115 and M-89).
+ * C-57, C-62, C-67, C-71, C-78, C-112, C-115, M-62 and M-89).
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
@@ -153,6 +153,14 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * (`name` the key), or a reading that throws; the pointer is into the answer.
    */
   "end-scope-answer-unreadable",
+  /**
+   * A read-only execute answer of a session whose engine's declaration states `safeguards.metadataOnly` (clause M-62)
+   * that is not one stated operation's answer: no first result (the pointer `/results`), a first result whose column
+   * names are not one stated operation's columns in order (`/results/0/columns`), or a page cell that is a hole, an
+   * accessor, or neither null nor of its column's kind (`/rows/<row>/<column>`, `name` the declared column); the
+   * pointer is into the answer, and the whole answer is withheld.
+   */
+  "metadata-only-answer-unreadable",
 ] as const);
 
 export type CallRefusalRule = (typeof CALL_REFUSAL_RULES)[number];
@@ -166,7 +174,7 @@ export interface CallRefusal {
    * The request field, for a field not honoured, sent empty or out of range, the facet's call name, for a facet not
    * offered, or the key, for a key a refinement, a transaction answer, an execute answer's warning, a tree answer, a
    * source answer, a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of
-   * scope answer, or a maintenance run's row cannot have.
+   * scope answer, or a maintenance run's row cannot have, or the declared column, for a metadata-only answer's cell.
    */
   readonly name?: string;
   /** For a budget, what was asked for: a count of rows or of bytes. */
@@ -303,6 +311,10 @@ export function callRefusalSentence(refusal: CallRefusal): string {
       return answerSentence("cancel answer", "", at, refusal.name === undefined ? undefined : name);
     case "end-scope-answer-unreadable":
       return answerSentence("end of scope answer", "", at, refusal.name === undefined ? undefined : name);
+    case "metadata-only-answer-unreadable":
+      return refusal.name === undefined
+        ? `The metadata-only answer at ${at} does not hold the columns of one operation the engine's declaration states, in order, so Studio withheld the whole answer.`
+        : `The metadata-only answer value at ${at} is not what the engine's declaration states for its column ${name}, so Studio withheld the whole answer.`;
   }
 }
 

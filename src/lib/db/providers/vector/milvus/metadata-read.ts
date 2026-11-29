@@ -1,6 +1,6 @@
 /**
  * The metadata-only answer of a Milvus agent request: the reads of each admitted route (`metadata-request.ts`), their
- * projection through `src/lib/db/redaction/metadata-only.ts`, and the wording of a failure.
+ * projection through `packages/provider-sdk/src/calls/metadata-only.ts`, and the wording of a failure.
  *
  * - **Metadata only.** Per route a declared list of columns, each a name, a count or a flag read from a fixed place in
  *   the server's answer, so no stored scalar, vector or dynamic field value reaches a row, a column name or a nested
@@ -38,7 +38,7 @@ import {
   MetadataProjectionError,
   type MetadataRows,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import {
   type CallOptions,

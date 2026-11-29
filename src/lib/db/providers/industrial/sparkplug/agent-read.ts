@@ -29,7 +29,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { SparkplugAgentOperation, SparkplugAgentPlan } from "./agent-statement";
 import {

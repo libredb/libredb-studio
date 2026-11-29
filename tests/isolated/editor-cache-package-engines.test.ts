@@ -757,6 +757,13 @@ describe("the sessions of a provider package's engine", () => {
         ADMIN,
         "Enter the password. Nothing was sent.",
       ],
+      [
+        connectionOf(MAIN, { host: "a b" }),
+        main,
+        ADMIN,
+        "Invalid host: expected a hostname, an IPv4 address or an IPv6 address",
+      ],
+      [connectionOf(MAIN, { port: "9092x" }), main, ADMIN, "Invalid port: expected an integer from 1 to 65535"],
       [connectionOf(MAIN, { id: "" }), main, ADMIN, "Connection ID is required"],
       [
         connectionOf(MAIN, { sshTunnel: { enabled: false } }),

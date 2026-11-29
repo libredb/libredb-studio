@@ -96,7 +96,6 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/query-generators/types.ts` | core only | The browser-read generator table contract, which moves onto the run-time catalog. |
 | `src/lib/db/read-allowance.ts` | host service: run bounds | The billed-read allowance is a ledger of one agent run or MCP call, which the host owns. |
 | `src/lib/db/read-only-budget.ts` | core only | Core's hold of every read-only answer, in Studio's own sentences and refusal classes; a package needs none of it, and measures its own answer with `encodedRowBytes` of SDK /calls if it must. |
-| `src/lib/db/redaction/metadata-only.ts` | core only | The legacy capability's metadata-only projection; a package's read-only answer is held to its declaration's `safeguards.metadataOnly`. |
 | `src/lib/db/sql-grammar/shared.ts` | SDK /manifest | The redaction placeholder a command redaction reader writes. |
 | `src/lib/db/sql-grammar/types.ts` | SDK /manifest | The types of the SQL grammar functions a declaration names. |
 | `src/lib/db/sql-writing/export-shared.ts` | SDK /manifest | Pure helpers the export forms share, which Studio's SQL writing function table binds and an engine's own SQL writing function reads. |
@@ -284,8 +283,8 @@ The Module cell is the core module's path at that measurement, so a moved piece 
 | `src/lib/db/errors.ts` | `RefusedBeforeSendError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
 | `src/lib/db/errors.ts` | `TimeBudgetRefusal` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
 | `src/lib/db/errors.ts` | `TimeoutError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validateHost` | the open context's connection fields (C-109), under core's egress decision | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validatePort` | the open context's connection fields (C-109), under core's egress decision | leaves with the legacy class |
+| `src/lib/db/http/endpoint.ts` | `validateHost` | core's open check, before the open (C-109) | leaves with the legacy class |
+| `src/lib/db/http/endpoint.ts` | `validatePort` | core's open check, before the open (C-109) | leaves with the legacy class |
 | `src/lib/db/object-kinds.ts` | `applySourceBound` | `@libredb/provider-sdk/calls` (C-115) | `@libredb/provider-sdk/calls` |
 | `src/lib/db/object-kinds.ts` | `assertObjectPathShape` | core, before the call (M-89, C-115) | leaves with the legacy class |
 | `src/lib/db/object-kinds.ts` | `callerBoundTruncationReason` | none: a `describeMany` answer's truncation reason is the package's own sentence | leaves with the legacy class |
@@ -295,11 +294,11 @@ The Module cell is the core module's path at that measurement, so a moved piece 
 | `src/lib/db/read-only-budget.ts` | `byteBudgetSentence` | none: core holds every read-only answer in Studio's own sentences | leaves with the legacy class |
 | `src/lib/db/read-only-budget.ts` | `measureResultBytes` | `encodedRowBytes` of `@libredb/provider-sdk/calls`, the host's hold deciding | leaves with the legacy class |
 | `src/lib/db/read-only-budget.ts` | `rowBudgetSentence` | none: core holds every read-only answer in Studio's own sentences | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataOnlyDeclaration` | the declaration's `safeguards.metadataOnly` (M-62) | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjection` | the declaration's `safeguards.metadataOnly`, which a package's read-only answer is held to; where it is held is not decided yet | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjectionError` | the declaration's `safeguards.metadataOnly`, which a package's read-only answer is held to; where it is held is not decided yet | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `declareMetadataOnly` | the declaration's `safeguards.metadataOnly` (M-62) | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `projectMetadata` | the declaration's `safeguards.metadataOnly`, which a package's read-only answer is held to; where it is held is not decided yet | leaves with the legacy class |
+| `src/lib/db/redaction/metadata-only.ts` | `MetadataOnlyDeclaration` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
+| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjection` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
+| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjectionError` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
+| `src/lib/db/redaction/metadata-only.ts` | `declareMetadataOnly` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
+| `src/lib/db/redaction/metadata-only.ts` | `projectMetadata` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
 | `src/lib/db/types.ts` | `ActiveSessionDetails` | `ActiveSessionDetails` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
 | `src/lib/db/types.ts` | `ColumnSchema` | `ColumnSchema` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
 | `src/lib/db/types.ts` | `Container` | `Container` of `@libredb/provider-sdk/calls` | leaves with the legacy class |

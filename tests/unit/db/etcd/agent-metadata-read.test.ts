@@ -12,7 +12,7 @@ import {
   etcdAgentResult,
 } from "@/lib/db/providers/keyvalue/etcd/agent-metadata-read";
 import { type EtcdErrorCategory, EtcdError, type EtcdStatus } from "@/lib/db/providers/keyvalue/etcd/client";
-import { MetadataProjectionError } from "@/lib/db/redaction/metadata-only";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
 import { TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
 import {
   capturedAlarms,

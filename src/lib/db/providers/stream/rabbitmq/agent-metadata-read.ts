@@ -23,7 +23,7 @@ import {
   type MetadataProjection,
   MetadataProjectionError,
   projectMetadata,
-} from "@/lib/db/redaction/metadata-only";
+} from "@libredb/provider-sdk/calls";
 import type { ColumnSchema, QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { RawMessage, StopReason } from "./amqp/read-loop";
 import type { RabbitMQAgentOperation } from "./agent-statement";

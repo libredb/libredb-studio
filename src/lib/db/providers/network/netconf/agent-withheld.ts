@@ -34,7 +34,7 @@
  * element is withheld when the names of its own ancestors and itself end with that chain. Two nodes with one name chain
  * are both withheld whichever one carries the mark; nothing marked is ever missed for a namespace it took on use.
  */
-import { declareMetadataOnly, projectMetadata, type MetadataProjection } from "@/lib/db/redaction/metadata-only";
+import { declareMetadataOnly, projectMetadata, type MetadataProjection } from "@libredb/provider-sdk/calls";
 import type { PathNode } from "./keypath";
 import { READER_LIMITS, type XmlElement } from "./reader-port";
 import { parseYangText, type YangStatement, YangTextError } from "./yangtree";

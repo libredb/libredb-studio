@@ -986,6 +986,22 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a column named twice in one metadata operation is refused as metadata-column-duplicate, and the same column in two operations is admitted",
         "a masking exemption or inline edit refusal pattern that does not compile is refused as pattern-invalid",
       ],
+      "packages/provider-sdk/tests/calls/metadata-only.test.ts": [
+        "an answer whose columns are one stated operation's columns in order is held to that operation, the first stated where two share them",
+        "an answer with a column out of order, an extra or a missing column, or no first result is refused at its columns as metadata-only-answer-unreadable, naming no column the answer wrote",
+        "a cell that is neither null nor of its column's kind, an accessor or a hole is refused at its pointer naming the declared column, the getter never called and no value in the refusal or its sentence",
+        "a page whose every cell fits is answered as fresh frozen rows, null admitted in every kind",
+      ],
+      "packages/provider-sdk/tests/calls/metadata-only-bounds.test.ts": [
+        "the metadata-only rows check reads each cell once by its own descriptor, so rows that share one array cost what distinct rows cost, in a bounded child",
+        "a cell nested with shared arrays is refused at its pointer without being walked, in a bounded child",
+      ],
+      "tests/unit/lib/provider-host/core/console.test.ts": [
+        "a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise",
+      ],
+      "tests/unit/lib/provider-host/core/contract-session.test.ts": [
+        "a read-only statement session states its declaration's metadata-only operations, and no other session does",
+      ],
     },
     schema: ["/$defs/metadataOnlyOperation", "/$defs/inlineEditRefusal"],
   },
@@ -3530,6 +3546,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an open refused at its start calls nothing",
       ],
       "tests/api/db/test-connection-package-engine.test.ts": ["the open checks refuse before the budget starts"],
+      "tests/unit/lib/db/open-check.test.ts": [
+        "a package's host and port are checked before its open, by name and not-sent",
+      ],
     },
   },
   "C-111": {
@@ -3602,6 +3621,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package's open or execute failure is answered by its grant and logged once",
+        "a package's read-only answer outside its declared metadata-only columns is answered as the package's defect naming the rule, and logged naming where, never the value",
       ],
       "tests/api/db/rest-package-engine.test.ts": [
         "the cancel route answers a package's open failure as not-sent, its cancel failure by its grant, and a malformed cancel answer as the package's defect",
@@ -3654,6 +3674,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a refused execute answer closes every source once and pulls none, and a page record carries the checked members, its warnings a fresh frozen list",
         "closing a refused answer never throws past the refused record: an element that is no object or an accessor is never read or closed",
         "a malformed cancel answer is refused at the core as the package's defect, and the cancel a stopped run sends is not read",
+        "a package's read-only answer is held to its declared metadata-only columns and kinds, and refused whole otherwise",
       ],
       "tests/unit/lib/provider-host/core/console-scope.test.ts": [
         "a malformed end of scope answer is refused at the core as the package's defect, and a well-formed one answers its outcome",

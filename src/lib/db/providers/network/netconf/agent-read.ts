@@ -40,7 +40,7 @@ import {
   rowBudgetSentence,
   TIME_BUDGET_PREFIX,
 } from "@/lib/db/read-only-budget";
-import { MetadataProjectionError } from "@/lib/db/redaction/metadata-only";
+import { MetadataProjectionError } from "@libredb/provider-sdk/calls";
 import type { QueryResult, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { NetconfAgentError, type NetconfAgentClient, type NetconfAgentLibrary } from "./agent-client";
 import type { NetconfAgentPlan } from "./agent-statement";
