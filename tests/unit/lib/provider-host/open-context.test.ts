@@ -444,8 +444,8 @@ describe("the SSH tunnel a package's open runs through", () => {
     expect(ctx.tunnelFarEnd).not.toEqual({ host: "db.internal", port: 5432 });
     expect(Object.isFrozen(ctx.tunnelFarEnd)).toBe(true);
     expect(Object.hasOwn(ctx, "tunnelRoute")).toBe(false);
-    const { env: _env, signal: _signal, ...plainContext } = ctx;
-    const text = JSON.stringify(plainContext);
+    // Every member but the environment reader and the signal, which hold no connection value.
+    const text = JSON.stringify({ ...ctx, env: undefined, signal: undefined });
     for (const secret of [tunnelPassword, privateKey, passphrase, bastion]) expect(text).not.toContain(secret);
 
     // A declaration naming `host` and not `port` is still handed the local port, so the tunnel core opened is usable.
