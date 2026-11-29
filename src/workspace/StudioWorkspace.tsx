@@ -170,7 +170,7 @@ export const IMPORT_WITHOUT_CONNECTION_SENTENCE =
 
 /**
  * The embedded workspace a host renders: `StudioWorkspaceView` inside the engine catalog the library serves
- * (`LIBRARY_CATALOG`, the bundled catalog its build carries), so every reader under it decides a connection's engine
+ * (`LIBRARY_CATALOG`, the bundled catalog and the packages its build carries), so every reader under it decides a connection's engine
  * with the same store the standalone Studio reads from GET /api/engines.
  */
 export function StudioWorkspace(props: StudioWorkspaceProps) {
