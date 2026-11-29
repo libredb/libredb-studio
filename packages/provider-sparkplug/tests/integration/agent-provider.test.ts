@@ -182,7 +182,15 @@ describe("an agent-mode open", () => {
       const { handle } = await provider.open(openContext(policy));
       const tree = provider.objects?.tree;
       if (tree === undefined) throw new Error("the tree is not served");
-      expect(await tree(handle, { action: "containers" }, callContext())).toEqual({ containers: [] });
+      // The top-level listing says why nothing is listed, so the agent's grounding says nothing was listed rather than
+      // that the plant holds nothing (clause C-61).
+      expect(await tree(handle, { action: "containers" }, callContext())).toStrictEqual({
+        containers: [],
+        needsConfiguration: SPARKPLUG_AGENT_WITHHELD.inventory,
+      });
+      // It completes "could be listed:" and says the ids are withheld, not absent.
+      expect(SPARKPLUG_AGENT_WITHHELD.inventory).toStartWith("Sparkplug has no command that lists");
+      expect(SPARKPLUG_AGENT_WITHHELD.inventory).toContain("withheld from agent mode");
       expect(await tree(handle, { action: "containers", parent: ["Plant-North"] }, callContext())).toEqual({
         containers: [],
       });

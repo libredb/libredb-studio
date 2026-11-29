@@ -360,6 +360,35 @@ describe("an agent run's grounding on a provider package's engine", () => {
     }
   });
 
+  test("a package whose top-level listing says why nothing is listed grounds a plan run that is told nothing was listed, and why", async () => {
+    // The answer a provider package gives where its session lists nothing by its own rule, as a session opened under
+    // the read-only policy may, under a row granting the package its words: the walk reads nothing below the top level.
+    const why = `no request lists what this holds ${randomUUID()}`;
+    const asked: string[] = [];
+    hooksFor(WORDS, {
+      tree: (request) => {
+        asked.push(request.action);
+        return Promise.resolve(
+          request.action === "containers" ? { containers: [], needsConfiguration: why } : answerOf(request),
+        );
+      },
+    });
+    const run = await planRun(connectionOf(WORDS));
+
+    expect(asked).toEqual(["containers"]);
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+      tableCount: 0,
+      snapshot: { objects: [], kinds: [{ id: "collection", unavailable: why }] },
+    });
+    const prompt = run.turns.map((turn) => promptText(turn as never)).join("\n");
+    expect(prompt).toContain(`None of the Collections could be listed: ${why}.`);
+    expect(prompt).toContain(
+      "Nothing was listed, so this inventory says nothing about which collections the database holds.",
+    );
+    expect(prompt).not.toContain("This database reported no collections.");
+    expect(run.events.at(-1)).toMatchObject({ kind: "run-finished", status: "succeeded" });
+  });
+
   test("a package's open or tree failure in the grounding walk is answered by its record and logged once", async () => {
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {

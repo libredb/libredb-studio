@@ -27,13 +27,14 @@
  * A session opened under a read-only policy is an agent-mode session, whether it is sent statements or not. Its open is
  * a handshake that subscribes to nothing, proving the broker answers and accepts the connection, and it answers a
  * refinement that offers no source and no panel, so neither is ever called on it. Its tree stays offered and answers no
- * container and no object, an empty and complete listing, since every level of the tree is an id; describing an object
- * is refused with its reason. On such a session opened to be sent statements, Studio sends every statement as a
- * read-only execute: one read of the agent's closed table of four (`agent-statement.ts`), refused before anything is
- * sent when the reader refuses it, when it asks for an estimating plan, when it names a group other than the one the
- * connection names, or when the call's time left cannot hold a whole window, then one fresh session whose answer is the
- * metadata-only projection with its window and the completeness sentence, refused past the byte budget. A failure there
- * is worded by its kind (`sparkplugAgentFailure`), never by the broker's or the transport's words.
+ * container and no object, since every level of the tree is an id: its top-level listing carries the reason as
+ * `needsConfiguration`, so the agent's grounding says nothing was listed rather than that the plant holds nothing, and
+ * describing an object is refused with its reason. On such a session opened to be sent statements, Studio sends every
+ * statement as a read-only execute: one read of the agent's closed table of four (`agent-statement.ts`), refused before
+ * anything is sent when the reader refuses it, when it asks for an estimating plan, when it names a group other than
+ * the one the connection names, or when the call's time left cannot hold a whole window, then one fresh session whose
+ * answer is the metadata-only projection with its window and the completeness sentence, refused past the byte budget.
+ * A failure there is worded by its kind (`sparkplugAgentFailure`), never by the broker's or the transport's words.
  *
  * Every read is bounded by its own clocks, the window and the read's message and byte budgets, which end it however
  * long the call was given; the read-only execute is bounded by the call's deadline as well. No cancel, no key scan, no
@@ -107,8 +108,8 @@ const OUTSIDE_GROUP =
 /**
  * What an agent-mode session answers narrower than the manifest's calls: no source and no panel, since a birth
  * certificate holds metric names and values and the overview reports counts from a read that names ids. Studio refuses
- * each by name before any call. The tree is not withdrawn: it answers no container and no object, so a walk of it is
- * an empty and complete listing rather than a refusal.
+ * each by name before any call. The tree is not withdrawn: it answers no container and no object, with the reason on
+ * its top-level listing, so a walk of it reads nothing and says why rather than meeting a refusal.
  *
  * Every open answers this one value, so each of its objects is frozen as the literal is built.
  */
@@ -330,13 +331,17 @@ function callerBoundReason(limit: number): string {
 }
 
 /**
- * The tree of an agent-mode session: no container and no object, an empty and complete listing, and the count of every
- * kind zero, since every level of the tree is an id; describing an object is refused with its reason.
+ * The tree of an agent-mode session: no container and no object, and the count of every kind zero, since every level of
+ * the tree is an id. The top-level listing carries why as `needsConfiguration` (clause C-61), so the agent's grounding
+ * marks every kind unlisted with that sentence and says nothing was listed, never that the plant holds nothing; a
+ * listing below the top level may carry no reason. Describing an object is refused with its reason.
  */
 function agentTree(request: TreeRequest): TreeAnswer {
   switch (request.action) {
     case "containers":
-      return { containers: [] };
+      return request.parent === undefined
+        ? { containers: [], needsConfiguration: SPARKPLUG_AGENT_WITHHELD.inventory }
+        : { containers: [] };
     case "count":
       return { counts: { [SPARKPLUG_KINDS.node]: { count: 0 }, [SPARKPLUG_KINDS.device]: { count: 0 } } };
     case "list":

@@ -128,7 +128,8 @@ A refusal of the egress service is Studio's own and reaches Studio unchanged.
 A session opened under a read-only policy is an agent-mode session, whether it is sent statements or not.
 Its open is a handshake that subscribes to nothing: CONNECT and DISCONNECT, proving the broker answers and accepts the connection.
 It answers a refinement that offers no `objects.source` and no `monitoring.panel`, so Studio refuses each before any call.
-Its tree stays offered and answers no container and no object, an empty and complete listing, since every level of the tree is an id; describing an object is refused with the reason.
+Its tree stays offered and answers no container and no object, since every level of the tree is an id; describing an object is refused with the reason.
+Its top-level listing carries the reason as `needsConfiguration`, so the agent's grounding says nothing was listed rather than that the plant holds nothing.
 Health and a statement sent without the read-only execute answer their reasons, never a figure.
 
 On a session opened to be sent statements, Studio sends every statement as a read-only execute, one JSON object of the manifest's `statementLanguageData` (`sparkplugread`):
