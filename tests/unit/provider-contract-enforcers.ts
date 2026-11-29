@@ -3438,6 +3438,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-106": {
     tests: {
+      "vscode-extension/test/unit/backend-start.test.ts": [
+        "the backend admits its bundled packages before it serves, and serves their engines",
+      ],
+      "vscode-extension/test/integration/planted-package.test.ts": [
+        "a planted package in the backend's bundled directory is admitted, listed, opened and queried",
+      ],
       "tests/unit/lib/query-generators-from-entry.test.ts": ["an entry with no generator offers none, by name"],
       "tests/unit/lib/export/result-export.test.ts": [
         "an engine whose entry states no SQL writing writes every format but SQL, and refuses the SQL forms by name",
@@ -3475,6 +3481,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a catalog installed by the boot bundle is the one a route bundle reads",
       ],
       "tests/unit/lib/provider-host/boot.test.ts": [
+        "the VS Code backend's boot admits Studio's bundled providers directory alone, and reads no operator directory",
         "packages the catalog's set rules refuse are logged with PROVIDER_CATALOG_CONFLICT and serve none of their engines",
         "packages granted one statement language name are logged with PROVIDER_CATALOG_CONFLICT and none is admitted",
         "packages granted languages of one MCP tool name, or of a module language's tool, are logged with PROVIDER_CATALOG_CONFLICT and none is admitted",

@@ -11,7 +11,7 @@ import { COMMANDS, CONTEXT_KEYS } from "../../src/host/names";
 
 const root = join(__dirname, "..", "..");
 const readme = readFileSync(join(root, "README.md"), "utf8");
-/** The engines the backend enables over the legacy records, the catalog the VSIX's backend serves. */
+/** The engines the backend enables over the legacy records; the VSIX's backend serves these and its bundled packages'. */
 const ENABLED = channelEnabledEngines(LEGACY_ENGINES);
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 

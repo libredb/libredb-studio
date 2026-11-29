@@ -68,7 +68,7 @@ export function activate(context: vscode.ExtensionContext): void {
     opened,
   );
   const catalog = new BackendCatalog(supervisor, () => client.servedCatalog());
-  const icons = new EngineIcons(context.extensionUri, index);
+  const icons = new EngineIcons(context.extensionUri, index, catalog);
   const tree = new ConnectionsTree({
     store,
     client,

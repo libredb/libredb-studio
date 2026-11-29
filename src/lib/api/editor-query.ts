@@ -153,8 +153,8 @@ export interface EditorQueryRun {
   route: string;
   /**
    * The core scrub of the connection the provider was built from (`connectionTextScrub` of the connection of any
-   * engine on the query route, `providerTextScrub(connection, "any")` of a legacy connection in the VS Code extension's
-   * child): a warning field that holds one of its credential forms is answered as `PROVIDER_TEXT_WITHHELD`. Required,
+   * engine on the query route, `providerTextScrub(connection, "any")` of the connection of any engine in the VS Code
+   * extension's child): a warning field that holds one of its credential forms is answered as `PROVIDER_TEXT_WITHHELD`. Required,
    * so each caller holds it.
    */
   scrub: ProviderTextScrub;

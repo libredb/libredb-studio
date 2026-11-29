@@ -306,6 +306,8 @@ describe("Studio's storage location and OPC UA's PKI root are read by core alone
 const PROVIDERS_VARIABLE = "LIBREDB_PROVIDERS_DIR";
 const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 const PROVIDERS_READER = "src/lib/provider-host/providers-dir.ts";
+/** The VS Code host's fork options, which name the bundled directory for the backend it forks. */
+const BUNDLED_LAUNCHER = "vscode-extension/src/host/fork-options.ts";
 
 describe("the providers directory is read by core alone, and no provider reaches the module that reads it (M1-04)", () => {
   test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts reads LIBREDB_PROVIDERS_DIR", () => {
@@ -318,8 +320,10 @@ describe("the providers directory is read by core alone, and no provider reaches
     expect(readsTheSetting(source, PROVIDERS_READER, PROVIDERS_VARIABLE)).toBe(true);
   });
 
-  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
-    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([]);
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts and the VS Code channel's launcher reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
+    // The VS Code channel's launcher, which sets it for its child and refuses an inherited one; it reads no directory
+    // from it.
+    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([BUNDLED_LAUNCHER]);
   });
 
   test("src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {

@@ -79,16 +79,21 @@ export interface InitializeResult {
 }
 
 export interface ProviderDescription {
+  /**
+   * The opened provider's capabilities where the engine's record offers per-connection declarations, else the
+   * record's own, as POST /api/db/provider-meta answers each.
+   */
   capabilities: ProviderCapabilities & { supportsQueryCancel: boolean };
-  labels: ProviderLabels;
-  /** editorLanguageForTabType(resolveTabType(capabilities)), computed in the child from the provider it opened. */
+  /** The opened provider's labels, or null where the record answers none per connection, a package engine's. */
+  labels: ProviderLabels | null;
+  /** editorLanguageForTabType(resolveTabType(capabilities)), computed in the child from the capabilities above. */
   editorLanguage: EditorLanguage;
-  /** executionUiFor(connection.type).commitKeyword, computed in the child: the keyword the rolled-back notice names. */
+  /** The commit keyword of the engine record's execution UI facts: the keyword the rolled-back notice names. */
   commitKeyword: string;
   /**
-   * The lexical facts of the engine's statement grammar, `spanGrammarOf` of the grammar Studio's grammar table holds
-   * for the engine, null for an engine it holds no row for: what the Results view reads a statement's order under.
-   * Computed in the child, since the host bundles no SQL reader.
+   * The lexical facts of the engine's statement grammar, `spanGrammarOf` of its record's grammar where a register row
+   * reviewed it, null otherwise: what the Results view reads a statement's order under. Computed in the child, since
+   * the host bundles no SQL reader.
    */
   spanGrammar: SqlSpanGrammar | null;
 }

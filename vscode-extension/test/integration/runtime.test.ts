@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { channelEnabledEngines } from "../../src/backend/channel";
 import { type BackendSession, openSession } from "../backend-session";
 import { type BackendRuntime, backendRuntime, forkBackend, runtimeName } from "./runtime";
+import { shippedEnabledEngines } from "./shipped-engines";
 
 describe("LIBREDB_BACKEND_RUNTIME", () => {
   it("names node or vscode and nothing else", () => {
@@ -28,13 +27,33 @@ async function disconnect(session: BackendSession): Promise<{ code: number | nul
 
 describe("the backend child", () => {
   let runtime: BackendRuntime;
+  const forked: BackendSession[] = [];
+  /** A child forked with the supervisor's options, ended after the case if the case did not end it. */
+  const forkChild = (): BackendSession => {
+    const session = openSession(forkBackend(runtime));
+    forked.push(session);
+    return session;
+  };
 
   before(async () => {
     runtime = await backendRuntime();
   });
 
+  // A case that fails before it closes the channel leaves its child running, and the child's IPC channel keeps Mocha's
+  // process alive after its summary: end every child a case left.
+  afterEach(async () => {
+    for (const session of forked.splice(0)) {
+      if (session.child.exitCode === null && session.child.signalCode === null) {
+        const exited = once(session.child, "exit");
+        session.child.kill("SIGKILL");
+        await exited;
+      }
+      session.connection.dispose();
+    }
+  });
+
   it("answers initialize with the runtime it was forked on and the enabled providers", async () => {
-    const session = openSession(forkBackend(runtime));
+    const session = forkChild();
     const answer = await session.initialize();
     const { node, electron, modules } = answer.runtime;
     console.log(
@@ -47,12 +66,12 @@ describe("the backend child", () => {
       assert.equal(electron, null);
       assert.equal(node, process.versions.node);
     }
-    assert.deepEqual(answer.enabledProviders, channelEnabledEngines(LEGACY_ENGINES));
+    assert.deepEqual(answer.enabledProviders, shippedEnabledEngines());
     assert.equal((await disconnect(session)).code, 0);
   });
 
   it("exits 0 within 3 s once its host closes the channel", async () => {
-    const session = openSession(forkBackend(runtime));
+    const session = forkChild();
     await session.initialize();
     const { code, ms } = await disconnect(session);
     assert.equal(code, 0);

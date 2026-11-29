@@ -130,9 +130,9 @@
  * id.
  *
  * With nothing installed, the accessor answers from the legacy adapter's records alone. That is the documented state of
- * every process that runs no boot admission: the published library, the VS Code backend child, and a test that installs
- * nothing. It is not a fallback for a failed boot: a boot whose admission cannot compose a catalog exits before it
- * serves (src/lib/provider-host/boot.ts).
+ * every process that runs no boot admission: the published library and a test that installs nothing. The VS Code
+ * backend child runs one over Studio's bundled providers directory before it serves. It is not a fallback for a failed
+ * boot: a boot whose admission cannot compose a catalog exits before it serves (src/lib/provider-host/boot.ts).
  *
  * A boot that has begun and not yet installed its catalog is a state of its own (`beginServerCatalogBoot`,
  * `serverCatalogBooting`), held under a second registered symbol beside the catalog: boot admission begins it before it

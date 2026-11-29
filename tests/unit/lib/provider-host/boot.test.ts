@@ -44,7 +44,12 @@ import * as compose from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import { McpCatalogBootUnfinishedError, mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import * as admission from "@/lib/provider-host/admission";
-import { admitProvidersAtBoot, bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/boot";
+import {
+  admitBundledProvidersAtBoot,
+  admitProvidersAtBoot,
+  bootAdmission,
+  PROVIDER_IMPORT_DEADLINE_MS,
+} from "@/lib/provider-host/boot";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { forgetPackageDirectories, packagesInStack } from "@/lib/provider-host/package-directories";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
@@ -213,6 +218,54 @@ describe("boot admission of the bundled and the operator's providers directories
     }
     expect(servedBy(shipped.id)).toBe(shipped.name);
     expect(servedBy(own.id)).toBe(own.name);
+  });
+
+  test("the VS Code backend's boot admits Studio's bundled providers directory alone, and reads no operator directory", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{}]) as [Written];
+    const [own] = writePackages(operator, [{}]) as [Written];
+    // An operator lock refused as a whole: a boot that read it would exit 1.
+    fs.writeFileSync(path.join(operator, "providers.lock.json"), "{");
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
+    const read = spyOn(providersLock, "readProvidersLock");
+    const logs = spyLogs();
+    try {
+      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(read.mock.calls.map(([directory]) => directory)).toEqual([bundled]);
+      expect(exit.mock.calls.length).toBe(0);
+      expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
+        [
+          "A provider package was admitted",
+          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+        ],
+      ]);
+      // Once installed, a second boot reads nothing.
+      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(read.mock.calls.length).toBe(1);
+    } finally {
+      exit.mockRestore();
+      read.mockRestore();
+      logs.restore();
+    }
+    expect(servedBy(shipped.id)).toBe(shipped.name);
+    expect(servedBy(own.id)).toBe("refused");
+
+    // With no bundled directory set, it installs the bundled catalog and reads no lock, the operator's included.
+    forgetServerCatalog();
+    forgetProvidersDirectory();
+    delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    const unread = spyOn(providersLock, "readProvidersLock");
+    try {
+      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(unread.mock.calls.length).toBe(0);
+    } finally {
+      unread.mockRestore();
+    }
+    expect(serverCatalogInstalled()).toBe(true);
+    expect(servedBy("postgres")).toBe("@libredb/studio");
   });
 
   test("a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock", async () => {

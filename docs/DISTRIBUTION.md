@@ -979,6 +979,9 @@ The three images pack and lock the listed packages in a build stage that has Bun
 A value given at run time, such as `docker run -e`, replaces the image's, so do not set it.
 In a checkout, `scripts/next-with-seed-assets.mjs` writes a directory of its own for every `bun dev` and `bun start` run under the system's temporary directory and removes it when the server exits (a server killed with SIGKILL leaves it there).
 The payload builder's `--smoke` boot sets it too.
+The VS Code extension's VSIX holds it as `dist/providers/`, which the extension's build writes with the same step (`vscode-extension/scripts/bundled-providers.mjs`), so the extension's build needs Bun on PATH.
+The extension host is that channel's launcher: it forks its backend with `LIBREDB_BUNDLED_PROVIDERS_DIR` set to that directory and refuses a value set in VS Code's own environment, in any letter case, as a failed start.
+The backend admits the bundled directory alone before it answers any request, and reads no operator directory.
 A `server.js` that no launcher starts, such as the standalone tarball extracted and run by hand, reads no bundled providers directory unless whoever starts it sets the variable, for example from the extracted directory: `LIBREDB_BUNDLED_PROVIDERS_DIR="$PWD/providers" node server.js`.
 In a checkout, a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the shell or in a `.env` file Next.js loads stops `bun dev` and `bun start` with exit 1, naming where it is set, and `bun dev` and `bun start` need Bun on PATH to write the directory.
 At boot the bundled directory's packages are admitted before the operator's (`LIBREDB_PROVIDERS_DIR`), each directory's in package-name order, under the same admission and catalog rules.

@@ -146,9 +146,10 @@ function scriptRule(
 
 /**
  * The host defect `analyzeStatement` raises for a reading of engine `id` that holds no grammar: the analysis serves an
- * engine whose declaration states SQL text, whose record always holds one.
+ * engine whose declaration states SQL text, whose record always holds one. The VS Code backend's query/target refuses
+ * such a reading the same way.
  */
-function noGrammarDefect(id: string): string {
+export function noGrammarDefect(id: string): string {
   return `The engine ${JSON.stringify(id)}'s reading holds no SQL grammar, so its statement cannot be analysed: a host defect, since only an engine whose declaration states SQL text is analysed.`;
 }
 

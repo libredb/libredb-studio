@@ -14,8 +14,9 @@
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches this one.
  *
  * Each directory is taken once per process (`providersDirectory`, `bundledProvidersDirectory`): at boot on a standalone server, right after Studio's
- * storage location (`src/instrumentation.ts`), and at the first reservation check where no boot runs (the published
- * package, the VS Code backend). The value is trimmed; unset, empty or blank is no providers directory; a relative
+ * storage location (`src/instrumentation.ts`); in the VS Code backend, the bundled one at its boot
+ * (`admitBundledProvidersAtBoot` in ./boot) and the operator's, which that boot never reads, at the first reservation
+ * check; and in the published package, each at the first reservation check. The value is trimmed; unset, empty or blank is no providers directory; a relative
  * value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
  * Next.js server changes into its own directory before it boots). The outcome lives on `globalThis` under a registered
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so

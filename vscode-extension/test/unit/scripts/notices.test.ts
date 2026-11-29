@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LICENSE_ALLOWLIST, LICENSE_OVERRIDES, renderNotices, VENDORED_LICENSES } from "../../../scripts/notices.mjs";
+import {
+  FIRST_PARTY_PACKAGES,
+  LICENSE_ALLOWLIST,
+  LICENSE_OVERRIDES,
+  renderNotices,
+  VENDORED_LICENSES,
+} from "../../../scripts/notices.mjs";
 
 describe("renderNotices", () => {
   let repo: string;
@@ -108,6 +114,30 @@ describe("renderNotices", () => {
   it("says so when no package is bundled", () => {
     const text = renderNotices([metafile("src/host/extension.ts", "../src/lib/types.ts")], wd);
     assert.ok(text.endsWith("No third-party package is bundled.\n"), text);
+  });
+
+  it("Studio's own provider loader is bundled with no third-party entry", () => {
+    assert.deepEqual(FIRST_PARTY_PACKAGES, ["@libredb/provider-loader"]);
+    // Installed from src/lib/provider-loader as a file: directory, with no licence file of its own.
+    addPackage("@libredb/provider-loader", "MIT", { "index.cjs": "" }, "0.1.0");
+    addPackage("zeta", "MIT", { LICENSE: "MIT text" });
+    const text = renderNotices(
+      [metafile("../node_modules/@libredb/provider-loader/index.cjs", "../node_modules/zeta/index.js")],
+      wd,
+    );
+    assert.ok(!text.includes("provider-loader"), text);
+    assert.ok(text.includes("zeta@1.2.3 (MIT)"), text);
+    // Read only from the repository's own node_modules: a copy of the name anywhere else is a third-party package.
+    const nested = join(repo, "node_modules", "zeta", "node_modules", "@libredb", "provider-loader");
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(
+      join(nested, "package.json"),
+      JSON.stringify({ name: "@libredb/provider-loader", version: "0.1.0", license: "MIT" }),
+    );
+    assert.throws(
+      () => renderNotices([metafile("../node_modules/zeta/node_modules/@libredb/provider-loader/index.cjs")], wd),
+      /@libredb\/provider-loader@0\.1\.0 has no LICENSE/,
+    );
   });
 
   it("refuses a package with no licence text, naming it", () => {

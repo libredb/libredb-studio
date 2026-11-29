@@ -305,8 +305,8 @@ describe("the Connections tree against PostgreSQL, SQL Server, MySQL and MongoDB
     opened = new OpenConnections();
     client = new BackendClient(link, new ProfileConnectionSource({ store, window, workspace }), opened);
     const index = readEngineIndex(readFileSync(join(EXTENSION_ROOT, "media", "engines", "index.json"), "utf8"));
-    icons = new EngineIcons(Uri.file(EXTENSION_ROOT), index);
     catalog = new BackendCatalog(link, () => client.servedCatalog());
+    icons = new EngineIcons(Uri.file(EXTENSION_ROOT), index, catalog);
     tree = new ConnectionsTree({ store, client, opened, link, catalog, icons, window });
     for (const fixture of ENGINES) {
       await add(fixture.connection(engineOf(fixture.service), profileId(fixture.service)));

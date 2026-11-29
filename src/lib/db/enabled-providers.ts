@@ -4,8 +4,8 @@
  * sample, which is neither seeded nor listed when the factory could never open it.
  *
  * It has two sources. A process that sets its enabled set in process (`setEnabledProviders`) reads that list: the VS
- * Code backend child sets it once at its start, from the engines its catalog serves less the channel's held-back ones
- * (vscode-extension/src/backend/main.ts). Every other process reads `LIBREDB_ENABLED_PROVIDERS`, which the web app,
+ * Code backend child sets it once at its start, after its admission installed its catalog, from the engines that
+ * catalog serves less the channel's held-back ones (`admitChannelEngines` in vscode-extension/src/backend/channel.ts). Every other process reads `LIBREDB_ENABLED_PROVIDERS`, which the web app,
  * Docker, Helm, npx and the desktop launchers leave unset. The two never meet: a set variable refuses the in-process
  * set by name, and the VS Code host forks its backend without the variable.
  *
@@ -79,7 +79,8 @@ function holder(): EnabledProvidersHolder {
 
 /**
  * Sets `engines`, served engine ids, as this process's enabled set, read by every later `readEnabledProviders`. Its one
- * caller is the VS Code backend child's entry (vscode-extension/src/backend/main.ts), once, before it serves.
+ * caller is the VS Code backend child's admission step (`admitChannelEngines` in vscode-extension/src/backend/channel.ts),
+ * once, before it serves.
  *
  * @throws {Error} A composition defect, by name: for a second call, which keeps the first list; while
  * `LIBREDB_ENABLED_PROVIDERS` is set and not blank, since two sources would disagree with no one to tell; and for an
