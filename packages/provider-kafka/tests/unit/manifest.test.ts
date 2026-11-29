@@ -63,7 +63,12 @@ describe("the manifest", () => {
 
   test("the calls offer the tree, the source, the panel the declaration's facets offer, and no transaction, maintenance or pool statistics", () => {
     expect(manifest.calls).toEqual({
-      console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "not-offered" },
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "not-offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
       objects: { tree: "offered", source: "offered" },
       maintenance: { run: "not-offered", preview: "not-offered" },
       monitoring: { panel: "offered", poolStats: "not-offered" },

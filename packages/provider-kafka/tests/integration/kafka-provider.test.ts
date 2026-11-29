@@ -16,6 +16,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type CallContext,
+  CallRefusalError,
   defineProvider,
   encodedRowBytes,
   envReader,
@@ -379,15 +380,42 @@ describe("open and close", () => {
     expect(created).toHaveLength(1);
   });
 
-  test("an open under a read-only policy is refused until the agent surface is ported", async () => {
-    const { provider, created } = served();
-    const refusal = await refusalOf(
-      provider.open(openContext({ policy: { ...POLICY, readOnly: true, sendsStatements: true } })),
-    );
-    expect(refusal).toBe(
-      "This Kafka package does not serve a read-only session yet: its agent read is not ported, so no session is opened for one.",
-    );
-    expect(created).toEqual([]);
+  test.each([true, false])(
+    "an open under a read-only policy answers a session whose source and panels are not offered, and the provider is not called for them (sendsStatements %p)",
+    async (sendsStatements) => {
+      const { provider, recorded, created } = served();
+      const opened = await provider.open(openContext({ policy: { ...POLICY, readOnly: true, sendsStatements } }));
+      expect(created).toHaveLength(1);
+      expect(opened.refine).toEqual({
+        calls: { objects: { source: "not-offered" }, monitoring: { panel: "not-offered" } },
+      });
+      const sent = recorded.calls.length;
+      const source = provider.objects?.source;
+      const panel = provider.monitoring?.panel;
+      if (source === undefined || panel === undefined) throw new Error("a facet is not served");
+      const refusals = await Promise.all(
+        [
+          source(opened.handle, { path: ["orders"], kind: "topic" }, callContext()),
+          panel(opened.handle, { panel: "overview" }, callContext()),
+          panel(opened.handle, { panel: "storage" }, callContext()),
+        ].map((call) =>
+          call.then(
+            () => undefined,
+            (thrown: unknown) => thrown,
+          ),
+        ),
+      );
+      for (const error of refusals) {
+        expect(error).toBeInstanceOf(CallRefusalError);
+        expect((error as CallRefusalError).refusals.map((refusal) => refusal.rule)).toEqual(["facet-not-offered"]);
+      }
+      expect(recorded.calls).toHaveLength(sent);
+    },
+  );
+
+  test("an open under the editor's policy answers no refinement", async () => {
+    const { provider } = served();
+    expect((await provider.open(openContext())).refine).toBeUndefined();
   });
 
   test("the egress decision changes nothing: a context that blocks private hosts opens a private broker address", async () => {

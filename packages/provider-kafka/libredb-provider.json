@@ -6,7 +6,9 @@
   "calls": {
     "console": {
       "execute": {
-        "honours": []
+        "honours": [
+          "readOnly"
+        ]
       },
       "cancel": "not-offered",
       "endScope": "not-offered",

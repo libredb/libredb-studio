@@ -14,8 +14,15 @@
  * request timeouts are the time the open has left. The egress decision is not read: a broker's address is the
  * operator's, as it always was for Kafka.
  *
- * A session opened under a read-only policy is refused until the agent's read is ported to this package, so no
- * read-only session is served the editor's surfaces.
+ * A session opened under a read-only policy is an agent-mode session, whether it is sent statements or not. Its open
+ * answers a refinement that offers no source and no panel, so neither is ever called on it, and every read it makes
+ * goes through the agent's client (`agentClient`), which holds the Metadata and ListOffsets reads alone and withholds a
+ * platform's own topics; a failure there is worded by its category alone (`kafkaAgentFailure`), never by the broker's
+ * words. On such a session opened to be sent statements, Studio sends every statement as a read-only execute: one read
+ * of the agent's closed table of metadata reads (`agent-metadata-read.ts`), refused before anything is sent when the
+ * reader refuses it, when it asks for an estimating plan or when its limit passes the row budget, and answered through
+ * the metadata-only projection the manifest's `safeguards.metadataOnly` states, refused past the byte budget. The
+ * editor's read fetches records, whose cells are stored values, so it is refused on any agent-mode session.
  *
  * The editor's read is one JSON read request, bounded by Kafka's own row limit of 500, its result byte budget and its
  * cell limit, never by the host's page, which the read does not apply. No cancel and no pool statistics: a read is
@@ -37,11 +44,23 @@ import type {
   OpenAnswer,
   OpenContext,
   ProviderImpl,
+  ReadOnlyExecute,
+  Refinement,
   SourceRequest,
   TreeAnswer,
   TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import { KafkaError, type KafkaReadClient } from "./client";
+import { providerError } from "@libredb/provider-sdk/errors";
+import {
+  isWithheldKafkaTopic,
+  KAFKA_AGENT_SENTENCES,
+  kafkaAgentFailure,
+  kafkaAgentResult,
+  readKafkaAgentStatement,
+  rowBudgetRefusal,
+  runKafkaAgentRead,
+} from "./agent-metadata-read";
+import { type KafkaAgentReadClient, KafkaError, type KafkaReadClient } from "./client";
 import { type KafkaConnectionOptions, kafkaConnectionOptions } from "./connection-options";
 import { failureDecision, thrownFailure, toThrown } from "./errors";
 import { healthFrom, overviewFrom, storageFrom } from "./monitoring";
@@ -53,9 +72,11 @@ import { toExecuteAnswer } from "./results";
 /** How a session gets its client: the real library's, or a recorded one in a test. */
 export type KafkaClientFactory = (options: KafkaConnectionOptions) => Promise<KafkaReadClient>;
 
-/** What a session holds: its client. */
+/** What a session holds: its client, and whether it was opened in agent mode. */
 export interface KafkaSession {
   readonly client: KafkaReadClient;
+  /** Opened under a read-only policy: any agent-mode session, whether it is sent statements or not. */
+  readonly agentMode: boolean;
 }
 
 /** Every read is held to the same bounds. */
@@ -65,8 +86,7 @@ const READ_LIMITS: ReadLimits = { resultByteBudget: KAFKA_RESULT_BYTE_BUDGET, ce
 const KAFKA_READ_ROW_LIMIT = 500;
 
 const EMPTY_REQUEST_MESSAGE = 'The editor is empty: write a read request such as {"topic": "orders"}';
-const READ_ONLY_REFUSAL =
-  "This Kafka package does not serve a read-only session yet: its agent read is not ported, so no session is opened for one.";
+const NO_ESTIMATE = "Kafka composes no estimating plan for the agent";
 const NO_TIME_LEFT = "The open's deadline passed before the Kafka client was built, so no broker was reached";
 
 /**
@@ -89,6 +109,15 @@ async function withinOpen<T>(probe: Promise<T>, signal: AbortSignal): Promise<T>
     if (onAbort !== undefined) signal.removeEventListener("abort", onAbort);
   }
 }
+
+/**
+ * What an agent-mode session answers narrower than the manifest's calls: no source and no panel, since an object's
+ * source holds configs, consumer group members and committed offsets, and both panels read the brokers' configs and
+ * log directories, none of which agent mode reads. Studio refuses either by name before any call.
+ */
+const AGENT_MODE_REFINEMENT: Refinement = Object.freeze<Refinement>({
+  calls: { objects: { source: "not-offered" }, monitoring: { panel: "not-offered" } },
+});
 
 /** The session's client as one call sees it: every read method but `close`, each held to the call's signal. */
 type CallClient = Omit<KafkaReadClient, "close">;
@@ -131,6 +160,48 @@ async function guarded<T>(
 }
 
 /**
+ * The call's client narrowed to the agent's reads: a new object holding the Metadata and ListOffsets reads alone, so no
+ * other method of the client is reachable from an agent-mode surface, whatever its type says. A platform's own topic
+ * is never named to the broker, and never answered when the broker lists it.
+ */
+function agentClient(client: CallClient): KafkaAgentReadClient {
+  const refuseWithheld = (topics: readonly string[]) => {
+    if (topics.some(isWithheldKafkaTopic)) {
+      throw thrownFailure({ kind: "query", message: KAFKA_AGENT_SENTENCES.platform });
+    }
+  };
+  return {
+    metadata: async (topics) => {
+      refuseWithheld(topics ?? []);
+      const answer = await client.metadata(topics);
+      return { ...answer, topics: answer.topics.filter((topic) => !isWithheldKafkaTopic(topic.name)) };
+    },
+    listTopics: async () => (await client.listTopics()).filter((name) => !isWithheldKafkaTopic(name)),
+    offsets: async (topic, at) => {
+      refuseWithheld([topic]);
+      return client.offsets(topic, at);
+    },
+  };
+}
+
+/**
+ * One agent-mode call over the agent's client, stopped at the call's signal as `guarded` is, whose failure is worded
+ * by its category alone, its time the call's: its deadline less the moment it started.
+ */
+async function agentGuarded<T>(
+  session: KafkaSession,
+  ctx: CallContext,
+  operation: (client: KafkaAgentReadClient) => Promise<T>,
+): Promise<T> {
+  const started = Date.now();
+  try {
+    return await step(ctx.signal, () => operation(agentClient(callClient(session.client, ctx.signal))));
+  } catch (error) {
+    throw kafkaAgentFailure(error, ctx.deadline - started) ?? error;
+  }
+}
+
+/**
  * The log dirs of every listed topic, or undefined where the principal may not read them: a principal without
  * Describe on the cluster is refused them, and the panels then say N/A rather than fail. Only that refusal: any other
  * failure is a real one and propagates.
@@ -156,7 +227,6 @@ async function readBrokerConfigs(client: CallClient, nodeId: number) {
 }
 
 async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise<OpenAnswer<KafkaSession>> {
-  if (ctx.policy.readOnly) throw new Error(READ_ONLY_REFUSAL);
   const budgetMs = ctx.deadline - Date.now();
   if (budgetMs <= 0) throw thrownFailure({ kind: "timeout", message: NO_TIME_LEFT });
   let options: KafkaConnectionOptions;
@@ -188,10 +258,37 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
     }
     throw error;
   }
-  return { handle: { client } };
+  const agentMode = ctx.policy.readOnly;
+  return { handle: { client, agentMode }, ...(agentMode ? { refine: AGENT_MODE_REFINEMENT } : {}) };
+}
+
+/**
+ * One read of the agent's closed table, in the order the agent's read always ran: an estimating plan, the reader's
+ * refusal and a limit past the row budget are refused before anything is sent; then the read runs over the agent's
+ * client under the call's signal, and its answer is the metadata-only projection, refused past the byte budget. Studio
+ * sends a read-only execute only to a session opened with `policy.readOnly` and `policy.sendsStatements` both true.
+ */
+async function readOnlyExecute(
+  session: KafkaSession,
+  statement: string,
+  readOnly: ReadOnlyExecute,
+  ctx: CallContext,
+): Promise<ExecuteAnswer> {
+  if (readOnly.mode !== undefined && readOnly.mode !== "execute") {
+    throw providerError("refused-before-send", { message: NO_ESTIMATE, outcome: "not-sent" });
+  }
+  const reading = readKafkaAgentStatement(statement);
+  if (!reading.ok) throw providerError("refused-before-send", { message: reading.message, outcome: "not-sent" });
+  if (reading.plan.limit > readOnly.budget.maxRows) throw rowBudgetRefusal(reading.plan.limit, readOnly.budget.maxRows);
+  const started = Date.now();
+  return agentGuarded(session, ctx, async (client) => {
+    const answer = await runKafkaAgentRead(client, reading.plan);
+    return kafkaAgentResult(answer, readOnly.budget, Date.now() - started);
+  });
 }
 
 async function execute(session: KafkaSession, request: ExecuteRequest, ctx: CallContext): Promise<ExecuteAnswer> {
+  if (request.readOnly !== undefined) return readOnlyExecute(session, request.statement, request.readOnly, ctx);
   // Empty text is the provider's refusal, before anything else.
   if (request.statement.trim() === "") {
     throw thrownFailure({ kind: "query", message: EMPTY_REQUEST_MESSAGE });
