@@ -14,10 +14,14 @@ import {
 import { PG } from "../../fakes/profiles";
 import { MarkdownString, ThemeIcon, TreeItemCollapsibleState, Uri } from "../../fakes/vscode";
 
-const icons = new EngineIcons(Uri.file("/ext"), {
-  postgres: { label: "PostgreSQL" },
-  mongodb: { label: "MongoDB" },
-});
+const icons = new EngineIcons(
+  Uri.file("/ext"),
+  {
+    postgres: { label: "PostgreSQL" },
+    mongodb: { label: "MongoDB" },
+  },
+  { current: () => undefined },
+);
 
 const TABLE: ObjectKindSpec = {
   id: "table",

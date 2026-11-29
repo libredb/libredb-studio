@@ -91,6 +91,6 @@ describe("engine-icons", () => {
     const dir = freshDir();
     writeShippedEngineIcons(dir);
     const index = readEngineIndex(readFileSync(join(dir, "media", "engines", "index.json"), "utf8"));
-    assert.equal(new EngineIcons(Uri.file(dir), index).label("mongodb"), "MongoDB");
+    assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mongodb"), "MongoDB");
   });
 });
