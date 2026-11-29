@@ -755,7 +755,7 @@ describe("one engine record for every engine", () => {
   });
 
   test("a package engine offers the key scan exactly where its package offers objects.keyScan", () => {
-    /** A package of the engine `id` that offers objects.keyScan with MQTT's walk shape where `walks`, admitted. */
+    /** A package of the engine `id` that offers objects.keyScan with a decimal-cursor prefix walk where `walks`, admitted. */
     const packageOf = (name: string, id: string, walks: boolean, honours: readonly string[] = []) => {
       const raw = rawManifest(id);
       const calls = raw.calls as Record<string, Record<string, unknown>>;

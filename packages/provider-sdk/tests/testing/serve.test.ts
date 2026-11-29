@@ -144,7 +144,7 @@ function objectModel(): Json {
   };
 }
 
-/** MQTT's key scan shape: pages of up to 10,000 keys under a `/` separator, a decimal cursor and a prefix pattern. */
+/** A key scan shape: pages of up to 10,000 keys under a `/` separator, a decimal cursor and a prefix pattern. */
 const KEY_SCAN_SHAPE = Object.freeze({
   defaultCount: 1_000,
   maxCount: 10_000,
@@ -165,7 +165,7 @@ function fixture(
     readonly transaction?: boolean;
     readonly tree?: boolean;
     readonly source?: boolean;
-    /** Whether the package offers objects.keyScan, its engine stating MQTT's walk shape; false by default. */
+    /** Whether the package offers objects.keyScan, its engine stating `KEY_SCAN_SHAPE`; false by default. */
     readonly keyScan?: boolean;
     readonly run?: boolean;
     readonly preview?: boolean;

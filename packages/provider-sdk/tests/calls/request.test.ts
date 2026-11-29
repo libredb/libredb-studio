@@ -661,7 +661,7 @@ describe("checkSourceRequest", () => {
 });
 
 describe("checkKeyScanRequest", () => {
-  /** MQTT's walk: pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
+  /** A walk of pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
   const SHAPE: KeyScanShape = {
     defaultCount: 1_000,
     maxCount: 10_000,

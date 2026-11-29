@@ -758,7 +758,7 @@ describe("sourceCall", () => {
 });
 
 describe("keyScanCall", () => {
-  /** MQTT's walk shape, as an engine's object model states it. */
+  /** A decimal-cursor prefix walk's shape, as an engine's object model states it. */
   const SHAPE: KeyScanShape = {
     defaultCount: 1_000,
     maxCount: 10_000,
