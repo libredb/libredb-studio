@@ -11,7 +11,7 @@
  * Seven checks, each of which a deliberate sabotage turns red:
  *
  *   1. RESOLVE  every markdown link in "Enforced in" and "Verified by" points at a real file
- *   2. RUN      every linked path under tests/ or e2e/ is actually executed by a runner
+ *   2. RUN      every linked path under tests/, packages/<package>/tests/ or e2e/ is actually executed by a runner
  *   3. PROVE    every "Verified by" link is itself a test - a source file or a policy document
  *               does not count, no matter how real it is (0.4 and 0.5 shipped this exact gap)
  *   4. ACCOUNT  every tests/security/*.test.ts(x) file is named by at least one row
@@ -230,7 +230,9 @@ export function linkTargets(cell) {
  * claim a "Verified by" cell makes.
  */
 export function isExecuted(target, { discoveredTests, playwrightConfig, requireTest = false }) {
-  if (!target.startsWith("tests/") && !target.startsWith("e2e/")) {
+  // A workspace package's tests/ directory is a test path too: the runner runs every packages/*/tests file.
+  const testPath = target.startsWith("tests/") || /^packages\/[^/]+\/tests\//.test(target);
+  if (!testPath && !target.startsWith("e2e/")) {
     return requireTest ? { executed: false, reason: "not a test" } : { executed: true, reason: "not a test path" };
   }
   if (target.startsWith("e2e/")) {

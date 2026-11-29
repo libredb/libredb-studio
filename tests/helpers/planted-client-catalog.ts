@@ -16,7 +16,11 @@ import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-ca
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
-import { admittedFor, admittedManifest, type EditableEngine } from "./package-catalog";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { admittedFor, admittedManifest, type EditableEngine, VALIDATOR } from "./package-catalog";
+import { publishedPackageRegisterRows } from "./published-engines";
+import { bundledProviderPackages } from "../../scripts/bundled-providers";
 
 /** The code a planted refused package is refused with. */
 export const PLANTED_REFUSAL_CODE = "PROVIDER_LOAD_FAILED";
@@ -151,4 +155,41 @@ export function withAgentRail(
     engines: granted.engines.map((engine) => (engine.id === id ? { ...engine, agentRail } : engine)),
     unavailable: granted.unavailable,
   };
+}
+
+/**
+ * The published server catalog: the bundled engines, then each package `distribution/bundled-providers.json` lists,
+ * admitted from its committed manifest under the name, version and digest of its register row, as every server channel
+ * composes them. Only data is read: the manifest and the register, never the package's code.
+ *
+ * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
+ */
+export function publishedServerCatalog(): ServerCatalog {
+  const root = path.resolve(import.meta.dir, "..", "..");
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  const rows = publishedPackageRegisterRows(root);
+  const admitted = listed.packages.map((directory) => {
+    const raw = JSON.parse(readFileSync(path.join(root, ...directory.split("/"), "libredb-provider.json"), "utf8"));
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals)}`);
+    const row = rows.find(({ engine }) => engine === verdict.manifest.engines[0]?.id);
+    if (row === undefined) throw new Error(`${directory} has no register row`);
+    return admittedFor(row.package.name, verdict.manifest, {
+      version: row.package.version,
+      digest: row.package.digest,
+    });
+  });
+  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER);
+}
+
+/** The browser's copy of {@link publishedServerCatalog}'s client catalog, as GET /api/engines answers it. */
+export function publishedClientCatalog(): ClientCatalog {
+  const server = publishedServerCatalog();
+  return JSON.parse(
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      "published client catalog",
+    ),
+  );
 }

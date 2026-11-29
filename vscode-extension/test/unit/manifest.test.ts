@@ -171,7 +171,18 @@ describe("the manifest", () => {
   it("lists 29 distinct enabled engines' labels as keywords, then SQL: the Marketplace takes at most 30", () => {
     // The keywords are search terms, kept by hand: the engines a person searches the Marketplace for, in no order the
     // connection picker states (its order is by display name, and would drop SQLite, SQL Server and Redis here).
-    const labels = new Set(ENABLED.map((type) => CONNECTION_FORM[type as keyof typeof CONNECTION_FORM].label));
+    // An engine of a provider package distribution/bundled-providers.json lists is published on every channel, named by
+    // its manifest's displayName; the extension's backend serves those packages from the change that bundles them in
+    // the VSIX (m6-10), so until then a keyword may name one the backend does not yet serve.
+    const bundled = (read("../distribution/bundled-providers.json").packages as string[]).flatMap((directory) =>
+      (read(`../${directory}/libredb-provider.json`).engines as { displayName: string }[]).map(
+        (engine) => engine.displayName,
+      ),
+    );
+    const labels = new Set([
+      ...ENABLED.map((type) => CONNECTION_FORM[type as keyof typeof CONNECTION_FORM].label),
+      ...bundled,
+    ]);
     const engines = manifest.keywords.slice(0, -1) as string[];
     assert.equal(engines.length, 29);
     assert.equal(new Set(engines).size, 29);

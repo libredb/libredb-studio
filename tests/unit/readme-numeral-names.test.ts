@@ -31,7 +31,7 @@ import { join } from "node:path";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { publishedExternalEngines } from "../helpers/published-engines";
+import { publishedExternalEngines, publishedPackageRegisterRows } from "../helpers/published-engines";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -96,10 +96,20 @@ const namedIn = (line: string): readonly string[] => ENGINE_NAMES.filter((name) 
  */
 const FLEET_LIST_THRESHOLD = 28;
 
-/** The agent-mode engines as the READMEs write them; LibreDB is not an external engine, so it is not one of them. */
-const AGENT_ENGINE_NAMES = AGENT_EXECUTION.filter((type) =>
-  (EXTERNAL_DATABASE_TYPES as readonly string[]).includes(type),
-).map((type) => getDBConfig(type).label.replace(/^Apache /, ""));
+/**
+ * The agent-mode engines as the READMEs write them: the published external engines granted agent execution, a bundled
+ * engine by its legacy row and a listed provider package's engine by its register row. LibreDB is not an external
+ * engine, so it is not one of them.
+ */
+const AGENT_ENGINE_NAMES = [
+  ...AGENT_EXECUTION.filter((type) => (EXTERNAL_DATABASE_TYPES as readonly string[]).includes(type)).map((type) =>
+    getDBConfig(type).label.replace(/^Apache /, ""),
+  ),
+  ...publishedPackageRegisterRows()
+    .filter(({ grants }) => grants.agentExecution)
+    .flatMap(({ engine }) => publishedExternalEngines().filter(({ type }) => type === engine))
+    .map(({ name }) => name.replace(/^Apache /, "")),
+];
 
 /** Read through `namedIn` too, so a name that holds another (InfluxDB in InfluxDB 3) is counted the same way. */
 const AGENT_NAMED = namedIn(AGENT_ENGINE_NAMES.join(", "));

@@ -1,12 +1,12 @@
 /**
- * Drift guard for the types `docs/SEED_CONNECTIONS.md` names: every shipped type a seed may carry, and every engine
- * whose connection form offers `allowInsecureAuth`.
+ * Drift guard for the types `docs/SEED_CONNECTIONS.md` names: every published type a seed may carry (a bundled engine
+ * or a listed provider package's), and every engine whose connection form offers `allowInsecureAuth`.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { publishedEngineIds } from "../helpers/published-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
@@ -17,13 +17,13 @@ describe("docs/SEED_CONNECTIONS.md names every type a seed may carry", () => {
   test("the connections[].type row lists exactly the shipped types", () => {
     const row = SEED.split("\n").find((line) => line.startsWith("| `connections[].type` |"));
     const listed = (row?.match(/`[a-z0-9]+`/g) ?? []).map((cell) => cell.slice(1, -1)).sort();
-    expect(listed).toEqual([...SHIPPED_DATABASE_TYPES].sort());
+    expect(listed).toEqual([...publishedEngineIds()].sort());
   });
 
   test("the example's Required comment lists exactly the shipped types", () => {
     const line = SEED.split("\n").find((candidate) => candidate.includes("# Required: postgres|"));
     const listed = (line?.split("# Required: ")[1] ?? "").trim().split("|").sort();
-    expect(listed).toEqual([...SHIPPED_DATABASE_TYPES].sort());
+    expect(listed).toEqual([...publishedEngineIds()].sort());
   });
 });
 
