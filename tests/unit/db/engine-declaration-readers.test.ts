@@ -492,12 +492,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the check that each SQL writing function name a package's declaration states is one of Studio's shared SQL writing functions at its slot, the SDK's vocabulary, which admission runs",
   },
   {
-    path: "src/lib/seed/types.ts",
-    members: ["id"],
-    reason:
-      "the type of a seed connection the schema admitted, the bundled engines' ids, `BundledEngineId`, read as a type only",
-  },
-  {
     path: "src/lib/sql/read-query-forms.ts",
     members: ["id"],
     reason:
