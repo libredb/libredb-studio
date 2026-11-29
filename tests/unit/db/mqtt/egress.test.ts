@@ -10,6 +10,8 @@
  * Through an SSH tunnel the socket dials the local forward, a loopback address, and the rule is checked against that
  * address, as the shared node transport checks it: refused with a blocking decision, reached with an allowing one.
  *
+ * A provider built without an egress decision is built, and its dial is refused by name before any socket opens.
+ *
  * The resolver is mocked, because no real name answers a link-local or a private address, and `node:net`'s `connect`
  * is wrapped to record what the dial asked for. Every dial still opens a real socket, except the one to the public
  * answer, which runs the installed lookup and stops there, so no test sends a packet off this machine. The test runner
@@ -77,7 +79,7 @@ mock.module("node:net", () => ({
 }));
 
 const { DatabaseConfigError } = await import("@/lib/db/errors");
-const { BLOCKED_HOST, LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");
+const { BLOCKED_HOST, EGRESS_DECISION_MISSING, LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");
 const { readTopics } = await import("@/lib/db/providers/keyvalue/mqtt/session");
 const { MqttProvider } = await import("@/lib/db/providers/keyvalue/mqtt/index");
 const { TUNNEL_FAR_END } = await import("@/lib/types");
@@ -222,4 +224,28 @@ describe("through an SSH tunnel, the rule is checked against the local forward t
     expect(forward.accepted()).toBe(1);
     expect(dials[0]?.lookup).toBeDefined();
   }, 30_000);
+});
+
+describe("built without an egress decision", () => {
+  test("the provider is built, and refuses to dial by name before any socket opens", async () => {
+    const broker = await listener();
+    const connection = {
+      id: "mqtt-undecided",
+      name: "mqtt-undecided",
+      type: "mqtt",
+      host: "127.0.0.1",
+      port: broker.port,
+    } as DatabaseConnection;
+    const provider = new MqttProvider(connection, {}, {});
+    expect(provider.getCapabilities().defaultPort).not.toBeUndefined();
+    const error = await provider.connect().then(
+      () => new Error("connected"),
+      (failure: Error) => failure,
+    );
+    await provider.disconnect();
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error.message).toBe(EGRESS_DECISION_MISSING);
+    expect(dials).toHaveLength(0);
+    expect(broker.accepted()).toBe(0);
+  });
 });
