@@ -21,6 +21,7 @@ import {
   mapOIDCClaimRoles,
   readRoleClaimValues,
   getPublicOrigin,
+  readOidcPublicOrigin,
 } from "@/lib/oidc";
 import { isEmailDomainAllowed, oidcUsername } from "@/lib/oidc-identity";
 import { logger } from "@/lib/logger";
@@ -70,7 +71,7 @@ export async function GET(request: Request) {
   const ip = clientAddress(request);
 
   try {
-    origin = getPublicOrigin(request, "oidc-sign-in");
+    origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
     const cookieStore = await cookies();
     const stateScope = await studioCookie(OIDC_STATE_COOKIE, getBasePath() || "/");
     const stateCookie = cookieStore.get(stateScope.name)?.value;

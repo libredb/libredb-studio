@@ -1,13 +1,15 @@
 # Reverse proxy setup
 
-Register the exact browser-facing callback URI with the identity provider, including the port and Studio base path, for example `https://studio.example.com/tools/api/auth/oidc/callback`. Set `OIDC_PUBLIC_URL=https://studio.example.com` to pin the origin for sign-in and code exchange. Leave it unset to derive the origin from each request.
+Register the exact browser-facing callback URI with the identity provider, including the port and Studio base path, for example `https://studio.example.com/tools/api/auth/oidc/callback`. Set `OIDC_PUBLIC_URL` to the HTTP(S) URL people open Studio at, including the build base path if set. For this example, use `OIDC_PUBLIC_URL=https://studio.example.com/tools`. This pins the public URL for sign-in, code exchange and logout. Leave it unset to derive the origin from each request.
+
+Next.js fills in absent `X-Forwarded-*` headers from the request Studio receives.
 
 | Header | Value at Studio | Effect when absent |
 | --- | --- | --- |
-| Host | Public hostname and optional port | Without a trusted forwarded host, redirects fall back to the request URL, which may name the backend. |
-| X-Forwarded-Host | Original public host and port | Studio uses Host. A rewritten Host can put the internal address in the callback. |
-| X-Forwarded-Proto | Browser scheme, http or https | With a trusted forwarded host Studio assumes HTTPS. With Host alone it uses the backend request scheme. A TLS terminator forwarding over HTTP can therefore produce an HTTP callback rejected by the provider. |
-| X-Forwarded-For | Client IP followed by proxy hops | Audit and rate-limit client identification falls back to X-Real-IP, then unknown. |
+| Host | Public hostname and optional port | Next.js can use the server hostname as the forwarded host, which may name the backend. |
+| X-Forwarded-Host | Original public host and port | Next.js copies Host into X-Forwarded-Host. A rewritten Host can put the internal address in the callback and cause the origin check to return 403 for browser POSTs. |
+| X-Forwarded-Proto | Browser scheme, http or https | Next.js uses the backend connection scheme. A TLS terminator forwarding over HTTP produces an HTTP callback even if X-Forwarded-Host is set, unless OIDC_PUBLIC_URL pins the public URL. |
+| X-Forwarded-For | Client IP followed by proxy hops | Next.js uses the socket peer address, so audit and rate-limit records use the proxy address. Studio does not read X-Real-IP. |
 
 Studio trusts forwarding headers by default. Restrict backend access to your proxy, accept only your public hostnames and overwrite client-supplied forwarding headers at the edge. With direct client access, set `TRUST_PROXY_HEADERS=false` to ignore forwarded host and scheme and report the client address as unknown. `TRUSTED_PROXY_HOPS` selects the client address from the right of X-Forwarded-For when each trusted proxy appends one entry. Its default of zero selects the leftmost entry.
 

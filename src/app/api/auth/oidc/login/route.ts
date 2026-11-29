@@ -1,7 +1,14 @@
 import { getBasePath, withBasePath } from "@/lib/config/base-path";
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getOIDCConfig, discoverProvider, generateAuthUrl, encryptState, getPublicOrigin } from "@/lib/oidc";
+import {
+  getOIDCConfig,
+  discoverProvider,
+  generateAuthUrl,
+  encryptState,
+  getPublicOrigin,
+  readOidcPublicOrigin,
+} from "@/lib/oidc";
 import { OIDC_STATE_COOKIE, cookieDeletion } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
 import { logger } from "@/lib/logger";
@@ -40,7 +47,7 @@ export async function GET(request: Request) {
   // is still built in exactly one place.
   let discovered = false;
   try {
-    origin = getPublicOrigin(request, "oidc-sign-in");
+    origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
     const cookieStore = await cookies();
     const marker = await studioCookie(ACCESS_REVIEW_RETRY_COOKIE, getBasePath() || "/");
 

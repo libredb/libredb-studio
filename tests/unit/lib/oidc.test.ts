@@ -54,6 +54,7 @@ const {
   exchangeCode,
   resetDiscoveryCache,
   getPublicOrigin,
+  readOidcPublicOrigin,
 } = await import("@/lib/oidc");
 import type { OIDCState } from "@/lib/oidc";
 
@@ -966,13 +967,69 @@ describe("exchangeCode", () => {
   });
 });
 
+describe("readOidcPublicOrigin", () => {
+  const keys = ["OIDC_PUBLIC_URL", "NEXT_PUBLIC_BASE_PATH"] as const;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const key of keys) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+  });
+
+  afterEach(() => {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+
+  test("treats unset and whitespace-only values as unset", () => {
+    expect(readOidcPublicOrigin()).toBeUndefined();
+    process.env.OIDC_PUBLIC_URL = "   ";
+    expect(readOidcPublicOrigin()).toBeUndefined();
+  });
+
+  test("trims whitespace and allows HTTP at the root", () => {
+    process.env.OIDC_PUBLIC_URL = "  http://studio.example:8080/  ";
+    expect(readOidcPublicOrigin()).toBe("http://studio.example:8080");
+  });
+
+  test("accepts the build base path with or without one trailing slash", () => {
+    process.env.NEXT_PUBLIC_BASE_PATH = "/tools";
+    for (const suffix of ["/tools", "/tools/"]) {
+      process.env.OIDC_PUBLIC_URL = `https://studio.example:8443${suffix}`;
+      expect(readOidcPublicOrigin()).toBe("https://studio.example:8443");
+    }
+  });
+
+  test.each([
+    "studio",
+    "ftp://studio/tools",
+    "https://user@studio/tools",
+    "https://:password@studio/tools",
+    "https://studio/tools?query=1",
+    "https://studio/tools?",
+    "https://studio/tools#fragment",
+    "https://studio/tools#",
+    "https://studio",
+    "https://studio/elsewhere",
+    "https://studio/tools//",
+  ])("refuses %s", (value) => {
+    process.env.NEXT_PUBLIC_BASE_PATH = "/tools";
+    process.env.OIDC_PUBLIC_URL = value;
+    expect(readOidcPublicOrigin).toThrow(AuthConfigError);
+  });
+});
+
 // ─── getPublicOrigin ────────────────────────────────────────────────────────
 
 describe("getPublicOrigin", () => {
   // The env-isolation pattern of tests/unit/lib/api/request-scheme.test.ts for the
   // same flag: snapshot and restore TRUST_PROXY_HEADERS around each case, and clear
   // readTrustProxyHeaders()'s warn-once latch so every case observes a fresh process.
-  const MUTATED = ["TRUST_PROXY_HEADERS", "OIDC_PUBLIC_URL"] as const;
+  const MUTATED = ["TRUST_PROXY_HEADERS"] as const;
   const envSnapshot: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -992,32 +1049,6 @@ describe("getPublicOrigin", () => {
 
   const forwardedRequest = (headers: Record<string, string> = {}) =>
     new Request("http://studio.example:3000/api/auth/oidc/login", { headers });
-
-  test("uses the configured origin before proxy headers and otherwise follows the request", () => {
-    const direct = new Request("http://studio:3000");
-    const proxied = new Request(direct, {
-      headers: { "x-forwarded-host": "proxy.example", "x-forwarded-proto": "https" },
-    });
-    delete process.env.OIDC_PUBLIC_URL;
-    process.env.TRUST_PROXY_HEADERS = "true";
-    expect(getPublicOrigin(direct, "oidc-sign-in")).toBe("http://studio:3000");
-    expect(getPublicOrigin(proxied, "oidc-sign-in")).toBe("https://proxy.example");
-    process.env.OIDC_PUBLIC_URL = "https://studio.example:8443/";
-    for (const request of [direct, proxied]) {
-      expect(getPublicOrigin(request, "oidc-sign-in")).toBe("https://studio.example:8443");
-    }
-    for (const invalid of [
-      "studio",
-      "ftp://studio",
-      "https://user@studio",
-      "https://studio/path",
-      "https://studio?",
-      "https://studio#",
-    ]) {
-      process.env.OIDC_PUBLIC_URL = invalid;
-      expect(() => getPublicOrigin(direct, "oidc-sign-in")).toThrow(AuthConfigError);
-    }
-  });
 
   test("returns origin from request URL when no forwarded headers", () => {
     const req = new Request("http://localhost:3000/api/auth/oidc/login");

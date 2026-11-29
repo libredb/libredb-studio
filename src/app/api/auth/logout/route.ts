@@ -4,7 +4,7 @@ import { getSession, logout } from "@/lib/auth";
 import { OIDC_LOGOUT_HINT_COOKIE, oidcLogoutHintCookiePath, readOidcLogoutHint } from "@/lib/config/oidc-logout-hint";
 import { cookieDeletion } from "@/lib/auth-cookies";
 import { studioCookie } from "@/lib/studio-cookie";
-import { buildLogoutUrl, getPublicOrigin } from "@/lib/oidc";
+import { buildLogoutUrl, getPublicOrigin, readOidcPublicOrigin } from "@/lib/oidc";
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { decodeJwt } from "jose";
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
     if (session) recordLogout(request, session.username);
 
     if (authProvider() === "oidc") {
-      const origin = getPublicOrigin(request);
+      const origin = readOidcPublicOrigin() ?? getPublicOrigin(request);
       const returnTo = `${origin}${withBasePath("/login")}`;
       const idTokenHint = readOidcLogoutHint() ? hintForSession(hint, session?.idpSubject) : undefined;
       const oidcLogoutUrl = await buildLogoutUrl(returnTo, idTokenHint);

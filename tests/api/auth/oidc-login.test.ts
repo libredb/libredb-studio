@@ -42,6 +42,7 @@ mock.module("@/lib/oidc", () => ({
   exchangeCode: mock(async () => ({})),
   mapOIDCRole: mock(() => "user"),
   resetDiscoveryCache: mock(() => {}),
+  readOidcPublicOrigin: () => undefined,
   getPublicOrigin: mockGetPublicOrigin,
 }));
 
