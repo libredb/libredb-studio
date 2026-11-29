@@ -55,7 +55,7 @@ export function providersDirectory(): string | null {
   const directory = directoryOf(process.env.LIBREDB_PROVIDERS_DIR);
   holder[DIRECTORY_KEY] = Object.freeze({ directory });
   if (directory === null) {
-    logger.info("No providers directory is set for this process, so no provider package is read", {
+    logger.info("No operator providers directory is set for this process, so no operator provider package is read", {
       route: "providers-directory",
     });
   } else {

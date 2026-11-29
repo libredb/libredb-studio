@@ -108,7 +108,7 @@ describe("the providers directory is taken once per process", () => {
     providersDirectory();
     expect(directoryLines()).toEqual([
       [
-        "No providers directory is set for this process, so no provider package is read",
+        "No operator providers directory is set for this process, so no operator provider package is read",
         { route: "providers-directory" },
       ],
     ]);
