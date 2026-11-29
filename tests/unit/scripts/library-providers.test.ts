@@ -222,11 +222,11 @@ describe("the library's place step", () => {
     ]);
     expect(fs.existsSync(path.join(dist, "providers", LOCK_FILE_NAME))).toBe(true);
 
-    // A second place over the same dist refuses the existing destinations by name.
-    const again = placeLibraryProviders(planted).refusals;
-    expect(again).toContain(
-      `library-providers: ${path.join(dist, "providers")}: the destination exists already; the place step runs once after tsup, which empties dist`,
-    );
+    // A second place over the same dist replaces its own destinations as a whole: tsup's clean empties dist's files
+    // and leaves their directories, and nothing but this step writes them.
+    fs.writeFileSync(path.join(dist, "providers", "stale.txt"), "left by an earlier build\n");
+    expect(placeLibraryProviders(planted).refusals).toEqual([]);
+    expect(fs.readdirSync(path.join(dist, "providers")).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
 
     // A placed lock that does not verify is refused by its package.
     const broken = root({ ...commonJs, "dist/index.mjs": "export {};\n" }, false);

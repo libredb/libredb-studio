@@ -27,9 +27,10 @@
  * `place` (`placeLibraryProviders`) copies `.lib-build/providers` to `dist/providers`, and each of
  * `LIBRARY_COMMONJS_FILES` to its place at the root of `dist/`: the provider loader and the anchor that names the
  * bundled providers directory beside it, which the library's chunks load as external files, so a process holds one
- * loader registry whichever format a host loads. It refuses by name a missing source, a missing `dist/` and an existing
- * destination, copies nothing then, and reads `dist/providers` back with the lock's own read, refusing any package
- * the read does not verify.
+ * loader registry whichever format a host loads. It refuses by name a missing source and a missing `dist/`, copying
+ * nothing then; it replaces each destination as a whole, since only this step writes them and tsup's clean, which
+ * removes dist's files, leaves their emptied directories behind; and it reads `dist/providers` back with the lock's own
+ * read, refusing any package the read does not verify.
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `stage` or `place`. It runs under Bun, since the bundled step's pack runs each package's
@@ -190,17 +191,12 @@ export function placeLibraryProviders(repositoryRoot: string): StepResult {
   }
   if (!fs.existsSync(dist)) {
     refusals.push(`${PREFIX}: ${dist}: the library's dist is missing; the place step runs after tsup`);
-  } else {
-    for (const { destination } of copies) {
-      if (fs.existsSync(destination)) {
-        refusals.push(
-          `${PREFIX}: ${destination}: the destination exists already; the place step runs once after tsup, which empties dist`,
-        );
-      }
-    }
   }
   if (refusals.length > 0) return { refusals };
-  for (const { source, destination } of copies) fs.cpSync(source, destination, { recursive: true });
+  for (const { source, destination } of copies) {
+    fs.rmSync(destination, { recursive: true, force: true });
+    fs.cpSync(source, destination, { recursive: true });
+  }
   const lock = readProvidersLock(path.join(dist, PROVIDERS), []);
   if (!lock.read) return { refusals: [`${PREFIX}: ${lock.refusal.sentence}`] };
   return {
