@@ -2,6 +2,8 @@
  * Boot admission (docs/providers/CONTRACT.md, clause C-105): the standalone server's `register()`
  * (src/instrumentation.ts) calls `admitProvidersAtBoot(moduleMcpTools)` once, after it installs the host core and before
  * governance, the banner and the samples, so the server's engine catalog is installed before any request is served.
+ * The VS Code backend's entry (vscode-extension/src/backend/main.ts) calls `admitBundledProvidersAtBoot(moduleMcpTools)`
+ * once before it serves, the same steps over Studio's bundled providers directory alone, its operator directory null.
  * `moduleMcpTools` is the module languages' MCP statement tools (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts),
  * which only the agent holds and this module does not import, so its caller hands them; step 3 hands them on to the
  * catalog's set rules.
@@ -299,10 +301,23 @@ function refuseBoot(refusal: LockRefusal, directory: DirectoryKind): false {
  * when the lock is refused as a whole. See the module's docblock.
  */
 export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
+  return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: providersDirectory() }));
+}
+
+/**
+ * The VS Code backend's boot: `admitProvidersAtBoot` over Studio's bundled providers directory alone, so it never reads
+ * `LIBREDB_PROVIDERS_DIR` nor an operator's lock. See the module's docblock.
+ */
+export async function admitBundledProvidersAtBoot(moduleMcpTools: readonly string[]): Promise<boolean> {
+  return bootOnce(moduleMcpTools, () => ({ bundled: bundledProvidersDirectory(), operator: null }));
+}
+
+/** Step 1 of the module's docblock, then steps 2 to 4 over the directories `directoriesOf` reads once the boot began. */
+async function bootOnce(moduleMcpTools: readonly string[], directoriesOf: () => BootDirectories): Promise<boolean> {
   if (serverCatalogInstalled()) return true;
   beginServerCatalogBoot();
   try {
-    return await admitAndInstall(moduleMcpTools);
+    return await admitAndInstall(moduleMcpTools, directoriesOf());
   } catch (error) {
     endServerCatalogBootUnfinished();
     throw error;
@@ -310,8 +325,7 @@ export async function admitProvidersAtBoot(moduleMcpTools: readonly string[]): P
 }
 
 /** Steps 2 to 4 of the module's docblock, run once the catalog's boot has begun. */
-async function admitAndInstall(moduleMcpTools: readonly string[]): Promise<boolean> {
-  const directories: BootDirectories = { bundled: bundledProvidersDirectory(), operator: providersDirectory() };
+async function admitAndInstall(moduleMcpTools: readonly string[], directories: BootDirectories): Promise<boolean> {
   if (directories.bundled === null && directories.operator === null) {
     installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
     return true;
