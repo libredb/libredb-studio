@@ -143,8 +143,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * The whole test, the tunnel, the open, the connect, the test-only checks, the health read and the close of a
  * package's session, answers within its engine's connect budget from `now` (`packageConnectBudget`,
  * src/lib/provider-host/open-context.ts; clause C-56). Every step that differs between engines reads the record:
- * - the SSH tunnel, where the record offers one (`offers.sshTunnel`): the test runs inside a one-shot tunnel scope
- *   (`withOneShotTunnel` in src/lib/db/factory.ts), else on the connection itself;
+ * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a legacy engine's or a granted package
+ *   engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
+ *   on the connection itself;
  * - the borrow of a handle already holding the connection's file, where the record grants a single-writer file
  *   (`grants.singleWriterFile`);
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open

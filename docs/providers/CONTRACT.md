@@ -1245,13 +1245,13 @@ An admitted package's engine is served by every request, its session opening thr
 An admitted package's engine opens through the package's own `open`, never through a legacy provider, and `open` receives only the context core builds from the connection, the server catalog's record of the engine and the caller's execution context:
 
 - the engine's id and the connection's id, and the seed's id where the connection is an operator's seed;
-- for each field the declaration names, the connection's own value where it sets one, and no other field, no SSH tunnel and no agent credential;
+- for each field the declaration names, the connection's own value where it sets one, and no other field and no agent credential; where core opened the connection's SSH tunnel, `host` and `port` are the tunnel's local end, whatever fields the declaration names, and `tunnelFarEnd` the address it forwards to;
 - the connection's TLS settings, for a mode the declaration lists;
 - core's egress decision, and the socket egress service of every call (`socketEgress`), through which a package resolves each host it dials, so that its socket is handed only an address core's rule admits; core's trust material where the declaration reads it, an empty list otherwise;
 - the open policy, core's pool defaults, the owner's share or the metadata session's smaller pool (C-66), and a deadline of the open's start plus the engine's connect budget (M-51);
 - the package's declared environment (M-22), which every later call of the session is given too.
 
-Before `open` is called, core refuses by name, never by value and with outcome not-sent, a connection it cannot hand a package whole, among them a field value outside the contract's value forms, a `host` that is not a host name or an IP address, a `port` that is not an integer from 1 to 65535, a TLS mode the declaration does not list, a field the declaration refuses, a required secret left blank, an SSH tunnel that is on, a host path field, a read-only connection, a claim its grants leave refused, and a connection or an execution context that is not plain data.
+Before `open` is called, core refuses by name, never by value and with outcome not-sent, a connection it cannot hand a package whole, among them a field value outside the contract's value forms, a `host` that is not a host name or an IP address, a `port` that is not an integer from 1 to 65535, a TLS mode the declaration does not list, a field the declaration refuses, a required secret left blank, an SSH tunnel that is on for an engine whose declaration or grant refuses one, with that refusal's sentence, a host path field, a read-only connection, a claim its grants leave refused, and a connection or an execution context that is not plain data.
 An answer with no handle is the package's defect, a widening refinement (C-10) is refused with the handle closed under a cleanup context (C-47), and a handle answered after the open's deadline or stop is closed and never used.
 
 ### C-111 (normative): Core calls a package's session only for what it offers

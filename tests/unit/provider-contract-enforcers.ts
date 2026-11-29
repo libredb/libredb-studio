@@ -3694,6 +3694,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements",
         "the open context carries the seed's id exactly where the connection is the operator's seed of that id",
         "the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error",
+        "a tunnelled package open is handed the local end and the far end, never the record's address as the far end",
       ],
       "tests/isolated/open-engine.test.ts": [
         "a package record's opened session carries the socket egress service its open was handed, and openedSession keeps it",
@@ -3712,9 +3713,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an open refused at its start calls nothing",
         "a cleanup close of a handle Studio does not admit, and a teardown, are handed the socket egress service of the session's open",
       ],
-      "tests/api/db/test-connection-package-engine.test.ts": ["the open checks refuse before the budget starts"],
+      "tests/api/db/test-connection-package-engine.test.ts": [
+        "the open checks refuse before the budget starts",
+        "Test Connection opens a granted package engine through its tunnel and closes it",
+      ],
       "tests/unit/lib/db/open-check.test.ts": [
         "a package's host and port are checked before its open, by name and not-sent",
+        "a package engine whose declaration offers a tunnel and whose grant leaves it offered is not refused for a tunnel that is on",
+      ],
+      "tests/security/provider-tunnel-decisions.test.ts": [
+        "a package engine's tunnel is opened, keyed, released and closed by core as a legacy engine's is",
       ],
     },
   },
