@@ -19,7 +19,6 @@ import { legacyRegisterTable } from "../../../helpers/legacy-register";
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
 const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "kafka",
   "rabbitmq",
   "bigquery",
   "snowflake",
@@ -227,15 +226,13 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     },
   );
 
-  test("the row refuses kafka, rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
+  test("the row refuses rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
     const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
     expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });
 
   test("each refused engine's sentence is written out here as users read it", () => {
     expect(sshTunnel).toMatchObject({
-      kafka:
-        "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
       rabbitmq:
         "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
       cassandra:

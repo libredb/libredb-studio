@@ -248,7 +248,9 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
     expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
-    expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(true);
+    // No legacy record states a language confirmation since Kafka, the one engine whose declaration did, moved into its
+    // provider package; a package record's confirmation part is read in the test after this one.
+    expect(clients.some(({ languageConfirmation }) => languageConfirmation !== null)).toBe(false);
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
@@ -360,8 +362,9 @@ describe("client engine facts", () => {
       declared === null ? [] : sentencesOf(declared.agent),
     );
     const sentences = [...planted, ...bundled];
-    // Vacuity: a bundled language and the planted one each state agent sentences.
-    expect(bundled.length).toBeGreaterThan(0);
+    // Vacuity: the planted language states agent sentences. No bundled declaration states a language as data since
+    // Kafka, the one engine that did, moved into its provider package.
+    expect(bundled).toEqual([]);
     expect(planted.length).toBeGreaterThan(0);
     expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
     for (const [id, { client }] of catalog.engines) {

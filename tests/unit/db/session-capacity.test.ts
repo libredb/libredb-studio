@@ -78,7 +78,7 @@ describe("sessionCapacity", () => {
     expect(one).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => servesOneSession[type] !== null));
     // Vacuity, by name: a record and a class that both answered nothing, or everything, would agree above.
     expect([...one].sort()).toEqual(["duckdb", "libredb", "modbus", "mqtt", "netconf", "opcua", "snmp", "sparkplug"]);
-    expect(SHIPPED_DATABASE_TYPES.length - one.length).toBe(35);
+    expect(SHIPPED_DATABASE_TYPES.length - one.length).toBe(34);
   });
 
   test("an in-memory database serves one session on every engine that opens a local file", () => {

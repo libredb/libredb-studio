@@ -25,7 +25,7 @@ describe("offersSqlExport", () => {
   });
 
   test("offers them to every shipped dialect whose record offers them", () => {
-    for (const dialect of ["libredb", "redis", "kafka", "etcd"] as const) {
+    for (const dialect of ["libredb", "redis", "etcd"] as const) {
       expect(offersSqlExport(QUERY_DIALECTS[dialect]), dialect).toBe(true);
     }
   });

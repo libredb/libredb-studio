@@ -52,7 +52,11 @@ function capabilitiesOf(model: Model): ProviderCapabilities {
  */
 function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
   const dialect = capabilities.queryDialect;
-  return dialect === undefined ? null : QUERY_DIALECTS[dialect];
+  if (dialect === undefined) return null;
+  if (!Object.hasOwn(QUERY_DIALECTS, dialect)) {
+    throw new Error(`the fixture names the dialect ${dialect}, which no bundled engine's row states`);
+  }
+  return QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS];
 }
 
 const table = { id: "table", role: "relation", label: "Table", labelPlural: "Tables", acceptsRowWrites: true } as const;

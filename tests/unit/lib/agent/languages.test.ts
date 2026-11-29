@@ -45,6 +45,7 @@ import {
   AGENT_PLAN_ESTIMATE_OPERATION,
   AGENT_WORKFLOW_VARIANTS,
   BUNDLED_CLIENT_PACKS,
+  DECLARED_AGENT_LANGUAGES,
   languageClientPack,
   projectClientPacks,
 } from "../../../helpers/bundled-agent-registry";
@@ -158,7 +159,7 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
 /** Every language id: the module languages, then each language a shipped declaration states as data. */
 const LANGUAGE_IDS: Readonly<Record<string, true>> = {
   ...MODULE_LANGUAGE_IDS,
-  [shippedDeclaredLanguage("kafkaread")]: true,
+  ...Object.fromEntries(DECLARED_AGENT_LANGUAGES.map(({ id }) => [id, true])),
 };
 
 describe("the server packs", () => {
@@ -307,7 +308,6 @@ describe("the language packs", () => {
       "mtconnectread",
       "mqttread",
       "sparkplugread",
-      "kafkaread",
     ]);
     expect(Object.isFrozen(languageToolArms())).toBe(true);
   });
@@ -470,7 +470,6 @@ describe("the prompt tables the packs hold", () => {
       "mtconnectread",
       "mqttread",
       "sparkplugread",
-      "kafkaread",
     ]);
     expect(Object.isFrozen(workflowToolRules())).toBe(true);
     for (const id of ids) {
@@ -589,7 +588,6 @@ describe("the client packs", () => {
         "mtconnectread",
         "mqttread",
         "sparkplugread",
-        "kafkaread",
       ]);
     }
   });
@@ -621,7 +619,6 @@ describe("the client packs", () => {
       mtconnectread: null,
       mqttread: null,
       sparkplugread: null,
-      kafkaread: null,
     });
   });
 
@@ -645,7 +642,9 @@ describe("the client packs", () => {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
       return data?.agent ? [{ type, name: data.name }] : [];
     });
-    expect(declaring.length).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states agent data since Kafka, the one engine that did, moved into its
+    // provider package; the loop holds the rule for the next one.
+    expect(declaring).toEqual([]);
     for (const { type, name } of declaring) {
       expect({ type, granted: grantedAgentStatementLanguage(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) }).toEqual({
         type,

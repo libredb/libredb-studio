@@ -453,10 +453,10 @@ describe("the accessor", () => {
 });
 
 describe("one engine record for every engine", () => {
-  test("with nothing installed, serverEngine answers a served record for each of the 43 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
+  test("with nothing installed, serverEngine answers a served record for each of the 42 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
     expect(serverCatalogInstalled()).toBe(false);
     const ids = declaredIds();
-    expect(ids).toHaveLength(43);
+    expect(ids).toHaveLength(42);
     const version = rootVersion();
     for (const id of ids) {
       const engine = servedRecord(id);
@@ -522,9 +522,8 @@ describe("one engine record for every engine", () => {
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
       if (projected !== null) stating += 1;
     }
-    // Vacuity: a legacy engine states data, and most state none.
-    expect(stating).toBeGreaterThan(0);
-    expect(stating).toBeLessThan(LEGACY_ENGINES.size);
+    // No legacy engine states data since Kafka, the one engine whose declaration did, moved into its provider package.
+    expect(stating).toBe(0);
 
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
@@ -1602,7 +1601,9 @@ describe("the set rules", () => {
     const bundledTools = [...LEGACY_ENGINES.values()].flatMap(
       (record) => record.statementLanguageData?.agent?.mcp?.tool ?? [],
     );
-    expect(bundledTools.length).toBeGreaterThan(0);
+    // An empty set: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
+    // its provider package; the loop holds the rule for the next one.
+    expect(bundledTools).toEqual([]);
     for (const bundled of bundledTools) {
       const claimant = languagePackage("acme-bundled", "acmebundled", acmereadData(generatedLanguage(), bundled));
       expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), bundled).toEqual([

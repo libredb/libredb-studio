@@ -65,7 +65,7 @@ import type {
   WorkloadProfileReading,
 } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import {
   answersProse,
   callsTool,
@@ -162,7 +162,7 @@ function providerDouble(
 
 /** The engine's provider, built unconnected, for its declarations alone. */
 async function declarationsOf(engine: DatabaseType) {
-  const declared = await createDatabaseProvider(CENSUS_CONNECTION[engine]);
+  const declared = await createDatabaseProvider(censusConnection(engine));
   const capabilities = declared.getCapabilities();
   const [listed] = capabilities.objectKinds ?? [];
   if (listed === undefined) throw new Error(`${engine} declares no object kind to list`);
@@ -191,7 +191,7 @@ async function drive(
   answers: DoubleAnswers = {},
 ): Promise<Drive> {
   forgetHeldSnapshots();
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const { capabilities, labels, listedKind } = await declarationsOf(engine);
   const provider = providerDouble(engine, capabilities, listedKind, answers);
   const availability = workflowAvailability(mode, workflowType, legacyAgentEngine(engine));
@@ -607,7 +607,7 @@ async function toolContext(
   workflowType: AgentRunWorkflowType,
   answers: DoubleAnswers = {},
 ): Promise<AgentToolContext> {
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const { capabilities, labels, listedKind } = await declarationsOf(engine);
   const provider = providerDouble(engine, capabilities, listedKind, answers);
   const language = engine === SQL_ENGINE ? "sql" : LANGUAGE[engine as keyof typeof LANGUAGE];

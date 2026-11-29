@@ -223,8 +223,9 @@ describe("the server's declared language registries", () => {
       expect(Object.keys(languageToolArms())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
       expect(Object.keys(agentLanguageMcpFacets())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
     };
-    // Vacuity: the bundled declarations state an agent language.
-    expect(DECLARED_AGENT_LANGUAGES.length).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states an agent language since Kafka, the one engine that did, moved into its
+    // provider package; the census holds the rule for the next one.
+    expect(DECLARED_AGENT_LANGUAGES).toEqual([]);
     census();
     installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
     census();

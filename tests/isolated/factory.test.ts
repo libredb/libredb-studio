@@ -1430,19 +1430,6 @@ describe("createDatabaseProvider", () => {
     expect((await createDatabaseProvider(conn)).type).toBe("influxdb3");
   });
 
-  test('creates provider for type "kafka"', async () => {
-    // No `database`: one connection is one cluster. The constructor validates nothing and opens
-    // nothing, since the connection's rules run in connect() before any client exists, so the
-    // provider is built, and declares its language and dialect, with no broker running.
-    const conn = makeConnection("kafka", { port: 9092, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("kafka");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("kafka");
-    expect(provider.isConnected()).toBe(false);
-  });
-
   test('creates provider for type "etcd"', async () => {
     // No `database`: one connection is one cluster. The constructor validates nothing and opens nothing, the
     // connection's rules running in connect() before any client exists (#1089 3.1), so the provider is built,
@@ -1742,7 +1729,6 @@ describe("createDatabaseProvider", () => {
       "db2",
       "druid",
       "elasticsearch",
-      "kafka",
       "libredb",
       "libsql",
       // No cancel either, and for a reason of its own: a read is one exchange at a time on a

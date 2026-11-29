@@ -34,7 +34,7 @@ import {
   type WithAdmittedFile,
   type WithAdmittedHostPaths,
 } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
@@ -399,7 +399,7 @@ describe("core decides the file a local-file connection opens (FND-2 slice 3)", 
     const holders: string[] = [];
     for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
       // oxlint-disable-next-line no-await-in-loop -- one build at a time, each read before the next.
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const file = admitted(provider.config);
       if (file === undefined) continue;
       holders.push(type);
@@ -552,7 +552,7 @@ describe("core admits OPC UA's certificate and key paths like a database file", 
     for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
       // oxlint-disable-next-line no-await-in-loop -- one build at a time, each read before the next.
       const provider = await createDatabaseProvider({
-        ...CENSUS_CONNECTION[type],
+        ...censusConnection(type),
         clientCertificatePath: "census-c.pem",
         clientPrivateKeyPath: "census-k.pem",
       });

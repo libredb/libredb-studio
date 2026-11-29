@@ -28,7 +28,6 @@ const REFUSED: DatabaseType[] = [
   "elasticsearch",
   "opensearch",
   "prometheus",
-  "kafka",
   "etcd",
   "neo4j",
   "milvus",

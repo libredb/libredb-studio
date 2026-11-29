@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
@@ -9,7 +10,6 @@ import {
   type ProviderCapabilities,
   type ProviderLabels,
 } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 
 /**
@@ -74,7 +74,7 @@ function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels):
 const NONE: SurfaceRow = { tabs: "", tree: "", outsideMaintenanceType: "" };
 
 /** R46 C3's measured table, one row per shipped type-id. */
-const EXPECTED: Readonly<Record<DatabaseType, SurfaceRow>> = {
+const EXPECTED: Readonly<Record<BundledEngineId, SurfaceRow>> = {
   postgres: { tabs: "analyze,vacuum,reindex", tree: "analyze+vacuum(vacuum)", outsideMaintenanceType: "" },
   mysql: { tabs: "analyze,optimize,check", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
   sqlite: { tabs: "analyze,reindex", tree: "analyze", outsideMaintenanceType: "" },
@@ -92,7 +92,6 @@ const EXPECTED: Readonly<Record<DatabaseType, SurfaceRow>> = {
   couchbase: { tabs: "analyze,reindex", tree: "analyze", outsideMaintenanceType: "" },
   redis: NONE,
   prometheus: NONE,
-  kafka: NONE,
   etcd: NONE,
   neo4j: NONE,
   milvus: { tabs: "", tree: "", outsideMaintenanceType: "load,release" },

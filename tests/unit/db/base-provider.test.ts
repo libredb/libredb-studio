@@ -1020,10 +1020,6 @@ describe("offersColumnProfiling", () => {
     expect(
       offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
     ).toBe(false);
-    // A Kafka read request is JSON of this product's own schema (#1088), no MongoDB document either.
-    expect(
-      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }), QUERY_DIALECTS.kafka),
-    ).toBe(false);
     // An etcd command is a line of etcdctl's (#1089), no MongoDB document either.
     expect(
       offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }), QUERY_DIALECTS.etcd),
@@ -1075,20 +1071,6 @@ describe("offersCodeGeneration", () => {
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "promql" }), null)).toBe(false);
     // The control: the same declaration in SQL.
     expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
-  });
-
-  test("Kafka is not offered it: a topic's columns are a read result's shape, which the models reject (#1088)", () => {
-    // The models type `timestamp` as a Date where a read answers an ISO string, and `value` as a
-    // record where a read answers text, base64 or a Confluent label (#1088, section 3.3).
-    expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }), QUERY_DIALECTS.kafka),
-    ).toBe(false);
-    // The controls: the same language with the dialect removed, and with another JSON dialect, which
-    // keeps it, so the refusal is Kafka's own arm and not the dialect rule of the profiling gate.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
-    expect(
-      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
-    ).toBe(true);
   });
 
   test("etcd is not offered it: a key-prefix group's columns are a get row's fixed shape, no stored record (#1089)", () => {

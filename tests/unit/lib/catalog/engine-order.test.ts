@@ -76,8 +76,8 @@ describe("inPickerOrder", () => {
     expect(ordered[0]?.client.displayName).toBe("Apache Cassandra");
     expect(ordered.at(-1)?.id).toBe("libredb");
     const locations = ordered.map((engine) => engine.client.location);
-    expect(locations.filter((location) => location === "external")).toHaveLength(42);
-    expect(locations.slice(42)).toEqual(["embedded"]);
+    expect(locations.filter((location) => location === "external")).toHaveLength(41);
+    expect(locations.slice(41)).toEqual(["embedded"]);
   });
 
   test("the order loads nothing", () => {

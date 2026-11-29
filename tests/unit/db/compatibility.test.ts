@@ -29,7 +29,7 @@ import type { DatabaseType } from "@/lib/types";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -531,9 +531,9 @@ describe("wire-compatibility registry", () => {
     // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
     // assertions around this test say how the counts relate.
     expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      43, 42, 27,
+      42, 41, 27,
     ]);
-    expect(connectableProductCount()).toBe(69);
+    expect(connectableProductCount()).toBe(68);
   });
 
   test("the Weaviate row of each record (#1566)", () => {
@@ -754,11 +754,11 @@ describe("the legacy rows' host path fields", () => {
  * refusal is about the database is shown by building the same census connection with its database, which must work.
  */
 async function reportsCatalogSessionsWithoutDatabase(type: DatabaseType): Promise<boolean> {
-  const withoutDatabase = { ...CENSUS_CONNECTION[type], database: undefined, connectionString: undefined };
+  const withoutDatabase = { ...censusConnection(type), database: undefined, connectionString: undefined };
   try {
     return (await createDatabaseProvider(withoutDatabase)).getCapabilities().catalogSessions === true;
   } catch {
-    await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    await createDatabaseProvider(censusConnection(type));
     return false;
   }
 }

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { namedList } from "@/lib/agent/engine-support";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 
@@ -82,6 +83,11 @@ function parseFactoryDispatch(): Map<DatabaseType, { exportName: string; specifi
 
 const databaseTypes = parseDatabaseTypes();
 const dispatch = parseFactoryDispatch();
+/**
+ * The union's members the bundled catalog serves: the published union also keeps the id of an engine a provider
+ * package now serves, which the legacy adapter opens no class for.
+ */
+const bundledTypes = databaseTypes.filter((type) => (SHIPPED_DATABASE_TYPES as readonly string[]).includes(type));
 
 /**
  * mongodb is measured like every other engine now: its module imports under the Bun this
@@ -108,8 +114,9 @@ async function hasReadOnlyPath(type: DatabaseType): Promise<boolean> {
 }
 
 describe("the agent execution review rows", () => {
-  test("the factory dispatches on exactly the DatabaseType union", () => {
-    expect([...dispatch.keys()].sort()).toEqual([...databaseTypes].sort());
+  test("the factory dispatches on exactly the DatabaseType union members the bundled catalog serves", () => {
+    expect<readonly string[]>([...SHIPPED_DATABASE_TYPES].sort()).toEqual([...bundledTypes].sort());
+    expect([...dispatch.keys()].sort()).toEqual([...bundledTypes].sort());
   });
 
   test("every listed engine is a real DatabaseType", () => {
@@ -123,8 +130,8 @@ describe("the agent execution review rows", () => {
   });
 
   test("names exactly the engines whose provider offers queryReadOnly", async () => {
-    const results = await Promise.all(databaseTypes.map(hasReadOnlyPath));
-    const measured = databaseTypes.filter((_, index) => results[index]);
+    const results = await Promise.all(bundledTypes.map(hasReadOnlyPath));
+    const measured = bundledTypes.filter((_, index) => results[index]);
     expect(measured.sort()).toEqual([...AGENT_EXECUTION].sort());
   });
 

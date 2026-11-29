@@ -1583,8 +1583,9 @@ describe("the committed declarations", () => {
     const lacking = SHIPPED_DATABASE_TYPES.filter((type) => !Object.hasOwn(declared(type), "statementLanguageData"));
 
     expect(lacking).toEqual([]);
-    // A census pin: the shipped engines whose declaration states statement language data, a set that leaves with them.
-    expect(stating).toEqual(["kafka"]);
+    // A census pin: no shipped engine's declaration states statement language data since Kafka, the one that did, moved
+    // into its provider package.
+    expect(stating).toEqual([]);
     // One generated module of the engine catalog projects the member, each engine's row the member as declared.
     const catalog = path.join(ROOT, "src/lib/db/engine-catalog");
     const generated = readdirSync(catalog).filter((file) => file.endsWith(".generated.ts"));
@@ -2968,7 +2969,7 @@ describe("the census", () => {
       count(
         (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
       ),
-    ).toBe(28);
+    ).toBe(27);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -4154,7 +4155,7 @@ describe("the census", () => {
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
     expect(Object.keys(languages).length).toBe(16);
-    expect(Object.keys(tabTypes).length).toBe(24);
+    expect(Object.keys(tabTypes).length).toBe(23);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {

@@ -23,7 +23,6 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../../../fixtures/provider-labels";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 
 /**
@@ -67,7 +66,6 @@ const OFFERED: readonly (readonly [DatabaseType, AgentRunRecord["statementLangua
   ["spark", undefined, ["health"]],
   ["duckdb", undefined, ["table-stats", "index-stats", "storage", "health"]],
   ["postgres", undefined, [...CURATED_OPERATION_KINDS]],
-  ["kafka", shippedDeclaredLanguage("kafkaread"), ["health"]],
 ];
 
 describe("the inspect_operations definition a run is offered", () => {
@@ -117,7 +115,7 @@ describe("the inspect_operations definition a run is offered", () => {
   });
 
   test("a run in another workflow is handed its variant's tools, with no inspect_operations to narrow", () => {
-    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: "kafka" });
+    const tools = selectAgentTools({ mode: "agent", workflowType: "investigation", engine: "rabbitmq" });
 
     expect(tools.map((tool) => tool.name)).not.toContain("inspect_operations");
   });
@@ -178,7 +176,6 @@ function readingHarness(engine: DatabaseType | undefined, type: DatabaseType) {
 }
 
 const REFUSED: readonly (readonly [DatabaseType, string, string])[] = [
-  ["kafka", "sessions", '"sessions" is not a reading the Apache Kafka connection offers agent mode; it offers health.'],
   ["rabbitmq", "sessions", '"sessions" is not a reading the RabbitMQ connection offers agent mode; it offers health.'],
   [
     "trino",
@@ -214,7 +211,7 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
   );
 
   test("a kind the engine offers is acquired and read", async () => {
-    const h = readingHarness("kafka", "kafka");
+    const h = readingHarness("rabbitmq", "rabbitmq");
 
     const outcome = await inspectOperationsTool(h.context, { kind: "health" });
 
@@ -232,10 +229,10 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
     expect(h.acquireProvider).toHaveBeenCalledTimes(1);
   });
 
-  test("a context without an engine on kafka asking for a kind whose panel kafka's row does not offer is refused as KIND_UNSUPPORTED_BY_PROVIDER, its member never called", async () => {
+  test("a context without an engine on rabbitmq asking for a kind whose panel rabbitmq's row does not offer is refused as KIND_UNSUPPORTED_BY_PROVIDER, its member never called", async () => {
     // A run recorded before the engine field is offered every kind, but its reading is read through the host core,
     // which refuses a panel the session's engine does not offer, so the provider's own member is never reached.
-    const h = readingHarness(undefined, "kafka");
+    const h = readingHarness(undefined, "rabbitmq");
 
     const outcome = await inspectOperationsTool(h.context, { kind: "sessions" });
 
@@ -246,7 +243,7 @@ describe("inspectOperationsTool on a run's recorded engine", () => {
   });
 
   test("a kind that is no reading at all is still refused as invalid input, before the engine is asked", async () => {
-    const h = readingHarness("kafka", "kafka");
+    const h = readingHarness("rabbitmq", "rabbitmq");
 
     const outcome = await inspectOperationsTool(h.context, { kind: "locks" });
 

@@ -381,12 +381,11 @@ describe("a code row's named operations (rowNamesAsked)", () => {
 describe("a code row deciding alone (rowDecidesAlone)", () => {
   // The rows the gate reads without its SQL keyword test in front. MongoDB and Redis keep that
   // test as a backstop; a type with no row is read by the SQL half entirely.
-  test("is true for prometheus, kafka, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
+  test("is true for prometheus, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual([
       "etcd",
       "firestore",
       "influxdb",
-      "kafka",
       "kubernetes",
       "milvus",
       "modbus",
@@ -516,9 +515,10 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const notSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type));
     expect(SHIPPED_DATABASE_TYPES.filter((type) => typeStatementLanguageRow(type) !== null)).toEqual(notSql);
     // The code table holds the rest: a type whose declaration states its language as data has its row compiled from
-    // it, and none here.
+    // it, and none here. No bundled declaration states one since Kafka, the one that did, moved into its provider
+    // package.
     const declared = notSql.filter((type) => BUNDLED_STATEMENT_LANGUAGE_DATA[type] !== null);
-    expect(declared).toEqual(["kafka"]);
+    expect(declared).toEqual([]);
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       notSql.filter((type) => !declared.includes(type)).sort(),
     );

@@ -23,7 +23,7 @@
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
  *    typed here, so a new engine is censused the day it lands. `CENSUS_CONNECTION`
  *    (`tests/helpers/census-connection.ts`, shared with both other censuses) is a
- *    `Record<DatabaseType, ...>`, so a new member of the union is a COMPILE error rather than a
+ *    `Record<BundledEngineId, ...>`, so a new bundled engine is a COMPILE error rather than a
  *    missing row.
  * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
  *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
@@ -62,12 +62,13 @@
  * written down.
  */
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds, findKind, kindHasColumns } from "@/lib/db/object-kinds";
 import type { ObjectKindSpec } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 
 /**
  * The committed expectation, transcribed from the design's per-engine declaration table, one row
@@ -83,7 +84,7 @@ import { CENSUS_CONNECTION } from "../helpers/census-connection";
  * The mysql row is the MySQL branch ONLY. MariaDB's `sequence` is asserted separately, because an
  * unconnected provider cannot show it at all.
  */
-const EXPECTED_COLUMN_KINDS: Readonly<Record<DatabaseType, readonly string[]>> = Object.freeze({
+const EXPECTED_COLUMN_KINDS: Readonly<Record<BundledEngineId, readonly string[]>> = Object.freeze({
   postgres: ["table", "view", "materialized_view", "sequence"],
   mysql: ["table", "view"],
   oracle: ["table", "view", "materialized_view"],
@@ -107,7 +108,6 @@ const EXPECTED_COLUMN_KINDS: Readonly<Record<DatabaseType, readonly string[]>> =
   prometheus: ["metric"],
   // One kind has columns: a topic, whose columns are the fixed shape of a read result (#1088
   // 4.2). Consumer groups and brokers describe none.
-  kafka: ["topic"],
   // One kind has columns: a key-prefix group, whose columns are the fixed shape of a `get` row (#1089 4.2).
   // Keys, members, leases, users and roles describe none.
   etcd: ["prefix"],
@@ -165,7 +165,7 @@ const EXPECTED_COLUMN_KINDS: Readonly<Record<DatabaseType, readonly string[]>> =
 });
 
 /** The census population: every external engine plus the embedded store. */
-const CENSUS_TYPES: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const CENSUS_TYPES: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 /**
  * The mysql row as a MariaDB server resolves it: the MySQL two plus `sequence`.
@@ -204,12 +204,12 @@ const pair = (type: DatabaseType, kind: ObjectKindSpec): string => `${type}/${ki
  * by name, which is the correct outcome: a type-id that cannot be built cannot be censused, and
  * pretending otherwise is how a provider goes missing from a count.
  */
-type CensusRow = { readonly type: DatabaseType; readonly kind: ObjectKindSpec };
+type CensusRow = { readonly type: BundledEngineId; readonly kind: ObjectKindSpec };
 
 async function censusKinds(): Promise<readonly CensusRow[]> {
   const rows: CensusRow[] = [];
   for (const type of CENSUS_TYPES) {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
   }
   return rows;
@@ -266,7 +266,7 @@ describe("the fleet census of object column declarations", () => {
     const unknown: string[] = [];
     let inspected = 0;
     for (const type of CENSUS_TYPES) {
-      const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+      const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
       for (const id of EXPECTED_COLUMN_KINDS[type]) {
         inspected += 1;
         if (findKind(capabilities, id) === undefined) unknown.push(`${type}/${id}`);
@@ -323,7 +323,7 @@ describe("the fleet census of object column declarations", () => {
     if (!rows.some((row) => row.type === "mysql" && row.kind.id === "sequence")) {
       throw new Error("the over-declaration guard never reached mysql/sequence, so it misses the MariaDB branch");
     }
-    const permitted = (type: DatabaseType, id: string): boolean =>
+    const permitted = (type: BundledEngineId, id: string): boolean =>
       EXPECTED_COLUMN_KINDS[type].includes(id) || (type === "mysql" && MARIADB_COLUMN_KINDS.includes(id));
     const unexpected = rows
       .filter((row) => kindHasColumns(row.kind) && !permitted(row.type, row.kind.id))

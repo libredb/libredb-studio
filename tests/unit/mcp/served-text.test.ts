@@ -113,7 +113,9 @@ describe("the string literals of MCP's own sources and statement facets", () => 
     // A language an engine's declaration states as data has no facet module: its texts are data, which the served
     // texts above read as MCP serves them.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    expect(dataDeclared.size).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
+    // its provider package.
+    expect([...dataDeclared]).toEqual([]);
     const declared = Object.entries(agentLanguageMcpFacets())
       .filter(([language, facet]) => facet !== null && !dataDeclared.has(language))
       .map(([language]) => `src/lib/agent/languages/${language}/mcp.ts`);

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
@@ -11,7 +12,7 @@ import { SQL_WRITING } from "@/lib/db/sql-writing";
 import type { DatabaseProvider, ProviderCapabilities, WritePath } from "@/lib/db/types";
 import { summarizeWriteReach, WRITE_PATHS } from "@/lib/db/write-reach";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 
 const writeReach = legacyRegisterTable("writeReach");
@@ -41,11 +42,11 @@ const OTHER_PASSWORD = ["not", "a", "real", "password"].join("-");
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
 /**
- * The read-only map Studio held before it was derived from the record, so deriving it changes no answer, with
- * two entries flipped since: Prometheus, once a test held its closed endpoint table to reads, and Kafka, once a test
- * held its client's API key set to reads.
+ * The read-only map Studio held before it was derived from the record, so deriving it changes no answer, with one
+ * entry flipped since: Prometheus, once a test held its closed endpoint table to reads. Kafka's entry, flipped once a
+ * test held its client's API key set to reads, left with Kafka for its provider package.
  */
-const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<DatabaseType, boolean>> = {
+const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<BundledEngineId, boolean>> = {
   postgres: false,
   bigquery: false,
   snowflake: false,
@@ -67,7 +68,6 @@ const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<DatabaseType, boolean>> = {
   couchbase: false,
   redis: false,
   prometheus: true,
-  kafka: true,
   etcd: true,
   neo4j: true,
   milvus: true,
@@ -100,7 +100,7 @@ const WRITE_METHODS = [
 ] as const;
 
 const capabilitiesOf = async (type: DatabaseType): Promise<ProviderCapabilities> =>
-  (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+  (await createDatabaseProvider(censusConnection(type))).getCapabilities();
 
 const hasMethod = (provider: DatabaseProvider, name: string): boolean =>
   typeof (provider as unknown as Record<string, unknown>)[name] === "function";
@@ -168,10 +168,10 @@ describe("the legacy rows' write reach against each provider's own declaration",
     },
   );
 
-  test("the legacy rows read 22 open, 2 guarded and 19 none", () => {
+  test("the legacy rows read 22 open, 2 guarded and 18 none", () => {
     expect(ofReach("open")).toHaveLength(22);
     expect(ofReach("guarded")).toEqual(["etcd", "milvus"]);
-    expect(ofReach("none")).toHaveLength(19);
+    expect(ofReach("none")).toHaveLength(18);
   });
 });
 

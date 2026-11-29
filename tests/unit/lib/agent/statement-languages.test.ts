@@ -74,9 +74,6 @@ import {
   rabbitreadAgentReadInput,
 } from "@/lib/db/operations/rabbitread-admission";
 import { RABBITMQ_AGENT_SENTENCES } from "@/lib/db/providers/stream/rabbitmq/agent-statement";
-import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { shippedLanguageData } from "../../../helpers/declared-language-census";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import {
   admitS3apiStatement,
   S3API_AGENT_MAX_STATEMENT_CHARS,
@@ -1095,89 +1092,6 @@ describe("the rabbitread language's server adapter and admission", () => {
   test("only the investigation and the operations workflow are offered: nothing else reads metadata alone", () => {
     expect(Object.keys(AGENT_WORKFLOW_VARIANTS.rabbitread).sort()).toEqual(["investigation", "operations"]);
     expect(AGENT_WORKFLOW_VARIANTS.rabbitread.investigation?.canAutoExecute).toBe(false);
-  });
-});
-
-describe("the kafkaread language's server adapter and admission", () => {
-  // Kafka's language is declared as data: its adapter and its descriptor are composed from its declaration's data, and
-  // its sentences are the provider reader's, which the declared form states word for word.
-  const KAFKAREAD = shippedDeclaredLanguage("kafkaread");
-  // The sentences of the request form the shipped declaration states, which the census holds equal to the reader's.
-  const KAFKAREAD_SENTENCES = (() => {
-    const form = shippedLanguageData().find(({ name }) => name === "kafkaread")?.agent?.request;
-    if (form === undefined) throw new Error("no shipped declaration states kafkaread's agent request form");
-    if (form.selector === null) throw new Error("kafkaread's declared request form names no read");
-    return { empty: form.refusals.empty.sentence, notARead: form.selector.refusal.sentence };
-  })();
-  const READ = '{"read": "offsets", "topic": "orders", "limit": 5}';
-  const MAX_STATEMENT_CHARS = 4096;
-  const fingerprintKafkaread = (text: string) => languageServer(KAFKAREAD).fingerprint(text);
-  const admitKafkareadStatement = (text: string) => languageServer(KAFKAREAD).admit?.(text);
-  const kafkareadAgentReadInput = (() => {
-    const resolution = createCanonicalOperationRegistry().resolve("kafkaread.query.read");
-    if (resolution.kind !== "resolved") throw new Error("kafkaread.query.read is not registered");
-    return resolution.descriptor.inputSchema;
-  })();
-
-  test("the fingerprint is the plan the reader sends, so one read written two ways is one identity", () => {
-    const one = fingerprintKafkaread(READ);
-    expect(fingerprintKafkaread('{"limit":5,"topic":"orders","read":"offsets"}')).toBe(one);
-    expect(fingerprintKafkaread('{"read": "offsets", "topic": "orders", "limit": 6}')).not.toBe(one);
-    expect(fingerprintKafkaread('{"read": "partitions", "topic": "orders", "limit": 5}')).not.toBe(one);
-    // A default written out is the read left out.
-    expect(fingerprintKafkaread('{"read": "topics"}')).toBe(fingerprintKafkaread('{"read": "topics", "limit": 50}'));
-  });
-
-  test("the fingerprint is total: a refused request is identified by its raw text, so it is refused again", () => {
-    const raw = '{"read": "fetch", "topic": "orders"}';
-    expect(fingerprintKafkaread(raw)).toBe(fingerprintKafkaread(raw));
-    expect(fingerprintKafkaread(raw)).toMatch(/^[0-9a-f]{64}$/);
-    expect(fingerprintKafkaread(`${raw} `)).not.toBe(fingerprintKafkaread(raw));
-  });
-
-  test("a read answers one row per topic, broker or partition, and the advice names the limit and the cursor", () => {
-    expect(AGENT_LANGUAGE_COPY[KAFKAREAD].adviceKeys).toEqual([]);
-    expect(languageServer(KAFKAREAD).rowCapAdvice(READ, "2")).toBe(
-      'Ask for at most 2 rows: a read answers one row per topic, broker or partition, up to its "limit", so write "limit": 2 or less, and read on with "after" set to the last name or id you read.',
-    );
-    expect(languageServer(KAFKAREAD).shapeAdvice).toContain("a valid read request");
-  });
-
-  test("the admission is the provider's reader, plus a length the agent's contract names", () => {
-    expect(admitKafkareadStatement(READ)).toBeNull();
-    expect(admitKafkareadStatement("")).toEqual({ code: "request", message: KAFKAREAD_SENTENCES.empty });
-    expect(admitKafkareadStatement('{"read": "fetch"}')).toEqual({
-      code: "metadata-only",
-      message: KAFKAREAD_SENTENCES.notARead,
-    });
-    const long = JSON.stringify({ read: "topics", after: "a".repeat(MAX_STATEMENT_CHARS) });
-    expect(admitKafkareadStatement(long)).toEqual({
-      code: "agent-too-large",
-      message: `The read request is longer than ${MAX_STATEMENT_CHARS} characters, the most an agent read takes: shorten it. Nothing was sent.`,
-    });
-  });
-
-  test("an ungrounded run is sent to a read it holds, and plan mode is told none of the reader's rules", () => {
-    const ungrounded = languageServerPack(KAFKAREAD).grounding.ungrounded;
-    expect(ungrounded?.("The capture failed.", { singular: "topic", plural: "topics" })).toBe(
-      'The capture failed.\nSo nothing about this cluster has been established for you: not one topic name. List the topics with run_read_query, {"read": "topics"}; answers carry names, counts and offsets only.',
-    );
-    expect(languageServerPack(KAFKAREAD).grounding.planningRules).toBeUndefined();
-    expect(languageServerPack(KAFKAREAD).grounding.omissionAdvice).toContain("by its partitions and offsets only");
-  });
-
-  test("the descriptor's input is strict, carries the request, and refuses what the admission refuses", () => {
-    expect(kafkareadAgentReadInput.safeParse({ statement: READ }).success).toBe(true);
-    expect(kafkareadAgentReadInput.safeParse({ statement: READ, sql: "x" }).success).toBe(false);
-    const refused = kafkareadAgentReadInput.safeParse({ statement: "fetch orders" });
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues[0]?.path).toEqual(["statement"]);
-    expect(refused.error?.issues[0]?.message).toStartWith("A Kafka agent read is one JSON object");
-  });
-
-  test("only the investigation and the operations workflow are offered: nothing else reads metadata alone", () => {
-    expect(Object.keys(AGENT_WORKFLOW_VARIANTS[KAFKAREAD]).sort()).toEqual(["investigation", "operations"]);
-    expect(AGENT_WORKFLOW_VARIANTS[KAFKAREAD].investigation?.canAutoExecute).toBe(false);
   });
 });
 

@@ -1075,7 +1075,7 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
    * swapped between the two ids, which is exactly the confusion the wording exists to prevent.
    */
   const GRAMMAR: Record<
-    DatabaseType,
+    BundledEngineId,
     { label: string; distinguishingClause: string } | "key-follows-in-an-alter" | "engine-has-no-foreign-key"
   > = {
     sqlite: {
@@ -1106,7 +1106,6 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
     redis: "engine-has-no-foreign-key",
     libredb: "engine-has-no-foreign-key",
     prometheus: "engine-has-no-foreign-key",
-    kafka: "engine-has-no-foreign-key",
     etcd: "engine-has-no-foreign-key",
     neo4j: "engine-has-no-foreign-key",
     milvus: "engine-has-no-foreign-key",
@@ -1192,7 +1191,7 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
  * of #269. `"has-own-branch"` means the modified-column chain answers that id in its own dialect.
  */
 const MODIFIED_COLUMN_COVERAGE: Record<
-  DatabaseType,
+  BundledEngineId,
   { label: string; reason: string } | "has-own-branch" | "postgres-branch-measured"
 > = {
   postgres: "has-own-branch",
@@ -1243,8 +1242,6 @@ const MODIFIED_COLUMN_COVERAGE: Record<
   libredb: { label: "LibreDB", reason: "JSON command grammar" },
   // Not a table store (#1085): a metric is what scrapes and rules write, not a declared table.
   prometheus: { label: "Prometheus", reason: "written by scrapes and recording rules" },
-  // Not a table store (#1088): a topic holds messages, and its columns are a read's fixed shape.
-  kafka: { label: "Apache Kafka", reason: "not rows with declared columns" },
   // Not a table store (#1089): a key-prefix group holds keys whose values are bytes.
   etcd: { label: "etcd", reason: "not rows with declared columns" },
   // Not a table store: a label groups nodes whose properties are not declared columns.
@@ -1638,7 +1635,6 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
           "redis",
           "libredb",
           "prometheus",
-          "kafka",
           "etcd",
           "neo4j",
           "milvus",
@@ -1685,7 +1681,7 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
  *
  * Each wrapped dialect names its exact opening statement; false means no wrapper.
  */
-const TRANSACTION_WRAPPER_COVERAGE: Record<DatabaseType, "BEGIN;" | "BEGIN TRANSACTION;" | false> = {
+const TRANSACTION_WRAPPER_COVERAGE: Record<BundledEngineId, "BEGIN;" | "BEGIN TRANSACTION;" | false> = {
   postgres: "BEGIN;",
   mysql: "BEGIN;",
   // Measured live via @duckdb/node-api 1.5.5-r.4 (DuckDB v1.5.5, in-process, no server
@@ -1716,7 +1712,6 @@ const TRANSACTION_WRAPPER_COVERAGE: Record<DatabaseType, "BEGIN;" | "BEGIN TRANS
   opensearch: false, // same, measured separately on OpenSearch 3.8.0 (docs/providers/opensearch.md §9)
   trino: false, // connector-dependent at best; no portable BEGIN/COMMIT (`trino/migration-ddl.ts` `NO_COLUMN_MODIFICATION`)
   prometheus: false, // not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  kafka: false, // a JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   etcd: false, // an etcdctl command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   neo4j: false, // a Cypher statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   milvus: false, // a Milvus console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
@@ -1768,7 +1763,6 @@ describe("generateMigrationSQL: transaction wrapper by dialect", () => {
             "elasticsearch",
             "opensearch",
             "prometheus",
-            "kafka",
             "etcd",
             "neo4j",
             "milvus",
@@ -1817,7 +1811,7 @@ describe("the engines whose table DDL is declined take no wrapper either", () =>
     const declined = ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused");
     const unwrapped = ids.filter((id) => MIGRATION_DDL[id].transactionWrapper === null);
     // The control that both lists were read: each names an id this file classifies above.
-    expect(declined).toContain("kafka");
+    expect(declined).toContain("etcd");
     expect(unwrapped).toContain("oracle");
     expect(declined.filter((id) => !unwrapped.includes(id))).toEqual([]);
   });

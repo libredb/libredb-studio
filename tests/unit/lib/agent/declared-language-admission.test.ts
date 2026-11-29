@@ -15,15 +15,12 @@ import type { AgentRequestForm, AgentRequestRefusal } from "@libredb/provider-sd
 import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
-import { languageServerPack } from "@/lib/agent/languages/server";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import {
   censusDisagreements,
   type ProviderReading,
   READER_ENROLLMENTS,
-  shippedLanguageData,
+  shippedStatementLanguages,
 } from "../../../helpers/declared-language-census";
-import { DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 
 /** A refusal whose code opens with `label` and whose sentence is generated, both distinct for each call. */
 function generatedRefusal(label: string): AgentRequestRefusal {
@@ -361,12 +358,17 @@ describe("a data-declared language's admission", () => {
 
 describe("the census of a declared request form", () => {
   test("a declared request form and the provider's reader answer every request of the corpus alike", () => {
-    const declaring = shippedLanguageData()
+    // The committed declarations' languages are censused here; a provider package censuses its own, against its own
+    // reader, since core imports no package code.
+    const committed = shippedStatementLanguages()
+      .filter(({ source }) => source === "declaration")
+      .map(({ data }) => data);
+    const declaring = committed
       .filter((data) => data.agent !== null)
       .map((data) => data.name)
       .sort();
     expect([...READER_ENROLLMENTS.keys()].sort()).toEqual(declaring);
-    for (const data of shippedLanguageData()) {
+    for (const data of committed) {
       const enrollment = READER_ENROLLMENTS.get(data.name);
       if (data.agent === null || enrollment === undefined) continue;
       expect(censusDisagreements(data.name, data.agent.request, enrollment.reader, enrollment.corpus)).toEqual([]);
@@ -410,36 +412,57 @@ describe("the census of a declared request form", () => {
     expect(censusDisagreements("acmeread", FORM, () => ({ ok: true }), [overBound])).toEqual([]);
   });
 
-  test("each enrolled language's composed repair fingerprint groups its corpus as its provider reader's plans do", () => {
-    expect(READER_ENROLLMENTS.size).toBeGreaterThan(0);
-    for (const [language, { reader, corpus }] of READER_ENROLLMENTS) {
-      // The server facet one run reads for the language is the one composed from its declared data.
-      expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toContain(language);
-      const { fingerprint } = languageServerPack(shippedDeclaredLanguage(language)).adapter;
-      // The provider reader's identity of a request: the plan it reads, or the raw text of a request it refuses. Two
-      // requests share a fingerprint exactly when they share this identity, so the partitions are the same.
-      const identity = (text: string) => {
-        const reading = reader(text);
-        return reading.ok ? `plan:${reading.plan}` : `raw:${text}`;
-      };
-      const byFingerprint = new Map<string, string>();
-      const byIdentity = new Map<string, string>();
-      const clashes: string[] = [];
-      for (const text of corpus) {
-        const print = fingerprint(text);
-        const own = identity(text);
-        if ((byFingerprint.get(print) ?? own) !== own)
-          clashes.push(`${JSON.stringify(text)} joins another read's class`);
-        if ((byIdentity.get(own) ?? print) !== print) clashes.push(`${JSON.stringify(text)} splits its read's class`);
-        byFingerprint.set(print, own);
-        byIdentity.set(own, print);
-      }
-      expect({ language, clashes }).toEqual({ language, clashes: [] });
-      expect({ language, classes: byFingerprint.size }).toEqual({ language, classes: byIdentity.size });
-      // Vacuity: the corpus holds reads written in more than one spelling, and refused requests.
-      expect(byIdentity.size).toBeLessThan(corpus.length);
-      expect([...byIdentity.keys()].some((key) => key.startsWith("raw:"))).toBe(true);
+  test("a declared language's composed repair fingerprint groups a corpus as its provider reader's plans do", () => {
+    // acmeread's server facet, composed from FORM and the out-of-tree fixture's agent texts.
+    const fixture = JSON.parse(
+      readFileSync(path.join(import.meta.dir, "../../../fixtures/out-of-tree-provider/libredb-provider.json"), "utf8"),
+    );
+    const { fingerprint } = composeDeclaredServerPack(
+      "acmeread",
+      { ...fixture.engines[0].statementLanguageData.agent, request: FORM },
+      "x",
+    ).adapter;
+    // The provider reader's identity of a request: the plan it reads (every key with its default filled in), or the
+    // raw text of a request it refuses. Two requests share a fingerprint exactly when they share this identity, so the
+    // partitions are the same.
+    const identity = (text: string) => {
+      if (!acmereadReader(text).ok) return `raw:${text}`;
+      const { read, topic = null, after = null, limit = 50, mode = null } = JSON.parse(text);
+      return `plan:${JSON.stringify({ read, topic, after, limit, mode })}`;
+    };
+    const corpus = [
+      ...new Set([
+        ...CASES.map(([text]) => text),
+        '{"read":"topics"}',
+        '{ "read" : "topics" }',
+        '{"read":"topics","limit":50}',
+        '{"limit": 50, "read": "topics"}',
+        '{"read":"topics","limit":5.0}',
+        '{"read":"topics","limit":5}',
+        '{"read":"offsets","topic":"orders"}',
+        '{"topic":"orders","read":"offsets"}',
+        '{"read":"offsets","topic":"orders","after":3}',
+        '{"after":3,"topic":"orders","read":"offsets","limit":50}',
+        '{"read":"topics","mode":"fast"}',
+        '{"mode":"fast","read":"topics","after":"a.b"}',
+      ]),
+    ];
+    const byFingerprint = new Map<string, string>();
+    const byIdentity = new Map<string, string>();
+    const clashes: string[] = [];
+    for (const text of corpus) {
+      const print = fingerprint(text);
+      const own = identity(text);
+      if ((byFingerprint.get(print) ?? own) !== own) clashes.push(`${JSON.stringify(text)} joins another read's class`);
+      if ((byIdentity.get(own) ?? print) !== print) clashes.push(`${JSON.stringify(text)} splits its read's class`);
+      byFingerprint.set(print, own);
+      byIdentity.set(own, print);
     }
+    expect(clashes).toEqual([]);
+    expect(byFingerprint.size).toBe(byIdentity.size);
+    // Vacuity: the corpus holds reads written in more than one spelling, and refused requests.
+    expect(byIdentity.size).toBeLessThan(corpus.length);
+    expect([...byIdentity.keys()].some((key) => key.startsWith("raw:"))).toBe(true);
   });
 
   test("a declared form that admits no object value gives an admitted read one fingerprint whatever its key order and spacing", () => {

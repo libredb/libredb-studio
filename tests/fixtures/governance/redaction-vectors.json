@@ -554,10 +554,10 @@
       "statement_fingerprint": "8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1"
     },
     {
-      "name": "kafka: a non-SQL engine without a reader keeps nothing",
-      "engine": "kafka",
+      "name": "prometheus: a non-SQL engine without a reader keeps nothing",
+      "engine": "prometheus",
       "form": "opaque",
-      "input": "{\"topic\": \"orders\", \"partition\": 0, \"offset\": \"earliest\"}",
+      "input": "rate(http_requests_total{job=\"api\", path=\"/orders\"}[5m])",
       "statement": "?",
       "statement_fingerprint": "8a8de823d5ed3e12746a62ef169bcf372be0ca44f0a1236abc35df05d96928e1"
     }

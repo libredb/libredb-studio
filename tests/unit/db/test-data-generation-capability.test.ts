@@ -1,7 +1,8 @@
 import { describe, test, expect } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds, offersTestDataGeneration } from "@/lib/db/object-kinds";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -14,10 +15,10 @@ import type { DatabaseType } from "@/lib/types";
  * whose grid edits rows. The flag kept exactly that set and added MongoDB, whose collection
  * takes the generator's `insertMany` although its grid has no `UPDATE` to emit.
  *
- * A Record so a new member of `DatabaseType` is a compile error here rather than an engine
+ * A Record so a new bundled engine (`BundledEngineId`) is a compile error here rather than an engine
  * that silently gains or loses the menu item.
  */
-const OFFERED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
+const OFFERED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   postgres: true,
   mysql: true,
   sqlite: true,
@@ -37,7 +38,6 @@ const OFFERED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
   couchbase: false,
   libredb: false,
   prometheus: false,
-  kafka: false,
   etcd: false,
   neo4j: false,
   milvus: false,
@@ -70,17 +70,17 @@ const OFFERED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
   sparkplug: false,
 });
 
-const TYPES = Object.keys(OFFERED) as DatabaseType[];
+const TYPES = Object.keys(OFFERED) as BundledEngineId[];
 
 /** Whether ANY kind the provider declares is offered the generator by the menus' own predicate. */
 async function offeredOn(type: DatabaseType): Promise<boolean> {
-  const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+  const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
   return declaredKinds(capabilities).some((kind) => offersTestDataGeneration(capabilities, kind.id));
 }
 
 describe("supportsTestDataGeneration (#1468)", () => {
   test.each(TYPES)("%s resolves the flag to a boolean", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     // `typeof` because the menus gate on `=== true`, so an absent flag and a declared `false`
     // render the same and only this assertion tells them apart.
     expect(typeof provider.getCapabilities().supportsTestDataGeneration).toBe("boolean");

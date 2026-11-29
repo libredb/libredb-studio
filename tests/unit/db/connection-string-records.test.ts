@@ -172,7 +172,6 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       "firestore",
       "influxdb",
       "influxdb3",
-      "kafka",
       "kubernetes",
       "libredb",
       "milvus",

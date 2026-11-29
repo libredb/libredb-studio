@@ -64,7 +64,7 @@ const { createCanonicalOperationRegistry } = await import("@/lib/db/operations/d
 const { createTargetScope } = await import("@/lib/db/operations/policy");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { createLocalWorld } = await import("@workflow/world-local");
-const { CENSUS_CONNECTION } = await import("../../../helpers/census-connection");
+const { censusConnection } = await import("../../../helpers/census-connection");
 const { answersProse, modelOver, scriptedModel } = await import("../../../isolated/fixtures/agent-scripted-model");
 
 const dataDirs: string[] = [];
@@ -102,7 +102,7 @@ async function systemPromptOf(
   engine: DatabaseType,
 ): Promise<string> {
   forgetHeldSnapshots();
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const declared = await createDatabaseProvider(connection);
   const capabilities = declared.getCapabilities();
   const [listed] = capabilities.objectKinds ?? [];
@@ -152,7 +152,7 @@ async function systemPromptOf(
 
 /** What `present_answer` says on `engine` when a run cites its estimating plan as the answer. */
 function notADataReadOn(engine: DatabaseType): string | undefined {
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const answer = presentAnswerTool(
     {
       runId: "run_reach",

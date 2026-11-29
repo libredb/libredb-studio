@@ -342,8 +342,9 @@ describe("GET /api/engines", () => {
     });
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one bundled and one planted sentence.
-    expect(bundled.length).toBeGreaterThan(0);
+    // Vacuity: the census reads at least one planted sentence. No bundled declaration states a language as data since
+    // Kafka, the one engine that did, moved into its provider package.
+    expect(bundled).toEqual([]);
     expect(planted.length).toBeGreaterThan(0);
     const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
@@ -357,9 +358,10 @@ describe("GET /api/engines", () => {
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
     // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
+    // None is granted one since Kafka, the one engine that was, moved into its provider package.
     const bundled = (await catalogOf(await get())).catalog;
     const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    expect(worded.length).toBeGreaterThan(0);
+    expect(worded).toEqual([]);
     for (const engine of bundled.engines) {
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
     }
@@ -398,39 +400,6 @@ describe("GET /api/engines", () => {
       }
       forgetServerCatalog();
     }
-
-    // A package engine stating no language data is never served a bundled declared language's words. The register
-    // admits a package row granting kafkaread only under the digest of language data it reviewed (its
-    // package-language-unreviewed rule), and an engine stating none was not reviewed under any digest, so it is granted
-    // no language and carries null: no case serves a package engine words it did not declare.
-    const kafka = entryOf(bundled, "kafka");
-    expect(kafka.grants.statementLanguage).toBe("kafkaread");
-    expect(kafka.agentRail).not.toBeNull();
-    const speaking = markedPackage(
-      "kafkaread",
-      admittedManifest("acmecatkafkaread", (engine) => {
-        engine.agent = { statementLanguage: "kafkaread", overlay: { dialect: null, grounding: null } };
-      }),
-    );
-    installServerCatalog(
-      composeServerCatalog(
-        [speaking],
-        [],
-        parseGrantRegister(
-          [
-            packageRow(speaking, "acmecatkafkaread", {
-              statementLanguage: "kafkaread",
-              languageSha256: createHash("sha256").update(randomUUID()).digest("hex"),
-            }),
-          ],
-          LEGACY_ENGINE_IDS,
-        ),
-      ),
-    );
-    const borrowed = entryOf((await catalogOf(await get())).catalog, "acmecatkafkaread");
-    expect(borrowed.grants.statementLanguage).toBeNull();
-    expect(borrowed.agentRail).toBeNull();
-    forgetServerCatalog();
 
     // A package engine granted a module language carries null: its words are Studio's code.
     installServerCatalog(agentPackageCatalog());

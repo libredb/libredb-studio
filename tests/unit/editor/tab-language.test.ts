@@ -38,14 +38,6 @@ describe("resolveTabType", () => {
     expect(resolveTabType(makeCaps({ queryLanguage: "promql" }))).toBe("promql");
   });
 
-  test("Kafka gets a kafka tab, not the MongoDB one its queryLanguage json would give (#1088)", () => {
-    // The dialect is read before the language: a Kafka read request is JSON of this product's own
-    // schema, never a MongoDB document.
-    expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "kafka" }))).toBe("kafka");
-    // The control: the same declaration with the dialect removed is MongoDB's.
-    expect(resolveTabType(makeCaps({ queryLanguage: "json" }))).toBe("mongodb");
-  });
-
   test("etcd gets an etcd tab, not the MongoDB one its queryLanguage json would give (#1089)", () => {
     // An etcdctl command line is no MongoDB document either, so the dialect rung sits above the json rung.
     expect(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe("etcd");
@@ -98,18 +90,9 @@ describe("editorLanguageForTabType", () => {
     expect(editorLanguageForTabType("libredb")).toBe("libredb");
     expect(editorLanguageForTabType("redis")).toBe("redis");
     expect(editorLanguageForTabType("promql")).toBe("promql");
-    expect(editorLanguageForTabType("kafka")).toBe("json");
     expect(editorLanguageForTabType("etcd")).toBe("etcd");
     expect(editorLanguageForTabType("cypher")).toBe("graph-cypher");
     expect(editorLanguageForTabType("influxql")).toBe("influxql");
-  });
-
-  test("a Kafka tab renders in Monaco's built-in json mode, and no language of its own (#1088)", () => {
-    // Its read request is JSON, so it takes the mode a MongoDB tab takes rather than the SQL
-    // fallback, and no Monaco language is registered for it (#1088, section 3.3).
-    expect(editorLanguageForTabType(resolveTabType(makeCaps({ queryLanguage: "json", queryDialect: "kafka" })))).toBe(
-      "json",
-    );
   });
 
   test("an etcd tab renders in the etcd language this repository registers over the provider's lexer (#1089)", () => {

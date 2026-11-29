@@ -165,7 +165,6 @@ describe("renderProse code hand-off to the editor", () => {
       "druid",
       "trino",
       "prometheus",
-      "kafka",
       "etcd",
       "influxdb",
       "influxdb3",

@@ -1,11 +1,11 @@
 import { describe, test, expect } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
 import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
 
@@ -14,15 +14,15 @@ import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
  *
  * The expectation is transcribed from the issue's table and never derived from the build.
  * The eighteen providers that call `assertContainerPathShape` declare a value explicitly; the
- * seven that call no kernel check and declare no container level (elasticsearch, opensearch,
- * prometheus, kafka, etcd, qdrant, influxdb3) leave it absent, which the kernel reads as `exact`: the same `[]`-only set
+ * six that call no kernel check and declare no container level (elasticsearch, opensearch,
+ * prometheus, etcd, qdrant, influxdb3) leave it absent, which the kernel reads as `exact`: the same `[]`-only set
  * their own `container.length !== 0` checks accept. neo4j leaves it absent too: its one level is the
  * database, and `GraphBaseProvider` refuses any container but `[database]` with a check of its own,
  * which is the `exact` reading the kernel gives the absent field.
  *
  * It reads the field DIRECTLY on purpose. A census of the declaration must tell absent from
  * `exact`, and `acceptedContainerShapes()` collapses the two, which is its job and not this
- * file's. A Record, so a new member of `DatabaseType` is a compile error here rather than an
+ * file's. A Record, so a new bundled engine (`BundledEngineId`) is a compile error here rather than an
  * engine this census silently skips.
  *
  * Nothing here connects: `createDatabaseProvider` builds each provider from
@@ -30,7 +30,7 @@ import { typeIdsOfProviderFile } from "../../helpers/provider-directory-map";
  * does before it serialises `getCapabilities()`.
  */
 const EXPECTED_CONTAINER_PATH_SHAPES: Readonly<
-  Record<DatabaseType, NonNullable<ProviderCapabilities["containerPathShapes"]> | "absent">
+  Record<BundledEngineId, NonNullable<ProviderCapabilities["containerPathShapes"]> | "absent">
 > = Object.freeze({
   postgres: "exact",
   mysql: "exact",
@@ -87,7 +87,6 @@ const EXPECTED_CONTAINER_PATH_SHAPES: Readonly<
   elasticsearch: "absent",
   opensearch: "absent",
   prometheus: "absent",
-  kafka: "absent",
   etcd: "absent",
   neo4j: "absent",
   qdrant: "absent",
@@ -97,11 +96,11 @@ const EXPECTED_CONTAINER_PATH_SHAPES: Readonly<
   oxia: "absent",
 });
 
-const TYPES = Object.keys(EXPECTED_CONTAINER_PATH_SHAPES) as DatabaseType[];
+const TYPES = Object.keys(EXPECTED_CONTAINER_PATH_SHAPES) as BundledEngineId[];
 
 describe("containerPathShapes (#1147)", () => {
   test.each(TYPES)("%s declares the container path shapes the issue's table names", async (type) => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
     const declared = Object.hasOwn(capabilities, "containerPathShapes") ? capabilities.containerPathShapes : "absent";
     expect(declared).toBe(EXPECTED_CONTAINER_PATH_SHAPES[type]);
   });

@@ -94,7 +94,9 @@ function TableItem(
   props: Omit<React.ComponentProps<typeof RenderedTableItem>, "dialect"> & { dialect?: DialectOffers | null },
 ) {
   const declared = props.capabilities?.queryDialect;
-  const fromCapabilities = declared === undefined ? null : QUERY_DIALECTS[declared];
+  // The planted dialect engine names a dialect no bundled row states, so its lookup reads no row.
+  const bundled: Readonly<Record<string, DialectOffers | undefined>> = QUERY_DIALECTS;
+  const fromCapabilities = declared === undefined ? null : (bundled[declared] ?? null);
   return <RenderedTableItem {...props} dialect={props.dialect === undefined ? fromCapabilities : props.dialect} />;
 }
 

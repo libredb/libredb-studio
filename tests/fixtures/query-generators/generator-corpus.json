@@ -12,7 +12,6 @@
  "provider firestore": "603dc053af776acb92c626ef03faf9950799cdf7e3bcd525aeef80e3f89cb67e",
  "provider influxdb": "8aa295f34c1ff41c48c02b961a7f79d0e3358fb65673bcf70af067598ddfca85",
  "provider influxdb3": "0d7ef4ae9215b80b74199ccb3a313e5eb0a4e564b4717f96ead09bf28cbc1171",
- "provider kafka": "f237ef9535657bbd8bd6bcfa4243307895ceb76a7ce220240d1f5f6916b2b3f1",
  "provider kubernetes": "d6857da936c0f521e0e149a67c0a1fa06638d079ca06a1bd49f8fd2778491996",
  "provider libredb": "e04e1fb46398a2b567530ac834dea804a205e30ff44d0fc52f385857fd9b76e8",
  "provider libsql": "451fff9b3fe34eaa790b66e2ae61e97d55d293727c878ae318fece8cdb236c88",

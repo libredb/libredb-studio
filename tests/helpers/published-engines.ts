@@ -63,3 +63,22 @@ export function publishedExternalEngines(root: string = REPOSITORY_ROOT): readon
 export function publishedConnectableProductCount(root: string = REPOSITORY_ROOT): number {
   return publishedExternalEngines(root).length + WIRE_COMPATIBLE_ENGINES.length;
 }
+
+/**
+ * The statement languages the listed packages state an agent part for, by name, in the list's order: Studio composes
+ * each from its package's manifest when the package is admitted from the bundled providers directory, so a shipped
+ * Studio serves it although no bundled declaration states it.
+ */
+export function publishedPackageAgentLanguages(root: string = REPOSITORY_ROOT): readonly string[] {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  return listed.packages.flatMap((directory) => {
+    const manifestFile = path.join(root, ...directory.split("/"), "libredb-provider.json");
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+      engines: { statementLanguageData?: { name: string; agent: unknown } | null }[];
+    };
+    return manifest.engines.flatMap(({ statementLanguageData: data }) =>
+      data !== null && data !== undefined && data.agent !== null ? [data.name] : [],
+    );
+  });
+}

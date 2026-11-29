@@ -50,12 +50,11 @@ import {
   servingStatementArms,
 } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
 import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
-import { shippedDeclaredLanguage, shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 const statementRead = legacyRegisterTable("statementRead");
@@ -73,7 +72,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
-const RUN_KAFKA_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("kafkaread"));
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
 const RUN_CYPHER_READ_ARM = mcpStatementArm("run_cypher_read");
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
@@ -247,7 +245,9 @@ describe("the statement arms", () => {
     const declared = new Set(
       [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
     );
-    expect(declared.size).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
+    // its provider package; the filter holds the rule for the next one.
+    expect([...declared]).toEqual([]);
     const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
       facet === null || declared.has(language) ? [] : [facet.tool],
     );
@@ -874,101 +874,6 @@ describe("the etcdctl arm", () => {
     expect(description).toContain("on no Kubernetes storage prefix and not on every key");
     expect(description).toContain("A key outside the user's READ ranges is refused alike whether it exists or not.");
     expect(description).toContain("inspect_schema lists no key prefix of an etcd connection");
-  });
-});
-
-describe("the Kafka arm", () => {
-  const server = languageServer(shippedDeclaredLanguage("kafkaread"));
-  const topics = '{"read": "topics"}';
-
-  test("takes one read request, no offset and no database, and sends it as written", () => {
-    expect(RUN_KAFKA_READ_ARM.title).toBe("Run a read-only Kafka metadata read");
-    expect(RUN_KAFKA_READ_ARM.argument).toBe("statement");
-    expect(RUN_KAFKA_READ_ARM.paging).toBe("none");
-    expect<readonly string[]>(RUN_KAFKA_READ_ARM.types).toEqual(["kafka"]);
-    expect(RUN_KAFKA_READ_ARM.inputSchema.shape).not.toHaveProperty("offset");
-    expect(RUN_KAFKA_READ_ARM.inputSchema.shape).not.toHaveProperty("database");
-    for (const extra of [{ offset: 5 }, { database: "shop" }, { sql: "SELECT 1" }]) {
-      expect(
-        RUN_KAFKA_READ_ARM.inputSchema.safeParse({ connection_id: "seed:k", statement: topics, ...extra }).success,
-      ).toBe(false);
-    }
-    expect(RUN_KAFKA_READ_ARM.inputSchema.safeParse({ connection_id: "seed:k", statement: "" }).success).toBe(false);
-    // The request is JSON written as text, as the agent's own tool takes it; an object is not one.
-    expect(
-      RUN_KAFKA_READ_ARM.inputSchema.safeParse({ connection_id: "seed:k", statement: { read: "topics" } }).success,
-    ).toBe(false);
-  });
-
-  test("reads its argument with the agent's canonicalize", () => {
-    expect(RUN_KAFKA_READ_ARM.canonicalize(topics)).toBe(server.canonicalize(topics));
-    expect(RUN_KAFKA_READ_ARM.canonicalize({ read: "topics" })).toBeNull();
-  });
-
-  test.each([
-    ["a fetch", '{"read": "fetch", "topic": "orders"}'],
-    ["the editor's record read", '{"topic": "orders", "from": "earliest"}'],
-    ["an internal topic", '{"read": "offsets", "topic": "__transaction_state"}'],
-    ["a platform's own topic", '{"read": "offsets", "topic": "_schemas"}'],
-  ])("fences %s with the agent's admission and quotes its sentence", (_what, request) => {
-    const refusal = server.admit?.(request);
-    expect(refusal).not.toBeNull();
-    expect(RUN_KAFKA_READ_ARM.fence(request, "kafka")).toBe(
-      `The read request was refused before it reached the broker (${refusal?.code}). ${refusal?.message}`,
-    );
-  });
-
-  test("admits each of the four reads", () => {
-    for (const request of [
-      topics,
-      '{"read": "brokers", "after": 3}',
-      '{"read": "partitions", "topic": "orders"}',
-      '{"read": "offsets", "topic": "orders", "limit": 500}',
-    ]) {
-      expect(RUN_KAFKA_READ_ARM.fence(request, "kafka")).toBeNull();
-    }
-  });
-
-  test("answers a row refusal with the read's own row-cap advice", () => {
-    const rows = classifyReadQueryFailure(
-      new RowBudgetRefusal("Read-only execution exceeded the row budget: 1001 rows > 1000 allowed"),
-      1,
-      2,
-      RUN_KAFKA_READ_ARM.tooLarge(topics, "kafka"),
-    );
-    expect(rows).toEqual({
-      kind: "too-large",
-      text: `The result has more than 1000 rows, the most this server reads for one call. ${server.rowCapAdvice(topics, "1000")}`,
-    });
-  });
-
-  test("reads past a cut with after, never an offset, a SQL clause or a MongoDB stage", () => {
-    const hint = RUN_KAFKA_READ_ARM.moreRows(topics, "kafka", { maxRows: 100, shown: 100, cut: "max_rows" });
-    expect(hint).toBe(
-      `More rows exist than this result holds, and this tool does not page with offset. ${server.rowCapAdvice(topics, "100")} To read past the 100 rows returned, set "after" to the last topic name, node id or partition id among them.`,
-    );
-    const bytes = RUN_KAFKA_READ_ARM.moreRows(topics, "kafka", { maxRows: 100, shown: 40, cut: "result_bytes" });
-    expect(bytes).toBe(
-      `More rows exist than the 32 KiB result limit holds, and 40 of them fitted; this tool does not page with offset. A Kafka read's columns are fixed, so none can be left out to fit more rows, and to read past the 40 rows returned, set "after" to the last topic name, node id or partition id among them.`,
-    );
-    for (const text of [hint, bytes, RUN_KAFKA_READ_ARM.rowOverCap]) {
-      expect(text).not.toContain("$skip");
-      expect(text).not.toContain("LIMIT");
-    }
-    expect(RUN_KAFKA_READ_ARM.rowOverCap).toBe(
-      "One row of this result is larger than the 32 KiB result limit. Read a narrower listing, one topic's partitions or offsets, and run it again.",
-    );
-  });
-
-  test("describes the four reads, what is never read, the paging and its engine", () => {
-    const description = RUN_KAFKA_READ_ARM.description;
-    expect(description.startsWith("Run one read-only Kafka metadata read")).toBe(true);
-    expect(description).toContain("Runs on Apache Kafka; other engines refuse it.");
-    expect(description).toContain("this tool takes no offset");
-    for (const read of ["topics", "brokers", "partitions", "offsets"])
-      expect(description).toContain(`"read": "${read}"`);
-    expect(description).toContain("no record's key, value, headers or timestamp is ever fetched");
-    expect(description).toContain("a platform's own topics (a leading underscore, or connect-) are withheld");
   });
 });
 
@@ -1890,7 +1795,7 @@ describe("the rabbitread arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl, MQTT and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Kafka, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
+  test("kubectl, MQTT and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
@@ -1902,7 +1807,6 @@ describe("the arms whose engines hold no table", () => {
     expect(RUN_ETCD_READ_ARM.holdsNoTables).toBe(false);
     // A RabbitMQ stream is a relation, so inspect_schema lists the streams and their agent columns.
     expect(RUN_RABBITMQ_READ_ARM.holdsNoTables).toBe(false);
-    expect(RUN_KAFKA_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_CYPHER_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_MILVUS_READ_ARM.holdsNoTables).toBe(false);
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
@@ -1923,7 +1827,7 @@ describe("the arms whose engines hold no table", () => {
     "%s on %s declares what the provider's own relation kinds say",
     async (_tool, type, arm) => {
       const capabilities = (
-        await createDatabaseProvider(CENSUS_CONNECTION[type as string as DatabaseType])
+        await createDatabaseProvider(censusConnection(type as string as DatabaseType))
       ).getCapabilities();
       expect(relationKindIds(capabilities).length === 0).toBe(arm.holdsNoTables);
     },

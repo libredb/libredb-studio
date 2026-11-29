@@ -58,7 +58,8 @@ describe("browser-safe modules import types only", () => {
   test.each(GENERATED_MODULES)("the generated module %s imports types only", (file) => {
     const source = readFileSync(path.join(ROOT, file), "utf8");
     const imports = source.split("\n").filter((line) => line.startsWith("import "));
-    expect(source).toContain("Object.freeze(");
+    // Its values are frozen, with or without a type argument (a module whose every entry is null writes one).
+    expect(source).toMatch(/Object\.freeze(<[^\n]*>)?\(/);
     for (const line of imports) expect(line).toMatch(/^import type \{[^}]+\} from "[^"]+";$/);
     expect(source).not.toMatch(/\brequire\(|\bimport\(/);
   });

@@ -30,7 +30,7 @@ import {
   type WithTunnelFarEnd,
   type WithTunnelRoute,
 } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -68,7 +68,7 @@ function expectedRoute(enabled: boolean): string {
 /** A stored connection: its tunnel switched off, its credentials still in the record, a literal seed file's marker. */
 function storedRecord(type: DatabaseType): MarkedConnection {
   const record: MarkedConnection = {
-    ...CENSUS_CONNECTION[type],
+    ...censusConnection(type),
     sshTunnel: tunnelWithMarkers(false),
     [LITERAL_SEED_FILE]: true,
   };
@@ -78,7 +78,7 @@ function storedRecord(type: DatabaseType): MarkedConnection {
 /** The record as `tunnelledConnection` hands it on: the local endpoint, the far end, the tunnel switched on. */
 function tunnelledRecord(type: DatabaseType): MarkedConnection {
   const record: MarkedConnection = {
-    ...CENSUS_CONNECTION[type],
+    ...censusConnection(type),
     host: "127.0.0.1",
     port: 40000,
     sshTunnel: tunnelWithMarkers(true),
@@ -141,7 +141,7 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
   test.each(SHIPPED_DATABASE_TYPES.flatMap((type) => notPlainTunnels.map(([shape, value]) => [type, shape, value])))(
     "%s is refused by name, with nothing built, when its sshTunnel is %s",
     async (type, _shape, sshTunnel) => {
-      const record = { ...CENSUS_CONNECTION[type as DatabaseType], sshTunnel } as unknown as DatabaseConnection;
+      const record = { ...censusConnection(type as DatabaseType), sshTunnel } as unknown as DatabaseConnection;
       await expect(createDatabaseProvider(record)).rejects.toThrow(
         "The connection's sshTunnel must be a plain object of data fields; no provider was built.",
       );

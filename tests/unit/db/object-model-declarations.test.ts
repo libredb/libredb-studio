@@ -70,7 +70,7 @@ import type {
 } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { bridgedConsole, bridgedObjectModel } from "@/lib/provider-host/legacy-bridge";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import {
   CAPABILITY_MODEL_MEMBERS,
   declaredObjectModel,
@@ -104,12 +104,12 @@ type Variant = (type: DatabaseType) => { connection: DatabaseConnection; executi
 
 /** Every variant the census reaches without a server, by name; `census` first, which every engine builds. */
 const VARIANTS: Readonly<Record<string, Variant>> = Object.freeze({
-  census: (type) => ({ connection: CENSUS_CONNECTION[type], execution: {} }),
+  census: (type) => ({ connection: censusConnection(type), execution: {} }),
   "server level": (type) => ({
-    connection: { ...CENSUS_CONNECTION[type], database: undefined, connectionString: undefined },
+    connection: { ...censusConnection(type), database: undefined, connectionString: undefined },
     execution: {},
   }),
-  "agent profile": (type) => ({ connection: CENSUS_CONNECTION[type], execution: { readOnly: true } }),
+  "agent profile": (type) => ({ connection: censusConnection(type), execution: { readOnly: true } }),
 });
 
 /**

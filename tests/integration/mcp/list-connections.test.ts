@@ -219,7 +219,6 @@ describe("the answer", () => {
       { id: "vectors", type: "qdrant", host: "127.0.0.1", port: 6333 },
       { id: "embeddings", type: "milvus", host: "127.0.0.1", port: 19530 },
       { id: "broker", type: "rabbitmq", host: "127.0.0.1", port: 15672 },
-      { id: "stream", type: "kafka", host: "127.0.0.1", port: 9092 },
       { id: "cache", type: "redis", host: "127.0.0.1", port: 6379 },
       { id: "olap", type: "druid", host: "127.0.0.1", port: 8888 },
       WAREHOUSE,
