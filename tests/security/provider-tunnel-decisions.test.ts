@@ -435,12 +435,28 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
   test("a tunnelled package's dial through the egress service meets the egress rule at the local forward exactly as a tunnelled legacy socket dialer's", async () => {
     await clearProviderCache();
     const engine = engines.get(TUNNELLED) as EngineRecord;
-    // A TCP listener on 127.0.0.1 standing in for the tunnel's local forward, counting every connection it accepts.
-    let accepted = 0;
+    // A TCP listener on 127.0.0.1 standing in for the tunnel's local forward, recording every connection it accepts by
+    // the dialling socket's port. A client's connect can be reported before the listener's accept (macOS), so a dial
+    // that connected is counted only once its accept was seen: `acceptedWhere` answers the first accept whose port
+    // meets `wanted`, once the listener has accepted it, with no timer, so a missing accept times the test out.
+    const accepted: number[] = [];
+    const waiting: { wanted: (peerPort: number) => boolean; resolve: (peerPort: number) => void }[] = [];
     const accepting = createServer((socket) => {
-      accepted += 1;
+      const peerPort = socket.remotePort as number;
+      accepted.push(peerPort);
       socket.destroy();
+      for (const waiter of waiting.filter(({ wanted }) => wanted(peerPort))) {
+        waiting.splice(waiting.indexOf(waiter), 1);
+        waiter.resolve(peerPort);
+      }
     });
+    const acceptedWhere = (wanted: (peerPort: number) => boolean) => {
+      const seen = accepted.find(wanted);
+      if (seen !== undefined) return Promise.resolve(seen);
+      return new Promise<number>((resolve) => waiting.push({ wanted, resolve }));
+    };
+    /** The port the packaged dial's socket connected from, by which the listener's accept of it is found. */
+    let packagedPort: number | undefined;
     await new Promise<void>((resolve) => accepting.listen(0, "127.0.0.1", resolve));
     const forward = (accepting.address() as AddressInfo).port;
 
@@ -463,7 +479,10 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
             }
             const socket = connect({ host: connection.host as string, port: connection.port as number, lookup });
             socket.once("error", reject);
-            socket.once("connect", () => resolve({ handle: { socket } }));
+            socket.once("connect", () => {
+              packagedPort = socket.localPort;
+              resolve({ handle: { socket } });
+            });
           });
         },
         close: (handle: unknown) => {
@@ -505,7 +524,7 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
           expect((refusal as Error).message).toBe(BLOCKED_HOST);
           expect(errorOutcome(refusal)).toBe("not-sent");
         }
-        expect(accepted).toBe(0);
+        expect(accepted).toEqual([]);
       });
 
       // Flag unset: both dials reach the local forward, so each is let through as the other is.
@@ -514,10 +533,14 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
         expect(
           await throughForward(() => getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN)),
         ).toBeNull();
-        expect(accepted).toBe(1);
-        // The listener is no SSH server, so the legacy dialer's handshake fails after its socket connected.
+        const packaged = packagedPort as number;
+        expect(await acceptedWhere((peerPort) => peerPort === packaged)).toBe(packaged);
+        expect(accepted).toEqual([packaged]);
+        // The listener is no SSH server, so the legacy dialer's handshake fails after its socket connected. Its socket
+        // is the provider's own, so its accept is the one from any port but the packaged dial's.
         expect(await throughForward(() => getOrCreateProvider(legacy()))).not.toBeInstanceOf(DatabaseConfigError);
-        expect(accepted).toBe(2);
+        const legacyPort = await acceptedWhere((peerPort) => peerPort !== packaged);
+        expect(accepted).toEqual([packaged, legacyPort]);
       });
     } finally {
       await clearProviderCache();
