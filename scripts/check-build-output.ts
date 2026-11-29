@@ -3,7 +3,8 @@
  * The build output check (issue #2606): no provider package's code, nor a driver it declares, passes through Studio's
  * Next.js build. It reads a standalone build, never runs it, and fails when a file under its `.next` (the server's
  * build output) or its `node_modules` (the packages Next.js traced and the payload script copied) equals a file of a
- * provider package's source or of a driver the package declares, or holds the package's name.
+ * provider package's source or of a driver the package declares, or holds the package's name outside the grant register
+ * row that grants the package.
  *
  * The packages are every provider package of the repository (`providerPackageDirectories` in
  * scripts/workspace-packages.mjs) and each package directory named on the command line, each once by real path; with
@@ -19,8 +20,17 @@
  *   name. A driver's files are every regular file of its directory outside its own nested `node_modules` (its
  *   dependencies are not the package's declaration); a link in it is judged by the rule below, its tree being that
  *   directory without its nested `node_modules`;
- * - an empty file is left out of the compared files: it equals every other empty file and identifies nothing;
- * - its name, as UTF-8 bytes, is searched in every payload file, across the boundaries of the chunks it is read in.
+ * - an empty file is left out of the compared files: it equals every other empty file and identifies nothing; so is an
+ *   empty ES module, a file whose text is `export {};` followed by nothing but whitespace, which tsc emits for every
+ *   module that declares only types, so it equals every other such file whatever package it is in;
+ * - its name, as UTF-8 bytes, is searched in every payload file, across the boundaries of the chunks it is read in. An
+ *   occurrence inside the text of a grant register row that grants the package is core's register naming the package,
+ *   not the package, and is not counted: the text is `"package":` followed by the row's package key (its name, version
+ *   and digest) serialized by `JSON.stringify` in the committed register's member order, the form a bundler keeps when
+ *   it inlines the register's JSON. A file fails when it holds the name more often than those texts together, so the
+ *   name anywhere else, an import of the package included, still fails it; a register inlined in any other form fails
+ *   the check, and is never accepted silently. The granted packages are read from the committed register,
+ *   packages/grant-register/src/register.json, by `grantedPackages`.
  *
  * The scanned files are every regular file under the standalone's `.next` and `node_modules`, the tree it walks. The
  * standalone must hold both directories, each refused by name when missing.
@@ -79,6 +89,15 @@ const PREFIX = "check-build-output";
 /** The size of each read of the scan. */
 const SCAN_CHUNK_BYTES = 1024 * 1024;
 
+/** The committed grant register, relative to the repository. */
+const GRANT_REGISTER_FILE = "packages/grant-register/src/register.json";
+
+/** What tsc emits for a module that declares only types, before any trailing whitespace. */
+const EMPTY_MODULE = Buffer.from("export {};", "utf8");
+
+/** The bytes of ASCII whitespace: space, tab, line feed and carriage return. */
+const WHITESPACE_BYTES: ReadonlySet<number> = new Set([0x20, 0x09, 0x0a, 0x0d]);
+
 /** The roots a core module lives under, relative to the repository: the isolation ratchet's core roots. */
 const CORE_ROOTS: readonly string[] = Object.freeze(["src", "bin", "scripts", "vscode-extension/src"]);
 
@@ -108,8 +127,23 @@ export interface CheckOptions {
   readonly packageDirectories: readonly string[];
   /** The exception list; `CORE_IMPORTED_DRIVERS` when the command runs. */
   readonly exceptions: readonly CoreImportedDriver[];
+  /** The package keys of the grant register's package rows; `grantedPackages` of the repository when the command runs. */
+  readonly grantedPackages: readonly GrantedPackage[];
   /** The size of each read of the scan. */
   readonly chunkSize?: number;
+}
+
+/** A package key of a grant register row, its members in the committed register's order. */
+export interface GrantedPackage {
+  readonly name: string;
+  readonly version: string;
+  readonly digest: string;
+}
+
+/** A text the scan searches for, and the texts it is accepted within: each holds it exactly once. */
+export interface Needle {
+  readonly text: string;
+  readonly within: readonly string[];
 }
 
 /** What the check found: its problems, and on a pass the lines naming what it compared. */
@@ -259,11 +293,34 @@ function listedAsFile(file: string): boolean {
   return entries.find((entry) => entry.name === path.basename(file))?.isFile() === true;
 }
 
-/** A file's SHA-256 and the needles it holds, read in chunks of `chunkSize` bytes with an overlap. */
-function scanFile(file: string, needles: readonly Buffer[], chunkSize: number): { digest: string; found: Buffer[] } {
-  const overlap = Math.max(0, ...needles.map((needle) => needle.length - 1));
+/** Whether `bytes` are an empty ES module: `export {};` followed by nothing but whitespace. */
+function isEmptyModule(bytes: Buffer): boolean {
+  let end = bytes.length;
+  while (end > 0 && WHITESPACE_BYTES.has(bytes[end - 1] as number)) end -= 1;
+  return end === EMPTY_MODULE.length && bytes.subarray(0, end).equals(EMPTY_MODULE);
+}
+
+/** How often `pattern` occurs in `window` ending past its first `seen` bytes, which an earlier window counted. */
+function occurrencesEndingPast(window: Buffer, pattern: Buffer, seen: number): number {
+  let count = 0;
+  for (let at = window.indexOf(pattern); at !== -1; at = window.indexOf(pattern, at + 1)) {
+    if (at + pattern.length > seen) count += 1;
+  }
+  return count;
+}
+
+/**
+ * A file's SHA-256 and how often it holds each of `patterns`, read in chunks of `chunkSize` bytes with an overlap one
+ * byte shorter than the longest pattern; each occurrence is counted once, in the window its last byte arrives in.
+ */
+function scanFile(
+  file: string,
+  patterns: readonly Buffer[],
+  chunkSize: number,
+): { digest: string; counts: Map<Buffer, number> } {
+  const overlap = Math.max(0, ...patterns.map((pattern) => pattern.length - 1));
   const hash = createHash("sha256");
-  const found = new Set<Buffer>();
+  const counts = new Map<Buffer, number>(patterns.map((pattern) => [pattern, 0]));
   const descriptor = openRegularFile(file);
   try {
     const chunk = Buffer.alloc(chunkSize);
@@ -272,34 +329,96 @@ function scanFile(file: string, needles: readonly Buffer[], chunkSize: number): 
       const bytes = chunk.subarray(0, read);
       hash.update(bytes);
       const window = Buffer.concat([tail, bytes]);
-      for (const needle of needles) if (window.includes(needle)) found.add(needle);
+      for (const pattern of patterns) {
+        counts.set(pattern, (counts.get(pattern) as number) + occurrencesEndingPast(window, pattern, tail.length));
+      }
       tail = Buffer.from(window.subarray(Math.max(0, window.length - overlap)));
     }
   } finally {
     closeSync(descriptor);
   }
-  return { digest: hash.digest("hex"), found: [...found] };
+  return { digest: hash.digest("hex"), counts };
+}
+
+/** How often `pattern` occurs in `text`, overlapping occurrences included. */
+function occurrences(text: string, pattern: string): number {
+  return occurrencesEndingPast(Buffer.from(text, "utf8"), Buffer.from(pattern, "utf8"), 0);
 }
 
 /**
  * The problems of a scan: each file of `files` that equals a compared file (its SHA-256 is a key of `digests`, whose
- * value labels it) or holds a needle; a scan of no file fails, since it would assert nothing.
+ * value labels it) or holds a needle more often than the texts it is accepted within together; a scan of no file fails,
+ * since it would assert nothing.
+ *
+ * @throws {Error} Naming a text a needle is accepted within that does not hold the needle exactly once, since the
+ * counts would then not subtract.
  */
 export function scanProblems(
   files: readonly string[],
-  needles: readonly string[],
+  needles: readonly Needle[],
   digests: ReadonlyMap<string, string>,
   chunkSize: number = SCAN_CHUNK_BYTES,
 ): string[] {
+  for (const needle of needles) {
+    for (const text of needle.within) {
+      const times = occurrences(text, needle.text);
+      if (times !== 1) {
+        throw new Error(
+          `The text ${JSON.stringify(text)} a needle is accepted within holds the needle ${JSON.stringify(needle.text)} ${times} times, not once`,
+        );
+      }
+    }
+  }
   if (files.length === 0) return ["the build scan found no file to read"];
-  const needleBytes = needles.map((needle) => Buffer.from(needle, "utf8"));
+  const patterns = new Map<string, Buffer>();
+  const patternOf = (text: string): Buffer => {
+    const known = patterns.get(text);
+    if (known !== undefined) return known;
+    const bytes = Buffer.from(text, "utf8");
+    patterns.set(text, bytes);
+    return bytes;
+  };
+  for (const needle of needles) for (const text of [needle.text, ...needle.within]) patternOf(text);
   return files.flatMap((file) => {
-    const { digest, found } = scanFile(file, needleBytes, chunkSize);
+    const { digest, counts } = scanFile(file, [...patterns.values()], chunkSize);
     const label = digests.get(digest);
+    const countOf = (text: string): number => counts.get(patternOf(text)) as number;
+    const held = needles.filter(
+      (needle) => countOf(needle.text) > needle.within.reduce((sum, text) => sum + countOf(text), 0),
+    );
     return [
       ...(label === undefined ? [] : [`${file} equals ${label}`]),
-      ...found.map((needle) => `${file} holds ${needle.toString("utf8")}`),
+      ...held.map((needle) => `${file} holds ${needle.text}`),
     ];
+  });
+}
+
+/**
+ * The package keys of the grant register's package rows at `repositoryRoot`, in its order, each as the committed file
+ * states it. The register's own rules are its reader's (`parseGrantRegister` of `@libredb/grant-register`); this reads
+ * only the keys.
+ *
+ * @throws {Error} Naming the register file when it is not a JSON list, or a row's `package` member that is not an
+ * object of a string name, version and digest.
+ */
+export function grantedPackages(repositoryRoot: string): GrantedPackage[] {
+  const file = path.join(repositoryRoot, ...GRANT_REGISTER_FILE.split("/"));
+  const rows: unknown = JSON.parse(readRegularFile(file).toString("utf8"));
+  if (!Array.isArray(rows)) throw new Error(`${file} is not a JSON list of register rows`);
+  return rows.flatMap((row: unknown, index): GrantedPackage[] => {
+    if (!isRecord(row) || row.package === undefined) return [];
+    const key = row.package;
+    if (
+      !isRecord(key) ||
+      typeof key.name !== "string" ||
+      typeof key.version !== "string" ||
+      typeof key.digest !== "string"
+    ) {
+      throw new Error(
+        `${file}: the package member of row ${index} is not an object of a string name, version and digest`,
+      );
+    }
+    return [key as unknown as GrantedPackage];
   });
 }
 
@@ -386,7 +505,7 @@ function comparedPackage(
   const refusals: string[] = [];
   const record = (file: string, label: string): boolean => {
     const bytes = readRegularFile(file);
-    if (bytes.length === 0) return false;
+    if (bytes.length === 0 || isEmptyModule(bytes)) return false;
     const digest = sha256(bytes);
     if (!digests.has(digest)) digests.set(digest, label);
     return true;
@@ -499,14 +618,21 @@ export function checkBuildOutput(options: CheckOptions): CheckResult {
     );
   const within = standaloneTrees(standalone);
   const files = within.flatMap((tree) => regularFiles(tree, { within, onLink }));
-  const needles = packages.map((pkg) => pkg.name);
+  const needles = packages.map(
+    (pkg): Needle => ({
+      text: pkg.name,
+      within: options.grantedPackages
+        .filter((granted) => granted.name === pkg.name)
+        .map((granted) => `"package":${JSON.stringify(granted)}`),
+    }),
+  );
   const problems = [...links, ...scanProblems(files, needles, digests, options.chunkSize)];
   if (problems.length > 0) return { problems, lines: [] };
   return {
     problems: [],
     lines: packages.flatMap((pkg) =>
       [
-        `${pkg.name}: none of ${files.length} files under ${path.join(standalone, ".next")} and node_modules equals one of its ${pkg.sourceFiles} source files or ${pkg.driverFiles} files of its drivers (${pkg.drivers.length === 0 ? "none" : pkg.drivers.join(", ")}), or holds its name`,
+        `${pkg.name}: none of ${files.length} files under ${path.join(standalone, ".next")} and node_modules equals one of its ${pkg.sourceFiles} source files or ${pkg.driverFiles} files of its drivers (${pkg.drivers.length === 0 ? "none" : pkg.drivers.join(", ")}), or holds its name outside a grant register row that grants it`,
       ].concat(
         pkg.excepted.map((entry) => `${pkg.name}: ${entry.driver} not compared, since ${entry.importer} imports it`),
       ),
@@ -528,11 +654,13 @@ export function main(argv: readonly string[]): number {
     console.error(USAGE);
     return 2;
   }
+  const repositoryRoot = realpathSync.native(path.resolve(import.meta.dir, ".."));
   const { problems, lines } = checkBuildOutput({
-    repositoryRoot: realpathSync.native(path.resolve(import.meta.dir, "..")),
+    repositoryRoot,
     standalone: line.standalone,
     packageDirectories: line.packageDirectories,
     exceptions: CORE_IMPORTED_DRIVERS,
+    grantedPackages: grantedPackages(repositoryRoot),
   });
   for (const problem of problems) console.error(problem);
   for (const passed of lines) console.log(passed);
