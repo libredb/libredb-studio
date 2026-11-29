@@ -235,3 +235,48 @@ describeIf(NO_SH, "snap/local/launch.sh bundled providers directory", () => {
     }
   });
 });
+
+test("the Windows launcher and the desktop shell refuse with the npx launcher's sentence", () => {
+  const goSource = readFileSync(join(REPO_ROOT, "packaging/windows/launcher/launch.go"), "utf8");
+  const rustSource = readFileSync(join(REPO_ROOT, "desktop/src-tauri/src/sidecar.rs"), "utf8");
+  expect(goSource).toContain(`"${BUNDLED_PROVIDERS_REFUSAL}"`);
+  expect(rustSource).toContain(`"${BUNDLED_PROVIDERS_REFUSAL}"`);
+});
+
+/**
+ * The desktop shell's environment is a fixed contract (`sidecar_env`), and `supervise` refuses an inherited value
+ * before it creates the data directory or starts the sidecar. No Rust toolchain runs in this job: the behaviour is
+ * held by the Rust tests named below, which the Flatpak Smoke workflow runs; this case holds the text here.
+ */
+test("the desktop shell's environment contract names the payload's providers directory, held by its Rust tests", () => {
+  const sidecar = readFileSync(join(REPO_ROOT, "desktop/src-tauri/src/sidecar.rs"), "utf8");
+  const envBody = /\npub fn sidecar_env\([^)]*\)[^{]*\{\n([\s\S]*?)\n\}\n/.exec(sidecar)?.[1];
+  expect(envBody).toBeDefined();
+  expect(envBody).toContain('"LIBREDB_BUNDLED_PROVIDERS_DIR".to_string()');
+  const commandBody = /\npub fn build_command\([^)]*\)[^{]*\{\n([\s\S]*?)\n\}\n/.exec(sidecar)?.[1];
+  expect(commandBody).toBeDefined();
+  expect(commandBody).toContain("join(BUNDLED_PROVIDERS)");
+  for (const name of [
+    "env_points_the_server_at_the_payloads_bundled_providers",
+    "command_points_the_server_at_the_payloads_bundled_providers",
+    "an_inherited_bundled_providers_directory_is_refused_by_name",
+  ]) {
+    expect(sidecar).toContain(`fn ${name}()`);
+  }
+
+  const lib = readFileSync(join(REPO_ROOT, "desktop/src-tauri/src/lib.rs"), "utf8");
+  const superviseBody = /\nfn supervise\([^)]*\)[^{]*\{\n([\s\S]*?)\n\}\n/.exec(lib)?.[1];
+  expect(superviseBody).toBeDefined();
+  const refusal = superviseBody!.indexOf("sidecar::refuse_inherited_bundled_providers(");
+  expect(refusal).toBeGreaterThan(-1);
+  expect(refusal).toBeLessThan(superviseBody!.indexOf("data_dir("));
+});
+
+test("the AppImage smoke boots the bundled payload with its providers directory, as the desktop shell does", () => {
+  const script = readFileSync(join(REPO_ROOT, "scripts/build-desktop-appimage.sh"), "utf8");
+  // The smoke's own loop over the bundled payload, the one that requires the seed assets too.
+  const requiredLoop = /\n\s*for required in (server\.js [^;\n]*seed-assets[^;\n]*); do\n/.exec(script)?.[1];
+  expect(requiredLoop).toBeDefined();
+  expect(requiredLoop!.split(/\s+/)).toContain("providers/providers.lock.json");
+  expect(script).toContain('LIBREDB_BUNDLED_PROVIDERS_DIR="$APPDIR_PAYLOAD/providers"');
+});

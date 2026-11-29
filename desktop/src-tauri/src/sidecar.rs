@@ -3,9 +3,10 @@
 //! Everything the server needs arrives through the environment - the standalone
 //! payload reads no config files - so the wrapper's whole contract with the
 //! server is [`sidecar_env`] plus the data directory and the payload's
-//! `seed-assets` directory it points at.
+//! `seed-assets` and `providers` directories it points at.
 
 use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::io::{self, BufRead, BufReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -23,6 +24,19 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
 /// The payload's directory of the built-in samples' assets, which the server reads from
 /// `SEED_ASSETS_DIR` (docs/DISTRIBUTION.md, "Built-in sample assets").
 const SEED_ASSETS: &str = "seed-assets";
+
+/// The payload's bundled providers directory, which the server reads from
+/// `LIBREDB_BUNDLED_PROVIDERS_DIR` (docs/DISTRIBUTION.md, "Bundled providers directory").
+const BUNDLED_PROVIDERS: &str = "providers";
+
+/// The variable that names Studio's bundled providers directory. Only Studio sets it, so the shell
+/// refuses one it inherits ([`refuse_inherited_bundled_providers`]).
+pub const BUNDLED_PROVIDERS_VARIABLE: &str = "LIBREDB_BUNDLED_PROVIDERS_DIR";
+
+/// The one sentence the shell reports when it inherits `LIBREDB_BUNDLED_PROVIDERS_DIR`: the npx
+/// launcher's `BUNDLED_PROVIDERS_REFUSAL` (bin/lib/launcher-utils.mjs), held equal by
+/// tests/unit/packaging-bundled-providers-dir.test.ts.
+pub const BUNDLED_PROVIDERS_REFUSAL: &str = "libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).";
 
 /// Lines of sidecar output kept for the failure dialog.
 const LOG_TAIL_LINES: usize = 200;
@@ -53,7 +67,12 @@ pub const CLEARED_VARS: &[&str] = &[
 /// which persists both in `auth-bootstrap.json` (mode 0600) next to the storage
 /// database - so sessions survive restarts and the file stays the documented
 /// fallback if the automatic handoff ever fails.
-pub fn sidecar_env(port: u16, storage_db: &Path, seed_assets: &Path) -> Vec<(String, String)> {
+pub fn sidecar_env(
+    port: u16,
+    storage_db: &Path,
+    seed_assets: &Path,
+    bundled_providers: &Path,
+) -> Vec<(String, String)> {
     vec![
         ("NODE_ENV".to_string(), "production".to_string()),
         ("NEXT_TELEMETRY_DISABLED".to_string(), "1".to_string()),
@@ -66,6 +85,12 @@ pub fn sidecar_env(port: u16, storage_db: &Path, seed_assets: &Path) -> Vec<(Str
         // The server binds to loopback only, so kubectl proxy (plain HTTP to this machine) may be reached.
         ("KUBERNETES_ALLOW_LOOPBACK_PLAINTEXT".to_string(), "true".to_string()),
         ("SEED_ASSETS_DIR".to_string(), seed_assets.display().to_string()),
+        // Studio's bundled providers directory ships in the payload (docs/DISTRIBUTION.md,
+        // "Bundled providers directory"); an inherited value was refused before the sidecar starts.
+        (
+            "LIBREDB_BUNDLED_PROVIDERS_DIR".to_string(),
+            bundled_providers.display().to_string(),
+        ),
         // The sidecar runs on the bundled Node.js, so Studio's shutdown handler
         // ends it (docs/DISTRIBUTION.md, "Stopping the server").
         ("NEXT_MANUAL_SIG_HANDLE".to_string(), "true".to_string()),
@@ -85,12 +110,27 @@ pub fn build_command(layout: &Layout, port: u16, storage_db: &Path) -> Command {
     for name in CLEARED_VARS {
         command.env_remove(name);
     }
-    command.envs(sidecar_env(port, storage_db, &layout.payload_dir.join(SEED_ASSETS)));
+    command.envs(sidecar_env(
+        port,
+        storage_db,
+        &layout.payload_dir.join(SEED_ASSETS),
+        &layout.payload_dir.join(BUNDLED_PROVIDERS),
+    ));
     // A SIGKILLed (or SIGTERMed) shell never runs its exit handler, so the
     // kernel-level parent-death signal is the only thing that stops the server
     // from outliving the window and holding the storage database open.
     attach_parent_death_signal(&mut command);
     command
+}
+
+/// Refuse a `LIBREDB_BUNDLED_PROVIDERS_DIR` the shell inherited, the empty value included: only
+/// Studio sets it, and [`build_command`] points it at the payload's own directory. `supervise`
+/// calls this first, so the failure report shows the sentence and no sidecar starts.
+pub fn refuse_inherited_bundled_providers(inherited: Option<&OsStr>) -> Result<(), String> {
+    match inherited {
+        Some(_) => Err(BUNDLED_PROVIDERS_REFUSAL.to_string()),
+        None => Ok(()),
+    }
 }
 
 /// Bounded ring buffer of the sidecar's most recent output lines.
@@ -254,6 +294,7 @@ mod tests {
             41234,
             Path::new("/data/libredb-storage.db"),
             Path::new("/app/lib/payload/seed-assets"),
+            Path::new("/app/lib/payload/providers"),
         );
         let lookup = |key: &str| {
             env.iter()
@@ -275,6 +316,7 @@ mod tests {
             3000,
             Path::new("/data/libredb-storage.db"),
             Path::new("/app/lib/payload/seed-assets"),
+            Path::new("/app/lib/payload/providers"),
         );
         let lookup = |key: &str| {
             env.iter()
@@ -290,6 +332,7 @@ mod tests {
             3000,
             Path::new("/data/libredb-storage.db"),
             Path::new("/app/lib/payload/seed-assets"),
+            Path::new("/app/lib/payload/providers"),
         );
         for key in ["JWT_SECRET", "ADMIN_PASSWORD", "AUTH_BOOTSTRAP"] {
             assert!(!env.iter().any(|(name, _)| name == key), "{key} must not be set");
@@ -314,6 +357,44 @@ mod tests {
             .find(|(name, _)| *name == OsStr::new("SEED_ASSETS_DIR"))
             .and_then(|(_, value)| value);
         assert_eq!(seed_assets, Some(OsStr::new("/app/lib/payload/seed-assets")));
+    }
+
+    #[test]
+    fn env_points_the_server_at_the_payloads_bundled_providers() {
+        let env = sidecar_env(
+            3000,
+            Path::new("/data/libredb-storage.db"),
+            Path::new("/app/lib/payload/seed-assets"),
+            Path::new("/app/lib/payload/providers"),
+        );
+        let values: Vec<_> = env
+            .iter()
+            .filter(|(name, _)| name == BUNDLED_PROVIDERS_VARIABLE)
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(values, vec!["/app/lib/payload/providers"]);
+    }
+
+    #[test]
+    fn command_points_the_server_at_the_payloads_bundled_providers() {
+        let command = build_command(&layout(), 3210, Path::new("/data/libredb-storage.db"));
+        let bundled_providers = command
+            .get_envs()
+            .find(|(name, _)| *name == OsStr::new(BUNDLED_PROVIDERS_VARIABLE))
+            .and_then(|(_, value)| value);
+        assert_eq!(bundled_providers, Some(OsStr::new("/app/lib/payload/providers")));
+    }
+
+    #[test]
+    fn an_inherited_bundled_providers_directory_is_refused_by_name() {
+        for value in ["/srv/own-providers", ""] {
+            assert_eq!(
+                refuse_inherited_bundled_providers(Some(OsStr::new(value))),
+                Err(BUNDLED_PROVIDERS_REFUSAL.to_string())
+            );
+        }
+        assert!(BUNDLED_PROVIDERS_REFUSAL.contains(BUNDLED_PROVIDERS_VARIABLE));
+        assert_eq!(refuse_inherited_bundled_providers(None), Ok(()));
     }
 
     #[test]
