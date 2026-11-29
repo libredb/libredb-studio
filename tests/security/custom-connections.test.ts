@@ -106,6 +106,8 @@ const PROVIDER_MODULES_IN_LIB: Record<string, string> = {
     "opens only seeds that opted in with mcp: true, read from getManagedConnections, through acquireExecutionProfileProvider, a provider package's readOnlyMetadataSession or its readOnlyStatementSession",
   "api/test-connection.ts":
     "testConnection opens the connection its caller hands it, and its one caller in src is POST /api/db/test-connection (pinned by the caller test below), which resolved it through resolveServedConnection first",
+  "provider-host/library-sessions.ts":
+    "the published library's openSession opens the metadata session of the connection an embedder hands it, with no Studio session; nothing in the app imports it (tests/security/kubernetes-access-callers.test.ts)",
 };
 
 const PROVIDER_BUILDERS = [
