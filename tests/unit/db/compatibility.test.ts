@@ -9,7 +9,7 @@
  * enforcement mechanism for that rule, moved out of a policy sentence and into CI.
  */
 import { describe, test, expect } from "bun:test";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
+import { legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   WIRE_COMPATIBLE_ENGINES,
   compatibleEnginesFor,
@@ -32,6 +32,9 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedEngineIds } from "../../helpers/published-engines";
+import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -89,7 +92,6 @@ const COMPOSE_SERVICE_BY_ENGINE: Readonly<Record<string, string>> = {
   FerretDB: "ferretdb",
   ScyllaDB: "scylla",
   VictoriaMetrics: "victoriametrics",
-  Redpanda: "redpanda",
 };
 
 describe("wire-compatibility registry", () => {
@@ -345,32 +347,6 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("Redpanda is a full Kafka relative, recorded at the tier its live read-only check measured", () => {
-    // Probed 2026-09-25 against `redpandadata/redpanda:v26.2.2`, a single node seeded by
-    // docker/kafka/seed.sh and docker/kafka/seed-binary.ts, through a real KafkaProvider run by
-    // tests/live/kafka-read-only.ts --redpanda, with the single Apache Kafka 4.3.1 node as the
-    // baseline in the same pass (#1088 section 8). Every surface answered, with data wherever Kafka
-    // held data: the counts, the three listings and sources, a read in every `from` form, the four
-    // codecs, the transactional topic, the refusals, the three panels, the group listing and each
-    // group's lag against rpk's own, the forwarder and IPv6 checks, and the unchanged broker
-    // snapshot. So the tier is full, and the caveats name what reads differently from Kafka. Kafka is served by its
-    // provider package, which every server channel bundles, so the relative rides on a published engine.
-    expect(publishedEngineIds()).toContain("kafka");
-    const relatives = compatibleEnginesFor("kafka");
-    expect(relatives.map((engine) => engine.name)).toEqual(["Redpanda"]);
-    const redpanda = relatives[0];
-    expect(redpanda?.via).toBe("kafka");
-    expect(redpanda?.tier).toBe("full");
-    expect(redpanda?.probedVersion).toBe("Redpanda v26.2.2");
-    // One pin per caveat the probe earned, so a caveat cannot be dropped or reworded away silently.
-    const caveats = redpanda?.caveats.join(" ") ?? "";
-    expect(caveats).toContain("max.connections");
-    expect(caveats).toContain("nine");
-    expect(caveats).toContain("usage percentage");
-    expect(caveats).toContain("ListGroups up to v4");
-    expect(redpanda?.caveats).toHaveLength(4);
-  });
-
   test("every entry names a driver we actually ship", () => {
     // A bundled engine's driver, or a listed provider package's, which every server channel ships.
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
@@ -534,9 +510,9 @@ describe("wire-compatibility registry", () => {
     // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
     // assertions around this test say how the counts relate.
     expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      42, 41, 27,
+      42, 41, 26,
     ]);
-    expect(connectableProductCount()).toBe(68);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(67);
   });
 
   test("the Weaviate row of each record (#1566)", () => {
@@ -599,13 +575,27 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("connectableProductCount is the external engines plus the verified relatives", () => {
+  test("connectableProductCount counts the served external engines, the bundled relatives and each served engine's declared relatives", () => {
     // Not the shipped drivers plus the relatives, which is what this function counted
     // before and what made it disagree with the number README.md publishes: the embedded
     // provider is a driver we ship and not a product anyone connects to, so counting it
     // here overstated the claim by one.
-    expect(connectableProductCount()).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
-    expect(connectableProductCount()).toBe(SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
+    );
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1,
+    );
+    // A package's external engine counts once, and each relative its manifest declares once more.
+    const pkg = admittedFor(
+      "acme-compat-count",
+      admittedManifest("acmecompatcount", undefined, [], (manifest) =>
+        withDeclaredRelative(manifest, "acmecompatcount", { product: "Acme Counted Relative", tested: ["1.0"] }),
+      ),
+    );
+    expect(pkg.manifest.engines[0]?.location).toBe("external");
+    const composed = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+    expect(connectableProductCount(composed.engines)).toBe(connectableProductCount(LEGACY_ENGINES) + 2);
   });
 
   test("a query-only engine always carries a caveat saying so", () => {

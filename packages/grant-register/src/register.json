@@ -647,7 +647,7 @@
     "package": {
       "name": "@libredb/provider-kafka",
       "version": "0.1.0",
-      "digest": "sha256:8ff72c0c323f8e3f6664ed966b8ca193e57e9ba0d088eaaf45d2c7fc837a2b72"
+      "digest": "sha256:e4c091b200094c4778e74bbba1614e9024289140d59161e6e237666e924b0b40"
     },
     "engine": "kafka",
     "grants": {

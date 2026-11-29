@@ -135,9 +135,21 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an engine with no compatibility entry is refused as compatibility-engine-missing",
         "a compatibility entry for an undeclared engine is refused as compatibility-engine-undeclared",
         "a range endpoint missing from the tested versions is refused as compatibility-endpoint-untested",
+        "a compatibility entry's notes are bounded, and a relative names a declared engine",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's record holds its manifest's relatives, the entries whose product is not its display name, and a legacy record holds none",
+      ],
+      "tests/components/WireCompatibilityHint.test.tsx": [
+        "a package engine's relative is shown from its record with its notes and no tier",
       ],
     },
-    schema: ["/properties/compatibility", "/$defs/imageReference/properties/digest/pattern"],
+    schema: [
+      "/properties/compatibility",
+      "/$defs/imageReference/properties/digest/pattern",
+      "/$defs/compatibilityEntry/properties/notes",
+      "/$defs/compatibilityNote",
+    ],
   },
   "M-17": {
     tests: {

@@ -3142,6 +3142,34 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("compatibility-engine-undeclared", "/compatibility/1/engine")]);
   });
 
+  test("a compatibility entry's notes are bounded, and a relative names a declared engine", () => {
+    const relative = (m: Json, notes: string[]) =>
+      m.compatibility.push({ ...structuredClone(m.compatibility[0]), product: "Example Relative", notes });
+    const full = Array.from({ length: 8 }, () => "n".repeat(300));
+
+    expect(refusalsFor(manifest((m) => relative(m, full)))).toEqual([]);
+    expect(refusalsFor(manifest((m) => relative(m, [...full, "a ninth note"])))).toEqual([
+      refusal("too-many", "/compatibility/1/notes"),
+    ]);
+    expect(refusalsFor(manifest((m) => relative(m, ["n".repeat(301)])))).toEqual([
+      refusal("out-of-range", "/compatibility/1/notes/0"),
+    ]);
+    expect(refusalsFor(manifest((m) => relative(m, [""])))).toEqual([
+      refusal("out-of-range", "/compatibility/1/notes/0"),
+    ]);
+    expect(refusalsFor(manifest((m) => relative(m, ["first line\nsecond line"])))).toEqual([
+      refusal("pattern-mismatch", "/compatibility/1/notes/0"),
+    ]);
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          relative(m, ["a note"]);
+          m.compatibility[1].engine = "ghostdb";
+        }),
+      ),
+    ).toEqual([refusal("compatibility-engine-undeclared", "/compatibility/1/engine")]);
+  });
+
   test("a range endpoint missing from the tested versions is refused as compatibility-endpoint-untested", () => {
     const fromUntested = manifest((m) => (m.compatibility[0].versions = { kind: "range", from: "2.0", to: "2.4" }));
     const toUntested = manifest((m) => (m.compatibility[0].versions = { kind: "range", from: "2.4", to: "2.9" }));

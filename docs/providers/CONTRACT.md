@@ -109,8 +109,8 @@ The runtime segment is the schema's `runtime`: the package-relative entry module
 ### M-14 (normative): Compatibility is a measured claim
 
 A manifest lists the products it was measured against, one entry per product naming one of its engines, and every declared engine has at least one entry.
-An entry claims a range of versions, a list of versions or a hosted service measured on a date, and lists the versions its tests ran against, each with its image pinned by its full SHA-256 digest where one exists.
-Both ends of a range are tested versions.
+An entry claims a range of versions, a list of versions or a hosted service measured on a date, and lists the versions its tests ran against, each with its image pinned by its full SHA-256 digest where one exists; both ends of a range are tested versions.
+An entry may list `notes`, at most eight sentences of at most 300 characters each, which Studio shows as declared beside the product, and an entry whose product is not its engine's own names a compatible product, shown as a relative of that engine.
 
 ### M-17 (normative): A package imports only what it declares
 

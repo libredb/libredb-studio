@@ -1056,6 +1056,31 @@
           }
         }
       ]
+    },
+    {
+      "engine": "kafka",
+      "product": "Redpanda",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "26.2.2"
+        ]
+      },
+      "tested": [
+        {
+          "version": "26.2.2",
+          "image": {
+            "repository": "redpandadata/redpanda",
+            "digest": "sha256:468bd13a9f2bd24794cb7fddc867c767fb1008b9a07b297b89fde48c564d7d96"
+          }
+        }
+      ],
+      "notes": [
+        "Max connections reads 0, no limit published: Redpanda's DescribeConfigs answer for a broker holds no max.connections, and it keeps its connection limits in its cluster configuration, which the Kafka protocol does not read.",
+        "A broker's Source tab lists nine configs where Apache Kafka 4.3.1 lists 340: Redpanda answers DescribeConfigs for a broker with those nine entries only.",
+        "The Storage tab shows no usage percentage: Redpanda's DescribeLogDirs answer carries no total or usable bytes for its data directory, so only the size is shown.",
+        "Every consumer group reads as classic, which on Redpanda is always right: it answers ListGroups up to v4, which carries no group type, and it has no KIP-848 consumer group protocol at all."
+      ]
     }
   ]
 }

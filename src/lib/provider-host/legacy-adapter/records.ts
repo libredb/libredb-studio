@@ -36,6 +36,8 @@
  *   declaration's. tests/unit/db/client-engine-facts.test.ts holds the whole of it equal to the
  *   client facts projection of its committed declaration;
  * - `source`: the legacy identity (./identity), with no digest and no package;
+ * - `relatives`: none, one frozen empty list shared by every legacy record: a bundled engine's relatives are Studio's
+ *   rows (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package;
  * - `offers`: `LEGACY_OFFERS`, every offer a legacy provider makes today, the per-connection declarations among them.
  * The records are kept in one `Map`, typed read-only and keyed in the engine catalog's order, each record and every
  * plain object and array it holds frozen; a compiled pattern and a bound check are Studio's shared objects, held by
@@ -94,6 +96,9 @@ export const LEGACY_OFFERS: EngineOffers = Object.freeze({
   connectionDeclarations: true,
   readOnlyStatements: true,
 });
+
+/** A legacy record's relatives: none, since a bundled engine's are Studio's rows until it moves into its package. */
+const NO_RELATIVES: EngineRecord["relatives"] = Object.freeze([]);
 
 /** Each engine's credential warnings, read by id as text: the generated table holds a row only for an engine with one. */
 const CREDENTIAL_WARNINGS: Readonly<Record<string, readonly CredentialWarning[]>> = BUNDLED_CREDENTIAL_WARNINGS;
@@ -175,6 +180,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
       monitoring: ENGINE_FACETS[id].monitoring,
       objectModel: null,
     }),
+    relatives: NO_RELATIVES,
     offers: LEGACY_OFFERS,
   });
 }

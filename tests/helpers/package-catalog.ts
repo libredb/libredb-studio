@@ -63,9 +63,34 @@ function deepFrozen<T>(value: T): T {
   return value;
 }
 
+/** A manifest as a case edits it before validation, as `rawManifest` answers it. */
+export type EditableManifest = ReturnType<typeof rawManifest>;
+
+/** A compatible product a case declares as a relative of an engine: its name, tested versions and notes. */
+export interface PlantedRelative {
+  readonly product: string;
+  readonly tested: readonly string[];
+  readonly notes?: readonly string[];
+}
+
 /**
- * The minimal manifest for engine `id`, changed by `edit`, its console execute honouring the request fields `honours`
- * (none by default, as the minimal manifest declares), admitted by the SDK's validator and deep-frozen.
+ * Appends to `manifest`'s compatibility an entry for engine `engine` naming `relative.product`, which must not be the
+ * engine's display name, claiming and testing exactly `relative.tested`, with `relative.notes` where it names any.
+ */
+export function withDeclaredRelative(manifest: EditableManifest, engine: string, relative: PlantedRelative): void {
+  (manifest.compatibility as Record<string, unknown>[]).push({
+    engine,
+    product: relative.product,
+    versions: { kind: "list", list: [...relative.tested] },
+    tested: relative.tested.map((version) => ({ version })),
+    ...(relative.notes === undefined ? {} : { notes: [...relative.notes] }),
+  });
+}
+
+/**
+ * The minimal manifest for engine `id`, its engine changed by `edit` and the whole manifest by `editManifest`, its
+ * console execute honouring the request fields `honours` (none by default, as the minimal manifest declares), admitted
+ * by the SDK's validator and deep-frozen.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
@@ -73,9 +98,11 @@ export function admittedManifest(
   id: string,
   edit: (engine: EditableEngine) => void = () => undefined,
   honours: readonly string[] = [],
+  editManifest: (manifest: EditableManifest) => void = () => undefined,
 ): ProviderManifest {
   const raw = rawManifest(id);
   edit(raw.engines[0] as EditableEngine);
+  editManifest(raw);
   ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
     honours: [...honours],
   };

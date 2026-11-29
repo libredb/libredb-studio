@@ -71,13 +71,19 @@ export interface ClientAgentRail {
 }
 
 /**
- * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants and its
- * agent rail's words.
+ * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its agent
+ * rail's words and its declared relatives.
  */
 export interface ClientEngine {
   readonly id: string;
   readonly client: EngineRecord["client"];
   readonly grants: ClientEngineGrants;
+  /**
+   * The compatible products the engine's package declares as its relatives, as its record holds them (declared data):
+   * each product, its tested versions and its notes. Empty for a bundled engine, whose relatives are Studio's rows
+   * (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package.
+   */
+  readonly relatives: EngineRecord["relatives"];
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
@@ -105,7 +111,10 @@ export interface LoginCatalogFacts {
   readonly databaseEngines: number;
   /** The served engines on which Studio grants agent execution. */
   readonly agentExecutionEngines: number;
-  /** The wire-compatible products' names, in their list's order. */
+  /**
+   * The wire-compatible products' names: Studio's bundled rows in their list's order, then each served engine's declared
+   * relatives in catalog order.
+   */
   readonly wireCompatibleNames: readonly string[];
 }
 

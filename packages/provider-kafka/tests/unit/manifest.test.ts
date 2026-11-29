@@ -80,10 +80,14 @@ describe("the manifest", () => {
     expect(engine.facets.maintenance).toEqual([]);
   });
 
-  test("the compatibility names Apache Kafka 4.3.1, the version and image the recorded runs pinned", () => {
+  test("the compatibility names Apache Kafka 4.3.1 and its relative Redpanda 26.2.2, at the images the recorded runs and captures pinned, with Redpanda's four notes", () => {
     const pinned = readFileSync(path.join(PACKAGE, "tests/fixtures/kafka/4.3.1/write-reach/run.sh"), "utf8");
     const image = /^image="([^@"]+):4\.3\.1@(sha256:[0-9a-f]{64})"$/m.exec(pinned);
     expect(image).not.toBeNull();
+    // Redpanda's image is the one the recorded captures name in their provenance table.
+    const captures = readFileSync(path.join(PACKAGE, "tests/fixtures/kafka/README.md"), "utf8");
+    const redpanda = /^\| Redpanda \| `[^`]+:v26\.2\.2`, `([^@`]+)@(sha256:[0-9a-f]{64})`/m.exec(captures);
+    expect(redpanda).not.toBeNull();
     expect(manifest.compatibility).toEqual([
       {
         engine: "kafka",
@@ -91,7 +95,21 @@ describe("the manifest", () => {
         versions: { kind: "list", list: ["4.3.1"] },
         tested: [{ version: "4.3.1", image: { repository: image?.[1] ?? "", digest: image?.[2] ?? "" } }],
       },
+      {
+        engine: "kafka",
+        product: "Redpanda",
+        versions: { kind: "list", list: ["26.2.2"] },
+        tested: [{ version: "26.2.2", image: { repository: redpanda?.[1] ?? "", digest: redpanda?.[2] ?? "" } }],
+        notes: expect.any(Array),
+      },
     ]);
+    // One pin per note the live check earned, so a note cannot be dropped or reworded away silently.
+    const notes = manifest.compatibility[1]?.notes ?? [];
+    expect(notes).toHaveLength(4);
+    expect(notes[0]).toContain("max.connections");
+    expect(notes[1]).toContain("nine");
+    expect(notes[2]).toContain("usage percentage");
+    expect(notes[3]).toContain("ListGroups up to v4");
   });
 });
 

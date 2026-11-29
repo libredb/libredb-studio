@@ -36,7 +36,13 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
-import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  packageRow,
+  withDeclaredRelative,
+  withEngineRecord,
+} from "../../../helpers/package-catalog";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -95,11 +101,12 @@ describe("served client catalog", () => {
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
-      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id"]);
+      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id", "relatives"]);
       const rail = engine.id === first ? null : rails.get(engine.id);
       expect(rail).not.toBeUndefined();
       expect(engine.agentRail).toBe(rail as ClientAgentRail | null);
       expect(engine.client).toBe(record.client);
+      expect(engine.relatives).toBe(record.relatives);
       expect(Object.keys(engine.grants).sort()).toEqual(CLIENT_GRANT_KEYS);
       for (const key of CLIENT_GRANT_KEYS) {
         expect<unknown[]>([engine.id, key, engine.grants[key as keyof typeof engine.grants]]).toEqual([
@@ -259,5 +266,30 @@ describe("served client catalog", () => {
       agentExecutionEngines: bundled.agentExecutionEngines + 1,
       wireCompatibleNames: bundled.wireCompatibleNames,
     });
+  });
+
+  test("the login facts name the bundled relatives, then each served engine's declared relatives in catalog order", () => {
+    const bundledNames = WIRE_COMPATIBLE_ENGINES.map(({ name }) => name);
+    const relativeOf = (id: string, product: string) =>
+      admittedFor(
+        `acme-cat-${id}`,
+        admittedManifest(id, undefined, [], (manifest) =>
+          withDeclaredRelative(manifest, id, { product, tested: ["1.0"], notes: ["A declared note."] }),
+        ),
+      );
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          relativeOf("acmecatrelone", "Acme Relative One"),
+          admittedFor("acme-cat-plain", admittedManifest("acmecatplain")),
+          relativeOf("acmecatreltwo", "Acme Relative Two"),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const facts = loginCatalogFacts();
+    expect(facts.wireCompatibleNames).toEqual([...bundledNames, "Acme Relative One", "Acme Relative Two"]);
+    expect(Object.isFrozen(facts.wireCompatibleNames)).toBe(true);
   });
 });

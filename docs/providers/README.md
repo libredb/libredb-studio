@@ -73,8 +73,8 @@ until its engine moves into its own package, where it is rewritten from the pack
 
 These engines have **no provider of their own**. Each one speaks the wire protocol of a driver
 above, so it connects through that driver unchanged — pick the driver's button in the connection
-dialog and the engine works. The connection dialog says so too, from the same data
-([`src/lib/db/compatibility.ts`](../../src/lib/db/compatibility.ts)).
+dialog and the engine works. The connection dialog says so too: it reads a bundled driver's relatives from the same data
+([`src/lib/db/compatibility.ts`](../../src/lib/db/compatibility.ts)) and a provider package's relatives from its manifest's `compatibility`.
 
 A name appears here **only after a live probe** ran against a real instance of it through the real
 provider ([issue #424](https://github.com/libredb/libredb-studio/issues/424), Phase 0). The version

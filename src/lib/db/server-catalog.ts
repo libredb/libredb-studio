@@ -63,6 +63,10 @@
  *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) for a
  *   legacy engine from Studio's generated modules and its engine facets row and for a package engine from its
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
+ * - `relatives`: the compatible products the engine's package declares as its relatives (`DeclaredRelative`), the
+ *   entries of its manifest's `compatibility` for the engine whose product is not its display name, in manifest order;
+ *   none for a legacy engine, whose relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until
+ *   it moves into its package;
  * - `offers`: what the engine offers each server path that tells a legacy engine from a package's today, one member
  *   per difference, each true for a legacy engine and false for a package's (`EngineOffers`).
  *
@@ -380,7 +384,25 @@ export interface EngineRecord {
    * by `clientFactsOf` (./engine-catalog/projection).
    */
   readonly client: ClientFactsEntry;
+  /**
+   * The compatible products the engine's package declares as its relatives (docs/providers/CONTRACT.md, clause M-14),
+   * frozen: each entry of its manifest's `compatibility` for the engine whose product is not the engine's display name,
+   * in manifest order, composed once by `composeServerCatalog`. A legacy engine's list is empty: a bundled engine's
+   * relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until it moves into its package.
+   */
+  readonly relatives: readonly DeclaredRelative[];
   readonly offers: EngineOffers;
+}
+
+/**
+ * A compatible product an engine's package declares as its relative, as its manifest's compatibility entry states it:
+ * the product's name, the versions its tests ran against in the entry's order, and its notes, empty where it states
+ * none. Studio shows each as declared, beside the product.
+ */
+export interface DeclaredRelative {
+  readonly product: string;
+  readonly tested: readonly string[];
+  readonly notes: readonly string[];
 }
 
 /** The composed catalog: every engine's record, and the codes of the refused packages naming the others. */
