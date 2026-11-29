@@ -13,9 +13,10 @@
  * The list of engines is a test-side list: it holds every engine whose connections pass the shared egress guard, and a
  * new provider that passes it joins it. Since FND-2 slice
  * 2b-4 the node transports take the decision too, so the composed cases cover the fetch (ClickHouse), the socket dial
- * (MQTT), the name lookup (SNMP) and the node transport (Qdrant).
+ * (NETCONF), the name lookup (SNMP) and the node transport (Qdrant).
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createSocket, type Socket } from "node:dgram";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, createServer as createTcpServer, type Socket as TcpSocket } from "node:net";
@@ -172,7 +173,7 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     }
   });
 
-  test("an MQTT connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
+  test("a NETCONF connection built by createDatabaseProvider with DB_HTTP_BLOCK_PRIVATE_HOSTS true is refused at 127.0.0.1 and the listener accepts nothing", async () => {
     setEgressFlag("true");
     let accepted = 0;
     const sockets: TcpSocket[] = [];
@@ -183,14 +184,18 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     });
     await new Promise<void>((resolve) => listener.listen(0, "127.0.0.1", resolve));
     try {
-      const connection: DatabaseConnection = {
-        id: "egress-census-mqtt",
-        name: "egress census mqtt",
-        type: "mqtt",
+      // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
+      const connection = {
+        id: "egress-census-netconf",
+        name: "egress census netconf",
+        type: "netconf",
         host: "127.0.0.1",
         port: (listener.address() as AddressInfo).port,
+        user: "reader",
+        password: randomUUID(),
+        hostKeyFingerprint: `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`,
         createdAt: new Date(),
-      };
+      } as DatabaseConnection;
       const failure = await createDatabaseProvider(connection)
         .then((provider) => provider.connect())
         .then(

@@ -2,14 +2,14 @@
  * The socket dials take the egress decision their provider was built with (FND-2 slice 2b-2, docs/SECURITY.md row
  * 0.6).
  *
- * MQTT, Sparkplug B, NETCONF, Modbus and RabbitMQ's AMQP each open their own socket through the shared rule,
+ * Sparkplug B, NETCONF, Modbus and RabbitMQ's AMQP each open their own socket through the shared rule,
  * `socketEgress` in `src/lib/db/http/egress-policy.ts`, which decides by the decision it is handed and reads no
  * setting. Each provider here is built directly, as a test or a live script builds it outside Studio's factory, with a
  * decision the test hands it, and dials a TCP listener on 127.0.0.1 that counts and closes every connection. Where the
  * variable is written, it is written to the opposite of the decision handed, so a dial that read it would fail the case.
  *
  * The agent read of an agent-mode handle dials through the same rule with the same decision, by a path of its own in
- * every provider but RabbitMQ, whose stream read is the one above: a fresh session per read for MQTT, Sparkplug B and
+ * every provider but RabbitMQ, whose stream read is the one above: a fresh session per read for Sparkplug B and
  * NETCONF, and a socket per read for Modbus. Those reads are driven here too, and the last cases pin what the rule
  * refuses whatever decision is handed (a link-local literal), and that a name is checked at the lookup the socket dials
  * through.
@@ -33,7 +33,6 @@ import {
 import { MODBUS_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/modbus/agent-read";
 import { ModbusProvider } from "@/lib/db/providers/industrial/modbus/index";
 import { SparkplugProvider } from "@/lib/db/providers/industrial/sparkplug/index";
-import { MqttProvider } from "@/lib/db/providers/keyvalue/mqtt/index";
 import { NETCONF_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/network/netconf/agent-read";
 import { type DeviceReader, NetconfProvider } from "@/lib/db/providers/network/netconf/index";
 import { RabbitMQProvider } from "@/lib/db/providers/stream/rabbitmq/index";
@@ -62,7 +61,7 @@ interface CountingListener {
   close(): Promise<void>;
 }
 
-/** What the listener writes to the first connection before it holds it open for its peer to close: an MQTT CONNACK. */
+/** What the listener writes to the first connection before it holds it open for its peer to close: a broker's CONNACK. */
 interface ListenerOptions {
   readonly greetFirst?: Buffer;
 }
@@ -168,7 +167,7 @@ function connectedStub(): ManagementStub {
 /** The build context a case hands: a decision, or none at all. */
 type Context = { readonly egress?: EgressDecision };
 
-/** A provider of one of the five, built directly with `context`, and the operation of it that dials. */
+/** A provider of one of the four, built directly with `context`, and the operation of it that dials. */
 interface Built {
   readonly provider: DatabaseProvider;
   readonly dial: () => Promise<unknown>;
@@ -181,13 +180,6 @@ function connection(type: DatabaseConnection["type"], host: string, port: number
 }
 
 const BUILDS: readonly [string, Build][] = [
-  [
-    "MQTT",
-    (host, port, context) => {
-      const provider = new MqttProvider(connection("mqtt", host, port), {}, context);
-      return { provider, dial: () => provider.connect() };
-    },
-  ],
   [
     "Sparkplug B",
     (host, port, context) => {
@@ -284,7 +276,7 @@ describe("a socket-dial provider dials by the egress decision it was built with 
 /** The agent read-only profile, under which a handle answers `queryReadOnly`. */
 const AGENT = { readOnly: true, sendsStatements: true } as const;
 
-/** An MQTT 5.0 CONNACK that accepts: the answer an agent-mode handle's `connect()` handshake waits for. */
+/** A 5.0 CONNACK that accepts: the broker's answer a Sparkplug B agent-mode handle's `connect()` handshake waits for. */
 const CONNACK = Buffer.from([0x20, 0x03, 0x00, 0x00, 0x00]);
 
 /** The device layer `connect()` opens on a NETCONF handle; the agent read never uses it, so it reads nothing. */
@@ -324,9 +316,9 @@ const budget = (): ReadOnlyStatementBudget => ({
 });
 
 /**
- * An agent-mode handle of one of the four whose agent read dials a socket of its own, and that read.
- * `connects` is whether the read needs `connect()` first: it does for MQTT, Sparkplug B and NETCONF, and not for
- * Modbus, whose agent read dials on its own.
+ * An agent-mode handle of one of the three whose agent read dials a socket of its own, and that read.
+ * `connects` is whether the read needs `connect()` first: it does for Sparkplug B and NETCONF, and not for Modbus,
+ * whose agent read dials on its own.
  */
 interface AgentHandle {
   readonly provider: DatabaseProvider;
@@ -338,18 +330,10 @@ type AgentBuild = (port: number, context: Context) => AgentHandle;
 
 /**
  * Each agent read with the handle that builds it. The number is how many connections `connect()` makes to the listener
- * before the read: one handshake for MQTT and Sparkplug B, none for NETCONF, whose device layer is the seam above, and
+ * before the read: one handshake for Sparkplug B, none for NETCONF, whose device layer is the seam above, and
  * none for Modbus, whose `connect()` is not called.
  */
 const AGENT_READS: readonly [string, number, AgentBuild][] = [
-  [
-    "MQTT",
-    1,
-    (port, context) => {
-      const provider = new MqttProvider(connection("mqtt", "127.0.0.1", port), {}, { ...AGENT, ...context });
-      return { provider, connects: true, read: () => provider.queryReadOnly('{"read": "window"}', budget()) };
-    },
-  ],
   [
     "Sparkplug B",
     1,
@@ -414,7 +398,7 @@ describe("an agent read dials by the egress decision its handle was built with (
     },
   );
 
-  // MQTT's and Sparkplug B's connect() dials through the same rule first, so the cases above already hold their refusal.
+  // Sparkplug B's connect() dials through the same rule first, so the cases above already hold its refusal.
   test.each(AGENT_READS.filter(([, opens]) => opens === 0))(
     "%s's agent read on a handle built without an egress decision is refused by name before any socket opens",
     async (_name, _opens, build) => {

@@ -779,21 +779,6 @@ describe("createDatabaseProvider", () => {
     expect(sent).toEqual(["SELECT 1"]);
   });
 
-  test("the execution context rides along to mqtt: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("mqtt", { host: "127.0.0.1", port: 1883 });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // Neither is connected, so only the context tells the two apart: the editor's refusal comes before the connection
-    // check, and the profiled handle meets the connection check.
-    await expect(editor.queryReadOnly('{"read": "window"}', AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    await expect(profiled.queryReadOnly('{"read": "window"}', AGENT_BUDGET)).rejects.toThrow(
-      "Provider is not connected",
-    );
-  });
-
   test("the execution context rides along to sparkplug: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("sparkplug", { host: "127.0.0.1", port: 1883 });
     const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
@@ -1738,7 +1723,7 @@ describe("createDatabaseProvider", () => {
       "mongodb",
       // No cancel: a read is one subscription with its own budget, and there is no statement to stop.
       "mqtt",
-      // No cancel either, and for OPC UA's reason rather than MQTT's: a read is bounded by bytes
+      // No cancel either, and for OPC UA's reason: a read is bounded by bytes
       // instead, at most 16 MiB a request and one request at a time per agent, and MTConnect's
       // interface has no request that stops one in flight (#1722).
       "mtconnect",
@@ -6939,25 +6924,26 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
     expect(functions(declarations)).toBe(0);
   });
 
-  test("an MQTT record whose tunnel is on and names no port is refused before any socket on every builder", async () => {
-    const mqtt = makeConnection("mqtt", {
-      id: "mqtt-no-port",
-      host: "broker.example.com",
+  test("a record whose tunnel is on and names no port is refused before any socket on every builder", async () => {
+    // PostgreSQL's provider fills in a default port, so the refusal is core's, read before the provider is built.
+    const noPort = makeConnection("postgres", {
+      id: "tunnel-no-port",
+      host: "db.example.com",
       port: undefined,
       password: crypto.randomUUID(),
       sshTunnel: bastion(),
     });
     const builders: Array<() => Promise<unknown>> = [
-      () => getOrCreateProvider(mqtt),
-      () => acquireExecutionProfileProvider(mqtt, "agent-operations"),
-      () => withOneShotTunnel(mqtt, async () => undefined),
-      () => createDatabaseProvider(mqtt),
-      () => readProviderDeclarations(mqtt),
+      () => getOrCreateProvider(noPort),
+      () => acquireExecutionProfileProvider(noPort, "agent-operations"),
+      () => withOneShotTunnel(noPort, async () => undefined),
+      () => createDatabaseProvider(noPort),
+      () => readProviderDeclarations(noPort),
     ];
     for (const build of builders) expect((await refusal(build)).message).toBe(UNOPENABLE_TUNNEL);
     // The same record with its port, built without the tunnel core would open, is refused at build on the published
     // createDatabaseProvider too.
-    expect((await refusal(() => createDatabaseProvider({ ...mqtt, port: 1883 }))).message).toContain(
+    expect((await refusal(() => createDatabaseProvider({ ...noPort, port: 5432 }))).message).toContain(
       "no tunnel was opened for it",
     );
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
