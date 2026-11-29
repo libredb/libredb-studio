@@ -9,6 +9,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "mqtt-packet": "9.0.2"
   },
