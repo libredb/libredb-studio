@@ -1624,6 +1624,32 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(frozen(BUNDLED_CLAIM_REQUESTS)).toBe(true);
   });
 
+  test("a projected string writes a control character as its escape and still refuses an invisible or line-breaking character", () => {
+    // Rendered through the statement language module, the one whose data may hold a control character: a name rule's
+    // character range that admits every code point but NUL starts at U+0001.
+    type Datas = Parameters<typeof renderStatementLanguageData>[0];
+    const render = (text: string) => renderStatementLanguageData({ acmelang: { name: text } } as unknown as Datas);
+    for (const [character, escape] of [
+      ["\u0001", "\\u0001"],
+      ["\u0009", "\\u0009"],
+      ["\u001f", "\\u001f"],
+      ["\u007f", "\\u007f"],
+      ["\u0085", "\\u0085"],
+      ["\u009f", "\\u009f"],
+    ]) {
+      const text = render(`a${character}b`);
+      expect(text).toContain(`name: "a${escape}b"`);
+      expect(text).not.toContain(character);
+    }
+    // The line feed is still written as its short escape.
+    expect(render("a\nb")).toContain('name: "a\\nb"');
+    for (const character of ["­", "​", " ", " ", "﻿", "\ud800"]) {
+      expect(() => render(`a${character}b`)).toThrow(
+        `The generated module cannot write ${JSON.stringify(`a${character}b`)}: it holds a character it does not quote`,
+      );
+    }
+  });
+
   test("the statement language projection holds the statement language data each declaration states, and null for every other engine", () => {
     const committed = readFileSync(path.join(ROOT, ENGINE_STATEMENT_LANGUAGE_MODULE), "utf8");
     const data = projectStatementLanguageData(ADMITTED);
@@ -1721,7 +1747,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     }
   });
 
-  test("the renderer writes a line feed as its escape and refuses every other character it does not quote", () => {
+  test("the renderer writes a line feed and every other control character as an escape, and refuses a character it does not quote", () => {
     const writings = projectSqlWriting(ADMITTED);
     const cassandra = writings.cassandra as NonNullable<(typeof writings)["cassandra"]>;
     const note = (text: string) => ({
@@ -1730,7 +1756,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     });
 
     expect(renderSqlWriting(note("-- one\n-- two\n"))).toContain(String.raw`note: "-- one\n-- two\n",`);
-    for (const text of ["-- a\r\n", "-- a\tb\n", "-- a\u2028b\n", "-- a\u0085b\n"]) {
+    expect(renderSqlWriting(note("-- a\r\n"))).toContain(String.raw`note: "-- a\u000d\n",`);
+    expect(renderSqlWriting(note("-- a\tb\u0085\n"))).toContain(String.raw`note: "-- a\u0009b\u0085\n",`);
+    for (const text of ["-- a\u2028b\n", "-- a\u00adb\n"]) {
       expect(() => renderSqlWriting(note(text))).toThrow(
         `The generated module cannot write ${JSON.stringify(text)}: it holds a character it does not quote`,
       );
@@ -1742,7 +1770,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
   });
 
-  test("the renderer writes a backslash, a character outside ASCII and a number as the formatter leaves them, and refuses a control character by name", () => {
+  test("the renderer writes a backslash, a character outside ASCII, a control character and a number as the formatter leaves them", () => {
     const tables = projectConnectionTables(ADMITTED);
     const refusal = (text: string) => ({ ...tables, refused: { ...tables.refused, qdrant: { user: text } } });
     const forms = projectConnectionForms(ADMITTED);
@@ -1761,12 +1789,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
     // An integer is written as its decimal text.
     expect(renderConnectionForms(withPort(6334))).toContain("defaults: Object.freeze({ port: 6334 }),");
-    // A control character, and a number that is not an integer, are refused by name.
-    for (const text of ["A tab\there.", "A carriage\rreturn.", "A delete\u007f.", "A C1\u0085."]) {
-      expect(() => renderConnectionTables(refusal(text))).toThrow(
-        `The generated module cannot write ${JSON.stringify(text)}: it holds a character it does not quote`,
-      );
-    }
+    // A control character is written as its four-digit escape, which the formatter leaves as it is.
+    expect(renderConnectionTables(refusal("A tab\tand a delete\u007f."))).toContain(
+      String.raw`qdrant: Object.freeze({ user: "A tab\u0009and a delete\u007f." }),`,
+    );
+    // A number that is not an integer is refused by name.
     expect(() => renderConnectionForms(withPort(6334.5))).toThrow(
       `The generated module ${ENGINE_CONNECTION_FORM_MODULE} cannot write 6334.5`,
     );
@@ -1781,7 +1808,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(rendered).toContain("defaults: Object.freeze({ port: 5432 }),");
   });
 
-  /** The renderer's refusal of `text` in a refused-field sentence, the one it gives a control character. */
+  /** The renderer's refusal of `text` in a refused-field sentence, the one it gives every character it does not quote. */
   function expectUnquoted(text: string): void {
     const tables = projectConnectionTables(ADMITTED);
     const planted = { ...tables, refused: { ...tables.refused, qdrant: { user: text } } };
@@ -1790,16 +1817,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     );
   }
 
-  test("the renderer refuses a line or paragraph separator by name, as it refuses a control character", () => {
+  test("the renderer refuses a line or paragraph separator by name", () => {
     expectUnquoted("A line\u2028separator.");
     expectUnquoted("A paragraph\u2029separator.");
   });
 
-  test("the renderer refuses a soft hyphen by name, as it refuses a control character", () => {
+  test("the renderer refuses a soft hyphen by name", () => {
     expectUnquoted("A soft\u00adhyphen.");
   });
 
-  test("the renderer refuses a zero-width character by name, as it refuses a control character", () => {
+  test("the renderer refuses a zero-width character by name", () => {
     expectUnquoted("A zero\u200bwidth space.");
     expectUnquoted("A zero\u200cwidth non-joiner.");
     expectUnquoted("A zero\u200dwidth joiner.");
@@ -1820,12 +1847,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const planted = (table: Partial<ConnectionTables>) => () => renderConnectionTables({ ...tables, ...table });
     const plantedFlag = (table: Partial<ConnectionTables>) => () => renderConnectionFlags({ ...tables, ...table });
 
-    expect(planted(refusal("A tab\there."))).toThrow("it holds a character it does not quote");
+    expect(planted(refusal("A line\u2028separator."))).toThrow("it holds a character it does not quote");
     // A member that is not an identifier is written in the formatter's quotes, and one the quotes cannot hold refused.
     expect(renderConnectionFlags({ ...tables, readsTrustMaterial: { "acme-foo": true } })).toContain(
       '  "acme-foo": true,',
     );
-    expect(plantedFlag({ readsTrustMaterial: { ...tables.readsTrustMaterial, "acme\tfoo": true } })).toThrow(
+    expect(plantedFlag({ readsTrustMaterial: { ...tables.readsTrustMaterial, "acme\u2028foo": true } })).toThrow(
       "it holds a character it does not quote",
     );
     expect(plantedFlag({ dialogOffersUri: { ...tables.dialogOffersUri, qdrant: 1.5 as unknown as boolean } })).toThrow(

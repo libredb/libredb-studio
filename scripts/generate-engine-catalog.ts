@@ -506,19 +506,26 @@ export function renderCatalog(catalog: EngineCatalog): string {
 const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
 /**
- * A character the module does not write: a control character other than the line feed, below U+0020 and U+007F
- * to U+009F; the line and paragraph separators U+2028 and U+2029; the soft hyphen U+00AD; a zero-width character,
- * U+200B to U+200D and U+FEFF; and a lone surrogate. Each is invisible or breaks a line where it is read, and the
- * formatter may spell its escape otherwise. The line feed, which ends each of the schema's comment lines, is written as
- * its escape.
+ * A control character the module writes as its four-digit `\u` escape: below U+0020 but the line feed, which is
+ * written as `\n`, and U+007F to U+009F. A name rule's character range that admits every code point but NUL starts at
+ * U+0001, so a statement language's data can hold one; the escape keeps it visible where the module is read, and the
+ * formatter leaves it as written.
  */
-const UNQUOTED_CHARACTER = /[\x00-\x09\x0b-\x1f\x7f-\x9f\u00ad\u200b-\u200d\u2028\u2029\ufeff]|\p{Cs}/u;
+const ESCAPED_CHARACTER = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * A character the module does not write: the line and paragraph separators U+2028 and U+2029; the soft hyphen U+00AD;
+ * a zero-width character, U+200B to U+200D and U+FEFF; and a lone surrogate. Each is invisible or breaks a line where
+ * it is read, and no declaration's text holds one.
+ */
+const UNQUOTED_CHARACTER = /[\u00ad\u200b-\u200d\u2028\u2029\ufeff]|\p{Cs}/u;
 
 /**
  * `text` as a string literal in the formatter's quotes: double quotes, unless the text holds more double quotes than
  * single ones, as the one projection refusal that quotes `{id}` and `{type}` does. A backslash is written doubled, a
- * line feed as `\n` and the quote escaped, and a printable character outside ASCII, such as an ellipsis, is written as
- * itself: spellings the formatter leaves as they are.
+ * line feed as `\n`, a control character `ESCAPED_CHARACTER` names as its `\u` escape and the quote escaped, and a
+ * printable character outside ASCII, such as an ellipsis, is written as itself: spellings the formatter leaves as they
+ * are.
  *
  * @throws {Error} For a text holding a character `UNQUOTED_CHARACTER` names, which no declaration's text holds.
  */
@@ -528,7 +535,10 @@ function quoted(text: string): string {
       `The generated module cannot write ${JSON.stringify(text)}: it holds a character it does not quote`,
     );
   }
-  const escaped = text.replaceAll("\\", "\\\\").replaceAll("\n", "\\n");
+  const escaped = text
+    .replaceAll("\\", "\\\\")
+    .replaceAll("\n", "\\n")
+    .replaceAll(ESCAPED_CHARACTER, (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`);
   const doubles = text.split('"').length - 1;
   const singles = text.split("'").length - 1;
   return doubles > singles ? `'${escaped.replaceAll("'", "\\'")}'` : `"${escaped.replaceAll('"', '\\"')}"`;
