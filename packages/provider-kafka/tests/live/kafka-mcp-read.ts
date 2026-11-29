@@ -15,7 +15,8 @@
  * topics and `__consumer_offsets`; each request outside the closed table is refused in the agent's sentence, saying
  * nothing was sent; the largest `limit` admitted and one past it refused; a missing topic's read says nothing was
  * created, and the broker's listing still lacks it; with the broker paused, a read at the least `timeout_ms` is
- * answered as the timeout, and the next read after the unpause answers; and the snapshot again, which must equal the
+ * answered as the timeout naming that bound, no sooner than the bound and within `PAUSED_ANSWER_BOUND_MS`, and the next
+ * read after the unpause answers; and the snapshot again, which must equal the
  * first.
  *
  * `docker pause libredb-kafka` stops the broker for every user of the compose service while it lasts; the script
@@ -87,6 +88,8 @@ const RECORD_MARKERS = ["key-1", "ü ö 日本", "framed", "stamped", "aborted",
 const BROKER_ADDRESSES = ["localhost:9092", "kafka:19092", "localhost:19092"];
 /** The least `timeout_ms` every MCP tool takes. */
 const LEAST_TIMEOUT_MS = 500;
+/** How long a read at the least `timeout_ms` may take to be answered as the timeout while the broker is paused. */
+const PAUSED_ANSWER_BOUND_MS = 3_000;
 
 const outcomes = new Outcomes();
 const check = outcomes.check.bind(outcomes);
@@ -280,7 +283,11 @@ async function main(): Promise<void> {
         const started = performance.now();
         const text = refusalOf(await read(mcp, { read: "topics" }, { timeout_ms: LEAST_TIMEOUT_MS }));
         const ms = performance.now() - started;
-        must(/timeout_ms|no answer within/.test(text), text);
+        must(text.includes(`timeout_ms (${LEAST_TIMEOUT_MS} ms)`), text);
+        must(
+          ms >= LEAST_TIMEOUT_MS && ms < PAUSED_ANSWER_BOUND_MS,
+          `answered in ${ms.toFixed(0)} ms, outside ${LEAST_TIMEOUT_MS} to ${PAUSED_ANSWER_BOUND_MS} ms: ${text}`,
+        );
         return `${ms.toFixed(0)} ms: ${text.slice(0, 200)}`;
       } finally {
         sh("docker", ["unpause", CONTAINER]);
