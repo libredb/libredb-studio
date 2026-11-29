@@ -19,7 +19,7 @@ import * as fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { admitted } from "@libredb/provider-loader";
-import { parseGrantRegister } from "@libredb/grant-register";
+import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { MANIFEST_SCHEMA_SHA256 } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
@@ -112,6 +112,8 @@ interface Spec {
   readonly engine?: (engine: Record<string, Record<string, unknown>>) => void;
   /** The engine id the package serves, in place of the case's own. */
   readonly id?: string;
+  /** A grant its lock entry holds for its engine: these members, every other at `packageRow`'s restrictive value. */
+  readonly grants?: Partial<RegisterGrants>;
 }
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
@@ -159,9 +161,14 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
       },
     };
     writeArtifact(providers, pkg);
-    return { name, id, pkg };
+    return { name, id, pkg, grants: spec.grants };
   });
-  const entries = written.map(({ pkg }) => lockEntryOf(providers, pkg));
+  const entries = written.map(({ id, pkg, grants }) => {
+    const entry = lockEntryOf(providers, pkg);
+    return grants === undefined
+      ? entry
+      : { ...entry, grants: [{ engine: id, grants: packageRow(entry, id, grants).grants }] };
+  });
   writeLock(providers, entries);
   return written.map(({ name, id }, index) => ({ name, id, digest: entries[index].digest }));
 }
@@ -179,6 +186,9 @@ function spyLogs() {
     },
   };
 }
+
+/** The line boot names each claim an operator grant loosens with. */
+const LOOSENED = "An operator grant loosens a claim of a provider package";
 
 /** The boot line `message` begins every package line with: its code, name and version. */
 const named = (code: string, pkg: Written) => `${code}: ${pkg.name} 1.0.0: `;
@@ -350,6 +360,125 @@ describe("boot admission of the bundled and the operator's providers directories
       });
     }
     expect(servedBy(quiet.id)).toBe(quiet.name);
+  });
+
+  test("a bundled lock entry's grant is its engine's register row at the set rules and at composition", async () => {
+    const bundled = freshProviders();
+    const language = `acme${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const data = [acmereadData(language), acmereadData(language)] as const;
+    const stating = (index: 0 | 1) => (engine: Record<string, Record<string, unknown>>) => {
+      engine.agent = { statementLanguage: language, overlay: { dialect: null, grounding: null } };
+      withStatementLanguageData(engine as EditableEngine, data[index]);
+    };
+    const granting = (index: 0 | 1) => ({
+      statementLanguage: language,
+      languageSha256: languageDataSha256(data[index]),
+    });
+    // Two packages whose lock grants each the one statement language name: the set rules read both grants.
+    const [first, second, exposed] = writePackages(bundled, [
+      { engine: stating(0), grants: granting(0) },
+      { engine: stating(1), grants: granting(1) },
+      { grants: { agentExecution: true } },
+    ]) as [Written, Written, Written];
+    const logs = spyLogs();
+    let answer: Awaited<ReturnType<typeof bootAdmission>>;
+    try {
+      answer = await bootAdmission(
+        { bundled, operator: null },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
+      // A bundled grant is LibreDB's review shipped with Studio: no claim of it is named.
+      expect(logs.warn.mock.calls.filter(([message]) => message === LOOSENED)).toEqual([]);
+    } finally {
+      logs.restore();
+    }
+    if (!answer.read) throw new Error("the lock written here is refused");
+    expect(answer.refused.map(({ name, code }) => `${name} ${code}`)).toEqual([
+      `${first.name} PROVIDER_CATALOG_CONFLICT`,
+      `${second.name} PROVIDER_CATALOG_CONFLICT`,
+    ]);
+    expect(answer.admitted.map(({ name }) => name)).toEqual([exposed.name]);
+    // The answered register holds the lock's rows: composing with it grants what the same row in a register grants.
+    const row = packageRow({ ...exposed, version: "1.0.0" }, exposed.id, { agentExecution: true });
+    const grantsOf = (register: Parameters<typeof compose.composeServerCatalog>[2]) =>
+      compose.composeServerCatalog(answer.admitted, answer.refused, register).engines.get(exposed.id)?.grants;
+    expect(answer.register.rowFor({ package: row.package, engine: exposed.id })).toEqual(row);
+    expect(grantsOf(answer.register)).toEqual(grantsOf(STUDIO_GRANT_REGISTER.withPackageRows([row])));
+    expect([grantsOf(answer.register)?.agentExecution, grantsOf(STUDIO_GRANT_REGISTER)?.agentExecution]).toEqual([
+      true,
+      false,
+    ]);
+
+    // The VS Code backend's boot composes the same grant.
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = freshProviders();
+    const [served] = writePackages(process.env.LIBREDB_BUNDLED_PROVIDERS_DIR, [
+      { grants: { agentExecution: true } },
+    ]) as [Written];
+    const vscode = spyLogs();
+    try {
+      expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      vscode.restore();
+    }
+    const record = serverEngine(served.id);
+    if (record.kind !== "served") throw new Error(`${served.id} answered ${record.kind}`);
+    expect(record.engine.grants.agentExecution).toBe(true);
+  });
+
+  test("each claim an operator grant loosens is named once at boot", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{ grants: { agentExecution: true } }]) as [Written];
+    // Beside agent execution, the row's `serverLevelWithoutDatabase: false` loosens the admission's server-level check.
+    const [granted, plain] = writePackages(operator, [{ grants: { agentExecution: true } }, {}]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const named = logs.warn.mock.calls.filter(([message]) => message === LOOSENED);
+      expect(named).toEqual(
+        ["agentExecution", "serverLevelAtAdmission"].map((claim) => [
+          LOOSENED,
+          { route: "provider-boot", package: `${granted.name} 1.0.0`, engine: granted.id, claim },
+        ]),
+      );
+    } finally {
+      logs.restore();
+    }
+    for (const pkg of [shipped, granted]) {
+      const record = serverEngine(pkg.id);
+      if (record.kind !== "served") throw new Error(`${pkg.id} answered ${record.kind}`);
+      expect(record.engine.grants.agentExecution).toBe(true);
+    }
+    // A package no lock grants stays restrictive.
+    const restrictive = serverEngine(plain.id);
+    if (restrictive.kind !== "served") throw new Error(`${plain.id} answered ${restrictive.kind}`);
+    expect([restrictive.engine.grants.agentExecution, restrictive.engine.grants.serverLevelAtAdmission]).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  test("a lock grant whose key the handed register already holds is thrown as duplicate-key", async () => {
+    const providers = freshProviders();
+    const [only] = writePackages(providers, [{ grants: { exposable: true } }]) as [Written];
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow({ ...only, version: "1.0.0" }, only.id, { exposable: true }),
+    ]);
+    const logs = spyLogs();
+    let thrown: unknown;
+    try {
+      await bootAdmission({ bundled: providers, operator: null }, PROVIDER_IMPORT_DEADLINE_MS, register, []);
+    } catch (error) {
+      thrown = error;
+    } finally {
+      logs.restore();
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toContain("duplicate-key");
   });
 });
 

@@ -12,14 +12,14 @@
  *    temporary root, since that step writes nothing inside the repository, copies the result to
  *    `.lib-build/providers` and removes the temporary directory;
  * 3. admits `.lib-build/providers` as a bundled providers directory through the server's own boot admission
- *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register and the module languages' MCP
- *    statement tools, so the build applies every set rule the server's boot applies; the library's own admission at
- *    run time passes no MCP tools, since the published package holds no agent module;
+ *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with the staged lock's grants
+ *    and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
+ *    the library's own admission at run time passes no MCP tools, since the published package holds no agent module;
  * 4. stops on a lock refused as a whole or on any listed package refused, answering one sentence per refusal (the
  *    admission logs each package's own sentence before), and removes `.lib-build/`, so nothing is staged;
- * 5. composes the admitted packages' engines for the browser (`libraryPackageEnginesOf`): the server's composition,
- *    only the records a package serves, in catalog order, through `clientCatalogOf` with no agent rail words, which
- *    the library draws none of;
+ * 5. composes the admitted packages' engines for the browser (`libraryPackageEnginesOf`) with the register the
+ *    admission answers: the server's composition, only the records a package serves, in catalog order, through
+ *    `clientCatalogOf` with no agent rail words, which the library draws none of;
  * 6. writes them as `.lib-build/library-package-engines.mjs` (`libraryPackageEnginesText`), a module exporting
  *    `LIBRARY_PACKAGE_ENGINES` deep-frozen, which the library's tsup build reads in place of
  *    src/workspace/library-package-engines.ts (tsup.config.ts, `library-build-inputs`).
@@ -164,7 +164,7 @@ async function stageInto(staging: string, options: StageOptions): Promise<readon
         `${PREFIX}: the listed package ${pkg.name} ${pkg.version} is refused with ${pkg.code}, as logged above, so the library's build stages nothing`,
     );
   }
-  const engines = libraryPackageEnginesOf(answer.admitted, STUDIO_GRANT_REGISTER);
+  const engines = libraryPackageEnginesOf(answer.admitted, answer.register);
   fs.writeFileSync(path.join(staging, PACKAGE_ENGINES_MODULE), libraryPackageEnginesText(engines));
   return [];
 }

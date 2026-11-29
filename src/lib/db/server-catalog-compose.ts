@@ -5,8 +5,9 @@
  * start runs over Studio's bundled providers directory.
  *
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
- * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of Studio's grant register at
- * once, and answers every admitted claimant of each rule, so the answer is the same for every order of the packages:
+ * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of `register`, which boot
+ * reads as Studio's grant register with the admitted packages' lock grants, at once, and answers every admitted
+ * claimant of each rule, so the answer is the same for every order of the packages:
  * - `engine-id`: an engine id the legacy adapter serves (`LEGACY_ENGINES`) or the bundled catalog states as a fence
  *   alias, or another admitted package serves;
  * - `fence-alias`: a fence alias that is a bundled alias or engine id, another admitted package's alias, or another
@@ -53,13 +54,14 @@
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
- * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The boot
- * hands it Studio's register, `STUDIO_GRANT_REGISTER`; a test may hand it a register of its own. It maps each engine a
+ * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The
+ * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each verified
+ * package's lock grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.
  */
-import type { GrantRegister } from "@libredb/grant-register";
+import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import type { Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -233,14 +235,51 @@ function editorFactClaimants(
  * read (the projections refuse a repeated id), and `grantEngine` reads only the engine's own seed-only row, so it grants
  * exactly what a projection over the whole set grants.
  */
-function packageEngineGrants({ pkg, engine }: Claim, register: GrantRegister): EngineGrants {
+function packageEngineGrants(claim: Claim, register: GrantRegister): EngineGrants {
+  const { pkg, engine } = claim;
+  return grantsUnderRow(
+    claim,
+    register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id }),
+  );
+}
+
+/** The grants of admitted engine `engine` under `row`, or at every claim's restrictive value where `row` is null. */
+function grantsUnderRow({ engine }: Claim, row: RegisterRow | null): EngineGrants {
   return grantEngineClaims(
     engine.id,
     projectClaimRequests([engine])[engine.id],
     declaredSqlTextRequest(engine),
     declaredLanguageDataRequest(engine),
-    register.rowFor({ package: { name: pkg.name, version: pkg.version, digest: pkg.digest }, engine: engine.id }),
+    row,
     projectConnectionTables([engine]).seedOnly,
+  );
+}
+
+/** The members of `EngineGrants` that grant nothing: what the row reviewed, and what the declaration requests. */
+const NO_GRANT_MEMBERS: ReadonlySet<string> = new Set(["reviewedGrammar", "requestsStatementLanguage"]);
+
+/**
+ * The claims of engine `engineId` of admitted package `pkg` that its row of `register` loosens: each member of its
+ * grants, `packageEngineGrants`' reading, whose value differs, compared as JSON, from the value it reads with no row,
+ * by name in code-unit order, the two members that grant nothing (`reviewedGrammar`, `requestsStatementLanguage`) left
+ * out. Boot names each claim an operator's lock grant loosens by it
+ * (src/lib/provider-host/boot.ts); it answers names only, never a value.
+ *
+ * @throws {Error} When `pkg` declares no engine `engineId`.
+ */
+export function loosenedClaims(pkg: AdmittedForCatalog, engineId: string, register: GrantRegister): readonly string[] {
+  const engine = pkg.manifest.engines.find(({ id }) => id === engineId);
+  if (engine === undefined) throw new Error(`${pkg.name} ${pkg.version} declares no engine ${engineId}`);
+  const claim = { pkg, engine };
+  const granted: Readonly<Record<string, unknown>> = packageEngineGrants(claim, register);
+  const restrictive: Readonly<Record<string, unknown>> = grantsUnderRow(claim, null);
+  return Object.freeze(
+    Object.keys(granted)
+      .filter(
+        (member) =>
+          !NO_GRANT_MEMBERS.has(member) && JSON.stringify(granted[member]) !== JSON.stringify(restrictive[member]),
+      )
+      .sort(byText),
   );
 }
 

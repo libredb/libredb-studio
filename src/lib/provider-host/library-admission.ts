@@ -10,13 +10,14 @@
  *   `bootAdmission` over the directory as a bundled one, with no operator directory and no module MCP tools, since the
  *   published package holds no agent module and the library's build already held the listed packages to the MCP set
  *   rule; throws `LibraryProvidersLockError` for a lock refused as a whole; and composes the catalog with
- *   `composeServerCatalog`. Only then, in one synchronous step, it begins the catalog's boot (`beginServerCatalogBoot`,
- *   which throws when a catalog is installed already, by another composition of the process, or a boot has begun or
- *   ended unfinished) and installs the catalog. So no reader of the process ever sees the library's boot pending, and a
- *   refused admission leaves the boot's state as it found it: the refusal is the instance's own answer, not the
- *   process's, and the readers of the enabled set and the other compositions keep answering from the bundled records.
- *   An install that throws after the boot began ends it unfinished and is thrown on, as the server's boot does. The
- *   first call's promise answers every later call, a rejection included.
+ *   `composeServerCatalog` and the register the admission answers, which holds the lock's grants. Only then, in one
+ *   synchronous step, it begins the catalog's boot (`beginServerCatalogBoot`, which throws when a catalog is installed
+ *   already, by another composition of the process, or a boot has begun or ended unfinished) and installs the catalog.
+ *   So no reader of the process ever sees the library's boot pending, and a refused admission leaves the boot's state
+ *   as it found it: the refusal is the instance's own answer, not the process's, and the readers of the enabled set and
+ *   the other compositions keep answering from the bundled records. An install that throws after the boot began ends
+ *   it unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
+ *   rejection included.
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
  *   (src/lib/db/factory.ts). Each first reserves the directory against connection paths, as the server reserves its
  *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
@@ -132,7 +133,7 @@ async function admitAndInstall(directory: string): Promise<LibraryAdmissionSumma
     [],
   );
   if (!answer.read) throw new LibraryProvidersLockError(answer.refusal);
-  const catalog = composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER);
+  const catalog = composeServerCatalog(answer.admitted, answer.refused, answer.register);
   beginServerCatalogBoot();
   try {
     installServerCatalog(catalog);
