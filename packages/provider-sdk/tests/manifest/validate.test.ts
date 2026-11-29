@@ -63,6 +63,38 @@ const NATIVE = {
   nodeApi: 8,
 };
 
+/** A grant of every claim an engine's `grants.grants` names, each in its claim's vocabulary. */
+const EVERY_CLAIM = {
+  writeReach: "none",
+  readsFileAccessPosture: true,
+  deniedFileAccessRefusal: null,
+  singleWriterFile: false,
+  readRootsRequired: true,
+  agentCredentialForm: null,
+  maskingExemptColumns: null,
+  exposable: false,
+  statementRead: false,
+  metadataReadChangesState: true,
+  agentCredentialRequired: true,
+  opensLocalFile: true,
+  hostPathFields: [],
+  serverLevelWithoutDatabase: true,
+  sshTunnel: null,
+  agentCredential: null,
+  statementLanguage: null,
+  agentReadings: [],
+  catalogReadCommandShaped: false,
+  servesOneSession: null,
+  agentExecution: false,
+  ownWords: "code-only",
+  redaction: { kind: "none" },
+  readsSqlText: true,
+  confirmExemptForms: [],
+  decidesAlone: false,
+  grammarSha256: null,
+  languageSha256: null,
+};
+
 /** The connection of the fixture's one engine. */
 const connectionOf = (m: Json): Json => m.engines[0].connection;
 
@@ -2411,6 +2443,41 @@ describe("schema refusals", () => {
     expect(refusalsFor(manifest((m) => (m.engines[0].migrationDdl = false)))).toEqual([
       refusal("no-variant", MIGRATION_DDL),
     ]);
+  });
+
+  test("an engine's grants member is optional, and where present it is the register's grants form", () => {
+    const at = "/engines/0/grants";
+    const granting = (change: (grant: Json) => void = () => {}) =>
+      manifest((m) => {
+        const grant: Json = { grants: structuredClone(EVERY_CLAIM) };
+        change(grant);
+        m.engines[0].grants = grant;
+      });
+    const reasoned = granting((grant) => (grant.reasons = { writeReach: randomUUID(), agentExecution: randomUUID() }));
+    const unknownClaim = granting((grant) => (grant.grants.writesEverything = true));
+    const missingClaim = granting((grant) => delete grant.grants.agentExecution);
+    const unknownReason = granting((grant) => (grant.reasons = { writesEverything: randomUUID() }));
+    const noClaims = manifest((m) => (m.engines[0].grants = { reasons: {} }));
+    const marker = randomUUID();
+    const outsideEnum = granting((grant) => {
+      grant.grants.writeReach = "everywhere";
+      grant.reasons = { writeReach: marker };
+    });
+    const engineOf = (m: Json): Json => m.engines[0];
+
+    expect("grants" in engineOf(manifest())).toBe(false);
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(granting())).toEqual([]);
+    expect(validator.validateEngine(engineOf(granting())).admitted).toBe(true);
+    expect(refusalsFor(reasoned)).toEqual([]);
+    expect(refusalsFor(unknownClaim)).toEqual([refusal("unknown-key", `${at}/grants`, "writesEverything")]);
+    expect(refusalsFor(missingClaim)).toEqual([refusal("missing-key", `${at}/grants`, "agentExecution")]);
+    expect(refusalsFor(unknownReason)).toEqual([refusal("unknown-key", `${at}/reasons`, "writesEverything")]);
+    expect(refusalsFor(noClaims)).toEqual([refusal("missing-key", at, "grants")]);
+    expect(refusalsFor(outsideEnum)).toEqual([refusal("value-not-allowed", `${at}/grants/writeReach`)]);
+    const text = JSON.stringify([unknownClaim, missingClaim, unknownReason, noClaims, outsideEnum].map(refusalsFor));
+    expect(text).not.toContain("everywhere");
+    expect(text).not.toContain(marker);
   });
 
   test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {

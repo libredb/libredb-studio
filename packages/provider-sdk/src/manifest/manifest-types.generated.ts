@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "5d55c23c2404923b114a69c4b3faeeb0b318e3c009ae9c126ca08e13a49b567d";
+export const MANIFEST_SCHEMA_SHA256 = "a210d47f266387c8d84c889993c49ed82579b0585d26b900b8be00a74540f610";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -122,7 +122,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -140,7 +140,136 @@ export interface EngineDeclaration {
   readonly mcp: McpClaims;
   readonly safeguards: Safeguards;
   readonly objects?: ObjectModel;
+  readonly grants?: EngineGrant;
 }
+
+/** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
+export interface EngineGrant {
+  readonly grants: GrantClaims;
+  readonly reasons?: GrantReasons;
+}
+
+/** What the row grants: one member per claim, each in its claim's vocabulary, and every member required, so no grant is left out by omission. */
+export interface GrantClaims {
+  /** The write reach granted: open, guarded while the connection is read-only, or none. */
+  readonly writeReach: "open" | "guarded" | "none";
+  /** Whether the engine's editor handle opens under the caller's file access posture, read by its provider. */
+  readonly readsFileAccessPosture: boolean;
+  /** The sentence a connection is refused with when the caller's file access is denied, or null where the provider confines file access itself. */
+  readonly deniedFileAccessRefusal: string | null;
+  /** Whether the engine keeps one handle per database file in the process. */
+  readonly singleWriterFile: boolean;
+  /** Whether agent mode and MCP read the engine only beneath the read roots a seed declares. */
+  readonly readRootsRequired: boolean;
+  /** The form of the agent credential the engine signs an agent in with, or null for a user and a password. */
+  readonly agentCredentialForm: "token" | "service-account-key" | "dedicated-user" | "none" | null;
+  /** The column pattern masking passes over and why, or null where masking exempts no column. */
+  readonly maskingExemptColumns: GrantMaskingExemptColumns;
+  /** Whether a seed connection of the engine may be exposed to MCP clients. */
+  readonly exposable: boolean;
+  /** Whether an MCP client may run a statement on the engine. */
+  readonly statementRead: boolean;
+  /** Whether reading the engine's schema for an MCP client changes state the engine keeps, though it writes no data. */
+  readonly metadataReadChangesState: boolean;
+  /** Whether MCP reads the engine only under an agent credential of the seed's own, never under the connection's login. */
+  readonly agentCredentialRequired: boolean;
+  /** Whether a connection of the engine opens a file on Studio's own host rather than reach a server. */
+  readonly opensLocalFile: boolean;
+  /** The connection fields that name a file on Studio's own host which the provider reads. */
+  readonly hostPathFields: readonly ("clientCertificatePath" | "clientPrivateKeyPath")[];
+  /** Whether a connection that names no database reaches the whole server. */
+  readonly serverLevelWithoutDatabase: boolean;
+  /** The sentence a connection with an SSH tunnel is refused with, or null where the engine takes one. */
+  readonly sshTunnel: string | null;
+  /** The agent credential a seed of the engine may carry, or null where it carries none. */
+  readonly agentCredential: GrantAgentCredential;
+  /** The statement language agent mode sends the engine, by its name, a lower-case letter then up to 31 lower-case letters or digits, or null where it sends none. */
+  readonly statementLanguage: string | null;
+  /** The curated operational readings agent mode may be offered on the engine, each once, in the order a gate offers them. */
+  readonly agentReadings: readonly GrantAgentReading[];
+  /** Whether the statement fence may admit the engine's composed catalog statement by identity, past its read-keyword allowlist, where the engine's agent overlay requests it as a command: granted only where the request is true as well. */
+  readonly catalogReadCommandShaped: boolean;
+  /** Why the engine's connections serve their object tree from one session, the editor's, or null where a tree read may run on a session of its own. */
+  readonly servesOneSession: string | null;
+  /** Whether agent mode executes statements on the engine. */
+  readonly agentExecution: boolean;
+  /** Whether the client receives the engine's own words through core's scrub, or only Studio's sentence naming their code. */
+  readonly ownWords: "scrubbed" | "code-only";
+  /** How the query event log's redacted capture keeps a statement of the engine, granted only for the grammar grammarSha256 names: none keeps nothing of its text, sql keeps it with its literals replaced and the closed names in its name quote, and command has Studio's command reader of the engine answer the text kept, which only a legacy row may grant. */
+  readonly redaction: GrantRedaction;
+  /** Whether the confirmation gate reads the engine's statement text as SQL, granted false only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
+  readonly readsSqlText: boolean;
+  /** The keyword sequences, each led by a shared dangerous keyword, that do not ask the confirmation gate on the engine, granted only for the grammar grammarSha256 names. */
+  readonly confirmExemptForms: readonly GrantKeywordSequence[];
+  /** Whether the engine's statement vocabulary is the confirmation gate's whole answer, granted only for the grammar grammarSha256 names, or, for an engine that states no SQL text, where grammarSha256 is null, only for the statement language data languageSha256 names. */
+  readonly decidesAlone: boolean;
+  /** The SHA-256, in lower-case hex, of the canonical text of the grammar LibreDB reviewed the engine's SQL text claims with: the grammar as JSON with no white space, every object's members in ascending code-unit order and every list in its own order. Null where the row reviews no grammar, so every SQL text claim is read at its restrictive value, but readsSqlText and decidesAlone for an engine that states no SQL text, which the row grants under languageSha256 alone. */
+  readonly grammarSha256: string | null;
+  /** The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states. */
+  readonly languageSha256: string | null;
+}
+
+/** Why the row grants what it does, by grant member: LibreDB's review notes, each a sentence or more. */
+export interface GrantReasons {
+  readonly writeReach?: GrantText;
+  readonly readsFileAccessPosture?: GrantText;
+  readonly deniedFileAccessRefusal?: GrantText;
+  readonly singleWriterFile?: GrantText;
+  readonly readRootsRequired?: GrantText;
+  readonly agentCredentialForm?: GrantText;
+  readonly maskingExemptColumns?: GrantText;
+  readonly exposable?: GrantText;
+  readonly statementRead?: GrantText;
+  readonly metadataReadChangesState?: GrantText;
+  readonly agentCredentialRequired?: GrantText;
+  readonly opensLocalFile?: GrantText;
+  readonly hostPathFields?: GrantText;
+  readonly serverLevelWithoutDatabase?: GrantText;
+  readonly sshTunnel?: GrantText;
+  readonly agentCredential?: GrantText;
+  readonly statementLanguage?: GrantText;
+  readonly agentReadings?: GrantText;
+  readonly catalogReadCommandShaped?: GrantText;
+  readonly servesOneSession?: GrantText;
+  readonly agentExecution?: GrantText;
+  readonly ownWords?: GrantText;
+  readonly redaction?: GrantText;
+  readonly readsSqlText?: GrantText;
+  readonly confirmExemptForms?: GrantText;
+  readonly decidesAlone?: GrantText;
+  readonly grammarSha256?: GrantText;
+  readonly languageSha256?: GrantText;
+}
+
+export type GrantMaskingExemptColumns = {
+  readonly column: GrantText;
+  readonly reason: GrantText;
+} | null;
+
+export type GrantAgentCredential = {
+  /** pair is a user and a password, dedicated-pair the same with a user other than the connection's own, and secret a password alone. */
+  readonly form: "pair" | "dedicated-pair" | "secret";
+  /** The connection fields the provider signs in with in preference to a user and a password. */
+  readonly supersededBy: readonly GrantText[];
+} | null;
+
+export type GrantAgentReading = "sessions" | "slow-queries" | "table-stats" | "index-stats" | "storage" | "health";
+
+export type GrantKeywordSequence = readonly GrantKeyword[];
+
+export type GrantRedaction =
+  | { kind: "none" }
+  | { kind: "sql"; nameQuote: '"' }
+  | { kind: "sql"; nameQuote: "`" }
+  | { kind: "sql"; nameQuote: "[" }
+  | { kind: "sql"; nameQuote: null }
+  | { kind: "command"; reader: "redactionReader" };
+
+/** A non-empty string. */
+export type GrantText = string;
+
+/** One SQL keyword as the confirmation gate compares it, in the form of the SDK manifest's sqlKeyword: an upper-case letter, then up to 63 upper-case letters, digits or underscores. */
+export type GrantKeyword = string;
 
 /** external: a database the user already runs, which Studio is pointed at. embedded: a store Studio carries and creates itself. */
 export type EngineLocation = "external" | "embedded";

@@ -92,9 +92,15 @@ function typeName(key: string): string {
 
 /**
  * A JSON value as a TypeScript literal. A string is quoted as the repository's formatter writes it: in double quotes,
- * or in single quotes where it holds more double quotes than single ones, so fewer of them are escaped.
+ * or in single quotes where it holds more double quotes than single ones, so fewer of them are escaped. An object is
+ * an object literal type as the formatter writes it, `{ key: value; other: value }`, each key bare where it is an
+ * identifier.
  */
 function literal(value: unknown): string {
+  if (isSchema(value)) {
+    const members = Object.entries(value).map(([key, member]) => `${memberKey(key)}: ${literal(member)}`);
+    return members.length === 0 ? "{}" : `{ ${members.join("; ")} }`;
+  }
   const json = JSON.stringify(value);
   if (typeof value !== "string") return json;
   const doubles = value.split('"').length - 1;
