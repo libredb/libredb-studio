@@ -26,8 +26,9 @@
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `--out <absolute directory>`. It runs under Bun, since the pack step runs each package's
  * build with Bun. Callers: scripts/build-standalone-payload.sh, into the payload's `providers/`,
- * scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, and the bundled-providers stage of
- * each image's Dockerfile, which the runner stage copies to `/app/providers`.
+ * scripts/next-with-seed-assets.mjs, into a directory of its own per checkout run, the bundled-providers stage of
+ * each image's Dockerfile, which the runner stage copies to `/app/providers`, and the published library's stage step
+ * (`stageLibraryProviders` in scripts/library-providers.ts), which copies it into the library's staging directory.
  *
  * Run: bun scripts/bundled-providers.ts --out <absolute directory>
  */
