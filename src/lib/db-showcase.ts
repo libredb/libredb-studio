@@ -115,24 +115,24 @@ export const SHOWCASE_RANK: Record<BundledEngineId, number> = {
   // icon and a slot in the connection picker, so omitting it would make the login page
   // contradict the app (issue #425, step 2).
   libredb: 34,
-  // Last (rank 37), behind the embedded store: a plant's address space is the least recognisable name
+  // Last (rank 35), behind the embedded store: a plant's address space is the least recognisable name
   // on a page of databases, so no existing engine moves for it (#1677).
   opcua: 35,
-  // Last (rank 38), behind the address space: a machine tool's agent is a narrower name still, so nothing
+  // Last (rank 36), behind the address space: a machine tool's agent is a narrower name still, so nothing
   // above it moves for it either (#1722).
   mtconnect: 36,
-  // Last (rank 39): a device's registers are narrower still, and a map the user writes is the only
+  // Last (rank 37): a device's registers are narrower still, and a map the user writes is the only
   // thing that names them, so nothing above it moves for this one either (#1723).
   modbus: 37,
-  // Rank 40, behind the device's registers: a device's configuration tree is a narrower name still,
+  // Rank 38, behind the device's registers: a device's configuration tree is a narrower name still,
   // and the people who know it are network engineers rather than the readers a page of databases is
   // written for, so nothing above it moves for this one either (#1724).
   netconf: 38,
-  // Last (rank 41), behind the configuration tree: the three letters are an acronym a reader
+  // Last (rank 39), behind the configuration tree: the three letters are an acronym a reader
   // either knows from managing networks or does not know at all, and the page is read by people
   // who came for databases (#1721).
   snmp: 39,
-  // Last (rank 42), behind the agent's object tree: the name on the box is a specification's rather
+  // Last (rank 40), behind the agent's object tree: the name on the box is a specification's rather
   // than a product's, so a reader scanning the login page is least likely to arrive already knowing
   // it (#1720). THE RANK MOVES WITH THE BASE AND THE SENTENCE WITH IT: this entry has been written
   // against five trees now, whose last engine was in turn NETCONF, MTConnect, Modbus, NETCONF again
