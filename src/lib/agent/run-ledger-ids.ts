@@ -61,7 +61,7 @@ export interface AgentRunHeaderRefusal {
   /**
    * What is refused, as a noun phrase with every id quoted by `quoteTypeId`: `the statement language "cobol"`, or, for a
    * workflow this build holds but not on the run's language, `the workflow "data-analysis" in the statement language
-   * "rediscli"`, or on the run's engine, `the workflow "operations" on the engine "mqtt"`. The store's error message and the sentence both name the refusal by it.
+   * "rediscli"`, or on the run's engine, `the workflow "operations" on the engine "acme"`. The store's error message and the sentence both name the refusal by it.
    */
   readonly named: string;
   /** What the run's owner is told. */

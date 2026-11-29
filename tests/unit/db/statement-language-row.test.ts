@@ -250,9 +250,9 @@ describe("a statement language row's readers", () => {
         readFileSync(path.resolve(import.meta.dir, `../../../src/lib/db/engine-declarations/${type}.json`), "utf8"),
       ).statementLanguageData as StatementLanguageData;
     const stating = SHIPPED_DATABASE_TYPES.filter((type) => declaredData(type) !== null);
-    // A census pin: MQTT's is the one legacy engine's declaration that states statement language data, since Kafka
-    // moved into its provider package; the loop holds the rule for each.
-    expect(stating).toEqual(["mqtt"]);
+    // A census pin: no legacy engine's declaration states statement language data since MQTT moved into its provider
+    // package; the loop holds the rule for each one that does.
+    expect(stating).toEqual([]);
 
     let ran = 0;
     for (const type of stating) {

@@ -1722,7 +1722,6 @@ describe("createDatabaseProvider", () => {
       "modbus",
       "mongodb",
       // No cancel: a read is one subscription with its own budget, and there is no statement to stop.
-      "mqtt",
       // No cancel either, and for OPC UA's reason: a read is bounded by bytes
       // instead, at most 16 MiB a request and one request at a time per agent, and MTConnect's
       // interface has no request that stops one in flight (#1722).

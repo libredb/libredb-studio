@@ -1122,7 +1122,6 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
     spark: "engine-has-no-foreign-key",
     s3: "engine-has-no-foreign-key",
     kubernetes: "engine-has-no-foreign-key",
-    mqtt: "engine-has-no-foreign-key",
     firestore: "engine-has-no-foreign-key",
     rabbitmq: "engine-has-no-foreign-key",
     opcua: "engine-has-no-foreign-key",
@@ -1274,12 +1273,6 @@ const MODIFIED_COLUMN_COVERAGE: Record<
   // Not a table store: an object is bytes under a key, and the columns a listing shows are its fixed shape.
   s3: { label: "S3-compatible object storage", reason: "with no schema, so there is no column definition to change" },
   kubernetes: { label: "Kubernetes", reason: "and Studio writes none, so there is no column definition to change" },
-  // Not a store at all (#1635): a broker holds messages on topics, and the columns a read shows are the fixed
-  // shape of a message.
-  mqtt: {
-    label: "MQTT",
-    reason: "A broker keeps no schema and no catalog, so there is no column definition to change.",
-  },
   // A document store (Firestore spec 3.3): documents carry their own fields, so there is no column definition.
   firestore: {
     label: "Firestore",
@@ -1645,7 +1638,6 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
           "oxia",
           "s3",
           "kubernetes",
-          "mqtt",
           "firestore",
           "rabbitmq",
           "opcua",
@@ -1726,7 +1718,6 @@ const TRANSACTION_WRAPPER_COVERAGE: Record<BundledEngineId, "BEGIN;" | "BEGIN TR
   spark: false, // no transaction spans two statements (supportsTransactions: false)
   s3: false, // one AWS CLI subset command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   kubernetes: false, // one kubectl statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  mqtt: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   firestore: false, // one read-only query chain, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   rabbitmq: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
   opcua: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
@@ -1773,7 +1764,6 @@ describe("generateMigrationSQL: transaction wrapper by dialect", () => {
             "oxia",
             "s3",
             "kubernetes",
-            "mqtt",
             "firestore",
             "rabbitmq",
             "opcua",

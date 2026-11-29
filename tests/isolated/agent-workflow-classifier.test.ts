@@ -260,10 +260,10 @@ describe("classifying an objective into a workflow", () => {
 
   /**
    * F2: the route hands the classifier the workflows a run on the connection opens in its mode, so an objective is
-   * never classified into a workflow Start then refuses. In agent mode MQTT, Sparkplug B, OPC UA and MTConnect offer
+   * never classified into a workflow Start then refuses. In agent mode Sparkplug B, OPC UA and MTConnect offer
    * agent mode no operations reading, so the operations workflow does not open there.
    */
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
     "an agent-mode objective on %s is never classified as operations",
     async (type) => {
       replies("operations");
@@ -279,7 +279,7 @@ describe("classifying an objective into a workflow", () => {
     },
   );
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
     "a plan-mode objective on %s may still be classified as operations",
     async (type) => {
       replies("operations");

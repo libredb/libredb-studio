@@ -1092,9 +1092,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
   });
 
   test("projectClaimRequests answers each declaration's policy, MCP, connection and agent mode claims as it authors them, frozen, in ascending id order", () => {
-    const set = ["sqlite", "modbus", "etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery", "mqtt"].map(
-      admitted,
-    );
+    const set = ["sqlite", "modbus", "etcd", "s3", "opcua", "elasticsearch", "postgres", "bigquery"].map(admitted);
     const requests = projectClaimRequests(set);
     const expected = (declaration: BundledDeclaration) => ({
       policy: declaration.policy,
@@ -1118,7 +1116,6 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       "elasticsearch",
       "etcd",
       "modbus",
-      "mqtt",
       "opcua",
       "postgres",
       "s3",
@@ -1136,7 +1133,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(requests.elasticsearch?.agent).toEqual({ statementLanguage: "sql", catalogReadCommandShaped: true });
     expect(requests.bigquery?.agent).toEqual({ statementLanguage: null, catalogReadCommandShaped: false });
     expect(requests.postgres?.facets.agentReadings).toEqual(admitted("postgres").facets.agentReadings);
-    expect(requests.mqtt?.facets).toEqual({ agentReadings: [] });
+    expect(requests.opcua?.facets).toEqual({ agentReadings: [] });
     // The connection claims in the declaration's vocabulary: a tunnel offered or refused with its sentence, the host
     // path fields, and a seed agent credential with its superseding fields, or null.
     expect(requests.sqlite?.connection.sshTunnel).toEqual({ offered: false, refusal: expect.any(String) });
@@ -1455,10 +1452,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toBe(renderQueryEditorFacts(facts));
     expect<unknown>(BUNDLED_QUERY_DIALECTS).toEqual(facts.queryDialects);
     expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toEqual(Object.keys(facts.queryDialects));
-    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(18);
+    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(17);
     expect<unknown>(BUNDLED_DIALECT_EDITORS).toEqual(facts.dialectEditors);
     expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toEqual(Object.keys(facts.dialectEditors));
-    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(23);
+    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(22);
     expect<unknown>(BUNDLED_EDITOR_LANGUAGES).toEqual(facts.editorLanguages);
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toEqual(Object.keys(facts.editorLanguages));
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toHaveLength(16);
@@ -1659,9 +1656,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // A record total over the type ids, null for every engine that states none.
     expect(Object.keys(BUNDLED_STATEMENT_LANGUAGE_DATA)).toEqual([...SHIPPED_DATABASE_TYPES]);
     const stating = Object.entries(BUNDLED_STATEMENT_LANGUAGE_DATA).filter(([, entry]) => entry !== null);
-    // A census pin: MQTT's is the one bundled declaration that states statement language data, since Kafka moved into
-    // its package, whose manifest states it; the rows below hold each declaration that states it.
-    expect(stating.map(([id]) => id)).toEqual(["mqtt"]);
+    // A census pin: no bundled declaration states statement language data, since every engine that does is served from
+    // its provider package, whose manifest states it; the rows below hold each declaration that states it.
+    expect(stating.map(([id]) => id)).toEqual([]);
     // Each row is its declaration's member as the file states it, in its own member order.
     for (const [id, entry] of stating) {
       const stated = JSON.parse(readFileSync(path.join(DIRECTORY, `${id}.json`), "utf8")).statementLanguageData;

@@ -198,6 +198,11 @@ declare module "oracledb" {
  * The package ships no declarations and there is no `@types/mqtt-packet`, so this file is the only
  * thing that can check the call. It names exactly the surface this repo uses and nothing more, which
  * is why a later `generate(...)` would not compile rather than quietly working.
+ *
+ * It types both importers in the one program the root tsconfig compiles: the MQTT provider package's session and
+ * Sparkplug B's legacy session. It stays one declaration, since a second identical one is a duplicate identifier that
+ * compiles only because the root program skips declaration files. It leaves core with Sparkplug B's switch (#2756),
+ * which moves the last core importer into its package.
  */
 declare module "mqtt-packet/parser.js" {
   /** What a parser instance does: fed bytes, it emits `packet` and `error`. */

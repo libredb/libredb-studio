@@ -55,7 +55,6 @@ const EXPECTED_CONTAINER_PATH_SHAPES: Readonly<
   // No container level at all: buckets are object rows, so no path shape is declared.
   s3: "absent",
   kubernetes: "exact",
-  mqtt: "absent",
   // No container level at all: collections are object rows and deeper paths are Keys panel levels.
   firestore: "absent",
   rabbitmq: "exact",

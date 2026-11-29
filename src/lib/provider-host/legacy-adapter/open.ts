@@ -339,14 +339,6 @@ export async function openLegacyEngine(
       return new S3Provider(connection, options, context);
     }
 
-    // MQTT: a key-value provider beside the platforms, its Keys panel the whole surface and no query console
-    // of its own. The execution context decides whether the handle answers agent reads.
-    case "mqtt": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { MqttProvider } = await import("@/lib/db/providers/keyvalue/mqtt/index");
-      return new MqttProvider(connection, options, context);
-    }
-
     // RabbitMQ: the second member of the stream family, read-only whatever the flag says. It reads the execution
     // context for its agent read path; no seam is passed: it runs on its production transport, AMQP dial and clock.
     case "rabbitmq": {

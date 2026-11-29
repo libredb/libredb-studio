@@ -490,7 +490,7 @@ describe("Studio's grant of each connection claim", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtCatalogChoice)).toEqual([
       "postgres",
     ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(32);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(31);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).agentCredential === null).length).toBe(11);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtAdmission)).toEqual([
       "postgres",
@@ -753,7 +753,6 @@ describe("Studio's grant of each agent mode claim", () => {
     ).toEqual([]);
     // Vacuity: the legacy rows hold full, partial and empty readings.
     expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedReadings[type].length === 0)).toEqual([
-      "mqtt",
       "mtconnect",
       "opcua",
       "sparkplug",
@@ -851,7 +850,7 @@ describe("Studio's grant of each agent mode claim", () => {
     expect(cases.some(({ requested, expected }) => expected.length > 0 && expected.length < requested.length)).toBe(
       true,
     );
-    expect(of("mqtt", [...CURATED_OPERATION_KINDS])).toEqual([]);
+    expect(of("sparkplug", [...CURATED_OPERATION_KINDS])).toEqual([]);
     // No row: the empty list, whatever the request.
     expect(of(UNRECORDED, [...CURATED_OPERATION_KINDS])).toEqual([]);
     expect(Object.isFrozen(of(UNRECORDED, ["health"]))).toBe(true);

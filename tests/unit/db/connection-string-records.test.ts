@@ -178,7 +178,6 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       "libredb",
       "milvus",
       "modbus",
-      "mqtt",
       "mssql",
       "mtconnect",
       "neo4j",

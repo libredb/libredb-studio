@@ -202,7 +202,6 @@ describe("the plan-estimate operation of each language", () => {
       promql: null,
       opcuaread: null,
       mtconnectread: null,
-      mqttread: null,
       sparkplugread: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
@@ -480,8 +479,8 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test("agent mode opens no operations workflow on MQTT, Sparkplug B, OPC UA and MTConnect, and plan mode opens all five there", () => {
-    for (const type of ["mqtt", "sparkplug", "opcua", "mtconnect"] as const) {
+  test("agent mode opens no operations workflow on Sparkplug B, OPC UA and MTConnect, and plan mode opens all five there", () => {
+    for (const type of ["sparkplug", "opcua", "mtconnect"] as const) {
       expect(openWorkflows("agent", legacyAgentEngine(type))).not.toContain("operations");
       expect([...openWorkflows("planning", legacyAgentEngine(type))]).toEqual([...WORKFLOWS]);
     }
@@ -654,7 +653,7 @@ describe("workflowAvailability", () => {
 
   const AGENT_READINGS_SENTENCE =
     "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.";
-  const WITHOUT_READINGS = ["mqtt", "sparkplug", "opcua", "mtconnect"] as const;
+  const WITHOUT_READINGS = ["sparkplug", "opcua", "mtconnect"] as const;
 
   test.each(WITHOUT_READINGS)(
     "operations does not open in agent mode on %s, which offers agent mode no reading",
@@ -691,7 +690,7 @@ describe("workflowAvailability", () => {
   });
 
   test("a workflow with no variant on an engine without a reading names only plan mode as the way forward", () => {
-    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("mqtt"))).toEqual({
+    expect(workflowAvailability("agent", "query-optimization", legacyAgentEngine("sparkplug"))).toEqual({
       open: false,
       cause: "no-variant",
       sentence: "Agent mode does not offer this workflow on this engine. Plan mode drafts here.",

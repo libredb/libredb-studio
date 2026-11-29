@@ -456,10 +456,10 @@ describe("the accessor", () => {
 });
 
 describe("one engine record for every engine", () => {
-  test("with nothing installed, serverEngine answers a served record for each of the 42 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
+  test("with nothing installed, serverEngine answers a served record for each of the 41 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
     expect(serverCatalogInstalled()).toBe(false);
     const ids = declaredIds();
-    expect(ids).toHaveLength(42);
+    expect(ids).toHaveLength(41);
     const version = rootVersion();
     for (const id of ids) {
       const engine = servedRecord(id);
@@ -525,8 +525,8 @@ describe("one engine record for every engine", () => {
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
       if (projected !== null) stating += 1;
     }
-    // MQTT is the one legacy engine that states data, since Kafka moved into its provider package.
-    expect(stating).toBe(1);
+    // No legacy engine states data since MQTT moved into its provider package.
+    expect(stating).toBe(0);
 
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
@@ -1780,9 +1780,9 @@ describe("the set rules", () => {
     const bundledTools = [...LEGACY_ENGINES.values()].flatMap(
       (record) => record.statementLanguageData?.agent?.mcp?.tool ?? [],
     );
-    // A census pin: MQTT's is the one bundled declaration that states a language as data, since Kafka moved into its
-    // provider package; the loop holds the rule for each.
-    expect(bundledTools).toEqual(["run_mqtt_read"]);
+    // A census pin: no bundled declaration states a language as data since MQTT moved into its provider package; the
+    // loop holds the rule for each one that does.
+    expect(bundledTools).toEqual([]);
     for (const bundled of bundledTools) {
       const claimant = languagePackage("acme-bundled", "acmebundled", acmereadData(generatedLanguage(), bundled));
       expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), bundled).toEqual([

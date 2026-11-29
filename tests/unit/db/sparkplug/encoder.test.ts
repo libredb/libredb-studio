@@ -26,6 +26,7 @@ import {
   PACKET,
   varint,
 } from "@/lib/db/providers/industrial/sparkplug/encoder";
+import { moduleSpecifiers } from "../../lib/db/provider-imports/scan";
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(" ");
 
@@ -251,45 +252,36 @@ describe("THE READ-ONLY GUARANTEE, held from both sides", () => {
     expect(source).not.toContain("encodePublish");
   });
 
-  test("the DECODER's import path carries no writer, and the package ROOT does", async () => {
+  test("the session loads mqtt-packet by its parser subpath alone, never the package root", () => {
     /*
-     * The two-sided form, copied from the shipped MQTT provider's own guard because the shape is
-     * the proof rather than the habit. The type declaration in `src/types/db-drivers.d.ts` states
-     * it outright: THE SPECIFIER IS THE GUARANTEE. The subpath is `module.exports = Parser` and
-     * reaches no writer; the root is three lines that re-export `generate` and `writeToStream`, so
-     * importing it would put a packet writer one call away from a PUBLISH.
-     *
-     * Asserting only the subpath would be the one-sided version: it would pass even if the root
-     * had no writer either, which would make the whole distinction meaningless.
+     * THE SPECIFIER IS THE GUARANTEE (src/types/db-drivers.d.ts): the subpath `mqtt-packet/parser.js` is
+     * `module.exports = Parser` and reaches no writer, while the root re-exports `generate` and
+     * `writeToStream`, one call away from a PUBLISH. Which of the two the driver's modules hold is a fact
+     * of the driver, held where the driver is declared, by the MQTT provider package's outbound test; this
+     * holds the session to the subpath, by the specifiers the TypeScript compiler reads, so a comment or a
+     * string naming the root is never one. The session's decoding of a real CONNACK through that subpath is
+     * held by session.test.ts, which drives the session over a transport replaying a broker's bytes.
      */
-    const subpath = await import("mqtt-packet/parser.js");
-    const member = (holder: unknown, name: string) => {
-      const record = holder as Record<string, unknown> | undefined;
-      return record?.[name] ?? (record?.default as Record<string, unknown> | undefined)?.[name];
-    };
-    expect(typeof member(subpath, "parser")).toBe("function");
-    expect(member(subpath, "generate")).toBeUndefined();
-    expect(member(subpath, "writeToStream")).toBeUndefined();
-
-    const root = await import("mqtt-packet");
-    expect(typeof member(root, "generate")).toBe("function");
-    expect(typeof member(root, "writeToStream")).toBe("function");
-  });
-
-  test("the parser from that subpath decodes a real CONNACK", async () => {
-    const subpath = await import("mqtt-packet/parser.js");
-    const lifted = subpath as unknown as Record<string, unknown>;
-    const factory = (lifted.parser ?? (lifted.default as Record<string, unknown> | undefined)?.parser) as (options: {
-      protocolVersion: number;
-    }) => { on: (event: string, handler: (value: unknown) => void) => void; parse: (bytes: Buffer) => void };
-    const parser = factory({ protocolVersion: MQTT_PROTOCOL_LEVEL });
-    let seen: Record<string, unknown> | undefined;
-    parser.on("packet", (value) => {
-      seen = value as Record<string, unknown>;
-    });
-    parser.parse(Buffer.from([0x20, 0x02, 0x00, 0x00]));
-    expect(seen?.cmd).toBe("connack");
-    expect(seen?.reasonCode).toBe(0);
-    expect(seen?.sessionPresent).toBe(false);
+    const source = readFileSync(
+      path.join(
+        import.meta.dir,
+        "..",
+        "..",
+        "..",
+        "..",
+        "src",
+        "lib",
+        "db",
+        "providers",
+        "industrial",
+        "sparkplug",
+        "session.ts",
+      ),
+      "utf8",
+    );
+    const specifiers = moduleSpecifiers(source).filter(
+      (specifier) => specifier === "mqtt-packet" || specifier.startsWith("mqtt-packet/"),
+    );
+    expect(specifiers).toEqual(["mqtt-packet/parser.js"]);
   });
 });

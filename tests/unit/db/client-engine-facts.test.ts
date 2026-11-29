@@ -248,11 +248,11 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
     expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
-    // MQTT's is the one legacy record that states a language confirmation, since Kafka moved into its provider package;
-    // a package record's confirmation part is read in the test after this one.
+    // No legacy record states a language confirmation since MQTT moved into its provider package; a package record's
+    // confirmation part is read in the test after this one.
     expect(
       [...LEGACY_ENGINES].filter(([, { client }]) => client.languageConfirmation !== null).map(([id]) => id),
-    ).toEqual(["mqtt"]);
+    ).toEqual([]);
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
@@ -364,8 +364,9 @@ describe("client engine facts", () => {
       declared === null ? [] : sentencesOf(declared.agent),
     );
     const sentences = [...planted, ...bundled];
-    // Vacuity: the planted language and MQTT's mqttread, the one bundled language stated as data, state agent sentences.
-    expect(bundled.length).toBeGreaterThan(0);
+    // Vacuity: the planted language states agent sentences. No bundled language is stated as data since MQTT moved
+    // into its provider package, so the bundled half reads none, and holds any one that comes.
+    expect(bundled).toEqual([]);
     expect(planted.length).toBeGreaterThan(0);
     expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
     for (const [id, { client }] of catalog.engines) {

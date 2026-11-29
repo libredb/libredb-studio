@@ -103,7 +103,6 @@ const EXPECTED_COUNT: Readonly<Record<BundledEngineId, string | null>> = Object.
   s3: null,
   // One kubectl statement: the dialect's record withholds the action, and a Kubernetes kind has no row count.
   kubernetes: null,
-  mqtt: null,
   // One aggregation statement of the console's subset, which the user runs from the tab it is written into.
   firestore: 'db.collection("Order\\"Items").count()',
   rabbitmq: null,

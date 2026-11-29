@@ -66,15 +66,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  mqtt: Object.freeze({
-    tabType: "mqtt",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   mtconnect: Object.freeze({
     tabType: "mtconnect",
     offersColumnProfiling: false,
@@ -187,7 +178,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   milvus: Object.freeze({ monacoId: "milvus" }),
   modbus: Object.freeze({ monacoId: "json" }),
   mongodb: Object.freeze({ monacoId: "json" }),
-  mqtt: Object.freeze({ monacoId: "json" }),
   mtconnect: Object.freeze({ monacoId: "mtconnect" }),
   netconf: Object.freeze({ monacoId: "json" }),
   opcua: Object.freeze({ monacoId: "json" }),

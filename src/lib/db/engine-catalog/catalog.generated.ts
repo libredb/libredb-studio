@@ -23,7 +23,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   milvus: Object.freeze({ location: "external", connectBudgetMs: null }),
   modbus: Object.freeze({ location: "external", connectBudgetMs: null }),
   mongodb: Object.freeze({ location: "external", connectBudgetMs: null }),
-  mqtt: Object.freeze({ location: "external", connectBudgetMs: null }),
   mssql: Object.freeze({ location: "external", connectBudgetMs: null }),
   mtconnect: Object.freeze({ location: "external", connectBudgetMs: null }),
   mysql: Object.freeze({ location: "external", connectBudgetMs: null }),

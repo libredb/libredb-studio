@@ -146,8 +146,13 @@ describe(".github/CODEOWNERS", () => {
     const shadowed = `${COMMITTED}/packages/\n`;
     expect(unowned(shadowed)).toContain(kafka);
     expect(unowned(shadowed)).toContain(FUTURE_MANIFEST);
+    // Narrowed to Kafka's manifest alone, the rule leaves every other provider package's manifest unowned.
     const narrowed = COMMITTED.replace(MANIFEST_RULE, `/${kafka} ${OWNER}`);
-    expect(unowned(narrowed)).toEqual([FUTURE_MANIFEST]);
+    const otherManifests = claimBearingPaths().filter(
+      (file) => file.startsWith("packages/provider-") && file.endsWith(`/${MANIFEST_FILE_NAME}`) && file !== kafka,
+    );
+    expect(otherManifests).toContain(FUTURE_MANIFEST);
+    expect(unowned(narrowed)).toEqual(otherManifests);
 
     const lines = COMMITTED.split("\n").length;
     for (const pattern of ["!/x", "/[ab]", "/packages/**/x", "packages/", "/a?b", "/a\\b"]) {

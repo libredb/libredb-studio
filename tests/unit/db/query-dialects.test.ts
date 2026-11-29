@@ -31,7 +31,6 @@ describe("QUERY_DIALECTS", () => {
       "libredb",
       "milvus",
       "modbus",
-      "mqtt",
       "mtconnect",
       "netconf",
       "opcua",
@@ -142,16 +141,6 @@ describe("QUERY_DIALECTS", () => {
             "--docker-password",
           ],
         },
-        generators: null,
-      },
-      // MQTT has no query console at all, so it offers none of the three.
-      mqtt: {
-        tabType: "mqtt",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
         generators: null,
       },
       // Firestore: sampled field paths and documents, so no profile, model or SQL export; Generate Count Query writes a

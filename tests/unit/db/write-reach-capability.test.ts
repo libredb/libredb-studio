@@ -79,7 +79,6 @@ const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<BundledEngineId, boolean>> = {
   databend: false,
   s3: true,
   kubernetes: true,
-  mqtt: true,
   firestore: true,
   rabbitmq: true,
   opcua: true,
@@ -168,10 +167,10 @@ describe("the legacy rows' write reach against each provider's own declaration",
     },
   );
 
-  test("the legacy rows read 22 open, 2 guarded and 18 none", () => {
+  test("the legacy rows read 22 open, 2 guarded and 17 none", () => {
     expect(ofReach("open")).toHaveLength(22);
     expect(ofReach("guarded")).toEqual(["etcd", "milvus"]);
-    expect(ofReach("none")).toHaveLength(18);
+    expect(ofReach("none")).toHaveLength(17);
   });
 });
 

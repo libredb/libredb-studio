@@ -44,10 +44,39 @@ test("the triad resolves every shipped type-id", () => {
   for (const triad of triads) expect(["legacy", "package"]).toContain(triad.layout);
 });
 
-test("Kafka lives in the package layout, and a type-id with a legacy agent leg is still refused there", () => {
-  expect(SHIPPED_DATABASE_TYPES).not.toContain("kafka");
-  expect(packageEngineIds()).toContain("kafka");
-  expect(providerTriad(REPOSITORY_ROOT, "kafka")).toMatchObject({ type: "kafka", layout: "package", agent: null });
+test("every engine a repository provider package serves lives in the package layout with no agent leg, its language as data where it states one, and a type-id with a legacy agent leg is still refused there", () => {
+  const engines = providerPackageDirectories(REPOSITORY_ROOT).flatMap((directory: string) => {
+    const manifest = JSON.parse(
+      readFileSync(path.join(REPOSITORY_ROOT, ...directory.split("/"), "libredb-provider.json"), "utf8"),
+    ) as {
+      readonly engines: readonly {
+        readonly id: string;
+        readonly statementLanguageData?: { readonly name: string } | null;
+      }[];
+    };
+    return manifest.engines;
+  });
+
+  expect(engines.length).toBeGreaterThan(0);
+  for (const engine of engines) {
+    expect(SHIPPED_DATABASE_TYPES).not.toContain(engine.id);
+    expect(providerTriad(REPOSITORY_ROOT, engine.id as DatabaseType)).toMatchObject({
+      type: engine.id,
+      layout: "package",
+      agent: null,
+    });
+    // A language stated as data keeps no leg in core: neither the engine's overlay nor its language's client overlays.
+    const language = engine.statementLanguageData?.name;
+    if (language === undefined) continue;
+    const engineDirectory = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", language, "engines");
+    for (const leg of [`${engine.id}.ts`, "client.ts"]) {
+      expect({ engine: engine.id, leg, exists: existsSync(path.join(engineDirectory, leg)) }).toEqual({
+        engine: engine.id,
+        leg,
+        exists: false,
+      });
+    }
+  }
 
   // Every type-id that keeps an agent leg in core is in the legacy layout, and every package keeps none.
   for (const triad of TYPE_IDS.map((type) => providerTriad(REPOSITORY_ROOT, type))) {
@@ -64,26 +93,12 @@ test("a type-id whose statement language is declared as data has no agent leg fi
       readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", `${type}.json`), "utf8"),
     ).statementLanguageData;
 
-  // A census pin: MQTT's is the one bundled declaration that states its language as data, since Kafka moved into its
-  // package, whose manifest states it.
-  expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(["mqtt"]);
+  // A census pin: no bundled declaration states its language as data, since every engine that does is served from its
+  // provider package, whose manifest states it.
+  expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual([]);
   // Redis's rediscli is still a module of Studio's: its overlay and its language's client overlays stay.
   expect(declared("redis")).toBeNull();
   const redis = providerTriad(REPOSITORY_ROOT, "redis").agent;
   expect(redis).not.toBeNull();
   for (const leg of [redis?.overlay, redis?.client]) expect(existsSync(leg ?? "")).toBe(true);
-});
-
-test("mqtt states its statement language as data, and keeps no agent leg", () => {
-  const declaration = JSON.parse(
-    readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "mqtt.json"), "utf8"),
-  );
-
-  expect(declaration.statementLanguageData?.name).toBe("mqttread");
-  expect(providerTriad(REPOSITORY_ROOT, "mqtt")).toMatchObject({ type: "mqtt", layout: "legacy", agent: null });
-  // The leg the module language kept is gone: its overlay and its language's client overlays.
-  const languageDirectory = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mqttread");
-  for (const leg of ["mqtt.ts", "client.ts"]) {
-    expect(existsSync(path.join(languageDirectory, "engines", leg))).toBe(false);
-  }
 });

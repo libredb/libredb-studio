@@ -55,7 +55,6 @@ const OFFERED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   // No test data: v1 sends no write.
   s3: false,
   kubernetes: false,
-  mqtt: false,
   firestore: false,
   rabbitmq: false,
   // Generating test data would be a write, and this provider has no code that can write (#1677).

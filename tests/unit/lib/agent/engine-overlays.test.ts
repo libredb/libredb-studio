@@ -238,7 +238,6 @@ describe("the engine registry", () => {
       "milvus",
       "modbus",
       "mongodb",
-      "mqtt",
       "mssql",
       "mtconnect",
       "mysql",
@@ -376,9 +375,9 @@ describe("the engine packs", () => {
     const declaredEngines = ENGINES.filter((type) =>
       DECLARED_AGENT_LANGUAGES.some(({ id }) => id === statementLanguage[type]),
     );
-    // A census pin: MQTT is the one shipped engine granted a language declared as data, since Kafka moved into its
-    // provider package.
-    expect(declaredEngines).toEqual(["mqtt"]);
+    // A census pin: no shipped engine is granted a language declared as data since MQTT moved into its provider
+    // package; the loop holds the rule for each one that is.
+    expect(declaredEngines).toEqual([]);
     for (const type of declaredEngines) {
       const declared = shippedDeclaredLanguage(statementLanguage[type] as string);
       expect(existsSync(path.join(import.meta.dir, "../../../../src/lib/agent/languages", declared))).toBe(false);
@@ -547,7 +546,6 @@ describe("engineServerDialect", () => {
       "prometheus",
       "opcua",
       "mtconnect",
-      "mqtt",
       "sparkplug",
     ] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
@@ -789,7 +787,6 @@ describe("the client dialect", () => {
       "prometheus",
       "opcua",
       "mtconnect",
-      "mqtt",
       "sparkplug",
     ] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();

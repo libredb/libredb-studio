@@ -510,9 +510,9 @@ describe("wire-compatibility registry", () => {
     // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
     // assertions around this test say how the counts relate.
     expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      42, 41, 26,
+      41, 40, 26,
     ]);
-    expect(connectableProductCount(LEGACY_ENGINES)).toBe(67);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(66);
   });
 
   test("the Weaviate row of each record (#1566)", () => {

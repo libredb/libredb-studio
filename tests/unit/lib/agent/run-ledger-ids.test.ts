@@ -402,7 +402,7 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"])(
+  test.each(["sparkplug", "opcua", "mtconnect"])(
     "an agent-mode operations header on an engine that offers no reading is refused by name (%s)",
     (engine) => {
       expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({
@@ -416,11 +416,11 @@ describe("runHeaderRefusal", () => {
   );
 
   test("a planning operations header on such an engine is read", () => {
-    expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "mqtt" })).toBeNull();
+    expect(runHeaderRefusal({ mode: "planning", workflowType: "operations", engine: "sparkplug" })).toBeNull();
   });
 
   test("an agent-mode header on an engine that offers no reading is read for a workflow other than operations", () => {
-    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "mqttread", engine: "mqtt" })).toBeNull();
+    expect(runHeaderRefusal({ ...AGENT, statementLanguage: "sparkplugread", engine: "sparkplug" })).toBeNull();
   });
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {
