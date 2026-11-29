@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:read-only": "bun tests/live/kafka-read-only.ts",
+    "live:mcp-read": "bun tests/live/kafka-mcp-read.ts"
   },
   "dependencies": {
     "@platformatic/kafka": "2.14.0"
