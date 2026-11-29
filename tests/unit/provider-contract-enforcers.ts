@@ -4031,7 +4031,6 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "an engine states its key scan's shape exactly where its package offers objects.keyScan, and leaving both out is admitted",
-        "objects.keyScan is offered only beside objects.tree, and refused at its pointer where the tree is not",
       ],
       "packages/provider-sdk/tests/calls/request.test.ts": ["a key scan request is checked against its declared shape"],
       "packages/provider-sdk/tests/calls/answers.test.ts": ["a key scan page is checked against its declared shape"],
