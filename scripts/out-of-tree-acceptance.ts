@@ -85,8 +85,7 @@
  *     isolation ratchet's core roots) or packages.
  * 11. Run the build output check (scripts/check-build-output.ts) over the standalone and <tmp>/provider, the
  *     package the pack step packed: no file under the standalone's .next or node_modules equals a file of the
- *     package's source or of a driver it declares, or holds its name outside a grant register row that grants it
- *     (the fixture has none). Then assert that no file under .next, the
+ *     package's source or of a driver it declares, or holds its name. Then assert that no file under .next, the
  *     server's build output, equals a fixture file or holds the package name, an engine id as a quoted literal or an
  *     engine's display name.
  *
@@ -2629,14 +2628,7 @@ async function buildHoldsNoFixture(ctx: Context): Promise<string> {
     ]),
   );
   const files = buildScanFiles(standalone);
-  // The fixture has no grant register row, so no text is accepted around its name.
-  assertNone(
-    scanProblems(
-      files,
-      needles.map((text) => ({ text, within: [] })),
-      digests,
-    ),
-  );
+  assertNone(scanProblems(files, needles, digests));
   return `${outputLines(checked.stdout).join("; ")}; and none of ${files.length} files under ${build} equals a fixture file or holds ${needles.join(", ")}`;
 }
 

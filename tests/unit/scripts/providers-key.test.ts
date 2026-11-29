@@ -7,7 +7,7 @@
  *
  * Each case spawns the command from the repository root, as a row author runs it, under a timeout, with `--silent` so
  * that `bun run` adds no line of its own to what the command prints. One case also calls the command's `packageKeys` in
- * process, as the in-repo register row census (tests/unit/db/register-package-row-census.test.ts) does, and holds it
+ * process, as the reviewed grant census (tests/unit/db/register-package-row-census.test.ts) does, and holds it
  * to what the command prints. Engine ids are fixture ids, or read from the out-of-tree fixture's manifest.
  */
 import { afterAll, describe, expect, test } from "bun:test";

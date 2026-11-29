@@ -52,6 +52,11 @@ function legacyRows(): RegisterRow[] {
 }
 
 describe("the legacy rows", () => {
+  test("the committed register holds legacy rows only", () => {
+    // A package engine's grant travels in its providers directory's lock (M-84), never in Studio's register.
+    expect(readGrantRegister(LEGACY_ENGINE_IDS).packageRows()).toEqual([]);
+  });
+
   test("every engine the legacy adapter serves has a legacy row, and its record grants its row's own words", () => {
     const rows = legacyRows();
 

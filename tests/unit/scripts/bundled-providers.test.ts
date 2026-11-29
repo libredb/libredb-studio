@@ -2,7 +2,8 @@
  * The bundled step (scripts/bundled-providers.ts, `bun scripts/bundled-providers.ts --out <directory>`): it reads the
  * distribution list `distribution/bundled-providers.json`, which names provider packages of the repository, each once,
  * packs the listed packages with the pack step into an empty directory outside the repository and locks that directory
- * with the lock command, so the lock a payload ships is written as an operator's is.
+ * with the lock command, so the lock a payload ships is written as an operator's is, with LibreDB's reviewed grants of
+ * `distribution/provider-grants.json` in the entries of the packages they key.
  *
  * Every planted package lives in a planted root under the system's temporary directory, never under the repository's
  * packages/: the isolation ratchet counts any `packages/provider-<id>/` directory there as an engine. A build is a
@@ -15,9 +16,16 @@ import path from "node:path";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { readProvidersLock } from "@/lib/provider-host/providers-lock";
 import { LOCK_FILE_NAME, serializeProvidersLock } from "@/lib/provider-host/providers-lock-format";
+import { generatedDigest, packageRow } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
-import { BUNDLED_LIST, buildBundledProviders, bundledProviderPackages, main } from "../../../scripts/bundled-providers";
+import {
+  BUNDLED_LIST,
+  buildBundledProviders,
+  bundledProviderPackages,
+  main,
+  PROVIDER_GRANTS,
+} from "../../../scripts/bundled-providers";
 import * as pack from "../../../scripts/providers-pack";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
@@ -42,9 +50,14 @@ function fresh(label: string): string {
   return directory;
 }
 
-/** A planted root holding `files`, its node_modules a link to the repository's install; its real path. */
+/**
+ * A planted root holding `files`, its node_modules a link to the repository's install; its real path. Its reviewed
+ * grants file is an empty list unless `files` holds one.
+ */
 function root(files: Readonly<Record<string, string>>): string {
-  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: true }));
+  const planted = fs.realpathSync.native(
+    plantedRoot({ copy: [], workspaces: true, files: { [PROVIDER_GRANTS]: "[]\n", ...files }, linkNodeModules: true }),
+  );
   roots.push(planted);
   return planted;
 }
@@ -83,6 +96,25 @@ const FAILING_BUILD = "process.exit(3);\n";
 /** The list text naming `packages`. */
 function list(packages: readonly unknown[]): string {
   return `${JSON.stringify({ packages }, null, 2)}\n`;
+}
+
+/** The digest the pack step gives the package `directory` of the planted root `repositoryRoot`, packed on its own. */
+function packedDigest(repositoryRoot: string, directory: string): string {
+  const result = pack.packProviders({
+    repositoryRoot,
+    out: fresh("digest-out"),
+    packageDirectories: [path.join(repositoryRoot, ...directory.split("/"))],
+    temporaryRoot: fresh("digest-temporary"),
+    environment: process.env,
+  });
+  const [packed] = result.packed;
+  if (result.refusals.length > 0 || packed === undefined) throw new Error(result.refusals.join("\n"));
+  return packed.digest;
+}
+
+/** Writes `rows` as the reviewed grants file of the planted root `repositoryRoot`. */
+function writeGrants(repositoryRoot: string, rows: readonly unknown[]): void {
+  fs.writeFileSync(path.join(repositoryRoot, ...PROVIDER_GRANTS.split("/")), `${JSON.stringify(rows, null, 2)}\n`);
 }
 
 /** The options the step takes for the planted root `repositoryRoot`, writing into `out`. */
@@ -192,6 +224,77 @@ describe("the bundled step", () => {
       ["@acme/provider-planted", "1.0.0", true],
     ]);
     expect(fs.readdirSync(out).sort()).toEqual(["@acme", LOCK_FILE_NAME]);
+  });
+
+  test("the bundled step writes each listed package's reviewed grants into its lock entry", () => {
+    const planted = root({
+      ...plantedPackage("provider-granted", "@acme/provider-granted", WRITING_BUILD),
+      ...plantedPackage("provider-plain", "@acme/provider-plain", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-granted", "packages/provider-plain"]),
+    });
+    expect(PROVIDER_GRANTS).toBe("distribution/provider-grants.json");
+    const key = {
+      name: "@acme/provider-granted",
+      version: "1.0.0",
+      digest: packedDigest(planted, "packages/provider-granted"),
+    };
+    const row = packageRow(key, "providergranted", { agentExecution: true });
+    writeGrants(planted, [row]);
+    const out = fresh("out");
+    const { answer, errors } = captured(() => buildBundledProviders(options(planted, out)));
+    expect([answer, errors]).toEqual([{ refusals: [] }, []]);
+
+    const read = readProvidersLock(out, []);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    // The reviewed package's entry carries its row's grants; a listed package with no row carries none.
+    expect(read.packages.map((pkg) => [pkg.name, pkg.verified, pkg.verified && pkg.grants])).toEqual([
+      ["@acme/provider-granted", true, [{ engine: "providergranted", grants: row.grants }]],
+      ["@acme/provider-plain", true, []],
+    ]);
+  });
+
+  test("a reviewed grant for a package the list does not name, or for another digest, fails the step by name and writes no lock", () => {
+    const planted = root({
+      ...plantedPackage("provider-listed", "@acme/provider-listed", WRITING_BUILD),
+      ...plantedPackage("provider-unlisted", "@acme/provider-unlisted", WRITING_BUILD),
+      [BUNDLED_LIST]: list(["packages/provider-listed"]),
+    });
+    const grantsFile = path.join(planted, ...PROVIDER_GRANTS.split("/"));
+    const digest = packedDigest(planted, "packages/provider-listed");
+    const stale = generatedDigest();
+    const cases: [unknown[], string][] = [
+      [
+        [packageRow({ name: "@acme/provider-unlisted", version: "1.0.0", digest }, "providerunlisted")],
+        `providers:lock: ${grantsFile}: row 0 grants providerunlisted of @acme/provider-unlisted 1.0.0, a package the directory does not hold`,
+      ],
+      [
+        [packageRow({ name: "@acme/provider-listed", version: "1.0.0", digest: stale }, "providerlisted")],
+        `providers:lock: ${grantsFile}: row 0 grants providerlisted of @acme/provider-listed 1.0.0 under the digest ${stale}, and the directory's @acme/provider-listed 1.0.0 has the digest ${digest}`,
+      ],
+    ];
+    for (const [rows, why] of cases) {
+      writeGrants(planted, rows);
+      const out = fresh("out");
+      const { answer, errors } = captured(() => buildBundledProviders(options(planted, out)));
+      expect(errors).toEqual([why, "providers:lock wrote nothing"]);
+      expect(answer).toEqual({
+        refusals: [
+          `${PREFIX}: ${out}: the lock command exited with 1; the reviewed grants of ${grantsFile} are keyed by each package's pack, as \`bun run providers:key -- --dir <its directory under ${out}>\` prints them`,
+        ],
+      });
+      expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(false);
+    }
+
+    // A missing reviewed grants file fails the step the same way.
+    fs.rmSync(grantsFile);
+    const out = fresh("out");
+    const { answer, errors } = captured(() => buildBundledProviders(options(planted, out)));
+    expect(errors).toEqual([
+      `providers:lock: ${grantsFile}: the grants file does not exist`,
+      "providers:lock wrote nothing",
+    ]);
+    expect(answer.refusals).toHaveLength(1);
+    expect(fs.existsSync(path.join(out, LOCK_FILE_NAME))).toBe(false);
   });
 
   test("an empty list writes an empty lock and packs nothing", () => {

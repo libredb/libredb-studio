@@ -12,11 +12,11 @@
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type RegisterPackage, type RegisterRow, readGrantRegister } from "@libredb/grant-register";
+import { type GrantRegister, parseGrantRegister, type RegisterPackageRow } from "@libredb/grant-register";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { isDatabaseType } from "@/lib/db/type-id";
-import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { bundledProviderPackages, PROVIDER_GRANTS } from "../../scripts/bundled-providers";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -139,17 +139,34 @@ export function publishedEngineIds(root: string = REPOSITORY_ROOT): readonly str
 }
 
 /**
- * The grant register's row of each engine of each listed package, keyed by the package's name and version from its
- * package.json, in the list's order: what Studio grants a packaged engine once it admits the package.
+ * LibreDB's reviewed grants of the packages it bundles, `distribution/provider-grants.json` under `root` (`PROVIDER_GRANTS`
+ * in scripts/bundled-providers.ts), read by the grant register's own reader as a register of package rows alone, as
+ * the lock command reads it when the bundled step writes them into the bundled lock.
  *
- * @throws {Error} Naming the package and the engine, where the register holds no row of them at that version.
+ * @throws {Error} Naming the file when it is not JSON, or the reader's refusal of its rows.
  */
-export function publishedPackageRegisterRows(
-  root: string = REPOSITORY_ROOT,
-): readonly (RegisterRow & { readonly package: RegisterPackage })[] {
+export function reviewedPackageGrants(root: string = REPOSITORY_ROOT): GrantRegister {
+  const file = path.join(root, ...PROVIDER_GRANTS.split("/"));
+  let value: unknown;
+  try {
+    value = JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`${file} is not a readable JSON file`, { cause: error });
+  }
+  return parseGrantRegister(value, []);
+}
+
+/**
+ * The reviewed grant row of each engine of each listed package (`reviewedPackageGrants`), keyed by the package's name
+ * and version from its package.json, in the list's order: what the bundled lock grants a packaged engine, and so what
+ * Studio grants it once it admits the package.
+ *
+ * @throws {Error} Naming the package and the engine, where the reviewed grants hold no row of them at that version.
+ */
+export function publishedPackageRegisterRows(root: string = REPOSITORY_ROOT): readonly RegisterPackageRow[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
-  const rows = readGrantRegister(SHIPPED_DATABASE_TYPES).packageRows();
+  const rows = reviewedPackageGrants(root).packageRows();
   return listed.packages.flatMap((directory) => {
     const base = path.join(root, ...directory.split("/"));
     const { name, version } = JSON.parse(readFileSync(path.join(base, "package.json"), "utf8")) as {
@@ -164,7 +181,7 @@ export function publishedPackageRegisterRows(
         (candidate) =>
           candidate.package.name === name && candidate.package.version === version && candidate.engine === id,
       );
-      if (row === undefined) throw new Error(`the grant register holds no row of ${name} ${version} ${id}`);
+      if (row === undefined) throw new Error(`the reviewed grants hold no row of ${name} ${version} ${id}`);
       return row;
     });
   });
