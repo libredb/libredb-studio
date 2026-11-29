@@ -64,10 +64,13 @@ import { valueImportsOf } from "../../../helpers/value-import-closure";
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const LOCK_READER = "src/lib/provider-host/providers-lock.ts";
 /**
- * The modules outside src/lib/provider-host that may import the lock reader, each with its reason: the packed lock
- * check reads back, in CI, the lock the packed npm package's command wrote, and decides no package's admission.
+ * The modules outside src/lib/provider-host that may import the lock reader, each with its reason, and each deciding no
+ * package's admission:
+ * - the packed lock check reads back, in CI, the lock the packed npm package's command wrote;
+ * - the library's place step reads back the providers directory it copied into dist, since boot admission would import
+ *   each package again and register it in the process's loader registry a second time.
  */
-const LOCK_READER_CHECKS: readonly string[] = ["scripts/check-lib-lock.ts"];
+const LOCK_READER_CHECKS: readonly string[] = ["scripts/check-lib-lock.ts", "scripts/library-providers.ts"];
 const ARTIFACT_MODULE = "src/lib/provider-host/provider-artifact.ts";
 const LOCK_READER_PATH = path.join(REPOSITORY_ROOT, LOCK_READER);
 const SCHEMA_FILE = path.join(REPOSITORY_ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -1246,7 +1249,7 @@ function importsOf(file: string): string[] {
 }
 
 describe("the lock's boundaries", () => {
-  test("no module outside src/lib/provider-host imports the lock reader but the packed lock check", () => {
+  test("no module outside src/lib/provider-host imports the lock reader but the packed lock check and the library's place step", () => {
     const sources = execFileSync(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "--", "src", "bin", "scripts", "vscode-extension/src"],
