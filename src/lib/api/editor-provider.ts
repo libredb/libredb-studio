@@ -250,13 +250,14 @@ function fieldNotOffered(engine: EngineRecord, field: EditorField): FacetNotOffe
 }
 
 /**
- * The not-sent refusal of an editor statement on `engine`, whose record does not offer one, facet `console`, operation
- * `editorStatement`: its package's execute serves only the read-only statement session (clause C-118).
+ * The not-sent refusal of an editor statement on an engine whose record does not offer one, facet `console`, operation
+ * `editorStatement`: its package's execute serves only the read-only statement session (clause C-118). Only a provider
+ * package's record can withhold the offer, every legacy record offering it, so the refusal names no legacy provider.
  */
-function editorStatementNotOffered(engine: EngineRecord): FacetNotOfferedError {
+function editorStatementNotOffered(): FacetNotOfferedError {
   const error = new FacetNotOfferedError(
     "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.",
-    legacyProviderType(engine),
+    undefined,
     "console",
     "editorStatement",
   );
@@ -295,7 +296,7 @@ export function assertEditorFieldsOffered(
   },
 ): void {
   const { offers } = engine;
-  if (!offers.editorStatements) throw editorStatementNotOffered(engine);
+  if (!offers.editorStatements) throw editorStatementNotOffered();
   const catalog = offers.catalog ? undefined : requestCatalog(request.body);
   if (request.explain && !offers.explain) throw fieldNotOffered(engine, "explain");
   if (request.database !== undefined && !offers.database) throw fieldNotOffered(engine, "database");
