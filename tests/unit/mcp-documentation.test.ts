@@ -199,7 +199,7 @@ describe("docs/MCP.md", () => {
       "    For an engine Studio bundles it opens its connection under `agent-operations`, which sends no statement, so on an engine whose provider proves its login only for a connection that sends statements, MongoDB and Milvus among them, it proves no login and may list a connection whose statement tool refuses that login; [Opting connections in](#opting-connections-in) names more such engines.",
     );
     expect(MCP_DOC).toContain(
-      "    For an engine a provider package serves, where a register row offers it to MCP, it reads the package's own metadata session, opened through the package, and refuses a call that names `database`, since such a connection reads only the database it names.",
+      "    For an engine a provider package serves, where a register row offers it to MCP, it reads a read-only metadata session the package opens under a policy that sends no statement, and refuses a call that names `database`, since such a connection reads only the database it names.",
     );
   });
 

@@ -30,9 +30,9 @@ import type { McpToolCall } from "../context";
  * settles first never changes what the client reads.
  * The deadline race stops the wait for a statement, not the statement: no provider can cancel a read-only statement
  * yet (backlog D128).
- * An acquisition, and the open of a provider package's metadata session or read-only statement session, waits within
- * the call too (`acquireWithinCall`, `metadataTargetWithinCall`, `statementTargetWithinCall`): the factory's open is
- * handed the call's wait, so the host's open releases the call at the same moment the race stops waiting
+ * An acquisition, and the open of a provider package's read-only metadata session or read-only statement session, waits
+ * within the call too (`acquireWithinCall`, `metadataTargetWithinCall`, `statementTargetWithinCall`): the factory's
+ * open is handed the call's wait, so the host's open releases the call at the same moment the race stops waiting
  * (docs/providers/CONTRACT.md, clause C-81).
  * The schema reads, inspect_schema's and the database choice's, are host core tree calls within the call too
  * (`mcpTargetTree`, clause C-82), each under the call's one deadline and the request's signal, and `treeReadWithinCall`
@@ -297,8 +297,8 @@ export function acquireWithinCall(
 }
 
 /**
- * The tree target of the connection's metadata session, a provider package's record's, waited for within the call
- * (`openWithinCall`, `McpConnectionContext.metadataTarget`).
+ * The tree target of the connection's read-only metadata session, a provider package's record's, waited for within the
+ * call (`openWithinCall`, `McpConnectionContext.metadataTarget`).
  */
 export function metadataTargetWithinCall(
   tool: McpToolCall,

@@ -19,12 +19,14 @@
  * - `egress`: core's egress decision (src/lib/db/egress-decision.ts). `trust`: core's trust material
  *   (src/lib/db/trust-material.ts) when the declaration reads it, an empty list otherwise, so the file
  *   `NODE_EXTRA_CA_CERTS` names is read only for such an engine.
- * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's execution
- *   context asks for both, the provider factory's read-only statement session (`getOrCreateReadOnlyStatementSession` in
- *   src/lib/db/factory.ts), and neither otherwise: the editor's, the metadata session's and Test Connection's are not
- *   one (clause C-78); the caller's file-access posture as a definite boolean, no write refusal (a read-only connection
- *   never reaches the open, since no package's engine keeps that mode, and a read-only statement session's boundary is
- *   the package's, clause C-78), the operator's grant (`managed`) and the literal seed file marker.
+ * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's
+ *   execution context asks for both, the provider factory's read-only statement session
+ *   (`getOrCreateReadOnlyStatementSession` in src/lib/db/factory.ts), clause C-78; `readOnly` alone where the caller
+ *   asks for `readOnly` without `sendsStatements`, the factory's read-only metadata session
+ *   (`getOrCreateReadOnlyMetadataSession`), clause C-66; and neither otherwise: the editor's, the metadata session's
+ *   and Test Connection's; the caller's file-access posture as a definite boolean, no write refusal (a read-only
+ *   connection never reaches the open, since no package's engine keeps that mode, and a read-only statement session's
+ *   boundary is the package's, clause C-78), the operator's grant (`managed`) and the literal seed file marker.
  * - `pool`: core's defaults for a session every caller shares, or the owner's share for an owned one
  *   (docs/GOVERNANCE.md#per-user-providers), or the smaller pool the open asks for, the metadata session's, shared or
  *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
@@ -58,7 +60,7 @@ export interface PackageOpenRequest {
   readonly engine: EngineRecord;
   /**
    * The caller's file-access posture, under governance the owner and the owner's pool size, and, for a read-only
-   * statement session, `readOnly` and `sendsStatements` both set.
+   * statement session, `readOnly` and `sendsStatements` both set, for a read-only metadata session `readOnly` alone.
    */
   readonly execution: ProviderExecutionContext;
   /** When the open must have answered: its start plus `packageConnectBudget(engine)`. */
@@ -185,8 +187,8 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext {
   const { connection, engine, execution } = request;
   const owner = execution.owner;
   const tls = tlsOf(connection, engine);
-  // One session or the other, never one flag alone: a read-only statement session is opened to be sent statements.
-  const readOnlyStatements = execution.readOnly === true && execution.sendsStatements === true;
+  // sendsStatements never reaches a package alone: a session opened to be sent statements here is always read-only.
+  const readOnly = execution.readOnly === true;
   return {
     engine: engine.id,
     connectionId: connection.id,
@@ -196,8 +198,8 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext {
     egress: egressDecision(),
     trust: engine.connection.readsTrustMaterial ? trustMaterial() : { certificates: [] },
     policy: {
-      readOnly: readOnlyStatements,
-      sendsStatements: readOnlyStatements,
+      readOnly,
+      sendsStatements: readOnly && execution.sendsStatements === true,
       allowExternalFileAccess: execution.allowExternalFileAccess === true,
       refuseWrites: false,
       managed: connection.managed === true,

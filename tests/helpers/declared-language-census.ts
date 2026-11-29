@@ -1,10 +1,10 @@
 /**
- * The census of a statement language some engine declares as data: the declared request form, read by core's one
- * engine-neutral admission (src/lib/db/operations/declared-request-form.ts), and the provider's own reader, which reads
- * every request before it sends anything, must answer every request of a corpus alike, admitted or refused with the
- * same code and the same sentence. The form is the agent's admission and the reader is the provider's, so a form that
- * drifted from its reader would tell the model one thing and the engine another; the census names every such
- * request instead.
+ * The census of a statement language some engine declares as data: the declared request form, read by the one
+ * engine-neutral admission, the SDK's (`admitDeclaredRequest` in
+ * packages/provider-sdk/src/manifest/declared-request-form.ts), and the provider's own reader, which reads every
+ * request before it sends anything, must answer every request of a corpus alike, admitted or refused with the same code
+ * and the same sentence. The form is the agent's admission and the reader is the provider's, so a form that drifted
+ * from its reader would tell the model one thing and the engine another; the census names every such request instead.
  *
  * `READER_ENROLLMENTS` names each language's reader and corpus by the language's name. A language enters it in the same
  * change that makes a committed declaration or a provider package's manifest state the language's agent part, and the
@@ -14,7 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { AgentRequestForm, StatementLanguageData } from "@libredb/provider-sdk/manifest";
-import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@/lib/db/operations/declared-request-form";
+import { admitDeclaredRequest, type DeclaredRequestRefusal } from "@libredb/provider-sdk/manifest";
 import { readKafkaAgentStatement } from "@/lib/db/providers/stream/kafka/agent-metadata-read";
 import { providerPackageDirectories } from "../../scripts/workspace-packages.mjs";
 

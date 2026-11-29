@@ -32,7 +32,7 @@ import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
-import { admitDeclaredRequest, declaredRequestIdentity } from "@/lib/db/operations/declared-request-form";
+import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider-sdk/manifest";
 import { acmereadData, acmereadForm, acmereadMcp, acmereadText } from "../../../helpers/declared-agent-language";
 import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
 import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";

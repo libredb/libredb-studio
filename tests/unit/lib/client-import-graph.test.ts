@@ -14,7 +14,7 @@
  * MCP or request-form data, that is the statement language data (src/lib/db/engine-catalog/
  * statement-language.generated.ts) or a composer of a declared language's facets or registries (src/lib/agent/
  * languages/declared-client.ts, declared-registry.ts, declared-server.ts, declared-mcp.ts, and
- * src/lib/db/operations/declared-request-form.ts), but
+ * packages/provider-sdk/src/manifest/declared-request-form.ts), but
  * through the crossings `PENDING_LANGUAGE_CROSSINGS` lists, each with the change that removes it; the list is closed and
  * only shrinks, as the grant crossings' is. A declared language's words reach the browser composed by the server in
  * its engine's catalog entry. The statement language row module (src/lib/db/statement-language-row.ts) is allowed: it
@@ -87,7 +87,7 @@ const LANGUAGE_DATA_MODULES: readonly string[] = [
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-server.ts",
   "src/lib/agent/languages/declared-mcp.ts",
-  "src/lib/db/operations/declared-request-form.ts",
+  "packages/provider-sdk/src/manifest/declared-request-form.ts",
 ];
 
 /** The closed list of client modules that import a module of `LANGUAGE_DATA_MODULES`, each with the change removing it. */

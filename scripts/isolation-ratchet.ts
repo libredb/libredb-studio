@@ -293,7 +293,7 @@ export const LANGUAGE_MACHINERY_MODULES = [
   "src/lib/agent/languages/declared-registry.ts",
   "src/lib/agent/languages/declared-mcp.ts",
   "src/lib/agent/languages/declared-server.ts",
-  "src/lib/db/operations/declared-request-form.ts",
+  "packages/provider-sdk/src/manifest/declared-request-form.ts",
   "src/lib/db/operations/declared-language-read.ts",
   "src/lib/db/statement-language-row.ts",
   "src/lib/db/language-digest.ts",

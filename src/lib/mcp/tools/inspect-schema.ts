@@ -88,32 +88,33 @@ import {
  * On an engine whose record offers execution profiles, a legacy engine's, it acquires under agent-operations, which
  * sends no statement and so is served on every such engine; an engine's granted agent readings decide only which
  * readings agent mode's `inspect_operations` offers, never this acquisition. On a provider package's engine, whose
- * record offers none, it reads the record's metadata session instead (`metadataTargetWithinCall`, clause C-66), opened
- * through the package's own `open`, which also sends no statement; a database named on the call is refused before that
- * open (`packageDatabaseChoice`), since a package's record offers no catalog session. A failure the package's open
- * raised, and one a tree read of the package's session raised (`recordingRaised`, `raisedByTreeRead`), is answered by
- * the record
- * (`packageFailureAnswer`, clause C-112), logged once: behind the notice naming the package where its register row
- * grants the package its own words, and in Studio's sentence naming its code otherwise. Every other failure on a
- * package's engine is Studio's own, a session that offers no `objects.tree` (`FacetNotOfferedError`) or a defect of
- * Studio's host among them, and is answered in Studio's words with its error record, with no notice, no package named
- * and no package log line (`studioFailure`). A package's sentence in a schema answer, an index read's
- * `unavailable`, reaches the client under the same grant (`providerSentence`). The decision event is written before
- * acquisition and the outcome after, and a call whose record cannot be written runs nothing. The page is fitted to the
- * result cap at a table boundary, and the column and index caps count what they leave out instead of adding fake
- * entries.
+ * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
+ * C-66), opened through the package's own `open` under the read-only policy that sends no statement, so the package may
+ * answer it less than it answers the editor, and refused by name for a connection that configures an agent credential;
+ * a database named on the call is refused before that open (`packageDatabaseChoice`), since a package's record offers
+ * no catalog session. A failure the package's open raised, and one a tree read of the package's session raised
+ * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
+ * once: behind the notice naming the package where its register row grants the package its own words, and in Studio's
+ * sentence naming its code otherwise. Every other failure on a package's engine is Studio's own, a session that offers
+ * no `objects.tree` (`FacetNotOfferedError`) or a defect of Studio's host among them, and is answered in Studio's words
+ * with its error record, with no notice, no package named and no package log line (`studioFailure`). A package's
+ * sentence in a schema answer, an index read's `unavailable`, reaches the client under the same grant
+ * (`providerSentence`). The decision event is written before acquisition and the outcome after, and a call whose record
+ * cannot be written runs nothing. The page is fitted to the result cap at a table boundary, and the column and index
+ * caps count what they leave out instead of adding fake entries.
  *
  * The host core is read before anything else, so a call made before its install throws `HostCoreBootOrderError` by name,
  * with no record written and nothing opened (docs/providers/CONTRACT.md, clause C-82).
  *
  * One deadline, the call's start plus timeout_ms, covers every provider call, and none starts after it, while one
- * already started runs on. The open's scrub, the acquisition or the metadata session's open, and the database choice
- * each run through `raceDeadline`; the acquisition and the metadata session's open also hand the open the call's wait
- * (`acquireWithinCall`, `metadataTargetWithinCall`), so the host's open releases the call at its deadline or when its
- * request leaves (clause C-81), and the choice's catalog session open is bounded by that race alone. Each container
- * listing, each relation kind's listing and each table's description, and the choice's database listing, is a host core
- * tree call on the call's tree (`mcpTargetTree`, clause C-82), under the call's deadline and the request's signal; a
- * read the call stopped waiting for that fails afterwards is logged under `/api/mcp` by its action, kind and code.
+ * already started runs on. The open's scrub, the acquisition or the read-only metadata session's open, and the database
+ * choice each run through `raceDeadline`; the acquisition and the read-only metadata session's open also hand the open
+ * the call's wait (`acquireWithinCall`, `metadataTargetWithinCall`), so the host's open releases the call at its
+ * deadline or when its request leaves (clause C-81), and the choice's catalog session open is bounded by that race
+ * alone. Each container listing, each relation kind's listing and each table's description, and the choice's database
+ * listing, is a host core tree call on the call's tree (`mcpTargetTree`, clause C-82), under the call's deadline and
+ * the request's signal; a read the call stopped waiting for that fails afterwards is logged under `/api/mcp` by its
+ * action, kind and code.
  * Foreign keys come from the description the call makes for columns or indexes anyway, so asking for them alone adds
  * a description only where the engine may declare keys.
  * The schema names are what the last container listing `chooseContainer` made answered, so asking for them sends
@@ -470,8 +471,8 @@ type CallTree =
   | { readonly kind: "answered"; readonly result: ToolResult; readonly failure: McpToolAuditReason };
 
 /**
- * The call of a provider package's session a failure is answered by (`packageFailureAnswer`): the metadata session's
- * open, then its tree reads, with every value the session's tree function raised (`recordingRaised`).
+ * The call of a provider package's session a failure is answered by (`packageFailureAnswer`): the read-only metadata
+ * session's open, then its tree reads, with every value the session's tree function raised (`recordingRaised`).
  */
 type PackageCall =
   | { readonly call: "open" }
@@ -516,9 +517,9 @@ async function profiledTree(
 
 /**
  * The tree of a provider package's connection: the database choice made before any open (`packageDatabaseChoice`), the
- * record's metadata session opened within the call (`metadataTargetWithinCall`), and its object tree within the call
- * (`mcpTargetTree`) over the session's tree recording what it raised. `failing` names the package's call a failure is
- * answered by while each runs.
+ * record's read-only metadata session opened within the call (`metadataTargetWithinCall`), and its object tree within
+ * the call (`mcpTargetTree`) over the session's tree recording what it raised. `failing` names the package's call a
+ * failure is answered by while each runs.
  */
 async function packageTree(
   args: InspectSchemaInput,

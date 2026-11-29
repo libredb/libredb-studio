@@ -3,7 +3,10 @@
  * `getOrCreateReadOnlyStatementSession`; docs/providers/CONTRACT.md, clauses C-78 and C-109): opened through the
  * package's own `open` under the read-only statement policy, once per package and frame, beside the editor's session,
  * swept, removed and torn down with every other profiled entry, and refused by name before the package opens for every
- * engine the factory opens none for, in the gates' order.
+ * engine the factory opens none for, in the gates' order. A provider package's read-only metadata session
+ * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
+ * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, the editor's
+ * session on a one-session connection, and refused by name for a legacy record or an agent credential.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
@@ -21,6 +24,7 @@ import {
   getExecutionProfileCacheStats,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
+  getOrCreateReadOnlyMetadataSession,
   getOrCreateReadOnlyStatementSession,
   getProviderCacheStats,
   readOnlyStatementRecordRefusal,
@@ -449,5 +453,107 @@ describe("a provider package's read-only statement session", () => {
     expect(entry.opened.form).toBe("session");
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     await clearProviderCache();
+  });
+});
+
+describe("a provider package's read-only metadata session", () => {
+  test("a package's read-only metadata session opens through its package under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, and leaves with a removal and the caches' close", async () => {
+    await clearProviderCache();
+    const hooks = record(MAIN, { hold: true });
+    const connection = connectionOf(MAIN);
+    const first = getOrCreateReadOnlyMetadataSession(connection, engineOf(MAIN), ADMIN);
+    const second = getOrCreateReadOnlyMetadataSession(connection, engineOf(MAIN), ADMIN);
+    await hooks.opened;
+    hooks.answer({ handle: { session: randomUUID() } });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toBe(b);
+    expect(names(hooks)).toEqual(["open"]);
+    expect(openContexts(hooks)[0]?.policy).toMatchObject({
+      readOnly: true,
+      sendsStatements: false,
+      allowExternalFileAccess: true,
+    });
+    if (a.opened.form !== "session") throw new Error("not a session");
+    // It takes no read-only execute: it is no read-only statement session.
+    expect(a.opened.session.readOnlyStatements).toBe(false);
+    expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(MAIN), ADMIN)).toBe(a);
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
+    expect(getProviderCacheStats().size).toBe(0);
+
+    // The editor's, the metadata and the read-only statement sessions are three other entries, each under its own
+    // policy.
+    const editor = await getOrCreateEditorSession(connection, engineOf(MAIN), ADMIN);
+    const metadata = await getOrCreateMetadataSession(connection, engineOf(MAIN), ADMIN);
+    const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(MAIN), ADMIN);
+    expect(new Set([a, editor, metadata, statements]).size).toBe(4);
+    expect(names(hooks)).toEqual(["open", "open", "open", "open"]);
+    expect(openContexts(hooks).map(({ policy }) => [policy.readOnly, policy.sendsStatements])).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+      [true, true],
+    ]);
+    // Its frame is the editor's key, by which a removal's key scope names it.
+    expect(a.frame).toBe(editor.frame);
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 2, connections: [connection.id, connection.id] });
+
+    // A removal that names its connection closes it with the others.
+    await removeProvider(connection.id);
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+    expect(names(hooks).filter((name) => name === "close")).toHaveLength(4);
+
+    // The caches' close.
+    const closing = record(MAIN);
+    await getOrCreateReadOnlyMetadataSession(connectionOf(MAIN), engineOf(MAIN), ADMIN);
+    await clearProviderCache();
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+    expect(names(closing)).toEqual(["open", "close"]);
+  });
+
+  test("a one-session package's read-only metadata reads run on its editor session, and a legacy record or a connection naming an agent credential is refused by name before any open", async () => {
+    await clearProviderCache();
+    // Capacity class one: the editor's session, as the metadata session answers it (clause C-66).
+    const one = record(ONE);
+    const connection = connectionOf(ONE);
+    const entry = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE), ADMIN);
+    expect(entry).toBe(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN));
+    expect(names(one)).toEqual(["open"]);
+    expect(openContexts(one)[0]?.policy).toMatchObject({ readOnly: false, sendsStatements: false });
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+    await clearProviderCache();
+
+    // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here.
+    const defect = await rejection(
+      getOrCreateReadOnlyMetadataSession(
+        { id: "conn-legacy", name: "L", type: "postgres", host: "h" } as EngineConnection,
+        servedEngineRecord("postgres"),
+        ADMIN,
+      ),
+    );
+    expect(defect).not.toBeInstanceOf(StudioProfileRefusal);
+    expect((defect as Error).message).toBe(
+      "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
+    );
+
+    // An agent credential, which a package's open does not receive (clause C-109).
+    for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
+      const hooks = record(MAIN);
+      const error = await rejection(
+        getOrCreateReadOnlyMetadataSession(
+          connectionOf(MAIN, { id: "conn-agent", ...credential }),
+          engineOf(MAIN),
+          ADMIN,
+        ),
+      );
+      expect(error).toBeInstanceOf(StudioProfileRefusal);
+      expect(errorOutcome(error)).toBe("not-sent");
+      expect([(error as StudioProfileRefusal).reasonCode, (error as Error).message]).toEqual([
+        "AGENT_CREDENTIAL_NOT_TAKEN",
+        `Connection "conn-agent" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
+      ]);
+      if ("agentPassword" in credential) expect((error as Error).message).not.toContain(credential.agentPassword);
+      expect(names(hooks)).toEqual([]);
+      expect(getExecutionProfileCacheStats().size).toBe(0);
+    }
   });
 });

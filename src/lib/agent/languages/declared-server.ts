@@ -6,18 +6,21 @@
  * Studio fixes everything a declared JSON request language's server facet holds besides its words and its form: its
  * read operation is `<language>.query.read`, read by the one generic descriptor
  * (`src/lib/db/operations/declared-language-read.ts`); a model's argument is its text as written (`canonicalText`); a
- * request is admitted by core's one admission of the declared form (`admitDeclaredRequest`); its repair identity is the
- * SHA-256 of `<language>:` and the admitted request's identity (`declaredRequestIdentity`), or of `<language>-raw:` and
- * the text where the form refuses it; it overrides only the investigation's `run_read_query`, whose input is a strict
- * object of a non-empty `statement` and an optional `rationale`, and defines no tool of its own; a plan or a profile
- * is answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding draws no relation and
- * joins the reason a run is ungrounded and the declared text with a newline; its workflow rules are the declared
- * investigation rule and Studio's `OPERATIONS_TOOL_RULE`; and it has no shortfall notice.
+ * request is admitted by the one admission of the declared form, the SDK's (`admitDeclaredRequest`); its repair
+ * identity is the SHA-256 of `<language>:` and the admitted request's identity (`declaredRequestIdentity`), or of
+ * `<language>-raw:` and the text where the form refuses it; it overrides only the investigation's `run_read_query`,
+ * whose input is a strict object of a non-empty `statement` and an optional `rationale`, and defines no tool of its
+ * own; a plan or a profile is answered with Studio's `ANSWER_NOT_A_DATA_READ`, which its caller hands in; its grounding
+ * draws no relation and joins the reason a run is ungrounded and the declared text with a newline; its workflow rules
+ * are the declared investigation rule and Studio's `OPERATIONS_TOOL_RULE`; and it has no shortfall notice.
  */
 import { createHash } from "node:crypto";
-import type { StatementLanguageAgent } from "@libredb/provider-sdk/manifest";
+import {
+  admitDeclaredRequest,
+  declaredRequestIdentity,
+  type StatementLanguageAgent,
+} from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
-import { admitDeclaredRequest, declaredRequestIdentity } from "@/lib/db/operations/declared-request-form";
 import type { AgentInventoryNoun } from "../inventory-noun";
 import type { AgentToolDefinition } from "../tools";
 import { filledText } from "./declared-client";

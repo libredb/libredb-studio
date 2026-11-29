@@ -1,6 +1,6 @@
 import type { AuthInfo } from "@modelcontextprotocol/server";
 import type { Role } from "@/lib/auth";
-import { metadataTreeTarget, readOnlyStatementSession } from "@/lib/api/editor-provider";
+import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import type { ReadOnlyStatementTarget, TreeTarget } from "@/lib/api/session-target";
 import type { EngineGrants } from "@/lib/db/claim-grants";
@@ -34,7 +34,7 @@ export const MCP_CONNECTIONS_UNREADABLE_TEXT =
  * Acquisition goes through the provider factory alone, by what the connection's engine record offers:
  * `acquireExecutionProfileProvider` (`acquire`) for a record that offers execution profiles, a legacy engine's, and for
  * a provider package's record, whose sessions open through its package with no agent credential and no read roots
- * (clause C-109), its metadata session for its schema (`metadataTarget`, `metadataTreeTarget` in
+ * (clause C-109), its read-only metadata session for its schema (`metadataTarget`, `readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts) and its read-only statement session for its own language's statements
  * (`statementTarget`, `readOnlyStatementSession` there). The factory joins concurrent first opens of one connection and
  * profile or session into one open, on its own key, and a failed one is retried by the next caller
@@ -253,13 +253,16 @@ export class McpConnectionContext {
   }
 
   /**
-   * The tree target of the listed connection's metadata session, for a provider package's record, opened with the
-   * caller's `wait` as `acquire` opens a legacy engine's provider (`metadataTreeTarget` in src/lib/api/editor-provider.ts,
-   * clause C-66): under the caller's editor posture, through the package's own `open`, shared with the editor's tree
-   * reads of the same connection, owner and posture.
+   * The tree target of the listed connection's read-only metadata session, for a provider package's record, opened
+   * with the caller's `wait` as `acquire` opens a legacy engine's provider (`readOnlyMetadataSession` in
+   * src/lib/api/editor-provider.ts, clause C-66): under the caller's editor posture, through the package's own `open`
+   * under the read-only policy that sends no statement, shared with agent mode's grounding walk and curated readings
+   * of the same connection, owner and posture, never with the editor's tree reads except on a connection that serves
+   * one session, and refused by name by the opener for a connection that configures an agent credential.
    *
    * @throws {Error} A host defect: for a record that offers execution profiles, whose schema MCP reads under the
    *   agent-operations profile (`acquire`).
+   * @throws As `getOrCreateReadOnlyMetadataSession` in src/lib/db/factory.ts throws.
    */
   async metadataTarget(listed: ManagedConnection, wait: OpenWait): Promise<TreeTarget> {
     const connection = await this.open(listed);
@@ -269,15 +272,15 @@ export class McpConnectionContext {
         "MCP reads a legacy engine's schema under the agent-operations profile (`acquire`), never on its metadata session: a host defect.",
       );
     }
-    return metadataTreeTarget(this.caller, connection, engine, wait);
+    return (await readOnlyMetadataSession(this.caller, connection, engine, wait)).tree;
   }
 
   /**
    * The read-only execute's target of the listed connection's read-only statement session, for a provider package's
-   * record, opened with the caller's `wait` as `metadataTarget` opens its metadata session (`readOnlyStatementSession`
-   * in src/lib/api/editor-provider.ts, clauses C-78 and C-109): through the package's own `open` under the read-only
-   * statement policy and the caller's editor posture, shared with agent mode's session of the same connection, owner
-   * and posture, and refused by name by the opener for every engine it opens none for.
+   * record, opened with the caller's `wait` as `metadataTarget` opens its read-only metadata session
+   * (`readOnlyStatementSession` in src/lib/api/editor-provider.ts, clauses C-78 and C-109): through the package's own
+   * `open` under the read-only statement policy and the caller's editor posture, shared with agent mode's session of
+   * the same connection, owner and posture, and refused by name by the opener for every engine it opens none for.
    *
    * @throws {Error} A host defect: for a record that offers execution profiles, whose statements MCP sends on the
    *   provider it acquires under the agent-read-only profile (`acquire`).

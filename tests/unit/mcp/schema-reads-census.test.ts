@@ -8,9 +8,9 @@ import ts from "typescript";
  *
  * inspect_schema's container listings, relation listings and descriptions, and the database choice's listing, are each
  * one host core tree call on MCP's object tree (`mcpTargetTree` in src/lib/mcp/tools/read-query-limits.ts, on a legacy
- * provider's bridged session through `mcpObjectTree` or on a provider package's metadata session), under the call's
- * deadline and the request's signal. A provider's tree member called by an MCP module would be a read the host neither
- * bounds nor logs, so no MCP module calls one on anything but an object tree: a name the same function binds to
+ * provider's bridged session through `mcpObjectTree` or on a provider package's read-only metadata session), under the
+ * call's deadline and the request's signal. A provider's tree member called by an MCP module would be a read the host
+ * neither bounds nor logs, so no MCP module calls one on anything but an object tree: a name the same function binds to
  * `mcpObjectTree(...)` or `mcpTargetTree(...)`, or a parameter typed `ObjectTree`. The within-call facade
  * (`objectTreeWithinCall` in src/lib/api/object-tree.ts) is called only by `mcpTargetTree`, and that only by
  * `mcpObjectTree` and inspect_schema's package path (`packageTree`); `mcpObjectTree` is called only by the database

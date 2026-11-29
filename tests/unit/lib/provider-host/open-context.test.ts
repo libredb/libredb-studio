@@ -269,7 +269,7 @@ describe("the open context of a provider package's engine", () => {
     expect(open({ owner: "sub-1", ownerPoolMax: 7 })).toEqual({ ...DEFAULT_POOL_CONFIG, min: 0, max: 2 });
   });
 
-  test("the policy is a read-only statement session's exactly where the caller's execution context asks for both readOnly and sendsStatements", () => {
+  test("the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements", () => {
     const policy = (execution: Record<string, unknown>) => {
       const { readOnly, sendsStatements, refuseWrites } = packageOpenContext({
         connection: connectionOf(plain),
@@ -285,9 +285,16 @@ describe("the open context of a provider package's engine", () => {
       sendsStatements: true,
       refuseWrites: false,
     });
-    // Either flag alone, or neither, is not a read-only statement session: the package is handed the editor's policy.
+    // readOnly without sendsStatements is the read-only metadata session's policy: read-only, sending no statement.
+    for (const execution of [{ readOnly: true }, { readOnly: true, sendsStatements: false }]) {
+      expect({ execution, policy: policy(execution) }).toEqual({
+        execution,
+        policy: { readOnly: true, sendsStatements: false, refuseWrites: false },
+      });
+    }
+    // sendsStatements without readOnly, or neither, is the editor's policy: a statement-sending session is read-only
+    // here.
     const editorLike: Record<string, unknown>[] = [
-      { readOnly: true },
       { sendsStatements: true },
       {},
       { readOnly: false, sendsStatements: true },

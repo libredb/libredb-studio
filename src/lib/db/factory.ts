@@ -23,9 +23,10 @@
  * pool (clause C-66). The entry points that answer a `DatabaseProvider` (`getOrCreateProvider`,
  * `getOrCreateMetadataProvider`, `acquireExecutionProfileProvider` and the builds) read a record that offers a legacy
  * provider and refuse a package's engine (`legacyProviderEngine` in ./server-catalog). The execution-profile cache holds
- * the providers `acquireExecutionProfileProvider` opens and the read-only statement sessions of provider packages
- * `getOrCreateReadOnlyStatementSession` opens through each package's own `open` (clause C-78), each under a frame of
- * its own, so neither is ever answered for the other.
+ * the providers `acquireExecutionProfileProvider` opens, the read-only statement sessions of provider packages
+ * `getOrCreateReadOnlyStatementSession` opens through each package's own `open` (clause C-78) and their read-only
+ * metadata sessions `getOrCreateReadOnlyMetadataSession` opens the same way (clause C-66), each under a frame of its
+ * own, so none is ever answered for another.
  */
 
 import {
@@ -514,8 +515,8 @@ type HeldEngine = HeldProvider | ({ readonly form: "session" } & OpenedPackageSe
 /**
  * An entry of the factory's caches, of every engine alike: what its open answered and what its key, the sweep, a
  * removal and the close read of it. The execution-profile cache holds a provider package's read-only statement session
- * too (`getOrCreateReadOnlyStatementSession`), and the metadata cache a provider package's metadata session
- * (`getOrCreateMetadataSession`).
+ * and read-only metadata session too (`getOrCreateReadOnlyStatementSession`, `getOrCreateReadOnlyMetadataSession`),
+ * and the metadata cache a provider package's metadata session (`getOrCreateMetadataSession`).
  */
 export interface CachedSession {
   readonly opened: HeldEngine;
@@ -1696,7 +1697,8 @@ interface PackagePlace {
   readonly pool: { readonly min: 0; readonly max: number } | undefined;
   /**
    * What the open adds to the caller's execution context: `readOnly` and `sendsStatements` both for a read-only
-   * statement session, so its package is handed that session's policy (`packageOpenContext`), and nothing otherwise.
+   * statement session, `readOnly` alone for a read-only metadata session, so its package is handed that session's
+   * policy (`packageOpenContext`), and nothing otherwise.
    */
   readonly execution: Pick<ProviderExecutionContext, "readOnly" | "sendsStatements">;
 }
@@ -1739,6 +1741,27 @@ const PACKAGE_READ_ONLY_STATEMENT_PLACE: PackagePlace = {
   key: (editorKey) => withProfile(READ_ONLY_STATEMENT_FRAME, editorKey),
   pool: undefined,
   execution: { readOnly: true, sendsStatements: true },
+};
+
+/**
+ * The frame a provider package's read-only metadata session's key carries onto the editor's key (`withProfile`) in the
+ * profiled cache, as `READ_ONLY_STATEMENT_FRAME` frames the read-only statement session's: no execution profile is
+ * named `read-only-metadata`, so no acquisition's key meets it, and the profiled cache's removal, idle sweep and
+ * teardown read the entry by its `frame`, the editor's key.
+ */
+const READ_ONLY_METADATA_FRAME = "read-only-metadata";
+
+/**
+ * The read-only metadata session of a provider package's record (docs/providers/CONTRACT.md, clause C-66): in the
+ * profiled cache, keyed by the editor's key with `READ_ONLY_METADATA_FRAME`, with core's pool, opened under the
+ * read-only policy that sends no statement.
+ */
+const PACKAGE_READ_ONLY_METADATA_PLACE: PackagePlace = {
+  cache: profiledProviderCache,
+  flights: profiledFlights,
+  key: (editorKey) => withProfile(READ_ONLY_METADATA_FRAME, editorKey),
+  pool: undefined,
+  execution: { readOnly: true, sendsStatements: false },
 };
 
 /** A not-sent execution profile refusal with `sentence` and `code`: nothing was opened. */
@@ -1845,6 +1868,55 @@ export async function getOrCreateReadOnlyStatementSession(
 }
 
 /**
+ * A provider package's read-only metadata session of `engine` for `connection` (docs/providers/CONTRACT.md, clauses
+ * C-66 and C-109), the cache's entry: the session agent mode's grounding walk and curated readings and MCP's
+ * `inspect_schema` read a package engine on without sending a statement (`readOnlyMetadataSession` in
+ * src/lib/api/editor-provider.ts, the one caller). It is opened through the package's own `open` as the editor's
+ * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that sends no
+ * statement, `readOnly` without `sendsStatements` (`packageOpenContext` in src/lib/provider-host/open-context.ts), so
+ * the package may answer these reads less than it answers the editor, and the session takes no read-only execute.
+ * It is cached in the profiled cache (`PACKAGE_READ_ONLY_METADATA_PLACE`), beside the editor's, the metadata and the
+ * read-only statement sessions and never answered for any of them, counted by `getExecutionProfileCacheStats`,
+ * opened once per key (C-44), kept by the idle sweep while a read runs on it (`running`), and leaves with the sweep,
+ * with every removal that names its connection, its owner or its record's key, and with the caches' teardown under the
+ * teardown's deadlines (C-45). A caller that waits with a signal of its own hands it as `wait`, as
+ * `getOrCreateEditorSession` takes it. On a connection that serves one session (`sessionCapacity`) it answers the
+ * editor's session, as `getOrCreateMetadataSession` does there (C-66).
+ *
+ * It gates no statement review, read roots or one-session refusal, since the session is sent no statement, as the
+ * execution-profile acquisition gates none for a profile that sends none. Each connection it cannot open one for is
+ * refused by name before any cache read or open, every refusal marked not-sent, in this order:
+ * 1. a record that offers a legacy provider, a host defect: a legacy record's agent and MCP reads go through the
+ *    execution-profile acquisition (`acquireExecutionProfileProvider`);
+ * 2. a connection that configures an agent credential, which a package's open does not receive (C-109),
+ *    `AGENT_CREDENTIAL_NOT_TAKEN`, as the read-only statement session refuses it.
+ *
+ * @throws {Error} A host defect, for a record that offers a legacy provider.
+ * @throws {StudioProfileRefusal} Not-sent, for a connection that configures an agent credential.
+ * @throws As `getOrCreateEditorSession` throws for a provider package's record.
+ */
+export async function getOrCreateReadOnlyMetadataSession(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  wait?: OpenWait,
+): Promise<CachedSession> {
+  if (engine.offers.legacyProvider) {
+    throw new Error(
+      "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
+    );
+  }
+  if (connection.agentUser || connection.agentPassword) {
+    throw notSentRefusal(
+      `Connection "${connection.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
+      "AGENT_CREDENTIAL_NOT_TAKEN",
+    );
+  }
+  if (sessionCapacity(connection) === "one") return getOrCreateEditorSession(connection, engine, execution, wait);
+  return openPackageEntry(connection, engine, execution, wait, PACKAGE_READ_ONLY_METADATA_PLACE);
+}
+
+/**
  * The session of a provider package's record that `place` caches, the cache's entry: the cached one, else the open in
  * flight under its key or a new one (`openCachedSession`). The record is checked first (`assertOpenable` in
  * ./open-check) and keyed by its package's name and the frame `frameCacheKey` answers, which is the entry's frame.
@@ -1879,7 +1951,8 @@ async function openPackageEntry(
   };
   // The open is handed the posture as the caller gave it, so the open check `openEngine` runs reads what the check
   // above read; `packageOpenContext` hands the package the definite boolean. The derived boolean frames the key alone.
-  // The place adds the read-only statement policy for a read-only statement session, and nothing for any other.
+  // The place adds the read-only statement policy for a read-only statement session, the read-only policy for a
+  // read-only metadata session, and nothing for any other.
   const opened: ProviderExecutionContext = {
     ...(execution.allowExternalFileAccess !== undefined && {
       allowExternalFileAccess: execution.allowExternalFileAccess,

@@ -27,7 +27,7 @@
  */
 
 import { acquireExecutionProfileProvider, executionContextFor } from "@/lib/db/factory";
-import { metadataMonitoringTarget, metadataTreeTarget, readOnlyStatementSession } from "@/lib/api/editor-provider";
+import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import {
   type EngineConnection,
   type EngineRecord,
@@ -334,14 +334,14 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
             {},
             editorExecutionContext(actor, target),
           ),
-        // The record's metadata session under the run's persisted actor, the session the tree and monitoring routes
-        // read; the grounding walk and the curated readings open it on a provider package's engine only, whose run
-        // holds no catalog (refused above where it was recorded with one). The package's read-only statement session
-        // under the same actor: the grounding walk of a statement-sending run and its statements open it on a provider
-        // package's engine only.
+        // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
+        // that sends no statement, one entry for both targets: the grounding walk of a run that sends no statement and
+        // the curated readings open it on a provider package's engine only, whose run holds no catalog (refused above
+        // where it was recorded with one). The package's read-only statement session under the same actor: the
+        // grounding walk of a statement-sending run and its statements open it on a provider package's engine only.
         sessions: {
-          metadataTree: () => metadataTreeTarget({ role: actor.role }, connection, engine),
-          monitoring: () => metadataMonitoringTarget({ role: actor.role }, connection, engine, undefined),
+          metadataTree: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).tree,
+          monitoring: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).monitoring,
           readOnlyStatements: () => readOnlyStatementSession({ role: actor.role }, connection, engine),
         },
       },
