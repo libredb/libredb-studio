@@ -6,7 +6,6 @@ import React from "react";
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QuerySafetyDialog, writesUnderGrammar } from "@/components/QuerySafetyDialog";
-import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus/index";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import { INFLUXQL_POLICY_SENTENCES } from "@/lib/languages/influxql/policy";
@@ -25,6 +24,8 @@ import { OUTSIDE_THE_UNION, refusalOf } from "../helpers/outside-the-union";
 import { schemaContextOf } from "@/lib/db/detailed-object";
 import { SAMPLED_MARKER, sampledSchema } from "../fixtures/sampled-schema";
 import { generatorEngine } from "../helpers/generator-engine";
+import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { isDangerousQuery as entryIsDangerousQuery } from "@/lib/sql/dangerous-query";
 
 function createStreamResponse({
   chunks,
@@ -2118,37 +2119,30 @@ describe("isDangerousQuery", () => {
     expect(statementRefusal(atBound, "influxdb")).toBeUndefined();
   });
 
-  // ── A Kafka read request only reads (#1088, section 2) ───────────────────
+  // ── A request the tree writes only reads ─────────────────────────────────
   //
-  // A topic may legally be called `delete`, `drop` or `update`: a Kafka topic name is any run of
-  // a-z, A-Z, 0-9, ".", "_" and "-". The texts the tree writes for such a topic, the read request a
-  // click runs and the one Generate Read Request opens, can only read it, and the capabilities are
-  // the provider's own, so the texts below are exactly what the tree puts in the editor. Each
-  // negative is paired with the reading the same text met before a dialect named it, MongoDB's
-  // (the #427 class), which finds no operation in a read request and asks.
-
-  const kafkaCapabilities = new KafkaProvider({
-    id: "kafka-gate",
-    name: "Kafka",
-    type: "kafka",
-    host: "localhost",
-    port: 9092,
-    createdAt: new Date(0),
-  }).getCapabilities();
+  // An object may legally be called `delete`, `drop` or `update`. On a package engine whose dialect row states request
+  // templates and whose language's reader names no operation, the texts the tree writes for such an object, the request
+  // a click runs and the one Generate Query opens, are requests naming the object as text, so the gate never asks. Each
+  // negative is paired with the reading the same text met before a dialect named it, MongoDB's (the #427 class), which
+  // finds no operation in a request and asks.
 
   test.each<[string]>([["delete"], ["drop"], ["update"], ["truncate"], ["DROP"]])(
-    "does not prompt when the tree reads a topic named %s on kafka",
+    "does not prompt when the tree reads an object named %s on a package engine whose language names no operation",
     (name) => {
-      const click = generateTableQuery([name], generatorEngine("kafka"), kafkaCapabilities);
-      const buffer = generateSelectQuery([name], [], generatorEngine("kafka"), kafkaCapabilities);
-      // The premise: both texts are read requests naming the topic, and neither is a MongoDB command.
-      expect(JSON.parse(click).topic).toBe(name);
-      expect(JSON.parse(buffer).topic).toBe(name);
+      const planted = plantedEditorEngine({ grantedLanguage: true });
+      const row = planted.engine.client.editor.dialect;
+      if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+      const click = generateTableQuery([name], planted.engine, planted.capabilities);
+      const buffer = generateSelectQuery([name], [], planted.engine, planted.capabilities);
+      // The premise: both texts are requests naming the object, and neither is a MongoDB command.
+      expect(JSON.parse(click)[row.generators.table.objectMember]).toBe(name);
+      expect(JSON.parse(buffer)[row.generators.select.objectMember]).toBe(name);
       expect(isDangerousQuery(click, "mongodb")).toBe(true);
       expect(isDangerousQuery(buffer, "mongodb")).toBe(true);
 
-      expect(isDangerousQuery(click, "kafka")).toBe(false);
-      expect(isDangerousQuery(buffer, "kafka")).toBe(false);
+      expect(entryIsDangerousQuery(click, planted.engine)).toBe(false);
+      expect(entryIsDangerousQuery(buffer, planted.engine)).toBe(false);
     },
   );
 

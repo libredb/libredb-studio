@@ -4,8 +4,9 @@
  * whose member names are generated at run time and the offers a case asks for; the json query language rendered in the
  * Monaco language, accent and console of the bundled engine that speaks json with no dialect, read at run time from the
  * bundled records; a commit keyword and a consent deadline whose texts carry markers generated at run time; no SQL text,
- * SQL writing or migration DDL; and, where a case asks, an object model its session offers the object tree for. No
- * engine id, driver or dialect name of Studio's is written here.
+ * SQL writing or migration DDL; where a case asks, an object model its session offers the object tree for; and, where a
+ * case asks, a statement language declared as data and granted by a register row. No engine id, driver or dialect name
+ * of Studio's is written here.
  *
  * Built as ./planted-client-catalog builds its catalog: the server's composer over a package built in memory
  * (./package-catalog), read through `clientCatalogOf` and the canonical text parsed back. Kept apart from
@@ -16,14 +17,25 @@ import type { DialectRequests, ObjectModel, ProviderManifest } from "@libredb/pr
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { parseGrantRegister } from "@libredb/grant-register";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
-import { admittedFor, type EditableEngine, rawManifest, VALIDATOR } from "./package-catalog";
+import {
+  ACME_LANGUAGE_DATA,
+  admittedFor,
+  declaredLanguageSha256,
+  type EditableEngine,
+  packageRow,
+  rawManifest,
+  VALIDATOR,
+  withStatementLanguageData,
+} from "./package-catalog";
 
 /** The planted engine's id: a fixture id, never one the bundled catalog serves. */
 export const PLANTED_EDITOR_ENGINE_ID = "acmeeditorjson";
@@ -44,6 +56,12 @@ export interface PlantedEditorOptions {
   readonly templates?: boolean;
   /** An object model the engine declares, its session offering the object tree and object source. */
   readonly model?: ObjectModel;
+  /**
+   * Whether the engine declares the statement language data `ACME_LANGUAGE_DATA` (a reader that names no operation and
+   * decides alone), granted by a register row of its own; absent, it declares none and the composition reads Studio's
+   * register. The register composed then grants only the planted package: the bundled records keep Studio's grants.
+   */
+  readonly grantedLanguage?: boolean;
 }
 
 /** A planted editor engine's catalog and the facts its declaration states, each read back by a test. */
@@ -152,14 +170,26 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
       (engine as Record<string, unknown>).sqlText = null;
       (engine as Record<string, unknown>).sqlWriting = null;
       (engine as Record<string, unknown>).migrationDdl = null;
+      if (options.grantedLanguage === true) withStatementLanguageData(engine);
     },
     options.model,
   );
-  const server = composeServerCatalog(
-    [admittedFor(`acme-editor-${randomUUID()}`, manifest)],
-    [],
-    STUDIO_GRANT_REGISTER,
-  );
+  const pkg = admittedFor(`acme-editor-${randomUUID()}`, manifest);
+  const register =
+    options.grantedLanguage === true
+      ? parseGrantRegister(
+          [
+            packageRow(pkg, PLANTED_EDITOR_ENGINE_ID, {
+              statementLanguage: ACME_LANGUAGE_DATA.name,
+              languageSha256: declaredLanguageSha256(manifest),
+              decidesAlone: true,
+              readsSqlText: false,
+            }),
+          ],
+          LEGACY_ENGINE_IDS,
+        )
+      : STUDIO_GRANT_REGISTER;
+  const server = composeServerCatalog([pkg], [], register);
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
       clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),

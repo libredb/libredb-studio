@@ -46,6 +46,7 @@ import { influxqlSelectQuery, influxqlTableQuery } from "@/lib/db/providers/time
 import { InfluxqlQuoteError } from "@/lib/db/providers/timeseries/influxdb/influxql-quote";
 import { offersSchemaDiagram } from "@/lib/db/types";
 import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 // ============================================================================
 // Helpers
@@ -3036,14 +3037,8 @@ describe("generateRowActionQuery", () => {
       return `${actionId} ${scope.kind}/${path[path.length - 1]}`;
     },
   };
-  /** The bundled engine whose entry's dialect row states request templates, found by what its entry states. */
-  const templated = () => {
-    const engine = bundledGeneratorCatalog().engines.find(
-      ({ client }) => (client.editor.dialect?.generators ?? null) !== null,
-    );
-    if (engine === undefined) throw new Error("no bundled dialect row states request templates");
-    return engine;
-  };
+  /** The planted editor engine, whose own dialect row states request templates. */
+  const templated = () => plantedEditorEngine().engine;
   /** Capabilities naming no dialect: the entry's name alone finds the row. */
   const jsonCaps = makeCaps({ queryLanguage: "json" });
 

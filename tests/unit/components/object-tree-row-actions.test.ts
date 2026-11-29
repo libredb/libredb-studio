@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { describe, test, expect } from "bun:test";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
-import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { Neo4jProvider } from "@/lib/db/providers/graph/neo4j/index";
 import { graphObjectSegment } from "@/lib/db/graph/objects";
@@ -47,7 +47,8 @@ function capabilitiesOf(model: Model): ProviderCapabilities {
 
 /**
  * The dialect row the engine these capabilities describe states in its catalog entry: Studio's bundled row of the
- * dialect they name, or none. Every fixture here describes a bundled engine, whose entry states exactly that row.
+ * dialect they name, or none. Every fixture handed here describes a bundled engine, whose entry states exactly that row;
+ * the planted dialect engine's cases hand `rowActions` its own row.
  */
 function rowOf(capabilities: ProviderCapabilities): DialectOffers | null {
   const dialect = capabilities.queryDialect;
@@ -67,6 +68,49 @@ const postgres = capabilitiesOf({
   supportsMaintenance: true,
   maintenanceOperations: ["vacuum", "analyze"],
 });
+
+/** A dialect name generated at run time, so no dialect row of Studio's holds it. */
+const PLANTED_DIALECT = `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as never;
+
+/**
+ * A planted JSON engine in the dialect `PLANTED_DIALECT`: an object kind with columns and a JSON source that takes no row
+ * writes, no grid row edit, no test data and no maintenance. Its dialect row is `PLANTED_TEMPLATED_ROW`.
+ */
+const plantedDialect = capabilitiesOf({
+  queryLanguage: "json",
+  queryDialect: PLANTED_DIALECT,
+  objectKinds: [
+    {
+      id: "acmeobject",
+      role: "relation",
+      label: "Object",
+      labelPlural: "Objects",
+      hasColumns: true,
+      hasSource: true,
+      sourceLanguage: "json",
+    },
+  ],
+  supportsInlineRowEdit: false,
+  supportsTestDataGeneration: false,
+  supportsMaintenance: false,
+  maintenanceOperations: [],
+  tablesAreDerivedGroupings: false,
+});
+
+/**
+ * The planted engine's dialect row: request templates write its tree click and Generate Query, and it withholds column
+ * profiling, code generation and the count, while offering SQL export.
+ */
+const PLANTED_TEMPLATED_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: false,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: {
+    table: { objectMember: "acmename", members: [{ name: "acmefrom", value: "latest" }] },
+    select: { objectMember: "acmename", members: [{ name: "acmefrom", value: "earliest" }] },
+  },
+};
 
 /** Everything the shell can offer, so a missing action is the DECLARATION and not the shell. */
 function allHandlers(record: string[] = []): TreeRowActionHandlers {
@@ -178,11 +222,18 @@ describe("rowActions on an object row", () => {
       { ...postgres, queryDialect: "libredb" as const },
       { ...postgres, queryLanguage: "promql" as const },
       { ...postgres, queryLanguage: "influxql" as const },
-      // A read request has no count grammar: it reads messages and counts none (#1088).
-      { ...postgres, queryDialect: "kafka" as const },
     ]) {
       expect(idsFor(objectRow("table"), capabilities, handlers)).not.toContain("generate-count");
     }
+    // A row stating request templates has no count grammar: a template writes a read and counts none.
+    const templated = rowActions({
+      row: objectRow("table"),
+      object: orders,
+      capabilities: { ...postgres, queryDialect: PLANTED_DIALECT },
+      dialect: PLANTED_TEMPLATED_ROW,
+      handlers,
+    });
+    expect(templated.map((action) => action.id)).not.toContain("generate-count");
     expect(idsFor(objectRow("view"), postgres, handlers)).toEqual(["generate-count"]);
   });
   test("a relation is offered every action the engine and the shell allow", () => {
@@ -906,27 +957,20 @@ describe("the actions whose destination speaks only some query languages", () =>
     expect(idsFor(objectRow("table"), mongodb)).toEqual(["generate-select", "profile", "generate-code"]);
   });
 
-  test("a Kafka topic is offered Generate Query and View Source, and nothing that profiles, models, counts or writes its rows (#1088)", () => {
-    // The provider's own declaration, so the menu is the one a topic row is really offered: its
-    // text is a read request, which the profile route builds no statement in, whose fixed columns
-    // the generated models reject, which has no count grammar, and whose topic takes no row writes.
-    const kafka = new KafkaProvider({
-      id: "kafka-row-actions",
-      name: "Kafka",
-      type: "kafka",
-      host: "localhost",
-      port: 9092,
-      createdAt: new Date(0),
-    }).getCapabilities();
-    const topic: DatabaseObject = { path: ["orders"], name: "orders", kind: "topic" };
-    const topicRow: TreeRowModel = { ...objectRow("topic"), path: ["orders"] };
+  test("an object of a JSON engine whose dialect row withholds profiling, code and count is offered Generate Query and View Source, and nothing that profiles, models, counts or writes its rows", () => {
+    // The row's offers withhold what the profile route, the generated models and a count would write for a request, and
+    // the object kind takes no row writes.
+    const object: DatabaseObject = { path: ["orders"], name: "orders", kind: "acmeobject" };
+    const plantedRow: TreeRowModel = { ...objectRow("acmeobject"), path: ["orders"] };
     const handlers: TreeRowActionHandlers = { ...allHandlers(), onGenerateCount: () => {} };
+    const idsOf = (capabilities: ProviderCapabilities, dialect: DialectOffers | null): string[] =>
+      rowActions({ row: plantedRow, object, capabilities, dialect, handlers }).map((action) => action.id);
 
-    expect(idsFor(topicRow, kafka, handlers, topic)).toEqual(["generate-select", "view-source"]);
+    expect(idsOf(plantedDialect, PLANTED_TEMPLATED_ROW)).toEqual(["generate-select", "view-source"]);
     // The control, in the one field under test: the same declaration with the dialect removed is
     // MongoDB's JSON, which is profiled, counted and generates code, so the refusals above are the
-    // dialect's. Generate Test Data stays withheld there too: no Kafka kind declares row writes.
-    expect(idsFor(topicRow, { ...kafka, queryDialect: undefined }, handlers, topic)).toEqual([
+    // dialect row's. Generate Test Data stays withheld there too: the object kind declares no row writes.
+    expect(idsOf({ ...plantedDialect, queryDialect: undefined }, null)).toEqual([
       "generate-select",
       "generate-count",
       "profile",

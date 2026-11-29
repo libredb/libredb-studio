@@ -2,8 +2,10 @@
  * The row-menu gates over the inputs the dialect registry did not exist for (vector-family spec 3.8): a dialect declared
  * beside SQL, a dialect name in a host's own declaration that is not its engine's row, and capabilities that have not
  * arrived. Each gate reads the engine's dialect row its reader passes from the catalog entry, here the shipped row as the
- * generated registry holds it, or null for an engine that states none; the dialect the capabilities name is not read.
+ * generated registry holds it, a planted row, or null for an engine that states none; the dialect the capabilities name
+ * is not read.
  */
+import { randomUUID } from "node:crypto";
 import { describe, expect, test } from "bun:test";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import {
@@ -28,6 +30,21 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
     ...overrides,
   };
 }
+
+/**
+ * A planted dialect row stating request templates of neutral members, withholding column profiling, code generation and
+ * the count, and offering SQL export.
+ */
+const PLANTED_TEMPLATED_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: false,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: {
+    table: { objectMember: "acmename", members: [{ name: "acmefrom", value: "latest" }] },
+    select: { objectMember: "acmename", members: [{ name: "acmefrom", value: "earliest" }] },
+  },
+};
 
 const gates = (caps: ProviderCapabilities | undefined, row: DialectOffers | null) => ({
   profile: offersColumnProfiling(caps, row),
@@ -73,10 +90,11 @@ describe("a host declaring a dialect its engine's row is not", () => {
 
 describe("a host declaring a dialect that is not a string", () => {
   test("never throws, and is offered what its engine's row says", () => {
-    for (const dialect of [{ toString: 0 }, ["kafka"], ["etcd"], 42, true] as const) {
+    const generated = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    for (const dialect of [{ toString: 0 }, [generated], ["etcd"], 42, true] as const) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
       expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
-      expect(gates(caps, QUERY_DIALECTS.kafka)).toEqual({ profile: false, code: false, count: false });
+      expect(gates(caps, PLANTED_TEMPLATED_ROW)).toEqual({ profile: false, code: false, count: false });
     }
   });
 });
