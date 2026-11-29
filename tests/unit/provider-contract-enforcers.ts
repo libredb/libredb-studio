@@ -2262,8 +2262,6 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/calls/request.test.ts": [
         "a key scan request is checked against its declared shape",
         "objects.keyScan left out of the calls is not offered, and a session that offers it is called",
-      ],
-      "packages/provider-sdk/tests/calls/request.test.ts": [
         "a console facet the session does not offer is refused before the call",
         "a console facet the session offers is called",
         "the transaction facet is refused by name to a session that does not offer it",
@@ -3808,9 +3806,6 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/api/db/keys-scan-package-engine.test.ts": [
         "a package's page is checked, and its sentences reach the client as its record grants them",
       ],
-      "tests/unit/db/operations/provider-text.test.ts": [
-        "a key page's skipped and read outcome sentences are answered as the record grants the engine's words",
-      ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package's open or execute failure is answered by its grant and logged once",
         "a package's read-only answer outside its declared metadata-only columns is answered as the package's defect naming the rule, and logged naming where, never the value",
@@ -3826,6 +3821,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's table count sentence reaches the client as Studio's sentence where no row grants its words, logged once, and through core's scrub where one does",
       ],
       "tests/unit/db/operations/provider-text.test.ts": [
+        "a key page's skipped and read outcome sentences are answered as the record grants the engine's words",
         "a tree answer's sentence is scrubbed where the record grants its words and Studio's sentence where it does not, logged once",
         "a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once, and every legacy record grants its words scrubbed",
         "scrubMonitoringData reads the overview's table count sentence and the cache advice under the record's grant: Studio's sentence where it grants none, logged once each, through core's scrub where it does, and a panel error through core's scrub on either grant",
