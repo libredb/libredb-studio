@@ -24,13 +24,15 @@ import type {
   MaintenancePreviewRequest,
   MaintenanceRunRequest,
   MonitoringPanelRequest,
+  OpenContext,
 } from "@libredb/provider-sdk/calls";
+import { readOnlyMetadataSession } from "@/lib/api/editor-provider";
 import { EXECUTE_SLACK_MS } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import type { QueryEventInput } from "@/lib/query-events/types";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -467,6 +469,50 @@ describe("the monitoring routes on a provider package's engine", () => {
         ["maintenance", "success", engine],
       ]);
     }
+  });
+
+  test("the editor's monitoring panel on a one-session package engine stays on the editor's session", async () => {
+    // Capacity class one: the dashboard and the health read run on the editor's session even after agent mode or MCP
+    // opened the connection's read-only metadata session (clause C-66).
+    const opens: [boolean, boolean][] = [];
+    /** The open policy of the handle each panel and health call ran on. */
+    const readOn: [string, [boolean, boolean]][] = [];
+    const policyOf = (handle: unknown) => (handle as { policy: [boolean, boolean] }).policy;
+    setHooks(ONE, {
+      open: (ctx) => {
+        const { readOnly, sendsStatements } = (ctx as OpenContext).policy;
+        opens.push([readOnly, sendsStatements]);
+        return Promise.resolve({ handle: { session: randomUUID(), policy: [readOnly, sendsStatements] } });
+      },
+      close: () => Promise.resolve(),
+      panel: (handle, request) => {
+        readOn.push(["panel", policyOf(handle)]);
+        return Promise.resolve(
+          (request as MonitoringPanelRequest).panel === "overview"
+            ? { overview: ANSWERS.overview }
+            : { tables: ANSWERS.tables },
+        );
+      },
+      health: (handle) => {
+        readOn.push(["health", policyOf(handle)]);
+        return Promise.resolve(ANSWERS.health);
+      },
+    });
+    const connection = connectionOf(ONE);
+    await readOnlyMetadataSession(
+      { role: "admin" },
+      connection as unknown as EngineConnection,
+      servedEngineRecord(ONE),
+    );
+    expect((await post("monitoring", { connection })).status).toBe(200);
+    expect((await post("health", { connection })).status).toBe(200);
+    expect(opens).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+    expect(readOn.length).toBeGreaterThan(1);
+    expect(readOn.filter(([name]) => name === "health")).toHaveLength(1);
+    expect(readOn.every(([, policy]) => policy[0] === false && policy[1] === false)).toBe(true);
   });
 
   test("the monitoring, health and pool statistics routes refuse a package engine by the record's or the session's offer, by name, not-sent, and never answer 501", async () => {

@@ -157,7 +157,7 @@ const TREE_MODEL: ObjectModel = {
  * factory opens its read-only statement session; one declaring the same language whose row grants none, so Studio
  * has not reviewed its statement path; and one declaring the same language under another name, granted as the first
  * one's is, whose row also grants one session per connection and whose execute serves only the read-only statement
- * session.
+ * session; and one whose row grants the health reading and one session per connection.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -166,6 +166,7 @@ const EXEC = "acmedriveexec";
 const LANG = "acmedrivelang";
 const UNREVIEWED = "acmedriveunreviewed";
 const ONE = "acmedriveone";
+const ONE_READS = "acmedriveonereads";
 const LANGUAGE_DATA = acmereadData();
 const ONE_DATA = acmereadData("acmedriveoneread", "run_acmedriveone_read");
 const withModel = (engine: EditableEngine) => {
@@ -228,6 +229,12 @@ beforeAll(async () => {
         edit: withModelAndLanguageOf(ONE_DATA),
       },
       {
+        name: "acme-drive-onereads",
+        engine: ONE_READS,
+        offered: ["objects.tree", "monitoring.panel"],
+        edit: withModelAndReadings,
+      },
+      {
         name: "acme-drive-unreviewed",
         engine: UNREVIEWED,
         offered: ["objects.tree"],
@@ -255,6 +262,7 @@ beforeAll(async () => {
         readRootsRequired: false,
         servesOneSession: "The engine answers one session per connection.",
       },
+      [ONE_READS]: { ...HEALTH, servesOneSession: "The engine answers one session per connection." },
     },
   );
 });
@@ -757,6 +765,59 @@ describe("an agent run's drive on a provider package's engine", () => {
       await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), { allowExternalFileAccess: true }),
     ).toBe(editor);
     expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
+  });
+
+  test("a plan-mode run on a one-session package engine grounds on its read-only metadata session, never the editor's", async () => {
+    const seen = hooksFor(ONE_READS);
+    const on = connectionOf(ONE_READS);
+    // The editor's session of the connection is open first, under the run's actor's posture (clause C-66: a
+    // one-session connection's editor tree reads run on it).
+    const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), {
+      allowExternalFileAccess: false,
+    });
+    const run = await drive(on, "planning", "investigation", [answersProse("No plan."), answersProse("No plan.")]);
+
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
+    const captured = run.events.find((event) => event.kind === "context-captured");
+    expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
+    expect(JSON.stringify(captured)).toContain("orders");
+    expect(JSON.stringify(captured)).not.toContain("users");
+    // A second open, under readOnly without sendsStatements, beside the editor's.
+    expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
+    expect(policies.map(({ readOnly, sendsStatements }) => [readOnly, sendsStatements])).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+    expect(acquired).not.toHaveBeenCalled();
+    expect(
+      await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), { allowExternalFileAccess: false }),
+    ).toBe(editor);
+  });
+
+  test("the operations workflow on a one-session package engine reads its granted readings on its read-only metadata session, never the editor's", async () => {
+    const seen = hooksFor(ONE_READS);
+    const on = connectionOf(ONE_READS);
+    await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE_READS), { allowExternalFileAccess: false });
+    const run = await drive(on, "agent", "operations", [
+      callsTool("inspect_operations", { kind: "health" }, "call_health"),
+      reportOnAll("The engine answers three connections."),
+    ]);
+
+    expect(run.thrown).toBeUndefined();
+    expect(seen.filter((call) => call === "health")).toEqual(["health"]);
+    // The reading carries what the package answers under the read-only policy: three connections, not the editor's
+    // seven.
+    expect(transcriptOf(run.turns)).toContain(HEALTH_READ_ONLY);
+    expect(transcriptOf(run.turns)).not.toContain(HEALTH_EDITOR);
+    // One read-only metadata session beside the editor's, for the walk and the reading alike; no legacy acquisition.
+    expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
+    expect(policies.map(({ readOnly, sendsStatements }) => [readOnly, sendsStatements])).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+    expect(acquired).not.toHaveBeenCalled();
   });
 
   test("a run recorded with a database on an engine whose record offers no catalog session no longer resolves, refused by name before anything opens", async () => {

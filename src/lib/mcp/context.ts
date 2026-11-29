@@ -257,8 +257,8 @@ export class McpConnectionContext {
    * with the caller's `wait` as `acquire` opens a legacy engine's provider (`readOnlyMetadataSession` in
    * src/lib/api/editor-provider.ts, clause C-66): under the caller's editor posture, through the package's own `open`
    * under the read-only policy that sends no statement, shared with agent mode's grounding walk and curated readings
-   * of the same connection, owner and posture, never with the editor's tree reads except on a connection that serves
-   * one session, and refused by name by the opener for a connection that configures an agent credential.
+   * of the same connection, owner and posture, never with the editor's tree reads, and refused by name by the opener
+   * for a connection that configures an agent credential.
    *
    * @throws {Error} A host defect: for a record that offers execution profiles, whose schema MCP reads under the
    *   agent-operations profile (`acquire`).
