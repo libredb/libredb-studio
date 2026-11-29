@@ -2,18 +2,17 @@
  * The pump's row measure stops at the page's byte limit (docs/providers/CONTRACT.md, clauses C-13 and C-15), proven
  * where a failure is bounded.
  *
- * A measure that read a row whole before comparing its size with a limit would take 2^200 steps over a cell built as
- * 200 levels of `[x, x]` over one array per level, and would hold the text of a 48 MiB bytes cell on the heap. So no
- * case runs in this process: each runs in a Node child under the helper's bound (tests/helpers/node-child.ts) and
- * prints one JSON line, so a regression fails within seconds and never hangs the runner. Every line the child reaches,
- * results.test.ts and codec.test.ts reach in process too.
+ * The pump's measure costs at most about the page's byte limit, whatever a row's shape. No case runs in this process:
+ * each runs in a Node child under the helper's bound (tests/helpers/node-child.ts) and prints one JSON line, so a
+ * regression fails within seconds and never hangs the runner. Every line the child reaches, results.test.ts and
+ * codec.test.ts reach in process too.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import type { BATCH_MAX_BYTES, CallRefusal, PAGE_MAX_BYTES, pumpPage } from "@libredb/provider-sdk/calls";
 import { boundedChild } from "../helpers/node-child";
 
-/** The old space each child may use: far less than a whole walk of the nested cell, or a 48 MiB cell's text, needs. */
+/** The old space each child may use: less than the text of a 48 MiB bytes cell needs. */
 const HEAP_LIMIT_MIB = 64;
 const BATCH = 1048576;
 const PAGE = 33554432;
@@ -32,11 +31,11 @@ interface ChildReport {
 }
 
 /**
- * Runs in the child, from its text, so it names nothing outside itself. `nested` builds a cell of 200 levels of `[x, x]`
- * over one array per level, leaf `[0]`; `flat` a row of `BATCH_MAX_BYTES / 2 + 1` zeros. With `counted`, every level
- * and the flat row sit behind a Proxy that counts index reads. Under the batch's limits a source answers one row and
- * sizes it with the pull's measure (`sized`) or leaves it to the pump (`unsized`); under the host's limits it answers
- * the deep row (`page`), a 48 MiB bytes cell (`bytes`), or a batch of a small row and the deep row (`batch`).
+ * Runs in the child, from its text, so it names nothing outside itself. `nested` builds a cell nested 200 arrays deep,
+ * leaf `[0]`; `flat` a row of `BATCH_MAX_BYTES / 2 + 1` zeros. With `counted`, every level and the flat row sit behind
+ * a Proxy that counts index reads. Under the batch's limits a source answers one row and sizes it with the pull's
+ * measure (`sized`) or leaves it to the pump (`unsized`); under the host's limits it answers the deep row (`page`), a
+ * 48 MiB bytes cell (`bytes`), or a batch of a small row and the deep row (`batch`).
  */
 async function runCase(deps: ChildDeps, name: string): Promise<ChildReport> {
   const counts = { reads: 0 };
@@ -110,7 +109,7 @@ afterAll(() => {
 });
 
 describe(`the pump's row measure in a Node child under --max-old-space-size=${HEAP_LIMIT_MIB}`, () => {
-  test("a row whose cell nests arrays that share one array per level is measured within the batch's byte limit, reading no more cells than a flat row of that size and one per level of the nesting, in a bounded child", async () => {
+  test("a deeply nested row is measured within the page's byte limit, reading no more cells than a flat row of that size and one per level of its nesting, in a bounded child", async () => {
     const sized = await child.run<ChildReport>("sized");
     const unsized = await child.run<ChildReport>("unsized");
     const flat = await child.run<ChildReport>("flat");
