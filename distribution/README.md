@@ -24,3 +24,5 @@ Canonical documentation - schema, tier and SLA definitions, strict-mode semantic
 a channel, `last_bump_pr` maintenance - lives in
 [docs/DISTRIBUTION.md, "Channel inventory and drift check"](../docs/DISTRIBUTION.md#channel-inventory-and-drift-check).
 Keep this README a pointer; do not duplicate that content here.
+
+[`bundled-providers.json`](bundled-providers.json) lists the provider packages every server payload bundles in its `providers/`: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).

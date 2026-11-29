@@ -166,7 +166,7 @@ function write(spec: CaseSpec = {}): Written {
 
 /** The verified package of a written case's lock. */
 function verified(written: Written): VerifiedPackage {
-  const read = readProvidersLock(written.providers);
+  const read = readProvidersLock(written.providers, []);
   if (!read.read) throw new Error(`the lock was refused: ${read.refusal.sentence}`);
   const [only] = read.packages;
   if (only === undefined || !only.verified) throw new Error(`the lock refused the package: ${JSON.stringify(only)}`);
@@ -1362,6 +1362,8 @@ describe("what admission carries and reaches", () => {
     }
     expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toEqual([
       "bundled-engine",
+      "bundled-package",
+      "bundled-package-name",
       "shared-engine",
       "registered-engine",
       "registered-package",

@@ -258,14 +258,14 @@ describe("the lock command", () => {
         "",
       ].join("\n"),
     );
-    const read = readProvidersLock(providers);
+    const read = readProvidersLock(providers, []);
     expect(read.read && read.packages.map((pkg) => [pkg.name, pkg.verified])).toEqual([
       ["@acme/bar", true],
       ["acme-foo", true],
     ]);
 
     fs.appendFileSync(path.join(artifactDirectoryOf(providers, FOO), "dist", "index.mjs"), "// edited\n");
-    const edited = readProvidersLock(providers);
+    const edited = readProvidersLock(providers, []);
     expect(
       edited.read &&
         edited.packages.map((pkg) => [pkg.name, pkg.verified ? "verified" : `${pkg.refusal.code} ${pkg.refusal.rule}`]),
@@ -505,7 +505,7 @@ describe("the lock command", () => {
     const lockAndRead = (providers: string): { stderr: string; verified: number | null } => {
       const run = runCommand("--dir", providers);
       if (run.exitCode !== 0) return { stderr: run.stderr, verified: null };
-      const read = readProvidersLock(providers);
+      const read = readProvidersLock(providers, []);
       return { stderr: run.stderr, verified: read.read ? read.packages.filter((pkg) => pkg.verified).length : -1 };
     };
     const refusedWith = (sentence: string) => ({
@@ -597,7 +597,7 @@ describe("the lock command", () => {
     const lock = JSON.parse(fs.readFileSync(path.join(providers, LOCK_FILE_NAME), "utf8"));
     expect(lock.entries[0].imports).toEqual(FORMS_RECORD);
     expect(lock.entries[0]).toEqual({ ...lockEntryOf(providers, FORMS), engines: ["acmescanned"] });
-    const read = readProvidersLock(providers);
+    const read = readProvidersLock(providers, []);
     expect(read.read && read.packages.map((verified) => [verified.name, verified.verified])).toEqual([
       ["acme-scanned", true],
     ]);
@@ -878,7 +878,7 @@ describe("the lock command", () => {
       `Wrote ${lock}\nacme-clean 1.0.0 ${lockEntryOf(providers, clean).digest}\n`,
       "",
     ]);
-    const read = readProvidersLock(providers);
+    const read = readProvidersLock(providers, []);
     expect(read.read && read.packages.map((pkg) => [pkg.name, pkg.verified])).toEqual([["acme-clean", true]]);
   });
 

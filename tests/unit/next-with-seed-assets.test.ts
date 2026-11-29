@@ -3,11 +3,15 @@
  *
  * The server never takes the seed assets directory from its working directory (src/lib/seed/samples.ts), so a
  * checkout's server gets it from this launcher: SEED_ASSETS_DIR set to the checkout's own seed-assets, unless the
- * shell or a .env file Next.js loads sets one (docs/DISTRIBUTION.md, "Built-in sample assets"). The launcher is outside
- * the line coverage gate, which counts src/ only, so these spawned tests are its proof. Every fixture case runs a copy
- * of the launcher in a checkout-shaped temp directory that holds a copy of this checkout's @next/env and a `next`
- * package whose CLI is a stub that reports what it was given, or obeys its arguments; the stub's every mode ends by
- * itself within seconds, so nothing outlives a failing case.
+ * shell or a .env file Next.js loads sets one (docs/DISTRIBUTION.md, "Built-in sample assets"). The launcher also
+ * writes Studio's bundled providers directory for each run, through scripts/bundled-providers.ts, and names it to the
+ * server with LIBREDB_BUNDLED_PROVIDERS_DIR (docs/DISTRIBUTION.md, "Bundled providers directory"). The launcher is
+ * outside the line coverage gate, which counts src/ only, so these spawned tests are its proof. Every fixture case runs
+ * a copy of the launcher in a checkout-shaped temp directory that holds a copy of this checkout's @next/env, a `next`
+ * package whose CLI is a stub that reports what it was given, or obeys its arguments, and a stub bundled step, run by
+ * the real `bun` on PATH as the launcher runs it on every platform, that records its arguments and writes a lock; the
+ * stub's every mode ends by itself within seconds, so nothing outlives a failing case. The temporary directory is
+ * compared by real path, since macOS reaches it through `/var` and Windows may name it by an 8.3 short name.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
@@ -46,9 +50,44 @@ if (mode === "exit") {
 } else if (mode === "sleep") {
   setTimeout(() => process.exit(99), 5000);
 } else {
-  console.log(JSON.stringify({ seedAssets: process.env.SEED_ASSETS_DIR ?? null, manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
+  const bundledProviders = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR ?? null;
+  const bundledLock = bundledProviders !== null && require("node:fs").existsSync(require("node:path").join(bundledProviders, "providers.lock.json"));
+  console.log(JSON.stringify({ seedAssets: process.env.SEED_ASSETS_DIR ?? null, manualSignalHandling: process.env.NEXT_MANUAL_SIG_HANDLE ?? null, bundledProviders, bundledLock, runtime: typeof process.versions.bun === "string" ? "bun" : "node", argv: process.argv.slice(2), cwd: process.cwd(), keys: Object.keys(process.env) }));
 }
 `;
+
+/**
+ * The stub bundled step, run as `bun scripts/bundled-providers.ts --out <directory>`: it appends its arguments to
+ * `bundled-step.log` at the fixture checkout's root and writes an empty lock into the directory.
+ */
+const STEP_STUB = `
+import { appendFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const argv = process.argv.slice(2);
+appendFileSync(path.join(import.meta.dir, "..", "bundled-step.log"), JSON.stringify(argv) + "\\n");
+writeFileSync(path.join(argv[1], "providers.lock.json"), '{ "lockVersion": 1, "entries": [] }\\n');
+`;
+
+/** A stub bundled step that records its arguments, prints a refusal on each stream and exits 3. */
+const FAILING_STEP_STUB = `
+import { appendFileSync } from "node:fs";
+import path from "node:path";
+appendFileSync(path.join(import.meta.dir, "..", "bundled-step.log"), JSON.stringify(process.argv.slice(2)) + "\\n");
+console.log("stub step output");
+console.error("stub step refusal");
+process.exit(3);
+`;
+
+/** The arguments each bundled step run of the fixture checkout `root` was given, in order. */
+function stepRuns(root: string): string[][] {
+  const log = path.join(root, "bundled-step.log");
+  if (!fs.existsSync(log)) return [];
+  return fs
+    .readFileSync(log, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line !== "")
+    .map((line) => JSON.parse(line) as string[]);
+}
 
 /**
  * This checkout's @next/env, the package Next.js loads .env files with, as next's own package finds it from its real
@@ -76,16 +115,19 @@ function checkout({
   withNext = true,
   withNextEnv = true,
   parent = tempDir,
+  bundledStep = STEP_STUB,
 }: {
   withNext?: boolean;
   withNextEnv?: boolean;
   parent?: string;
+  bundledStep?: string;
 } = {}): string {
   const root = fs.mkdtempSync(path.join(parent, "checkout-"));
   fs.mkdirSync(path.join(root, "scripts"));
   fs.mkdirSync(path.join(root, "bin", "lib"), { recursive: true });
   fs.mkdirSync(path.join(root, "seed-assets"));
   fs.copyFileSync(path.join(ROOT, LAUNCHER), path.join(root, LAUNCHER));
+  fs.writeFileSync(path.join(root, "scripts", "bundled-providers.ts"), bundledStep);
   fs.copyFileSync(
     path.join(ROOT, "bin", "lib", "launcher-utils.mjs"),
     path.join(root, "bin", "lib", "launcher-utils.mjs"),
@@ -104,11 +146,17 @@ function checkout({
 }
 
 /**
- * The test's environment, plus the case's own values. Four keys are left out: SEED_ASSETS_DIR and
- * NEXT_MANUAL_SIG_HANDLE, which the cases set themselves; NODE_PATH, a further place Node.js looks for packages; and
- * NODE_ENV, which bun test sets to test and which picks the .env files Next.js reads.
+ * The test's environment, plus the case's own values. Five keys are left out: SEED_ASSETS_DIR, NEXT_MANUAL_SIG_HANDLE
+ * and LIBREDB_BUNDLED_PROVIDERS_DIR, which the cases set themselves; NODE_PATH, a further place Node.js looks for
+ * packages; and NODE_ENV, which bun test sets to test and which picks the .env files Next.js reads.
  */
-const LEFT_OUT = new Set(["SEED_ASSETS_DIR", "NEXT_MANUAL_SIG_HANDLE", "NODE_PATH", "NODE_ENV"]);
+const LEFT_OUT = new Set([
+  "SEED_ASSETS_DIR",
+  "NEXT_MANUAL_SIG_HANDLE",
+  "LIBREDB_BUNDLED_PROVIDERS_DIR",
+  "NODE_PATH",
+  "NODE_ENV",
+]);
 function envWith(overrides: Record<string, string> = {}): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -171,6 +219,8 @@ function run(root: string, args: string[], overrides: Record<string, string> = {
 function report(result: ReturnType<typeof run>): {
   seedAssets: string | null;
   manualSignalHandling: string | null;
+  bundledProviders: string | null;
+  bundledLock: boolean;
   runtime: "bun" | "node";
   argv: string[];
   cwd: string;
@@ -209,6 +259,108 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
 });
 
 describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Next.js CLI", () => {
+  test("a checkout run packs the listed packages outside the checkout and names them to the server", () => {
+    for (const command of ["dev", "start"]) {
+      const root = checkout();
+      const reported = report(run(root, [command]));
+      const bundled = reported.bundledProviders as string;
+      expect([command, path.isAbsolute(bundled ?? "")]).toEqual([command, true]);
+      // A directory of its own under the system's temporary directory, outside the checkout.
+      expect(real(path.dirname(bundled))).toBe(real(os.tmpdir()));
+      expect(path.basename(bundled).startsWith("libredb-studio-bundled-providers-")).toBe(true);
+      expect(path.relative(root, bundled).startsWith("..")).toBe(true);
+      // The bundled step wrote it, its lock was there while the server ran, and it is removed once the server exits.
+      expect(stepRuns(root)).toEqual([["--out", bundled]]);
+      expect(reported.bundledLock).toBe(true);
+      expect(fs.existsSync(bundled)).toBe(false);
+      // The step's output file beside it is removed once the step ends.
+      expect(fs.existsSync(`${bundled}.log`)).toBe(false);
+    }
+  });
+
+  test("a bundled step that fails stops the launcher with exit 1 and starts no server", () => {
+    const root = checkout({ bundledStep: FAILING_STEP_STUB });
+    const result = run(root, ["dev"]);
+    expect([result.exitCode, result.signalCode]).toEqual([1, null]);
+    // The stub CLI prints its report on standard output; nothing there means no server was started.
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("stub step output");
+    expect(result.stderr).toContain("stub step refusal");
+    expect(result.stderr).toContain(
+      "The bundled providers step (bun scripts/bundled-providers.ts) exited with 3, so no server is started",
+    );
+    const [[flag, out] = []] = stepRuns(root);
+    expect(flag).toBe("--out");
+    expect(fs.existsSync(out as string)).toBe(false);
+    expect(fs.existsSync(`${out}.log`)).toBe(false);
+  });
+
+  test("a bundled step that prints more than 1 MiB is read whole: a passing one starts the server, a failing one is named by its exit", () => {
+    // 2 MiB on standard output, over the 1 MiB a spawnSync pipe holds by default, then the step's own last line.
+    const loud = (exit: string) => `
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+process.stdout.write("x".repeat(2 * 1024 * 1024) + "\\n");
+console.error("stub step last line");
+${exit}
+`;
+    const passing = checkout({
+      bundledStep: loud(
+        `writeFileSync(path.join(process.argv[3], "providers.lock.json"), '{ "lockVersion": 1, "entries": [] }\\\\n');`,
+      ),
+    });
+    expect(report(run(passing, ["dev"])).bundledLock).toBe(true);
+
+    const failing = checkout({ bundledStep: loud("process.exit(3);") });
+    const result = run(failing, ["dev"]);
+    expect([result.exitCode, result.stdout]).toEqual([1, ""]);
+    expect(result.stderr).toContain("stub step last line");
+    expect(result.stderr).toContain(
+      "The bundled providers step (bun scripts/bundled-providers.ts) exited with 3, so no server is started",
+    );
+    expect(result.stderr).not.toContain("Bun on PATH");
+  });
+
+  test("a launcher that finds no bun on PATH says so, and starts no server", () => {
+    const root = checkout();
+    // PATH is an empty directory, so no bun is found on any platform; the launcher itself runs with an absolute node.
+    // Windows spells the variable Path, and environment names there are compared without letter case.
+    const env = Object.fromEntries(Object.entries(envWith()).filter(([key]) => key.toUpperCase() !== "PATH"));
+    const proc = Bun.spawnSync([node(), path.join(root, LAUNCHER), "dev"], {
+      cwd: tempDir,
+      env: { ...env, PATH: fs.mkdtempSync(path.join(tempDir, "no-bun-")) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect([proc.exitCode, proc.stdout.toString()]).toEqual([1, ""]);
+    expect(proc.stderr.toString()).toContain(
+      "Could not find bun on PATH to run the bundled providers step (bun scripts/bundled-providers.ts): bun dev and bun start need Bun on PATH.",
+    );
+    expect(stepRuns(root)).toEqual([]);
+  });
+
+  test("a LIBREDB_BUNDLED_PROVIDERS_DIR the caller or a .env file sets stops the launcher by name", () => {
+    const fromCaller = checkout();
+    const refused = run(fromCaller, ["start"], { LIBREDB_BUNDLED_PROVIDERS_DIR: path.join(tempDir, "mine") });
+    expect([refused.exitCode, refused.stdout]).toEqual([1, ""]);
+    expect(refused.stderr).toContain(
+      "LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and it is Studio's own",
+    );
+    expect(refused.stderr).toContain("docs/DISTRIBUTION.md#bundled-providers-directory");
+    expect(stepRuns(fromCaller)).toEqual([]);
+
+    const fromFile = checkout();
+    const cwd = fs.mkdtempSync(path.join(tempDir, "env-"));
+    fs.writeFileSync(path.join(cwd, ".env.local"), `LIBREDB_BUNDLED_PROVIDERS_DIR=${path.join(tempDir, "mine")}\n`);
+    fs.writeFileSync(path.join(cwd, ".env"), "OTHER_SETTING=1\n");
+    const fileRefused = run(fromFile, ["dev"], {}, cwd);
+    expect([fileRefused.exitCode, fileRefused.stdout]).toEqual([1, ""]);
+    expect(fileRefused.stderr).toContain(
+      "LIBREDB_BUNDLED_PROVIDERS_DIR is set in a .env file Next.js loads (.env.local), and it is Studio's own",
+    );
+    expect(stepRuns(fromFile)).toEqual([]);
+  });
+
   test("points SEED_ASSETS_DIR at the checkout's own seed-assets, computed from the script's location, whatever the working directory holds", () => {
     const root = checkout();
     const elsewhere = fs.mkdtempSync(path.join(tempDir, "cwd-"));
@@ -330,7 +482,13 @@ describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Ne
       const reported = report(run(checkout(), [command], overrides, cwd));
       expect(reported.seedAssets).toBeNull();
       // Under start on Node.js the launcher adds the one key of its own (docs/DISTRIBUTION.md, "Stopping the server").
-      expect(added(reported.keys, envWith(overrides))).toEqual(command === "start" ? ["NEXT_MANUAL_SIG_HANDLE"] : []);
+      // The launcher always adds the bundled providers directory it wrote (docs/DISTRIBUTION.md, "Bundled providers
+      // directory").
+      expect(added(reported.keys, envWith(overrides)).sort()).toEqual(
+        command === "start"
+          ? ["LIBREDB_BUNDLED_PROVIDERS_DIR", "NEXT_MANUAL_SIG_HANDLE"]
+          : ["LIBREDB_BUNDLED_PROVIDERS_DIR"],
+      );
     },
   );
 
@@ -356,12 +514,12 @@ describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Ne
     expect(report(run(checkout(), ["build"], {}, cwd)).seedAssets).toBeNull();
   });
 
-  test("sets the checkout's seed-assets, and passes nothing else, when no .env file Next.js loads sets it", () => {
+  test("sets the checkout's seed-assets and its bundled providers directory, and passes nothing else, when no .env file Next.js loads sets the seed assets", () => {
     const root = checkout();
     const cwd = withEnvFile(".env.local", "OTHER_SETTING=1\n");
     const reported = report(run(root, ["dev"], {}, cwd));
     expect(real(reported.seedAssets as string)).toBe(real(path.join(root, "seed-assets")));
-    expect(added(reported.keys, envWith())).toEqual(["SEED_ASSETS_DIR"]);
+    expect(added(reported.keys, envWith()).sort()).toEqual(["LIBREDB_BUNDLED_PROVIDERS_DIR", "SEED_ASSETS_DIR"]);
   });
 
   test("treats a blank SEED_ASSETS_DIR in a .env file as unset, as it does a blank one from the shell", () => {

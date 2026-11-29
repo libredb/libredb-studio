@@ -301,9 +301,10 @@ describe("Studio's storage location and OPC UA's PKI root are read by core alone
 });
 
 // Core owns the providers directory the same way (M1-04): `src/lib/provider-host/providers-dir.ts` reads
-// LIBREDB_PROVIDERS_DIR once per process, the reservation of a connection's paths reads that module, and no provider
-// reads the setting or reaches the module.
+// LIBREDB_PROVIDERS_DIR and LIBREDB_BUNDLED_PROVIDERS_DIR once per process, the reservation of a connection's paths
+// reads that module, and no provider reads either setting or reaches the module.
 const PROVIDERS_VARIABLE = "LIBREDB_PROVIDERS_DIR";
+const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
 const PROVIDERS_READER = "src/lib/provider-host/providers-dir.ts";
 
 describe("the providers directory is read by core alone, and no provider reaches the module that reads it (M1-04)", () => {
@@ -315,6 +316,15 @@ describe("the providers directory is read by core alone, and no provider reaches
   test("src/lib/provider-host/providers-dir.ts reads LIBREDB_PROVIDERS_DIR", () => {
     const source = readFileSync(join(process.cwd(), PROVIDERS_READER), "utf8");
     expect(readsTheSetting(source, PROVIDERS_READER, PROVIDERS_VARIABLE)).toBe(true);
+  });
+
+  test("no source file under src/ or vscode-extension/src/ other than src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
+    expect(readersOtherThan(PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toEqual([]);
+  });
+
+  test("src/lib/provider-host/providers-dir.ts reads LIBREDB_BUNDLED_PROVIDERS_DIR", () => {
+    const source = readFileSync(join(process.cwd(), PROVIDERS_READER), "utf8");
+    expect(readsTheSetting(source, PROVIDERS_READER, BUNDLED_PROVIDERS_VARIABLE)).toBe(true);
   });
 
   test("no module under src/lib/db/providers/ reaches src/lib/provider-host/providers-dir.ts through its imports", () => {

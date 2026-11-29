@@ -615,11 +615,55 @@ describe("core decides OPC UA's PKI root (FND-2 slice 3)", () => {
  */
 describe("core refuses a connection naming the providers directory", () => {
   const originalProviders = process.env.LIBREDB_PROVIDERS_DIR;
+  const originalBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
 
   afterEach(() => {
     if (originalProviders === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
     else process.env.LIBREDB_PROVIDERS_DIR = originalProviders;
+    if (originalBundled === undefined) delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    else process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = originalBundled;
     forgetProvidersDirectory();
+  });
+
+  test("a file or host path naming the bundled providers directory, a path in it or its lock is refused by name before any provider is built", async () => {
+    const bundled = path.join(scratch, "bundled-reserved", "providers");
+    const artifactFile = path.join(bundled, "acme-provider", "1.0.0", "dist", "index.mjs");
+    fs.mkdirSync(path.dirname(artifactFile), { recursive: true });
+    fs.writeFileSync(artifactFile, "export default {};\n");
+    fs.writeFileSync(path.join(bundled, LOCK_FILE_NAME), "{}\n");
+    delete process.env.LIBREDB_PROVIDERS_DIR;
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    forgetProvidersDirectory();
+    const named = [bundled, artifactFile, path.join(bundled, "later.db"), path.join(bundled, LOCK_FILE_NAME)];
+
+    const fileType = (Object.keys(opensLocalFile) as DatabaseType[]).find((type) => opensLocalFile[type]);
+    const hostPathType = (Object.keys(hostPathFields) as DatabaseType[]).find(
+      (type) => hostPathFields[type].length > 0,
+    );
+    expect(fileType).toBeDefined();
+    expect(hostPathType).toBeDefined();
+    const field = hostPathFields[hostPathType as DatabaseType][0] as string;
+    for (const file of named) {
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
+      const fileRefused = await createDatabaseProvider(connection(fileType as DatabaseType, { database: file })).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect([file, fileRefused instanceof DatabaseConfigError]).toEqual([file, true]);
+      expect((fileRefused as DatabaseConfigError).message).toBe(RESERVED_PROVIDERS_PATH);
+      // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
+      const hostRefused = await createDatabaseProvider(
+        connection(hostPathType as DatabaseType, { [field]: file }),
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect([field, file, hostRefused instanceof DatabaseConfigError]).toEqual([field, file, true]);
+      expect((hostRefused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_PROVIDERS_PATH}`);
+    }
+
+    const sibling = admittedFileConnection(connection(fileType as DatabaseType, { database: `${bundled}-old.db` }));
+    expect(admitted(sibling)).toBe(`${bundled}-old.db`);
   });
 
   test("a file or host path naming the providers directory, a path in it or its lock is refused by name before any provider is built", async () => {

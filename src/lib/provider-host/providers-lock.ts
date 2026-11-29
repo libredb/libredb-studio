@@ -5,15 +5,18 @@
  * command wrote (`tests/unit/lib/provider-host/providers-lock.test.ts` holds that); the lock command
  * (`scripts/providers-lock.ts`) writes a lock with the same artifact functions and never reads one through this module.
  *
- * `readProvidersLock(directory)` reads the providers directory's real path and its lock, `providers.lock.json`, under
+ * `readProvidersLock(directory, bundled)` reads the providers directory's real path and its lock, `providers.lock.json`, under
  * the lock's closed, capped format (`./providers-lock-format`), and refuses the whole lock as `PROVIDER_LOCK_INVALID`
  * when the directory or the lock is missing, of the wrong kind or unreadable, when the lock is over its byte cap, not
  * UTF-8 JSON without a byte order mark, or not the format. Otherwise it answers each entry, sorted by name, as a verified
  * package or one refusal, the first of, in this order:
  *
  * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-engine` when an
- *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `shared-engine` when another entry serves
- *    one of its engine ids, every claimant refused and naming the others;
+ *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `bundled-package-name` when a package of
+ *    Studio's bundled providers directory (`bundled`, the packages its lock names, verified or refused) has its name,
+ *    naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
+ *    it, else `bundled-package` when a package of that directory serves one of its engine ids, naming each, else
+ *    `shared-engine` when another entry serves one of its engine ids, every claimant refused and naming the others;
  * 2. the directory `<name>/<version>/`, resolved inside the providers directory by real path (`resolveArtifactDirectory`);
  * 3. the walk of its files (`walkArtifact`);
  * 4. the digest of its files and its entry's import record against the lock's (`digest-differs`);
@@ -106,12 +109,27 @@ function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** A package of Studio's bundled providers directory, as its lock names it: what an operator's entry may not take. */
+export interface BundledPackage extends PackageName {
+  readonly engines: readonly string[];
+}
+
 /** The collision refusal of each entry that has one, by name. */
-function collisions(entries: readonly LockEntry[]): Map<string, PackageRefusal> {
+function collisions(entries: readonly LockEntry[], bundled: readonly BundledPackage[]): Map<string, PackageRefusal> {
   const found = new Map<string, PackageRefusal>();
   for (const entry of entries) {
     if (entry.engines.some((id) => isDatabaseType(id))) {
       found.set(entry.name, bundledEngineRefusal(entry));
+      continue;
+    }
+    const sameName = bundled.filter((pkg) => pkg.name === entry.name);
+    if (sameName.length > 0) {
+      found.set(entry.name, sharedEngineRefusal(entry, sameName, "bundled-package-name"));
+      continue;
+    }
+    const taken = bundled.filter((pkg) => pkg.engines.some((id) => entry.engines.includes(id))).sort(byName);
+    if (taken.length > 0) {
+      found.set(entry.name, sharedEngineRefusal(entry, taken, "bundled-package"));
       continue;
     }
     const others = entries
@@ -162,8 +180,12 @@ function readPackage(providers: string, entry: LockEntry): VerifiedPackage | Ref
   });
 }
 
-/** The lock of the providers directory `directory` and each package it names, or the refusal of the whole lock. */
-export function readProvidersLock(directory: string): ProvidersLockRead {
+/**
+ * The lock of the providers directory `directory` and each package it names, or the refusal of the whole lock.
+ * `bundled` is the packages of Studio's bundled providers directory, read first; `[]` for the bundled lock itself and
+ * wherever no bundled directory applies.
+ */
+export function readProvidersLock(directory: string, bundled: readonly BundledPackage[]): ProvidersLockRead {
   let providers: string;
   try {
     providers = fs.realpathSync.native(directory);
@@ -190,7 +212,7 @@ export function readProvidersLock(directory: string): ProvidersLockRead {
   if (decoded === undefined) return refused(lockRefusal(lockFile, "lock-not-json"));
   const checked = checkProvidersLock(decoded.value, lockFile);
   if (!checked.ok) return refused(checked.refusal);
-  const collided = collisions(checked.entries);
+  const collided = collisions(checked.entries, bundled);
   const packages = [...checked.entries].sort(byName).map((entry) => {
     const collision = collided.get(entry.name);
     if (collision !== undefined) return refusedPackage(entry, collision);

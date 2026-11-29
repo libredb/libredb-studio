@@ -275,7 +275,7 @@ describe("providers:pack", () => {
       const lock = JSON.parse(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8"));
       expect(lock.entries.map((entry: { digest: string }) => entry.digest)).toEqual([result.packed[0]?.digest]);
 
-      const read = readProvidersLock(out);
+      const read = readProvidersLock(out, []);
       if (!read.read) throw new Error(`the lock was refused: ${read.refusal.sentence}`);
       const [only] = read.packages;
       if (only === undefined || !only.verified)

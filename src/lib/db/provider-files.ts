@@ -18,9 +18,9 @@
  * (OPC UA's client certificate and private key), admitted the same way and handed to the provider under
  * `ADMITTED_HOST_PATHS`, which it reads through `requireAdmittedHostPath` in `./utils/admitted-file`.
  *
- * Both admissions also refuse, by name, a path in the server's providers directory (`providersDirectoryCheck` in
- * `@/lib/provider-host/providers-dir`): the directory, anything in it and its lock, from which Studio reads the provider
- * packages it may load.
+ * Both admissions also refuse, by name, a path in the server's providers directory or its bundled providers directory
+ * (`providersDirectoryCheck` in `@/lib/provider-host/providers-dir`): each directory, anything in it and its lock, from
+ * which Studio reads the provider packages it may load.
  *
  * `opcuaPkiRoot`: OPC UA's PKI root. This module is the only code that reads `LIBREDB_OPCUA_PKI_ROOT`;
  * `tests/unit/lib/db/provider-environment-scan.test.ts` holds it, and holds that no provider module reaches

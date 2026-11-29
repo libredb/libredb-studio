@@ -171,7 +171,7 @@ beforeAll(async () => {
   packageDigest = placed.digest;
   bundle = placed.bundle;
   const answer = await bootAdmission(
-    providers,
+    { bundled: null, operator: providers },
     PROVIDER_IMPORT_DEADLINE_MS,
     registerOf(languageDataSha256(data)),
     MODULE_MCP_TOOLS,

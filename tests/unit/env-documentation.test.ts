@@ -62,6 +62,8 @@ const ALLOWLIST: Record<string, string> = {
     "Read by Next.js's start-up before it loads .env files, so it must be set in the environment that starts the server, never in .env. Documented in docs/DISTRIBUTION.md, Stopping the server.",
   VERCEL_DEPLOYMENT_ID:
     "Injected by the Vercel platform; read only to refuse an implicit hosted workflow backend, never set by an operator.",
+  LIBREDB_BUNDLED_PROVIDERS_DIR:
+    "Studio's own: each launcher sets it to its payload's providers/ (docs/DISTRIBUTION.md, \"Bundled providers directory\"); not an operator setting.",
 };
 
 /** Every `.ts`/`.tsx` file under `src/`. */

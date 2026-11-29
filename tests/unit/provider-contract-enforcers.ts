@@ -2517,7 +2517,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/provider-host/providers-dir.test.ts": [
         "an unset, empty or blank LIBREDB_PROVIDERS_DIR is no providers directory",
+        "the bundled providers directory is read from LIBREDB_BUNDLED_PROVIDERS_DIR alone, once per process",
       ],
+      "tests/unit/lib/provider-host/boot.test.ts": ["an unset directory admits nothing and boots"],
       "tests/unit/lib/provider-loader/registry.test.ts": [
         "a record enters the registry only through registerAdmitted, listed frozen in the order registered",
       ],
@@ -3251,6 +3253,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/provider-host/providers-lock.test.ts": [
         "an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION",
         "two entries serving one engine id are both refused as PROVIDER_ID_COLLISION, each naming the other, before any of their files is read",
+        "an entry serving an engine id a package of the bundled providers directory serves is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read",
+        "an entry with the name of a package of the bundled providers directory is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read",
       ],
     },
   },
@@ -3393,6 +3397,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the boot's validator is compiled once from the SDK's schema module, whose digest is the SDK's",
         "admission runs once per process: a second call reads nothing and keeps the installed catalog",
         "each package is admitted under the 10 s import deadline, in lock order, one after another",
+        "boot admits the bundled directory's packages before the operator's, and refuses an operator package serving a bundled package's engine",
+        "a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock",
+        "a set rule refuses every claimant across both directories, a bundled package included",
+      ],
+      "tests/unit/lib/provider-host/providers-dir.test.ts": [
+        "the bundled providers directory is read from LIBREDB_BUNDLED_PROVIDERS_DIR alone, once per process",
       ],
       "tests/unit/instrumentation.test.ts": [
         "register() admits providers once, after the host core and before governance and the samples",

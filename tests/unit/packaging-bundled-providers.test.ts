@@ -1,0 +1,46 @@
+/**
+ * The payload builder's bundled providers directory (scripts/build-standalone-payload.sh): every payload holds
+ * `providers/` beside `server.js` and `seed-assets/`, written by the bundled step (scripts/bundled-providers.ts) from
+ * the list `distribution/bundled-providers.json`, and the payload's `--smoke` boot names it with
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR`, so a release smoke boots through the shipped bundled lock.
+ *
+ * Asserted as text because a real payload build is out of reach in a unit test; the bundled step's behaviour is
+ * tests/unit/scripts/bundled-providers.test.ts, and the runtime proof is the required "Engine Smoke - Build Payload"
+ * job, which runs the builder. On win32 the builder runs under Git Bash, whose POSIX paths bun.exe and node.exe cannot
+ * resolve, so each path handed to them goes through cygpath.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ROOT = join(import.meta.dir, "..", "..");
+const SCRIPT = readFileSync(join(ROOT, "scripts", "build-standalone-payload.sh"), "utf8");
+
+/** The line index of the first line of the script holding `text`; -1 when none does. */
+function lineOf(text: string): number {
+  return SCRIPT.split("\n").findIndex((line) => line.includes(text));
+}
+
+describe("the payload builder's bundled providers directory", () => {
+  test("the payload builder packs and locks the listed packages into the payload's providers/, and its smoke boots with it", () => {
+    // The header lists the payload's providers/.
+    expect(SCRIPT).toContain("#   - providers/");
+
+    // The step writes into the payload's providers/, made empty, after the seed assets are copied and before packing.
+    expect(SCRIPT).toContain('BUNDLED_PROVIDERS_DIR="$PAYLOAD_DIR/providers"');
+    expect(SCRIPT).toContain('mkdir "$BUNDLED_PROVIDERS_DIR"');
+    expect(SCRIPT).toContain('BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"');
+    expect(SCRIPT).toContain('bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"');
+    const step = lineOf("bun scripts/bundled-providers.ts --out");
+    expect(lineOf('cp -R seed-assets "$PAYLOAD_DIR/seed-assets"')).toBeLessThan(step);
+    expect(step).toBeLessThan(lineOf('echo "==> Packing $ARCHIVE"'));
+
+    // The smoke boot names the extracted payload's providers/.
+    expect(SCRIPT).toContain('NODE_BUNDLED_PROVIDERS_DIR="$SMOKE_DIR/providers"');
+    expect(SCRIPT).toContain('NODE_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$SMOKE_DIR/providers")"');
+    expect(SCRIPT).toContain('LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR" \\');
+    expect(lineOf('LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR"')).toBeLessThan(
+      lineOf("      node server.js"),
+    );
+  });
+});
