@@ -288,6 +288,31 @@ export function declaredLanguageSha256(manifest: ProviderManifest): string {
   return languageDataSha256(data);
 }
 
+/** The SASL mechanisms core's `saslMechanism` field takes (`DatabaseConnection.saslMechanism` in src/lib/types.ts). */
+export const SASL_MECHANISMS = Object.freeze(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const);
+
+/**
+ * `engine` taking core's `saslMechanism` field after its port, drawn as a select of the three mechanisms under `copy`'s
+ * label and hint, each generated at run time unless a case names them.
+ */
+export function withSaslMechanismField(
+  engine: EditableEngine,
+  copy: { readonly label: string; readonly hint: string } = {
+    label: `SASL ${randomUUID()}`,
+    hint: `Hint ${randomUUID()}`,
+  },
+): void {
+  engine.connection.fields = ["host", "port", "saslMechanism", "user", "password"];
+  engine.connection.dialog = {
+    ...(engine.connection.dialog as Record<string, unknown>),
+    labels: [{ field: "saslMechanism", text: copy.label }],
+    hints: [{ field: "saslMechanism", text: copy.hint }],
+    options: [
+      { field: "saslMechanism", choices: SASL_MECHANISMS.map((mechanism) => ({ value: mechanism, label: mechanism })) },
+    ],
+  };
+}
+
 /**
  * Field rules on four fields of the minimal manifest's: a required host of a pattern, a user of 3 to 16 characters, a
  * password read by a named check, and a required database shown only while the user is `reader`, which an absent user

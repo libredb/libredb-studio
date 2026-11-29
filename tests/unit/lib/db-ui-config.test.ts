@@ -87,6 +87,7 @@ import {
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
+import { SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
 import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
 import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
@@ -123,7 +124,6 @@ const ALL_TYPES: BundledEngineId[] = [
   "libsql",
   "duckdb",
   "prometheus",
-  "kafka",
   "etcd",
   "neo4j",
   "milvus",
@@ -350,28 +350,24 @@ describe("db-ui-config", () => {
       expect(takesConnectionField("prometheus", "password")).toBe(true);
     });
 
-    test("kafka declares saslMechanism as a select with exactly the three mechanisms, no database field and no SSH tunnel", () => {
-      const kafka = DB_UI_CONFIG.kafka;
-      expect(kafka.label).toBe("Apache Kafka");
-      expect(kafka.defaultPort).toBe("9092");
-      expect(kafka.showConnectionStringToggle).toBe(false);
-      expect(kafka.connectionFields).toEqual(["host", "port", "saslMechanism", "user", "password"]);
-      expect(kafka.fieldOptions?.saslMechanism?.map((option) => option.value)).toEqual([
-        "PLAIN",
-        "SCRAM-SHA-256",
-        "SCRAM-SHA-512",
-      ]);
+    test("an engine that declares the SASL mechanism field draws it as a select of the three mechanisms under its declared label and hint", () => {
+      // Core's field, held on a planted package engine whose manifest declares it.
+      const copy = { label: `SASL ${crypto.randomUUID()}`, hint: `Hint ${crypto.randomUUID()}` };
+      const catalog = plantedClientCatalog(["acmeuisasl"], [], {
+        acmeuisasl: (engine) => withSaslMechanismField(engine, copy),
+      }).client;
+      const config = engineConnectionForm(catalog, "acmeuisasl");
+      expect(config.connectionFields).toEqual(["host", "port", "saslMechanism", "user", "password"]);
+      expect(config.fieldOptions?.saslMechanism?.map((option) => option.value)).toEqual([...SASL_MECHANISMS]);
       // Each mechanism is offered under its own name, the word the broker's configuration uses.
-      expect(kafka.fieldOptions?.saslMechanism?.map((option) => option.label)).toEqual([
-        "PLAIN",
-        "SCRAM-SHA-256",
-        "SCRAM-SHA-512",
-      ]);
-      expect(kafka.fieldLabels?.saslMechanism).toBe("SASL mechanism");
-      expect(kafka.fieldHints?.saslMechanism).toBe("PLAIN and SCRAM require TLS");
-      // The one rule the modal and buildConnection read: Studio's grant of the engine's tunnel claim.
-      expect(offersSshTunnel(CATALOG, "kafka")).toBe(false);
-      expect(offersSshTunnel(CATALOG, "postgres")).toBe(true);
+      expect(config.fieldOptions?.saslMechanism?.map((option) => option.label)).toEqual([...SASL_MECHANISMS]);
+      expect(connectionFieldLabel(config, "saslMechanism", "the dialog's own word")).toBe(copy.label);
+      expect(connectionFieldHint(config, "saslMechanism")).toBe(copy.hint);
+      // The control: every other field keeps the dialog's own word and draws no hint.
+      for (const field of EVERY_FIELD.filter((candidate) => candidate !== "saslMechanism")) {
+        expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
+        expect(connectionFieldHint(config, field)).toBeUndefined();
+      }
     });
 
     test("offersSshTunnel answers the catalog entry's tunnel grant, never a table", () => {
@@ -385,7 +381,7 @@ describe("db-ui-config", () => {
       expect(offersSshTunnel(withGrants(CATALOG, "postgres", { sshTunnel: "No tunnel here." }), "postgres")).toBe(
         false,
       );
-      expect(offersSshTunnel(withGrants(CATALOG, "kafka", { sshTunnel: null }), "kafka")).toBe(true);
+      expect(offersSshTunnel(withGrants(CATALOG, "cassandra", { sshTunnel: null }), "cassandra")).toBe(true);
       // A value the catalog does not serve is refused by name.
       expect(() => offersSshTunnel(CATALOG, "acmestoreone")).toThrow(UnknownProviderError);
     });
@@ -404,7 +400,6 @@ describe("db-ui-config", () => {
         "couchbase",
         "duckdb",
         "firestore",
-        "kafka",
         "libredb",
         "rabbitmq",
         "snmp",
@@ -465,7 +460,9 @@ describe("db-ui-config", () => {
           declared: takesConnectionField(type, "saslMechanism"),
         });
       }
-      expect(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual(["kafka"]);
+      // No bundled engine takes the field since Kafka, the one that did, moved into its provider package; an engine that
+      // declares it is drawn above.
+      expect(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual([]);
     });
 
     test("every provider carries a distinct colour class", () => {
@@ -491,8 +488,6 @@ describe("db-ui-config", () => {
       expect(isFileBased(getDBConfig("clickhouse"))).toBe(false);
       expect(isFileBased(getDBConfig("druid"))).toBe(false);
       expect(isFileBased(getDBConfig("prometheus"))).toBe(false);
-      // Not file-based, so the dialog keeps its TLS panel: only the SSH half is withheld.
-      expect(isFileBased(getDBConfig("kafka"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb"))).toBe(false);
       expect(isFileBased(getDBConfig("influxdb3"))).toBe(false);
       expect(isFileBased(getDBConfig("databend"))).toBe(false);
@@ -1051,7 +1046,7 @@ describe("declared connection-field copy (#1085)", () => {
     }
   });
 
-  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, kafka, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
+  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, mqtt, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
     const declared = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
       .map(([type]) => type);
@@ -1066,7 +1061,6 @@ describe("declared connection-field copy (#1085)", () => {
       "trino",
       "cassandra",
       "prometheus",
-      "kafka",
       "etcd",
       "neo4j",
       "milvus",
@@ -1112,18 +1106,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(connectionFieldHint(config, "user")).toBeUndefined();
     // The control: every other field keeps the dialog's own word and draws no hint.
     for (const field of EVERY_FIELD.filter((candidate) => candidate !== "password" && candidate !== "user")) {
-      expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
-      expect(connectionFieldHint(config, field)).toBeUndefined();
-    }
-  });
-
-  test("kafka declares the SASL select's label and hint, because the select says TLS is required before the refusal does", () => {
-    const config = getDBConfig("kafka");
-    expect(connectionFieldLabel(config, "saslMechanism", "the dialog's own word")).toBe("SASL mechanism");
-    expect(connectionFieldHint(config, "saslMechanism")).toBe("PLAIN and SCRAM require TLS");
-    // The control: every other field keeps the dialog's own word and draws no hint, so the user
-    // and password boxes read "Username" and "Password" as they do on every networked engine.
-    for (const field of EVERY_FIELD.filter((candidate) => candidate !== "saslMechanism")) {
       expect(connectionFieldLabel(config, field, "the dialog's own word")).toBe("the dialog's own word");
       expect(connectionFieldHint(config, field)).toBeUndefined();
     }
@@ -1594,10 +1576,7 @@ describe("db-showcase", () => {
         // connection type per query language.
         "influxdb",
         "influxdb3",
-        // Behind the time-series stores and ahead of libSQL (#1088), for the same reason: the message log
-        // those teams run beside their databases, met beside them rather than as one of them.
-        "kafka",
-        // Behind Kafka and ahead of libSQL (#1089), for the reason the two before it sit where they do: the store
+        // Behind the time-series stores and ahead of libSQL (#1089), for the reason the two before it sit where they do: the store
         // a Kubernetes control plane keeps its state in, met beside the databases rather than as one of them.
         "etcd",
         // Behind etcd and ahead of libSQL (vector-family spec 10.3): the vector databases a team runs beside its

@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { withSaslMechanismField } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
@@ -21,7 +22,7 @@ const DEFAULT_PORTS: Record<string, string> = {
   mongodb: "27017",
   redis: "6379",
   couchbase: "8091",
-  kafka: "9092",
+  acmeformsasl: "9092",
   mssql: "1433",
   etcd: "2379",
   milvus: "19530",
@@ -53,9 +54,9 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   druid: ["host", "port", "user", "password"],
   elasticsearch: ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
   opensearch: ["host", "port", "user", "password"],
-  // The mechanism is a field of its own and no database is taken: under the fallback below
-  // `buildConnection` would write a `database` and never a `saslMechanism`.
-  kafka: ["host", "port", "saslMechanism", "user", "password"],
+  // The planted engine that declares core's SASL mechanism field: the mechanism is a field of its own and no database
+  // is taken, so under the fallback below `buildConnection` would write a `database` and never a `saslMechanism`.
+  acmeformsasl: ["host", "port", "saslMechanism", "user", "password"],
   // No database: one connection is one cluster (#1089 6.1).
   etcd: ["host", "port", "user", "password"],
   // The consent to a cleartext password is a field of Db2's own (#786).
@@ -3150,7 +3151,14 @@ describe("useConnectionForm", () => {
     expect(result.current.authSource).toBe("");
   });
 
-  // ── Kafka's SASL mechanism (#1088 6.1) ─────────────────────────────────
+  // ── The SASL mechanism field (#1088 6.1) ───────────────────────────────
+  //
+  // Core's field, held on a planted package engine whose manifest declares it, rendered in a catalog that serves it.
+
+  const SASL_ENGINE = "acmeformsasl";
+  const saslCatalog = plantedClientCatalog([SASL_ENGINE], [], {
+    [SASL_ENGINE]: (engine) => withSaslMechanismField(engine),
+  }).client;
 
   /** The JSON body of every POST the hook sent to the test-connection route, in order. */
   const testConnectionBodies = (fetchMock: ReturnType<typeof mockGlobalFetch>): Record<string, unknown>[] =>
@@ -3158,34 +3166,34 @@ describe("useConnectionForm", () => {
       .filter((call) => typeof call[0] === "string" && call[0].includes("/api/db/test-connection"))
       .map((call) => JSON.parse(call[1]!.body as string) as Record<string, unknown>);
 
-  const KAFKA_WITH_MECHANISM: DatabaseConnection = {
+  const WITH_MECHANISM: DatabaseConnection = {
     id: "k1",
     name: "Events",
-    type: "kafka",
+    type: SASL_ENGINE as DatabaseConnection["type"],
     host: "broker.internal",
     port: 9092,
     user: "reader",
-    password: "reader-password",
+    password: crypto.randomUUID(),
     saslMechanism: "SCRAM-SHA-512",
     ssl: { mode: "verify-full" },
     createdAt: new Date(),
   };
 
-  test("a chosen SASL mechanism reaches both the tested and the saved Kafka connection", async () => {
+  test("a chosen SASL mechanism reaches both the tested and the saved connection", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }), { catalog: saslCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("kafka");
+      result.current.setType(SASL_ENGINE);
       result.current.setHost("broker.internal");
       result.current.setPort("9092");
       result.current.setSaslMechanism("SCRAM-SHA-512");
       result.current.setUser("reader");
-      result.current.setPassword("reader-password");
+      result.current.setPassword(crypto.randomUUID());
     });
     expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
 
@@ -3199,7 +3207,7 @@ describe("useConnectionForm", () => {
     const bodies = testConnectionBodies(fetchMock);
     expect(bodies).toHaveLength(2);
     for (const body of bodies) {
-      expect(body.type).toBe("kafka");
+      expect(body.type).toBe(SASL_ENGINE);
       expect(body.saslMechanism).toBe("SCRAM-SHA-512");
       // No database box: one connection is one cluster.
       expect("database" in body).toBe(false);
@@ -3212,11 +3220,11 @@ describe("useConnectionForm", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: saslCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("kafka");
+      result.current.setType(SASL_ENGINE);
       result.current.setSaslMechanism("SCRAM-SHA-256");
     });
     act(() => {
@@ -3228,7 +3236,7 @@ describe("useConnectionForm", () => {
     });
 
     const [body] = testConnectionBodies(fetchMock);
-    expect(body.type).toBe("kafka");
+    expect(body.type).toBe(SASL_ENGINE);
     expect("saslMechanism" in body).toBe(false);
   });
 
@@ -3236,11 +3244,11 @@ describe("useConnectionForm", () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
-    const { result } = renderHook(() => useConnectionForm(defaultProps));
+    const { result } = renderHook(() => useConnectionForm(defaultProps), { catalog: saslCatalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("kafka");
+      result.current.setType(SASL_ENGINE);
       result.current.setSaslMechanism("PLAIN");
     });
     act(() => {
@@ -3258,13 +3266,15 @@ describe("useConnectionForm", () => {
 
   test("editing a saved SCRAM-SHA-512 connection shows and keeps its mechanism", async () => {
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({
-        ...defaultProps,
-        editConnection: KAFKA_WITH_MECHANISM,
-        onConnect,
-        onTestConnection: async () => ({ success: true }),
-      }),
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: WITH_MECHANISM,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      { catalog: saslCatalog },
     );
 
     expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
@@ -3281,13 +3291,15 @@ describe("useConnectionForm", () => {
     // The select owns the field (`FIELD_OWNERSHIP.saslMechanism` is "edited"), so a cleared
     // choice is saved as absent. Preserving it would keep a mechanism the user took away.
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() =>
-      useConnectionForm({
-        ...defaultProps,
-        editConnection: KAFKA_WITH_MECHANISM,
-        onConnect,
-        onTestConnection: async () => ({ success: true }),
-      }),
+    const { result } = renderHook(
+      () =>
+        useConnectionForm({
+          ...defaultProps,
+          editConnection: WITH_MECHANISM,
+          onConnect,
+          onTestConnection: async () => ({ success: true }),
+        }),
+      { catalog: saslCatalog },
     );
 
     act(() => {
@@ -3301,19 +3313,20 @@ describe("useConnectionForm", () => {
     expect("saslMechanism" in onConnect.mock.calls[0][0]).toBe(false);
   });
 
-  test("editing a Kafka connection without a mechanism does not inherit the last one", () => {
+  test("editing a connection without a mechanism does not inherit the last one", () => {
     // The edit load OVERWRITES: a connection with no mechanism must show None, or the previously
     // edited connection's mechanism is saved onto it.
     const withoutMechanism: DatabaseConnection = {
       id: "k2",
       name: "Plaintext",
-      type: "kafka",
+      type: SASL_ENGINE as DatabaseConnection["type"],
       host: "broker-2.internal",
       port: 9092,
       createdAt: new Date(),
     };
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
-      initialProps: { ...defaultProps, editConnection: KAFKA_WITH_MECHANISM },
+      initialProps: { ...defaultProps, editConnection: WITH_MECHANISM },
+      catalog: saslCatalog,
     });
 
     expect(result.current.saslMechanism).toBe("SCRAM-SHA-512");
@@ -3326,11 +3339,12 @@ describe("useConnectionForm", () => {
   test("closing the dialog clears the mechanism before the next new connection", () => {
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true },
+      catalog: saslCatalog,
     });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("kafka");
+      result.current.setType(SASL_ENGINE);
       result.current.setSaslMechanism("PLAIN");
     });
 

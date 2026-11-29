@@ -18,8 +18,20 @@ import {
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 
-const EVERY_DECLARED_FIELD = [...new Set(Object.values(CONNECTION_FIELDS).flat())].sort();
+/**
+ * Every field a published engine declares: the bundled declarations' and the listed provider packages' manifests', since
+ * a packaged engine's dialog draws its fields through the same descriptors.
+ */
+const EVERY_DECLARED_FIELD = [
+  ...new Set([
+    ...Object.values(CONNECTION_FIELDS).flat(),
+    ...publishedPackageEngineDeclarations().flatMap(
+      (engine) => (engine.connection as { fields: readonly string[] }).fields,
+    ),
+  ]),
+].sort();
 
 /** A slot as one short word, so a whole body reads as one line in a failure. */
 function word(slot: ConnectionFormSlot): string {
@@ -142,7 +154,8 @@ describe("the connection form layout", () => {
   });
 
   test("keeps a select the engine declares before the login fields ahead of the login row", () => {
-    expect(bodyOf("kafka")).toEqual(["address", "saslMechanism", "login(user,password)"]);
+    const layout = connectionFormLayout(spec(["host", "port", "saslMechanism", "user", "password"]), {});
+    expect(layout.body.map(word)).toEqual(["address", "saslMechanism", "login(user,password)"]);
   });
 
   test("draws the login row, empty, after the address row of an engine that takes no credential", () => {

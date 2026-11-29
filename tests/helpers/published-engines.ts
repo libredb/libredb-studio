@@ -82,3 +82,20 @@ export function publishedPackageAgentLanguages(root: string = REPOSITORY_ROOT): 
     );
   });
 }
+
+/**
+ * The engine declarations of the listed packages' manifests, in the list's order, each engine as its manifest states
+ * it: the data a published fact that a bundled declaration would state is read from for a packaged engine.
+ */
+export function publishedPackageEngineDeclarations(
+  root: string = REPOSITORY_ROOT,
+): readonly ({ readonly id: string } & Readonly<Record<string, unknown>>)[] {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  return listed.packages.flatMap((directory) => {
+    const manifestFile = path.join(root, ...directory.split("/"), "libredb-provider.json");
+    const { engines } = JSON.parse(readFileSync(manifestFile, "utf8")) as { engines: unknown };
+    if (!Array.isArray(engines)) throw new Error(`${manifestFile} has no engines array`);
+    return engines as ({ readonly id: string } & Readonly<Record<string, unknown>>)[];
+  });
+}

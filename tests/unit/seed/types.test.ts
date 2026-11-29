@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from "bun:test";
+import { afterEach, beforeEach, describe, it, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -46,6 +46,8 @@ import {
   withEngineRecord,
   withFieldRules,
   withLoosestClaims,
+  withSaslMechanismField,
+  SASL_MECHANISMS,
 } from "../../helpers/package-catalog";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -680,36 +682,60 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
   });
 });
 
-describe("SeedConnectionSchema: Kafka's SASL mechanism", () => {
-  const kafka = {
+/**
+ * Core's SASL mechanism field, held on a planted package engine whose manifest declares it (neutral ids of
+ * tests/helpers/package-catalog.ts): the field and its three mechanisms are core's until the field moves out of core.
+ */
+describe("SeedConfigSchema: the SASL mechanism field of an engine that declares it", () => {
+  beforeEach(() => {
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor(
+            "acme-seedsasl",
+            admittedManifest("acmeseedsasl", (engine) => withSaslMechanismField(engine)),
+          ),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  /** The seed file holding the one connection `connection`, parsed: a package engine's seed is read in its file. */
+  const parsed = (connection: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+  const entry = () => ({
     id: "events",
     name: "Events",
-    type: "kafka",
+    type: "acmeseedsasl",
     host: "broker.internal",
     port: 9092,
     user: "reader",
-    password: "reader-password",
+    password: randomUUID(),
     ssl: { mode: "verify-full" },
     roles: ["*"],
-  };
+  });
 
   /**
    * The silent half zod has (#765): an undeclared key is STRIPPED, so a seeded SCRAM connection
    * would validate, lose its mechanism, and reach the provider as a user and password with no
    * mechanism to send them by. Nothing fails at compile time here, so it is pinned at run time.
    */
-  it.each(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"])("carries the %s mechanism through validation", (mechanism) => {
-    const result = SeedConnectionSchema.safeParse({ ...kafka, saslMechanism: mechanism });
-
+  it.each([...SASL_MECHANISMS])("carries the %s mechanism through validation", (mechanism) => {
+    const result = parsed({ ...entry(), saslMechanism: mechanism });
     expect(result.success).toBe(true);
-    expect(result.data?.saslMechanism).toBe(mechanism);
+    expect(result.data?.connections[0]?.saslMechanism).toBe(mechanism);
   });
 
   it("leaves the mechanism absent when the seed names none", () => {
-    const result = SeedConnectionSchema.safeParse({ ...kafka, user: undefined, password: undefined });
+    const result = parsed({ ...entry(), user: undefined, password: undefined });
 
     expect(result.success).toBe(true);
-    expect(result.data?.saslMechanism).toBeUndefined();
+    expect(result.data?.connections[0]?.saslMechanism).toBeUndefined();
   });
 
   it.each([
@@ -717,19 +743,19 @@ describe("SeedConnectionSchema: Kafka's SASL mechanism", () => {
     ["a mechanism spelled in the wrong case", "scram-sha-512"],
     ["an empty mechanism", ""],
   ])("rejects %s, naming the field", (_label, mechanism) => {
-    const result = SeedConnectionSchema.safeParse({ ...kafka, saslMechanism: mechanism });
+    const result = parsed({ ...entry(), saslMechanism: mechanism });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["saslMechanism"]);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
   });
 
   it("rejects an environment reference, because the field takes a literal mechanism name", () => {
     // A mechanism names no credential and no address, so it is not one of the fields a `${ENV}`
     // or `${vault:...}` reference is resolved in, and the file is validated before anything is.
-    const result = SeedConnectionSchema.safeParse({ ...kafka, saslMechanism: "${KAFKA_MECHANISM}" });
+    const result = parsed({ ...entry(), saslMechanism: "${SASL_MECHANISM}" });
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["saslMechanism"]);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
   });
 });
 
