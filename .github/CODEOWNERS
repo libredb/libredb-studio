@@ -4,4 +4,9 @@
 /src/lib/db/claim-grants.ts @cevheri
 /src/lib/db/grammar-digest.ts @cevheri
 /src/lib/db/language-digest.ts @cevheri
+/src/lib/provider-host/manifest-grants.ts @cevheri
+/src/lib/provider-host/providers-lock-format.ts @cevheri
+/src/lib/provider-host/boot.ts @cevheri
+/tests/unit/db/register-package-row-census.test.ts @cevheri
+/tests/unit/codeowners.test.ts @cevheri
 /.github/CODEOWNERS @cevheri
