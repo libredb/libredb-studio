@@ -200,6 +200,8 @@ describe("an agent-mode open", () => {
       ] as const) {
         const error = await rejection(tree(handle, request, callContext()));
         expect((error as Error).message).toBe(SPARKPLUG_AGENT_WITHHELD.tree);
+        // The refusal states what this session does: its tree answers empty listings, and only describing is refused.
+        expect((error as Error).message).toContain("answers no container and no object");
         expect(recordOf(error)).toEqual({ kind: "query" });
       }
       // The source and the overview are withdrawn by the open's refinement, refused by the host before any call.
@@ -226,6 +228,9 @@ describe("an agent-mode open", () => {
       ),
     );
     expect((statement as Error).message).toBe(SPARKPLUG_AGENT_WITHHELD.query);
+    // It names the path an agent's reads take on this package, the read-only execute, and no method the package lacks.
+    expect((statement as Error).message).toContain("read-only execute");
+    expect((statement as Error).message).not.toContain("queryReadOnly");
     expect(recordOf(statement)).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
     expect(sessions).toHaveLength(1);
     expect(operations.sessions).toHaveLength(1);

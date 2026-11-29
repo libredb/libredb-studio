@@ -22,8 +22,8 @@ of this fixture shares code with the provider that reads it.
 
 ## Frozen evidence
 
-The capture is frozen: the recorder stayed in Studio's repository when the provider moved into
-this package, and nothing here retakes it. It refused to write an empty capture, and the
+The capture is frozen: the recorder was Studio's and left with Studio's legacy provider when the
+provider moved into this package, and nothing here retakes it. It refused to write an empty capture, and the
 integration test holds the capture to its broker digest and to the eight topics it names, so a
 fixture with no packets cannot let an assertion pass on no evidence at all.
 

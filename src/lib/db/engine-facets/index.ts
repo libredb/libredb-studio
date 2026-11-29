@@ -35,7 +35,6 @@ import { S3_ENGINE_FACETS } from "@/lib/db/providers/objectstore/s3/engine-facet
 import { SNMP_ENGINE_FACETS } from "@/lib/db/providers/network/snmp/engine-facets";
 import { SNOWFLAKE_ENGINE_FACETS } from "@/lib/db/providers/sql/snowflake/engine-facets";
 import { SPARK_ENGINE_FACETS } from "@/lib/db/providers/sql/spark/engine-facets";
-import { SPARKPLUG_ENGINE_FACETS } from "@/lib/db/providers/industrial/sparkplug/engine-facets";
 import { SQLITE_ENGINE_FACETS } from "@/lib/db/providers/sql/sqlite-engine-facets";
 import { TRINO_ENGINE_FACETS } from "@/lib/db/providers/sql/trino/engine-facets";
 import { WEAVIATE_ENGINE_FACETS } from "@/lib/db/providers/vector/weaviate/engine-facets";
@@ -90,7 +89,6 @@ export const ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Ob
   snmp: SNMP_ENGINE_FACETS,
   snowflake: SNOWFLAKE_ENGINE_FACETS,
   spark: SPARK_ENGINE_FACETS,
-  sparkplug: SPARKPLUG_ENGINE_FACETS,
   sqlite: SQLITE_ENGINE_FACETS,
   trino: TRINO_ENGINE_FACETS,
   weaviate: WEAVIATE_ENGINE_FACETS,

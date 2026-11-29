@@ -18,7 +18,7 @@ export const SPARKPLUG_IDS_WITHHELD_SENTENCE =
 
 /** Each surface or reading an agent-mode session does not take, with its reason. No sentence names a broker value. */
 export const SPARKPLUG_AGENT_WITHHELD = {
-  query: `${SPARKPLUG_AGENT_READS} ${SPARKPLUG_IDS_WITHHELD_SENTENCE} The console's request reads metric values, so it is refused on an agent-mode handle, and agent reads go through queryReadOnly.`,
-  tree: `${SPARKPLUG_IDS_WITHHELD_SENTENCE} The tree lists groups, edge nodes, devices and metrics by id and name, so it is refused on an agent-mode handle. ${SPARKPLUG_AGENT_READS}`,
+  query: `${SPARKPLUG_AGENT_READS} ${SPARKPLUG_IDS_WITHHELD_SENTENCE} The console's request reads metric values, so it is refused on an agent-mode session, whose reads are the read-only execute's.`,
+  tree: `${SPARKPLUG_IDS_WITHHELD_SENTENCE} The tree lists groups, edge nodes, devices and metrics by id and name, so on an agent-mode session it answers no container and no object, and describing one is refused. ${SPARKPLUG_AGENT_READS}`,
   health: `${SPARKPLUG_AGENT_READS} A broker publishes no size, cache ratio, query log or session list a subscriber can read, so no health reading is taken; this is not a reading of none.`,
 } as const;

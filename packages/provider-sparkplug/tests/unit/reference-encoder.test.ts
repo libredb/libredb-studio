@@ -1,7 +1,7 @@
 /**
  * The reference implementation's own bytes, read by this provider.
  *
- * `docs/providers/sparkplug.md` names Eclipse Tahu `sparkplug-payload` 1.0.3 as the reference
+ * `tests/fixtures/sparkplug/README.md` names Eclipse Tahu `sparkplug-payload` 1.0.3 as the reference
  * encoder, and `values.ts` carries three facts measured against it on 2026-10-13. This file
  * freezes the evidence: `tests/fixtures/sparkplug/tahu-datatypes.json` is ONE PAYLOAD THAT TAHU
  * ENCODED, recorded as hex, and the test reads it through the production path - the real

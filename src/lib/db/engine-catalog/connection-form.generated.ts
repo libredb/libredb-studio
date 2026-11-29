@@ -1442,37 +1442,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  sparkplug: Object.freeze({
-    displayName: "Sparkplug B",
-    defaults: Object.freeze({ port: 1883 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "database", text: "Group" })] as const),
-      hints: Object.freeze([
-        Object.freeze({
-          field: "host",
-          text: "A name or address only. If Studio runs in a container, localhost is that container: use host.docker.internal.",
-        }),
-        Object.freeze({
-          field: "database",
-          text: "One Sparkplug group id, or empty for every group. A group is a level of the topic and nothing else: it is not a thing on the broker that can be subscribed to on its own, so an empty field reads every group under spBv1.0 and a filled one reads that group alone.",
-        }),
-      ] as const),
-      placeholders: Object.freeze([Object.freeze({ field: "database", text: "" })] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   sqlite: Object.freeze({
     displayName: "SQLite",
     defaults: Object.freeze({}),

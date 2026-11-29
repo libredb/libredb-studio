@@ -23,7 +23,7 @@ either empty, for every group, or one of the two group names below.
 
 ## The reference implementation, and why this is still class B
 
-`docs/providers/sparkplug.md` names the reference encoder in its first section: Eclipse Tahu
+`tests/fixtures/sparkplug/README.md` names the reference encoder: Eclipse Tahu
 `sparkplug-payload` 1.0.3. It exists, it is usable, and it was measured rather than assumed:
 
 | | measured |

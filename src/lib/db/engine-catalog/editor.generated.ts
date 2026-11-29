@@ -42,7 +42,6 @@ export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiE
   snmp: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   snowflake: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   spark: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
-  sparkplug: Object.freeze({ commitKeyword: "COMMIT", consentDeadline: null }),
   sqlite: Object.freeze({
     commitKeyword: "COMMIT",
     consentDeadline: Object.freeze({
@@ -86,7 +85,6 @@ export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> = 
   rediscli: "redis",
   s3api: "s3",
   snmpget: "snmp",
-  sparkplugread: "sparkplug",
   sqlite3: "sqlite",
   weaviateapi: "weaviate",
 });

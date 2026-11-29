@@ -1,7 +1,8 @@
 /**
- * What `run_sparkplug_read` answered on the pinned fixture broker, held to the capture
- * `tests/live/sparkplug-mcp-boundary.ts` wrote (tests/fixtures/sparkplug/mosquitto-2.0.22/mcp-boundary/boundary.json),
- * so the data-scope claims of `docs/providers/sparkplug.md` section 15 stay tied to a measurement: a call opens two
+ * What `run_sparkplug_read` answered on the pinned fixture broker, held to the frozen capture
+ * (tests/fixtures/sparkplug/mosquitto-2.0.22/mcp-boundary/boundary.json; its `run.sh` says how it was recorded), so
+ * the data-scope claims of this package's `docs/sparkplug.md` under "Agent mode and MCP" stay tied to a measurement,
+ * and `tests/live/sparkplug-mcp-read.ts` drives a built Studio against the same brokers: a call opens two
  * broker sessions with ids of their own; the projection names no id and no metric; behind an ACL that reads one group
  * the window counts that group alone and a group outside it that publishes answers alike with one that does not
  * exist; a connection that names a group refuses another after the handshake; every refused form sends nothing past

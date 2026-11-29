@@ -1,7 +1,7 @@
 /**
  * The Sparkplug agent boundary captures, replayed: what one `run.sh` recorded, one file per broker, against the fixture's Mosquitto 2.0.22 and a
- * stock EMQX 5.8.9, each with the fixture's own publisher, held to what `docs/providers/sparkplug.md` section 14 says
- * of it.
+ * stock EMQX 5.8.9, each with the fixture's own publisher, held to what this package's `docs/sparkplug.md` says of
+ * it under "Agent mode and MCP".
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

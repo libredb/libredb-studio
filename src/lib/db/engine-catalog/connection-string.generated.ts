@@ -119,7 +119,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
     paste: Object.freeze({ reader: "pasteReader", catchAll: false, formats: Object.freeze(["sc://"] as const) }),
     seedCheck: null,
   }),
-  sparkplug: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   sqlite: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   trino: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   weaviate: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),

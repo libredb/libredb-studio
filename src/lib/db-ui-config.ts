@@ -11,7 +11,6 @@ import {
   ModbusIcon,
   MtconnectIcon,
   NetconfIcon,
-  SparkplugIcon,
   OpcuaIcon,
   SnmpIcon,
   CouchbaseIcon,
@@ -255,30 +254,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // dark 0.0100, which none of the other three do. Putting `gray-800` in this slot instead
   // fails the separation test (tests/unit/theme-accent-contrast.test.ts).
   snmp: branded(CONNECTION_FORM.snmp, SnmpIcon, "text-hue-mauve"),
-  // A mark drawn for Studio, never the Eclipse Foundation's logo, and deliberately not a spark.
-  // A NEW hue, for the third time: every base hue and every `-alt` step theme.css declared was an
-  // engine's by the time this registered, so the palette gains `olive`. The step is `-600` rather than
-  // the -700/-800 the others use, and that is measured rather than stylistic: `olive-700` would clear
-  // AA more comfortably and fall to 0.0351 from `mist-700`, and `olive-800` to 0.0237 from `stone-800`.
-  // The unusual step is the separable one.
-  //
-  // THE SEPARATION FIGURE, RE-MEASURED against the palette as it now stands (42 identity tokens,
-  // holding stone, neutral, mauve and taupe, which it did not when the line above was written):
-  // `olive`'s nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark, while
-  // the closest pair the palette already had without it is 0.0205 in light and 0.0076 in dark. So the
-  // hue tightens neither palette. Those figures are read from the hex values theme.css stores, which
-  // are 8-bit; the same pair measured from the installed palette's oklch, before that rounding, gives
-  // 0.0368. Two numbers, one distance, and neither is wrong - said here so a reader does not "correct"
-  // one of them. The earlier note said 0.0940, measured
-  // before stone, neutral, mauve and taupe joined;
-  // the figures that hold the palette are the separation assertions in
-  // tests/unit/theme-accent-contrast.test.ts, which read theme.css at run time and now see `olive`.
-  //
-  // This class resolved to NO RULE until theme.css declared `--studio-hue-olive`: the entry named a
-  // hue the stylesheet did not have, Tailwind emitted no `.text-hue-olive`, and the mark inherited
-  // the surrounding text colour. Nothing was red, because both completeness tests walked a list of
-  // hues kept by hand. The census that reads these entries closes that direction.
-  sparkplug: branded(CONNECTION_FORM.sparkplug, SparkplugIcon, "text-hue-olive"),
   libredb: branded(CONNECTION_FORM.libredb, LibreDBIcon, "text-hue-violet"),
 };
 
