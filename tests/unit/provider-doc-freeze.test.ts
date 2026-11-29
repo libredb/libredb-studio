@@ -43,6 +43,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "hand-run live check, not in `bun run test`, that runs the doc's console examples against a live server",
   "tests/live/s3-live-support.ts": "names the doc as evidence in its acceptance rows and reads no doc text",
   "tests/unit/db/errors.test.ts": "asserts that a load-failure message names the doc's path and reads no doc",
+  "tests/unit/doc-links.test.ts":
+    "names each legacy engine's frozen doc path to leave it out of the relative link check, and reads no doc text",
   "tests/unit/fixed-tool-count-matcher.test.ts": "a planted path in the matcher's scope test",
   "tests/unit/source-line-citation-matcher.test.ts": "a planted path in the matcher's citation test",
   "tests/unit/mcp-documentation.test.ts":

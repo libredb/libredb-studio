@@ -36,7 +36,7 @@ describe("docs/providers/README.md", () => {
     const lines = index.split("\n");
     const kubernetes = lines.findIndex((line) => line.startsWith("| Kubernetes | `kubernetes` |"));
     expect(lines[kubernetes + 1]).toBe(
-      "| MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](./mqtt.md) |",
+      "| MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](../../packages/provider-mqtt/docs/mqtt.md) |",
     );
   });
 

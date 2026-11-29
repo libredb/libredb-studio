@@ -435,10 +435,15 @@ describe("the repository's documents name S3 and count the engines", () => {
      * AND THE TABLE UNDER THE COUNT HOLDS EVERY SHIPPED TYPE-ID. The numeral was swept to
      * thirty-three while the table stayed thirty rows - BigQuery, MQTT and OPC UA missing, two of
      * them for a release each - and nothing noticed, because every guard here counted the numeral.
-     * This counts the MEMBERSHIP, which is the half that was unguarded.
+     * This counts the MEMBERSHIP, which is the half that was unguarded. A moved engine's row links its package's
+     * doc, `packages/provider-<id>/docs/<id>.md`, where the others link `providers/<id>.md`.
      */
     const tabled = new Set(
-      [...providers.matchAll(/^\| [^|]+\| `([a-z0-9]+)` \|[^|]*\| \[providers\/[a-z0-9]+\.md\]/gm)].map((m) => m[1]),
+      [
+        ...providers.matchAll(
+          /^\| [^|]+\| `([a-z0-9]+)` \|[^|]*\| \[(?:providers\/[a-z0-9]+|packages\/provider-[a-z0-9]+\/docs\/[a-z0-9]+)\.md\]/gm,
+        ),
+      ].map((m) => m[1]),
     );
     expect([...publishedEngineIds()].filter((type) => !tabled.has(type))).toEqual([]);
     expect(tabled.size).toBe(ids);
