@@ -8,7 +8,7 @@
  * is parsed and decoded with `decodeValue` on the other side, read as the closed shape of its call type (`readFrame`)
  * and compared with what the sending side handed (`roundTripRefusals`); a frame either refuses is thrown as one
  * `FrameRefusalError`. The provider's side passes the implementation decoded copies, its context frozen by
- * `freezeContext` with the host's `signal` and `env` attached by reference, its request by `freezeData`, and a pull's
+ * `freezeContext` with the host's `signal`, `env` and `socketEgress` attached by reference, its request by `freezeData`, and a pull's
  * limit frozen with the host's `measure` attached by reference: a frame carries only the limit's numbers. The host
  * receives decoded copies of each answer, so a row that crossed is a new array, which the host's pump measures itself.
  * A value outside the codec's domain fails where it is encoded, with the codec's own `ValueCodecError`, before the
@@ -142,7 +142,7 @@ export interface ServedHandle {
 }
 
 /** The context members that are host services, never framed. */
-const SERVICES: readonly string[] = Object.freeze(["signal", "env"] satisfies (keyof CallContext)[]);
+const SERVICES: readonly string[] = Object.freeze(["signal", "env", "socketEgress"] satisfies (keyof CallContext)[]);
 
 /**
  * What the host's side keeps of an open session: its calls and its maintenance, narrowed as its open answered, the
@@ -329,9 +329,17 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     return decoded;
   }
 
-  /** The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached. */
+  /**
+   * The provider's copy of a call context the host passed: decoded, frozen, with the host's services attached, the
+   * socket egress service only where the host's context has one.
+   */
   function providerContext<C extends CallContext>(decoded: unknown, ctx: CallContext): C {
-    return freezeContext({ ...(decoded as object), signal: ctx.signal, env: ctx.env } as unknown as C);
+    return freezeContext({
+      ...(decoded as object),
+      signal: ctx.signal,
+      env: ctx.env,
+      ...(ctx.socketEgress !== undefined && { socketEgress: ctx.socketEgress }),
+    } as unknown as C);
   }
 
   /**
@@ -553,7 +561,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     handles.set(id, handleRead.value);
     // The open's own context may have aborted, so the close a refused answer needs runs under one of its own.
     const closeSession = () => {
-      const cleanup = cleanupContext(ctx.env);
+      const cleanup = cleanupContext(ctx.env, ctx.socketEgress);
       return closeProviderSession(id, providerContext<CallContext>({ deadline: cleanup.deadline }, cleanup));
     };
     try {

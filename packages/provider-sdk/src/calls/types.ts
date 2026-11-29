@@ -31,6 +31,7 @@ import type {
   TlsMode,
 } from "../manifest/manifest-types.generated";
 import type { SessionState } from "../errors";
+import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
 
 /** The provider contract this SDK's calls serve, the one the manifest schema names. */
@@ -151,6 +152,11 @@ export interface CallContext {
   readonly signal: AbortSignal;
   /** The package's declared environment, read through the host. */
   readonly env: EnvReader;
+  /**
+   * The host's socket egress service, through which the package resolves each host it dials. Studio's host passes it
+   * on every call; a context without it is one another host or a test built, and the package dials nothing under it.
+   */
+  readonly socketEgress?: SocketEgress;
 }
 
 /**

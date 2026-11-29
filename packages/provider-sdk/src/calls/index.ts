@@ -2,7 +2,8 @@
  * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes of the mandatory calls, the
  * optional console facets, the optional object facets, the optional maintenance facets and the optional monitoring
  * facets, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
- * record a package's entry default-exports, `envReader`, the declared environment behind `ctx.env`, and the host's
+ * record a package's entry default-exports, `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
+ * host's socket egress service behind `ctx.socketEgress`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
  * `checkReadOnlyRequest`, which refuses a read-only execute to a session not opened for one and any other execute to
  * one that is,
@@ -71,6 +72,7 @@ export {
   checkSourceAnswer,
   checkTreeAnswer,
 } from "./answers";
+export { type SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export { freezeContext, freezeData } from "./freeze";
 export {
