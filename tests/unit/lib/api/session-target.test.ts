@@ -202,16 +202,22 @@ describe("the monitoring target of a cache entry", () => {
       marker: randomUUID(),
     };
     const env = { marker: randomUUID() };
-    const entry = { opened: { form: "session", session, env }, running: 0, lastUsed: 0 } as unknown as CachedSession;
-    return { entry, session, env };
+    const socketEgress = { marker: randomUUID() };
+    const entry = {
+      opened: { form: "session", session, env, socketEgress },
+      running: 0,
+      lastUsed: 0,
+    } as unknown as CachedSession;
+    return { entry, session, env, socketEgress };
   }
   const connection = { id: "p", name: "p", type: "acmemon", queryTimeout: 1234 } as unknown as EngineConnection;
 
   test("a package entry's monitoring target is its session under its declared environment and the connection's timeout, its calls marked on the entry, and its accepted maintenance the session's narrowed maintenance in Studio's form", async () => {
-    const { entry, session, env } = packageEntry("offered");
+    const { entry, session, env, socketEgress } = packageEntry("offered");
     const target = entryMonitoringTarget(entry, connection);
     expect(target.session as unknown).toBe(session);
     expect(target.env as unknown).toBe(env);
+    expect(target.socketEgress as unknown).toBe(socketEgress);
     expect(target.timeout()).toBe(1234);
     expect(entryMonitoringTarget(entry, { ...connection, queryTimeout: undefined }).timeout()).toBe(
       DEFAULT_QUERY_TIMEOUT,
@@ -265,6 +271,7 @@ describe("the monitoring target of a cache entry", () => {
     expect(target.session.calls.monitoring.panel).toBe("offered");
     expect(target.timeout()).toBe(4_000);
     expect(target.env).toBe(providerMonitoringTarget(provider).env);
+    expect("socketEgress" in target).toBe(false);
     target.started();
     target.ended({ kind: "answered" });
     expect(entry.running).toBe(0);
@@ -287,6 +294,7 @@ describe("the console target", () => {
     expect(target.session.calls.console.cancel).toBe("offered");
     expect(target.session.calls).toEqual(bridgedConsole(provider, {}).session.calls);
     expect(target.env).toBe(providerTreeTarget(provider).env);
+    expect("socketEgress" in target).toBe(false);
     expect(target.timeout()).toBe(4_000);
     expect(target.started()).toBeUndefined();
     expect(target.ended({ kind: "answered" })).toBeUndefined();
@@ -307,10 +315,16 @@ describe("the console target", () => {
     // each call counted on the entry until it answered, or until the call a stop answered has settled.
     const session = { calls: { console: { cancel: "offered" } }, marker: randomUUID() };
     const env = { marker: randomUUID() };
-    const entry = { opened: { form: "session", session, env }, running: 0, lastUsed: 0 } as unknown as CachedSession;
+    const socketEgress = { marker: randomUUID() };
+    const entry = {
+      opened: { form: "session", session, env, socketEgress },
+      running: 0,
+      lastUsed: 0,
+    } as unknown as CachedSession;
     const packaged = entryConsoleTarget(entry, connection);
     expect(packaged.session as unknown).toBe(session);
     expect(packaged.env as unknown).toBe(env);
+    expect(packaged.socketEgress as unknown).toBe(socketEgress);
     expect(packaged.timeout()).toBe(1234);
     expect(entryConsoleTarget(entry, { ...connection, queryTimeout: undefined }).timeout()).toBe(DEFAULT_QUERY_TIMEOUT);
     packaged.started();
@@ -349,15 +363,16 @@ describe("the maintenance opening of a provider package's cache entry", () => {
     };
     const session = { calls: { maintenance: { run, preview: "not-offered" } }, maintenance, marker: randomUUID() };
     const env = { marker: randomUUID() };
-    const opened = { session, env, ...(engineUser === undefined ? {} : { engineUser }) };
+    const socketEgress = { marker: randomUUID() };
+    const opened = { session, env, socketEgress, ...(engineUser === undefined ? {} : { engineUser }) };
     const entry = { opened: { form: "session", ...opened }, running: 0, lastUsed: 0 } as unknown as CachedSession;
-    return { entry, opened: opened as unknown as OpenedPackageSession, session, env, maintenance };
+    return { entry, opened: opened as unknown as OpenedPackageSession, session, env, socketEgress, maintenance };
   }
   const connection = { id: "p", name: "p", type: "acmemaint", queryTimeout: 1234 } as unknown as EngineConnection;
 
   test("a package entry's maintenance opening accepts the session's narrowed maintenance and its target is the session under its environment and timeout, marked on the entry, with the engine user its open answered", async () => {
     const engineUser = `user-${randomUUID()}`;
-    const { entry, opened, session, env, maintenance } = packageOpened("offered", engineUser);
+    const { entry, opened, session, env, socketEgress, maintenance } = packageOpened("offered", engineUser);
     const opening = packageMaintenanceOpening(entry, opened, connection);
     expect(opening.accepted()).toEqual({
       supportsMaintenance: true,
@@ -367,6 +382,7 @@ describe("the maintenance opening of a provider package's cache entry", () => {
     const target = await opening.target();
     expect(target.session as unknown).toBe(session);
     expect(target.env as unknown).toBe(env);
+    expect(target.socketEgress as unknown).toBe(socketEgress);
     expect(target.timeout()).toBe(1234);
     expect(target.maintenance() as unknown).toBe(maintenance);
     expect(target.engineUser()).toBe(engineUser);

@@ -802,8 +802,9 @@ A present `params` key is sent whatever its length, and an offset is sent when i
 
 ### C-11 (normative): The contexts and requests the host passes are frozen
 
-`freezeContext` freezes a context in place at every depth except its `signal` and `env`, which stay as the host passed them, and `freezeData` freezes a request in place at every depth except its typed arrays and dates.
+`freezeContext` freezes a context in place at every depth except its `signal`, `env` and `socketEgress`, which stay as the host passed them, and `freezeData` freezes a request in place at every depth except its typed arrays and dates.
 Both walk every own key, symbols included, and refuse by JSON Pointer, freezing nothing, an object outside the value codec's domain, a function, an invalid Date, an accessor property, whose getter is never called, and a symbol-keyed property.
+The socket egress service is the host's: a refusal it raises is core's own, with core's sentence and kind, outcome not-sent, and a call that rejects with it is answered as core's refusal, never as the package's words.
 
 ### C-12 (normative): The host freezes on every call, in every environment
 
@@ -852,7 +853,7 @@ The package root never re-exports it, and Studio's runtime source never imports 
 
 ### C-19 (normative): serve crosses every call as JSON frames through the value codec
 
-`serve` puts a provider module record, checked first with `checkProviderModule`, behind the memory test transport: every call crosses as one request frame and one answer frame, the JSON text of what `encodeValue` wrote, decoded with `decodeValue` on the other side, with the host's `signal`, `env` and a pull's `measure` attached by reference.
+`serve` puts a provider module record, checked first with `checkProviderModule`, behind the memory test transport: every call crosses as one request frame and one answer frame, the JSON text of what `encodeValue` wrote, decoded with `decodeValue` on the other side, with the host's `signal`, `env`, `socketEgress` and a pull's `measure` attached by reference.
 The provider receives decoded copies frozen by `freezeContext` and `freezeData`, the host receives decoded copies of each answer, and a row that crosses a frame is a new array, which the host's pump measures itself.
 A value outside the codec's domain fails where it is encoded, an `undefined` optional member is refused as `round-trip-changed`, a frame `readFrame` or `roundTripRefusals` refuses fails as one `FrameRefusalError`, and an error either side throws crosses by reference.
 
@@ -1246,7 +1247,7 @@ An admitted package's engine opens through the package's own `open`, never throu
 - the engine's id and the connection's id, and the seed's id where the connection is an operator's seed;
 - for each field the declaration names, the connection's own value where it sets one, and no other field, no SSH tunnel and no agent credential;
 - the connection's TLS settings, for a mode the declaration lists;
-- core's egress decision, and core's trust material where the declaration reads it, an empty list otherwise;
+- core's egress decision, and the socket egress service of every call (`socketEgress`), through which a package resolves each host it dials, so that its socket is handed only an address core's rule admits; core's trust material where the declaration reads it, an empty list otherwise;
 - the open policy, core's pool defaults, the owner's share or the metadata session's smaller pool (C-66), and a deadline of the open's start plus the engine's connect budget (M-51);
 - the package's declared environment (M-22), which every later call of the session is given too.
 

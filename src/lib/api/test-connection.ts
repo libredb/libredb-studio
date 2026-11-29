@@ -327,8 +327,13 @@ export async function testConnection(
       // Started outside the `try` below: a host core not yet installed throws here by name, never a degraded success,
       // and before any session is built.
       const core = hostCore();
-      const { session, env } = held.form === "provider" ? providerMonitoringTarget(held.provider) : held;
-      const reading = readSessionHealthWithin(core, session, contextOn(now + budget, deadline, env), route);
+      const { session, env, socketEgress } = held.form === "provider" ? providerMonitoringTarget(held.provider) : held;
+      const reading = readSessionHealthWithin(
+        core,
+        session,
+        contextOn(now + budget, deadline, env, socketEgress),
+        route,
+      );
       let health: HealthWithin;
       try {
         health = await reading;
@@ -370,7 +375,7 @@ export async function testConnection(
         if (deadline.aborted) void connecting.then(close, close);
         else await close();
       } else if (opened?.form === "session") {
-        const outcome = await teardownContractSession(opened.session, opened.env);
+        const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress);
         if (outcome.close !== "done") {
           logger.warn("Test Connection's session of a provider package did not close", {
             route,

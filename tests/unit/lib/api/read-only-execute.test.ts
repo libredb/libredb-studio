@@ -27,6 +27,7 @@ import { errorCode, errorKind, errorOutcome } from "@/lib/db/error-record";
 import { type CachedSession, clearProviderCache, getOrCreateReadOnlyStatementSession } from "@/lib/db/factory";
 import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { encodeValue } from "@libredb/provider-sdk/values";
 import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
@@ -709,6 +710,10 @@ describe("a provider package's read-only statement session", () => {
       },
     ]);
     expect(() => seen[0]?.ctx.env.get("PATH")).toThrow();
+    // The session's socket egress service, the one its open was handed, by reference.
+    const opened = openedSession(entry.opened);
+    expect(typeof opened.socketEgress.lookup).toBe("function");
+    expect(seen[0]?.ctx.socketEgress).toBe(opened.socketEgress);
     // The entry counted the call while it ran, and not after.
     expect([seen[0]?.running, entry.running]).toEqual([1, 0]);
 

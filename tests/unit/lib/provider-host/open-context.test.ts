@@ -9,16 +9,20 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { DEFAULT_CONNECT_BUDGET_MS, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
+import type { LookupAddress } from "node:dns";
+import type { LookupFunction } from "node:net";
+import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
+import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
 import { LITERAL_SEED_FILE } from "@/lib/types";
+import { setEgressFlag } from "../../../helpers/egress-flag";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
 
 /** The engine of `id` composed from the minimal manifest changed by `edit`, as the server catalog holds it. */
@@ -59,9 +63,30 @@ function refusalOf(build: () => unknown): DatabaseConfigError {
 
 const signal = new AbortController().signal;
 const ENV_SET = `ACME_OC_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+const flagBefore = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 afterAll(() => {
   delete process.env[ENV_SET];
+  setEgressFlag(flagBefore);
 });
+
+/** The error `service.lookup(host)` throws before any lookup is answered. */
+function thrownAt(service: SocketEgress, host: string): unknown {
+  try {
+    service.lookup(host);
+  } catch (error) {
+    return error;
+  }
+  throw new Error(`expected the lookup of ${host} to be refused`);
+}
+
+/** What `lookup` hands the socket for `host`, asked as Node's socket asks with `all: true`: its error or its answers. */
+function answerOf(lookup: LookupFunction, host: string): Promise<{ error: unknown; addresses: LookupAddress[] }> {
+  return new Promise((resolve) => {
+    lookup(host, { all: true }, (error, addresses) => {
+      resolve({ error, addresses: Array.isArray(addresses) ? addresses : [] });
+    });
+  });
+}
 
 describe("the open context of a provider package's engine", () => {
   test("the open context carries the deadline, the connect budget and only the fields the declaration admits", () => {
@@ -101,6 +126,7 @@ describe("the open context of a provider package's engine", () => {
         "policy",
         "pool",
         "signal",
+        "socketEgress",
         "tls",
         "trust",
       ].sort(),
@@ -328,5 +354,47 @@ describe("the seed id a package's open is handed", () => {
       expect(Object.hasOwn(ctx, "seedId")).toBe(false);
       expect(ctx.connectionId).toBe(id);
     }
+  });
+});
+
+describe("the socket egress service of a package's open", () => {
+  test("the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error", async () => {
+    const openUnder = (flag: string | undefined) => {
+      setEgressFlag(flag);
+      return packageOpenContext({
+        connection: connectionOf(plain),
+        engine: plain,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    };
+    const refusedAs = (error: unknown, sentence: string) => {
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect((error as Error).message).toBe(sentence);
+      expect(errorOutcome(error)).toBe("not-sent");
+    };
+
+    const blocking = openUnder("true");
+    const service = blocking.socketEgress as SocketEgress;
+    expect(blocking.egress).toEqual({ blocksPrivateHosts: true, source: "set" });
+    expect(Object.isFrozen(service)).toBe(true);
+    refusedAs(thrownAt(service, "127.0.0.1"), BLOCKED_HOST);
+    refusedAs(thrownAt(service, "10.0.0.1"), BLOCKED_HOST);
+    // The guard's sentence wins where both rules refuse, as for a legacy dial.
+    refusedAs(thrownAt(service, "169.254.169.254"), BLOCKED_HOST);
+    // A name is checked at its DNS answer, which the socket receives as the lookup's error.
+    const named = await answerOf(service.lookup("localhost"), "localhost");
+    refusedAs(named.error, BLOCKED_HOST);
+    expect(named.addresses).toEqual([]);
+
+    const allowing = openUnder(undefined).socketEgress as SocketEgress;
+    refusedAs(thrownAt(allowing, "169.254.169.254"), LINK_LOCAL_HOST);
+    refusedAs(thrownAt(allowing, "fe80::1%lo"), LINK_LOCAL_HOST);
+    expect(typeof allowing.lookup("127.0.0.1")).toBe("function");
+    const loopback = await answerOf(allowing.lookup("localhost"), "localhost");
+    expect(loopback.error).toBeNull();
+    expect(loopback.addresses.length).toBeGreaterThan(0);
+    for (const { address } of loopback.addresses) expect(["127.0.0.1", "::1"]).toContain(address);
   });
 });

@@ -24,6 +24,7 @@ import {
   PAGE_MAX_BYTES,
   type ResultSource,
   rowsSource,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS, executeViews } from "@/lib/api/editor-query";
 import {
@@ -460,7 +461,7 @@ describe("openEditorScript", () => {
 
   test("each unit of a script on a package entry's console target is one host core execute on the session itself with the request's run id and scope, counted on the entry, and the scope is ended once through the session's console.endScope under its declared environment", async () => {
     const queryId = marker();
-    const { entry, session, env, seen, ends } = packageScriptEntry();
+    const { entry, session, env, socketEgress, seen, ends } = packageScriptEntry();
     const target = entryConsoleTarget(entry, PACKAGE_CONNECTION);
     const script = scriptOf("SELECT 1; SELECT 2", { queryId, options: { limit: 1 } });
 
@@ -478,6 +479,7 @@ describe("openEditorScript", () => {
     // Each unit is counted on the entry while its call runs, under the session's declared environment.
     expect(seen.map((call) => call.running)).toEqual([1, 1]);
     expect(seen.map((call) => call.ctx.env === env)).toEqual([true, true]);
+    expect(seen.map((call) => call.ctx.socketEgress === socketEgress)).toEqual([true, true]);
     expect(outcomes).toEqual([
       { kind: "answered", value: { rows: [{ n: 1 }, { n: 2 }], fields: ["n"], rowCount: 2, executionTime: 6 } },
       { kind: "answered", value: { rows: [{ n: 1 }], fields: ["n"], rowCount: 1, executionTime: 6 } },
@@ -487,6 +489,7 @@ describe("openEditorScript", () => {
     expect(ends.map((end) => [end.request, end.ctx.env === env, end.running])).toEqual([
       [{ scope: scope as string }, true, 1],
     ]);
+    expect(ends.map((end) => end.ctx.socketEgress === socketEgress)).toEqual([true]);
     expect(entry.running).toBe(0);
     expect(session.cancel).not.toHaveBeenCalled();
   });
@@ -504,6 +507,7 @@ function packageScriptEntry(execute?: (request: ExecuteRequest) => Promise<Execu
   const seen: { request: ExecuteRequest; ctx: CallContext; running: number }[] = [];
   const ends: { request: EndScopeRequest; ctx: CallContext; running: number }[] = [];
   const env = envReader([], () => undefined);
+  const socketEgress: SocketEgress = { lookup: () => () => undefined };
   const session = {
     calls: {
       console: {
@@ -534,12 +538,12 @@ function packageScriptEntry(execute?: (request: ExecuteRequest) => Promise<Execu
     },
   } satisfies ConsoleSession;
   const entry = {
-    opened: { form: "session", session, env },
+    opened: { form: "session", session, env, socketEgress },
     engine: { grants: { ownWords: "scrubbed" } },
     running: 0,
     lastUsed: 0,
   } as unknown as CachedSession;
-  return { entry, session, env, seen, ends };
+  return { entry, session, env, socketEgress, seen, ends };
 }
 
 describe("a script unit's wait", () => {

@@ -131,7 +131,7 @@ export function providerMaintenance(
     return {
       session,
       view,
-      ctx: callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env),
+      ctx: callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress),
       after: maintenanceLate(route, facet),
     };
   }

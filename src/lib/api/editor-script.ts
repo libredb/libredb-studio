@@ -209,7 +209,7 @@ async function runScriptUnit<T>(
     form,
     target,
     request,
-    callContext(executeDeadlineFor(timeout, now), script.signal, target.env),
+    callContext(executeDeadlineFor(timeout, now), script.signal, target.env, target.socketEgress),
     hostPorts(route, form.cancelSent),
     build,
   );
@@ -314,7 +314,7 @@ async function runTransactionUnit<T>(
     form,
     target,
     request,
-    callContext(executeDeadlineFor(timeout, now), run.signal, target.env),
+    callContext(executeDeadlineFor(timeout, now), run.signal, target.env, target.socketEgress),
     hostPorts(run.route),
     build,
   );

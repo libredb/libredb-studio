@@ -1,6 +1,7 @@
 /**
  * What a caller facade of the provider host core runs its calls on: a session target (`SessionTarget`), the session,
- * the environment every call of it is given, its statement timeout and the run marks of the cache entry it lives in.
+ * the environment and, for a provider package's session, the socket egress service every call of it is given, its
+ * statement timeout and the run marks of the cache entry it lives in.
  *
  * Every builder of a legacy provider's session target lives here, the object tree's (`providerTreeTarget`), the object
  * source's (`providerSourceTarget`), the monitoring and health reads' (`providerMonitoringTarget`), the maintenance
@@ -50,6 +51,7 @@ import {
   PAGE_MAX_BYTES,
   type PageBound,
   type PumpLimits,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import { encodeValue } from "@libredb/provider-sdk/values";
@@ -107,6 +109,11 @@ export interface SessionTarget<Session> {
   readonly session: Session;
   /** The environment every call's context carries: none for a legacy provider, the declared one for a package's. */
   readonly env: EnvReader;
+  /**
+   * The socket egress service every call's context carries, by reference: a provider package's session's, the one its
+   * open was handed; absent for a legacy provider, which dials by the decision of its own build.
+   */
+  readonly socketEgress?: SocketEgress;
   /**
    * The statement timeout a call's deadline is taken from, the connection's own or Studio's default, read when a call
    * takes its deadline from it; a facade whose caller holds a deadline of its own reads none.
@@ -509,8 +516,9 @@ const NO_PLAN = Object.freeze({ supportsExplain: false });
 
 /**
  * The console target of `entry`, an entry of the provider factory's caches for `connection`, by its form: a legacy
- * provider's through `providerConsoleTarget`; a provider package's session with its declared environment, the
- * connection's own statement timeout or Studio's default, the marks of each call on the entry, its statements, the
+ * provider's through `providerConsoleTarget`; a provider package's session with its declared environment and the
+ * socket egress service of its open, the connection's own statement timeout or Studio's default, the marks of each
+ * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
  * package its own words (`packageWarningsByGrant`), and no plan.
@@ -522,6 +530,7 @@ export function entryConsoleTarget(entry: CachedSession, connection: EngineConne
   return {
     session,
     env: opened.env,
+    socketEgress: opened.socketEgress,
     timeout: () => connection.queryTimeout ?? DEFAULT_QUERY_TIMEOUT,
     ...entryMarks(entry),
     statement: (run) => packageStatement(entry, session, run),
@@ -583,7 +592,7 @@ export function entryReadOnlyTarget(
     form: "session",
     engine: entry.engine,
     scrub,
-    ...packageTarget(entry, opened.session, opened.env, connection),
+    ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),
   };
 }
 
@@ -621,7 +630,10 @@ export function providerSourceTarget(provider: DatabaseProvider): SessionTarget<
 export function entryTreeTarget(entry: CachedSession, connection: EngineConnection): TreeTarget {
   const { opened } = entry;
   if (opened.form === "provider") return providerTreeTarget(opened.provider);
-  return { ...packageTarget(entry, opened.session, opened.env, connection), wholeServer: () => null };
+  return {
+    ...packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection),
+    wholeServer: () => null,
+  };
 }
 
 /**
@@ -633,22 +645,29 @@ export function entryTreeTarget(entry: CachedSession, connection: EngineConnecti
 export function entrySourceTarget(entry: CachedSession, connection: EngineConnection): SessionTarget<ObjectsSession> {
   const { opened } = entry;
   if (opened.form === "provider") return providerSourceTarget(opened.provider);
-  return packageTarget(entry, opened.session, opened.env, connection);
+  return packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection);
 }
 
 /**
  * The target of a provider package's `session` held by `entry`, the one the tree, source, monitoring and maintenance
  * targets of an entry build on (`entryTreeTarget`, `entrySourceTarget`, `entryMonitoringTarget`,
- * `packageMaintenanceOpening`): its declared environment `env`, the connection's own statement timeout or Studio's
- * default, and the marks of each call on the entry.
+ * `packageMaintenanceOpening`): its declared environment `env` and the socket egress service of its open
+ * `socketEgress`, the connection's own statement timeout or Studio's default, and the marks of each call on the entry.
  */
 function packageTarget<Session>(
   entry: CachedSession,
   session: Session,
   env: EnvReader,
+  socketEgress: SocketEgress,
   connection: EngineConnection,
 ): SessionTarget<Session> {
-  return { session, env, timeout: () => connection.queryTimeout ?? DEFAULT_QUERY_TIMEOUT, ...entryMarks(entry) };
+  return {
+    session,
+    env,
+    socketEgress,
+    timeout: () => connection.queryTimeout ?? DEFAULT_QUERY_TIMEOUT,
+    ...entryMarks(entry),
+  };
 }
 
 /**
@@ -735,7 +754,10 @@ export function entryMonitoringTarget(entry: CachedSession, connection: EngineCo
   const { opened } = entry;
   if (opened.form === "provider") return providerMonitoringTarget(opened.provider);
   const { session } = opened;
-  return { ...packageTarget(entry, session, opened.env, connection), accepted: () => acceptedOf(session) };
+  return {
+    ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
+    accepted: () => acceptedOf(session),
+  };
 }
 
 /**
@@ -764,7 +786,7 @@ export function packageMaintenanceOpening(
   return {
     accepted: () => acceptedOf(session),
     target: async () => ({
-      ...packageTarget(entry, session, opened.env, connection),
+      ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
       maintenance: () => session.maintenance,
       engineUser: () => opened.engineUser,
     }),

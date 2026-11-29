@@ -7,6 +7,7 @@ import {
   deadlineSignal,
   type EndScopeAnswer,
   type EnvReader,
+  type SocketEgress,
   envReader,
   type ExecuteRequest,
   type PageBound,
@@ -281,15 +282,30 @@ export function hostPorts(route: string, cancelSent: () => boolean = () => false
 /**
  * A call's context on a wait the caller already holds: `deadline`, and `signal` itself, by reference, so a caller that
  * holds a deadline signal of its own keeps one deadline and no second timer races it. `env` is the environment the
- * session's calls are given: none for a legacy provider, the declared one for a provider package's session.
+ * session's calls are given: none for a legacy provider, the declared one for a provider package's session; and
+ * `socketEgress`, by reference where it is given, the socket egress service of a provider package's session, which a
+ * legacy provider's calls carry none of.
  */
-export function contextOn(deadline: number, signal: AbortSignal, env: EnvReader = NO_ENVIRONMENT): CallContext {
-  return { deadline, signal, env };
+export function contextOn(
+  deadline: number,
+  signal: AbortSignal,
+  env: EnvReader = NO_ENVIRONMENT,
+  socketEgress?: SocketEgress,
+): CallContext {
+  return { deadline, signal, env, ...(socketEgress !== undefined && { socketEgress }) };
 }
 
-/** A call's context: `deadline`, and a signal that aborts at it or when `caller` aborts first; `env` as `contextOn`. */
-export function callContext(deadline: number, caller: AbortSignal, env: EnvReader = NO_ENVIRONMENT): CallContext {
-  return contextOn(deadline, deadlineSignal(deadline, caller), env);
+/**
+ * A call's context: `deadline`, and a signal that aborts at it or when `caller` aborts first; `env` and `socketEgress`
+ * as `contextOn`.
+ */
+export function callContext(
+  deadline: number,
+  caller: AbortSignal,
+  env: EnvReader = NO_ENVIRONMENT,
+  socketEgress?: SocketEgress,
+): CallContext {
+  return contextOn(deadline, deadlineSignal(deadline, caller), env, socketEgress);
 }
 
 /*
@@ -485,7 +501,7 @@ export function lateScopeEnd(route: string): (failure: unknown) => void {
 
 /**
  * Ends `scope` on `session` through the host core's endScope call, under a cleanup context of its own with `env`, the
- * environment the session's calls are given.
+ * environment the session's calls are given, and `socketEgress`, its socket egress service where it has one.
  */
 function endScopeRecord(
   core: HostCore,
@@ -493,8 +509,9 @@ function endScopeRecord(
   scope: string,
   route: string,
   env: EnvReader = NO_ENVIRONMENT,
+  socketEgress?: SocketEgress,
 ): Promise<EndScopeRecord> {
-  return core.endScopeCall(session, { scope }, cleanupContext(env), { late: lateScopeEnd(route) });
+  return core.endScopeCall(session, { scope }, cleanupContext(env, socketEgress), { late: lateScopeEnd(route) });
 }
 
 /**
@@ -512,7 +529,8 @@ function endedScope(record: EndScopeRecord, caller: AbortSignal): EndScopeAnswer
 
 /**
  * Ends the run's `scope`, when it has one, and answers the outcome; see `endedScope` for what it throws. `env` is the
- * environment the session's calls are given, a provider package's declared one for its session.
+ * environment the session's calls are given, a provider package's declared one for its session, and `socketEgress` its
+ * socket egress service where it has one.
  */
 async function endRunScope(
   core: HostCore,
@@ -520,9 +538,10 @@ async function endRunScope(
   scope: string | undefined,
   run: Pick<EditorQueryRun, "route" | "signal">,
   env: EnvReader = NO_ENVIRONMENT,
+  socketEgress?: SocketEgress,
 ): Promise<EndScopeAnswer["openTransaction"]> {
   if (scope === undefined) return "none";
-  return endedScope(await endScopeRecord(core, session, scope, run.route, env), run.signal);
+  return endedScope(await endScopeRecord(core, session, scope, run.route, env, socketEgress), run.signal);
 }
 
 /**
@@ -651,7 +670,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
   const deadline = executeDeadlineFor(timeout, Date.now());
   const views = executeViewsFor(timeout, run.signal);
   const scope = checkConsoleFacet(form.session.calls, "endScope").length === 0 ? newQueryCallScope() : undefined;
-  const end = () => endRunScope(core, form.session, scope, run, target.env);
+  const end = () => endRunScope(core, form.session, scope, run, target.env, target.socketEgress);
   const request: ExecuteRequest = {
     statement: run.statement,
     page: form.page,
@@ -666,7 +685,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
       record = await core.executeCall(
         form.session,
         request,
-        callContext(deadline, run.signal, target.env),
+        callContext(deadline, run.signal, target.env, target.socketEgress),
         form.pumpLimits,
         hostPorts(run.route, form.cancelSent),
       );
@@ -721,7 +740,7 @@ export async function cancelEditorRun(
     record = await core.cancelCall(
       target.session,
       { runId: queryId },
-      callContext(Date.now() + CLEANUP_DEADLINE_MS, caller, target.env),
+      callContext(Date.now() + CLEANUP_DEADLINE_MS, caller, target.env, target.socketEgress),
       hostPorts(route),
     );
   } finally {
@@ -755,7 +774,7 @@ export async function endEditorScope(
   target.started();
   let record: EndScopeRecord | undefined;
   try {
-    record = await endScopeRecord(core, target.session, scope, route, target.env);
+    record = await endScopeRecord(core, target.session, scope, route, target.env, target.socketEgress);
   } finally {
     target.ended(record);
   }

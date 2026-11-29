@@ -24,9 +24,11 @@ import {
   CLEANUP_DEADLINE_MS,
   DEFAULT_CONNECT_BUDGET_MS,
   type OpenContext,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { boundedChild } from "../helpers/bounded-node-child";
+import { setEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
@@ -62,6 +64,7 @@ const {
 } = await import("@/lib/db/errors");
 const { errorKind, errorOutcome } = await import("@/lib/db/error-record");
 const { openDeadlineSentence } = await import("@/lib/db/connect-budget");
+const { LINK_LOCAL_HOST } = await import("@/lib/db/http/egress-policy");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { HostDefectError, refusalError } = await import("@/lib/provider-host/access");
 const { logger } = await import("@/lib/logger");
@@ -380,6 +383,48 @@ describe("the sessions of a provider package's engine", () => {
       expect(() => ctx.env.get("PATH")).toThrow();
       // The run was counted while its call ran, so the idle sweep kept the session, and is not counted after it.
       expect([running, cached.running]).toEqual([1, 0]);
+    }
+  });
+
+  test("every call of a package session is handed core's egress service built from the process's decision", async () => {
+    const flagBefore = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
+    setEgressFlag(undefined);
+    try {
+      // The caches hold no other session, so the one close the shutdown runs is this session's.
+      await factory.clearProviderCache();
+      const hooks = record(BARE);
+      const connection = connectionOf(BARE);
+      const cached = await factory.getOrCreateEditorSession(connection, engineOf(BARE), ADMIN);
+      const [openCtx] = argsOf(hooks, "open") as [OpenContext];
+      const service = openCtx.socketEgress as SocketEgress;
+      expect(openedSession(cached.opened).socketEgress).toBe(service);
+
+      await runEditorQuery(entryConsoleTarget(cached, connection), {
+        statement: "list",
+        options: { limit: 2 },
+        signal: new AbortController().signal,
+        route: "test",
+        scrub: providerTextScrub(connection as never, "any"),
+      });
+      expect(await closeAtShutdown()).toEqual([]);
+      expect(names(hooks)).toEqual(["open", "execute", "close"]);
+      const executeCtx = argsOf(hooks, "execute")[2] as CallContext;
+      const closeCtx = argsOf(hooks, "close")[1] as CallContext;
+      expect(executeCtx.socketEgress).toBe(service);
+      expect(closeCtx.socketEgress).toBe(service);
+
+      // Built from the process's decision: core's link-local refusal, core's sentence, not-sent.
+      let refused: unknown;
+      try {
+        service.lookup("169.254.169.254");
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect((refused as Error).message).toBe(LINK_LOCAL_HOST);
+      expect(errorOutcome(refused)).toBe("not-sent");
+    } finally {
+      setEgressFlag(flagBefore);
     }
   });
 
@@ -897,7 +942,7 @@ const child = boundedChild({
   runCase: async (deps: { teardownContractSession: (...args: unknown[]) => Promise<unknown> }) => {
     const env = { get: () => undefined };
     const session = { close: () => new Promise<void>(() => {}) };
-    return deps.teardownContractSession(session, env, { rollbackMs: 50, closeMs: 100 });
+    return deps.teardownContractSession(session, env, undefined, { rollbackMs: 50, closeMs: 100 });
   },
   heapLimitMiB: 128,
   timeoutMs: 3_000,

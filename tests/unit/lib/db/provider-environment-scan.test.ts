@@ -22,7 +22,7 @@ const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // The one ordered open check is core and runs before every session of every engine opens:
 // `src/lib/db/open-check.ts` takes the egress decision among its checks, so an invalid setting is refused before
 // anything is opened, and `src/lib/provider-host/open-context.ts` hands the decision to the package's `open` in its open
-// context (docs/providers/CONTRACT.md, clause C-109).
+// context, with the socket egress service built from it (docs/providers/CONTRACT.md, clause C-109).
 const OPEN_CHECK = "src/lib/db/open-check.ts";
 const PACKAGE_OPEN_CONTEXT = "src/lib/provider-host/open-context.ts";
 const PACKAGES = "packages/";
