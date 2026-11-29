@@ -949,6 +949,8 @@ The `libredb-studio` command of Homebrew, the Linux packages and Windows refuses
 The directory must be absolute, and holds each package as `<name>/<version>/` or `@<scope>/<name>/<version>/`.
 The command writes the lock through a temporary file in the directory and a rename, prints `Wrote <directory>/providers.lock.json` and one line per package with its name, version and digest, and exits 0.
 The same directory always gives the same bytes.
+With `--grants <absolute file>`, a JSON list of grant rows each keyed by a package's name, version and digest and an engine, the command writes each row's grants into its package's entry (docs/providers/CONTRACT.md, M-84), and refuses by name a row for a package the directory does not hold, for another version or digest of one, or for an engine it does not serve.
+A lock written without `--grants` carries no grant, and Studio names at boot each claim an operator's grant loosens.
 
 It writes nothing and exits 1 when it refuses the directory, printing every refusal on stderr, each naming its entry, then `providers:lock wrote nothing`:
 
@@ -972,6 +974,7 @@ Studio's bundled providers directory holds the provider packages a distribution 
 Each payload `scripts/build-standalone-payload.sh` builds holds it as `providers/`, beside `server.js` and `seed-assets/`.
 Which packages it holds is the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json), a JSON object whose one key, `packages`, names provider packages of the repository by their directory, such as `packages/provider-<name>`, and the bundled lock holds one entry for each package it names.
 `scripts/bundled-providers.ts --out <absolute directory>` packs the listed packages with the pack step into an empty directory outside the repository and writes its lock with the lock command, so the bundled lock is written as an operator's is.
+It passes the lock command [`distribution/provider-grants.json`](../distribution/provider-grants.json) with `--grants`, LibreDB's reviewed grants of the listed packages, so the bundled lock carries each package's grants in its entry, and a reviewed grant for another version or digest of a package fails the step by name.
 The server reads the directory from `LIBREDB_BUNDLED_PROVIDERS_DIR`, which is Studio's own, set by a launcher, and not an operator setting.
 Every launcher sets it to its payload's `providers/` as an absolute path: `bin/studio.js` for npx, `/usr/bin/libredb-studio` of the .deb, .rpm and AUR packages, the Homebrew wrapper, the snap's launcher, `libredb-studio.exe` of the Windows zip that winget, Chocolatey and Scoop install, and the desktop shell that the AppImage, the GUI Debian package and FlatPark run.
 Each of them refuses a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the environment it starts in, the empty value included, by one sentence naming it, before a server starts: with exit code 1, and in the desktop shell's failure report.
