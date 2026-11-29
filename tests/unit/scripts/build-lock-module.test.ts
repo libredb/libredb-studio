@@ -77,6 +77,14 @@ describe("the lock command's module", () => {
     expect(namedEngineIds(fs.readFileSync(control.outfile, "utf8")).length).toBeGreaterThan(0);
   });
 
+  test("the lock module bundles the grant row schema and reader and never the committed register", () => {
+    const register = built.inputs.filter((input) => input.startsWith("packages/grant-register/"));
+    expect(register).toContain("packages/grant-register/src/parse.ts");
+    expect(register).toContain("packages/grant-register/src/register.schema.json");
+    expect(register).not.toContain("packages/grant-register/src/register.json");
+    expect(register).not.toContain("packages/grant-register/src/index.ts");
+  });
+
   test("the built lock module begins with acorn's license text as the installed package states it", () => {
     const acorn = path.join(REPOSITORY_ROOT, "node_modules", "acorn");
     const license = fs.readFileSync(path.join(acorn, "LICENSE"), "utf8");

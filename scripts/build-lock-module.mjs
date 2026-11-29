@@ -9,9 +9,11 @@
  * stage runs it after `next build`. It makes one esbuild call: the entry is esbuild's `stdin` entry
  * `export { main, USAGE } from "./scripts/providers-lock.ts";`, so the script's `#!/usr/bin/env bun` line, which
  * esbuild keeps at the top of an entry file, stays out of the module, and the module exports only `main` and
- * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths` and acorn
- * included, for `platform: "node"`, `format: "esm"` and `target: "node24"`, the package's `engines.node` floor, with no
- * minification and no source map, so the shipped text is the text read.
+ * `USAGE`. It bundles every module the command reaches, `@/` imports through tsconfig.json's `paths`, acorn and the
+ * grant register's reader and schema (`@libredb/grant-register/parse`, a workspace package resolved through its link to
+ * packages/grant-register, so no input of it is under node_modules) included, for `platform: "node"`,
+ * `format: "esm"` and `target: "node24"`, the package's `engines.node` floor, with no minification and no source map,
+ * so the shipped text is the text read.
  *
  * acorn's MIT license asks that its notice travel with every copy, so the module begins with a comment holding the
  * license text of the installed acorn, read from `node_modules/acorn/LICENSE` at build time; the build fails naming

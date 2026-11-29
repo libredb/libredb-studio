@@ -31,9 +31,9 @@
  * `require` read without a call, `process.getBuiltinModule` and code built at run time by `new Function` or `eval`. The
  * command records and judges C-114; Studio's admission judges the record (src/lib/provider-host/admission.ts and
  * src/lib/provider-host/provider-closure.ts) and does not repeat C-114, since the lock's digest pins every file the
- * command judged. The command runs the same under Node.js and Bun: it imports acorn, Node.js built-ins and, through the
- * lock's format, the grant register's reader and schema (`@libredb/grant-register/parse`), and `main` is exported for a
- * caller that runs it under Node.js.
+ * command judged. The command runs the same under Node.js and Bun: it imports acorn, Node.js built-ins and the grant
+ * register's reader and schema (`@libredb/grant-register/parse`), itself and through the lock's format, and `main` is
+ * exported for a caller that runs it under Node.js.
  *
  * The digest and the identity are computed by the artifact functions Studio's own lock read uses
  * (src/lib/provider-host/provider-artifact.ts), so a lock this command writes is read unchanged, and a later edit to a
@@ -68,20 +68,33 @@
  * named or raised, so a failed lock leaves no file of its own in the directory, and a failed removal is raised. On
  * Windows a read-only or in-use `providers.lock.json` fails the rename with `EPERM`, named the same way.
  *
- * The directory must be absolute on every channel: `bun run` runs the script from the repository root and an image
- * runs it in a container whose working directory is not the operator's, so a relative path would not be the one
- * typed. Any other argument prints the usage; exit 2.
+ * `--grants <file>` writes the operator's grants into the lock (clause M-84): the file is a JSON list of grant register
+ * package rows, the register's own format, each keyed by a package's name, version and digest and an engine, and each
+ * row becomes a grant of its package's entry. The file is read up to one byte past the lock's byte cap, as strict
+ * UTF-8 JSON; a legacy row is refused by its index, and every other row is read by the register's own reader
+ * (`registerRefusals` and `parseGrantRegister` of `@libredb/grant-register/parse`), its refusals named by rule and
+ * pointer. A row whose package the directory does not hold, at another version or digest than the directory's, or for
+ * an engine its entry does not serve, is refused by its index, package, version and engine, and which of them differs.
+ * Each of these is a refusal like the directory's, printed after them, so nothing is written. The command never reads
+ * the lock it replaces, so a lock run without `--grants` writes no grant.
+ *
+ * The directory and the grants file must be absolute on every channel: `bun run` runs the script from the repository
+ * root and an image runs it in a container whose working directory is not the operator's, so a relative path would not
+ * be the one typed. Each flag is given once, in either order, as `--flag <value>` or `--flag=<value>`. Any other
+ * argument prints the usage; exit 2.
  *
  * The command ships on three channels, one source: the npm package's launcher (bin/studio.js) and each image's
  * `libredb-studio` wrapper (docker/libredb-studio.mjs) import the Node.js module `build:lib` and the images' builder
  * stage build from this file (scripts/build-lock-module.mjs) and run it through its exported `main`, never as a program
  * of its own under Node.js; a checkout of Studio runs this file under Bun.
  *
- * Run: libredb-studio providers lock --dir <absolute directory> (npx @libredb/studio providers lock ... from npm, the
- * `libredb-studio` command in an image), or bun run providers:lock -- --dir <absolute directory> in a checkout
+ * Run: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>] (npx @libredb/studio
+ * providers lock ... from npm, the `libredb-studio` command in an image), or bun run providers:lock -- --dir <absolute
+ * directory> [--grants <absolute file>] in a checkout
  */
 import * as fs from "node:fs";
 import path from "node:path";
+import { parseGrantRegister, type RegisterPackageRow, registerRefusals } from "@libredb/grant-register/parse";
 import { type AnyNode, type Comment, parse } from "acorn";
 import {
   type ArtifactFile,
@@ -104,6 +117,7 @@ import {
   LOCK_IMPORT_CAP,
   type ImportKind,
   type LockEntry,
+  type LockGrant,
   type ModuleImport,
   PACKAGE_NAME_FORM,
   PACKAGE_VERSION_FORM,
@@ -114,8 +128,8 @@ import {
 
 /** The usage every channel prints: the command an operator runs, and the form a checkout of Studio runs. */
 export const USAGE = [
-  "Usage: libredb-studio providers lock --dir <absolute directory>",
-  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory>)",
+  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory> [--grants <absolute file>])",
 ].join("\n");
 const PREFIX = "providers:lock";
 
@@ -128,6 +142,36 @@ export function directoryArgument(argv: readonly string[]): string | null {
         ? argv[0].slice("--dir=".length)
         : undefined;
   return value !== undefined && path.isAbsolute(value) ? value : null;
+}
+
+/** What the lock command's arguments name: the providers directory, and the operator's grants file or null. */
+export interface LockArguments {
+  readonly directory: string;
+  readonly grants: string | null;
+}
+
+/**
+ * The directory and the grants file the arguments name, or null when they are not one absolute `--dir` and at most one
+ * absolute `--grants`, in either order, each as `--flag <value>` or `--flag=<value>`.
+ */
+export function lockArguments(argv: readonly string[]): LockArguments | null {
+  const values = new Map<string, string>();
+  for (let index = 0; index < argv.length; index += 1) {
+    const argument = argv[index] as string;
+    const flag = ["--dir", "--grants"].find((name) => argument === name || argument.startsWith(`${name}=`));
+    if (flag === undefined || values.has(flag)) return null;
+    let value: string | undefined;
+    if (argument === flag) {
+      index += 1;
+      value = argv[index];
+    } else {
+      value = argument.slice(flag.length + 1);
+    }
+    if (value === undefined || !path.isAbsolute(value)) return null;
+    values.set(flag, value);
+  }
+  const directory = values.get("--dir");
+  return directory === undefined ? null : { directory, grants: values.get("--grants") ?? null };
 }
 
 /** Whether `value` is a string of `form`. */
@@ -595,8 +639,118 @@ function refuseTemporaryExists(temporary: string): number {
   return 1;
 }
 
-/** Writes the lock of `directory`; the exit code. */
-function writeLock(directory: string): number {
+/** Whether `value` is a JSON object, not an array. */
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The package rows of the operator's grants file `file`, or the sentences of its refusal, each naming the file: one
+ * that does not exist, is over the lock's byte cap, is not UTF-8 or is not JSON; a legacy row, each by its index, before
+ * the register's reader runs, so the sentence is about the file rather than about Studio's legacy adapter; then every
+ * refusal of the register's reader (`registerRefusals`, with no legacy engine served), by rule and pointer. The file is
+ * read up to one byte past the cap, never whole.
+ */
+function readGrantsFile(
+  file: string,
+): { readonly rows: readonly RegisterPackageRow[] } | { readonly refusals: string[] } {
+  const refuse = (sentences: readonly string[]) => ({
+    refusals: sentences.map((sentence) => `${PREFIX}: ${file}: ${sentence}`),
+  });
+  let descriptor: number;
+  try {
+    descriptor = fs.openSync(file, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    return refuse(["the grants file does not exist"]);
+  }
+  const buffer = Buffer.alloc(LOCK_BYTE_CAP + 1);
+  let length = 0;
+  try {
+    while (length < buffer.length) {
+      const read = fs.readSync(descriptor, buffer, length, buffer.length - length, null);
+      if (read === 0) break;
+      length += read;
+    }
+  } finally {
+    fs.closeSync(descriptor);
+  }
+  if (length > LOCK_BYTE_CAP) return refuse([`the grants file is over its byte limit of ${LOCK_BYTE_CAP} bytes`]);
+  let text: string;
+  try {
+    text = STRICT_UTF8.decode(buffer.subarray(0, length));
+  } catch {
+    return refuse(["the grants file is not UTF-8"]);
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return refuse(["the grants file is not JSON"]);
+  }
+  if (Array.isArray(value)) {
+    const legacy = value.flatMap((row: unknown, index) =>
+      isObject(row) && Object.hasOwn(row, "legacy")
+        ? [`row ${index} is a legacy row, and a grants file holds package rows alone`]
+        : [],
+    );
+    if (legacy.length > 0) return refuse(legacy);
+  }
+  const refusals = registerRefusals(value, []);
+  if (refusals.length > 0) {
+    return refuse(
+      refusals.map(
+        ({ rule, pointer, sentence }) => `${rule} at ${pointer === "" ? "the top level" : pointer}: ${sentence}`,
+      ),
+    );
+  }
+  return { rows: parseGrantRegister(value, []).packageRows() };
+}
+
+/**
+ * `entries` with the grants of `rows`, read from the grants file `file`, each in the entry of its package; or a sentence
+ * for each row that names no package of the directory, another version or digest of one, or an engine its entry does
+ * not serve, by its index, package, version and engine.
+ */
+function grantedEntries(
+  file: string,
+  entries: readonly LockEntry[],
+  rows: readonly RegisterPackageRow[],
+): { readonly entries: LockEntry[] } | { readonly refusals: string[] } {
+  const refusals: string[] = [];
+  const grants = new Map<string, LockGrant[]>();
+  rows.forEach((row, index) => {
+    const { name, version, digest } = row.package;
+    const grant = `row ${index} grants ${row.engine} of ${name} ${version}`;
+    const entry = entries.find((candidate) => candidate.name === name);
+    const refusal =
+      entry === undefined
+        ? `${grant}, a package the directory does not hold`
+        : entry.version !== version
+          ? `${grant}, and the directory holds ${name} at version ${entry.version}`
+          : entry.digest !== digest
+            ? `${grant} under the digest ${digest}, and the directory's ${name} ${version} has the digest ${entry.digest}`
+            : entry.engines.includes(row.engine)
+              ? null
+              : `${grant}, an engine the package does not serve`;
+    if (refusal !== null) {
+      refusals.push(`${PREFIX}: ${file}: ${refusal}`);
+      return;
+    }
+    const reasons = row.reasons === undefined ? {} : { reasons: row.reasons };
+    grants.set(name, [...(grants.get(name) ?? []), { engine: row.engine, grants: row.grants, ...reasons }]);
+  });
+  if (refusals.length > 0) return { refusals };
+  return {
+    entries: entries.map((entry) => {
+      const granted = grants.get(entry.name);
+      return granted === undefined ? entry : { ...entry, grants: granted };
+    }),
+  };
+}
+
+/** Writes the lock of `directory`, with the grants of the grants file `grantsFile` when it is not null; the exit code. */
+function writeLock(directory: string, grantsFile: string | null): number {
   let root: string;
   try {
     root = fs.realpathSync.native(directory);
@@ -617,11 +771,21 @@ function writeLock(directory: string): number {
       `${PREFIX}: the lock would hold ${packageDirectories} entries, more than the ${LOCK_ENTRY_CAP} Studio reads`,
     );
   }
-  const entries: LockEntry[] = [];
+  let entries: LockEntry[] = [];
   for (const pkg of packages) {
     const entry = lockEntryOf(root, pkg);
     if (Array.isArray(entry)) refusals.push(...entry);
     else entries.push(entry);
+  }
+  if (grantsFile !== null) {
+    // The grants file's refusals follow the directory's; its rows are matched only against a directory read whole.
+    const read = readGrantsFile(grantsFile);
+    if ("refusals" in read) refusals.push(...read.refusals);
+    else if (refusals.length === 0) {
+      const granted = grantedEntries(grantsFile, entries, read.rows);
+      if ("refusals" in granted) refusals.push(...granted.refusals);
+      else entries = granted.entries;
+    }
   }
   if (refusals.length > 0) {
     for (const refusal of refusals) console.error(refusal);
@@ -667,12 +831,12 @@ function writeLock(directory: string): number {
 }
 
 export function main(argv: readonly string[]): number {
-  const directory = directoryArgument(argv);
-  if (directory === null) {
+  const parsed = lockArguments(argv);
+  if (parsed === null) {
     console.error(USAGE);
     return 2;
   }
-  return writeLock(directory);
+  return writeLock(parsed.directory, parsed.grants);
 }
 
 if (import.meta.main) process.exit(main(process.argv.slice(2)));

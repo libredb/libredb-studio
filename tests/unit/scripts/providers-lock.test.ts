@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import path from "node:path";
+import { LEGACY_KEY, registerRefusals } from "@libredb/grant-register/parse";
 import * as lockFormat from "@/lib/provider-host/providers-lock-format";
 import {
   LOCK_BYTE_CAP,
@@ -28,13 +29,14 @@ import {
   scratchDirectory,
   writeArtifact,
 } from "../../helpers/provider-artifacts";
+import { packageRow } from "../../helpers/package-catalog";
 import { describeIf } from "../../helpers/posix-tools";
 import { main, moduleImports } from "../../../scripts/providers-lock";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..");
 const USAGE = [
-  "Usage: libredb-studio providers lock --dir <absolute directory>",
-  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory>)",
+  "Usage: libredb-studio providers lock --dir <absolute directory> [--grants <absolute file>]",
+  "       (in a checkout of Studio: bun run providers:lock -- --dir <absolute directory> [--grants <absolute file>])",
 ].join("\n");
 const scratch = scratchDirectory("libredb-providers-lock-command-");
 let counter = 0;
@@ -123,6 +125,19 @@ function runCommand(...args: string[]): { exitCode: number | null; stdout: strin
     timeout: 60_000,
   });
   return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString() };
+}
+
+/** Writes `text` as a new grants file under the scratch root, outside every providers directory; answers its path. */
+function grantsText(text: string | Uint8Array): string {
+  counter += 1;
+  const file = path.join(scratch, `grants-${counter}.json`);
+  fs.writeFileSync(file, text);
+  return file;
+}
+
+/** Writes `rows` as a new grants file, the register's format; answers its path. */
+function grantsFile(rows: readonly unknown[]): string {
+  return grantsText(`${JSON.stringify(rows, null, 2)}\n`);
 }
 
 const FOO: FixturePackage = { name: "acme-foo", version: "1.0.0", engines: ["acmefoob", "acmefooa"] };
@@ -304,7 +319,14 @@ describe("the lock command", () => {
 
   test("the command refuses a relative or missing --dir and any other argument with its usage and exit 2", () => {
     const providers = freshProviders();
+    const grants = path.join(providers, "grants.json");
     for (const args of [
+      ["--dir", providers, "--grants", "relative/grants.json"],
+      [`--dir=${providers}`, "--grants=relative.json"],
+      ["--dir", providers, "--grants"],
+      ["--dir", providers, "--grants", grants, "--grants", grants],
+      ["--grants", grants],
+      ["--dir", providers, "--dir", providers],
       [],
       ["--dir"],
       ["--dir", "relative/providers"],
@@ -891,6 +913,113 @@ describe("the lock command", () => {
       last: 200_000,
     });
   }, 60_000);
+
+  test("the lock command writes an operator's grants for a package of the directory, and refuses one for any other", () => {
+    const providers = freshProviders();
+    writeArtifact(providers, FOO);
+    writeArtifact(providers, BAR);
+    const foo = lockEntryOf(providers, FOO);
+    const bar = lockEntryOf(providers, BAR);
+    const exposed = packageRow(foo, "acmefoob", { exposable: true });
+    const executed = { ...packageRow(foo, "acmefooa", { agentExecution: true }), reasons: { agentExecution: "read" } };
+    const file = grantsFile([exposed, executed]);
+    const lock = path.join(providers, LOCK_FILE_NAME);
+
+    const run = runCommand("--grants", file, "--dir", providers);
+    expect([run.exitCode, run.stderr]).toEqual([0, ""]);
+    const read = readProvidersLock(providers, []);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    expect(read.packages.map((pkg) => [pkg.name, pkg.verified, pkg.verified && pkg.grants])).toEqual([
+      ["@acme/bar", true, []],
+      [
+        "acme-foo",
+        true,
+        [
+          { engine: "acmefooa", grants: executed.grants, reasons: executed.reasons },
+          { engine: "acmefoob", grants: exposed.grants },
+        ],
+      ],
+    ]);
+    const written = JSON.parse(fs.readFileSync(lock, "utf8"));
+    expect([written.lockVersion, written.entries.map((entry: object) => Object.hasOwn(entry, "grants"))]).toEqual([
+      2,
+      [false, true],
+    ]);
+    // Either order and the `=` forms write the same bytes.
+    const bytes = fs.readFileSync(lock, "utf8");
+    expect(runCommand(`--dir=${providers}`, `--grants=${file}`).exitCode).toBe(0);
+    expect(fs.readFileSync(lock, "utf8")).toBe(bytes);
+    // The command never reads the lock it replaces: a lock run without --grants writes no grant.
+    expect(runCommand("--dir", providers).exitCode).toBe(0);
+    expect(fs.readFileSync(lock, "utf8")).not.toContain('"grants"');
+    fs.rmSync(lock);
+
+    const refusals: readonly [unknown, string][] = [
+      [
+        packageRow({ name: "acme-absent", version: "1.0.0", digest: foo.digest }, "acmeabsent"),
+        "row 0 grants acmeabsent of acme-absent 1.0.0, a package the directory does not hold",
+      ],
+      [
+        packageRow({ ...foo, version: "1.0.1" }, "acmefooa"),
+        "row 0 grants acmefooa of acme-foo 1.0.1, and the directory holds acme-foo at version 1.0.0",
+      ],
+      [
+        packageRow({ ...foo, digest: bar.digest }, "acmefooa"),
+        `row 0 grants acmefooa of acme-foo 1.0.0 under the digest ${bar.digest}, and the directory's acme-foo 1.0.0 has the digest ${foo.digest}`,
+      ],
+      [packageRow(foo, "acmebar"), "row 0 grants acmebar of acme-foo 1.0.0, an engine the package does not serve"],
+    ];
+    for (const [row, sentence] of refusals) {
+      const refusedFile = grantsFile([row]);
+      const refused = runCommand("--dir", providers, "--grants", refusedFile);
+      expect([refused.exitCode, refused.stdout, refused.stderr]).toEqual([
+        1,
+        "",
+        `providers:lock: ${refusedFile}: ${sentence}\nproviders:lock wrote nothing\n`,
+      ]);
+      expect(fs.readdirSync(providers).sort()).toEqual(["@acme", "acme-foo"]);
+    }
+  });
+
+  test("a grants file the register's reader refuses writes nothing", () => {
+    const providers = freshProviders();
+    writeArtifact(providers, FOO);
+    const foo = lockEntryOf(providers, FOO);
+    const row = packageRow(foo, "acmefooa");
+    const unknownMember = { ...row, grants: { ...row.grants, acmeextra: true } };
+    const commandRedaction = packageRow(foo, "acmefooa", { redaction: { kind: "command" } as never });
+    const readerLine = (value: unknown): string => {
+      const [refusal] = registerRefusals(value, []);
+      if (refusal === undefined) throw new Error("the register's reader admits the planted value");
+      return `${refusal.rule} at ${refusal.pointer}: ${refusal.sentence}`;
+    };
+    const missing = path.join(providers, "..", `absent-${counter}.json`);
+    const cases: readonly [string, (file: string) => string][] = [
+      [
+        grantsFile([row, { legacy: LEGACY_KEY, engine: "acmefooa", grants: row.grants }]),
+        () => "row 1 is a legacy row, and a grants file holds package rows alone",
+      ],
+      [grantsFile([unknownMember]), () => readerLine([unknownMember])],
+      [grantsFile([commandRedaction]), () => readerLine([commandRedaction])],
+      [grantsFile([row, row]), () => readerLine([row, row])],
+      [grantsText("{ not json"), () => "the grants file is not JSON"],
+      [grantsText(Buffer.from([0x5b, 0xff, 0x5d])), () => "the grants file is not UTF-8"],
+      [
+        grantsText(" ".repeat(LOCK_BYTE_CAP + 1)),
+        () => `the grants file is over its byte limit of ${LOCK_BYTE_CAP} bytes`,
+      ],
+      [missing, () => "the grants file does not exist"],
+    ];
+    for (const [file, sentence] of cases) {
+      const refused = runCommand("--dir", providers, "--grants", file);
+      expect([refused.exitCode, refused.stdout, refused.stderr]).toEqual([
+        1,
+        "",
+        `providers:lock: ${file}: ${sentence(file)}\nproviders:lock wrote nothing\n`,
+      ]);
+      expect(fs.readdirSync(providers)).toEqual(["acme-foo"]);
+    }
+  });
 
   test("package.json runs the command as providers:lock", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
