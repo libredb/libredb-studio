@@ -21,7 +21,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
-import { LITERAL_SEED_FILE } from "@/lib/types";
+import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
 import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
 
@@ -396,5 +396,66 @@ describe("the socket egress service of a package's open", () => {
     expect(loopback.error).toBeNull();
     expect(loopback.addresses.length).toBeGreaterThan(0);
     for (const { address } of loopback.addresses) expect(["127.0.0.1", "::1"]).toContain(address);
+  });
+});
+
+describe("the SSH tunnel a package's open runs through", () => {
+  test("a tunnelled package open is handed the local end and the far end, never the record's address as the far end", () => {
+    const tunnelPassword = randomUUID();
+    const privateKey = randomUUID();
+    const passphrase = randomUUID();
+    const bastion = `bastion-${randomUUID()}.example`;
+    const record = {
+      host: "db.internal",
+      port: 5432,
+      sshTunnel: {
+        enabled: true,
+        host: bastion,
+        port: 22,
+        username: "jump",
+        authMethod: "privateKey",
+        password: tunnelPassword,
+        privateKey,
+        passphrase,
+      },
+    };
+    const farEnd = { host: "far.example", port: 7001 };
+    // The copy core opens with, as `tunnelledConnection` in src/lib/db/factory.ts makes it: the local end as `host` and
+    // `port`, and the far end, read off the tunnel and deliberately unequal to the record's address, under the marker.
+    const tunnelled = (engine: EngineRecord) =>
+      ({
+        ...connectionOf(engine, record),
+        host: "127.0.0.1",
+        port: 40123,
+        [TUNNEL_FAR_END]: farEnd,
+      }) as EngineConnection;
+    const open = (engine: EngineRecord, connection: EngineConnection) =>
+      packageOpenContext({
+        connection,
+        engine,
+        execution: {},
+        deadline: Date.now() + packageConnectBudget(engine),
+        signal,
+      });
+
+    const ctx = open(plain, tunnelled(plain));
+    expect([ctx.connection.host, ctx.connection.port]).toEqual(["127.0.0.1", 40123]);
+    expect(ctx.tunnelFarEnd).toEqual(farEnd);
+    expect(ctx.tunnelFarEnd).not.toEqual({ host: "db.internal", port: 5432 });
+    expect(Object.isFrozen(ctx.tunnelFarEnd)).toBe(true);
+    expect(Object.hasOwn(ctx, "tunnelRoute")).toBe(false);
+    const { env: _env, signal: _signal, ...plainContext } = ctx;
+    const text = JSON.stringify(plainContext);
+    for (const secret of [tunnelPassword, privateKey, passphrase, bastion]) expect(text).not.toContain(secret);
+
+    // A declaration naming `host` and not `port` is still handed the local port, so the tunnel core opened is usable.
+    const narrowed = open(narrow, tunnelled(narrow));
+    expect([narrowed.connection.host, narrowed.connection.port]).toEqual(["127.0.0.1", 40123]);
+    expect(narrowed.tunnelFarEnd).toEqual(farEnd);
+
+    // No far end: no `tunnelFarEnd`, and no field the declaration does not name, as before.
+    const untunnelled = open(narrow, connectionOf(narrow, { host: "db.internal", port: 5432 }));
+    expect(Object.hasOwn(untunnelled, "tunnelFarEnd")).toBe(false);
+    expect(untunnelled.connection).toEqual({ host: "db.internal" });
   });
 });

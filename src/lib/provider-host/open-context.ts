@@ -11,9 +11,14 @@
  *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
  *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
- *   tunnel, no agent credential and no field the declaration does not name is handed on. A value outside the
- *   contract's value forms (a text, a finite number, a boolean, a list of texts) is refused by its field, never by its
- *   value.
+ *   tunnel configuration, no agent credential and no field the declaration does not name is handed on. A value outside
+ *   the contract's value forms (a text, a finite number, a boolean, a list of texts) is refused by its field, never by
+ *   its value. Where core opened the connection's SSH tunnel (the connection carries `TUNNEL_FAR_END`, which only
+ *   `tunnelledConnection` in src/lib/db/factory.ts sets, from the tunnel's own `remoteHost` and `remotePort`), `host`
+ *   and `port` are the tunnel's local end, the values that copy holds, handed whatever fields the declaration names,
+ *   so a tunnel core opened is always usable.
+ * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
+ *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
  *   refused by name otherwise.
  * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), and `socketEgress`, the socket egress service built
@@ -35,8 +40,8 @@
  *   (`packageConnectBudget`).
  * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
  *   beside `socketEgress`.
- * No `admittedFile`, `admittedHostPaths`, `tunnelFarEnd`, `tunnelRoute` or `timezone`: the one ordered open check
- * refuses every connection that would need one (`assertOpenable` in src/lib/db/open-check.ts, which `openEngine` in
+ * No `admittedFile`, `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses every
+ * connection that would need one, but a tunnel, which core opens and hands as above (`assertOpenable` in src/lib/db/open-check.ts, which `openEngine` in
  * ./open-engine runs before it builds this context).
  */
 import type { LookupFunction } from "node:net";
@@ -57,12 +62,19 @@ import { socketEgress } from "@/lib/db/http/egress-policy";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
-import { LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import {
+  LITERAL_SEED_FILE,
+  TUNNEL_FAR_END,
+  type TunnelFarEnd,
+  type WithLiteralSeedFile,
+  type WithTunnelFarEnd,
+} from "@/lib/types";
 import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 
 /** What `packageOpenContext` builds an open context from. */
 export interface PackageOpenRequest {
-  readonly connection: EngineConnection & WithLiteralSeedFile;
+  /** The connection, where core opened its SSH tunnel the copy `tunnelledConnection` makes (src/lib/db/factory.ts). */
+  readonly connection: EngineConnection & WithLiteralSeedFile & WithTunnelFarEnd;
   readonly engine: EngineRecord;
   /**
    * The caller's file-access posture, under governance the owner and the owner's pool size, and, for a read-only
@@ -145,11 +157,16 @@ function isFieldValue(value: unknown): value is ConnectionFieldValue {
 }
 
 /**
- * The values of the fields `engine` declares that `connection` sets, and no other.
+ * The values of the fields `engine` declares that `connection` sets, and no other, and, where `farEnd` is set (core
+ * opened the connection's tunnel), the connection's `host` and `port`, the tunnel's local end, whatever it declares.
  *
  * @throws {DatabaseConfigError} Not-sent, naming the field, for a value outside the contract's value forms.
  */
-function declaredValues(connection: EngineConnection, engine: EngineRecord): ConnectionFieldValues {
+function declaredValues(
+  connection: EngineConnection,
+  engine: EngineRecord,
+  farEnd: TunnelFarEnd | undefined,
+): ConnectionFieldValues {
   const values: Record<string, ConnectionFieldValue> = {};
   const record = connection as unknown as Readonly<Record<string, unknown>>;
   for (const field of engine.connection.fields) {
@@ -161,6 +178,10 @@ function declaredValues(connection: EngineConnection, engine: EngineRecord): Con
       );
     }
     values[field] = Array.isArray(value) ? Object.freeze([...value]) : value;
+  }
+  if (farEnd !== undefined) {
+    values.host = connection.host as string;
+    values.port = connection.port as number;
   }
   return Object.freeze(values);
 }
@@ -234,11 +255,13 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   // sendsStatements never reaches a package alone: a session opened to be sent statements here is always read-only.
   const readOnly = execution.readOnly === true;
   const decision = egressDecision();
+  const farEnd = connection[TUNNEL_FAR_END];
   return {
     engine: engine.id,
     connectionId: connection.id,
     ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
-    connection: declaredValues(connection, engine),
+    connection: declaredValues(connection, engine, farEnd),
+    ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,
     socketEgress: packageSocketEgress(decision),
