@@ -14,6 +14,7 @@ import {
   forgetProvidersDirectory,
   providersDirectory,
   providersDirectoryCheck,
+  reserveBundledProvidersDirectory,
 } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -353,5 +354,43 @@ describe("the bundled providers directory is taken once per process", () => {
       expect(isReserved(path.join(outside, "free.db"))).toBe(false);
       expect(isReserved(path.join(operator, LOCK_FILE_NAME))).toBe(operatorValue !== undefined);
     }
+  });
+});
+
+describe("the published library's bundled providers directory", () => {
+  test("a directory the published library reserves is reserved as a bundled providers directory is, with no variable set", () => {
+    const library = path.join(scratch, "library-reserved", "providers");
+    const artifactFile = path.join(library, "acme-provider", "1.0.0", "dist", "index.mjs");
+    fs.mkdirSync(path.dirname(artifactFile), { recursive: true });
+    fs.writeFileSync(artifactFile, "export default {};\n");
+    const lock = path.join(library, LOCK_FILE_NAME);
+    fs.writeFileSync(lock, "{}\n");
+    const sibling = `${library}-old`;
+    fs.mkdirSync(sibling, { recursive: true });
+    delete process.env[VARIABLE];
+    delete process.env[BUNDLED_VARIABLE];
+
+    expect(providersDirectoryCheck()(lock)).toBe(false);
+    reserveBundledProvidersDirectory(library);
+    // A second reservation of the same directory changes nothing.
+    reserveBundledProvidersDirectory(path.join(library, "."));
+    const isReserved = providersDirectoryCheck();
+    const cases: [string, string][] = [
+      ["the directory", library],
+      ["a file in an artifact", artifactFile],
+      ["a path under a directory not created yet", path.join(library, "later", "x.db")],
+      ["the lock", lock],
+      ["upper case", library.toUpperCase()],
+    ];
+    for (const [label, candidate] of cases) {
+      expect([label, isReserved(candidate)]).toEqual([label, true]);
+    }
+    expect(isReserved(path.join(sibling, "x.db"))).toBe(false);
+    expect(isReserved(path.dirname(library))).toBe(false);
+    // Neither variable is read into it, and the test seam forgets it with them.
+    expect(providersDirectory()).toBeNull();
+    expect(bundledProvidersDirectory()).toBeNull();
+    forgetProvidersDirectory();
+    expect(providersDirectoryCheck()(lock)).toBe(false);
   });
 });

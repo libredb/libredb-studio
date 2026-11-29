@@ -14,7 +14,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { admitted } from "@libredb/provider-loader";
-import { PackageEngineUnsupportedError, UnknownProviderError } from "@/lib/db/errors";
+import { DatabaseConfigError, PackageEngineUnsupportedError, UnknownProviderError } from "@/lib/db/errors";
+import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { clearProviderCache } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
@@ -24,6 +25,8 @@ import {
   serverEngine,
 } from "@/lib/db/server-catalog";
 import { LibraryProvidersLockError, libraryAdmission } from "@/lib/provider-host/library-admission";
+import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import type { DatabaseConnection } from "@/lib/types";
 import { type SessionPackage, sessionPackageFiles } from "../../../helpers/package-session-fixture";
 import {
@@ -194,5 +197,32 @@ describe("the published library's admission", () => {
         rejection(() => library.createDatabaseProvider(connection("acmelisted"))),
       ),
     ).toBeInstanceOf(PackageEngineUnsupportedError);
+  });
+
+  test("a connection path inside the library's bundled providers directory is refused as reserved", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-reserved", engine: "acmereserved" };
+    const providers = path.join(scratch, "reserved");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    writeLock(providers, [lockEntryOf(providers, fixture)]);
+    const library = libraryAdmission(providers);
+    const before = admitted().length;
+
+    // No variable names the library's directory, yet a bundled file engine's database named at its lock is refused.
+    try {
+      for (const database of [path.join(providers, LOCK_FILE_NAME), path.join(providers, "inside.duckdb")]) {
+        const refused = await rejection(() =>
+          library.createDatabaseProvider(connection("duckdb", { database }), {}, { allowExternalFileAccess: true }),
+        );
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect((refused as Error).message).toContain(RESERVED_PROVIDERS_PATH);
+      }
+      // A bundled open never admits, the refused one included.
+      expect(admitted()).toHaveLength(before);
+      expect(serverCatalogInstalled()).toBe(false);
+    } finally {
+      forgetProvidersDirectory();
+    }
   });
 });
