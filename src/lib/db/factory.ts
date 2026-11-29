@@ -13,7 +13,8 @@
  * record: a legacy record's through `getOrCreateProvider`'s body, keyed by `editorCacheKey`, and a package's through
  * the package's own `open`, keyed by `package\0<package name>\0<frame>`, the frame `frameCacheKey`
  * (./provider-cache-key) answers, so a legacy and a package's key never meet. Both run through the cache's one open table
- * (clause C-44) under the engine's connect budget (clause C-55). The sweep, a removal, the close of the caches and
+ * (clause C-44) under the engine's connect budget (clause C-55), and both open a connection's SSH tunnel through the one
+ * tunnel pool where the record offers one (`openCachedSession` for a package's sessions, clause C-109). The sweep, a removal, the close of the caches and
  * `getProviderCacheStats` read every entry alike; an entry's teardown is chosen by its form, never by its engine: a
  * legacy provider's rolls back an open transaction and disconnects it, a package's session is closed under a cleanup
  * context with no rollback step (`teardownContractSession` in @/lib/provider-host/core/contract-session), each under
@@ -57,7 +58,7 @@ import type { TunnelInfo } from "@/lib/ssh/tunnel";
 import { isEnvelopeClaim } from "@/lib/storage/envelope-claim";
 import { frameCacheKey, providerCacheKey, providerOwner } from "./provider-cache-key";
 import { assertConnectionIsPlainData, providerFields } from "./provider-connection";
-import { decideTunnel } from "./tunnel-decision";
+import { decideTunnel, type TunnelDecision } from "./tunnel-decision";
 import { supportsQueryCancel } from "./query-cancel";
 import { egressDecision } from "./egress-decision";
 import { registerOwnerRemoval } from "./owner-removal";
@@ -65,7 +66,12 @@ import { sessionCapacity } from "./session-capacity";
 import { assertStatementsReviewed } from "./statement-review";
 import { clientCapabilities } from "./client-capabilities";
 import { IDLE_TIMEOUT_MS, SWEEP_INTERVAL_MS } from "./idle-sweep";
-import { type ProviderTextScrub, providerTextScrub, withholdProviderError } from "./operations/provider-text";
+import {
+  connectionTextScrub,
+  type ProviderTextScrub,
+  providerTextScrub,
+  withholdProviderError,
+} from "./operations/provider-text";
 import {
   type EngineConnection,
   type EngineRecord,
@@ -361,7 +367,7 @@ export async function readProviderDeclarations(
  * Two things closed it: `TunnelInfo` now carries `remoteHost`/`remotePort`, and the pool keys on
  * them and on the bastion route, so a request for a forward nothing has opened opens its own.
  */
-function tunnelledConnection(base: DatabaseConnection, tunnel: TunnelInfo): DatabaseConnection & WithTunnelFarEnd {
+function tunnelledConnection<T extends EngineConnection>(base: T, tunnel: TunnelInfo): T & WithTunnelFarEnd {
   return {
     ...base,
     host: tunnel.localHost,
@@ -1932,6 +1938,8 @@ async function openPackageEntry(
 ): Promise<CachedSession> {
   if (!connection.id) throw refused("Connection ID is required");
   assertOpenableBeforeTunnel(engine, connection, execution);
+  // Pure, and already passed by the check above, which refused every tunnel this would refuse.
+  const tunnelDecision = decideTunnel(connection, engine);
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,
@@ -1966,7 +1974,7 @@ async function openPackageEntry(
     place.flights,
     key,
     meta,
-    (flight) => openCachedSession(connection, engine, opened, flight, place),
+    (flight) => openCachedSession(connection, engine, opened, flight, place, tunnelDecision),
     wait,
   );
 }
@@ -1987,6 +1995,17 @@ function refused(sentence: string): DatabaseConfigError {
  * too. Nothing is awaited between the check and the admission. A read-only statement session whose open's refinement
  * withdrew `readOnly` from execute's honours takes no read-only execute: it is closed under the teardown's deadlines
  * and refused by name, admitting nothing. Every failure is marked not-sent (`connectPhase`).
+ *
+ * The deadline is taken first, the open's start plus the engine's connect budget (clause C-55), so the SSH tunnel's
+ * own open counts against it. Where `tunnelDecision` opens a tunnel, it is opened through the tunnel pool as
+ * `getOrCreateProvider` opens a legacy provider's (`createSSHTunnel`, pooled by connection id, bastion route, tunnel
+ * credential, pinned host key and far end), and the package is opened with the copy `tunnelledConnection` makes, its
+ * `host` and `port` the tunnel's local end and its far end read off the tunnel (`packageOpenContext` in
+ * src/lib/provider-host/open-context.ts hands both). The pool is told exactly once how the open fared: opened
+ * (`tunnelProviderOpened`) right before the admission, with nothing awaited between, and released
+ * (`releaseTunnelOfUnopenedProvider`) on every other path, the forward closing once no other caller connects or is
+ * served through it. A session admitted with its tunnel keeps the forward open while any cache entry of its connection
+ * id is served, and the forward closes with the last one (the idle sweep and `removeProvider` close it by id).
  */
 async function openCachedSession(
   connection: EngineConnection,
@@ -1994,49 +2013,66 @@ async function openCachedSession(
   execution: ProviderExecutionContext,
   flight: Flight<OpenMeta>,
   place: PackagePlace,
+  tunnelDecision: TunnelDecision,
 ): Promise<CachedSession> {
+  const deadline = Date.now() + flight.meta.budget;
   let admitted: CachedSession | undefined;
   await connectPhase(async () => {
-    let opened: OpenedPackageSession;
+    let tunnel: TunnelInfo | null = null;
+    let reported = false;
     try {
-      opened = openedSession(
-        await openEngine(engine, {
-          connection,
-          execution,
-          purpose: "connect",
-          options: {},
-          within: { deadline: Date.now() + flight.meta.budget, signal: flight.signal },
-          ...(place.pool !== undefined && { pool: place.pool }),
-        }),
-      );
-    } catch (error) {
-      if (flight.signal.aborted && error === flight.signal.reason) throw new ConnectionError(OVERTAKEN_OPEN);
-      throw error;
-    }
-    if (opened.session.readOnlyStatements && !opened.session.calls.console.execute.honours.includes("readOnly")) {
+      if (tunnelDecision.open) {
+        tunnel = await createSSHTunnel(connection.id, tunnelDecision.tunnel, tunnelDecision.host, tunnelDecision.port);
+      }
+      const effective = tunnel === null ? connection : tunnelledConnection(connection, tunnel);
+      let opened: OpenedPackageSession;
+      try {
+        opened = openedSession(
+          await openEngine(engine, {
+            connection: effective,
+            execution,
+            purpose: "connect",
+            options: {},
+            within: { deadline, signal: flight.signal },
+            ...(place.pool !== undefined && { pool: place.pool }),
+          }),
+        );
+      } catch (error) {
+        if (flight.signal.aborted && error === flight.signal.reason) throw new ConnectionError(OVERTAKEN_OPEN);
+        throw error;
+      }
+      if (opened.session.readOnlyStatements && !opened.session.calls.console.execute.honours.includes("readOnly")) {
+        flightsClosing.add(flight);
+        await teardownSession(connection.id, opened);
+        throw notSentRefusal(
+          `The provider package of ${engine.displayName} withdrew readOnly from the request fields its session honours when it opened, so Studio opens no read-only statement session on it.`,
+          "PROFILE_UNSUPPORTED_BY_PROVIDER",
+        );
+      }
+      if (!flight.signal.aborted && cacheClosesRunning === 0) {
+        admitted = {
+          opened: { form: "session", ...opened },
+          engine,
+          connectionId: connection.id,
+          ...(flight.meta.owner !== undefined && { owner: flight.meta.owner }),
+          frame: flight.meta.frame,
+          lastUsed: Date.now(),
+          running: 0,
+        };
+        if (tunnel !== null) tunnelProviderOpened(tunnel);
+        reported = true;
+        place.cache.set(flight.key, admitted);
+        return;
+      }
       flightsClosing.add(flight);
       await teardownSession(connection.id, opened);
-      throw notSentRefusal(
-        `The provider package of ${engine.displayName} withdrew readOnly from the request fields its session honours when it opened, so Studio opens no read-only statement session on it.`,
-        "PROFILE_UNSUPPORTED_BY_PROVIDER",
-      );
+      throw new ConnectionError(OVERTAKEN_OPEN);
+    } catch (error) {
+      if (tunnel !== null && !reported) {
+        await releaseTunnelOfUnopenedProvider(tunnel, connection.id, connectionTextScrub(connection, undefined, "any"));
+      }
+      throw error;
     }
-    if (!flight.signal.aborted && cacheClosesRunning === 0) {
-      admitted = {
-        opened: { form: "session", ...opened },
-        engine,
-        connectionId: connection.id,
-        ...(flight.meta.owner !== undefined && { owner: flight.meta.owner }),
-        frame: flight.meta.frame,
-        lastUsed: Date.now(),
-        running: 0,
-      };
-      place.cache.set(flight.key, admitted);
-      return;
-    }
-    flightsClosing.add(flight);
-    await teardownSession(connection.id, opened);
-    throw new ConnectionError(OVERTAKEN_OPEN);
   });
   startIdleSweep();
   return admitted as CachedSession;

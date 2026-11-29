@@ -10,16 +10,76 @@
  * This census builds every shipped type-id through the real `createDatabaseProvider` from such a record, pointed at a
  * local TCP listener, and holds that each is refused at build, before any provider exists: the listener counts no
  * connection. Every expected sentence is written out by hand.
+ *
+ * A provider package's engine granted a tunnel is opened through it as a legacy engine is: core decides the tunnel,
+ * dials it through the pool, hands the package the local end and the far end, keys the session by the tunnel's route,
+ * releases a tunnel whose session did not open and closes it with the session. The SSH tunnel module is stood in for
+ * the whole file, recording each call the factory makes into the pool; the census above never reaches it, since
+ * `createDatabaseProvider` opens no tunnel. The planted packages are written into a scratch providers directory and
+ * admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); every order is set by a promise a
+ * hook resolves, never a timer, and every secret is generated at run time. No platform behaviour is relied on.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+// oxlint-disable no-await-in-loop -- each opener runs after the one before, so its dials are read after each.
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:net";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { DatabaseConfigError } from "@/lib/db/errors";
-import { createDatabaseProvider } from "@/lib/db/factory";
+import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
+import { errorOutcome } from "@/lib/db/error-record";
+import {
+  clearProviderCache,
+  createDatabaseProvider,
+  evictIdleProviders,
+  getOrCreateEditorSession,
+  getOrCreateMetadataSession,
+  getOrCreateReadOnlyMetadataSession,
+  getOrCreateReadOnlyStatementSession,
+  removeProvider,
+} from "@/lib/db/factory";
+import { type EngineConnection, type EngineRecord, forgetServerCatalog } from "@/lib/db/server-catalog";
 import type { DatabaseConnection } from "@/lib/db/types";
+import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { installHostCore } from "@/lib/provider-host/instance";
 import { TUNNEL_FAR_END, type DatabaseType, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+
+/** Every call the factory made into the stood-in tunnel pool, and every close of a package's session, in order. */
+const events: string[] = [];
+/** Every dial the factory asked the pool for: the connection id, the tunnel, the far end and the options. */
+const dials: { id: string; tunnel: SSHTunnelConfig; host: string; port: number; options: unknown }[] = [];
+let nextLocalPort = 41_000;
+
+mock.module("@/lib/ssh/tunnel", () => ({
+  createSSHTunnel: async (id: string, tunnel: SSHTunnelConfig, host: string, port: number, options?: unknown) => {
+    const localPort = nextLocalPort++;
+    dials.push({ id, tunnel, host, port, options });
+    events.push(`dial ${localPort}`);
+    return {
+      localHost: "127.0.0.1",
+      localPort,
+      remoteHost: host,
+      remotePort: port,
+      close: async () => {
+        events.push(`close ${localPort}`);
+      },
+    };
+  },
+  closeSSHTunnel: async (id: string) => {
+    events.push(`closeSSHTunnel ${id}`);
+  },
+  releaseUnopenedTunnel: async (tunnel: { localPort: number }) => {
+    events.push(`release ${tunnel.localPort}`);
+  },
+  tunnelProviderOpened: (tunnel: { localPort: number }) => {
+    events.push(`opened ${tunnel.localPort}`);
+  },
+  getTunnelInfo: () => undefined,
+}));
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
@@ -134,5 +194,236 @@ describe("no provider dials past an SSH tunnel it was not given (FND-2 slice 5)"
       [...REFUSED_ENGINES].sort(),
     );
     expect(connectionsSeen).toBe(0);
+  });
+});
+
+/** A package granted the tunnel, agent execution and no read roots, whose console execute honours readOnly. */
+const TUNNELLED = "acmepkgtunnel";
+/** A package with no tunnel grant, under the same row otherwise. */
+const UNTUNNELLED = "acmepkgnotunnel";
+
+describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, clause C-109)", () => {
+  const providers = scratchDirectory("studio-provider-package-tunnel-");
+  let engines: Map<string, EngineRecord>;
+
+  beforeAll(async () => {
+    engines = await admitSessionPackages(
+      providers,
+      [
+        { name: "acme-pkg-tunnel", engine: TUNNELLED, honours: ["readOnly"] },
+        { name: "acme-pkg-notunnel", engine: UNTUNNELLED, honours: ["readOnly"] },
+      ],
+      {
+        [TUNNELLED]: { sshTunnel: null, agentExecution: true, readRootsRequired: false },
+        [UNTUNNELLED]: { agentExecution: true, readRootsRequired: false },
+      },
+    );
+    installHostCore(createHostCore(), "test");
+  });
+  afterAll(async () => {
+    await clearProviderCache();
+    forgetServerCatalog();
+    removeScratch(providers);
+  });
+
+  /** An admin's execution context: full file access, no owner. */
+  const ADMIN = Object.freeze({ allowExternalFileAccess: true });
+
+  /** A connection of `engine` at `db.internal:5432` whose tunnel through `bastion` is on, with generated secrets. */
+  function tunnelledConnection(engine: string, id = `conn-${randomUUID()}`, bastion = "bastion.example") {
+    return {
+      id,
+      name: "Tunnelled",
+      type: engine,
+      host: "db.internal",
+      port: 5432,
+      password: randomUUID(),
+      sshTunnel: {
+        enabled: true,
+        host: bastion,
+        port: 22,
+        username: "jump",
+        authMethod: "password",
+        password: randomUUID(),
+      },
+    } as unknown as EngineConnection;
+  }
+
+  /** The open contexts the package's opens were handed, recorded by hooks that open, close and answer health. */
+  function hooks(options: { fails?: Error; hold?: boolean } = {}) {
+    const contexts: OpenContext[] = [];
+    const opened = Promise.withResolvers<void>();
+    let answer: (value: unknown) => void = () => undefined;
+    let held = options.hold === true;
+    setHooks(TUNNELLED, {
+      open: (ctx: unknown) => {
+        contexts.push(ctx as OpenContext);
+        opened.resolve();
+        if (options.fails !== undefined) return Promise.reject(options.fails);
+        if (!held) return Promise.resolve({ handle: { session: randomUUID() } });
+        held = false;
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+      close: () => {
+        events.push("session close");
+        return Promise.resolve();
+      },
+      health: () => Promise.resolve({ databaseSize: "1", cacheHitRatio: "1", slowQueries: [], activeSessions: [] }),
+      execute: () => Promise.resolve({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }),
+    });
+    return { contexts, opened: opened.promise, answer: (value: unknown) => answer(value) };
+  }
+
+  /** What `work` rejected with. */
+  async function rejection(work: Promise<unknown>): Promise<unknown> {
+    return work.then(
+      () => {
+        throw new Error("expected a rejection");
+      },
+      (error: unknown) => error,
+    );
+  }
+
+  /** Forgets every recorded call. */
+  function reset(): void {
+    events.length = 0;
+    dials.length = 0;
+  }
+
+  test("a package engine's tunnel is opened, keyed, released and closed by core as a legacy engine's is", async () => {
+    await clearProviderCache();
+    const engine = engines.get(TUNNELLED) as EngineRecord;
+    expect(engine.offers.sshTunnel).toBe(true);
+    const openers = [
+      getOrCreateEditorSession,
+      getOrCreateMetadataSession,
+      getOrCreateReadOnlyStatementSession,
+      getOrCreateReadOnlyMetadataSession,
+    ] as const;
+
+    // Each opener dials the record's tunnel once, pooled, reports the open once and hands the open the local end and
+    // the far end; a second call is served the cached session with no second dial.
+    for (const opener of openers) {
+      reset();
+      const recorded = hooks();
+      const connection = tunnelledConnection(TUNNELLED);
+      const entry = await opener(connection, engine, ADMIN);
+      expect(dials).toHaveLength(1);
+      const [dial] = dials;
+      expect(dial?.id).toBe(connection.id);
+      expect(dial?.tunnel).toEqual(connection.sshTunnel as SSHTunnelConfig);
+      expect([dial?.host, dial?.port, dial?.options]).toEqual(["db.internal", 5432, undefined]);
+      const local = nextLocalPort - 1;
+      expect(events).toEqual([`dial ${local}`, `opened ${local}`]);
+      const [ctx] = recorded.contexts;
+      expect([ctx?.connection.host, ctx?.connection.port]).toEqual(["127.0.0.1", local]);
+      expect(ctx?.tunnelFarEnd).toEqual({ host: "db.internal", port: 5432 });
+      expect(await opener(connection, engine, ADMIN)).toBe(entry);
+      expect(dials).toHaveLength(1);
+      expect(recorded.contexts).toHaveLength(1);
+    }
+
+    // Two connections of one id that differ only in their bastion open two sessions under two keys with two dials.
+    await clearProviderCache();
+    reset();
+    hooks();
+    const id = `conn-${randomUUID()}`;
+    const first = await getOrCreateEditorSession(
+      tunnelledConnection(TUNNELLED, id, "bastion-a.example"),
+      engine,
+      ADMIN,
+    );
+    const second = await getOrCreateEditorSession(
+      tunnelledConnection(TUNNELLED, id, "bastion-b.example"),
+      engine,
+      ADMIN,
+    );
+    expect(second).not.toBe(first);
+    expect(second.frame).not.toBe(first.frame);
+    expect(dials.map(({ tunnel }) => tunnel.host)).toEqual(["bastion-a.example", "bastion-b.example"]);
+
+    // The connection's removal closes its sessions, then its tunnel.
+    reset();
+    await removeProvider(id);
+    expect(events).toEqual(["session close", "session close", `closeSSHTunnel ${id}`]);
+
+    // The idle sweep does too.
+    reset();
+    const swept = tunnelledConnection(TUNNELLED);
+    await getOrCreateEditorSession(swept, engine, ADMIN);
+    reset();
+    expect(await evictIdleProviders(0)).toBe(1);
+    expect(events).toEqual(["session close", `closeSSHTunnel ${swept.id}`]);
+
+    // An open the package fails releases the tunnel once and reports no open.
+    reset();
+    const failure = new Error(randomUUID());
+    hooks({ fails: failure });
+    await rejection(getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN));
+    const local = nextLocalPort - 1;
+    expect(events).toEqual([`dial ${local}`, `release ${local}`]);
+
+    // A connection whose engine is not granted the tunnel is refused with the grant's sentence, before any dial or open.
+    reset();
+    const ungranted = engines.get(UNTUNNELLED) as EngineRecord;
+    expect(ungranted.offers.sshTunnel).toBe(false);
+    let opens = 0;
+    setHooks(UNTUNNELLED, {
+      open: () => {
+        opens += 1;
+        return Promise.resolve({ handle: {} });
+      },
+    });
+    for (const opener of openers) {
+      const refused = await rejection(opener(tunnelledConnection(UNTUNNELLED), ungranted, ADMIN));
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect((refused as Error).message).toBe(UNGRANTED_SSH_TUNNEL_SENTENCE);
+      expect(errorOutcome(refused)).toBe("not-sent");
+    }
+    expect([dials.length, events.length, opens]).toEqual([0, 0, 0]);
+    await clearProviderCache();
+  });
+
+  test("a package's open that a removal overtook, or whose refinement withdrew readOnly, releases its tunnel once", async () => {
+    await clearProviderCache();
+    const engine = engines.get(TUNNELLED) as EngineRecord;
+
+    // Overtaken by the connection's removal while the package's open is held: closed, released once, nothing cached.
+    reset();
+    const held = hooks({ hold: true });
+    const overtaken = tunnelledConnection(TUNNELLED);
+    const opening = getOrCreateEditorSession(overtaken, engine, ADMIN);
+    await held.opened;
+    const removal = removeProvider(overtaken.id);
+    held.answer({ handle: { session: randomUUID() } });
+    const error = await rejection(opening);
+    await removal;
+    expect(error).toBeInstanceOf(ConnectionError);
+    expect(errorOutcome(error)).toBe("not-sent");
+    const local = nextLocalPort - 1;
+    expect(events.filter((event) => event.endsWith(` ${local}`))).toEqual([`dial ${local}`, `release ${local}`]);
+    expect(events).toContain("session close");
+
+    // A read-only statement session whose open withdrew readOnly: closed, refused, released once.
+    reset();
+    setHooks(TUNNELLED, {
+      open: () =>
+        Promise.resolve({
+          handle: { session: randomUUID() },
+          refine: { calls: { console: { execute: { honours: [] } } } },
+        }),
+      close: () => {
+        events.push("session close");
+        return Promise.resolve();
+      },
+    });
+    const refused = await rejection(getOrCreateReadOnlyStatementSession(tunnelledConnection(TUNNELLED), engine, ADMIN));
+    expect(refused).toBeInstanceOf(StudioProfileRefusal);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    const withdrawn = nextLocalPort - 1;
+    expect(events).toEqual([`dial ${withdrawn}`, "session close", `release ${withdrawn}`]);
+    await clearProviderCache();
   });
 });
