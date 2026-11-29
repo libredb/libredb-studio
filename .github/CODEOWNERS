@@ -1,0 +1,7 @@
+# Claim-bearing paths: a package's manifest states its grants (docs/providers/CONTRACT.md, M-84), so a change to one requests the owner's review; tests/unit/codeowners.test.ts holds every rule.
+/packages/provider-*/libredb-provider.json @cevheri
+/packages/grant-register/src/ @cevheri
+/src/lib/db/claim-grants.ts @cevheri
+/src/lib/db/grammar-digest.ts @cevheri
+/src/lib/db/language-digest.ts @cevheri
+/.github/CODEOWNERS @cevheri
