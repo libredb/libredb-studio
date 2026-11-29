@@ -9,7 +9,9 @@ import { testConnection } from "@/lib/api/test-connection";
 import {
   clearProviderCache,
   enabledProviderTypes,
+  getOrCreateEditorSession,
   getOrCreateMetadataProvider,
+  getOrCreateMetadataSession,
   getOrCreateProvider,
   removeProvider,
 } from "@/lib/db/factory";
@@ -23,6 +25,8 @@ installHostCore(createHostCore(), "vscode-backend");
 startBackend(
   process,
   {
+    getOrCreateEditorSession,
+    getOrCreateMetadataSession,
     getOrCreateProvider,
     getOrCreateMetadataProvider,
     removeProvider,

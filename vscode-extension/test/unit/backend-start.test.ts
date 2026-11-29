@@ -52,6 +52,8 @@ class FakeProcess extends EventEmitter implements BackendProcess {
 function fakeFactory(clearProviderCache: () => Promise<void>) {
   let clears = 0;
   const factory: BackendFactory = {
+    getOrCreateEditorSession: () => Promise.reject(new Error("not called")),
+    getOrCreateMetadataSession: () => Promise.reject(new Error("not called")),
     getOrCreateProvider: () => Promise.reject(new Error("not called")),
     getOrCreateMetadataProvider: () => Promise.reject(new Error("not called")),
     removeProvider: () => Promise.reject(new Error("not called")),
