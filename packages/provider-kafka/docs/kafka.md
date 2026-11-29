@@ -29,14 +29,23 @@ A client built for an open that fails is closed before the failure is thrown, an
 
 The manifest's `calls` state what the package offers:
 
-- `console.execute`, which honours no request field: the read request carries its own limit, and the host's page is not applied.
+- `console.execute`, which honours the `readOnly` request field and no other: the read request carries its own limit, and the host's page is not applied.
 - `objects.tree` and `objects.source`.
 - `monitoring.panel`, for the overview and storage panels, the two the manifest's `facets.monitoring` offers.
 - `health`.
 
 No cancel, end of scope, transaction, maintenance or pool statistics are offered.
 
-A session opened under a read-only policy is refused until the agent's read is ported to this package, so no read-only session is served the editor's surfaces.
+A session opened under a read-only policy is an agent-mode session, whether it is sent statements or not.
+Its open answers a refinement that offers no `objects.source` and no `monitoring.panel`, so Studio refuses both before any call.
+Every read such a session makes goes through the agent's client, which holds the Metadata and ListOffsets reads alone and withholds a platform's own topics, those whose name starts with `_` or `connect-`: they are dropped from every listing, and a request that names one is refused before anything is sent.
+On it, the tree lists topics by name and status and brokers by node id, describes a topic by the offset read's columns, and refuses the consumer groups with the reason they are withheld, which is also their count.
+Health answers the brokers' size on disk with the reason it is not read, after one forced read of the brokers.
+The editor's read fetches records, so it is refused before anything is sent.
+A failure there is worded by its category alone, never by the broker's words, which can name a broker's address.
+
+A session opened to be sent statements under a read-only policy takes every statement as a read-only execute, the agent's read request below.
+An estimating plan is refused before anything is sent.
 
 ## The read request
 
@@ -56,7 +65,11 @@ A read is bounded by that limit, by a result budget of 8 MiB of record data and 
 Its answer says `pageApplied: false`, and `boundApplied: true` where one of these bounds limited it.
 A cut cell and a read the budget stopped each carry a warning naming what was cut.
 
-The `kafkaread` statement language data in the manifest (`statementLanguageData`) states the agent's read request, which reads metadata only; the agent's read is not ported to this package yet.
+The `kafkaread` statement language data in the manifest (`statementLanguageData`) states the agent's read request, which reads metadata only.
+It is one JSON object of the keys `read`, `topic`, `after` and `limit`, and `read` names one of four reads: `topics`, `brokers`, a topic's `partitions` and a topic's `offsets`.
+A request outside those, and one whose limit passes the read-only execute's row budget, is refused before anything is sent.
+Its answer is the projection the manifest's `safeguards.metadataOnly` states for its read, never a record's key, value, headers or timestamp, a broker's host and port, a config, a log directory or a consumer group.
+An answer past the byte budget is refused rather than cut, and a read the call's signal stops is the time budget's refusal.
 
 ## The object model
 
@@ -79,13 +92,15 @@ Every failure the package answers is the SDK's `providerError` value of its kind
 
 The error's engine code is the broker's protocol error name, such as `OFFSET_OUT_OF_RANGE`, where the broker gave one.
 A runtime error code is never the engine's code.
-No failure claims not-sent; Studio answers an open's failure as not sent itself.
+On an agent-mode session the table does not apply: a timeout is the `time-budget-refusal` kind, an answer past the byte budget the `byte-budget-refusal` kind, and every other failure the `query` kind, in a sentence of its category alone.
+Only a refusal made before anything is sent claims not-sent, as the `refused-before-send` kind: the agent's read refused by its reader, by its mode or by the row budget, and the editor's read on an agent-mode session.
+Studio answers an open's failure as not sent itself.
 Anything that is not a Kafka failure, such as a defect in the package, is thrown as itself.
 
 ## Time limits
 
 The client's connect and request timeouts are the time the open has left.
-Every call stops at its own signal: it rejects with the timeout kind the moment the signal aborts, and calls no client method after it.
+Every call stops at its own signal: it rejects with the timeout kind the moment the signal aborts, or the `time-budget-refusal` kind on an agent-mode session, and calls no client method after it.
 The client library cannot withdraw a request already sent, so such a request settles within the client's request timeout and its answer is dropped.
 
 ## The build
@@ -112,4 +127,4 @@ bun tests/run-tests.ts --jobs=8 packages/provider-kafka/tests
 ```
 
 The unit tests read recorded answers of the client library against a live broker, listed in `tests/fixtures/kafka/README.md`.
-The integration test serves the package's record through the SDK's memory transport, so every call crosses as the contract's frames and is read by the SDK's own checks.
+The integration tests serve the package's record through the SDK's memory transport, so every call crosses as the contract's frames and is read by the SDK's own checks.
