@@ -1,7 +1,8 @@
 /**
  * The agent's admission of one request in a statement language an engine declares as data, read from the language's
  * declared request form (`statementLanguageData.agent.request` of the engine's declaration) and from nothing else: one
- * engine-neutral admission for every such language, so core holds no reader of any of them.
+ * engine-neutral admission for every such language, so core holds no reader of any of them, exported by the SDK so a
+ * provider package checks its own reader against the very admission Studio applies.
  *
  * The form is answered in one fixed order, the first failing step answering its declared refusal:
  * 1. a text longer than `maxCharacters`, counted in UTF-16 code units as `String.length` counts them: `tooLong`;
@@ -30,17 +31,17 @@
  *
  * Not the boundary. The provider reads every request with its own reader before it sends anything, and the engine's
  * structural boundary bounds what it sends; this is what lets the model read why a request was refused before anything
- * is sent. The census (tests/helpers/declared-language-census.ts) holds a declared form and its provider's reader to
- * the same answer on every request of a corpus.
+ * is sent. Studio's census holds a declared form and its provider's reader to the same answer on every request of a
+ * corpus.
  */
+import { repeatsAKey } from "../values/json-repeated-key";
 import type {
   AgentRequestForm,
   AgentRequestKeyCheck,
   AgentRequestRead,
   AgentRequestRefusal,
   AgentRequestRule,
-} from "@libredb/provider-sdk/manifest";
-import { repeatsAKey } from "@libredb/provider-sdk/values";
+} from "./manifest-types.generated";
 
 /** A refusal of a request: the declared code, and the declared sentence as the message. */
 export interface DeclaredRequestRefusal {

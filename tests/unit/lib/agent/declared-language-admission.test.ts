@@ -1,7 +1,7 @@
 /**
  * A statement language an engine declares as data is admitted by its declared request form alone
- * (src/lib/db/operations/declared-request-form.ts), and the form and the provider's own reader answer every request
- * alike (tests/helpers/declared-language-census.ts).
+ * (packages/provider-sdk/src/manifest/declared-request-form.ts), and the form and the provider's own reader answer
+ * every request alike (tests/helpers/declared-language-census.ts).
  *
  * The form here is `acmeread`, a crafted language with a selector naming two reads and every rule kind. Every code and
  * sentence it declares is generated at run time, so an answer that is one of them is the declared one, and a marker
@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AgentRequestForm, AgentRequestRefusal } from "@libredb/provider-sdk/manifest";
-import { admitDeclaredRequest } from "@/lib/db/operations/declared-request-form";
+import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { repeatsAKey } from "@libredb/provider-sdk/values";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { languageServerPack } from "@/lib/agent/languages/server";

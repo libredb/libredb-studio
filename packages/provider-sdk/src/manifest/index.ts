@@ -1,8 +1,15 @@
 /**
- * The provider manifest: its types, generated from `manifest.schema.json`, the schema's digest, and the validator that
- * reads a manifest against it (docs/providers/CONTRACT.md). The schema file itself is published as
- * `@libredb/provider-sdk/manifest.schema.json`, so a host, the kit and a test read the one file by package name.
+ * The provider manifest: its types, generated from `manifest.schema.json`, the schema's digest, the validator that
+ * reads a manifest against it (docs/providers/CONTRACT.md), and the admission of an agent request under the request
+ * form a data-declared statement language declares (`admitDeclaredRequest`, `declaredRequestIdentity`). The schema file
+ * itself is published as `@libredb/provider-sdk/manifest.schema.json`, so a host, the kit and a test read the one file
+ * by package name.
  */
+export {
+  admitDeclaredRequest,
+  type DeclaredRequestRefusal,
+  declaredRequestIdentity,
+} from "./declared-request-form";
 export * from "./manifest-types.generated";
 export {
   AGENT_MCP_DESCRIPTION_BOUND,

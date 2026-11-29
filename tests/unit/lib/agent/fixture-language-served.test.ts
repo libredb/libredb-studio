@@ -53,7 +53,7 @@ import type { AgentRunEvent } from "@/lib/agent/types";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { languageDataSha256 } from "@/lib/db/language-digest";
-import { admitDeclaredRequest } from "@/lib/db/operations/declared-request-form";
+import { admitDeclaredRequest } from "@libredb/provider-sdk/manifest";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, installServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";

@@ -1,0 +1,101 @@
+/**
+ * The SDK's admission of a request written in a statement language an engine declares as data
+ * (`admitDeclaredRequest` and `declaredRequestIdentity`, exported from `@libredb/provider-sdk/manifest`): one form,
+ * written here, is read in the fixed order its module's docblock states, each refusal answered by its declared code
+ * and sentence and never by a byte of the request, and a request every step passes is admitted with one repair
+ * identity. No file, path or line ending is read, so every platform reaches the same step.
+ */
+import { describe, expect, test } from "bun:test";
+import {
+  type AgentRequestForm,
+  type AgentRequestRefusal,
+  admitDeclaredRequest,
+  declaredRequestIdentity,
+} from "@libredb/provider-sdk/manifest";
+
+/** A declared refusal whose code and sentence both name `step`. */
+const refusal = (step: string): AgentRequestRefusal => ({
+  code: `REFUSED_${step.toUpperCase()}`,
+  sentence: `The request is refused at ${step}.`,
+});
+
+/**
+ * A form with a selector `read` naming `items` or `names`, a common `limit` integer of 1 to 50 that defaults to 10,
+ * a `names` read that refuses `limit` and checks `name`, a name of 1 to 8 lowercase letters that refuses `sys` and
+ * every name opening with `tmp`.
+ */
+const FORM: AgentRequestForm = {
+  kind: "json-object",
+  maxCharacters: 64,
+  refusals: {
+    tooLong: refusal("tooLong"),
+    empty: refusal("empty"),
+    notAnObject: refusal("notAnObject"),
+    repeatedKey: refusal("repeatedKey"),
+    unknownKey: refusal("unknownKey"),
+  },
+  keys: ["read", "limit", "name"],
+  selector: { key: "read", refusal: refusal("selector") },
+  common: [
+    {
+      key: "limit",
+      absent: null,
+      rule: { kind: "integer", minimum: 1, maximum: 50, default: 10, refusal: refusal("limit") },
+    },
+  ],
+  reads: [
+    { value: "items", refuses: [], checks: [] },
+    {
+      value: "names",
+      refuses: [{ key: "limit", refusal: refusal("refusedKey") }],
+      checks: [
+        {
+          key: "name",
+          absent: refusal("nameAbsent"),
+          rule: {
+            kind: "name",
+            characters: [{ from: "a", to: "z" }],
+            minLength: 1,
+            maxLength: 8,
+            refused: [{ names: ["sys"], prefixes: ["tmp"], refusal: refusal("refusedName") }],
+            refusal: refusal("name"),
+          },
+        },
+      ],
+    },
+  ],
+};
+
+describe("the SDK's admission of a declared request form", () => {
+  test("the SDK's admission of a declared request form answers its refusals in the form's fixed order, quoting no byte of the request, and admits a request every step passes", () => {
+    const answered = (text: string) => admitDeclaredRequest(FORM, text);
+    const refusedAt = (step: string) => ({ code: refusal(step).code, message: refusal(step).sentence });
+    const cases: [string, string][] = [
+      // A text past the bound is refused before it is parsed, whatever it holds.
+      [`{"read":"${"x".repeat(64)}"}`, "tooLong"],
+      ["  \n ", "empty"],
+      ["[1, 2]", "notAnObject"],
+      ["{not json", "notAnObject"],
+      // The repeated key is found by its spelling JSON reads as the same key.
+      ['{"read":"items","re\\u0061d":"items"}', "repeatedKey"],
+      ['{"read":"items","other":1}', "unknownKey"],
+      ['{"read":"rows"}', "selector"],
+      ['{"read":"items","limit":51}', "limit"],
+      ['{"read":"items","limit":null}', "limit"],
+      ['{"read":"names","limit":5,"name":"orders"}', "refusedKey"],
+      ['{"read":"names"}', "nameAbsent"],
+      ['{"read":"names","name":"Orders"}', "name"],
+      ['{"read":"names","name":"tmpfile"}', "refusedName"],
+    ];
+    for (const [text, step] of cases) {
+      const answer = answered(text);
+      expect({ text, answer }).toEqual({ text, answer: refusedAt(step) });
+    }
+    // An admitted request answers no refusal, and its identity writes the form's keys in order, the default included.
+    expect(answered('{"read":"names","name":"orders"}')).toBeNull();
+    expect(answered('{ "limit": 5.0, "read": "items" }')).toBeNull();
+    expect(declaredRequestIdentity(FORM, '{ "limit": 5.0, "read": "items" }')).toBe('{"read":"items","limit":5}');
+    expect(declaredRequestIdentity(FORM, '{"read":"items"}')).toBe('{"read":"items","limit":10}');
+    expect(declaredRequestIdentity(FORM, '{"read":"rows"}')).toBeNull();
+  });
+});

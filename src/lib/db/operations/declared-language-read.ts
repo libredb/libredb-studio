@@ -5,16 +5,15 @@
  *
  * Its facts are those of every model-written statement read: R1, a data read, heavy, a statement the model writes, no
  * dry run, no approval and no capability required. Its input is one statement, admitted by the language's declared
- * request form through core's one admission (./declared-request-form), whose refusal is the declared sentence at the
- * path `statement`; the object is strict, so a stray `sql` key is refused.
+ * request form through the one admission, the SDK's (`admitDeclaredRequest` in `@libredb/provider-sdk/manifest`), whose
+ * refusal is the declared sentence at the path `statement`; the object is strict, so a stray `sql` key is refused.
  *
  * The verification marker is one engine-neutral constant, the same for every declared language: no code reads a
  * descriptor's boundary text, and the review of each engine's boundary is its grant register row, which reviews the
  * language data by its digest.
  */
-import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import { admitDeclaredRequest, type StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { z } from "zod";
-import { admitDeclaredRequest } from "./declared-request-form";
 import type { RegistrableOperationDescriptor } from "./types";
 
 /** The verification marker of every data-declared language's read. */
