@@ -25,7 +25,7 @@ import { mqttProviderImpl } from "../../src/provider";
 import type { MqttSessionOptions, MqttTransport, MqttTransportFactory } from "../../src/session";
 
 /** A fabricated credential, generated at run time, so a test that checks where a password goes carries no real one. */
-const CANARY = `canary-${crypto.randomUUID()}`;
+const canary = `canary-${crypto.randomUUID()}`;
 
 const CONNACK = Buffer.from([0x20, 0x03, 0x00, 0x00, 0x00]);
 const SUBACK = Buffer.from([0x90, 0x04, 0x00, 0x01, 0x00, 0x00]);
@@ -207,17 +207,17 @@ describe("a password without TLS", () => {
   const remote = (fields: Record<string, unknown>) => ({ host: "broker.example.net", user: "sensor", ...fields });
 
   test("to a remote broker is refused before any socket is opened, and the refusal names the box that allows it", async () => {
-    const { error, dialled } = await openRefused({ fields: remote({ password: CANARY }), tls: { mode: "disable" } });
+    const { error, dialled } = await openRefused({ fields: remote({ password: canary }), tls: { mode: "disable" } });
     expect((error as Error).message).toContain("without TLS to a host that is not this machine");
     expect((error as Error).message).toContain("Send the password without TLS");
-    expect((error as Error).message).not.toContain(CANARY);
+    expect((error as Error).message).not.toContain(canary);
     expect(recordOf(error)).toEqual({ kind: "config" });
     expect(dialled).toHaveLength(0);
   });
 
   test("is allowed once the reader ticks the box, which is what the box is for", async () => {
     const { error } = await openRefused({
-      fields: remote({ password: CANARY, allowInsecureAuth: true }),
+      fields: remote({ password: canary, allowInsecureAuth: true }),
       tls: { mode: "disable" },
     });
     expect(error).toBeInstanceOf(Dialled);
@@ -225,10 +225,10 @@ describe("a password without TLS", () => {
 
   test("is allowed to this machine, under TLS, through a tunnel, and when there is no password", async () => {
     const allowed: Parameters<typeof openContext>[0][] = [
-      { fields: { host: "127.0.0.1", user: "sensor", password: CANARY }, tls: { mode: "disable" } },
-      { fields: remote({ password: CANARY }), tls: { mode: "require" } },
+      { fields: { host: "127.0.0.1", user: "sensor", password: canary }, tls: { mode: "disable" } },
+      { fields: remote({ password: canary }), tls: { mode: "require" } },
       {
-        fields: { host: "127.0.0.1", port: 40_001, user: "sensor", password: CANARY },
+        fields: { host: "127.0.0.1", port: 40_001, user: "sensor", password: canary },
         tls: { mode: "disable" },
         tunnelFarEnd: { host: "broker.example.net", port: 1883 },
       },
@@ -241,7 +241,7 @@ describe("a password without TLS", () => {
 describe("an SSH tunnel", () => {
   test("that Studio opened is dialled at the local end, and the certificate is checked against the far end", async () => {
     const { dialled } = await openRefused({
-      fields: { host: "127.0.0.1", port: 40_001, password: CANARY },
+      fields: { host: "127.0.0.1", port: 40_001, password: canary },
       tls: { mode: "verify-full" },
       tunnelFarEnd: { host: "broker.example.net", port: 8883 },
     });

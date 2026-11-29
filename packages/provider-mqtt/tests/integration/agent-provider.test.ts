@@ -47,7 +47,7 @@ const READ_ONLY: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: true
 const OPERATIONS: OpenPolicy = { ...EDITOR, readOnly: true, sendsStatements: false };
 
 /** A fabricated credential, generated at run time, so no answer can carry a real one. */
-const SECRET = `pw-${crypto.randomUUID()}`;
+const canary = `pw-${crypto.randomUUID()}`;
 
 /**
  * Topics whose names stand for the people and devices behind them; none may reach an agent answer. The payloads are
@@ -74,7 +74,7 @@ function openContext(policy: OpenPolicy): OpenContext {
     engine: "mqtt",
     connectionId: "mqtt-agent",
     // The connection's own discovery filter, which no agent read uses.
-    connection: { host: "127.0.0.1", port: 1883, database: "sensors/#", user: "agent-reader", password: SECRET },
+    connection: { host: "127.0.0.1", port: 1883, database: "sensors/#", user: "agent-reader", password: canary },
     egress: { blocksPrivateHosts: false, source: "default" },
     trust: { certificates: [] },
     policy,
@@ -149,7 +149,7 @@ const expectNoWithheld = (text: string) => {
     expect(text).not.toContain(topic);
     expect(text).not.toContain(payload);
   }
-  for (const word of ["ayse", "alice", "press-7", "agent-reader", SECRET, "sensors"]) {
+  for (const word of ["ayse", "alice", "press-7", "agent-reader", canary, "sensors"]) {
     expect(text).not.toContain(word);
   }
 };

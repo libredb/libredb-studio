@@ -24,7 +24,7 @@ import { mqttProviderImpl } from "../../src/provider";
 import type { MqttSessionOptions, MqttTransport, MqttTransportFactory } from "../../src/session";
 
 /** A fabricated credential, so a test that checks where a password goes never carries a real one. */
-const CANARY = `canary-${crypto.randomUUID()}`;
+const canary = `canary-${crypto.randomUUID()}`;
 
 const CAPTURES = path.join(import.meta.dir, "..", "fixtures", "mqtt", "captures");
 
@@ -225,7 +225,7 @@ describe("the mqtt provider and an SSH tunnel", () => {
     });
     const { handle } = await provider.open(
       openContext(capture, {
-        connection: { host: "127.0.0.1", port: 41883, database: capture.filter, user: "sensor", password: CANARY },
+        connection: { host: "127.0.0.1", port: 41883, database: capture.filter, user: "sensor", password: canary },
         tls: { mode: "disable" },
         tunnelFarEnd: { host: "broker.example.net", port: 1883 },
       }),

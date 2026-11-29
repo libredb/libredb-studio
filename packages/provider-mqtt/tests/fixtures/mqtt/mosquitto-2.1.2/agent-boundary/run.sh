@@ -32,9 +32,9 @@ work="$(mktemp -d)"
 
 suffix="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 reader="reader-$suffix"
-reader_secret="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+reader_word="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 writer="writer-$suffix"
-writer_secret="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+writer_word="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 
 cat > "$work/mosquitto.conf" <<CONF
 listener 1883 0.0.0.0
@@ -55,8 +55,8 @@ topic read \$SYS/#
 CONF
 : > "$work/passwd"
 chmod -R a+rwX "$work"
-docker run --rm --memory 256m -v "$work:/w" --entrypoint mosquitto_passwd "$MOSQUITTO_IMAGE" -b /w/passwd "$reader" "$reader_secret" >/dev/null 2>&1
-docker run --rm --memory 256m -v "$work:/w" --entrypoint mosquitto_passwd "$MOSQUITTO_IMAGE" -b /w/passwd "$writer" "$writer_secret" >/dev/null 2>&1
+docker run --rm --memory 256m -v "$work:/w" --entrypoint mosquitto_passwd "$MOSQUITTO_IMAGE" -b /w/passwd "$reader" "$reader_word" >/dev/null 2>&1
+docker run --rm --memory 256m -v "$work:/w" --entrypoint mosquitto_passwd "$MOSQUITTO_IMAGE" -b /w/passwd "$writer" "$writer_word" >/dev/null 2>&1
 docker run -d --name "$BROKER" --memory 256m -p "127.0.0.1:$PORT:1883" \
   -v "$work/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro" \
   -v "$work/passwd:/mosquitto/config/passwd:ro" -v "$work/acl:/mosquitto/config/acl:ro" \
@@ -64,7 +64,7 @@ docker run -d --name "$BROKER" --memory 256m -p "127.0.0.1:$PORT:1883" \
 docker run -d --name "$EMQX" --memory 1g -p "127.0.0.1:$EMQX_PORT:1883" "$EMQX_IMAGE" >/dev/null
 
 i=0
-until docker exec "$BROKER" mosquitto_sub -u "$writer" -P "$writer_secret" -t '$SYS/broker/version' -C 1 -W 2 >/dev/null 2>&1; do
+until docker exec "$BROKER" mosquitto_sub -u "$writer" -P "$writer_word" -t '$SYS/broker/version' -C 1 -W 2 >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 30 ] || { echo "run.sh: Mosquitto never answered" >&2; exit 1; }; sleep 1
 done
 i=0

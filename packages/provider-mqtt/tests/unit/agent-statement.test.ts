@@ -95,11 +95,11 @@ describe("refused before anything is sent", () => {
       expect(message).toContain(MQTT_AGENT_READS);
       expect(message.endsWith("Nothing was sent.")).toBe(true);
     }
-    const secretTopic = "people/alice-ozturk/heart-rate";
+    const withheldTopic = "people/alice-ozturk/heart-rate";
     for (const text of [
-      `{"read": "topic", "topic": "${secretTopic}/#"}`,
-      `{"read": "window", "topic": "${secretTopic}"}`,
-      `{"read": "publish", "topic": "${secretTopic}"}`,
+      `{"read": "topic", "topic": "${withheldTopic}/#"}`,
+      `{"read": "window", "topic": "${withheldTopic}"}`,
+      `{"read": "publish", "topic": "${withheldTopic}"}`,
     ]) {
       expect(refusal(text).message).not.toContain("alice");
     }

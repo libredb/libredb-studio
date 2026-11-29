@@ -33,11 +33,11 @@ work="$(mktemp -d)"
 
 suffix="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
 broad="broad-$suffix"
-broad_secret="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+broad_word="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 narrow="narrow-$suffix"
-narrow_secret="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+narrow_word="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 writer="writer-$suffix"
-writer_secret="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+writer_word="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
 
 cat > "$work/mosquitto.conf" <<CONF
 listener 1883 0.0.0.0
@@ -61,7 +61,7 @@ topic readwrite #
 CONF
 : > "$work/passwd"
 chmod -R a+rwX "$work"
-for pair in "$broad:$broad_secret" "$narrow:$narrow_secret" "$writer:$writer_secret"; do
+for pair in "$broad:$broad_word" "$narrow:$narrow_word" "$writer:$writer_word"; do
   docker run --rm --memory 256m -v "$work:/w" --entrypoint mosquitto_passwd "$MOSQUITTO_IMAGE" -b /w/passwd "${pair%%:*}" "${pair#*:}" >/dev/null 2>&1
 done
 docker run -d --name "$BROKER" --memory 256m -p "127.0.0.1:$PORT:1883" \
@@ -71,7 +71,7 @@ docker run -d --name "$BROKER" --memory 256m -p "127.0.0.1:$PORT:1883" \
 docker run -d --name "$EMQX" --memory 1g -p "127.0.0.1:$EMQX_PORT:1883" "$EMQX_IMAGE" >/dev/null
 
 i=0
-until docker exec "$BROKER" mosquitto_sub -u "$writer" -P "$writer_secret" -t 'factory/ready' -W 1 -C 1 -E >/dev/null 2>&1; do
+until docker exec "$BROKER" mosquitto_sub -u "$writer" -P "$writer_word" -t 'factory/ready' -W 1 -C 1 -E >/dev/null 2>&1; do
   i=$((i + 1)); [ "$i" -lt 30 ] || { echo "run.sh: Mosquitto never answered" >&2; exit 1; }; sleep 1
 done
 i=0
