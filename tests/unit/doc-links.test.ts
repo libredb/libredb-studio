@@ -1,0 +1,258 @@
+/**
+ * Every relative link in the tracked Markdown resolves to a tracked file or directory, so a change that moves or
+ * deletes a file, an engine's provider doc moved into its package among them, retargets the links to it in the same
+ * pull request.
+ *
+ * What is read: every tracked file whose path ends in `.md`, as `git ls-files` lists it, except the exempt set.
+ * The exempt set is the frozen per-engine provider docs and nothing else: the `.doc` of `providerTriad` for each type
+ * of `SHIPPED_DATABASE_TYPES`, each required to be in the legacy layout. Those docs stay as they are until their
+ * engine moves into its package (tests/unit/provider-doc-freeze.test.ts), so this check names their paths and never
+ * reads their text; a moved engine's doc, rewritten in its package, is checked from its move on.
+ *
+ * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
+ * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
+ *   `(<target>)`, a reference definition `[label]: target`, or an HTML `href="..."` or `src="..."` attribute;
+ *   an image nested in a link's text, as in a linked badge `[![alt](image)](target)`, is read besides the link;
+ * - lines inside a fenced code block are not read: the fence opens with three or more backticks or tildes at any
+ *   indentation (list items nest fences past three spaces, so indentation cannot mean code) and closes with the same
+ *   character, at least as long, with nothing after it; a backtick opener whose info string holds a backtick is not a
+ *   fence (CommonMark); an unclosed fence is refused by file and line, since it would hide every link after it;
+ * - an inline code span is blanked before its line is read; indented code blocks and HTML comments are read;
+ * - a link split over two lines, or a code span that spans lines, is read per line: this is a line reader, not a
+ *   CommonMark parser;
+ * - a target with a URI scheme (`https:`, `mailto:`), a protocol-relative `//` target and an anchor alone are not
+ *   relative; a relative target loses its `#anchor` and `?query` (anchors are not checked) and is percent-decoded,
+ *   and a malformed escape is refused by file and line.
+ *
+ * A target resolves against its file's directory with `path.posix`, a leading `/` against the repository root (as
+ * GitHub reads it), and is live when it names a tracked file or a directory that holds one. Resolution is against the
+ * tracked list, never the disk, so a wrong-case name fails on macOS and Windows as on Linux, and an untracked local
+ * file never passes. A path that leaves the root is dead.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { providerTriad } from "../helpers/provider-layout";
+import { trackedFiles } from "../helpers/repo-text-scope";
+
+const ROOT = path.resolve(import.meta.dir, "../..");
+
+interface Link {
+  readonly line: number;
+  readonly target: string;
+}
+
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
+const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
+const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
+const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
+const HTML = /\b(?:href|src)\s*=\s*["']([^"']*)["']/g;
+const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/** Every link target `text` holds outside code, by line, under the reading rules of the module docblock. */
+function readLinks(file: string, text: string): Link[] {
+  const links: Link[] = [];
+  let fence: { readonly marker: string; readonly line: number } | null = null;
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const line = index + 1;
+    const content = lines[index];
+    const opener = FENCE.exec(content);
+    if (fence !== null) {
+      const closes =
+        opener !== null &&
+        opener[1][0] === fence.marker[0] &&
+        opener[1].length >= fence.marker.length &&
+        opener[2].trim() === "";
+      if (closes) fence = null;
+      continue;
+    }
+    if (opener !== null && !(opener[1].startsWith("`") && opener[2].includes("`"))) {
+      fence = { marker: opener[1], line };
+      continue;
+    }
+    const scanned = content.replace(CODE_SPAN, (span) => " ".repeat(span.length));
+    const push = (raw: string) =>
+      links.push({ line, target: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw });
+    for (const match of scanned.matchAll(INLINE)) {
+      push(match[2]);
+      for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
+    }
+    for (const pattern of [REFERENCE, HTML]) {
+      for (const match of scanned.matchAll(pattern)) push(match[1]);
+    }
+  }
+  if (fence !== null) throw new Error(`${file}: the code fence opened on line ${fence.line} is never closed`);
+  return links;
+}
+
+/** The path a relative target names, decoded and without its anchor or query; null for a target that is not relative. */
+function relativePath(file: string, link: Link): string | null {
+  const { target } = link;
+  if (target === "" || target.startsWith("#") || target.startsWith("//") || SCHEME.test(target)) return null;
+  const bare = target.split(/[#?]/, 1)[0];
+  if (bare === "") return null;
+  try {
+    return decodeURIComponent(bare);
+  } catch {
+    throw new Error(`${file}: line ${link.line} ${target} holds a malformed percent escape`);
+  }
+}
+
+/** Whether `target` in `file` names a tracked file, or a directory holding one, of `tracked`. */
+function resolvesIn(tracked: readonly string[]): (file: string, target: string) => boolean {
+  const files = new Set(tracked);
+  const directories = new Set<string>(["."]);
+  for (const name of tracked) {
+    const parts = name.split("/");
+    for (let end = 1; end < parts.length; end++) directories.add(parts.slice(0, end).join("/"));
+  }
+  return (file, target) => {
+    const resolved = target.startsWith("/")
+      ? path.posix.normalize(target.replace(/^\/+/, "") || ".")
+      : path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+    const inside = resolved.replace(/\/$/, "") || ".";
+    if (inside === ".." || inside.startsWith("../")) return false;
+    return files.has(inside) || directories.has(inside);
+  };
+}
+
+/** Each dead relative link of `files` as `<file>: line <n> <target>`. */
+function deadLinks(files: readonly string[], tracked: readonly string[], read: (file: string) => string): string[] {
+  const resolves = resolvesIn(tracked);
+  return files.flatMap((file) =>
+    readLinks(file, read(file)).flatMap((link) => {
+      const target = relativePath(file, link);
+      return target === null || resolves(file, target) ? [] : [`${file}: line ${link.line} ${link.target}`];
+    }),
+  );
+}
+
+/** The frozen per-engine provider docs, repository-relative: each legacy engine's doc path, never read. */
+function frozenProviderDocs(): Set<string> {
+  return new Set(
+    SHIPPED_DATABASE_TYPES.map((type) => {
+      const { layout } = providerTriad(ROOT, type);
+      if (layout !== "legacy")
+        throw new Error(`${type} is a shipped type-id in the ${layout} layout; its doc is not frozen`);
+      // Built as `providerTriad(...).doc`, the form tests/unit/provider-doc-freeze.test.ts reads, so its reviewed list
+      // names this file.
+      return path.relative(ROOT, providerTriad(ROOT, type).doc).replaceAll("\\", "/");
+    }),
+  );
+}
+
+describe("relative links in the tracked Markdown", () => {
+  test("every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs", () => {
+    const tracked = trackedFiles(ROOT);
+    const trackedSet = new Set(tracked);
+    const frozen = frozenProviderDocs();
+    expect(frozen.size).toBeGreaterThan(0);
+    for (const doc of frozen) {
+      expect(trackedSet.has(doc), `${doc} is not tracked`).toBe(true);
+      expect(doc.startsWith("docs/providers/"), `${doc} is not under docs/providers/`).toBe(true);
+    }
+    const markdown = tracked.filter((file) => file.endsWith(".md") && !frozen.has(file));
+    const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+    expect(readLinks("CLAUDE.md", read("CLAUDE.md")).map((link) => link.target)).toContain("docs/TOOLCHAIN.md");
+
+    expect(
+      deadLinks(markdown, tracked, read),
+      "dead relative links: point a link to a moved engine's doc at packages/provider-<id>/docs/<id>.md, or fix or remove the link",
+    ).toEqual([]);
+  });
+});
+
+describe("the link reader finds each link form and nothing else", () => {
+  test.each([
+    ["an inline link", "see [the guide](guide.md) here", "guide.md"],
+    ["an image", "![a diagram](img/a.png)", "img/a.png"],
+    ["a link with a title", '[x](a.md "A title")', "a.md"],
+    ["an angle-bracket target", "[x](<a b.md>)", "a b.md"],
+    ["a reference definition", "[label]: ./ref.md", "./ref.md"],
+    ["an HTML href", '<a href="docs/a.md">a</a>', "docs/a.md"],
+    ["an HTML src", "<img src='logo.png' />", "logo.png"],
+  ])("finds %s", (_name, text, target) => {
+    expect(readLinks("x.md", text)).toEqual([{ line: 1, target }]);
+  });
+
+  test.each([
+    ["a percent-encoded path, decoded", "[x](a%20b.md)", "a b.md"],
+    ["a target with an anchor, stripped", "[x](a.md#a-heading)", "a.md"],
+    ["a target with a query, stripped", "[x](a.md?plain=1)", "a.md"],
+  ])("reads %s", (_name, text, target) => {
+    const [link] = readLinks("x.md", text);
+    expect(relativePath("x.md", link)).toBe(target);
+  });
+
+  test.each([
+    ["an https target", "[x](https://example.com/a.md)"],
+    ["a mailto target", "[x](mailto:someone@example.com)"],
+    ["a protocol-relative target", "[x](//example.com/a.md)"],
+    ["an anchor alone", "[x](#a-heading)"],
+  ])("does not take %s as relative", (_name, text) => {
+    const [link] = readLinks("x.md", text);
+    expect(relativePath("x.md", link)).toBeNull();
+  });
+
+  test.each([
+    ["inside a backtick fence", "```md\n[x](gone.md)\n```"],
+    ["inside a tilde fence", "~~~\n[x](gone.md)\n~~~"],
+    ["inside a fence indented in a list item", "1. item\n\n        ```ts\n        [x](gone.md)\n        ```"],
+    ["inside an inline code span", "write `[x](gone.md)` for a link"],
+  ])("finds no link %s", (_name, text) => {
+    expect(readLinks("x.md", text)).toEqual([]);
+  });
+
+  test("finds an image nested in a link's text as well as the link", () => {
+    expect(readLinks("x.md", "[![badge](img/gone.svg)](https://example.com)")).toEqual([
+      { line: 1, target: "https://example.com" },
+      { line: 1, target: "img/gone.svg" },
+    ]);
+  });
+
+  test("reads the line after a closed fence, and a backtick line whose info string holds a backtick opens no fence", () => {
+    expect(readLinks("x.md", "```\ncode\n```\n[x](after.md)")).toEqual([{ line: 4, target: "after.md" }]);
+    expect(readLinks("x.md", "```a`b\n[x](after.md)")).toEqual([{ line: 2, target: "after.md" }]);
+  });
+
+  test("reads a CRLF text as it reads an LF one", () => {
+    expect(readLinks("x.md", "a\r\n[x](b.md)\r\n")).toEqual([{ line: 2, target: "b.md" }]);
+  });
+
+  test("an unclosed code fence is refused by file and the line it opened on", () => {
+    expect(() => readLinks("docs/x.md", "text\n```ts\n[x](a.md)\n")).toThrow(
+      "docs/x.md: the code fence opened on line 2 is never closed",
+    );
+  });
+
+  test("a malformed percent escape is refused by file and line", () => {
+    const [link] = readLinks("docs/x.md", "\n[x](a%zz.md)");
+    expect(() => relativePath("docs/x.md", link)).toThrow("docs/x.md: line 2 a%zz.md holds a malformed percent escape");
+  });
+});
+
+describe("a link target resolves", () => {
+  test("against its file's directory, a leading slash against the root, and a directory when a tracked file lies under it; a path that leaves the root, an untracked file and a wrong-case name do not", () => {
+    const resolves = resolvesIn(["README.md", "docs/GUIDE.md", "docs/sub/deep.md", "packages/p/docs/p.md"]);
+    expect(resolves("docs/GUIDE.md", "sub/deep.md")).toBe(true);
+    expect(resolves("docs/GUIDE.md", "../packages/p/docs/p.md")).toBe(true);
+    expect(resolves("docs/sub/deep.md", "/README.md")).toBe(true);
+    expect(resolves("docs/GUIDE.md", "sub/")).toBe(true);
+    expect(resolves("docs/GUIDE.md", "../packages/p")).toBe(true);
+    expect(resolves("README.md", "./")).toBe(true);
+    expect(resolves("docs/GUIDE.md", "../../outside.md")).toBe(false);
+    expect(resolves("docs/GUIDE.md", "untracked.md")).toBe(false);
+    expect(resolves("docs/GUIDE.md", "guide.md")).toBe(false);
+    expect(resolves("README.md", "docs/empty/")).toBe(false);
+  });
+
+  test("names each dead link by file, line and target", () => {
+    const texts: Record<string, string> = { "docs/a.md": "[ok](b.md)\n\n[gone](./c.md#part)", "docs/b.md": "" };
+    expect(deadLinks(["docs/a.md"], ["docs/a.md", "docs/b.md"], (file) => texts[file])).toEqual([
+      "docs/a.md: line 3 ./c.md#part",
+    ]);
+  });
+});
