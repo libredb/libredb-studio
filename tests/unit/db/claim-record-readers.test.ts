@@ -94,7 +94,7 @@ const REGISTER_FORM_READERS: Readonly<
   "src/lib/provider-host/providers-lock-format.ts": {
     subpaths: [`${GRANT_REGISTER_PACKAGE}/parse`, `${GRANT_REGISTER_PACKAGE}/register.schema.json`],
     reason:
-      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: a package's grant travels in its lock entry)",
+      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: an operator package's grant is its lock entry's)",
   },
 };
 

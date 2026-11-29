@@ -53,7 +53,7 @@ function legacyRows(): RegisterRow[] {
 
 describe("the legacy rows", () => {
   test("the committed register holds legacy rows only", () => {
-    // A package engine's grant travels in its providers directory's lock (M-84), never in Studio's register.
+    // A package engine's grant is its manifest's or its lock entry's (M-84), never in Studio's register.
     expect(readGrantRegister(LEGACY_ENGINE_IDS).packageRows()).toEqual([]);
   });
 

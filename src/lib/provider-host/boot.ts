@@ -48,11 +48,11 @@
  * ./admission), each manifest's explain formats, query languages, Monaco languages and formatter languages held to
  * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). Before the first import it adds every
  * verified package's lock grants to `register` as package rows, so a lock grant whose key `register` already holds is
- * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each bundled package admitted adds its
- * manifest's grants the same way, once its manifest is validated; a row the register's code rules refuse is thrown,
- * naming the package and its version and listing the register's refusal lines, so the boot ends unfinished, since the
- * bundled directory is LibreDB's own build. An operator package's manifest grants are never handed to the register.
- * The catalog's set rules
+ * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each
+ * bundled package admitted adds its manifest's grants the same way, once its manifest is validated; a row the
+ * register's code rules refuse is thrown, naming the package and its version and listing the register's refusal lines,
+ * so the boot ends unfinished, since the bundled directory is LibreDB's own build. An operator package's manifest
+ * grants are never handed to the register. The catalog's set rules
  * (`catalogConflicts`, and `moduleMcpToolConflicts` over `moduleMcpTools`) then run once over every admitted package of
  * both directories and its rows of that register, every claimant refused, a bundled package included (C-43, C-106),
  * each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the

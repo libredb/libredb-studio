@@ -83,6 +83,14 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     schema: ["/$defs/engineId/pattern"],
   },
   "M-8": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/schema.test.ts": [
+        "the engine declaration's optional members are the object model and the members added after M-8's amendment",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's grants member is optional, and where present it is the register's grants form",
+      ],
+    },
     schema: [
       "/$defs/engineDeclaration/required",
       "/$defs/connection/required",
@@ -1208,24 +1216,35 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/provider-host/boot.test.ts": [
         "an admitted package's engine record carries its lock entry's verified digest",
-        "a bundled lock entry's grant is its engine's register row at the set rules and at composition",
+        "a bundled package's manifest grants are its engine's register row, and a bundled lock entry with grants is refused",
+        "a bundled manifest grant the register's code rules refuse stops the boot, naming the package",
+        "an operator package's manifest grants are not read, and boot names the package once",
         "each claim an operator grant loosens is named once at boot",
         "a lock grant whose key the handed register already holds is thrown as duplicate-key",
       ],
       "tests/unit/lib/provider-host/providers-lock.test.ts": [
         "a lock entry's grant is read for its own name, version and digest, and a version-1 lock with one is refused",
         "a lock grant outside the register row schema or its entry's engines is refused as PROVIDER_LOCK_INVALID by pointer, never by value",
+        "the bundled providers directory's lock is refused by pointer where an entry holds a grant, and an operator's lock with one is read",
       ],
-      "tests/unit/scripts/bundled-providers.test.ts": [
-        "the bundled step writes each listed package's reviewed grants into its lock entry",
-        "a reviewed grant for a package the list does not name, or for another digest, fails the step by name and writes no lock",
+      "tests/unit/scripts/bundled-providers.test.ts": ["the bundled lock carries no grant"],
+      "tests/unit/scripts/library-providers.test.ts": [
+        "the staged engines carry the grants of each bundled package's manifest",
       ],
       "tests/unit/db/register-package-row-census.test.ts": [
-        "the reviewed grants of each bundled package match the digests the key command prints",
+        "each first-party engine's grant states the digests of its own grammar and language data",
+        "a first-party grant that differs from its own manifest or breaks the register's rules fails the census by package, engine and member",
+      ],
+      "tests/unit/db/manifest-grant-form.test.ts": [
+        "the manifest's grant form is the grant register's row form, member for member",
+      ],
+      "tests/unit/codeowners.test.ts": [
+        "every claim-bearing path has an owner under the last matching rule",
+        "a removed, narrowed or shadowed rule leaves a claim-bearing path unowned, and a pattern outside the read subset is refused by its line",
       ],
       "tests/unit/db/grant-register-legacy-rows.test.ts": ["the committed register holds legacy rows only"],
       "tests/unit/lib/db/library-admission.test.ts": [
-        "a bundled package's lock grant is its engine's grant in the library",
+        "a bundled package's manifest grant is its engine's grant in the library",
       ],
       "packages/grant-register/tests/reader.test.ts": [
         "a package row is answered only for its exact name, version, digest and engine",
@@ -1234,6 +1253,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "only the grant reader imports the grant register, and the scan finds each way a module could import it",
       ],
     },
+    schema: ["/$defs/engineDeclaration/properties/grants"],
   },
   "M-85": {
     tests: {
@@ -3952,6 +3972,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-116": {
     tests: {
+      "tests/unit/lib/catalog/served-client-catalog.test.ts": [
+        "a package manifest's grants reach no client: its served entry carries only Studio's client grants",
+      ],
       "tests/unit/lib/query-generators-from-entry.test.ts": [
         "every bundled engine's SQL forms from its entry are its composed row",
       ],

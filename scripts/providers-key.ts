@@ -2,9 +2,10 @@
 /**
  * Prints the keys a grant register row names a provider package and its engines by (docs/providers/CONTRACT.md,
  * clauses M-84 and C-93): the package's name, version and digest, and each engine's `grammarSha256` and
- * `languageSha256`. It is a repository command for whoever writes a register row, so nobody hashes a package, a grammar
- * or statement language data by hand; it is not shipped to operators (the published package holds `dist` and `bin`
- * only, and no image runs it).
+ * `languageSha256`. It is a repository command for whoever writes a grant, so nobody hashes a package, a grammar or
+ * statement language data by hand: the two claim digests for a first-party package's manifest `grants`, which no
+ * package digest keys, and the package digest too for an operator's grants file, which keys each row by it. It is not
+ * shipped to operators (the published package holds `dist` and `bin` only, and no image runs it).
  *
  * It reads one package's built directory, as the lock reads a package under the providers directory: its package.json
  * and its manifest, libredb-provider.json, at its root. In this order, each refusal one sentence on stderr, exit 1,
@@ -27,8 +28,9 @@
  * The directory must not change while the command runs: it is read once for the walk and again for the manifest.
  *
  * Otherwise it prints, exit 0, one JSON document in the register row's own member names, so a row author pastes it
- * with no transcription: `package` (name, version, digest) into each row of the package unchanged, and each item of
- * `engines`, by its `engine`, into that engine's row, its `grammarSha256` and `languageSha256` into the row's grants.
+ * with no transcription: `package` (name, version, digest) into each row of an operator's grants file unchanged, and
+ * each item of `engines`, by its `engine`, into that engine's grant, its `grammarSha256` and `languageSha256` into the
+ * grant's `grants`.
  * The engines are in code-unit order of their ids. An engine's `grammarSha256` is the digest of its
  * `sqlText.grammar` (src/lib/db/grammar-digest.ts), null where its `sqlText` is null; its `languageSha256` the digest
  * of its `statementLanguageData` (src/lib/db/language-digest.ts), null where that is null: the functions the server
