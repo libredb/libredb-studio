@@ -572,7 +572,15 @@ describe("the build output check", () => {
       expect({ driver, root: root !== null && /^\d+\.\d+\.\d+$/.test(root) }).toEqual({ driver, root: true });
       for (const directory of providerPackageDirectories(ROOT)) {
         const version = pinned(path.join(ROOT, ...directory.split("/")), driver);
-        if (version !== null) expect({ driver, directory, version }).toEqual({ driver, directory, version: root });
+        if (version !== null) {
+          expect<{ driver: string; directory: string; version: string | null }>({ driver, directory, version }).toEqual(
+            {
+              driver,
+              directory,
+              version: root,
+            },
+          );
+        }
       }
     }
   });
