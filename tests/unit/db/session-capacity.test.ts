@@ -77,7 +77,7 @@ describe("sessionCapacity", () => {
     const one = SHIPPED_DATABASE_TYPES.filter((type) => sessionCapacity(connection(type)) === "one");
     expect(one).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => servesOneSession[type] !== null));
     // Vacuity, by name: a record and a class that both answered nothing, or everything, would agree above.
-    expect([...one].sort()).toEqual(["duckdb", "libredb", "modbus", "netconf", "opcua", "snmp", "sparkplug"]);
+    expect([...one].sort()).toEqual(["duckdb", "libredb", "modbus", "netconf", "opcua", "snmp"]);
     expect(SHIPPED_DATABASE_TYPES.length - one.length).toBe(34);
   });
 

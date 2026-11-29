@@ -171,7 +171,7 @@ function unfrozen(value: unknown, at = "$"): string[] {
 
 describe("the legacy adapter's records", () => {
   test("each legacy record's catalog entry, connection tables and field rules equal the package projection of its committed declaration", () => {
-    expect(declarations).toHaveLength(41);
+    expect(declarations).toHaveLength(40);
     for (const declaration of declarations) {
       const { id } = declaration;
       const engine = legacyRecord(id);

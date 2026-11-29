@@ -23,9 +23,8 @@ describe("the Phase 3 census expectation", () => {
     // those type-ids abstain from editing an object. The abstainers are listed by name in
     // `tests/helpers/object-edit-expectation.ts`, which is where a new engine is written down;
     // the numeral here only says how long that list is, and the census holds the catalog's engines.
-    // SNMP and Sparkplug B abstain with the rest: an SNMP object is a value at a numbered place, and
-    // a Sparkplug metric's shape is the birth certificate's, which no client here writes.
-    expect(EXPECTED_EDIT_ABSTAINERS.length).toBe(37);
+    // SNMP abstains with the rest: an SNMP object is a value at a numbered place.
+    expect(EXPECTED_EDIT_ABSTAINERS.length).toBe(36);
     expect([...EDIT_CENSUS_TYPES].sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
   });
 

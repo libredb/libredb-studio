@@ -64,7 +64,6 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
   promql: true,
   opcuaread: true,
   mtconnectread: true,
-  sparkplugread: true,
 };
 
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
@@ -403,7 +402,7 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test.each(["sparkplug", "opcua", "mtconnect"])(
+  test.each(["opcua", "mtconnect"])(
     "an agent-mode operations header on an engine that offers no reading is refused by name (%s)",
     (engine) => {
       expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({

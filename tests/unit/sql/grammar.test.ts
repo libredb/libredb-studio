@@ -473,8 +473,6 @@ const GRAMMAR_COVERAGE: Record<BundledEngineId, "established" | "default"> = {
   modbus: "default",
   netconf: "default",
   snmp: "default",
-  // One JSON read request, not SQL: no SQL grammar is established for it (#1720).
-  sparkplug: "default",
 };
 
 /**
@@ -842,7 +840,6 @@ const SQL_TEXT_COVERAGE: Record<BundledEngineId, boolean> = {
   modbus: false,
   netconf: false,
   snmp: false,
-  sparkplug: false,
 };
 
 describe("readsSqlText", () => {

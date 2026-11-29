@@ -443,18 +443,6 @@
   "selectQuery": "SELECT\n  `id`,\n  `name`\nFROM `c0`.`Order\"Items`\nWHERE 1=1\nLIMIT 100;",
   "countQuery": "SELECT COUNT(*) AS row_count\nFROM `c0`.`Order\"Items`;"
  },
- "sparkplug": {
-  "queryLanguage": "json",
-  "queryDialect": "sparkplug",
-  "tabType": "sparkplug",
-  "monacoLanguage": "json",
-  "offersColumnProfiling": false,
-  "offersCodeGeneration": false,
-  "offersCountQuery": false,
-  "tableQuery": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}",
-  "selectQuery": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}",
-  "countQuery": null
- },
  "sqlite": {
   "queryLanguage": "sql",
   "queryDialect": null,

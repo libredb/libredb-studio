@@ -152,7 +152,6 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   promql: true,
   opcuaread: true,
   mtconnectread: true,
-  sparkplugread: true,
 };
 
 /** Every language id: the module languages, then each language a shipped declaration states as data. */
@@ -305,7 +304,6 @@ describe("the language packs", () => {
       "promql",
       "opcuaread",
       "mtconnectread",
-      "sparkplugread",
     ]);
     expect(Object.isFrozen(languageToolArms())).toBe(true);
   });
@@ -466,7 +464,6 @@ describe("the prompt tables the packs hold", () => {
       "promql",
       "opcuaread",
       "mtconnectread",
-      "sparkplugread",
     ]);
     expect(Object.isFrozen(workflowToolRules())).toBe(true);
     for (const id of ids) {
@@ -583,7 +580,6 @@ describe("the client packs", () => {
         "promql",
         "opcuaread",
         "mtconnectread",
-        "sparkplugread",
       ]);
     }
   });
@@ -613,7 +609,6 @@ describe("the client packs", () => {
       promql: null,
       opcuaread: null,
       mtconnectread: null,
-      sparkplugread: null,
     });
   });
 

@@ -155,11 +155,6 @@ const EXPECTED_COLUMN_KINDS: Readonly<Record<BundledEngineId, readonly string[]>
   // Both kinds: a table's columns are the ones its entry declares in the bundled MIB modules, and a
   // scalar group's are its scalars, read from the same modules with no request to the agent.
   snmp: ["scalars", "table"],
-  // Both kinds, and the names are the design's own: a Sparkplug read declares two object kinds, the edge
-  // node's own metrics and one object per device under it. A GROUP and an EDGE NODE are CONTAINER LEVELS
-  // rather than kinds (`SPARKPLUG_CONTAINER_LEVELS`), so neither appears here. Both kinds answer columns:
-  // a metric's name, its datatype, and the certificate that defined it (#1720).
-  sparkplug: ["node", "device"],
   libredb: ["table", "collection", "keyspace"],
 });
 

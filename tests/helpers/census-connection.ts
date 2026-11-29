@@ -131,7 +131,6 @@ export const CENSUS_CONNECTION: Readonly<Record<BundledEngineId, DatabaseConnect
   modbus: unconnected("modbus"),
   netconf: unconnected("netconf"),
   snmp: unconnected("snmp"),
-  sparkplug: unconnected("sparkplug"),
   libredb: unconnected("libredb"),
 });
 

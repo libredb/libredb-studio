@@ -47,7 +47,6 @@ const RUN_MONGO_COMMAND_ARM = mcpStatementArm("run_mongo_command");
 const RUN_LIBREDB_READ_ARM = mcpStatementArm("run_libredb_read");
 const RUN_QDRANT_READ_ARM = mcpStatementArm("run_qdrant_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
@@ -205,20 +204,6 @@ describe("the tool descriptions", () => {
     expect(RUN_QDRANT_READ_ARM.description).toContain("Runs on Qdrant; other engines refuse it.");
     expect(RUN_QDRANT_READ_ARM.description).toContain("names, counts and flags only, never a stored payload or vector");
     expect(RUN_QDRANT_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_sparkplug_read names Sparkplug B, says it names no id, carries the completeness sentence and its least timeout", () => {
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("Runs on Sparkplug B; other engines refuse it.");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("answers totals only");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("never a metric name or value and never the id it named");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain(
-      "an edge node or device not seen in the window may still exist, and no answer says one is online, offline or absent",
-    );
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("The first call on a connection opens two broker sessions");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("a later call opens the read alone");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("timeout_ms must be at least 5000");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("inspect_schema lists no group, edge node or device");
-    expect(RUN_SPARKPLUG_READ_ARM.description).toContain("this tool takes no offset");
   });
 
   test("run_snmp_read names SNMP, says what it withholds and why its notes say so, that the community is no principal, and takes no offset", () => {

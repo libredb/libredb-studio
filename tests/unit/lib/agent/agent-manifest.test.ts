@@ -202,7 +202,6 @@ describe("the plan-estimate operation of each language", () => {
       promql: null,
       opcuaread: null,
       mtconnectread: null,
-      sparkplugread: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });
@@ -479,8 +478,8 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test("agent mode opens no operations workflow on Sparkplug B, OPC UA and MTConnect, and plan mode opens all five there", () => {
-    for (const type of ["sparkplug", "opcua", "mtconnect"] as const) {
+  test("agent mode opens no operations workflow on OPC UA and MTConnect, and plan mode opens all five there", () => {
+    for (const type of ["opcua", "mtconnect"] as const) {
       expect(openWorkflows("agent", legacyAgentEngine(type))).not.toContain("operations");
       expect([...openWorkflows("planning", legacyAgentEngine(type))]).toEqual([...WORKFLOWS]);
     }
@@ -653,7 +652,7 @@ describe("workflowAvailability", () => {
 
   const AGENT_READINGS_SENTENCE =
     "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.";
-  const WITHOUT_READINGS = ["sparkplug", "opcua", "mtconnect"] as const;
+  const WITHOUT_READINGS = ["opcua", "mtconnect"] as const;
 
   test.each(WITHOUT_READINGS)(
     "operations does not open in agent mode on %s, which offers agent mode no reading",

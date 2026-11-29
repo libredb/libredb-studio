@@ -1726,7 +1726,6 @@ describe("createDatabaseProvider", () => {
       // nothing in RFC 3416 that stops one in flight. A read is bounded instead, by the walk's
       // budget and by what one datagram can carry (#1721).
       "snmp",
-      "sparkplug",
     ]);
   });
 });

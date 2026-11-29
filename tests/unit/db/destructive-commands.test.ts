@@ -399,7 +399,6 @@ describe("a code row deciding alone (rowDecidesAlone)", () => {
       "rabbitmq",
       "s3",
       "snmp",
-      "sparkplug",
       "weaviate",
     ]);
   });
@@ -476,7 +475,7 @@ function rowsNotFromARowModule(source: ts.SourceFile): string[] {
 }
 
 describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
-  test("carries a row for exactly the twenty types whose text is not SQL and whose language is a module of Studio's", () => {
+  test("carries a row for exactly the nineteen types whose text is not SQL and whose language is a module of Studio's", () => {
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual([
       "etcd",
       "firestore",
@@ -496,7 +495,6 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
       "redis",
       "s3",
       "snmp",
-      "sparkplug",
       "weaviate",
     ]);
   });
@@ -669,7 +667,6 @@ describe("vocabularySendsToModel", () => {
       "rabbitmq",
       "s3",
       "snmp",
-      "sparkplug",
       "weaviate",
     ]);
   });

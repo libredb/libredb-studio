@@ -91,11 +91,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("mtconnect", BUNDLED_FENCE_TAGS)).toBe("mtconnect");
   });
 
-  test("sparkplugread names sparkplug, the agent's name for the Sparkplug read request language", () => {
-    expect(fenceTagEngine("sparkplugread", BUNDLED_FENCE_TAGS)).toBe("sparkplug");
-    expect(isQueryFenceTag("sparkplugread", BUNDLED_FENCE_TAGS)).toBe(true);
-  });
-
   test("promql names prometheus, the agent's name for the PromQL language Prometheus runs", () => {
     expect(fenceTagEngine("promql", BUNDLED_FENCE_TAGS)).toBe("prometheus");
     expect(isQueryFenceTag("promql", BUNDLED_FENCE_TAGS)).toBe(true);

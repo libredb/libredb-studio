@@ -59,9 +59,6 @@ import { OPCUAREAD_PACK } from "@/lib/agent/languages/opcuaread/index";
 import * as MTCONNECTREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/mtconnectread/engines/client";
 import * as MTCONNECT from "@/lib/agent/languages/mtconnectread/engines/mtconnect";
 import { MTCONNECTREAD_PACK } from "@/lib/agent/languages/mtconnectread/index";
-import * as SPARKPLUGREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/sparkplugread/engines/client";
-import * as SPARKPLUG from "@/lib/agent/languages/sparkplugread/engines/sparkplug";
-import { SPARKPLUGREAD_PACK } from "@/lib/agent/languages/sparkplugread/index";
 import * as KUBECTL_CLIENT_OVERLAYS from "@/lib/agent/languages/kubectl/engines/client";
 import * as KUBERNETES from "@/lib/agent/languages/kubectl/engines/kubernetes";
 import * as LIBREDBKV_CLIENT_OVERLAYS from "@/lib/agent/languages/libredbkv/engines/client";
@@ -203,8 +200,6 @@ const ENGINE_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>
   "opcuaread/engines/client": OPCUAREAD_CLIENT_OVERLAYS,
   "mtconnectread/engines/mtconnect": MTCONNECT,
   "mtconnectread/engines/client": MTCONNECTREAD_CLIENT_OVERLAYS,
-  "sparkplugread/engines/sparkplug": SPARKPLUG,
-  "sparkplugread/engines/client": SPARKPLUGREAD_CLIENT_OVERLAYS,
 };
 
 /** Every overlay an engine module exports, named `<module>#<export>`. */
@@ -254,7 +249,6 @@ describe("the engine registry", () => {
       "redis",
       "s3",
       "snmp",
-      "sparkplug",
       "sqlite",
       "trino",
       "weaviate",
@@ -313,7 +307,7 @@ describe("the engine registry", () => {
 
   test("every engine module's server overlay holds a dialect and overridable members, its client one a dialect alone (ruling 2)", () => {
     const exported = exportedOverlays();
-    expect(exported).toHaveLength(74);
+    expect(exported).toHaveLength(72);
     // The one other export is the PostgreSQL retry's rewrite, which its tests call directly.
     expect(
       Object.entries(ENGINE_MODULES)
@@ -424,7 +418,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("prometheus")).toBe(PROMQL_PACK);
     expect(agentEnginePack("opcua")).toBe(OPCUAREAD_PACK);
     expect(agentEnginePack("mtconnect")).toBe(MTCONNECTREAD_PACK);
-    expect(agentEnginePack("sparkplug")).toBe(SPARKPLUGREAD_PACK);
   });
 
   test.each(SQL_ENGINES)("%s is the SQL pack member for member, with its own dialect on the server facet", (type) => {
@@ -546,7 +539,6 @@ describe("engineServerDialect", () => {
       "prometheus",
       "opcua",
       "mtconnect",
-      "sparkplug",
     ] as DatabaseType[]) {
       expect(Object.keys(engineServerOverlay(type))).toEqual([]);
     }
@@ -787,7 +779,6 @@ describe("the client dialect", () => {
       "prometheus",
       "opcua",
       "mtconnect",
-      "sparkplug",
     ] as const) {
       expect(engineClientPack(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS).dialect).toBeUndefined();
     }

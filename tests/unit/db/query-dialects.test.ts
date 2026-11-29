@@ -40,7 +40,6 @@ describe("QUERY_DIALECTS", () => {
       "redis",
       "s3",
       "snmp",
-      "sparkplug",
       "weaviate",
     ]);
   });
@@ -202,16 +201,6 @@ describe("QUERY_DIALECTS", () => {
       },
       snmp: {
         tabType: "snmp",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-
-      sparkplug: {
-        tabType: "sparkplug",
         offersColumnProfiling: false,
         offersCodeGeneration: false,
         offersCountQuery: false,

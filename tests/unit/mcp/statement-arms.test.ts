@@ -85,7 +85,6 @@ const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 const RUN_WEAVIATE_READ_ARM = mcpStatementArm("run_weaviate_read");
 const RUN_MTCONNECT_READ_ARM = mcpStatementArm("run_mtconnect_read");
 const RUN_MILVUS_READ_ARM = mcpStatementArm("run_milvus_read");
-const RUN_SPARKPLUG_READ_ARM = mcpStatementArm("run_sparkplug_read");
 const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_S3_READ_ARM = mcpStatementArm("run_s3_read");
@@ -186,11 +185,13 @@ describe("the statement arms", () => {
         ]);
       }
     }
+    // A census pin: no module language states its own least timeout since Sparkplug B's sparkplugread became data of
+    // its provider package; declared-language-pack holds a declared language's.
     expect<readonly string[]>(
       ARMS.filter((arm) => (agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet).leastTimeout).map(
         (arm) => arm.tool,
       ),
-    ).toEqual(["run_sparkplug_read"]);
+    ).toEqual([]);
   });
 
   test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
@@ -198,11 +199,9 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.answersWarnings).toBe(facet.answersWarnings === true);
     }
-    // The window tools say what a window cannot; SNMP names the withheld subtrees a read stepped over or answered; S3
-    // says a pinned connection's bucket list holds its one bucket; OPC UA lists the read roots and counts a member's
-    // references that lead outside them.
-    for (const arm of [RUN_SPARKPLUG_READ_ARM, RUN_SNMP_READ_ARM, RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM])
-      expect(arm.answersWarnings).toBe(true);
+    // SNMP names the withheld subtrees a read stepped over or answered; S3 says a pinned connection's bucket list holds
+    // its one bucket; OPC UA lists the read roots and counts a member's references that lead outside them.
+    for (const arm of [RUN_SNMP_READ_ARM, RUN_S3_READ_ARM, RUN_OPCUA_READ_ARM]) expect(arm.answersWarnings).toBe(true);
     expect(RUN_READ_QUERY_ARM.answersWarnings).toBe(false);
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
   });
@@ -212,10 +211,9 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
     }
-    expect<readonly string[]>(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([
-      "run_sparkplug_read",
-    ]);
-    expect(mcpWithholdsDatabase("sparkplug")).toBe(true);
+    // A census pin: no module language withholds the database setting since Sparkplug B's sparkplugread became data of
+    // its provider package; declared-language-pack holds a declared language's.
+    expect<readonly string[]>(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([]);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
     // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
     expect(mcpWithholdsDatabase("spark")).toBe(true);
@@ -1792,7 +1790,7 @@ describe("the rabbitread arm", () => {
  * to its provider's own declaration: no relation kind where the arm says none, at least one where it does not.
  */
 describe("the arms whose engines hold no table", () => {
-  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect, Sparkplug and SNMP do not", () => {
+  test("kubectl and S3 declare it, SQL, MongoDB, libredbkv, Weaviate, Qdrant, etcd, rabbitread, Cypher, Milvus, Redis, MTConnect and SNMP do not", () => {
     expect(RUN_KUBECTL_READ_ARM.holdsNoTables).toBe(true);
     expect(RUN_READ_QUERY_ARM.holdsNoTables).toBe(false);
     expect(RUN_MONGO_COMMAND_ARM.holdsNoTables).toBe(false);
@@ -1809,9 +1807,6 @@ describe("the arms whose engines hold no table", () => {
     // A Redis key grouping is a `keyspace` relation, which inspect_schema lists.
     expect(RUN_REDIS_READ_ARM.holdsNoTables).toBe(false);
     expect(RUN_MTCONNECT_READ_ARM.holdsNoTables).toBe(false);
-    // An edge node and a device are relation kinds; an agent-mode handle declares none, so inspect_schema answers an
-    // empty page.
-    expect(RUN_SPARKPLUG_READ_ARM.holdsNoTables).toBe(false);
     // A conceptual table and a group of scalars are relation kinds, so inspect_schema lists the bundled catalog's.
     expect(RUN_SNMP_READ_ARM.holdsNoTables).toBe(false);
     // A bucket and an object are config kinds, not relations, so inspect_schema refuses an S3 connection by name.

@@ -45,7 +45,6 @@ const REFUSED: DatabaseType[] = [
   "modbus",
   "netconf",
   "snmp",
-  "sparkplug",
 ];
 
 const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];

@@ -238,11 +238,6 @@ const SOURCE_DECLARATIONS: Readonly<Record<BundledEngineId, readonly string[]>> 
   // No kind declares `hasSource`. SNMP's objects are values read from a numbered tree, and
   // there is no text behind one for a Source tab to show.
   snmp: [],
-  // Both kinds, in `json`: the readable definition of either is the BIRTH CERTIFICATE that defined it,
-  // and a Sparkplug payload is protobuf, so the decoded object is the only readable form of it. The
-  // device kind declares one too, because a device's definition is its DBIRTH rather than its node's
-  // NBIRTH (#1720).
-  sparkplug: ["node/json", "device/json"],
   libredb: [],
 });
 
@@ -358,10 +353,10 @@ describe("the fleet census of object source declarations", () => {
     // `hasSource` moves between the two halves, so both halves must be pinned or the total alone
     // would still be satisfied. Neither half may be edited to match a build: if this fails, the
     // DECLARATION is wrong or the design's table is, and the repair is one of those two.
-    // 143 since Kafka's three source-bearing kinds and MQTT's topic moved with their engines into their provider
-    // packages.
-    expect(UNCONNECTED_SOURCE_KINDS).toHaveLength(143);
-    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(143);
+    // 141 since Kafka's three source-bearing kinds, MQTT's topic and Sparkplug B's node and device moved with their
+    // engines into their provider packages.
+    expect(UNCONNECTED_SOURCE_KINDS).toHaveLength(141);
+    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(141);
     // neo4j added four kinds, none source-bearing, db2 five source-bearing kinds and four others, milvus and
     // qdrant one source-bearing kind each, influxdb and influxdb3 one kind each, neither source-bearing, oxia
     // two source-bearing kinds, databend four source-bearing kinds, bigquery three kinds, snowflake nine source-bearing
@@ -371,9 +366,10 @@ describe("the fleet census of object source declarations", () => {
     // kinds of which two are not source-bearing, snmp two kinds, NEITHER source-bearing (an SNMP
     // object is a value at a numbered place, with no text behind it to show), netconf two kinds,
     // BOTH source-bearing, sparkplug two kinds, BOTH source-bearing, and weaviate one kind, source-bearing (#1566).
-    // MQTT's topic, source-bearing, left with MQTT for its provider package.
+    // MQTT's topic, source-bearing, left with MQTT for its provider package, and Sparkplug B's two with Sparkplug B
+    // for its own.
     expect(rows.filter((row) => row.kind.hasSource !== true)).toHaveLength(48);
-    expect(rows).toHaveLength(191);
+    expect(rows).toHaveLength(189);
   });
 
   test("the MariaDB branch declares two more, which an unconnected provider cannot show", async () => {
@@ -402,8 +398,9 @@ describe("the fleet census of object source declarations", () => {
     // 126 on a MariaDB connection against 124 unconnected: the design states both numbers because
     // criterion 2's evidence method reads an unconnected provider and would otherwise
     // structurally exclude the two riskiest declarations in the phase. 142 since MTConnect's `asset`
-    // 145 since Kafka's three left with Kafka for its provider package, and MQTT's topic with MQTT for its own.
-    expect(UNCONNECTED_SOURCE_KINDS.length + MARIADB_EXTRA_SOURCE_KINDS.length).toBe(145);
+    // 145 since Kafka's three left with Kafka for its provider package, and MQTT's topic with MQTT for its own, and
+    // 143 since Sparkplug B's two left with Sparkplug B for its own.
+    expect(UNCONNECTED_SOURCE_KINDS.length + MARIADB_EXTRA_SOURCE_KINDS.length).toBe(143);
   });
 
   /*
@@ -491,9 +488,9 @@ describe("the fleet census of object source declarations", () => {
     }
     // 181 unconnected kinds plus the MariaDB branch's eight, and the kinds each new provider
     // brought: MTConnect's three (#1722), NETCONF's and Modbus's, SNMP's two (#1721) and
-    // Sparkplug B's two (#1720), and Weaviate's one (#1566), less Kafka's three and MQTT's one, which left with their
-    // engines for their provider packages.
-    expect(rows).toHaveLength(199);
+    // Sparkplug B's two (#1720), and Weaviate's one (#1566), less Kafka's three, MQTT's one and Sparkplug B's two,
+    // which left with their engines for their provider packages.
+    expect(rows).toHaveLength(197);
 
     const halfDeclared = rows
       .filter((row) => row.kind.sourceLanguage !== undefined && row.kind.hasSource !== true)

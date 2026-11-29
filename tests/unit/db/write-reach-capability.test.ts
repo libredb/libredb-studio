@@ -86,7 +86,6 @@ const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<BundledEngineId, boolean>> = {
   modbus: true,
   netconf: true,
   snmp: true,
-  sparkplug: true,
   libredb: false,
 };
 
@@ -167,10 +166,10 @@ describe("the legacy rows' write reach against each provider's own declaration",
     },
   );
 
-  test("the legacy rows read 22 open, 2 guarded and 17 none", () => {
+  test("the legacy rows read 22 open, 2 guarded and 16 none", () => {
     expect(ofReach("open")).toHaveLength(22);
     expect(ofReach("guarded")).toEqual(["etcd", "milvus"]);
-    expect(ofReach("none")).toHaveLength(17);
+    expect(ofReach("none")).toHaveLength(16);
   });
 });
 

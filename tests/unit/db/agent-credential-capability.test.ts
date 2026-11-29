@@ -56,7 +56,6 @@ const NO_AGENT_CREDENTIAL: Readonly<Partial<Record<BundledEngineId, string>>> = 
   duckdb: "no password field: a file opened by path has no principal",
   mtconnect: "no password field: the agent reads an unauthenticated HTTP endpoint",
   modbus: "no password field: Modbus TCP defines no authentication",
-  sparkplug: "no password field: the broker connection is anonymous",
   spark: "a password field and no user field: the Spark provider refuses any user, so a pair cannot open",
   oxia: "a password field and no user field: the Oxia provider refuses any user, so a pair cannot open",
   firestore:

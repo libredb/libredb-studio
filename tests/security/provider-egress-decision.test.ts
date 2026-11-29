@@ -43,7 +43,6 @@ const GUARDED_ENGINES: readonly DatabaseType[] = [
   "couchbase",
   "prometheus",
   "snmp",
-  "sparkplug",
   "netconf",
   "modbus",
   "rabbitmq",
