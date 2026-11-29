@@ -36,6 +36,8 @@ import { admitDeclaredRequest, declaredRequestIdentity } from "@libredb/provider
 import { acmereadData, acmereadForm, acmereadMcp, acmereadText } from "../../../helpers/declared-agent-language";
 import { shippedStatementLanguages } from "../../../helpers/declared-language-census";
 import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
+import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { withCatalog } from "../../../helpers/package-catalog";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -437,22 +439,16 @@ describe("the composer of a data-declared language", () => {
     expect(other.fingerprint('{"read":"topics"}')).not.toBe(fingerprint('{"read":"topics"}'));
   });
 
-  test("the MCP facet the shipped registry serves for each bundled declared language is the one composed from its committed declaration", () => {
-    const declarations = shippedStatementLanguages().filter(({ source }) => source === "declaration");
-    let served = 0;
-    for (const { id } of DECLARED_AGENT_LANGUAGES) {
-      const declared = declarations.find(({ data }) => data.name === id);
-      if (declared?.data.agent == null) throw new Error(`no committed declaration states the agent part of ${id}`);
-      const composed = composeDeclaredMcpFacet(declared.data.agent);
-      const facet = agentLanguageMcpFacets()[id];
-      expect([id, facet === null ? null : servedShape(facet)]).toEqual([
-        id,
-        composed === null ? null : servedShape(composed),
-      ]);
-      if (facet !== null) served += 1;
-    }
-    // Vacuity: the registry serves some bundled declared language on MCP, so the census compares a facet.
-    expect(served).toBeGreaterThan(0);
+  test("the MCP facet the served registry serves for a granted declared language is the one composed from its declaration", async () => {
+    // A planted package engine granted its own declared language, which MCP serves on its own tool.
+    const data = acmereadData();
+    if (data.agent === null) throw new Error("the planted language data states no agent part");
+    const composed = composeDeclaredMcpFacet(data.agent);
+    if (composed === null) throw new Error("the planted language data states no MCP part");
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmemcpfacet", data }), () => {
+      const facet = agentLanguageMcpFacets()[data.name as AgentDeclaredLanguageId];
+      expect(facet === null || facet === undefined ? facet : servedShape(facet)).toEqual(servedShape(composed));
+    });
   });
 
   test("the declared statement languages are the projection's data, equal to the committed declarations'", () => {
