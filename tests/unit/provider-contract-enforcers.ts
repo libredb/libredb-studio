@@ -3494,7 +3494,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/catalog/library-catalog.test.ts": [
         "the library composes the bundled catalog",
+        "the library's catalog holds the listed packages' engines as declared data, equal to a server bundling the same packages",
         "only src/workspace and src/exports import the library's catalog",
+      ],
+      "tests/unit/lib/db/library-admission.test.ts": [
+        "the library admits its bundled packages on the first open of one of their engines, and never before",
+        "a library bundled providers lock refused as a whole is thrown by name, and the library's admission stays unfinished",
       ],
     },
   },
