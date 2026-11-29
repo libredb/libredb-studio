@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:sparkplug": "bun tests/live/sparkplug-live.ts",
+    "live:mcp-read": "bun tests/live/sparkplug-mcp-read.ts"
   },
   "dependencies": {
     "mqtt-packet": "9.0.2"
