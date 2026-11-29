@@ -31,11 +31,12 @@ import * as engineServerResolvers from "@/lib/agent/languages/engines/server";
 import { agentPosture } from "@/lib/agent/posture";
 import { bundledClientCatalog } from "../helpers/engine-catalog";
 import { getDBConfig } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { AGENT_PRINCIPAL_STATEMENTS } from "@/lib/db/providers/sql/oracle/agent-read";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
+import { publishedExternalEngines } from "../helpers/published-engines";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -534,7 +535,8 @@ const sentencesOf = (text: string): string[] =>
     .replace(/\n(?![\n\-*|#])[ \t]*/g, " ")
     .split(/(?<=[。।])\s*|(?<=\.)\s+|\n+/);
 
-const PRODUCT_ENGINES = EXTERNAL_DATABASE_TYPES.map((type) => getDBConfig(type).label);
+/** The product's engine list: the published external engines, the bundled packages' included, by their names. */
+const PRODUCT_ENGINES = publishedExternalEngines().map(({ name }) => name);
 
 /**
  * The sentences of `text` that claim where agent mode executes: three or more of the engines on the list, named beside
@@ -655,7 +657,7 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
   test("the selector reads a claim in another language and leaves the product's engine list out", () => {
     const agentClaim = "- **Режим Agent работает только с PostgreSQL, SQLite, DuckDB, SQL Server, MySQL и MongoDB.**";
     expect(engineClaimsIn(agentClaim)).toHaveLength(1);
-    const productList = `Query ${EXTERNAL_DATABASE_TYPES.map((type) => getDBConfig(type).label).join(", ")} from your browser, with a read-only agent beside them.`;
+    const productList = `Query ${PRODUCT_ENGINES.join(", ")} from your browser, with a read-only agent beside them.`;
     expect(engineClaimsIn(productList)).toEqual([]);
     expect(
       engineClaimsIn(

@@ -1,16 +1,13 @@
 /**
  * What the repository's documents say about S3 where they list or count the engines: the README and its translations,
  * DOCKERHUB, the chart, FEATURES, BRAND_MESSAGING, CLAUDE.md, the agent documents, THIRD_PARTY_LICENSES and the
- * providers index, each held to the code's engine lists and counts.
+ * providers index, each held to the code's engine lists and counts. A published numeral, one a reader of the product
+ * sees, counts the published external engines (tests/helpers/published-engines.ts), the bundled packages' included.
  */
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
+import { publishedConnectableProductCount, publishedExternalEngines } from "../../../helpers/published-engines";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
-import {
-  connectableProductCount,
-  EXTERNAL_DATABASE_TYPES,
-  SHIPPED_DATABASE_TYPES,
-  WIRE_COMPATIBLE_ENGINES,
-} from "@/lib/db/compatibility";
+import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { LINK_LOCAL_NETWORKS } from "@/lib/db/http/egress-policy";
 import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { readsSqlText } from "@/lib/sql/grammar";
@@ -202,15 +199,17 @@ describe("the repository's documents name S3 and count the engines", () => {
     }
   });
 
+  /** The published external engine count. */
+  const published = publishedExternalEngines().length;
   test("the numerals no gate reads count the external engines", () => {
-    const engines = word(EXTERNAL_DATABASE_TYPES.length);
+    const engines = word(published);
     expect(read("deploy/railway/TEMPLATE_OVERVIEW.md")).toContain(`any of the ${engines} engines above`);
     expect(read("packaging/aur/README.md")).toContain(`The files here name ${engines} engines`);
     expect(read("packaging/aur/.SRCINFO")).toContain(`for ${engines} database engines`);
   });
 
   const readme = read("README.md");
-  const engines = EXTERNAL_DATABASE_TYPES.length;
+  const engines = published;
   test("each README numeral counts its own denominator", () => {
     expect(readme).toContain(`${Word(engines)} engines share one interface:`);
     expect(readme).toContain(`Three of the ${word(engines)} have no write in their own SQL`);
@@ -218,7 +217,7 @@ describe("the repository's documents name S3 and count the engines", () => {
     expect(readme).toContain(`> **${Word(WIRE_COMPATIBLE_ENGINES.length)} more engines have no driver of their own.**`);
     expect(readme).toContain(`The ${word(engines)} above are the drivers this build ships.`);
     expect(readme).toContain(
-      `so ${word(engines)} drivers reach ${word(connectableProductCount())} named engines in all.`,
+      `so ${word(engines)} drivers reach ${word(publishedConnectableProductCount())} named engines in all.`,
     );
   });
 
@@ -270,14 +269,14 @@ describe("the repository's documents name S3 and count the engines", () => {
       "| **S3-compatible object storage** | none, HTTP | Read-only AWS CLI commands, bucket and folder browser, object preview |",
     );
     expect(hub).toContain("Qdrant, Weaviate, Oxia, S3-compatible object storage and Kubernetes** from your browser");
-    expect(hub).toContain(`${Word(EXTERNAL_DATABASE_TYPES.length)} external engines share one interface.`);
-    // The ordinal counts the table's rows: every external engine, then the embedded store.
+    expect(hub).toContain(`${Word(published)} external engines share one interface.`);
+    // The ordinal counts the table's rows: every published external engine, then the embedded store.
     expect(SHIPPED_DATABASE_TYPES).toHaveLength(EXTERNAL_DATABASE_TYPES.length + 1);
-    expect(hub).toContain(`The ${ordinal(SHIPPED_DATABASE_TYPES.length)} row is the embedded LibreDB store`);
+    expect(hub).toContain(`The ${ordinal(published + 1)} row is the embedded LibreDB store`);
     expect(hub).toContain(
       "Prometheus, InfluxDB, Apache Kafka, MQTT, RabbitMQ, OPC UA, MTConnect, Modbus, SNMP, Oxia, S3-compatible object storage and Kubernetes are read-only: Studio calls only read APIs",
     );
-    expect(hub).toContain(`of one of the ${word(EXTERNAL_DATABASE_TYPES.length)} drivers above`);
+    expect(hub).toContain(`of one of the ${word(published)} drivers above`);
   });
 
   test("the three keywords, the mirror and both CSV descriptions", () => {
@@ -288,7 +287,7 @@ describe("the repository's documents name S3 and count the engines", () => {
     const databend = chart.keywords.indexOf("databend");
     expect(chart.keywords.slice(databend + 1, databend + 4)).toEqual(["s3", "object-storage", "minio"]);
     const readme = read("charts/libredb-studio/README.md");
-    expect(readme).toContain(`supporting ${word(EXTERNAL_DATABASE_TYPES.length)} engines - `);
+    expect(readme).toContain(`supporting ${word(published)} engines - `);
     expect(readme).toContain(
       "InfluxDB 3, Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B.",
     );
@@ -300,7 +299,7 @@ describe("the repository's documents name S3 and count the engines", () => {
       readonly metadata: { readonly annotations: { readonly description: string } };
       readonly spec: { readonly description: string };
     };
-    expect(csv.metadata.annotations.description).toContain(`for ${word(EXTERNAL_DATABASE_TYPES.length)} engines - `);
+    expect(csv.metadata.annotations.description).toContain(`for ${word(published)} engines - `);
     expect(csv.metadata.annotations.description).toContain(
       "Oxia, Databend, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B - with AI-powered query assistance.",
     );

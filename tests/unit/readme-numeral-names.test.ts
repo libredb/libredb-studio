@@ -3,7 +3,8 @@
  *
  * WHAT THE OTHER TWO GATES DO, AND WHY NEITHER CATCHES THIS.
  * `tests/unit/lib/catalog-copy-engine-count.test.ts` binds a numeral in outward copy to the registry's
- * own count, so "thirty-six" is held against `EXTERNAL_DATABASE_TYPES.length` - but it reads the
+ * own count, so "thirty-six" is held against the published external engine count
+ * (`publishedExternalEngines` in tests/helpers/published-engines.ts) - but it reads the
  * catalog surfaces, not the READMEs' own headings, and it checks the NUMBER rather than the names
  * beside it. `scripts/readme-check.mjs` binds each translation's engine table to README.md's, so the
  * nine files cannot drift APART - but it compares them with each other, never with the numeral in the
@@ -30,6 +31,7 @@ import { join } from "node:path";
 import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
+import { publishedExternalEngines } from "../helpers/published-engines";
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -37,8 +39,11 @@ const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 const ROOT = join(import.meta.dir, "..", "..");
 const read = (name: string): string => readFileSync(join(ROOT, name), "utf8");
 
-/** The engine names as the READMEs write them: the UI label, less the `Apache ` prefix the copy drops. */
-const ENGINE_NAMES = EXTERNAL_DATABASE_TYPES.map((type) => DB_UI_CONFIG[type].label.replace(/^Apache /, ""));
+/**
+ * The engine names as the READMEs write them: each published external engine's name (the UI label of a bundled
+ * declaration's, the display name of a bundled package's), less the `Apache ` prefix the copy drops.
+ */
+const ENGINE_NAMES = publishedExternalEngines().map(({ name }) => name.replace(/^Apache /, ""));
 
 /**
  * One row per README: the numeral word for today's count, and the one for the count before it.
@@ -111,7 +116,7 @@ describe("each README's numeral and its own engine list agree", () => {
   test("the population is the nine READMEs and the registry's own names", () => {
     // Asserted first: a short table or an empty name list would make every loop below vacuous.
     expect(READMES).toHaveLength(9);
-    expect(ENGINE_NAMES.length).toBe(EXTERNAL_DATABASE_TYPES.length);
+    expect(ENGINE_NAMES.length).toBeGreaterThanOrEqual(EXTERNAL_DATABASE_TYPES.length);
     expect(ENGINE_NAMES).toContain("MTConnect");
     expect(ENGINE_NAMES).toContain("PostgreSQL");
     // The `Apache ` prefix trap, pinned: a comparison that strips it reports Druid, Cassandra and

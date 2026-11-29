@@ -10,8 +10,9 @@
  * pull request that would have failed.
  *
  * The two rules pull in opposite directions, which is why both are asserted below: the copy
- * gate in tests/unit/lib/catalog-copy-engine-count.test.ts requires the numeral to match
- * EXTERNAL_DATABASE_TYPES and an exhaustive list to name every engine, and this limit is what
+ * gate in tests/unit/lib/catalog-copy-engine-count.test.ts requires the numeral to match the
+ * published external engine count (tests/helpers/published-engines.ts) and an exhaustive list to
+ * name every engine, and this limit is what
  * makes the abridged form ("and more") the only one that fits.
  *
  * Two describes run over every template, because the two sets of rules have different

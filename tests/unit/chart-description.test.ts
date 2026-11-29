@@ -2,13 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { getDBConfig } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import type { DatabaseType } from "@/lib/types";
+import { type PublishedEngine, publishedExternalEngines } from "../helpers/published-engines";
 
 /**
- * The chart's description and keywords, derived from the external-engine list rather than copied into a provider's
- * own test, so a new provider edits this list's source and never another provider's test file.
+ * The chart's description and keywords, derived from the published external engines (tests/helpers/published-engines.ts:
+ * the bundled declarations' and the bundled packages') rather than copied into a provider's own test, so a new provider
+ * edits this list's source and never another provider's test file.
  */
 const ROOT = path.resolve(import.meta.dir, "../..");
 const chart = parseYaml(readFileSync(path.join(ROOT, "charts/libredb-studio/Chart.yaml"), "utf8")) as {
@@ -46,11 +45,13 @@ function word(count: number): string {
   return unit === 0 ? TENS[Math.floor(count / 10)] : `${TENS[Math.floor(count / 10)]}-${UNITS[unit]}`;
 }
 
-/** The engine's name as the chart writes it: the dialog label without a trailing "(dialect)". */
-const chartName = (type: DatabaseType): string => getDBConfig(type).label.replace(/ \([^)]*\)$/, "");
+const PUBLISHED = publishedExternalEngines();
+
+/** The engine's name as the chart writes it: its published name without a trailing "(dialect)". */
+const chartName = ({ name }: PublishedEngine): string => name.replace(/ \([^)]*\)$/, "");
 
 /** The keyword an evaluator searches for, where it is not the type id itself. */
-const KEYWORD_ALIAS: Partial<Record<DatabaseType, string>> = { postgres: "postgresql" };
+const KEYWORD_ALIAS: Readonly<Record<string, string>> = { postgres: "postgresql" };
 
 const PREFIX = "Web-based SQL IDE for cloud-native teams supporting ";
 
@@ -63,17 +64,17 @@ function listedNames(description: string): string[] {
 
 describe("the chart description and keywords follow the external engines", () => {
   test("the description counts the external engines in words", () => {
-    expect(chart.description.startsWith(`${PREFIX}${word(EXTERNAL_DATABASE_TYPES.length)} engines - `)).toBe(true);
+    expect(chart.description.startsWith(`${PREFIX}${word(PUBLISHED.length)} engines - `)).toBe(true);
   });
 
   test("the description names every external engine once, and nothing else", () => {
     const listed = listedNames(chart.description);
-    const expected = EXTERNAL_DATABASE_TYPES.map(chartName);
+    const expected = PUBLISHED.map(chartName);
     expect(listed).toHaveLength(expected.length);
     expect([...listed].sort()).toEqual([...expected].sort());
   });
 
   test("every external engine has its keyword", () => {
-    for (const type of EXTERNAL_DATABASE_TYPES) expect(chart.keywords).toContain(KEYWORD_ALIAS[type] ?? type);
+    for (const { type } of PUBLISHED) expect(chart.keywords).toContain(KEYWORD_ALIAS[type] ?? type);
   });
 });

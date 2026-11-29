@@ -12,20 +12,24 @@
  * abridge, because a numeral there goes stale the day the next engine lands (#445). It
  * is:
  *
- * 1. a numeral qualifying the word "engines" must equal `EXTERNAL_DATABASE_TYPES.length`, the engine catalog's
- *    external engines, projected from the engine declarations (docs/providers/CONTRACT.md, clause M-70);
+ * 1. a numeral qualifying the word "engines" must equal the published external engine count
+ *    (`publishedExternalEngines`, tests/helpers/published-engines.ts): the engine catalog's external engines,
+ *    projected from the engine declarations (docs/providers/CONTRACT.md, clause M-70), plus the external engines of
+ *    the packages `distribution/bundled-providers.json` bundles, since every channel ships those too;
  * 2. where that numeral introduces a LIST, the list must name every one of them, by the
- *    `DB_UI_CONFIG` labels rather than by a copy of the names kept here.
+ *    `DB_UI_CONFIG` labels and the packages' display names rather than by a copy of the names kept here.
  *
  * A numeral that qualifies a NARROWER noun ("the two search engines") is not a claim
  * about the product's set and is left alone, and an explicitly abridged list ("and
  * more", "among them", "from X ... to Y") is checked on its numeral only.
  */
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
+import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
+import { publishedConnectableProductCount, publishedExternalEngines } from "../../helpers/published-engines";
 
 const REPO_ROOT = join(import.meta.dir, "../../..");
 
@@ -153,10 +157,9 @@ const ABRIDGED_RE = /\band more\b|\bamong them\b|\bfrom\b[^.]*?\bto\b/i;
  * what survives every spelling a listing uses for a family ("MySQL/MariaDB/TiDB",
  * "Microsoft SQL Server", "libSQL/Turso").
  */
-const ENGINE_NAMES: ReadonlyArray<{ type: string; name: string }> = EXTERNAL_DATABASE_TYPES.map((type) => ({
-  type,
-  name: DB_UI_CONFIG[type].label.replace(/^Apache /, ""),
-}));
+const ENGINE_NAMES: ReadonlyArray<{ type: string; name: string }> = publishedExternalEngines().map(
+  ({ type, name }) => ({ type, name: name.replace(/^Apache /, "") }),
+);
 
 /**
  * Where the sentence (or the markdown bullet, or the `<li>`) holding a numeral ends.
@@ -208,7 +211,7 @@ function listSegment(text: string, offset: number): string {
 
 /** Every problem the copy in `text` publishes, named so the fix is obvious. */
 function engineCountProblems(text: string, label: string): string[] {
-  const expected = EXTERNAL_DATABASE_TYPES.length;
+  const expected = ENGINE_NAMES.length;
   const problems: string[] = [];
 
   for (const match of text.matchAll(ENGINE_COUNT_RE)) {
@@ -297,9 +300,62 @@ describe("the markup stripper cannot reintroduce what it removes", () => {
   });
 });
 
+describe("the published engine set", () => {
+  const roots: string[] = [];
+  afterAll(() => {
+    for (const root of roots) removePlantedRoot(root);
+  });
+
+  /** A planted root whose list bundles one package whose manifest declares `engines`. */
+  function plantedList(engines: readonly Record<string, string>[]): string {
+    const root = plantedRoot({
+      copy: [],
+      workspaces: false,
+      linkNodeModules: false,
+      files: {
+        [BUNDLED_LIST]: `${JSON.stringify({ packages: ["packages/provider-planted"] })}\n`,
+        "packages/provider-planted/package.json": `${JSON.stringify({ name: "@acme/provider-planted", version: "1.0.0" })}\n`,
+        "packages/provider-planted/libredb-provider.json": `${JSON.stringify({ engines })}\n`,
+      },
+    });
+    roots.push(root);
+    return root;
+  }
+
+  test("the external engine count is the bundled declarations' plus the listed packages' engines", () => {
+    // The repository's list bundles no package yet: the published set is the bundled declarations' external engines.
+    expect(publishedExternalEngines().map(({ type }) => type)).toEqual([...EXTERNAL_DATABASE_TYPES]);
+    expect(publishedConnectableProductCount()).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
+
+    const root = plantedList([
+      { id: "acmeplantedext", displayName: "Acme Planted External", location: "external" },
+      { id: "acmeplantedemb", displayName: "Acme Planted Embedded", location: "embedded" },
+    ]);
+    const published = publishedExternalEngines(root);
+    expect(published.length).toBe(EXTERNAL_DATABASE_TYPES.length + 1);
+    expect(published.at(-1)).toEqual({ type: "acmeplantedext", name: "Acme Planted External" });
+    expect(published.map(({ type }) => type)).not.toContain("acmeplantedemb");
+    expect(publishedConnectableProductCount(root)).toBe(
+      EXTERNAL_DATABASE_TYPES.length + 1 + WIRE_COMPATIBLE_ENGINES.length,
+    );
+
+    // A listed package serving an engine id Studio's bundled catalog serves is a fault of the list, named.
+    const bundledId = SHIPPED_DATABASE_TYPES[0] as string;
+    const taken = plantedList([{ id: bundledId, displayName: "Taken", location: "external" }]);
+    expect(() => publishedExternalEngines(taken)).toThrow(
+      `packages/provider-planted serves the engine id ${bundledId}, which Studio's bundled catalog serves`,
+    );
+    // A manifest that cannot be read is named.
+    const unreadable = plantedList([{ id: "acmeplantedext", location: "external" }]);
+    expect(() => publishedExternalEngines(unreadable)).toThrow(
+      `${join(unreadable, "packages", "provider-planted", "libredb-provider.json")} does not state each engine's id, displayName and location`,
+    );
+  });
+});
+
 describe("the gate fails the copy it exists to catch", () => {
   const fullList = ENGINE_NAMES.map(({ name }) => name).join(", ");
-  const expected = EXTERNAL_DATABASE_TYPES.length;
+  const expected = ENGINE_NAMES.length;
 
   test("a list naming one engine too few is refused", () => {
     // The exact shape D47 measured nine times: the numeral was corrected and one name
