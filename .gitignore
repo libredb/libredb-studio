@@ -33,6 +33,8 @@
 /build
 dist
 dist-rel/
+# the library build's staging directory, written by scripts/library-providers.ts
+/.lib-build/
 
 # misc
 .DS_Store
