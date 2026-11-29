@@ -1,5 +1,5 @@
 import { logger } from "@/lib/logger";
-import type { SeedConnection } from "./types";
+import type { SeedFileConnection } from "./types";
 import { readVaultSecret, VaultError, type VaultDeps } from "./vault-client";
 
 const ENV_VAR_PATTERN = /^\$\{([A-Z_][A-Z0-9_]*)\}$/;
@@ -221,6 +221,15 @@ export function isCredentialReference(value: string | undefined): boolean {
   return value !== undefined && (isVaultReference(value) || ENV_VAR_PATTERN.test(value));
 }
 
+/**
+ * Whether the resolver resolves a reference written in `field`, a field of the seed entry named as `RESOLVABLE_FIELDS`
+ * names it. Reference text in any other field is never resolved: it is the value as written. The seed schema reads it
+ * to tell a value resolution decides from one the file shows.
+ */
+export function isResolvableSeedField(field: string): boolean {
+  return (RESOLVABLE_FIELDS as readonly string[]).includes(field);
+}
+
 function resolveField(value: string | undefined, fieldName: string, connId: string): string | undefined {
   if (value === undefined) return undefined;
 
@@ -250,7 +259,7 @@ function resolveField(value: string | undefined, fieldName: string, connId: stri
   return envValue;
 }
 
-export function resolveConnectionCredentials(conn: SeedConnection): SeedConnection {
+export function resolveConnectionCredentials<T extends SeedFileConnection>(conn: T): T {
   const resolved = { ...conn };
   for (const field of RESOLVABLE_FIELDS) {
     const value = fieldValue(resolved, field);

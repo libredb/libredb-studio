@@ -1,10 +1,18 @@
 import { SEED_ONLY_FIELDS, seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
-import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection, DatabaseType, SSLConfig } from "@/lib/types";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
-import type { SeedConnection, SeedDefaults, ManagedConnection, UnavailableSeedEntry } from "./types";
+import {
+  isBundledSeedConnection,
+  type ManagedConnection,
+  type PackageSeedConnection,
+  type SeedConnection,
+  type SeedDefaults,
+  type SeedFileConnection,
+  type UnavailableSeedEntry,
+} from "./types";
 
-export function mergeDefaults(conn: SeedConnection, defaults: SeedDefaults | undefined): SeedConnection {
+export function mergeDefaults<T extends SeedFileConnection>(conn: T, defaults: SeedDefaults | undefined): T {
   if (!defaults) return conn;
   return {
     ...conn,
@@ -42,7 +50,7 @@ function assertSeedOnlyFieldsBelong(conn: SeedConnection): void {
  * a read-only connection whose password and client key reach the browser, where a duplicate of it
  * can clear the mode.
  */
-function assertReadOnlySeedIsManaged(conn: SeedConnection): void {
+function assertReadOnlySeedIsManaged(conn: SeedFileConnection): void {
   if (conn.readOnly !== true || conn.managed !== false) return;
   throw new Error(
     `Seed connection "${conn.id}" sets readOnly: true with managed: false. A read-only seed stays managed, because an unmanaged one is copied into the browser with its credentials, where a duplicate of it can clear the mode; the seed is refused rather than projected as a read-only connection that is not.`,
@@ -56,7 +64,7 @@ function assertReadOnlySeedIsManaged(conn: SeedConnection): void {
  * browser copy carries the agent's credential. Both fields, though `agentUser` alone is public, because an unmanaged
  * copy is relied on to carry neither.
  */
-function assertAgentCredentialSeedIsManaged(conn: SeedConnection): void {
+function assertAgentCredentialSeedIsManaged(conn: SeedFileConnection): void {
   if (conn.managed !== false || (conn.agentUser === undefined && conn.agentPassword === undefined)) return;
   throw new Error(
     `Seed connection "${conn.id}" carries an agent credential with managed: false. An agent credential stays on a managed seed, because an unmanaged one is copied into the browser with its credentials; the seed is refused rather than projected with it.`,
@@ -71,7 +79,7 @@ function assertAgentCredentialSeedIsManaged(conn: SeedConnection): void {
  * and the only check after load, since the factory does not compare the two. The record is read only for a connection
  * that carries an agent credential, and what the lookup throws propagates.
  */
-function assertAgentCredentialNotSuperseded(conn: SeedConnection): void {
+function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
   if (conn.agentUser === undefined && conn.agentPassword === undefined) return;
   const fields = conn as Readonly<Record<string, unknown>>;
   const superseding = servedEngineRecord(conn.type).grants.agentCredential?.supersededBy.find(
@@ -83,11 +91,22 @@ function assertAgentCredentialNotSuperseded(conn: SeedConnection): void {
   );
 }
 
-/** The connections of `connections` these roles may see, each projected for them. */
-export function filterByRoles(connections: SeedConnection[], userRoles: string[]): ManagedConnection[] {
+/**
+ * The connections of `connections` these roles may see, each projected for them: a bundled engine's by
+ * `projectSeedConnection`, a provider package engine's by `projectPackageSeedConnection` with the record its type names.
+ *
+ * @throws {UnknownProviderError} When a provider package engine's connection names no engine the server serves: a
+ * connection built in memory past the seed schema.
+ * @throws {ProviderUnavailableError} When every package naming such a connection's engine was refused at boot.
+ */
+export function filterByRoles(connections: readonly SeedFileConnection[], userRoles: string[]): ManagedConnection[] {
   return connections
     .filter((conn) => rolesMatch(conn.roles, userRoles))
-    .map((conn) => projectSeedConnection(conn, userRoles));
+    .map((conn) =>
+      isBundledSeedConnection(conn)
+        ? projectSeedConnection(conn, userRoles)
+        : projectPackageSeedConnection(conn, servedEngineRecord(conn.type), userRoles),
+    );
 }
 
 /**
@@ -220,6 +239,56 @@ export function projectSeedConnection(conn: SeedConnection, userRoles: string[])
 }
 
 /**
+ * The managed connection a seed connection of `engine`, a provider package's engine, becomes for a caller holding
+ * `userRoles`, whether or not its roles select it: the members every seed carries, each field the engine declares
+ * (`connection.fields`) and each seed-only name it declares (`connection.seedOnly.fields`) that the connection sets,
+ * and nothing else, so no field of another engine reaches the listing or the open. Its roles are narrowed and
+ * `sharedWithNonAdminRoles` set as `projectSeedConnection` does, and it runs the same managed and supersession gates;
+ * the bundled engines' seed-only gate (`assertSeedOnlyFieldsBelong`) is Studio's table of its own engines, which a
+ * package's seed schema never reads.
+ *
+ * @throws {Error} When the connection is read-only and unmanaged, carries an agent credential and is unmanaged, or
+ * carries an agent credential beside a field its engine signs in with in preference to it: a connection built in memory
+ * past the seed schema.
+ */
+function projectPackageSeedConnection(
+  conn: PackageSeedConnection,
+  engine: EngineRecord,
+  userRoles: string[],
+): ManagedConnection {
+  assertReadOnlySeedIsManaged(conn);
+  assertAgentCredentialSeedIsManaged(conn);
+  assertAgentCredentialNotSuperseded(conn);
+  const declared: Record<string, unknown> = {};
+  for (const field of [...engine.connection.fields, ...(engine.connection.seedOnly?.fields ?? [])]) {
+    if (conn[field] !== undefined) declared[field] = conn[field];
+  }
+  return {
+    ...declared,
+    id: `seed:${conn.id}`,
+    name: conn.name,
+    // A listed record's type is a type id only for a bundled engine. `DatabaseConnection.type` says a listed record may
+    // carry any value there, and every reader checks it: the server resolves it through the engine record its type
+    // names (resolveServedConnection), as `projectUnavailableSeed` documents.
+    type: conn.type as DatabaseType,
+    environment: conn.environment,
+    group: conn.group,
+    color: conn.color,
+    ssl: conn.ssl as SSLConfig | undefined,
+    skipObjectScan: conn.skipObjectScan,
+    mcp: conn.mcp,
+    readOnly: conn.readOnly,
+    agentUser: conn.agentUser,
+    agentPassword: conn.agentPassword,
+    createdAt: new Date(),
+    managed: conn.managed ?? true,
+    roles: conn.roles.filter((r) => r === "*" || userRoles.includes(r)),
+    ...(conn.roles.some((r) => r !== "admin") ? { sharedWithNonAdminRoles: true as const } : {}),
+    seedId: conn.id,
+  };
+}
+
+/**
  * The managed connection a seed entry whose type names no provider this Studio has (FND-1) becomes for a caller holding
  * `userRoles`: the fields Studio reads from it and nothing else, so no engine field and no server-only marker
  * (`literal`, `LITERAL_SEED_FILE`, `sharedWithNonAdminRoles`), because no route opens it. Listed `managed: true`
@@ -231,10 +300,11 @@ export function projectUnavailableSeed(entry: UnavailableSeedEntry, userRoles: s
   return {
     id: `seed:${entry.id}`,
     name: entry.name,
-    // The one place a listed record's type is not a type id by construction. `DatabaseConnection.type` says a listed
-    // record may carry any value there, and every reader checks it: the client derives Unavailable from it, the server
-    // refuses it by name wherever a route opens the record (resolveServedConnection), and MCP reads it by its engine
-    // record's grants, so an engine no register row offers to MCP is listed and refused with the exposure sentence.
+    // A listed record's type is not a type id by construction here, nor for a provider package's engine
+    // (`projectPackageSeedConnection`). `DatabaseConnection.type` says a listed record may carry any value there, and
+    // every reader checks it: the client derives Unavailable from it, the server refuses it by name wherever a route
+    // opens the record (resolveServedConnection), and MCP lists it with the sentence that names why its type opens
+    // nothing: no provider has it, or every package naming it was refused at boot.
     type: entry.type as DatabaseType,
     environment: entry.environment,
     group: entry.group,

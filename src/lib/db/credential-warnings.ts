@@ -7,8 +7,10 @@
  * with `readOnlySeedRefusal` over the literal credential the file shows; and a provider whose type declares an
  * entry runs `readOnlySeedRefusal` again on a seed connection once its `${ENV}` and `${vault:...}` references
  * have resolved, before it dials. The seed schema also refuses a seed's agent credential that is a declared pair, with
- * `publishedDefaultPairWarning`. `CONNECTION_FORM` (src/lib/db/connection-form.ts) takes each type's array from here
- * by reference, so the data exists once.
+ * `publishedDefaultPairWarningIn` over the warnings of the engine record its type names. A read-only seed of a provider
+ * package's engine is refused by `readOnlySeedRefusalIn` over its record's declared warnings.
+ * `CONNECTION_FORM` (src/lib/db/connection-form.ts) takes each type's array from here by reference, so the data exists
+ * once.
  *
  * Pure, browser-safe and UI-free: it imports types and the generated record only. It is not in
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load.
@@ -149,7 +151,18 @@ export function credentialWarningFor(
  * principal, so a published default is refused there.
  */
 export function publishedDefaultPairWarning(type: DatabaseType, credential: Credential): string | undefined {
-  const pair = matchingPair(entriesOf(type), credential);
+  return publishedDefaultPairWarningIn(entriesOf(type), credential);
+}
+
+/**
+ * `publishedDefaultPairWarning` over an engine's declared `entries` rather than a bundled type's row: what the seed
+ * schema reads for an engine of a provider package, whose warnings its record holds (`connection.credentialWarnings`).
+ */
+export function publishedDefaultPairWarningIn(
+  entries: readonly CredentialWarning[],
+  credential: Credential,
+): string | undefined {
+  const pair = matchingPair(entries, credential);
   return pair === undefined ? undefined : framed(pair.message);
 }
 
@@ -159,7 +172,17 @@ export function publishedDefaultPairWarning(type: DatabaseType, credential: Cred
  * readers cannot disagree. A `jwt` entry refuses nothing.
  */
 export function readOnlySeedRefusal(type: DatabaseType, credential: Credential): string | undefined {
-  const entries = entriesOf(type);
+  return readOnlySeedRefusalIn(entriesOf(type), credential);
+}
+
+/**
+ * `readOnlySeedRefusal` over an engine's declared `entries` rather than a bundled type's row: what the seed schema reads
+ * for an engine of a provider package, whose warnings its record holds (`connection.credentialWarnings`).
+ */
+export function readOnlySeedRefusalIn(
+  entries: readonly CredentialWarning[],
+  credential: Credential,
+): string | undefined {
   const pair = matchingPair(entries, credential);
   if (pair !== undefined) return framed(pair.message);
   if ((credential.password ?? "") !== "") return undefined;

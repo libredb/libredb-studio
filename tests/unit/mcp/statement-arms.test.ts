@@ -209,7 +209,7 @@ describe("the statement arms", () => {
     expect(RUN_ETCD_READ_ARM.answersWarnings).toBe(false);
   });
 
-  test("leaves a connection's database setting out of list_connections only where its facet says it is a stored value", () => {
+  test("leaves a connection's database setting out of list_connections where its facet says it is a stored value, or its engine is granted no statement language", () => {
     for (const arm of ARMS) {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
@@ -221,7 +221,8 @@ describe("the statement arms", () => {
     expect(mcpWithholdsDatabase("mqtt")).toBe(true);
     expect(mcpWithholdsDatabase("sparkplug")).toBe(true);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
-    expect(mcpWithholdsDatabase("spark")).toBe(false);
+    // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
+    expect(mcpWithholdsDatabase("spark")).toBe(true);
   });
 
   // A type that names no provider (FND-1) has no language row to read, and an inherited key such as `constructor` would
@@ -1640,7 +1641,6 @@ describe("list_connections on a connection of an engine a provider package serve
           id: "seed:acmelistserved",
           name: "Acme Store",
           engine: "acmelistserved",
-          database: "/srv/acme/store.db",
           read_tool: null,
           unavailable: MCP_ENGINE_NOT_OFFERED_TEXT,
         },

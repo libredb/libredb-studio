@@ -817,7 +817,7 @@ describe("docs/MCP.md in MCP's own words", () => {
     expect(seeds.length).toBeGreaterThan(0);
     const refused = seeds.flatMap((body) => {
       try {
-        parseSeedConfigText(body, "docs/MCP.md", "yaml");
+        parseSeedConfigText(body, "docs/MCP.md", "yaml", false);
         return [];
       } catch (error) {
         return [(error as Error).message];

@@ -1238,7 +1238,7 @@ An admitted package's engine is served by every request, its session opening thr
 
 An admitted package's engine opens through the package's own `open`, never through a legacy provider, and `open` receives only the context core builds from the connection, the server catalog's record of the engine and the caller's execution context:
 
-- the engine's id and the connection's id;
+- the engine's id and the connection's id, and the seed's id where the connection is an operator's seed;
 - for each field the declaration names, the connection's own value where it sets one, and no other field, no SSH tunnel and no agent credential;
 - the connection's TLS settings, for a mode the declaration lists;
 - core's egress decision, and core's trust material where the declaration reads it, an empty list otherwise;

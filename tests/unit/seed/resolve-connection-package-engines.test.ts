@@ -89,8 +89,7 @@ describe("a package engine on a connection route", () => {
     expect(resolved.connection).toMatchObject({ type: "acmeserved", host: "db.example", managed: false });
     expect(resolved.engine.source.name).toBe("acme-served");
 
-    // The seed schema is keyed by Studio's bundled engines, so a seed of a package's engine keeps only the fields every
-    // seed has; it resolves as the package's engine all the same.
+    // The seed file parses a seed of a package's engine by its engine's record, and it resolves as the package's engine.
     const seed = await resolveServedConnection({ connectionId: "seed:served" }, ADMIN);
     expect([seed.connection.id, seed.connection.type, seed.engine.source.name]).toEqual([
       "seed:served",

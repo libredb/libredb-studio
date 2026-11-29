@@ -533,8 +533,9 @@ describe("the registration", () => {
 
 // An admitted package's engine is listed by its record (docs/providers/CONTRACT.md, clause C-107): with no register row
 // offering it to MCP it carries the exposure refusal; with one granting no statement language it is listed with no read
-// tool, since no statement tool serves it; with one granting its own declared language it is listed with that language's
-// tool; and its database is listed whole, since a package's record opens no host file.
+// tool, since no statement tool serves it, and no database, since no reviewed language says what that setting is; with
+// one granting its own declared language it is listed with that language's tool; and its database is then listed whole,
+// since a package's record opens no host file.
 describe("a connection of an engine an admitted provider package serves", () => {
   afterEach(() => {
     forgetServerCatalog();
@@ -593,7 +594,6 @@ describe("a connection of an engine an admitted provider package serves", () => 
         id: "seed:acmelistbare",
         name: "Acme Store",
         engine: "acmelistbare",
-        database: "/srv/acme/store.db",
         read_tool: null,
         unavailable: MCP_ENGINE_NOT_OFFERED_TEXT,
       },
@@ -601,8 +601,46 @@ describe("a connection of an engine an admitted provider package serves", () => 
         id: "seed:acmelistrowed",
         name: "Acme Store",
         engine: "acmelistrowed",
-        database: "/srv/acme/store.db",
         read_tool: null,
+      },
+    ]);
+  });
+
+  test("a package engine's database setting is withheld while its row grants no statement language", async () => {
+    const exposed = (engine: EditableEngine) => {
+      engine.mcp = { ...engine.mcp, exposable: true };
+    };
+    const pkg = admittedFor("acme-list-db", admittedManifest("acmelistdb", exposed));
+    const register = parseGrantRegister(
+      [
+        packageRow(pkg, "acmelistdb", {
+          exposable: true,
+          agentCredentialRequired: false,
+          readRootsRequired: false,
+          deniedFileAccessRefusal: null,
+        }),
+      ],
+      LEGACY_ENGINE_IDS,
+    );
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    // Through a seed file, so the entry is the one the seed loader parses by its engine's record.
+    writeSeedFile(dir, [{ id: "acmedb", type: "acmelistdb", host: "acme.internal", database: "acme" }]);
+    expect((await list()).structuredContent?.connections).toEqual([
+      { id: "seed:acmedb", name: "acmedb", engine: "acmelistdb", read_tool: null },
+    ]);
+
+    // A row granting a language whose arm does not withhold the setting lists it.
+    forgetServerCatalog();
+    const data = acmereadData("acmelistdbql", "run_acmelistdb_read");
+    installServerCatalog(mcpPackageLanguageCatalog({ id: "acmelistdblang", data }));
+    writeSeedFile(dir, [{ id: "acmedb", type: "acmelistdblang", host: "acme.internal", database: "acme" }]);
+    expect((await list()).structuredContent?.connections).toEqual([
+      {
+        id: "seed:acmedb",
+        name: "acmedb",
+        engine: "acmelistdblang",
+        database: "acme",
+        read_tool: data.agent?.mcp?.tool,
       },
     ]);
   });

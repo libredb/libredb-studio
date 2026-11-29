@@ -169,6 +169,14 @@ import {
   type TypeIdRefusal,
   UnknownProviderError,
 } from "./errors";
+import {
+  installedServerCatalog,
+  serverCatalogBoot,
+  serverCatalogBooting,
+  serverCatalogBootUnfinished,
+  setServerCatalogBoot,
+  setServerCatalogSlot,
+} from "./server-catalog-slot";
 import { quoteTypeId, typeIdRefusal } from "./type-id";
 import { unavailableTypeSentence } from "./type-id-sentences";
 
@@ -386,23 +394,13 @@ export type ServerEngine =
   | { readonly kind: "unavailable"; readonly id: string; readonly codes: readonly string[] }
   | { readonly kind: "refused"; readonly refusal: TypeIdRefusal };
 
-const CATALOG_KEY = Symbol.for("libredb-studio.server-engine-catalog");
-
-/**
- * The key of the boot that has not installed its catalog, beside the catalog's: `begun` while it runs, `unfinished` once
- * it ended by an error.
- */
-const BOOT_KEY = Symbol.for("libredb-studio.server-engine-catalog-boot");
-
-type CatalogHolder = { [CATALOG_KEY]?: ServerCatalog; [BOOT_KEY]?: "begun" | "unfinished" };
-
 /** The refusal of an engine whose record offers no legacy provider, by the provider factory's legacy entry points. */
 const PACKAGE_ENGINE_OPEN_SENTENCE =
   "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.";
 
-/** The installed catalog, or undefined. */
+/** The installed catalog, or undefined: the process's slot (./server-catalog-slot). */
 function installed(): ServerCatalog | undefined {
-  return (globalThis as CatalogHolder)[CATALOG_KEY];
+  return installedServerCatalog();
 }
 
 /**
@@ -585,8 +583,7 @@ export function declaredSessionModel(engine: EngineRecord): ObjectModel | null {
  * `DatabaseType` from that offer: a record offers a legacy provider exactly when the legacy adapter serves its id.
  */
 export function installServerCatalog(catalog: ServerCatalog): void {
-  const holder = globalThis as CatalogHolder;
-  if (holder[CATALOG_KEY] !== undefined) {
+  if (installed() !== undefined) {
     throw new Error("The server's engine catalog is already installed in this process: boot composes it once.");
   }
   for (const id of LEGACY_ENGINES.keys()) {
@@ -605,8 +602,8 @@ export function installServerCatalog(catalog: ServerCatalog): void {
         : `The server's engine catalog's record of ${quoteTypeId(id)} offers a legacy provider, and the legacy adapter serves no engine of that id: a record offers a legacy provider exactly when its engine is a legacy engine.`,
     );
   }
-  holder[CATALOG_KEY] = catalog;
-  delete holder[BOOT_KEY];
+  setServerCatalogSlot(catalog);
+  setServerCatalogBoot(undefined);
 }
 
 /** Whether a server catalog is installed in this process. */
@@ -623,21 +620,20 @@ export function serverCatalogInstalled(): boolean {
  *   composes the catalog once.
  */
 export function beginServerCatalogBoot(): void {
-  const holder = globalThis as CatalogHolder;
-  if (holder[CATALOG_KEY] !== undefined) {
+  if (installed() !== undefined) {
     throw new Error("The server's engine catalog is already installed in this process: boot composes it once.");
   }
-  if (holder[BOOT_KEY] === "begun") {
+  if (serverCatalogBoot() === "begun") {
     throw new Error(
       "The server's engine catalog's boot has begun in this process already: boot composes the catalog once.",
     );
   }
-  if (holder[BOOT_KEY] === "unfinished") {
+  if (serverCatalogBoot() === "unfinished") {
     throw new Error(
       "The server's engine catalog's boot began in this process and ended by an error before it installed the catalog: boot composes the catalog once.",
     );
   }
-  holder[BOOT_KEY] = "begun";
+  setServerCatalogBoot("begun");
 }
 
 /**
@@ -647,29 +643,21 @@ export function beginServerCatalogBoot(): void {
  * @throws {Error} When no boot has begun: only a begun boot can end unfinished.
  */
 export function endServerCatalogBootUnfinished(): void {
-  const holder = globalThis as CatalogHolder;
-  if (holder[BOOT_KEY] !== "begun") {
+  if (serverCatalogBoot() !== "begun") {
     throw new Error("The server's engine catalog's boot was ended unfinished while no boot had begun in this process.");
   }
-  holder[BOOT_KEY] = "unfinished";
+  setServerCatalogBoot("unfinished");
 }
 
-/** Whether a boot has begun and not yet installed the server's catalog, nor ended by an error. */
-export function serverCatalogBooting(): boolean {
-  return (globalThis as CatalogHolder)[BOOT_KEY] === "begun";
-}
-
-/** Whether a boot began and ended by an error before it installed the server's catalog. */
-export function serverCatalogBootUnfinished(): boolean {
-  return (globalThis as CatalogHolder)[BOOT_KEY] === "unfinished";
-}
+// The boot's state as its readers read it, from the process's slot, where a reader that loads no engine code reads it
+// too (./server-catalog-slot).
+export { serverCatalogBooting, serverCatalogBootUnfinished };
 
 /**
  * Test seam: forgets the installed catalog and a begun or unfinished boot, as a new process would; a process never calls
  * it.
  */
 export function forgetServerCatalog(): void {
-  const holder = globalThis as CatalogHolder;
-  delete holder[CATALOG_KEY];
-  delete holder[BOOT_KEY];
+  setServerCatalogSlot(undefined);
+  setServerCatalogBoot(undefined);
 }

@@ -139,9 +139,9 @@ describe("a seed whose type names no provider, opted in to MCP", () => {
   });
 });
 
-// An engine an admitted provider package serves, with no register row: the seed loader keeps the entry's opt-in, and
-// MCP reads it by its record's grants (docs/providers/CONTRACT.md, clause C-107), so no MCP client is offered it: it is
-// listed with the exposure refusal, every tool answers that refusal before anything is acquired or opened, and a
+// An engine an admitted provider package serves, with no register row: the seed loader parses the entry by its engine's
+// record and keeps its opt-in, and MCP reads it by its record's grants (docs/providers/CONTRACT.md, clause C-107), so
+// no MCP client is offered it: it is listed with the exposure refusal, every tool answers that refusal before anything is acquired or opened, and a
 // token whose only connection it is lists no statement tool. The package is admitted from a scratch providers
 // directory (tests/helpers/package-session-fixture.ts); no hook is set, so an open of it would fail the case.
 describe("a seed entry of an engine an admitted package serves, with no register row", () => {
@@ -168,8 +168,8 @@ describe("a seed entry of an engine an admitted package serves, with no register
     seedPackageAndShop();
     const result = await callTool("list_connections", {});
     expect(result.isError).toBeFalsy();
+    // A served package engine's entry is a connection of the file, listed in the file's order.
     expect(result.structuredContent?.connections).toEqual([
-      { id: "seed:shop", name: "Shop", engine: "sqlite", database: "shop.db", read_tool: "run_read_query" },
       {
         id: "seed:acmepkg",
         name: "Acme Package",
@@ -177,6 +177,7 @@ describe("a seed entry of an engine an admitted package serves, with no register
         read_tool: null,
         unavailable: MCP_ENGINE_NOT_OFFERED_TEXT,
       },
+      { id: "seed:shop", name: "Shop", engine: "sqlite", database: "shop.db", read_tool: "run_read_query" },
     ]);
   });
 

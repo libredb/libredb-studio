@@ -390,8 +390,10 @@ export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null
 }
 
 /**
- * Whether list_connections leaves `type`'s database setting out of a connection's row: true where the arm of the
- * statement language its engine record grants, serving or not, says that setting is a stored value.
+ * Whether list_connections leaves `type`'s database setting out of a connection's row: true where its engine record
+ * grants no statement language, since no reviewed language's facet then says what that setting is and it may be a
+ * stored value (a topic filter, a group id), and where the arm of the language it grants, serving or not, says that
+ * setting is a stored value.
  *
  * @throws {UnknownProviderError} When `type` names no engine the server knows (FND-1).
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
@@ -402,7 +404,7 @@ export function mcpStatementToolFor(type: DatabaseType): McpStatementTool | null
 export function mcpWithholdsDatabase(type: DatabaseType): boolean {
   const { arms } = mcpStatementSurface();
   const language = grantedAgentLanguage(type);
-  return language !== null && arms[language]?.withholdsDatabase === true;
+  return language === null || arms[language]?.withholdsDatabase === true;
 }
 
 /**

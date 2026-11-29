@@ -36,7 +36,8 @@ import {
  * A connection no MCP open can serve for this caller (`mcpConnectionUnavailable`, `src/lib/mcp/availability.ts`) lists
  * null too, with `unavailable`, the sentence that says why and what an operator changes.
  * A connection whose database setting is a stored value on its engine (a topic filter, a group id),
- * as its language's facet says, lists no database.
+ * as its language's facet says, lists no database, and neither does one whose engine record grants no statement
+ * language, since no reviewed facet then says what that setting is (`mcpWithholdsDatabase`).
  * A connection whose type names no provider this Studio has (FND-1), such as a seed entry of a newer Studio, lists its
  * type as written in `engine`, null in `read_tool` and the refusal's sentence in `unavailable`, and no per-engine fact
  * is read for it, so it lists no database. So does a connection of an engine only refused provider packages name, with

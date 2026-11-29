@@ -6,8 +6,7 @@
  * value, and the type an unavailable entry names, as written, which `UNAVAILABLE_TYPE_SHAPE` in ../types.ts bounds to a
  * type id's shape.
  */
-import type { DatabaseType } from "@/lib/types";
-import type { SeedConnection, UnavailableSeedEntry } from "../types";
+import type { SeedFileConnection, UnavailableSeedEntry } from "../types";
 
 /** The variable that turns a source on, which is also its name in the admin status. */
 export type OperatorSourceName =
@@ -31,8 +30,11 @@ export interface OperatorSource {
 }
 
 export interface OperatorEntry {
-  /** Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. */
-  connection: SeedConnection;
+  /**
+   * Validated, with its own file's `defaults` merged; ${ENV} not yet resolved. A bundled engine's connection or one of an
+   * engine an admitted provider package serves.
+   */
+  connection: SeedFileConnection;
   /** true: no ${ENV} or ${vault:...} resolution and no plaintext warning. */
   literal: boolean;
   /** A file path or a variable name, never a value. */
@@ -91,7 +93,8 @@ export interface OperatorSourceReport {
   state: OperatorSourceState;
   checkedAt: string;
   error: { code: OperatorSourceErrorCode; message: string } | null;
-  connected: { id: string; name: string; type: DatabaseType }[];
+  /** Each connection kept, with its type: a bundled type id or the id of an engine an admitted provider package serves. */
+  connected: { id: string; name: string; type: string }[];
   skipped: OperatorSkip[];
   notes: SourceNote[];
   /** The entries listed as unavailable because their type names no provider (FND-1), each with the refusal. */
