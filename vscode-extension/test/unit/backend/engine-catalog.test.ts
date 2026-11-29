@@ -19,6 +19,7 @@ import {
 import { CONNECTION_STRING } from "@/lib/db/connection-string";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 import { engineCatalog, engineForm } from "../../../src/backend/engine-catalog";
 import type { EngineForm } from "../../../src/protocol";
@@ -42,7 +43,7 @@ const declared = (text: string | undefined): string | null => (text === undefine
  * The form engines/list carried for `type` before it read the served records: projected here from Studio's bundled
  * tables, the oracle the record's client facts must equal for every legacy engine.
  */
-function bundledForm(type: DatabaseType): EngineForm {
+function bundledForm(type: BundledEngineId): EngineForm {
   const spec = CONNECTION_FORM[type];
   const placeable = new Set<ConnectionField>(PLACEABLE_FIELDS);
   return {

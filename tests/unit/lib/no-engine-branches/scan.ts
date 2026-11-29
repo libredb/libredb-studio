@@ -5,7 +5,8 @@
  * A branch is one of five shapes:
  *
  * - `keyed-table`: a `Record`, `Set`, `Map` or their read-only forms keyed by an engine type, or a mapped type over
- *   one, where an engine type is `DatabaseType`, the `type` of `DatabaseConnection` or of an alias of it, a type-id
+ *   one, where an engine type is `DatabaseType`, `BundledEngineId` (the ids of the engines this build bundles, the keys
+ *   of the generated engine catalog), the `type` of `DatabaseConnection` or of an alias of it, a type-id
  *   literal, a union with any member that is one (so `DatabaseType | "default"` counts), an `Exclude`, `Extract`,
  *   `NonNullable`, `Lowercase` or `Uncapitalize` of one, an `import("...")` type of one, or a type alias of any of
  *   these, declared in the same file or imported from another;
@@ -47,6 +48,8 @@ export interface BranchFinding {
 const KEYED_COLLECTIONS = new Set(["Record", "Set", "ReadonlySet", "Map", "ReadonlyMap", "WeakMap"]);
 const ARRAYS = new Set(["Array", "ReadonlyArray"]);
 const NARROWING_HELPERS = new Set(["Exclude", "Extract", "NonNullable", "Lowercase", "Uncapitalize"]);
+/** The engine types named by their own name: the published union, and the ids of the engines this build bundles. */
+const ENGINE_TYPE_NAMES = new Set(["DatabaseType", "BundledEngineId"]);
 const EQUALITY = new Set([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
   ts.SyntaxKind.ExclamationEqualsEqualsToken,
@@ -255,7 +258,7 @@ class Resolver {
           : undefined;
       if (specifier === undefined || node.qualifier === undefined) return false;
       const name = referenceName(node.qualifier);
-      if (name === "DatabaseType") return true;
+      if (ENGINE_TYPE_NAMES.has(name)) return true;
       const target = this.resolve(module, specifier);
       return target !== undefined && this.isEngineName(target, name, seen);
     }
@@ -267,7 +270,7 @@ class Resolver {
   }
 
   private isEngineName(module: Module, name: string, seen: ReadonlySet<string>): boolean {
-    if (name === "DatabaseType" || module.bindings.get(name)?.name === "DatabaseType") return true;
+    if (ENGINE_TYPE_NAMES.has(name) || ENGINE_TYPE_NAMES.has(module.bindings.get(name)?.name ?? "")) return true;
     const key = `${module.path}#${name}`;
     if (seen.has(key)) return false;
     const target = module.aliases.get(name);

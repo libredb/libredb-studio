@@ -69,7 +69,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { OverviewTab, DB_TYPES_PREVIEW } from "@/components/admin/tabs/OverviewTab";
 import { adminSectionPath } from "@/lib/admin-sections";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { getDBConfig } from "@/lib/db-ui-config";
 
 // =============================================================================
 // OverviewTab Tests
@@ -220,7 +220,7 @@ describe("OverviewTab", () => {
 
     // The description previews the hand-picked DB_TYPES_PREVIEW engines by their declared display names, which equal
     // the bundled labels, read here from the real presentation rows, and names the rest as "+N more".
-    expect(preview).toEqual(DB_TYPES_PREVIEW.map((id) => DB_UI_CONFIG[id].label));
+    expect(preview).toEqual(DB_TYPES_PREVIEW.map((id) => getDBConfig(id).label));
     expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
   });
 
@@ -247,7 +247,7 @@ describe("OverviewTab", () => {
 
     expect(count).toBe(before.count - 1);
     expect(preview).toHaveLength(DB_TYPES_PREVIEW.length - 1);
-    expect(preview).not.toContain(DB_UI_CONFIG[left].label);
+    expect(preview).not.toContain(getDBConfig(left).label);
     expect(hidden).toBe(before.hidden);
     expect(queryByText(`${count} DB Types`)).not.toBeNull();
     expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();

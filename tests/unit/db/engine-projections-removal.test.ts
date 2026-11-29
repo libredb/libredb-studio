@@ -87,6 +87,7 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { fixtureEngineDeclaration } from "../../helpers/fixture-engine-declaration";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCHEMA_FILE = path.join(ROOT, "packages/provider-sdk/src/manifest/manifest.schema.json");
@@ -186,7 +187,9 @@ describe("each projection of the admitted declarations, built with and without a
     expect([entry.hostHint, entry.hostIdentity, entry.import]).toEqual([null, null, null]);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its form composes with Studio's function table, which holds nothing for it, since it names no function.
-    expect(composeConnectionForm(FIXTURE.id as DatabaseType, entry, CONNECTION_FORM_FUNCTIONS).label).toBe("Acme Foo");
+    expect(composeConnectionForm(FIXTURE.id as BundledEngineId, entry, CONNECTION_FORM_FUNCTIONS).label).toBe(
+      "Acme Foo",
+    );
 
     const removed = projectConnectionForms([...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id));
     expect(removed).toEqual(projectConnectionForms(ADMITTED));
@@ -214,7 +217,7 @@ describe("each projection of the admitted declarations, built with and without a
     expect(POSTGRES.connection.connectionString.paste).not.toBeNull();
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its connection string composes with Studio's function table, which holds nothing for it.
-    expect(composeConnectionString(FIXTURE.id as DatabaseType, entry, CONNECTION_STRING_FUNCTIONS)).toEqual({
+    expect(composeConnectionString(FIXTURE.id as BundledEngineId, entry, CONNECTION_STRING_FUNCTIONS)).toEqual({
       scheme: null,
       readTls: null,
       paste: null,
@@ -329,7 +332,7 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.values(shipped)).not.toContainEqual(entry);
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // Its row composes with Studio's grammar function table, which holds nothing for it.
-    const row = composeSqlGrammar(FIXTURE.id as DatabaseType, entry, SQL_GRAMMAR_FUNCTIONS);
+    const row = composeSqlGrammar(FIXTURE.id as BundledEngineId, entry, SQL_GRAMMAR_FUNCTIONS);
     expect(row.grammar.trailingLimitClauses.at(-1)?.test("SELECT 1 WITH ACME HINT")).toBe(true);
     expect(row.completion).toEqual({ formatSegment: null, readQuotedQualifier: null });
 
@@ -368,7 +371,7 @@ describe("each projection of the admitted declarations, built with and without a
     // refused by name there.
     expect(entry.escapeLiteral).toBe("literalStandard");
     expect(entry.export.typedLiteral).toBe("typedLiteral");
-    expect(() => composeSqlWriting(FIXTURE.id as DatabaseType, entry, SQL_WRITING_FUNCTIONS)).toThrow(
+    expect(() => composeSqlWriting(FIXTURE.id, entry, SQL_WRITING_FUNCTIONS)).toThrow(
       'acmefoo names the function "typedLiteral", which Studio holds no function for.',
     );
 
@@ -404,7 +407,7 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.keys(withFixture)).toHaveLength(ADMITTED.length + 1);
     // A refused form names no function, so its row composes with Studio's migration DDL function table, which holds
     // nothing for it.
-    expect(composeMigrationDdl(FIXTURE.id as DatabaseType, entry, MIGRATION_DDL_FUNCTIONS)).toEqual({
+    expect(composeMigrationDdl(FIXTURE.id as BundledEngineId, entry, MIGRATION_DDL_FUNCTIONS)).toEqual({
       tableDdl: "refused",
       refusal: entry.refusal,
       transactionWrapper: null,

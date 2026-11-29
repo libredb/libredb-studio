@@ -34,9 +34,9 @@ import type { SqlWritingFunctions } from "@/lib/db/sql-writing";
 import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const IDS = Object.keys(BUNDLED_SQL_WRITING) as DatabaseType[];
+const IDS = Object.keys(BUNDLED_SQL_WRITING) as BundledEngineId[];
 
 /**
  * Whether `value` is frozen with every object under it, a RegExp left as it is. A Set counts as its own object being
@@ -340,9 +340,9 @@ describe("Studio's SQL writing, composed from the declarations", () => {
         expect(typeof functions[name]).toBe("function");
       }
       // No engine keys the shared table: its keys are names, never an id Studio ships.
-      expect(Object.keys(functions).filter((name) => IDS.includes(name as DatabaseType))).toEqual([]);
+      expect(Object.keys(functions).filter((name) => IDS.some((id) => id === name))).toEqual([]);
     }
-    expect(Object.keys(sharedTable).filter((slot) => IDS.includes(slot as DatabaseType))).toEqual([]);
+    expect(Object.keys(sharedTable).filter((slot) => IDS.some((id) => id === slot))).toEqual([]);
     expect(frozenThrough(SQL_WRITING_FUNCTIONS.shared)).toBe(true);
 
     // An engine Studio does not ship gets every shared function by its vocabulary name, at every slot.
@@ -440,7 +440,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       );
       expect({ kind, names: tableNames(SQL_WRITING_FUNCTIONS[kind]) }).toEqual({ kind, names: named });
       // Each row runs, at the slot, the very function the table binds there.
-      for (const [id, slots] of Object.entries(SQL_WRITING_FUNCTIONS[kind]) as [DatabaseType, object][]) {
+      for (const [id, slots] of Object.entries(SQL_WRITING_FUNCTIONS[kind]) as [BundledEngineId, object][]) {
         expect({ kind, id, bound: ROW_FUNCTIONS[kind](SQL_WRITING[id]) === Object.values(slots)[0] }).toEqual({
           kind,
           id,

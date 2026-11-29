@@ -197,6 +197,24 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks, the query language and explain format its prose and plans name, and its first relation kind's noun; none a claim, and each name held to Studio's tables",
   },
   {
+    path: "src/lib/agent/languages/pack.ts",
+    members: ["id"],
+    reason:
+      "the engines whose generated claim request names a module language, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+  },
+  {
+    path: "src/lib/db-showcase.ts",
+    members: ["id"],
+    reason:
+      "the showcase rank of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+  },
+  {
+    path: "src/lib/db-ui-config.ts",
+    members: ["id"],
+    reason:
+      "the connection dialog's icon and colour of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+  },
+  {
     path: "src/lib/db/claim-grants.ts",
     members: [...CLAIM_REQUEST_MEMBERS, "sqlText.readsSqlText", "sqlText.grammar"],
     reason:
@@ -342,6 +360,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     reason: "each engine's statement language data, generated from the admitted declarations",
   },
   {
+    path: "src/lib/db/engine-facets/index.ts",
+    members: ["id"],
+    reason:
+      "each bundled engine's facets row, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+  },
+  {
     path: "src/lib/db/execution-ui/index.ts",
     members: EXECUTION_UI_MEMBERS,
     reason: "each engine's execution UI, read from the generated execution UI record",
@@ -414,9 +438,21 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the names Studio holds that admission and the declaration generator hold a declaration to: the Monaco languages, read as the keys of the generated editor language record, and the formatter languages, read from the SQL grammar's FORMATTER_LANGUAGES",
   },
   {
+    path: "src/lib/db/type-id.ts",
+    members: ["id"],
+    reason:
+      "the type-id check's admitted type, the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
+  },
+  {
     path: "src/lib/editor/dialect-editors.ts",
     members: QUERY_EDITOR_MEMBERS,
     reason: "each tab type's editor language, read from the generated tab type editor record",
+  },
+  {
+    path: "src/lib/engine-presentation.ts",
+    members: ["id"],
+    reason:
+      "the read of a bundled engine's row of DB_UI_CONFIG, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
   },
   {
     path: "src/lib/provider-host/held-names.ts",
@@ -428,6 +464,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     ],
     reason:
       "the check that each name a declaration states only Studio's tables give meaning to is one of the names it is handed, which admission and the declaration generator run",
+  },
+  {
+    path: "src/lib/provider-host/legacy-adapter/identity.ts",
+    members: ["id"],
+    reason:
+      "the ids of the engines the legacy adapter serves, typed as the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
   },
   {
     path: "src/lib/provider-host/legacy-adapter/records.ts",
@@ -448,6 +490,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     members: SQL_WRITING_MEMBERS,
     reason:
       "the check that each SQL writing function name a package's declaration states is one of Studio's shared SQL writing functions at its slot, the SDK's vocabulary, which admission runs",
+  },
+  {
+    path: "src/lib/sql/read-query-forms.ts",
+    members: ["id"],
+    reason:
+      "the accepted forms of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
   },
 ];
 

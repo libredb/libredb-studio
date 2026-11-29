@@ -115,6 +115,10 @@ describe("the engine facets modules", () => {
       .filter(({ specifier }) => !specifier.startsWith(PROVIDERS))
       .map(({ specifier, typeOnly }) => `${specifier}${typeOnly ? " (type only)" : ""}`)
       .sort();
-    expect(others).toEqual(["./types (type only)", "@/lib/db/type-id", "@/lib/types (type only)"]);
+    expect(others).toEqual([
+      "./types (type only)",
+      "@/lib/db/engine-catalog/catalog.generated (type only)",
+      "@/lib/db/type-id",
+    ]);
   });
 });

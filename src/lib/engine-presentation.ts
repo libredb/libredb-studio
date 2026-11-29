@@ -14,7 +14,7 @@
 import { Database, Unplug } from "lucide-react";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { DB_UI_CONFIG, type DBIcon } from "@/lib/db-ui-config";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** How a surface draws one served engine: its declared display name, an icon and a colour class. */
 export interface EnginePresentation {
@@ -48,7 +48,7 @@ export function enginePresentation(engine: ClientEngine): EnginePresentation {
   if (!Object.hasOwn(DB_UI_CONFIG, engine.id)) {
     return { label, icon: PACKAGE_ENGINE_ICON, color: PACKAGE_ENGINE_COLOR };
   }
-  // An own key of the table is a bundled engine's id: the table is keyed by exactly the bundled union.
-  const row = DB_UI_CONFIG[engine.id as DatabaseType];
+  // An own key of the table is a bundled engine's id: the table is keyed by exactly the bundled ids, `BundledEngineId`.
+  const row = DB_UI_CONFIG[engine.id as BundledEngineId];
   return { label, icon: row.icon, color: row.color };
 }

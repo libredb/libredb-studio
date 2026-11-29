@@ -107,8 +107,9 @@ import {
   projectSqlWriting,
   projectStatementLanguageData,
 } from "@/lib/db/engine-catalog/projection";
-import { DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
-import type { DatabaseType, QueryTab } from "@/lib/types";
+import { typeIdRow } from "@/lib/db/type-id";
+import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
+import type { DatabaseType } from "@/lib/types";
 import {
   ACME_LANGUAGE_DATA,
   admittedManifest,
@@ -1340,7 +1341,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const committed = readFileSync(path.join(ROOT, ENGINE_CATALOG_MODULE), "utf8");
 
     expect(committed === renderCatalog(projectCatalog(ADMITTED))).toBe(true);
-    expect(BUNDLED_CATALOG).toEqual(projectCatalog(ADMITTED));
+    expect<unknown>(BUNDLED_CATALOG).toEqual(projectCatalog(ADMITTED));
     expect(committed).toContain("bun run engines:generate");
   });
 
@@ -1493,7 +1494,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const literal: [string extends MonacoIds ? false : true, string extends TabTypes ? false : true] = [true, true];
     const stray = Object.freeze({ ...BUNDLED_DIALECT_EDITORS, sql: Object.freeze({ monacoId: "exampleeditor" }) });
     // @ts-expect-error A Monaco id Studio holds no code for fails the typecheck at the reader's annotation.
-    const typed: Readonly<Record<QueryTab["type"], DialectEditor>> = stray;
+    const typed: Readonly<Record<BundledTabType, DialectEditor>> = stray;
 
     expect(literal).toEqual([true, true]);
     expect<string>(typed.sql.monacoId).toBe("exampleeditor");
@@ -1674,9 +1675,49 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const rendered = renderClaimRequests(projectClaimRequests(ADMITTED));
 
     expect(rendered).toContain("export const BUNDLED_CLAIM_REQUESTS = Object.freeze({\n");
-    expect(rendered.endsWith("\n}) satisfies Readonly<Record<DatabaseType, ClaimRequestEntry>>;\n")).toBe(true);
+    expect(rendered.endsWith("\n}) satisfies Readonly<Record<BundledEngineId, ClaimRequestEntry>>;\n")).toBe(true);
     // An annotation would widen every request to the entry type, so no reader could read its literal type.
     expect(rendered).not.toContain("BUNDLED_CLAIM_REQUESTS:");
+  });
+
+  test("the generated tables are keyed by the bundled ids, so a declaration that leaves takes its rows with it", () => {
+    // The last admitted declaration leaves, chosen at run time so the test names no engine id.
+    const left = ADMITTED[ADMITTED.length - 1].id;
+    const rest = ADMITTED.slice(0, -1);
+    const catalog = renderCatalog(projectCatalog(rest));
+    // Each module beside the catalog, with the number of engine-keyed records it types over the bundled ids.
+    const keyed: readonly (readonly [string, string, number])[] = [
+      ["claims", renderClaimRequests(projectClaimRequests(rest)), 1],
+      ["connection-flags", renderConnectionFlags(projectConnectionTables(rest)), 3],
+      ["connection-form", renderConnectionForms(projectConnectionForms(rest)), 1],
+      ["connection-string", renderConnectionStrings(projectConnectionStrings(rest)), 1],
+      ["connection", renderConnectionTables(projectConnectionTables(rest)), 4],
+      ["editor", renderEditorFacts(projectEditorFacts(rest)), 1],
+      ["migration-ddl", renderMigrationDdl(projectMigrationDdl(rest)), 1],
+      ["sql-generators", renderSqlGenerators(projectSqlGenerators(rest)), 1],
+      ["sql-text", renderSqlText(projectSqlText(rest)), 1],
+      ["sql-writing", renderSqlWriting(projectSqlWriting(rest)), 1],
+      ["statement-language", renderStatementLanguageData(projectStatementLanguageData(rest)), 1],
+    ];
+
+    expect(catalog).toContain("\n}) satisfies Readonly<Record<string, CatalogEntry>>;\n");
+    expect(catalog).toContain("\nexport type BundledEngineId = keyof typeof BUNDLED_CATALOG;\n");
+    expect(catalog).not.toContain("DatabaseType");
+    for (const declaration of rest) expect(catalog).toContain(`\n  ${declaration.id}: `);
+    for (const [module, text, records] of keyed) {
+      expect({
+        module,
+        imports: text.includes('import type { BundledEngineId } from "./catalog.generated";\n'),
+      }).toEqual({ module, imports: true });
+      expect({ module, keyed: text.split("Record<BundledEngineId, ").length - 1 }).toEqual({ module, keyed: records });
+      expect({ module, union: text.includes("DatabaseType") }).toEqual({ module, union: false });
+    }
+    expect(keyed.find(([module]) => module === "editor")?.[1]).toContain(
+      "export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> =",
+    );
+    for (const text of [catalog, ...keyed.map(([, text]) => text)]) {
+      expect(text).not.toContain(`\n  ${left}: `);
+    }
   });
 
   test("the renderer writes a line feed as its escape and refuses every other character it does not quote", () => {
@@ -2305,7 +2346,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // names no engine; its overlay is the module Studio's agent overlay registry holds for it.
     const subject = ADMITTED.find((d) => d.agent.overlay?.dialect?.catalogRead?.commandShaped === true);
     if (subject === undefined) throw new Error("no committed declaration states a command-shaped catalog read");
-    expect(BUNDLED_CLAIM_REQUESTS[subject.id as DatabaseType].agent.catalogReadCommandShaped).toBe(true);
+    expect(typeIdRow(BUNDLED_CLAIM_REQUESTS, subject.id).agent.catalogReadCommandShaped).toBe(true);
     const copy = generatingCopy();
     try {
       const overlay = path.join(
@@ -3035,7 +3076,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     const external = ADMITTED.filter((d) => d.location === "external").map((d) => d.id);
 
     expect<string[]>([...EXTERNAL_DATABASE_TYPES]).toEqual(external);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => isExternalDatabaseType(type))).toEqual(external as DatabaseType[]);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => isExternalDatabaseType(type))).toEqual(external);
     expect(ADMITTED.filter((d) => d.location === "embedded").map((d) => d.id)).toEqual(["libredb"]);
     expect(isExternalDatabaseType("libredb")).toBe(false);
     // A value the catalog does not hold is no external engine, prototype keys included.

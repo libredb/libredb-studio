@@ -1,4 +1,5 @@
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { typeIdRow } from "@/lib/db/type-id";
 
 /**
  * What `run_read_query` tells a caller about one engine's SQL: the statements the
@@ -58,11 +59,12 @@ export interface ReadQueryForms {
 const LIMIT_OFFSET = "LIMIT n OFFSET m";
 
 /**
- * An exhaustive Record, so a new type-id cannot join without someone answering. `null` is an engine whose statements
- * `run_read_query` does not run: an engine that opens there adds its row in the same change, and
+ * An exhaustive Record over the bundled ids, `BundledEngineId`, checked on its literal, so a bundled engine cannot join
+ * without someone answering and a row for an engine no longer bundled fails the typecheck. `null` is an engine whose
+ * statements `run_read_query` does not run: an engine that opens there adds its row in the same change, and
  * `tests/unit/mcp/read-query-limits.test.ts` holds every served engine to having one.
  */
-export const READ_QUERY_FORMS: Readonly<Record<DatabaseType, ReadQueryForms | null>> = Object.freeze({
+export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms | null>> = Object.freeze({
   postgres: {
     statements: "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE",
     paging: LIMIT_OFFSET,
@@ -175,11 +177,17 @@ export const READ_QUERY_FORMS: Readonly<Record<DatabaseType, ReadQueryForms | nu
   snmp: null,
   sparkplug: null,
   libredb: null,
-});
+} satisfies Record<BundledEngineId, ReadQueryForms | null>);
 
-/** The row of an engine `run_read_query` serves; an engine without one is a server fault, refused by name. */
-export function readQueryFormsOf(type: DatabaseType): ReadQueryForms {
-  const forms = READ_QUERY_FORMS[type];
-  if (forms === null) throw new Error(`run_read_query has no accepted-forms row for ${type}`);
+/**
+ * The row of an engine `run_read_query` serves, read through `typeIdRow`, so a value that is not a bundled engine's
+ * type id, a package engine's among them, is refused by name before the table is read; a bundled engine without a row
+ * is a server fault, refused by name.
+ *
+ * @throws {UnknownProviderError} When `type` is absent, not text, or names no bundled engine.
+ */
+export function readQueryFormsOf(type: unknown): ReadQueryForms {
+  const forms = typeIdRow(READ_QUERY_FORMS, type);
+  if (forms === null) throw new Error(`run_read_query has no accepted-forms row for ${String(type)}`);
   return forms;
 }

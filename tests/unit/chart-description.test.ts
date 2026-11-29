@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
 
@@ -47,7 +47,7 @@ function word(count: number): string {
 }
 
 /** The engine's name as the chart writes it: the dialog label without a trailing "(dialect)". */
-const chartName = (type: DatabaseType): string => DB_UI_CONFIG[type].label.replace(/ \([^)]*\)$/, "");
+const chartName = (type: DatabaseType): string => getDBConfig(type).label.replace(/ \([^)]*\)$/, "");
 
 /** The keyword an evaluator searches for, where it is not the type id itself. */
 const KEYWORD_ALIAS: Partial<Record<DatabaseType, string>> = { postgres: "postgresql" };

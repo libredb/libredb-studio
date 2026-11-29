@@ -17,7 +17,7 @@ import {
   savedFieldValues,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout, type ConnectionFormSlot } from "@/lib/db/connection-field-layout";
-import type { DatabaseType } from "@/lib/types";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const EVERY_DECLARED_FIELD = [...new Set(Object.values(CONNECTION_FIELDS).flat())].sort();
 
@@ -28,7 +28,7 @@ function word(slot: ConnectionFormSlot): string {
   return slot.field;
 }
 
-function bodyOf(type: DatabaseType, values: Partial<Record<ConnectionField, string>> = {}): string[] {
+function bodyOf(type: BundledEngineId, values: Partial<Record<ConnectionField, string>> = {}): string[] {
   return connectionFormLayout(CONNECTION_FORM[type], values).body.map(word);
 }
 

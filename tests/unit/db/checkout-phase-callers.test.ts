@@ -66,7 +66,7 @@ function claims(type: DatabaseType): boolean {
 describe("the providers that run a checkout through checkoutPhase", () => {
   test("the type-ids whose provider code calls checkoutPhase are mysql, oracle and postgres", () => {
     const claiming = SHIPPED_DATABASE_TYPES.filter((type) => claims(type));
-    expect(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
+    expect<readonly string[]>(claiming.toSorted()).toEqual([...CLAIMING].toSorted());
   });
 
   test("the scan finds a call of checkoutPhase in code and never in a comment or a string", () => {

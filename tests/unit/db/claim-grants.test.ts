@@ -48,6 +48,7 @@ import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { CURATED_OPERATION_KINDS, type CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import { forgetServerCatalog, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { typeIdRow } from "@/lib/db/type-id";
 import type { AgentClaims, ClaimRequestEntry, ConnectionClaims, FacetClaims } from "@/lib/db/engine-catalog/projection";
 import type { DatabaseType } from "@/lib/types";
 import { CLAIM_GRANTS, CORE_GRANT_RECORDS } from "../../helpers/core-grant-records";
@@ -111,11 +112,11 @@ function legacySqlText(engine: string): SqlTextRequest {
   if (!Object.hasOwn(LEGACY_ROWS, engine)) {
     throw new Error(`legacySqlText: ${engine} has no legacy row, so it has no legacy SQL text request`);
   }
-  const id = engine as DatabaseType;
-  const { grants } = legacyRow(id);
+  const { grants } = legacyRow(engine);
+  const declared = typeIdRow(BUNDLED_SQL_TEXT, engine);
   return {
-    readsSqlText: BUNDLED_SQL_TEXT[id].readsSqlText,
-    confirmExemptForms: BUNDLED_SQL_TEXT[id].grammar.confirmExemptForms,
+    readsSqlText: declared.readsSqlText,
+    confirmExemptForms: declared.grammar.confirmExemptForms,
     redaction: grants.redaction,
     grammarSha256: grants.grammarSha256,
   };

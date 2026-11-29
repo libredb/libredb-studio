@@ -22,10 +22,10 @@ import { MONITORING_PANELS, type MonitoringPanel } from "@/lib/db/engine-facets/
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { bridgedConsole } from "@/lib/provider-host/legacy-bridge";
 import type { DatabaseProvider } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const ALL: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 const METHOD = {
   overview: "getOverview",

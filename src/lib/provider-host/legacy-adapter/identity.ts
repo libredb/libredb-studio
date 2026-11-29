@@ -13,6 +13,7 @@
  * package that would share either, and no record (./records), so it reaches no table of Studio's keyed by engine id.
  */
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { version } from "../../../../package.json";
 
 /** The name every legacy engine is served under: the npm package this Studio is published as. */
@@ -22,4 +23,4 @@ export const LEGACY_SOURCE_NAME = "@libredb/studio";
 export const LEGACY_SOURCE_VERSION: string = version;
 
 /** The ids of the engines the legacy adapter serves, the committed declarations', in the engine catalog's order. */
-export const LEGACY_ENGINE_IDS: readonly string[] = SHIPPED_DATABASE_TYPES;
+export const LEGACY_ENGINE_IDS: readonly BundledEngineId[] = SHIPPED_DATABASE_TYPES;

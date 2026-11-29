@@ -131,7 +131,7 @@ describe("no provider dials past an SSH tunnel it was not given (FND-2 slice 5)"
   });
 
   test("the census refuses the engines the row refuses, written out here", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null).sort()).toEqual(
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null).sort()).toEqual(
       [...REFUSED_ENGINES].sort(),
     );
     expect(connectionsSeen).toBe(0);

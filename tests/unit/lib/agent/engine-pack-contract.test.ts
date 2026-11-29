@@ -168,7 +168,7 @@ describe("the catalog row mapper contract", () => {
 });
 
 test("the mapped catalog reads name only engines that speak a language", () => {
-  for (const type of MAPPED_CATALOG_READS) expect(ENGINES).toContain(type);
+  for (const type of MAPPED_CATALOG_READS) expect<readonly string[]>(ENGINES).toContain(type);
 });
 
 /**
@@ -366,7 +366,7 @@ describe("the command catalog read contract", () => {
 });
 
 test("the command catalog reads name only engines that speak a language", () => {
-  for (const type of COMMAND_CATALOG_READS) expect(ENGINES).toContain(type);
+  for (const type of COMMAND_CATALOG_READS) expect<readonly string[]>(ENGINES).toContain(type);
 });
 
 /** Inputs no adapter may throw on: a statement, the empty one, and every non-string a ledger or a model can send. */
@@ -378,7 +378,7 @@ test("the engines are every type with a statement language, and the execution en
   // Read from the manifest, never restated: an engine that gains a language joins every case below.
   expect(ENGINES.length).toBeGreaterThan(0);
   // A subset only. A type may speak a language and execute nothing; the two lists are not the same claim.
-  for (const type of AGENT_EXECUTION) expect(ENGINES).toContain(type);
+  for (const type of AGENT_EXECUTION) expect<readonly string[]>(ENGINES).toContain(type);
 });
 
 test.each([...AGENT_EXECUTION])(
@@ -390,7 +390,7 @@ test.each([...AGENT_EXECUTION])(
 );
 
 test("the unserved offers name only engines that speak a language", () => {
-  for (const type of Object.keys(UNSERVED_OFFERS)) expect(ENGINES).toContain(type as DatabaseType);
+  for (const type of Object.keys(UNSERVED_OFFERS)) expect<readonly string[]>(ENGINES).toContain(type);
 });
 
 describe.each(ENGINES)("%s", (type) => {

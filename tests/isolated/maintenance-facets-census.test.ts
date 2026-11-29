@@ -16,10 +16,10 @@ import { describe, expect, test } from "bun:test";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
-const ALL: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 describe("maintenance declarations across the fleet", () => {
   test.each([...ALL])(

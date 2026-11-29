@@ -14,6 +14,7 @@ import {
 import { type ConnectionStringEntry, projectConnectionStrings } from "@/lib/db/engine-catalog/projection";
 import type { DatabaseType } from "@/lib/types";
 import { fixtureEngineDeclaration } from "../../../helpers/fixture-engine-declaration";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ADMITTED: readonly BundledDeclaration[] = admittedDeclarations();
 const STRINGS = projectConnectionStrings(ADMITTED);
@@ -39,12 +40,12 @@ describe("composing a connection string", () => {
     };
     const acmefoo = projectConnectionStrings([naming]).acmefoo as ConnectionStringEntry;
 
-    expect(() => composeConnectionString("acmefoo" as DatabaseType, acmefoo, CONNECTION_STRING_FUNCTIONS)).toThrow(
+    expect(() => composeConnectionString("acmefoo" as BundledEngineId, acmefoo, CONNECTION_STRING_FUNCTIONS)).toThrow(
       'acmefoo names the function "seedCheck", which Studio holds no function for.',
     );
     // The fixture as committed names none, so it composes.
     const plain = projectConnectionStrings([fixture]).acmefoo as ConnectionStringEntry;
-    expect(composeConnectionString("acmefoo" as DatabaseType, plain, CONNECTION_STRING_FUNCTIONS)).toEqual({
+    expect(composeConnectionString("acmefoo" as BundledEngineId, plain, CONNECTION_STRING_FUNCTIONS)).toEqual({
       scheme: null,
       readTls: null,
       paste: null,
@@ -68,7 +69,7 @@ describe("composing a connection string", () => {
     const composed: string[] = [];
     for (const [type, entry] of Object.entries(STRINGS)) {
       try {
-        composeConnectionString(type as DatabaseType, entry, empty);
+        composeConnectionString(type as BundledEngineId, entry, empty);
         composed.push(type);
       } catch (error) {
         expect((error as Error).message).toMatch(

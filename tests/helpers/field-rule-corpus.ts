@@ -1,8 +1,10 @@
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
+import { typeIdRow } from "@/lib/db/type-id";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "./census-connection";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
  * The connections the shared field rules (src/lib/db/connection-field-rules.ts) are held to, read by the two tests that
@@ -178,14 +180,14 @@ const BASE_OVERRIDES: Partial<Record<DatabaseType, Partial<Record<ConnectionFiel
  */
 export function fieldRuleBase(type: DatabaseType): DatabaseConnection {
   const base = { ...CENSUS_CONNECTION[type], ...BASE_OVERRIDES[type] } as DatabaseConnection;
-  const refusal = connectionFieldRefusal(CONNECTION_FORM[type], base);
+  const refusal = connectionFieldRefusal(typeIdRow(CONNECTION_FORM, type), base);
   if (refusal !== undefined) throw new Error(`${type}'s base connection is refused by its own field rules: ${refusal}`);
   return base;
 }
 
 /** One connection of the corpus: an engine's base (no `field`), or the base with one rule field set to `value`. */
 export interface FieldRuleCase {
-  readonly type: DatabaseType;
+  readonly type: BundledEngineId;
   readonly field?: ConnectionField;
   readonly value?: unknown;
   readonly connection: DatabaseConnection;
@@ -194,8 +196,8 @@ export interface FieldRuleCase {
 }
 
 /** The engines that declare field rules, in `CONNECTION_FORM` order. */
-export function fieldRuleEngines(): DatabaseType[] {
-  return (Object.keys(CONNECTION_FORM) as DatabaseType[]).filter(
+export function fieldRuleEngines(): BundledEngineId[] {
+  return (Object.keys(CONNECTION_FORM) as BundledEngineId[]).filter(
     (type) => Object.keys(CONNECTION_FORM[type].fieldRules ?? {}).length > 0,
   );
 }

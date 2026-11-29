@@ -252,8 +252,8 @@ both read from a single source:
 
 So **adding a provider publishes it on this page**, and **flipping a channel to `live` in
 `channels.yaml` publishes it too** — neither needs a component edit. Display order for the
-engines is `SHOWCASE_RANK` in `src/lib/db-showcase.ts`, a `Record<DatabaseType, number>`
-that fails `bun run typecheck` when a new engine has no rank; the deploy rows are ordered
+engines is `SHOWCASE_RANK` in `src/lib/db-showcase.ts`, a `Record<BundledEngineId, number>`,
+keyed by the bundled engine declarations, that fails `bun run typecheck` when a bundled engine has no rank; the deploy rows are ordered
 by `DEPLOY_GROUP_ORDER` and a channel reaches a group through its inventory `category`.
 
 Two constraints on any restyle of these blocks. The desktop copies live inside the

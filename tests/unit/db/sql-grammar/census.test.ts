@@ -13,6 +13,7 @@ import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const ALL_IDS = [...EXTERNAL_DATABASE_TYPES, "libredb"].sort();
 
@@ -22,7 +23,7 @@ describe("the SQL grammar registry", () => {
     expect(Object.isFrozen(SQL_GRAMMAR)).toBe(true);
   });
 
-  for (const id of ALL_IDS as DatabaseType[]) {
+  for (const id of ALL_IDS as BundledEngineId[]) {
     test(`${id}'s row is its declaration's SQL text composed with Studio's grammar function table`, () => {
       expect(SQL_GRAMMAR[id]).toEqual(composeSqlGrammar(id, BUNDLED_SQL_TEXT[id], SQL_GRAMMAR_FUNCTIONS));
     });

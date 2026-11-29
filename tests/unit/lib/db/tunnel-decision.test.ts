@@ -216,7 +216,7 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
 
   test("the row refuses kafka, rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
     const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
-    expect([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
+    expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });
 
   test("each refused engine's sentence is written out here as users read it", () => {

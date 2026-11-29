@@ -5,6 +5,7 @@ import type { CuratedOperationKind } from "@/lib/db/operations/descriptors";
 import type { ClusterUsageInput } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import type { StatementLanguageRequest } from "@/lib/db/claim-grants";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type {
   AgentLanguageCopy,
   AgentModuleLanguageId,
@@ -899,8 +900,8 @@ export type FacetOverrides<Facet> = { readonly [K in keyof Facet]?: MemberOverri
  * has no overlay row: it reads its family's facets themselves.
  */
 export type AgentEngineType = {
-  [T in DatabaseType]: StatementLanguageRequest<T> extends AgentModuleLanguageId ? T : never;
-}[DatabaseType];
+  [T in BundledEngineId]: StatementLanguageRequest<T> extends AgentModuleLanguageId ? T : never;
+}[BundledEngineId];
 
 /** The statement language an engine speaks, its family: its generated claim request's language, as its literal type. */
 export type AgentEngineFamily<T extends AgentEngineType> = NonNullable<StatementLanguageRequest<T>>;

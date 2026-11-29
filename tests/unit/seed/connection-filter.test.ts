@@ -15,8 +15,8 @@ import {
 } from "@/lib/seed/connection-filter";
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { SeedConnection, SeedDefaults, UnavailableSeedEntry } from "@/lib/seed/types";
-import type { DatabaseType } from "@/lib/types";
 import { withEngineRecord } from "../../helpers/package-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const baseConn: SeedConnection = {
   id: "test",
@@ -457,7 +457,7 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
   it.each(["nope", "constructor"])(
     "an agent credential on a type that names no engine is refused by the type-id sentence, and the connection without one is projected (%s)",
     (type) => {
-      const stranger = { ...baseConn, type: type as DatabaseType };
+      const stranger = { ...baseConn, type: type as BundledEngineId };
       let refusal: unknown;
       try {
         projectSeedConnection({ ...stranger, ...pair }, ["admin"]);
@@ -466,7 +466,7 @@ describe("projectSeedConnection: the agent credential grant it reads", () => {
       }
       expect(refusal).toBeInstanceOf(UnknownProviderError);
       expect((refusal as Error).message).toBe(unknownTypeSentence(type));
-      expect(projectSeedConnection(stranger, ["admin"]).type).toBe(type as DatabaseType);
+      expect(projectSeedConnection(stranger, ["admin"]).type).toBe(type as BundledEngineId);
     },
   );
 });

@@ -15,6 +15,7 @@ import ts from "typescript";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
+import { typeIdRow } from "@/lib/db/type-id";
 import {
   composeSqlEngineGenerators,
   DIALECT_GENERATORS_REFUSED_SENTENCE,
@@ -37,7 +38,7 @@ import {
   quoteObjectPath,
   quoteTypedName,
 } from "@/lib/query-generators";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import type { ColumnSchema } from "@/lib/types";
 import { bundledGeneratorCatalog, plantedSqlEngines } from "../../helpers/generator-engine";
 import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
@@ -177,7 +178,7 @@ describe("the generators read the engine's catalog entry", () => {
     expect(catalog.engines.map(({ id }) => id).sort()).toEqual(Object.keys(BUNDLED_SQL_GENERATORS).sort());
     let stated = 0;
     for (const engine of catalog.engines) {
-      const declared = BUNDLED_SQL_GENERATORS[engine.id as DatabaseType];
+      const declared = typeIdRow(BUNDLED_SQL_GENERATORS, engine.id);
       expect([engine.id, sqlGeneratorRefusal(engine)]).toEqual([engine.id, null]);
       expect([engine.id, engine.client.sqlGenerators]).toEqual([engine.id, declared]);
       const forms = sqlFormsOf(engine);

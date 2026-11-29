@@ -6,18 +6,22 @@
  */
 import { describe, expect, test } from "bun:test";
 import { MIGRATION_DDL } from "@/lib/db/migration-ddl";
-import type { DatabaseType } from "@/lib/types";
 import { renderGolden } from "./fixtures";
 import { engineModules } from "./modules";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const MODULES = engineModules();
-const IDS = Object.keys(MIGRATION_DDL) as DatabaseType[];
+const IDS = Object.keys(MIGRATION_DDL) as BundledEngineId[];
 
 describe("the registry's migration DDL function modules", () => {
   test("the registry's function modules belong to shipped engines that write table DDL, one module each", () => {
     const ids = MODULES.map(({ id }) => id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.filter((id) => MIGRATION_DDL[id as DatabaseType]?.tableDdl !== "written")).toEqual([]);
+    expect(
+      ids.filter(
+        (id) => !Object.hasOwn(MIGRATION_DDL, id) || MIGRATION_DDL[id as BundledEngineId].tableDdl !== "written",
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -13,16 +13,22 @@ import type { QueryTab } from "@/lib/types";
  * (`src/lib/editor/dialect-editors.ts`), both projected from the `editor.dialect` and `editor.language` the engine
  * declarations state (docs/providers/CONTRACT.md, clause M-77), and one in the query generators' `DIALECT_GENERATORS`,
  * composed from the row's request templates where it states them (clause M-50) and from Studio's own generator
- * functions otherwise, and each is a `Record` over the union, so a new member of `ProviderCapabilities.queryDialect`
- * does not compile until all three exist. The generated records carry no annotation and keep each value's literal type, so the type of
- * `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them. `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed
- * list with its owner.
+ * functions otherwise, and each is a `Record` over the dialects or tab types the bundled declarations state, the keys of
+ * the generated records. The first two are the generated records themselves, so a bundled dialect has both by
+ * construction; a bundled dialect whose row states no request templates does not compile until Studio holds its
+ * generator functions, by the `satisfies` on `DIALECT_GENERATOR_FUNCTIONS`. The generated records carry no annotation
+ * and keep each value's literal type, so the type of `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them.
+ * `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed list with
+ * its owner.
  *
  * Pure and browser-safe: the editor and the server routes read it; the row menus, the result export and the query
  * generators read a dialect's row from the engine's catalog entry instead (`DialectOffers` in src/lib/db/types.ts,
  * `dialectGeneratorsOf` in src/lib/db/query-generators/index.ts). Not published: `src/exports/` does not name it.
  */
 export type QueryDialect = NonNullable<ProviderCapabilities["queryDialect"]>;
+
+/** A dialect the bundled engine declarations state: a key of the generated query editor module's dialect record. */
+export type BundledQueryDialect = keyof typeof BUNDLED_QUERY_DIALECTS;
 
 /** One dialect's answers to the readers that used to branch on it. */
 export interface DialectSpec {
@@ -61,7 +67,7 @@ export interface DialectSpec {
  * M-77), which holds every declaration of one dialect to one row. Each engine's reasons for its row are in its provider
  * document (`docs/providers/<type-id>.md`).
  */
-export const QUERY_DIALECTS: Readonly<Record<QueryDialect, DialectSpec>> = BUNDLED_QUERY_DIALECTS;
+export const QUERY_DIALECTS: Readonly<Record<BundledQueryDialect, DialectSpec>> = BUNDLED_QUERY_DIALECTS;
 
 /**
  * The dialect a declaration names, when this registry has a record for it.
@@ -76,9 +82,11 @@ export const QUERY_DIALECTS: Readonly<Record<QueryDialect, DialectSpec>> = BUNDL
  */
 export function registeredDialect(
   capabilities: Pick<ProviderCapabilities, "queryDialect"> | undefined,
-): QueryDialect | undefined {
+): BundledQueryDialect | undefined {
   const dialect: unknown = capabilities?.queryDialect;
-  return typeof dialect === "string" && Object.hasOwn(QUERY_DIALECTS, dialect) ? (dialect as QueryDialect) : undefined;
+  return typeof dialect === "string" && Object.hasOwn(QUERY_DIALECTS, dialect)
+    ? (dialect as BundledQueryDialect)
+    : undefined;
 }
 
 /** The registry record of the dialect a declaration names, or undefined as `registeredDialect` is. */

@@ -28,6 +28,7 @@ import {
 } from "../../helpers/package-catalog";
 import { namedLabels } from "../../helpers/repo-text-scope";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
 
@@ -35,7 +36,7 @@ const ADMIN: McpCaller = { username: "alice", role: "admin" };
 const USER: McpCaller = { username: "bob", role: "user" };
 
 /** The copy `caller` lists of an operator's seed of `type` offered to `roles`, built by the product's projection. */
-function copyFor(caller: McpCaller, type: DatabaseType, roles: string[]): ManagedConnection {
+function copyFor(caller: McpCaller, type: BundledEngineId, roles: string[]): ManagedConnection {
   const entry: SeedConnection = { id: "files", name: "Files", type, database: "/srv/data/files.db", roles };
   const [copy] = filterByRoles([entry], seedRolesOf(caller));
   if (copy === undefined) throw new Error(`a ${caller.role} token cannot list a seed offered to ${roles.join(", ")}`);

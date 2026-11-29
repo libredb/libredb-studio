@@ -35,7 +35,7 @@ import type {
   getOrCreateProvider,
 } from "@/lib/db/factory";
 import { findKind, kindHasColumns } from "@/lib/db/object-kinds";
-import { isDatabaseType } from "@/lib/db/type-id";
+import { isDatabaseType, typeIdRow } from "@/lib/db/type-id";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import type { Container, DatabaseObject, KindCount, ObjectDetail, QueryPrepareOptions } from "@/lib/db/types";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
@@ -623,7 +623,7 @@ export function createHandlers(
     // No provider and no line: the text is a credential.
     parsePastedConnection(params) {
       const parsed = parseConnectionString(aString(fieldOf(params, "text"), "text"));
-      return { parsed, label: parsed === null ? null : CONNECTION_FORM[parsed.type].label };
+      return { parsed, label: parsed === null ? null : typeIdRow(CONNECTION_FORM, parsed.type).label };
     },
 
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a

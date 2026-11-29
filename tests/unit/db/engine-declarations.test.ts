@@ -176,7 +176,7 @@ import type {
 import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
-import { type DialectSpec, QUERY_DIALECTS, type QueryDialect } from "@/lib/db/query-dialects";
+import { type BundledQueryDialect, type DialectSpec, QUERY_DIALECTS, type QueryDialect } from "@/lib/db/query-dialects";
 import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
 import { OPCUA_SEED_CHECK } from "@/lib/db/providers/industrial/opcua/connection-string";
@@ -208,7 +208,7 @@ import {
   type WritePathReach,
 } from "@/lib/db/types";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
-import { DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
+import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
 import { editorLanguageOf, resolveTabType } from "@/lib/editor/tab-language";
 import { historyMaskOf } from "@/lib/history-mask";
 import { type McpExposure, mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
@@ -244,6 +244,7 @@ import {
   BUNDLED_CLIENT_PACKS,
   workflowAvailability,
 } from "../../helpers/bundled-agent-registry";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const maskingExemptColumns = legacyRegisterTable("maskingExemptColumns");
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
@@ -331,7 +332,7 @@ function plantedEditor(dialect: boolean): AuthoredMembers["editor"] {
 }
 
 /** The shipped ids for which `matches` answers false: the census's failure list. */
-function differing(matches: (type: DatabaseType, declaration: BundledDeclaration) => boolean): DatabaseType[] {
+function differing(matches: (type: BundledEngineId, declaration: BundledDeclaration) => boolean): BundledEngineId[] {
   return SHIPPED_DATABASE_TYPES.filter((type) => !matches(type, declared(type)));
 }
 
@@ -392,7 +393,7 @@ function statementRedaction(type: DatabaseType): SqlRedaction {
 }
 
 /** A shipped engine's grammar row with its statement redaction beside it, for `functionPaths`. */
-function statementFunctions(type: DatabaseType): object {
+function statementFunctions(type: BundledEngineId): object {
   return { ...SQL_GRAMMAR[type], redaction: statementRedaction(type) };
 }
 
@@ -522,12 +523,11 @@ function sqlGeneratorRow(type: DatabaseType): SqlEngineGenerators | undefined {
 }
 
 /** The shipped engines that speak a statement language, each with the family its legacy register row names. */
-const LANGUAGE_ENGINES: readonly (readonly [DatabaseType, AgentStatementLanguageId])[] = SHIPPED_DATABASE_TYPES.flatMap(
-  (type) => {
+const LANGUAGE_ENGINES: readonly (readonly [BundledEngineId, AgentStatementLanguageId])[] =
+  SHIPPED_DATABASE_TYPES.flatMap((type) => {
     const family = statementLanguage[type];
     return family === null ? [] : [[type, family] as const];
-  },
-);
+  });
 
 /**
  * Each engine's agent server overlay as its own module exports it, the module found by the agent leg's triad path
@@ -564,7 +564,7 @@ function moduleAgentOverlay(type: DatabaseType): object {
  * only for an SQL generator row the engine does not have and for the agent overlay of an engine that speaks no
  * statement language, since every shipped engine has a row of the other two tables.
  */
-function moduleRow(table: SlotTable, type: DatabaseType): object | undefined {
+function moduleRow(table: SlotTable, type: BundledEngineId): object | undefined {
   const rows: Readonly<Record<SlotTable, () => object | undefined>> = {
     SQL_WRITING: () => SQL_WRITING[type],
     MIGRATION_DDL: () => MIGRATION_DDL[type],
@@ -955,8 +955,13 @@ function readings(sql: string, grammar: SqlGrammar): unknown {
 const GENERIC_FENCE_TAGS: readonly string[] = (SCHEMA.$defs.genericFenceTag?.enum ?? []).map(String);
 
 /** Whether `name` is a dialect `QUERY_DIALECTS` holds a row for, read as an own key. */
-function isQueryDialect(name: string): name is QueryDialect {
+function isQueryDialect(name: string): name is BundledQueryDialect {
   return Object.hasOwn(QUERY_DIALECTS, name);
+}
+
+/** The tab type's row of `DIALECT_EDITORS`, read as an own key; undefined where the record holds none. */
+function dialectEditorOf(tabType: string): DialectEditor | undefined {
+  return Object.hasOwn(DIALECT_EDITORS, tabType) ? DIALECT_EDITORS[tabType as BundledTabType] : undefined;
 }
 
 /**
@@ -1412,9 +1417,9 @@ describe("the committed declarations", () => {
     // A dialect Studio does not hold, stated by every shipped engine whose declaration states a dialect.
     const dialected = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).editor.dialect !== null);
     expect(dialected.length).toBeGreaterThan(0);
-    const cases: [DatabaseType, ProviderCapabilities, AuthoredMembers, string][] = [
+    const cases: [BundledEngineId, ProviderCapabilities, AuthoredMembers, string][] = [
       ["postgres", read(CAPABILITIES.postgres, { explainFormat: "example-plan" }), postgres, "/editor/explainFormat"],
-      ...dialected.map((type): [DatabaseType, ProviderCapabilities, AuthoredMembers, string] => {
+      ...dialected.map((type): [BundledEngineId, ProviderCapabilities, AuthoredMembers, string] => {
         const members = authored(type);
         const dialect = members.editor.dialect as NonNullable<BundledDeclaration["editor"]["dialect"]>;
         return [
@@ -2129,7 +2134,7 @@ describe("the census", () => {
       netconf: onlyOf("NETCONF"),
       opcua: onlyOf("OPC UA"),
     };
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = SEED_ONLY_FIELDS[type];
       const seedOnly = d.connection.seedOnly;
       if (row === null || seedOnly === null) return row === seedOnly;
@@ -2186,7 +2191,7 @@ describe("the census", () => {
         return (error as Error).message;
       }
     };
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const { refused } = d.connection;
       const fields = refused.map((entry) => entry.field);
       return (
@@ -2204,7 +2209,7 @@ describe("the census", () => {
   });
 
   test("connection.agentCredential is the engine's legacy register row", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = agentCredential[type];
       const credential = d.connection.agentCredential;
       if (row === null || credential === null) return row === credential;
@@ -2224,7 +2229,7 @@ describe("the census", () => {
   });
 
   test("connection.sshTunnel is offered exactly where the engine's legacy register row holds no sentence, and carries that sentence", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const sentence = sshTunnel[type];
       const tunnel = d.connection.sshTunnel;
       return tunnel.offered ? sentence === null : tunnel.refusal === sentence;
@@ -2234,7 +2239,7 @@ describe("the census", () => {
   });
 
   test("connection.tls lists TLS modes exactly where the dialog offers the SSL panel", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const listsModes = d.connection.tls.modes.length > 0;
       return listsModes === offersSslPanel(type);
     };
@@ -2539,7 +2544,7 @@ describe("the census", () => {
   });
 
   test("connection.dialog.order is the form's dialogOrder", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const order = CONNECTION_FORM[type].dialogOrder;
       const declaredOrder = d.connection.dialog.order;
       return order === undefined ? declaredOrder === null : declaredOrder !== null && sameList(declaredOrder, order);
@@ -2620,7 +2625,7 @@ describe("the census", () => {
 
   test("a form read from the declaration shows the same fields as the connection form for every value of each controlling field", () => {
     const outside = `outside-${crypto.randomUUID()}`;
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const form = CONNECTION_FORM[type];
       const fromDeclaration: ConnectionFormSpec = {
         label: form.label,
@@ -2692,7 +2697,7 @@ describe("the census", () => {
         charRange: rule.charRange,
         check: rule.check !== null,
       }));
-    const fromForm = (type: DatabaseType) =>
+    const fromForm = (type: BundledEngineId) =>
       Object.fromEntries(
         Object.entries(asMap<ConnectionFieldRule>(CONNECTION_FORM[type].fieldRules)).map(([field, rule]) => [
           field,
@@ -2736,7 +2741,7 @@ describe("the census", () => {
       "xy12345.privatelink",
       crypto.randomUUID(),
     ];
-    const readForm = (type: DatabaseType, d: BundledDeclaration): ConnectionFormSpec => {
+    const readForm = (type: BundledEngineId, d: BundledDeclaration): ConnectionFormSpec => {
       const form = CONNECTION_FORM[type];
       return {
         label: form.label,
@@ -2767,7 +2772,7 @@ describe("the census", () => {
         }),
       };
     };
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const form = CONNECTION_FORM[type];
       const fromDeclaration = readForm(type, d);
       const controllers = [...new Set(d.connection.dialog.shownWhen.map(({ when }) => when.field))];
@@ -2939,7 +2944,7 @@ describe("the census", () => {
   });
 
   test("connection.connectionString names a URL TLS reader, a paste reader and a seed check exactly where the row has one, the paste with its catch-all and formats in order", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = CONNECTION_STRING[type];
       const { urlTls, paste, seedCheck } = d.connection.connectionString;
       const pasteMatches =
@@ -2967,7 +2972,7 @@ describe("the census", () => {
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
-    const matches = (type: DatabaseType, d: BundledDeclaration): boolean => {
+    const matches = (type: BundledEngineId, d: BundledDeclaration): boolean => {
       const row = CONNECTION_STRING[type];
       const { urlTls, paste, seedCheck } = d.connection.connectionString;
       const same = (name: string | null, held: unknown) =>
@@ -3302,6 +3307,7 @@ describe("the census", () => {
       differing((type, d) => {
         const dialect = CAPABILITIES[type].queryDialect;
         if (dialect === undefined) return d.editor.dialect === null;
+        if (!isQueryDialect(dialect)) return false;
         const row = QUERY_DIALECTS[dialect];
         return sameValue(d.editor.dialect, {
           name: dialect,
@@ -3326,7 +3332,7 @@ describe("the census", () => {
         .map(([dialect]) => dialect),
     ).toEqual([]);
     expect(
-      (Object.keys(QUERY_DIALECTS) as QueryDialect[]).filter(
+      (Object.keys(QUERY_DIALECTS) as BundledQueryDialect[]).filter(
         (dialect) => !sameValue(derived[dialect], QUERY_DIALECTS[dialect]),
       ),
     ).toEqual([]);
@@ -3334,7 +3340,7 @@ describe("the census", () => {
 
   test("history keeps no value of a flag the declarations name, as it keeps none of the registry's", () => {
     const derived = derivedDialects();
-    const dialects = Object.keys(QUERY_DIALECTS) as QueryDialect[];
+    const dialects = Object.keys(QUERY_DIALECTS) as BundledQueryDialect[];
 
     expect(dialects.filter((dialect) => historyMaskOf(QUERY_DIALECTS[dialect]) !== undefined)).not.toEqual([]);
     expect(
@@ -3745,7 +3751,7 @@ describe("the census", () => {
   test("every slot of the census's slot table is filled by some shipped row of its table", () => {
     const names = Object.keys(DECLARED_SLOTS) as DeclaredSlotName[];
 
-    const fills = (type: DatabaseType, name: DeclaredSlotName) => {
+    const fills = (type: BundledEngineId, name: DeclaredSlotName) => {
       const row = moduleRow(DECLARED_SLOTS[name].table, type);
       return row !== undefined && typeof slotFunction(row, name) === "function";
     };
@@ -4110,7 +4116,7 @@ describe("the census", () => {
     expect(
       differing(
         (type, d) =>
-          d.editor.language.monacoId === DIALECT_EDITORS[declaredTabType(d)].monacoId &&
+          d.editor.language.monacoId === dialectEditorOf(declaredTabType(d))?.monacoId &&
           editorLanguageOf(CAPABILITIES[type]) === d.editor.language.monacoId,
       ),
     ).toEqual([]);

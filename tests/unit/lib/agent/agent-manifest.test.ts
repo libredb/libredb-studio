@@ -83,7 +83,7 @@ describe("the statement language review rows", () => {
   // record's own refusal there is reached only by an engine a later build drops from it.
   test("an engine has a language exactly when the review record lists it", () => {
     const withLanguage = SHIPPED_DATABASE_TYPES.filter((type) => statementLanguage[type] !== null);
-    expect([...withLanguage].sort()).toEqual([...AGENT_EXECUTION].sort());
+    expect<readonly string[]>([...withLanguage].sort()).toEqual([...AGENT_EXECUTION].sort());
   });
 });
 

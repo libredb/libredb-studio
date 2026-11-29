@@ -13,6 +13,7 @@
  * src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function an engine needs of its own
  * is added to `MIGRATION_DDL_FUNCTIONS`, from a module beside its provider.
  */
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
@@ -420,7 +421,7 @@ function writtenOf(id: DatabaseType, entry: WrittenEntry, functions: MigrationDd
  * holds only at another slot included.
  */
 export function composeMigrationDdl(
-  id: DatabaseType,
+  id: BundledEngineId,
   entry: MigrationDdlEntry,
   functions: MigrationDdlFunctions,
 ): MigrationDdlSpec {
@@ -438,16 +439,16 @@ export function composeMigrationDdl(
 /**
  * Every engine's migration DDL row, composed when this module loads from `BUNDLED_MIGRATION_DDL` and Studio's migration
  * DDL function table, so a committed module naming a function Studio holds none for fails every importer by that
- * sentence. Keyed in the projection's ascending id order, and total over `DatabaseType`, since the generated record is
- * typed over it: a new id without a declaration is a compile error there.
+ * sentence. Keyed in the projection's ascending id order, and total over the bundled ids, `BundledEngineId`, since the
+ * generated record is typed over them.
  */
-export const MIGRATION_DDL: Readonly<Record<DatabaseType, MigrationDdlSpec>> = Object.freeze(
+export const MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlSpec>> = Object.freeze(
   Object.fromEntries(
-    (Object.keys(BUNDLED_MIGRATION_DDL) as DatabaseType[]).map((id) => [
+    (Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[]).map((id) => [
       id,
       composeMigrationDdl(id, BUNDLED_MIGRATION_DDL[id], MIGRATION_DDL_FUNCTIONS),
     ]),
-  ) as Record<DatabaseType, MigrationDdlSpec>,
+  ) as Record<BundledEngineId, MigrationDdlSpec>,
 );
 
 /**

@@ -69,7 +69,7 @@ async function readCensus(read: CensusRead): Promise<unknown> {
 
 /** Every shipped engine's capabilities, read by this module in a child process (`readCensus`). */
 export async function readCensusCapabilities(): Promise<Readonly<Record<DatabaseType, ProviderCapabilities>>> {
-  // The child writes one entry per member of SHIPPED_DATABASE_TYPES, which lists every member of DatabaseType.
+  // The child writes one entry per member of SHIPPED_DATABASE_TYPES: one per bundled engine.
   return Object.freeze((await readCensus("capabilities")) as Record<DatabaseType, ProviderCapabilities>);
 }
 

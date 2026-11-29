@@ -265,10 +265,10 @@ describe("no listing claims data management on an engine that cannot edit", () =
     expect(editable.length).toBeGreaterThan(0);
     expect(notEditable.length).toBeGreaterThan(0);
     for (const type of ["postgres", "mysql", "sqlite"]) {
-      expect(editable).toContain(type as DatabaseType);
+      expect<readonly string[]>(editable).toContain(type);
     }
     for (const type of ["mongodb", "redis", "elasticsearch", "opensearch"]) {
-      expect(notEditable).toContain(type as DatabaseType);
+      expect<readonly string[]>(notEditable).toContain(type);
     }
   });
 

@@ -193,6 +193,7 @@ import type { AgentCatalogCapture } from "../src/lib/agent/catalog-rows";
 import type { AgentStatisticsReading } from "../src/lib/agent/schema-stats";
 import type { AgentProfileComposition } from "../src/lib/agent/table-profile";
 import { SHIPPED_DATABASE_TYPES } from "../src/lib/db/compatibility";
+import type { BundledEngineId } from "../src/lib/db/engine-catalog/catalog.generated";
 import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS } from "../src/lib/db/migration-ddl";
 import { QUERY_DIALECTS } from "../src/lib/db/query-dialects";
 import { composeSqlEngineGenerators, SQL_GENERATOR_FUNCTIONS } from "../src/lib/db/query-generators";
@@ -244,7 +245,7 @@ const READER_IN_REPOSITORY = path.relative(REPO_ROOT, CAPABILITY_READER).replace
  */
 export async function readEngineCapabilities(
   environment: Readonly<Record<string, string>> = CAPABILITY_READ_ENVIRONMENT,
-): Promise<Readonly<Record<DatabaseType, ProviderCapabilities>>> {
+): Promise<Readonly<Record<BundledEngineId, ProviderCapabilities>>> {
   const directory = mkdtempSync(path.join(tmpdir(), "engine-capabilities-"));
   try {
     const file = path.join(directory, "capabilities.json");
@@ -259,8 +260,8 @@ export async function readEngineCapabilities(
     if (exitCode !== 0) {
       throw new Error(`the capability read (${READER_IN_REPOSITORY}) exited with code ${exitCode}`);
     }
-    // The child writes one entry per member of SHIPPED_DATABASE_TYPES, which lists every member of DatabaseType.
-    return Object.freeze(JSON.parse(readFileSync(file, "utf8")) as Record<DatabaseType, ProviderCapabilities>);
+    // The child writes one entry per member of SHIPPED_DATABASE_TYPES: one per bundled engine.
+    return Object.freeze(JSON.parse(readFileSync(file, "utf8")) as Record<BundledEngineId, ProviderCapabilities>);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -320,7 +321,7 @@ const TYPE_PATTERN_FLAGS: readonly string[] = ["", "i", "u", "iu"];
  * @throws {Error} Naming the engine and the name, for a function name Studio's tables hold none for at its slot.
  */
 export function boundSegments(
-  type: DatabaseType,
+  type: BundledEngineId,
   authored: AuthoredMembers,
 ): Pick<AuthoredMembers, "migrationDdl" | "sqlGenerators"> {
   const { migrationDdl, sqlGenerators } = authored;
@@ -505,7 +506,7 @@ export function buildAgentOverlay(
  * query dialect Studio holds no row for (`unrowedDialectPointers`).
  */
 export function buildEngineDeclaration(
-  type: DatabaseType,
+  type: BundledEngineId,
   capabilities: ProviderCapabilities,
   authored: AuthoredMembers,
 ): EngineDeclaration {

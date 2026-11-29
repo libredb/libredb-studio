@@ -21,7 +21,7 @@
  * hold its own copy of the data.
  */
 import type { DatabaseType } from "@/lib/types";
-import { BUNDLED_CATALOG } from "./engine-catalog/catalog.generated";
+import { BUNDLED_CATALOG, type BundledEngineId } from "./engine-catalog/catalog.generated";
 import {
   BUNDLED_CONNECTION_STRING_ACCEPTED,
   BUNDLED_DIALOG_OFFERS_URI,
@@ -35,12 +35,12 @@ import {
  * same module or they drift.
  *
  * The catalog is projected from the engine declarations (`./engine-catalog/catalog.generated.ts`, written by
- * scripts/generate-engine-catalog.ts), each engine's `id` authored in its declaration. The generated record is
- * annotated `Record<DatabaseType, CatalogEntry>`, so a member of the union with no declaration fails the typecheck
- * there, which is how a new type-id cannot be left out of the count; a hand-written array had no guard at all.
+ * scripts/generate-engine-catalog.ts), each engine's `id` authored in its declaration, so the count follows the
+ * declarations: an engine is counted exactly when it is bundled, and a hand-written array had no guard at all. Its ids
+ * are `BundledEngineId`, the generated record's keys, which the cast below states.
  */
-export const SHIPPED_DATABASE_TYPES: readonly DatabaseType[] = Object.freeze(
-  Object.keys(BUNDLED_CATALOG) as DatabaseType[],
+export const SHIPPED_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
+  Object.keys(BUNDLED_CATALOG) as BundledEngineId[],
 );
 
 /**
@@ -59,13 +59,18 @@ export const SHIPPED_DATABASE_TYPES: readonly DatabaseType[] = Object.freeze(
  * numeral qualifying "engines" in each storefront file its `COPY_FILES` lists, which until
  * #D47 were only ever corrected by somebody noticing.
  */
-export const EXTERNAL_DATABASE_TYPES: readonly DatabaseType[] = Object.freeze(
+export const EXTERNAL_DATABASE_TYPES: readonly BundledEngineId[] = Object.freeze(
   SHIPPED_DATABASE_TYPES.filter((type) => BUNDLED_CATALOG[type].location === "external"),
 );
 
+/** Whether `type` is one of the catalog's own keys, an engine this build bundles. */
+function isBundledInCatalog(type: string): type is BundledEngineId {
+  return Object.hasOwn(BUNDLED_CATALOG, type);
+}
+
 /** True for every shipped id except the embedded store, and false for a value the catalog does not hold. */
 export function isExternalDatabaseType(type: DatabaseType): boolean {
-  return Object.hasOwn(BUNDLED_CATALOG, type) && BUNDLED_CATALOG[type].location === "external";
+  return isBundledInCatalog(type) && BUNDLED_CATALOG[type].location === "external";
 }
 
 /**
@@ -93,11 +98,11 @@ export function isExternalDatabaseType(type: DatabaseType): boolean {
  *
  * Each row is the engine's `connection.readsTrustMaterial`, authored in its declaration and projected into
  * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
- * Record over the union, so a new type-id cannot join without someone answering, and
+ * Record over the bundled ids, so a declaration cannot be bundled without answering, and
  * `tests/security/provider-trust-material.test.ts` holds every entry against the material that engine's provider
  * holds when the factory builds it.
  */
-export const READS_TRUST_MATERIAL: Readonly<Record<DatabaseType, boolean>> = BUNDLED_READS_TRUST_MATERIAL;
+export const READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = BUNDLED_READS_TRUST_MATERIAL;
 
 /**
  * The refusal of an agent-mode Start whose workflow sends statements, on a connection of an engine granted
@@ -116,10 +121,10 @@ export const READ_ROOTS_REQUIRED_SENTENCE =
  *
  * Each row is the engine's `connection.connectionString.dialogOffersUri`, authored in its declaration and projected
  * into `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive
- * frozen Record over the union, so a new type-id cannot join without someone answering, held equal to the form's own
+ * frozen Record over the bundled ids, so a declaration cannot be bundled without answering, held equal to the form's own
  * answer for every type by `tests/unit/db/connection-string-records.test.ts`.
  */
-export const CONNECTION_FORM_URI_MODE: Readonly<Record<DatabaseType, boolean>> = BUNDLED_DIALOG_OFFERS_URI;
+export const CONNECTION_FORM_URI_MODE: Readonly<Record<BundledEngineId, boolean>> = BUNDLED_DIALOG_OFFERS_URI;
 
 /**
  * The types whose provider reads `connectionString` (Spec A section 7):
@@ -131,12 +136,13 @@ export const CONNECTION_FORM_URI_MODE: Readonly<Record<DatabaseType, boolean>> =
  *
  * Each row is the engine's `connection.connectionString.accepted`, authored in its declaration and projected into
  * `./engine-catalog/connection-flags.generated.ts` (docs/providers/CONTRACT.md, clause M-71): an exhaustive frozen
- * Record over the union, held equal to every other shipped provider's declaration by the census in
+ * Record over the bundled ids, held equal to every other shipped provider's declaration by the census in
  * `tests/unit/db/connection-string-records.test.ts`, and pinned there for the two exceptions by behavioural tests:
  * sqlite opens the file a `file:` string names (docs/providers/sqlite.md), and mssql builds a string-only config
  * against localhost (docs/providers/mssql.md).
  */
-export const CONNECTION_STRING_ACCEPTED: Readonly<Record<DatabaseType, boolean>> = BUNDLED_CONNECTION_STRING_ACCEPTED;
+export const CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =
+  BUNDLED_CONNECTION_STRING_ACCEPTED;
 
 /**
  * How much of the product works against a wire-compatible engine.

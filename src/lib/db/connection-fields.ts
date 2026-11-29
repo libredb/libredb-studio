@@ -22,7 +22,8 @@
  * src/lib/db-ui-config.ts because that module imports React icon components, which the seed loader must not load, the
  * reason src/lib/db/credential-warnings.ts is a module of its own.
  */
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
+import type { BundledEngineId } from "./engine-catalog/catalog.generated";
 import {
   BUNDLED_CONNECTION_FIELDS,
   BUNDLED_REFUSED_FIELDS,
@@ -495,7 +496,8 @@ export function savedFieldValues(values: BodyFieldValues): Partial<Record<BodyCo
  * engine's `connection.fields`, projected from its declaration. The generated record keeps each row's literals, so a
  * declared field outside `ConnectionField` fails the typecheck here.
  */
-export const CONNECTION_FIELDS: Readonly<Record<DatabaseType, readonly ConnectionField[]>> = BUNDLED_CONNECTION_FIELDS;
+export const CONNECTION_FIELDS: Readonly<Record<BundledEngineId, readonly ConnectionField[]>> =
+  BUNDLED_CONNECTION_FIELDS;
 
 /** The fields only one engine's provider reads, and how a seed of another type that carries one is refused. */
 export interface SeedOnlyFields {
@@ -516,7 +518,7 @@ export interface SeedOnlyFields {
  * Each type's seed-only fields, or null where a seed of another type may carry every field this type reads: each
  * engine's `connection.seedOnly`, projected from its declaration, its `scope` read as `kind`.
  */
-export const SEED_ONLY_FIELDS: Readonly<Record<DatabaseType, SeedOnlyFields | null>> = BUNDLED_SEED_ONLY;
+export const SEED_ONLY_FIELDS: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = BUNDLED_SEED_ONLY;
 
 /** The refusal template's one placeholder. */
 const FIELD_PLACEHOLDER = /\{field\}/g;
@@ -557,7 +559,7 @@ export type RefusedFieldRow = Readonly<Partial<Record<ConnectionField, string>>>
  * provider receives one (`providerFields`). Each sentence is quoted in its engine's provider doc. A field is listed in
  * the order it is checked: each engine's `connection.refused`, projected from its declaration in its list order.
  */
-export const REFUSED_CONNECTION_FIELDS: Readonly<Record<DatabaseType, RefusedFieldRow>> = BUNDLED_REFUSED_FIELDS;
+export const REFUSED_CONNECTION_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = BUNDLED_REFUSED_FIELDS;
 
 /**
  * What an agent credential on a seed of one engine is: `agentUser` and `agentPassword`, the principal every agent

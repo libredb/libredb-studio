@@ -11,6 +11,8 @@ import type { MonitoringData } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
+import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** The flat and dual placements, as the execution UI census keeps them; every other id is `<family>/<id>/engine-facets.ts`. */
 const FLAT: Readonly<Record<string, string>> = {
@@ -60,7 +62,10 @@ function placement(id: string): string {
   return `${family}/${id}/engine-facets`;
 }
 
-const ALL: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const ALL: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+
+/** A provider package engine's id, which no declaration bundles. */
+const PLANTED = "acmefacets";
 
 const ALL_SEVEN: readonly MonitoringPanel[] = [
   "overview",
@@ -206,7 +211,7 @@ const EXPECTED_AGENT_READINGS: Readonly<Record<DatabaseType, readonly CuratedOpe
 /** Studio's review of each engine's agent readings claim: its legacy row's `agentReadings` in the grant register. */
 const REVIEWED_AGENT_READINGS = legacyRegisterTable("agentReadings");
 
-const offeredBy = (id: DatabaseType): MonitoringPanel[] =>
+const offeredBy = (id: BundledEngineId): MonitoringPanel[] =>
   MONITORING_PANELS.filter((panel) => ENGINE_FACETS[id].monitoring[panel] === "offered");
 
 /** The engine's committed declaration file, whose `facets` members are authored there. */
@@ -372,5 +377,27 @@ describe("engine facets registry census", () => {
     expect(NO_PANEL_MISSING).toEqual([]);
     expect([...MONITORING_PANELS]).toEqual([...ALL_SEVEN]);
     expect(Object.isFrozen(MONITORING_PANELS)).toBe(true);
+  });
+});
+
+describe("the engine facets of a served engine", () => {
+  test("an engine's facets are read by bundled id, and a package engine's from its record", () => {
+    for (const id of SHIPPED_DATABASE_TYPES) expect(engineFacetsFor(id)).toBe(ENGINE_FACETS[id]);
+    // A package engine whose manifest offers the tables panel beside the overview, an edit the test applies.
+    const { server } = plantedClientCatalog([PLANTED], [], {
+      [PLANTED]: (engine) => {
+        (engine.facets.monitoring as Record<string, unknown>).tables = "offered";
+      },
+    });
+    const record = server.engines.get(PLANTED);
+    if (record === undefined) throw new Error(`the planted catalog serves no ${PLANTED}`);
+
+    expect(Object.hasOwn(ENGINE_FACETS, PLANTED)).toBe(false);
+    expect(refusalThrownBy(() => engineFacetsFor(PLANTED))).toEqual(refusalOf(PLANTED));
+    expect(MONITORING_PANELS.filter((panel) => record.client.monitoring[panel] === "offered")).toEqual([
+      "overview",
+      "tables",
+    ]);
+    expect(record.maintenance).toEqual([]);
   });
 });

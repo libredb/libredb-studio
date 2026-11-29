@@ -4,10 +4,10 @@ import { CONNECTION_FIELDS } from "@/lib/db/connection-fields";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { SearchHttpTransport } from "@/lib/db/providers/sql/search/http-transport";
 import type { AgentCredentialForm } from "@/lib/db/types";
-import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../helpers/legacy-register";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const agentCredentialForm = legacyRegisterTable("agentCredentialForm");
 const agentCredential = legacyAgentCredentialTable();
@@ -51,7 +51,7 @@ describe("the legacy rows' agent credential form against each provider's own dec
  * rows accepted without a matching form: a user and a password together is what the factory asks such a provider for,
  * and these engines either have no field to put one in or would not be narrowed by it.
  */
-const NO_AGENT_CREDENTIAL: Readonly<Partial<Record<DatabaseType, string>>> = {
+const NO_AGENT_CREDENTIAL: Readonly<Partial<Record<BundledEngineId, string>>> = {
   sqlite: "no password field: a file opened by path has no principal",
   duckdb: "no password field: a file opened by path has no principal",
   mtconnect: "no password field: the agent reads an unauthenticated HTTP endpoint",
@@ -90,7 +90,7 @@ describe("the legacy rows' agent credential against each provider's form and fie
   );
 
   test("every named exception is a provider with no declared form, and none is a row the derivation already gives", async () => {
-    for (const type of Object.keys(NO_AGENT_CREDENTIAL) as DatabaseType[]) {
+    for (const type of Object.keys(NO_AGENT_CREDENTIAL) as BundledEngineId[]) {
       const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
       expect(provider.getCapabilities().agentCredential, type).toBeUndefined();
       const fields = CONNECTION_FIELDS[type];

@@ -51,11 +51,13 @@
  * every reader reads a generated module, which tests/unit/db/engine-catalog.test.ts holds byte for byte to what this
  * command renders.
  *
- * Each module holds frozen records keyed in ascending id order and typed as records over `DatabaseType`, so a member
- * of the union with no declaration fails the typecheck at the record; the query editor module's records carry no
- * annotation instead, since the names they are keyed by are Studio's own, and each reader types its record over
- * Studio's key set: a frozen record keeps each value's literal type, so a key the reader's set lacks, or a value its
- * type refuses, fails the typecheck at the reader. The connection and editor modules are laid out
+ * Each module holds frozen records keyed in ascending id order. The catalog module states `BundledEngineId`, the keys
+ * of its own record, and every other module types its engine-keyed records over it, so a declaration that leaves takes
+ * its rows with it, and a hand-written table of bundled rows typed over it fails the typecheck at a row for an engine
+ * no longer bundled; the query editor module's records carry no annotation instead, since they are keyed by names, not
+ * engine ids, and each reader types its record over the record's own keys: a frozen record keeps each value's literal
+ * type, so a value the reader's type refuses fails the typecheck at the reader.
+ * The connection and editor modules are laid out
  * as the repository's formatter lays them out: a value that fits within the line width stays on one line, one that
  * does not breaks one element or member per line, and a member whose string does not fit puts the string on the next
  * line. A string is written in the formatter's quotes, a backslash doubled and a printable character outside ASCII as
@@ -477,7 +479,11 @@ export function admittedDeclarations(
   });
 }
 
-/** The text of the generated module for `catalog`: a header, two type imports and one frozen record. */
+/**
+ * The text of the generated module for `catalog`: a header, one type import, one frozen record checked against the
+ * entry type with `satisfies`, and `BundledEngineId`, the record's keys, which every other generated engine-keyed
+ * record is typed over.
+ */
 export function renderCatalog(catalog: EngineCatalog): string {
   const entries = Object.entries(catalog).map(
     ([id, entry]) =>
@@ -485,13 +491,13 @@ export function renderCatalog(catalog: EngineCatalog): string {
   );
   return [
     ...HEADER,
-    'import type { DatabaseType } from "@/lib/types";',
     'import type { CatalogEntry } from "./projection";',
     "",
-    "/** Studio's engine catalog, projected from the admitted engine declarations (docs/providers/CONTRACT.md, M-70). */",
-    "export const BUNDLED_CATALOG: Readonly<Record<DatabaseType, CatalogEntry>> = Object.freeze({",
+    "/** Studio's engine catalog, projected from the admitted declarations (M-70); its keys are `BundledEngineId`. */",
+    "export const BUNDLED_CATALOG = Object.freeze({",
     ...entries,
-    "});",
+    "}) satisfies Readonly<Record<string, CatalogEntry>>;",
+    "export type BundledEngineId = keyof typeof BUNDLED_CATALOG;",
     "",
   ].join("\n");
 }
@@ -595,8 +601,8 @@ function laidOut(module: string, value: unknown, indent: number, head: string, t
 }
 
 /**
- * One exported record of the generated module `module`: its docblock, its declaration up to the record, and what
- * follows it.
+ * One exported record of the generated module `module`: its docblock, its declaration up to the record, the record
+ * frozen by `freeze`, `Object.freeze` or that call with a type argument, and what follows it.
  *
  * @throws {Error} Naming `module`, when the docblock's or the declaration's line is wider than the line width, which
  * the formatter would break.
@@ -607,8 +613,9 @@ function renderedRecord(
   declaration: string,
   record: Readonly<Record<string, unknown>>,
   after = "",
+  freeze = "Object.freeze",
 ): string[] {
-  const lines = [`/** ${doc} */`, `${declaration} Object.freeze({`];
+  const lines = [`/** ${doc} */`, `${declaration} ${freeze}({`];
   const wide = lines.find((line) => line.length > LINE_WIDTH);
   if (wide !== undefined) throw new Error(`A line of the generated module ${module} is too wide: ${wide}`);
   return [
@@ -627,27 +634,27 @@ export function renderConnectionTables(tables: ConnectionTables): string {
     ...HEADER,
     'import type { CredentialWarning, FieldName } from "@libredb/provider-sdk/manifest";',
     'import type { RefusedFieldRow, SeedOnlyFields } from "@/lib/db/connection-fields";',
-    'import type { DatabaseType } from "@/lib/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_MODULE,
       "Each engine's connection fields, `connection.fields`, read by `CONNECTION_FIELDS` (CONTRACT.md, M-71).",
       "export const BUNDLED_CONNECTION_FIELDS =",
       tables.fields,
-      " satisfies Readonly<Record<DatabaseType, readonly FieldName[]>>",
+      " satisfies Readonly<Record<BundledEngineId, readonly FieldName[]>>",
     ),
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_MODULE,
       "Each engine's seed-only fields, `connection.seedOnly`, read by `SEED_ONLY_FIELDS` (CONTRACT.md, M-71).",
-      "export const BUNDLED_SEED_ONLY: Readonly<Record<DatabaseType, SeedOnlyFields | null>> =",
+      "export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> =",
       tables.seedOnly,
     ),
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_MODULE,
       "Each engine's refused fields, `connection.refused`, read by `REFUSED_CONNECTION_FIELDS` (CONTRACT.md, M-71).",
-      "export const BUNDLED_REFUSED_FIELDS: Readonly<Record<DatabaseType, RefusedFieldRow>> =",
+      "export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> =",
       tables.refused,
     ),
     "",
@@ -656,7 +663,7 @@ export function renderConnectionTables(tables: ConnectionTables): string {
       "Each engine's credential warnings, `connection.credentialWarnings`, read by `CREDENTIAL_WARNINGS` (M-71).",
       "export const BUNDLED_CREDENTIAL_WARNINGS =",
       tables.credentialWarnings,
-      " satisfies Readonly<Partial<Record<DatabaseType, readonly CredentialWarning[]>>>",
+      " satisfies Readonly<Partial<Record<BundledEngineId, readonly CredentialWarning[]>>>",
     ),
     "",
   ].join("\n");
@@ -669,26 +676,26 @@ export function renderConnectionTables(tables: ConnectionTables): string {
 export function renderConnectionFlags(tables: ConnectionTables): string {
   return [
     ...HEADER,
-    'import type { DatabaseType } from "@/lib/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_FLAGS_MODULE,
       "Whether each engine's provider is handed trust material, `connection.readsTrustMaterial` (M-71).",
-      "export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<DatabaseType, boolean>> =",
+      "export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> =",
       tables.readsTrustMaterial,
     ),
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_FLAGS_MODULE,
       "Whether each engine's provider opens a connection string, `connection.connectionString.accepted` (M-71).",
-      "export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<DatabaseType, boolean>> =",
+      "export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> =",
       tables.connectionStringAccepted,
     ),
     "",
     ...renderedRecord(
       ENGINE_CONNECTION_FLAGS_MODULE,
       "Whether each engine's dialog offers a URI mode, `connection.connectionString.dialogOffersUri` (M-71).",
-      "export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<DatabaseType, boolean>> =",
+      "export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<BundledEngineId, boolean>> =",
       tables.dialogOffersUri,
     ),
     "",
@@ -696,10 +703,11 @@ export function renderConnectionFlags(tables: ConnectionTables): string {
 }
 
 /**
- * The text of the generated module `module`, holding one frozen record of projected entries: a header, the type-id
- * union's and `entryType`'s type imports, and the record under `doc` and `declaration`, typed over the union. The record
- * is annotated with that type, or, where `typing` is `satisfies`, checked against it, so each entry keeps its literal
- * type.
+ * The text of the generated module `module`, holding one frozen record of projected entries: a header, the
+ * `BundledEngineId` and `entryType` type imports, and the record under `doc` and `declaration`, typed over the bundled
+ * ids. The record is annotated with that type; where `typing` is `satisfies`, checked against it, so each entry keeps
+ * its literal type; and where `typing` is `type-argument`, typed by `Object.freeze`'s type argument, which answers the
+ * annotation's type on a shorter declaration line.
  */
 function renderedEntryModule(
   module: string,
@@ -707,17 +715,28 @@ function renderedEntryModule(
   doc: string,
   declaration: string,
   record: Readonly<Record<string, unknown>>,
-  typing: "annotation" | "satisfies" = "annotation",
+  typing: "annotation" | "satisfies" | "type-argument" = "annotation",
 ): string {
-  const type = `Readonly<Record<DatabaseType, ${entryType}>>`;
+  const type = `Readonly<Record<BundledEngineId, ${entryType}>>`;
+  const typed = {
+    annotation: () => renderedRecord(module, doc, `${declaration}: ${type} =`, record),
+    satisfies: () => renderedRecord(module, doc, `${declaration} =`, record, ` satisfies ${type}`),
+    "type-argument": () =>
+      renderedRecord(
+        module,
+        doc,
+        `${declaration} =`,
+        record,
+        "",
+        `Object.freeze<Record<BundledEngineId, ${entryType}>>`,
+      ),
+  }[typing];
   return [
     ...HEADER,
-    'import type { DatabaseType } from "@/lib/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
     `import type { ${entryType} } from "./projection";`,
     "",
-    ...(typing === "annotation"
-      ? renderedRecord(module, doc, `${declaration}: ${type} =`, record)
-      : renderedRecord(module, doc, `${declaration} =`, record, ` satisfies ${type}`)),
+    ...typed(),
     "",
   ].join("\n");
 }
@@ -758,20 +777,20 @@ export function renderConnectionStrings(strings: ConnectionStrings): string {
 export function renderEditorFacts(facts: EditorFacts): string {
   return [
     ...HEADER,
-    'import type { DatabaseType } from "@/lib/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
     'import type { ExecutionUiEntry } from "./projection";',
     "",
     ...renderedRecord(
       ENGINE_EDITOR_MODULE,
       "Each engine's execution UI, `editor.commitKeyword` and `editor.consentDeadline`, read by `EXECUTION_UI` (M-75).",
-      "export const BUNDLED_EXECUTION_UI: Readonly<Record<DatabaseType, ExecutionUiEntry>> =",
+      "export const BUNDLED_EXECUTION_UI: Readonly<Record<BundledEngineId, ExecutionUiEntry>> =",
       facts.executionUi,
     ),
     "",
     ...renderedRecord(
       ENGINE_EDITOR_MODULE,
       "Each fence alias, `editor.fenceAliases`, mapped to its engine, read by the legacy records and set rules (M-75).",
-      "export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, DatabaseType>> =",
+      "export const BUNDLED_FENCE_ALIASES: Readonly<Record<string, BundledEngineId>> =",
       facts.fenceAliases,
     ),
     "",
@@ -781,8 +800,8 @@ export function renderEditorFacts(facts: EditorFacts): string {
 /**
  * The text of the generated query editor module for `facts`: a header and three frozen records with no annotation, the
  * query dialects, read by src/lib/db/query-dialects.ts, the tab type editors, read by src/lib/editor/dialect-editors.ts,
- * and the editor languages, read by src/lib/db/editor-language/index.ts; each reader types its record over Studio's own
- * key set, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
+ * and the editor languages, read by src/lib/db/editor-language/index.ts; each reader types its record over the
+ * record's own keys, and src/lib/db/studio-held-names.ts reads the editor languages' keys.
  */
 export function renderQueryEditorFacts(facts: QueryEditorFacts): string {
   return [
@@ -890,6 +909,8 @@ export function renderClaimRequests(requests: ClaimRequests): string {
 /**
  * The text of the generated statement language module for `data`: a header, type imports only, and one frozen record,
  * null for every engine that states none, read by src/lib/provider-host/legacy-adapter/records.ts.
+ * The record is typed by `Object.freeze`'s type argument rather than annotated: its annotated declaration line would
+ * be wider than the line width, which the formatter would break, and the type argument answers the same type.
  */
 export function renderStatementLanguageData(data: StatementLanguageDatas): string {
   return renderedEntryModule(
@@ -898,6 +919,7 @@ export function renderStatementLanguageData(data: StatementLanguageDatas): strin
     "Each engine's statement language data, null where it states none, read by its confirmation row and agent (M-85).",
     "export const BUNDLED_STATEMENT_LANGUAGE_DATA",
     data,
+    "type-argument",
   );
 }
 

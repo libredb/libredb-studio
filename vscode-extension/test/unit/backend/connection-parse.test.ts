@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { parseConnectionString } from "@/lib/connection-string-parser";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { typeIdRow } from "@/lib/db/type-id";
 import { type BackendFactory, createHandlers } from "../../../src/backend/handlers";
 import { TEST_PASSWORD } from "../../fakes/credentials";
 
@@ -50,7 +51,7 @@ describe("connection/parse", () => {
     const parsed = parseConnectionString(text);
     // Precondition: a text the parser refuses.
     assert.ok(parsed !== null && typeof parsed.refusal === "string");
-    assert.deepEqual(answerOf(text), json({ parsed, label: CONNECTION_FORM[parsed.type].label }));
+    assert.deepEqual(answerOf(text), json({ parsed, label: typeIdRow(CONNECTION_FORM, parsed.type).label }));
   });
 
   it("answers no reading and no label for a text it cannot read", () => {

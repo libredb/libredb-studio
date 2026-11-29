@@ -88,6 +88,10 @@ import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
+import { expectNoBundledRows } from "../../helpers/bundled-rows";
+import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { enginePresentation, PACKAGE_ENGINE_COLOR, PACKAGE_ENGINE_ICON } from "@/lib/engine-presentation";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 /** The browser's copy of the bundled catalog, the one GET /api/engines answers with nothing installed. */
@@ -99,7 +103,7 @@ function recordOf(type: DatabaseType): EngineRecord {
   return LEGACY_ENGINES.get(type) as EngineRecord;
 }
 
-const ALL_TYPES: DatabaseType[] = [
+const ALL_TYPES: BundledEngineId[] = [
   "postgres",
   "mysql",
   "sqlite",
@@ -1237,7 +1241,7 @@ describe("declared field rules (Databend design 6.3)", () => {
     // The shared Host row draws a port label only where one is declared, so no other engine's dialog gains one.
     // Apache Spark declares a plain Port beside its relabelled Host, Token, Catalog and Namespace.
     expect(
-      (Object.keys(DB_UI_CONFIG) as DatabaseType[]).filter(
+      (Object.keys(DB_UI_CONFIG) as BundledEngineId[]).filter(
         (type) => DB_UI_CONFIG[type].fieldLabels?.port !== undefined,
       ),
     ).toEqual(["spark", "rabbitmq"]);
@@ -2237,7 +2241,7 @@ describe("the read-only control's two sentences", () => {
   test("no engine declares a sentence of its own: the fixed label's is one for every engine Studio has no write path on", () => {
     // The removed per-engine field, read by name, so a row that brings it back is caught even though the type no
     // longer lists it.
-    const declaring = (Object.keys(DB_UI_CONFIG) as DatabaseType[]).filter(
+    const declaring = (Object.keys(DB_UI_CONFIG) as BundledEngineId[]).filter(
       (type) => "readOnlyHint" in DB_UI_CONFIG[type],
     );
     expect(declaring).toEqual([]);
@@ -2301,5 +2305,24 @@ describe("the db-ui-config lookups and an id outside the union", () => {
         message: (served as Error).message,
       });
     }
+  });
+});
+
+describe("the UI table and a served engine it does not bundle", () => {
+  test("the UI table loads and answers no row for a served engine it does not bundle", () => {
+    // The table holds exactly the bundled engines' rows.
+    expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
+    const { client } = plantedClientCatalog(["acmeuirow"]);
+    const engine = client.engines.find(({ id }) => id === "acmeuirow");
+    if (engine === undefined) throw new Error("the planted catalog serves no acmeuirow");
+
+    expectNoBundledRows(engine.id);
+    // A package engine's id, which the lookup refuses by name rather than answering another engine's row.
+    expect(refusalThrownBy(() => getDBConfig(engine.id as DatabaseType))).toEqual(refusalOf(engine.id));
+    expect(enginePresentation(engine)).toEqual({
+      label: engine.client.displayName,
+      icon: PACKAGE_ENGINE_ICON,
+      color: PACKAGE_ENGINE_COLOR,
+    });
   });
 });

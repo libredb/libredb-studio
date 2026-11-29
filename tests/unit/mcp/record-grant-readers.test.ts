@@ -44,13 +44,14 @@ import {
   withCatalog,
   withLoosestClaims,
 } from "../../helpers/package-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 const USER: McpCaller = { username: "bob", role: "user" };
 
 const STATE_CHANGING = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 
 /** The copy a user lists of an operator's file seed of `type` offered to every role, built by the product's projection. */
-function userCopy(type: DatabaseType): ManagedConnection {
+function userCopy(type: BundledEngineId): ManagedConnection {
   const [copy] = filterByRoles(
     [{ id: "files", name: "Files", type, database: "/srv/data/files.db", roles: ["*"] }],
     seedRolesOf(USER),
