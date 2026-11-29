@@ -23,12 +23,29 @@ func refusesProviders(args []string) bool {
 	return len(args) > 0 && args[0] == "providers"
 }
 
+// bundledProvidersRefusal is the one sentence the launcher prints, exit 1,
+// when the environment it starts in already holds
+// LIBREDB_BUNDLED_PROVIDERS_DIR: only Studio sets it (docs/DISTRIBUTION.md,
+// "Bundled providers directory"). It is the npx launcher's
+// BUNDLED_PROVIDERS_REFUSAL (bin/lib/launcher-utils.mjs), held equal by
+// tests/unit/packaging-bundled-providers-dir.test.ts.
+const bundledProvidersRefusal = "libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory)."
+
+// refusesBundledProviders reports whether the environment already holds
+// LIBREDB_BUNDLED_PROVIDERS_DIR, in any letter case, the empty value
+// included: presence decides, as in every other launcher.
+func refusesBundledProviders(environ []string) bool {
+	_, found := envValue(environ, "LIBREDB_BUNDLED_PROVIDERS_DIR")
+	return found
+}
+
 // launchPaths are the payload files the launcher composes, resolved
 // relative to the directory of the real executable (the zip root).
 type launchPaths struct {
 	Node       string // bundled private runtime: <exeDir>/node/node.exe
 	Server     string // standalone Next.js server: <exeDir>/server.js
 	SeedAssets string // the built-in samples' assets: <exeDir>/seed-assets
+	Providers  string // Studio's bundled providers directory: <exeDir>/providers
 }
 
 // resolveLaunchPaths maps the launcher's directory to the payload layout
@@ -38,6 +55,7 @@ func resolveLaunchPaths(exeDir string) launchPaths {
 		Node:       filepath.Join(exeDir, "node", "node.exe"),
 		Server:     filepath.Join(exeDir, "server.js"),
 		SeedAssets: filepath.Join(exeDir, "seed-assets"),
+		Providers:  filepath.Join(exeDir, "providers"),
 	}
 }
 
@@ -94,6 +112,9 @@ func resolveLocalAppData(environ []string) string {
 //   - SEED_ASSETS_DIR defaults to seedAssets, the payload's own seed-assets
 //     directory, so the server finds the built-in samples' assets without
 //     depending on its working directory (src/lib/seed/samples.ts).
+//   - LIBREDB_BUNDLED_PROVIDERS_DIR is ALWAYS set to bundledProviders, the
+//     payload's own providers directory (docs/DISTRIBUTION.md, "Bundled
+//     providers directory"): main has refused a preset before this runs.
 //   - NODE_ENV defaults to production (parity with the npx launcher).
 //   - NEXT_MANUAL_SIG_HANDLE is set to true when the key is absent in any
 //     letter case, so Studio's shutdown handler ends the bundled Node.js
@@ -103,7 +124,7 @@ func resolveLocalAppData(environ []string) string {
 //     7.5 remove a variable set to the empty string, so an empty one
 //     arrives only from a parent that keeps it, such as PowerShell 7.5 or
 //     later.
-func launcherEnv(environ []string, seedAssets string) []string {
+func launcherEnv(environ []string, seedAssets, bundledProviders string) []string {
 	env := append([]string(nil), environ...)
 
 	bind := "127.0.0.1"
@@ -124,6 +145,8 @@ func launcherEnv(environ []string, seedAssets string) []string {
 	if value, ok := envValue(environ, "SEED_ASSETS_DIR"); !ok || value == "" {
 		env = append(env, "SEED_ASSETS_DIR="+seedAssets)
 	}
+
+	env = append(env, "LIBREDB_BUNDLED_PROVIDERS_DIR="+bundledProviders)
 
 	if value, ok := envValue(environ, "NODE_ENV"); !ok || value == "" {
 		env = append(env, "NODE_ENV=production")
