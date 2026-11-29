@@ -34,7 +34,9 @@ import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { KAFKA_AGENT_SENTENCES } from "../../src/agent-metadata-read";
+import { KAFKA_AGENT_WITHHELD } from "../../src/agent-surface";
 import { type KafkaClusterMetadata, KafkaError, type KafkaReadClient, type KafkaTopicMetadata } from "../../src/client";
+import { KAFKA_TOPIC_COLUMNS } from "../../src/objects";
 import { kafkaProviderImpl } from "../../src/provider";
 
 const BUDGET: ReadBudget = { maxRows: 200, maxBytes: 1_000_000 };
@@ -382,5 +384,183 @@ describe("an admitted read", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(calls).toEqual(['metadata ["orders"]']);
     expect(calls.slice(calledBeforeAbort)).toEqual([]);
+  });
+});
+
+describe("every surface of an agent-mode session", () => {
+  /** The served tree call, which the manifest offers on every session. */
+  function treeOf(provider: ProviderImpl<ServedHandle>) {
+    const tree = provider.objects?.tree;
+    if (tree === undefined) throw new Error("the tree is not served");
+    return (handle: ServedHandle, request: Parameters<typeof tree>[1]) => tree(handle, request, callContext());
+  }
+
+  test.each([
+    ["read-only statement", READ_ONLY],
+    ["read-only, no statement", OPERATIONS],
+  ] as const)("on the %s policy reads Metadata alone and names no address", async (_label, policy) => {
+    const { provider, handle, calls } = await connected(policy);
+    const tree = treeOf(provider);
+    expect(await tree(handle, { action: "containers" })).toEqual({ containers: [] });
+    const counted = await tree(handle, { action: "count", container: [] });
+    expect(counted).toEqual({
+      counts: {
+        topic: { count: 1 },
+        consumer_group: { unavailable: KAFKA_AGENT_WITHHELD.groups },
+        broker: { count: 1 },
+      },
+    });
+    expect("counts" in counted && Object.keys(counted.counts)).toEqual(["topic", "consumer_group", "broker"]);
+    expect(await tree(handle, { action: "list", container: [], kind: "topic" })).toEqual({
+      objects: [{ path: ["orders"], name: "orders", kind: "topic" }],
+    });
+    expect(await tree(handle, { action: "list", container: [], kind: "broker" })).toEqual({
+      objects: [{ path: ["1"], name: "1", kind: "broker" }],
+    });
+    const described = await tree(handle, { action: "describe", path: ["orders"], kind: "topic" });
+    expect("detail" in described && described.detail.columns.map((c) => c.name)).toEqual([
+      "partition",
+      "earliest_offset",
+      "end_offset",
+      "offset_span",
+    ]);
+    const batch = await tree(handle, { action: "describeMany", container: [], kind: "topic", limit: 5 });
+    expect("details" in batch && batch.details[0]?.columns.map((c) => c.name)).not.toContain("value");
+    expect(await provider.health(handle, callContext())).toEqual({
+      databaseSize: KAFKA_AGENT_WITHHELD.logDirs,
+      cacheHitRatio: "N/A",
+      slowQueries: [],
+      activeSessions: [],
+    });
+    expect(calls.every((call) => call.startsWith("metadata") || call === "listTopics")).toBe(true);
+    expect(JSON.stringify({ counted })).not.toContain(HOST);
+  });
+
+  test.each([
+    ["read-only statement", READ_ONLY],
+    ["read-only, no statement", OPERATIONS],
+  ] as const)("on the %s policy withholds a platform's own topics from every listing and count", async (_l, policy) => {
+    const fake = fakeClient();
+    fake.client.listTopics = async () => ["_confluent-metrics", "_schemas", "connect-configs", "orders"];
+    const { provider, handle } = await connected(policy, fake);
+    const tree = treeOf(provider);
+    expect(await tree(handle, { action: "list", container: [], kind: "topic" })).toEqual({
+      objects: [{ path: ["orders"], name: "orders", kind: "topic" }],
+    });
+    expect(await tree(handle, { action: "count", container: [] })).toMatchObject({ counts: { topic: { count: 1 } } });
+    if (policy === READ_ONLY) {
+      const rows = await rowsOf(await readOnly(provider, handle, '{"read": "topics"}'));
+      expect(rows.map((row) => row.topic)).toEqual(["orders"]);
+    }
+  });
+
+  test("a platform's own topic named to the agent's client is refused before anything is sent", async () => {
+    const { provider, handle, calls } = await connected(OPERATIONS);
+    const error = await rejection(treeOf(provider)(handle, { action: "describe", path: ["_schemas"], kind: "topic" }));
+    expect((error as Error).message).toBe(KAFKA_AGENT_SENTENCES.platform);
+    expect(recordOf(error)).toEqual({ kind: "query" });
+    expect(calls).toEqual([]);
+  });
+
+  test("the agent's client drops a platform's own topic the broker answers", async () => {
+    const fake = fakeClient();
+    const withheld: KafkaTopicMetadata = { ...ORDERS, name: "_schemas", id: "id-schemas" };
+    fake.client.metadata = async (topics) => {
+      fake.calls.push(`metadata ${JSON.stringify(topics ?? null)}`);
+      return { ...CLUSTER, topics: [withheld, ORDERS] };
+    };
+    const { provider, handle, calls } = await connected(READ_ONLY, fake);
+    const rows = await rowsOf(await readOnly(provider, handle, '{"read": "topics"}'));
+    expect(rows.map((row) => row.topic)).toEqual(["orders"]);
+    expect(calls).toEqual(["listTopics", 'metadata ["orders"]']);
+  });
+
+  test("the editor's session still lists a platform's own topics", async () => {
+    const fake = fakeClient();
+    fake.client.listTopics = async () => ["_schemas", "connect-configs", "orders"];
+    const { provider, handle } = await connected(EDITOR, fake);
+    const listed = await treeOf(provider)(handle, { action: "list", container: [], kind: "topic" });
+    expect("objects" in listed && listed.objects.map((topic) => topic.name)).toEqual([
+      "_schemas",
+      "connect-configs",
+      "orders",
+    ]);
+  });
+
+  test("a topic count past the listing cap says it is a floor", async () => {
+    const fake = fakeClient();
+    const many = Array.from({ length: 2001 }, (_v, i) => `t${String(i).padStart(4, "0")}`);
+    fake.client.listTopics = async () => many;
+    const { provider, handle } = await connected(OPERATIONS, fake);
+    expect(await treeOf(provider)(handle, { action: "count", container: [] })).toMatchObject({
+      counts: { topic: { count: 2000, sampledFrom: "one topic listing capped at 2,000 names" } },
+    });
+  });
+
+  test("the consumer groups answer their reason, and the source and both panels are refused by the host, the provider not called", async () => {
+    const { provider, handle, calls } = await connected(OPERATIONS);
+    const groups = await rejection(treeOf(provider)(handle, { action: "list", container: [], kind: "consumer_group" }));
+    expect((groups as Error).message).toBe(KAFKA_AGENT_WITHHELD.groups);
+    expect(recordOf(groups)).toEqual({ kind: "query" });
+    for (const call of [
+      provider.objects?.source?.(handle, { path: ["orders"], kind: "topic" }, callContext()),
+      provider.monitoring?.panel?.(handle, { panel: "overview" }, callContext()),
+      provider.monitoring?.panel?.(handle, { panel: "storage" }, callContext()),
+    ]) {
+      expect(hostRules(await rejection(call))).toEqual(["facet-not-offered"]);
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test("the editor's read is refused before anything is sent on a session sent no statement", async () => {
+    const { provider, handle, calls } = await connected(OPERATIONS);
+    const request = { statement: '{"topic": "orders"}', page: { limit: 501, offset: 0 } };
+    const error = await rejection(provider.console.execute(handle, request, callContext()));
+    expect((error as Error).message).toBe(KAFKA_AGENT_WITHHELD.query);
+    expect(recordOf(error)).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
+    // On a read-only statement session the host refuses it first: every statement there is a read-only execute.
+    const statements = await connected(READ_ONLY);
+    const missing = await rejection(statements.provider.console.execute(statements.handle, request, callContext()));
+    expect(hostRules(missing)).toEqual(["request-read-only-missing"]);
+    expect([...calls, ...statements.calls]).toEqual([]);
+  });
+
+  test("a kind or a container outside the manifest's object model is refused by the host, and nothing is sent", async () => {
+    for (const policy of [READ_ONLY, OPERATIONS]) {
+      const { provider, handle, calls } = await connected(policy);
+      const tree = treeOf(provider);
+      for (const request of [
+        { action: "describe", path: ["orders"], kind: "bogus" },
+        { action: "list", container: ["x"], kind: "topic" },
+        { action: "count", container: ["x"] },
+        { action: "describeMany", container: ["x"], kind: "topic", limit: 5 },
+      ] as const) {
+        expect(await rejection(tree(handle, request))).toBeInstanceOf(CallRefusalError);
+      }
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("a surface failure is worded by its category", async () => {
+    const { provider, handle } = await connected(
+      OPERATIONS,
+      fakeClient(() => new KafkaError("network", `${HOST}:${PORT} refused`)),
+    );
+    // The fake fails every Metadata read after its first.
+    await provider.health(handle, callContext());
+    const error = await rejection(provider.health(handle, callContext()));
+    expect((error as Error).message).not.toContain(HOST);
+    expect((error as Error).message).toStartWith("The broker could not be reached");
+    expect(recordOf(error)).toEqual({ kind: "query" });
+  });
+
+  test("an editor session keeps the editor's columns and its consumer groups", async () => {
+    const fake = fakeClient();
+    fake.client.listGroups = async () => [];
+    const { provider, handle } = await connected(EDITOR, fake);
+    const tree = treeOf(provider);
+    const described = await tree(handle, { action: "describe", path: ["orders"], kind: "topic" });
+    expect("detail" in described && described.detail.columns).toEqual([...KAFKA_TOPIC_COLUMNS]);
+    expect(await tree(handle, { action: "list", container: [], kind: "consumer_group" })).toEqual({ objects: [] });
   });
 });

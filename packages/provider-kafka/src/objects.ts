@@ -74,7 +74,7 @@ export const KAFKA_OBJECT_KINDS: readonly KafkaObjectKind[] = Object.freeze([
 /** KM1: bounds how many topic names the tree and the inventory hold, below `INVENTORY_LIMIT`. */
 export const KAFKA_TOPIC_LIST_CAP = 2000;
 
-const TOPIC_CAP_SENTENCE = `one topic listing capped at ${KAFKA_TOPIC_LIST_CAP.toLocaleString("en-US")} names`;
+export const TOPIC_CAP_SENTENCE = `one topic listing capped at ${KAFKA_TOPIC_LIST_CAP.toLocaleString("en-US")} names`;
 
 const column = (name: string, type: string): ColumnSchema => ({ name, type, nullable: true, isPrimary: false });
 
@@ -155,7 +155,9 @@ async function readTopics(client: Pick<KafkaReadClient, "listTopics">): Promise<
  * The topic listing, each with its status: Metadata reads alone, with auto-creation off, so an agent-mode handle lists
  * topics through it too.
  */
-async function listTopicObjects(client: TopicListingClient): Promise<{ rows: DatabaseObject[]; capped: boolean }> {
+export async function listTopicObjects(
+  client: TopicListingClient,
+): Promise<{ rows: DatabaseObject[]; capped: boolean }> {
   const { names, capped } = await readTopics(client);
   if (names.length === 0) return { rows: [], capped };
   const metadata = await client.metadata(names);

@@ -54,12 +54,14 @@ import { providerError } from "@libredb/provider-sdk/errors";
 import {
   isWithheldKafkaTopic,
   KAFKA_AGENT_SENTENCES,
+  KAFKA_AGENT_TOPIC_COLUMNS,
   kafkaAgentFailure,
   kafkaAgentResult,
   readKafkaAgentStatement,
   rowBudgetRefusal,
   runKafkaAgentRead,
 } from "./agent-metadata-read";
+import { agentCountObjects, agentHealth, agentListObjects, KAFKA_AGENT_WITHHELD } from "./agent-surface";
 import { type KafkaAgentReadClient, KafkaError, type KafkaReadClient } from "./client";
 import { type KafkaConnectionOptions, kafkaConnectionOptions } from "./connection-options";
 import { failureDecision, thrownFailure, toThrown } from "./errors";
@@ -293,6 +295,10 @@ async function execute(session: KafkaSession, request: ExecuteRequest, ctx: Call
   if (request.statement.trim() === "") {
     throw thrownFailure({ kind: "query", message: EMPTY_REQUEST_MESSAGE });
   }
+  // The editor's read fetches records, whose cells are stored values: never on an agent-mode session.
+  if (session.agentMode) {
+    throw providerError("refused-before-send", { message: KAFKA_AGENT_WITHHELD.query, outcome: "not-sent" });
+  }
   return guarded(session, ctx, async (client) => {
     const started = Date.now();
     const read = parseReadRequest(request.statement, KAFKA_READ_ROW_LIMIT);
@@ -301,7 +307,30 @@ async function execute(session: KafkaSession, request: ExecuteRequest, ctx: Call
   });
 }
 
+/** The tree of an agent-mode session, read through the agent's client (`agent-surface.ts`). */
+async function agentTree(session: KafkaSession, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer> {
+  switch (request.action) {
+    case "containers":
+      return { containers: objects.listContainers() };
+    case "count":
+      return { counts: await agentGuarded(session, ctx, agentCountObjects) };
+    case "list":
+      return { objects: await agentGuarded(session, ctx, (client) => agentListObjects(client, request.kind)) };
+    case "describe":
+      return {
+        detail: await agentGuarded(session, ctx, (client) =>
+          objects.describeObject(client, request.path, request.kind, KAFKA_AGENT_TOPIC_COLUMNS),
+        ),
+      };
+    case "describeMany":
+      return agentGuarded(session, ctx, (client) =>
+        objects.describeObjects(client, request.container, request.kind, request.limit, KAFKA_AGENT_TOPIC_COLUMNS),
+      );
+  }
+}
+
 async function tree(session: KafkaSession, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer> {
+  if (session.agentMode) return agentTree(session, request, ctx);
   switch (request.action) {
     case "containers":
       return { containers: objects.listContainers() };
@@ -358,6 +387,7 @@ async function panel(
 }
 
 async function health(session: KafkaSession, ctx: CallContext): Promise<HealthInfo> {
+  if (session.agentMode) return agentGuarded(session, ctx, agentHealth);
   return guarded(session, ctx, async (client) => {
     // The forced broker read must succeed; health reads no broker config.
     await client.metadata([]);
