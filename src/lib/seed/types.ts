@@ -423,8 +423,9 @@ export const SeedConnectionSchema = z
     // engine declares for it (`connection.dialog.options`), checked for an engine a provider package
     // serves by `refuseUndeclaredChoices`. A mechanism names no credential and no address, so it is
     // not a field a `${ENV}` or `${vault:...}` reference is resolved in (RESOLVABLE_FIELDS in
-    // credential-resolver.ts): a reference here is refused at load as not one of the choices, naming
-    // the field. No type refine: the field is inert on every engine that does not take it.
+    // credential-resolver.ts): for a package's engine a reference here is refused at load as not one
+    // of the choices, naming the field. No type refine: the field is inert on every engine that does
+    // not take it.
     saslMechanism: z.string().optional(),
     schema: z.string().optional(),
     // Read no catalog when this connection opens (#765). Declarable in the seed file

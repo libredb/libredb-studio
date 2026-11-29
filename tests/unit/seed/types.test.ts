@@ -835,7 +835,7 @@ describe("SeedConfigSchema: a select field's value and its engine's declared cho
     expect(message).not.toContain("SCRAM-SHA-512");
   });
 
-  it("a reference in a select field the resolver resolves is judged after resolution, and whole in literal mode", () => {
+  it("a reference in a select field the resolver resolves loads unjudged, and is judged whole in literal mode", () => {
     const reference = `\${AUTH_METHOD_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
     const written = entry("acmeseedmethod", { authMethod: reference });
 
