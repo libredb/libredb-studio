@@ -131,8 +131,9 @@ export interface ConnectionFormSpec {
    * stored value and its label, offered after an empty "None" choice that stores nothing (#1088).
    * The dialog draws the select where the engine takes the field, the same condition
    * `buildConnection` writes it on, so an entry that declares options names the field in
-   * `connectionFields` too. Only Kafka's SASL mechanism is declared this way; a per-type boolean in
-   * `ConnectionModal.tsx` is what this replaces.
+   * `connectionFields` too. Each list is the engine's declared `connection.dialog.options`, and a
+   * provider package engine's seed entry is refused a value outside it (`refuseUndeclaredChoices`
+   * in src/lib/seed/types.ts).
    */
   fieldOptions?: Partial<Record<ConnectionField, readonly { readonly value: string; readonly label: string }[]>>;
   /**

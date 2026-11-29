@@ -51,8 +51,8 @@ export type ConnectionField =
   // Elasticsearch only (#708): an API key pair, sent in preference to user/password.
   | "apiKeyId"
   | "apiKeySecret"
-  // Kafka only (#1088): which SASL mechanism checks the user and password, drawn as the select
-  // `fieldOptions` in src/lib/db/connection-form.ts declares.
+  // Which SASL mechanism checks the user and password (#1088), a select of the choices the engine
+  // declares (`fieldOptions` in src/lib/db/connection-form.ts).
   | "saslMechanism"
   // Db2 (#786), both InfluxDB types (InfluxDB spec I7), Oxia for its token, Databend for its password, and
   // S3-compatible object storage for the connection itself, and MQTT and RabbitMQ for their passwords: the consent

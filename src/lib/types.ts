@@ -528,15 +528,14 @@ export interface DatabaseConnection {
    */
   authSource?: string;
   /**
-   * Kafka: the SASL mechanism that checks `user` and `password`, absent meaning none (#1088).
+   * The SASL mechanism that checks `user` and `password`, one of the choices the engine declares
+   * for the field, absent meaning none (#1088).
    *
-   * A mechanism NAME, never a credential, and not a refinement either: a broker keeps a SCRAM
-   * credential per mechanism, so the same user and password are a different principal's secret
-   * under each, and a credential sent with no mechanism has no way to be sent at all, which the
-   * provider refuses rather than dropping. PLAIN and both SCRAM mechanisms require TLS there.
-   * OAUTHBEARER and GSSAPI are not offered.
+   * A mechanism NAME, never a credential, and an identity rather than a refinement: a server may
+   * keep a credential per mechanism, so the same user and password are a different principal's
+   * secret under each.
    */
-  saslMechanism?: "PLAIN" | "SCRAM-SHA-256" | "SCRAM-SHA-512";
+  saslMechanism?: string;
   /**
    * Db2: connect with no TLS although the password then crosses the network in cleartext (#786).
    *
