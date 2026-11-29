@@ -429,14 +429,18 @@ type ParserLike = { parse(buffer: Buffer): number; on(event: string, handler: (v
  * under both Node and bun, and `packages/provider-mqtt/tests/unit/outbound.test.ts` asserts that from the loaded module.
  *
  * This is the second half of "this provider cannot write a PUBLISH". The first half is the encoder, which has
- * no function that writes one; the valve in `valve.ts` is the third.
+ * no function that writes one; the valve in `valve.ts` is the third. The module is typed here, by `ParserLike` and
+ * the factory's shape below, and `mqtt-packet-parser.d.ts` declares the specifier alone.
  */
 async function newParser(): Promise<ParserLike> {
   const loaded = await import("mqtt-packet/parser.js");
   // Node's CommonJS interop hands `module.exports` back as `default`, while bun also lifts the class's
   // statics onto the namespace. Both shapes are read so this resolves under the app bundler and the runner.
-  const lifted = loaded as unknown as { parser?: (options: { protocolVersion: number }) => ParserLike };
-  const factory = lifted.parser ?? loaded.default?.parser;
+  const lifted = loaded as unknown as {
+    parser?: (options: { protocolVersion: number }) => ParserLike;
+    default?: { parser?: (options: { protocolVersion: number }) => ParserLike };
+  };
+  const factory = lifted.parser ?? lifted.default?.parser;
   if (typeof factory !== "function") throw new MqttSessionError("The MQTT decoder did not load.", "protocol");
   return factory({ protocolVersion: 5 });
 }
