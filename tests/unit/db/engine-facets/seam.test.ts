@@ -95,10 +95,11 @@ describe("the engine facets modules", () => {
     const findings = modules.flatMap(({ id, path }) => engineFindings(id, path, readFileSync(path, "utf8")));
     expect(findings).toEqual([]);
 
-    const kafka = modules.find(({ id }) => id === "kafka");
-    if (kafka === undefined) throw new Error("no kafka module");
-    expect(engineFindings("kafka", kafka.path, `import { MONITORING_PANELS } from "${TYPES}";\n`)).toEqual([
-      `kafka: ${relative(ROOT, kafka.path)} imports ${TYPES} at run time`,
+    // The example is the first engine module the index imports, named in the findings by its own id.
+    const example = modules[0];
+    if (example === undefined) throw new Error("the registry index imports no engine module");
+    expect(engineFindings(example.id, example.path, `import { MONITORING_PANELS } from "${TYPES}";\n`)).toEqual([
+      `${example.id}: ${relative(ROOT, example.path)} imports ${TYPES} at run time`,
     ]);
     for (const forbidden of [
       "@/lib/db/engine-facets",
@@ -106,7 +107,7 @@ describe("the engine facets modules", () => {
       "@/lib/db/providers/sql/postgres-engine-facets",
       "@/lib/types",
     ]) {
-      expect(engineFindings("kafka", kafka.path, `import type { X } from "${forbidden}";\n`)).toHaveLength(1);
+      expect(engineFindings(example.id, example.path, `import type { X } from "${forbidden}";\n`)).toHaveLength(1);
     }
   });
 

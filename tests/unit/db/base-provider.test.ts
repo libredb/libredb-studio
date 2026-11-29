@@ -773,7 +773,14 @@ describe("getMonitoringData partial failures", () => {
   });
 
   test("getMonitoringData reads the declaration of the connection's own type", async () => {
-    const provider = new TestProvider(makeConfig({ type: "kafka" }));
+    // The first engine whose facets row offers some panels and withholds others.
+    const picked = Object.entries(ENGINE_FACETS).find(([, row]) => {
+      const states = Object.values(row.monitoring);
+      return states.includes("offered") && states.includes("not-offered");
+    });
+    if (picked === undefined) throw new Error("no engine facets row offers some panels and withholds others");
+    const [type, { monitoring: offer }] = picked;
+    const provider = new TestProvider(makeConfig({ type: type as DatabaseConnection["type"] }));
     await provider.connect();
     const methods = {
       overview: "getOverview",
@@ -785,7 +792,6 @@ describe("getMonitoringData partial failures", () => {
       storage: "getStorageStats",
     } as const;
     const spies = MONITORING_PANELS.map((panel) => [panel, spyOn(provider, methods[panel])] as const);
-    const offer = ENGINE_FACETS.kafka.monitoring;
     const notOffered = MONITORING_PANELS.filter((panel) => offer[panel] === "not-offered");
 
     const data = await provider.getMonitoringData();

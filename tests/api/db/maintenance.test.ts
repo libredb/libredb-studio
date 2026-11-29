@@ -10,6 +10,9 @@ import { readOnlySentence } from "@/lib/db/providers/keyvalue/etcd/write-policy"
 import type { DatabaseConnection } from "@/lib/types";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { buildQueryEvent } from "@/lib/query-events/build";
 import type { QueryEventInput } from "@/lib/query-events/types";
@@ -720,15 +723,25 @@ describe("POST /api/db/maintenance", () => {
     expect(mockGetOrCreateProvider).not.toHaveBeenCalled();
   });
 
-  // FND-4: the record's maintenance list, the engine facets row of a legacy engine, is read before any provider is
-  // built, so an operation the engine does not offer
-  // opens no provider, no SSH tunnel and no connection, and is refused by name.
+  // FND-4: the record's maintenance list, the record's declared list, is read before any provider is built, so an
+  // operation the engine does not offer
+  // opens no provider, no SSH tunnel and no connection, and is refused by name. The engine is a planted package engine
+  // whose declaration offers no maintenance.
   test("an operation the engine does not offer is refused FACET_NOT_OFFERED by name before any provider is built", async () => {
-    const res = await POST(
-      createMockRequest("/api/db/maintenance", {
-        method: "POST",
-        body: { type: "vacuum", connection: { ...validConnection, type: "kafka", port: 9092 } },
-      }) as never,
+    const id = "acmemaintnone";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-maint-none", admittedManifest(id))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const displayName = catalog.engines.get(id)?.displayName;
+    const res = await withCatalog(catalog, () =>
+      POST(
+        createMockRequest("/api/db/maintenance", {
+          method: "POST",
+          body: { type: "vacuum", connection: { ...validConnection, type: id } },
+        }) as never,
+      ),
     );
     const data = await parseResponseJSON<{
       error: string;
@@ -740,8 +753,7 @@ describe("POST /api/db/maintenance", () => {
 
     expect(res.status).toBe(400);
     expect(data).toEqual({
-      error:
-        '"vacuum" is not a maintenance operation LibreDB Studio offers on Apache Kafka, which offers none; no connection was opened and nothing was run.',
+      error: `"vacuum" is not a maintenance operation LibreDB Studio offers on ${displayName}, which offers none; no connection was opened and nothing was run.`,
       code: "FACET_NOT_OFFERED",
       statusCode: 400,
       kind: "not-offered",
