@@ -18,6 +18,7 @@ import { PackageEngineUnsupportedError, UnknownProviderError } from "@/lib/db/er
 import { clearProviderCache } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
+  serverCatalogBooting,
   serverCatalogBootUnfinished,
   serverCatalogInstalled,
   serverEngine,
@@ -44,6 +45,18 @@ afterAll(async () => {
 /** A connection of type `type`; the planted engine's and an unknown type's are typed as a host's store gives them. */
 function connection(type: string, extra: Partial<DatabaseConnection> = {}): DatabaseConnection {
   return { id: `library-${type}`, name: type, type, createdAt: new Date(0), ...extra } as DatabaseConnection;
+}
+
+/** Runs `run` with LIBREDB_ENABLED_PROVIDERS set to `value`, and restores the variable as it was once `run` settles. */
+async function withEnabledProviders<T>(value: string, run: () => Promise<T>): Promise<T> {
+  const before = process.env.LIBREDB_ENABLED_PROVIDERS;
+  process.env.LIBREDB_ENABLED_PROVIDERS = value;
+  try {
+    return await run();
+  } finally {
+    if (before === undefined) delete process.env.LIBREDB_ENABLED_PROVIDERS;
+    else process.env.LIBREDB_ENABLED_PROVIDERS = before;
+  }
 }
 
 /** What `run` rejected with; fails when it resolves. */
@@ -102,7 +115,7 @@ describe("the published library's admission", () => {
     expect(admitted()).toHaveLength(1);
   });
 
-  test("a library bundled providers lock refused as a whole is thrown by name, and the library's admission stays unfinished", async () => {
+  test("a library bundled providers lock refused as a whole is thrown by name, and leaves no boot begun or unfinished", async () => {
     forgetServerCatalog();
     const directory = path.join(scratch, "absent");
     const library = libraryAdmission(directory);
@@ -115,12 +128,39 @@ describe("the published library's admission", () => {
       `${lockError.refusal.sentence}. The published library's bundled providers directory is written by its build: reinstall the package.`,
     );
     expect(lockError.message).toContain(directory);
+    // The failure is the instance's own answer: the process's catalog boot is left as no boot had begun.
     expect(serverCatalogInstalled()).toBe(false);
-    expect(serverCatalogBootUnfinished()).toBe(true);
-    // Every later call answers the same error, an explicit one included; a bundled engine still opens.
+    expect(serverCatalogBooting()).toBe(false);
+    expect(serverCatalogBootUnfinished()).toBe(false);
+    // Every later call answers the same error, an explicit one included; a bundled engine still opens, with the enabled
+    // set read from LIBREDB_ENABLED_PROVIDERS as in a process that never admitted.
     expect(await rejection(() => library.admitBundledProviders())).toBe(error);
     expect(await rejection(() => library.getOrCreateProvider(connection("acmeabsent")))).toBe(error);
-    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
+    const duckdb = await withEnabledProviders("duckdb", () =>
+      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+    );
     expect(duckdb.getCapabilities()).toBeDefined();
+  });
+
+  test("a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-raced", engine: "acmeraced" };
+    const providers = path.join(scratch, "raced");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    writeLock(providers, [lockEntryOf(providers, fixture)]);
+    const library = libraryAdmission(providers);
+    // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
+    // the admission it races, and the package's open answers the factory's refusal of a package engine.
+    const [raced, duckdb] = await withEnabledProviders("duckdb,acmeraced", () =>
+      Promise.allSettled([
+        library.createDatabaseProvider(connection("acmeraced")),
+        library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+      ]),
+    );
+    expect(raced.status === "rejected" && raced.reason).toBeInstanceOf(PackageEngineUnsupportedError);
+    expect(duckdb.status === "rejected" ? duckdb.reason : undefined).toBeUndefined();
+    expect(serverCatalogInstalled()).toBe(true);
+    expect(serverEngine("acmeraced").kind).toBe("served");
   });
 });

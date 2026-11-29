@@ -6,19 +6,25 @@
  *
  * `libraryAdmission(directory)` answers the providers entry's admission over the bundled providers directory
  * `directory`:
- * - `admitBundledProviders()` admits it once per instance and answers what it admitted and refused. It begins the
- *   catalog's boot (`beginServerCatalogBoot`), which throws when a catalog is installed already, by another
- *   composition of the process, or a boot has begun; runs `bootAdmission` over the directory as a bundled one, with no
- *   operator directory and no module MCP tools, since the published package holds no agent module and the library's
- *   build already held the listed packages to the MCP set rule; throws `LibraryProvidersLockError` for a lock refused as
- *   a whole; and installs the catalog `composeServerCatalog` composes. An error after the boot began ends it
- *   unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
- *   rejection included.
+ * - `admitBundledProviders()` admits it once per instance and answers what it admitted and refused. It runs
+ *   `bootAdmission` over the directory as a bundled one, with no operator directory and no module MCP tools, since the
+ *   published package holds no agent module and the library's build already held the listed packages to the MCP set
+ *   rule; throws `LibraryProvidersLockError` for a lock refused as a whole; and composes the catalog with
+ *   `composeServerCatalog`. Only then, in one synchronous step, it begins the catalog's boot (`beginServerCatalogBoot`,
+ *   which throws when a catalog is installed already, by another composition of the process, or a boot has begun or
+ *   ended unfinished) and installs the catalog. So no reader of the process ever sees the library's boot pending, and a
+ *   refused admission leaves the boot's state as it found it: the refusal is the instance's own answer, not the
+ *   process's, and the readers of the enabled set and the other compositions keep answering from the bundled records.
+ *   An install that throws after the boot began ends it unfinished and is thrown on, as the server's boot does. The
+ *   first call's promise answers every later call, a rejection included.
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
  *   (src/lib/db/factory.ts), each called after the admission when no catalog is installed and the connection's type
  *   names no engine the bundled records serve. An open of a bundled engine never admits, so a host that opens only
- *   bundled engines imports no package. After the admission a package's engine is served, and the factory answers its
- *   open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's engine.
+ *   bundled engines imports no package; it waits for an admission already in flight to settle, whatever its outcome,
+ *   so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
+ *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
+ *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
+ *   engine.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
  * which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -106,28 +112,29 @@ export interface LibraryAdmission {
 
 /** Admits `directory` and installs the catalog it composes; see the module's docblock. */
 async function admitAndInstall(directory: string): Promise<LibraryAdmissionSummary> {
+  const answer = await bootAdmission(
+    { bundled: directory, operator: null },
+    PROVIDER_IMPORT_DEADLINE_MS,
+    STUDIO_GRANT_REGISTER,
+    [],
+  );
+  if (!answer.read) throw new LibraryProvidersLockError(answer.refusal);
+  const catalog = composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER);
   beginServerCatalogBoot();
   try {
-    const answer = await bootAdmission(
-      { bundled: directory, operator: null },
-      PROVIDER_IMPORT_DEADLINE_MS,
-      STUDIO_GRANT_REGISTER,
-      [],
-    );
-    if (!answer.read) throw new LibraryProvidersLockError(answer.refusal);
-    installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER));
-    return Object.freeze({
-      admitted: Object.freeze(
-        answer.admitted.map(({ name, version, manifest }) =>
-          Object.freeze({ name, version, engines: Object.freeze(manifest.engines.map(({ id }) => id)) }),
-        ),
-      ),
-      refused: Object.freeze(answer.refused.map(({ name, version, code }) => Object.freeze({ name, version, code }))),
-    });
+    installServerCatalog(catalog);
   } catch (error) {
     endServerCatalogBootUnfinished();
     throw error;
   }
+  return Object.freeze({
+    admitted: Object.freeze(
+      answer.admitted.map(({ name, version, manifest }) =>
+        Object.freeze({ name, version, engines: Object.freeze(manifest.engines.map(({ id }) => id)) }),
+      ),
+    ),
+    refused: Object.freeze(answer.refused.map(({ name, version, code }) => Object.freeze({ name, version, code }))),
+  });
 }
 
 /** The library's admission over the bundled providers directory `directory`; see the module's docblock. */
@@ -137,9 +144,18 @@ export function libraryAdmission(directory: string): LibraryAdmission {
     admission ??= admitAndInstall(directory);
     return admission;
   };
-  /** Admits before an open of `type` when no catalog is installed and the bundled records serve no engine of it. */
+  /**
+   * Admits before an open of `type` when no catalog is installed and the bundled records serve no engine of it; before
+   * an open of a bundled engine, waits for an admission in flight to settle, its outcome answered by the package opens
+   * and the explicit call, not this one.
+   */
   const admitFor = async (type: unknown): Promise<void> => {
-    if (!serverCatalogInstalled() && serverEngine(type).kind !== "served") await admitBundledProviders();
+    if (serverCatalogInstalled()) return;
+    if (serverEngine(type).kind !== "served") {
+      await admitBundledProviders();
+      return;
+    }
+    if (admission !== undefined) await Promise.allSettled([admission]);
   };
   return Object.freeze({
     admitBundledProviders,

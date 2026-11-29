@@ -3499,7 +3499,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/db/library-admission.test.ts": [
         "the library admits its bundled packages on the first open of one of their engines, and never before",
-        "a library bundled providers lock refused as a whole is thrown by name, and the library's admission stays unfinished",
+        "a library bundled providers lock refused as a whole is thrown by name, and leaves no boot begun or unfinished",
+        "a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot",
       ],
     },
   },
