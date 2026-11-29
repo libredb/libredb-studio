@@ -427,37 +427,6 @@ export const BUNDLED_CONNECTION_FORMS: Readonly<Record<BundledEngineId, Connecti
     hostIdentity: null,
     import: null,
   }),
-  kafka: Object.freeze({
-    displayName: "Apache Kafka",
-    defaults: Object.freeze({ port: 9092 }),
-    tls: Object.freeze({
-      modes: Object.freeze(["disable", "require", "verify-system", "verify-ca", "verify-full"] as const),
-    }),
-    dialog: Object.freeze({
-      order: null,
-      labels: Object.freeze([Object.freeze({ field: "saslMechanism", text: "SASL mechanism" })] as const),
-      hints: Object.freeze([Object.freeze({ field: "saslMechanism", text: "PLAIN and SCRAM require TLS" })] as const),
-      placeholders: Object.freeze([] as const),
-      placement: Object.freeze([] as const),
-      options: Object.freeze([
-        Object.freeze({
-          field: "saslMechanism",
-          choices: Object.freeze([
-            Object.freeze({ value: "PLAIN", label: "PLAIN" }),
-            Object.freeze({ value: "SCRAM-SHA-256", label: "SCRAM-SHA-256" }),
-            Object.freeze({ value: "SCRAM-SHA-512", label: "SCRAM-SHA-512" }),
-          ] as const),
-        }),
-      ] as const),
-      shownWhen: Object.freeze([] as const),
-      absentValues: Object.freeze([] as const),
-    }),
-    hostUriSchemes: Object.freeze([] as const),
-    fieldRules: Object.freeze([] as const),
-    hostHint: null,
-    hostIdentity: null,
-    import: null,
-  }),
   kubernetes: Object.freeze({
     displayName: "Kubernetes",
     defaults: Object.freeze({ port: 6443 }),

@@ -1455,10 +1455,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toBe(renderQueryEditorFacts(facts));
     expect<unknown>(BUNDLED_QUERY_DIALECTS).toEqual(facts.queryDialects);
     expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toEqual(Object.keys(facts.queryDialects));
-    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(19);
+    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(18);
     expect<unknown>(BUNDLED_DIALECT_EDITORS).toEqual(facts.dialectEditors);
     expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toEqual(Object.keys(facts.dialectEditors));
-    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(24);
+    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(23);
     expect<unknown>(BUNDLED_EDITOR_LANGUAGES).toEqual(facts.editorLanguages);
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toEqual(Object.keys(facts.editorLanguages));
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toHaveLength(16);
@@ -1633,8 +1633,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // A record total over the type ids, null for every engine that states none.
     expect(Object.keys(BUNDLED_STATEMENT_LANGUAGE_DATA)).toEqual([...SHIPPED_DATABASE_TYPES]);
     const stating = Object.entries(BUNDLED_STATEMENT_LANGUAGE_DATA).filter(([, entry]) => entry !== null);
-    // A census pin: the shipped engines whose declaration states statement language data, a set that leaves with them.
-    expect(stating.map(([id]) => id)).toEqual(["kafka"]);
+    // A census pin: no bundled declaration states statement language data since Kafka moved into its package, whose
+    // manifest states it; the rows below hold any declaration that states it again.
+    expect(stating.map(([id]) => id)).toEqual([]);
     // Each row is its declaration's member as the file states it, in its own member order.
     for (const [id, entry] of stating) {
       const stated = JSON.parse(readFileSync(path.join(DIRECTORY, `${id}.json`), "utf8")).statementLanguageData;

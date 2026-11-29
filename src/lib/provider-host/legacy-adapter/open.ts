@@ -17,9 +17,10 @@
  * 7. the switch: one case per legacy engine, each importing its provider module from src/lib/db/providers/ and
  *    constructing its class. A build connects nothing: the caller connects the provider it is answered.
  *
- * The switch has no `default`: the record's id is a `DatabaseType` (`legacyProviderType` in
- * src/lib/db/server-catalog.ts), and the compiler holds the switch exhaustive over that union, so a type id without a
- * case fails the typecheck (TS2366). Each case's dynamic import names its module by a literal specifier, which every
+ * The switch has no `default`: it runs over the record's id, a `BundledEngineId` (`legacyProviderType` in
+ * src/lib/db/server-catalog.ts), which the guards held equal to the connection's type, and the compiler holds the
+ * switch exhaustive over that union, so a bundled engine id without a case fails the typecheck (TS2366). The published
+ * `DatabaseType` is wider: it keeps the id of an engine a provider package serves until the one release. Each case's dynamic import names its module by a literal specifier, which every
  * build output (Next.js, the library build and the VS Code backend child) traces into a chunk of its own and loads on
  * demand.
  */
@@ -113,10 +114,10 @@ export async function openLegacyEngine(
     options = { ...options, pool: { ...options.pool, min: 0, max: execution.ownerPoolMax } };
   }
 
-  // No `default`: the guards above held the connection's type to the record's id, a `DatabaseType`, and the compiler
+  // No `default`: the guards above held the connection's type to the record's id, a `BundledEngineId`, and the compiler
   // holds this switch exhaustive over that union, so a type id without a case fails the typecheck (TS2366) rather than
   // reaching the end of the function at run time.
-  switch (connection.type) {
+  switch (type) {
     // SQL Databases - dynamically imported to reduce memory
     case "postgres": {
       const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
@@ -296,15 +297,6 @@ export async function openLegacyEngine(
       // The explicit /index specifier keeps this dynamic import statically analysable.
       const { InfluxDB3Provider } = await import("@/lib/db/providers/timeseries/influxdb/index");
       return new InfluxDB3Provider(connection, options, context);
-    }
-
-    // Message logs - dynamically imported
-    case "kafka": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { KafkaProvider } = await import("@/lib/db/providers/stream/kafka/index");
-      return new KafkaProvider(connection, options, context);
     }
 
     // Graph databases - dynamically imported

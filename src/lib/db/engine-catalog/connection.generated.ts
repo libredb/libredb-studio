@@ -19,7 +19,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   firestore: Object.freeze(["database", "schema", "password"] as const),
   influxdb: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
   influxdb3: Object.freeze(["host", "port", "password", "database", "allowInsecureAuth"] as const),
-  kafka: Object.freeze(["host", "port", "saslMechanism", "user", "password"] as const),
   kubernetes: Object.freeze([
     "host",
     "port",
@@ -100,7 +99,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   firestore: null,
   influxdb: null,
   influxdb3: null,
-  kafka: null,
   kubernetes: null,
   libredb: null,
   libsql: null,
@@ -172,7 +170,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
   firestore: Object.freeze({}),
   influxdb: Object.freeze({}),
   influxdb3: Object.freeze({ user: "InfluxDB 3 has no user name: clear User and put the token in Token." }),
-  kafka: Object.freeze({}),
   kubernetes: Object.freeze({
     user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
   }),

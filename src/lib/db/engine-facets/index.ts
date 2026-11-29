@@ -11,7 +11,6 @@ import { ETCD_ENGINE_FACETS } from "@/lib/db/providers/keyvalue/etcd/engine-face
 import { FIRESTORE_ENGINE_FACETS } from "@/lib/db/providers/document/firestore/engine-facets";
 import { INFLUXDB_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb-engine-facets";
 import { INFLUXDB3_ENGINE_FACETS } from "@/lib/db/providers/timeseries/influxdb/influxdb3-engine-facets";
-import { KAFKA_ENGINE_FACETS } from "@/lib/db/providers/stream/kafka/engine-facets";
 import { KUBERNETES_ENGINE_FACETS } from "@/lib/db/providers/platform/kubernetes/engine-facets";
 import { LIBREDB_ENGINE_FACETS } from "@/lib/db/providers/embedded/libredb-engine-facets";
 import { LIBSQL_ENGINE_FACETS } from "@/lib/db/providers/sql/libsql/engine-facets";
@@ -68,7 +67,6 @@ export const ENGINE_FACETS: Readonly<Record<BundledEngineId, EngineFacets>> = Ob
   firestore: FIRESTORE_ENGINE_FACETS,
   influxdb: INFLUXDB_ENGINE_FACETS,
   influxdb3: INFLUXDB3_ENGINE_FACETS,
-  kafka: KAFKA_ENGINE_FACETS,
   kubernetes: KUBERNETES_ENGINE_FACETS,
   libredb: LIBREDB_ENGINE_FACETS,
   libsql: LIBSQL_ENGINE_FACETS,

@@ -161,8 +161,9 @@ import type { DeclaredSession } from "@/lib/provider-host/core/contract-session"
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { FieldRuleSpec } from "@/lib/db/connection-form";
 import type { CatalogEntry, ClientFactsEntry, SeedOnlyTemplate } from "@/lib/db/engine-catalog/projection";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { MaintenanceOperation } from "@/lib/db/types";
-import type { DatabaseConnection, DatabaseType } from "@/lib/types";
+import type { DatabaseConnection } from "@/lib/types";
 import {
   PackageEngineUnsupportedError,
   ProviderUnavailableError,
@@ -537,13 +538,14 @@ export function legacyProviderEngine(value: unknown): EngineRecord {
 }
 
 /**
- * The id of `engine` as the published `DatabaseType`, the type a `DatabaseError` names its provider by, when its record
- * offers a legacy provider, and undefined for every other record. The assertion holds because `installServerCatalog`
- * refuses a record whose `legacyProvider` offer disagrees with its id, the same offer `legacyProviderEngine` reads: a
- * record that offers a legacy provider has a legacy engine's id.
+ * The id of `engine` as a `BundledEngineId`, an id of Studio's bundled catalog and so of the published `DatabaseType`,
+ * the type a `DatabaseError` names its provider by, when its record offers a legacy provider, and undefined for every
+ * other record. The assertion holds because `installServerCatalog` refuses a record whose `legacyProvider` offer
+ * disagrees with its id, the same offer `legacyProviderEngine` reads: a record that offers a legacy provider has a
+ * legacy engine's id, and every legacy engine is a bundled one.
  */
-export function legacyProviderType(engine: EngineRecord): DatabaseType | undefined {
-  return engine.offers.legacyProvider ? (engine.id as string as DatabaseType) : undefined;
+export function legacyProviderType(engine: EngineRecord): BundledEngineId | undefined {
+  return engine.offers.legacyProvider ? (engine.id as string as BundledEngineId) : undefined;
 }
 
 /**

@@ -42,7 +42,6 @@ export const BUNDLED_CONNECTION_STRINGS: Readonly<Record<BundledEngineId, Connec
   firestore: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   influxdb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   influxdb3: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
-  kafka: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   kubernetes: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libredb: Object.freeze({ scheme: null, urlTls: null, paste: null, seedCheck: null }),
   libsql: Object.freeze({

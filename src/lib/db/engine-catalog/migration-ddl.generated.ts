@@ -200,15 +200,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "A table's tags and fields are created by the line protocol written to it, and InfluxDB 3's SQL takes no DDL, so there is no column definition to change.",
     ] as const),
   }),
-  kafka: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Apache Kafka: Cannot generate table DDL. A topic holds messages, not rows with declared columns, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A topic holds messages, not rows with declared columns, so there is no column definition to change.",
-    ] as const),
-  }),
   kubernetes: Object.freeze({
     tableDdl: "refused",
     refusal:
