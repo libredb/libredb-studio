@@ -50,7 +50,7 @@
  * legacy provider and a provider package's engine or session for one that does not, the tunnel refusal reads
  * `offers.sshTunnel` and `grants.sshTunnel`, and the host file refusal follows `offers.hostFiles`. Every refusal `assertOpenable` throws is marked not-sent:
  * nothing was opened. The step functions it exports are the ones the factory's entry points also run ahead of their
- * cache key or tunnel (`openWritable`, `acquireExecutionProfileProvider`, `withOneShotTunnel`); there they mark
+ * cache key or tunnel (`openWritable`, `acquireExecutionProfileProvider`, `withEngineOneShotTunnel`); there they mark
  * nothing, as before.
  *
  * The record's open refuses further after the check: a legacy build admits the connection's file and host paths and

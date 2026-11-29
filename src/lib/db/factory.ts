@@ -438,14 +438,32 @@ async function releaseTunnelOfUnopenedProvider(
  * pooled paths apply): one that is malformed, on an engine that takes none, or on a
  * connection with no host and port to forward to (a connection-string connection) is
  * refused before anything is dialled or run.
+ *
+ * This is the published entry point (`@libredb/studio/providers`), for a legacy engine: its type is read first and a
+ * provider package's engine is refused by name, as every entry point that answers a legacy provider refuses it. Test
+ * Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
  */
 export async function withOneShotTunnel<T>(
   connection: DatabaseConnection,
   run: (effective: DatabaseConnection) => Promise<T>,
 ): Promise<T> {
-  // First, before the tunnel is dialled: a type that names no provider is refused by name (FND-1). The checks below
-  // read the engine's record (./open-check).
-  const engine = legacyProviderEngine(connection.type);
+  // First, before the tunnel is dialled: a type that names no provider is refused by name (FND-1).
+  return await withEngineOneShotTunnel(connection, legacyProviderEngine(connection.type), run);
+}
+
+/**
+ * `withOneShotTunnel`'s scope over `engine`, the record of `connection`'s engine as the server catalog serves it, a
+ * legacy engine's or a provider package's: Test Connection's tunnel (`testConnection` in src/lib/api/test-connection.ts)
+ * for a record that offers one. A package's session, opened by `run` over the tunnelled copy, is handed the tunnel's
+ * local end and its far end (`packageOpenContext` in src/lib/provider-host/open-context.ts), and is closed inside `run`
+ * before this scope closes the tunnel.
+ */
+export async function withEngineOneShotTunnel<C extends EngineConnection, T>(
+  connection: C,
+  engine: EngineRecord,
+  run: (effective: C) => Promise<T>,
+): Promise<T> {
+  // The checks below read the engine's record (./open-check).
   assertProviderEnabled(engine);
   assertReadOnlyHonoured(engine, connection);
   assertClaimsGranted(engine);
@@ -471,7 +489,7 @@ export async function withOneShotTunnel<T>(
     // which is the one that says why the database connection did not work. The scrub reaches every provider of the
     // connection (`"any"`), as the callers build theirs with the connection's own credentials.
     await tunnel.close().catch((error: unknown) => {
-      const scrub = providerTextScrub(connection, "any");
+      const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
       logger.warn(`[DB] Error closing a one-shot SSH tunnel`, {
         connectionId: connection.id,
         error: String(withholdProviderError(scrub, error)),

@@ -2,7 +2,7 @@ import {
   findOpenSingleWriterProvider,
   isSingleWriterFileOpen,
   openEngineOnce,
-  withOneShotTunnel,
+  withEngineOneShotTunnel,
 } from "@/lib/db/factory";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
 import { contextOn } from "@/lib/api/editor-query";
@@ -21,12 +21,7 @@ import {
   withheldProviderError,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -389,12 +384,10 @@ export async function testConnection(
       }
     }
   };
-  // Through the tunnel, never around it (#457), where the record offers one: `withOneShotTunnel` owns the tunnel's
-  // whole lifetime because nothing here is cached, so no eviction would ever close a pooled one - and every failed
-  // test click would strand it.
-  const tested = engine.offers.sshTunnel
-    ? withOneShotTunnel(legacyConnection(engine, connection), test)
-    : test(connection);
+  // Through the tunnel, never around it (#457), where the record offers one, a legacy engine's or a granted package
+  // engine's: `withEngineOneShotTunnel` owns the tunnel's whole lifetime because nothing here is cached, so no eviction
+  // would ever close a pooled one - and every failed test click would strand it.
+  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, test) : test(connection);
   // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening.
   return await within(tested);
 }

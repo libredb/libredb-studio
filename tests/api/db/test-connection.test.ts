@@ -94,8 +94,12 @@ mock.module("@/lib/seed/resolve-connection", () => {
 // (#457). `disconnectsAtScopeExit` records how many disconnect() calls had happened by
 // the time the scope was about to close its tunnel - the ordering the route must honour.
 let disconnectsAtScopeExit = -1;
-const mockWithOneShotTunnel = mock(
-  async (connection: Record<string, unknown>, run: (c: Record<string, unknown>) => Promise<unknown>) => {
+const mockWithEngineOneShotTunnel = mock(
+  async (
+    connection: Record<string, unknown>,
+    _engine: unknown,
+    run: (c: Record<string, unknown>) => Promise<unknown>,
+  ) => {
     try {
       return await run({ ...connection, host: "127.0.0.1", port: 54321 });
     } finally {
@@ -109,7 +113,7 @@ mock.module("@/lib/db/factory", () => ({
   createDatabaseProvider: mockCreateDatabaseProvider,
   findOpenSingleWriterProvider: mockFindOpenSingleWriterProvider,
   isSingleWriterFileOpen: mockIsSingleWriterFileOpen,
-  withOneShotTunnel: mockWithOneShotTunnel,
+  withEngineOneShotTunnel: mockWithEngineOneShotTunnel,
   getOrCreateProvider: mock(async () => mockProvider),
   removeProvider: mock(async () => {}),
   clearProviderCache: mock(async () => {}),
@@ -151,7 +155,7 @@ describe("POST /api/db/test-connection", () => {
   beforeEach(() => {
     clearRateLimitState();
     mockCreateDatabaseProvider.mockClear();
-    mockWithOneShotTunnel.mockClear();
+    mockWithEngineOneShotTunnel.mockClear();
     disconnectsAtScopeExit = -1;
     (mockProvider.connect as ReturnType<typeof mock>).mockClear();
     (mockProvider.disconnect as ReturnType<typeof mock>).mockClear();
@@ -769,8 +773,8 @@ describe("POST /api/db/test-connection", () => {
 
     await POST(req as never);
 
-    expect(mockWithOneShotTunnel).toHaveBeenCalledTimes(1);
-    expect(mockWithOneShotTunnel.mock.calls[0]?.[0]).toMatchObject({ host: "db.internal" });
+    expect(mockWithEngineOneShotTunnel).toHaveBeenCalledTimes(1);
+    expect(mockWithEngineOneShotTunnel.mock.calls[0]?.[0]).toMatchObject({ host: "db.internal" });
     expect(mockCreateDatabaseProvider.mock.calls[0]?.[0]).toMatchObject({ host: "127.0.0.1", port: 54321 });
   });
 

@@ -64,8 +64,9 @@ let built: unknown[] = [];
 const provider = createMockProvider();
 
 mock.module("@/lib/db/factory", () => ({
-  withOneShotTunnel: async (
+  withEngineOneShotTunnel: async (
     connection: DatabaseConnection,
+    _engine: unknown,
     run: (effective: DatabaseConnection) => Promise<unknown>,
   ) => {
     tunnelled.push(connection);

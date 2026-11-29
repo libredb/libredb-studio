@@ -35,8 +35,9 @@ const findOpenSingleWriterProvider = mock((connection: unknown, allowExternalFil
 const getOrCreateProvider = mock(async () => built);
 
 mock.module("@/lib/db/factory", () => ({
-  withOneShotTunnel: async (
+  withEngineOneShotTunnel: async (
     connection: DatabaseConnection,
+    _engine: unknown,
     run: (effective: DatabaseConnection) => Promise<unknown>,
   ) => {
     steps.push("tunnel open");
