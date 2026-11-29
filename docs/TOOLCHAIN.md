@@ -879,7 +879,8 @@ The providers' `eslint-disable-next-line` comments stop suppressing their warnin
 ## The provider loader (`@libredb/provider-loader`)
 
 The provider loader is the one place Studio brings a provider package's code into its process: it imports a package's entry under a deadline, reads only its default record, and keeps the process's registry of admitted records ([CONTRACT.md](providers/CONTRACT.md), clauses C-87 to C-90).
-It lives at `src/lib/provider-loader/` as plain CommonJS, `index.cjs`, beside a hand-written declaration, `index.d.cts`, with no build step, so Node `require`s the same file in `next dev`, in the standalone server and in the VS Code extension's backend child.
+It lives at `src/lib/provider-loader/` as plain CommonJS, `index.cjs`, beside a hand-written declaration, `index.d.cts`, with no build step, so Node `require`s the same file in `next dev` and in the standalone server.
+The VS Code extension's build bundles it into the backend child, `dist/backend.js`, where esbuild keeps its `import()` of a package's entry a native dynamic import, and gives it no third-party notices entry: it is Studio's own code (`FIRST_PARTY_PACKAGES` in `vscode-extension/scripts/notices.mjs`).
 `tsc` checks its callers against the declaration and never the `.cjs` itself, and the loader's tests call every export.
 
 ### Why a `file:` directory and not a workspace package
