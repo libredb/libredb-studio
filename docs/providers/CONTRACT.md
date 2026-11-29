@@ -1158,7 +1158,7 @@ A `package.json` or manifest that cannot be read, or whose `engines` or `runtime
 
 ### C-95 (normative): A package serves no engine Studio already serves
 
-A package that serves an engine id Studio's bundled catalog serves is refused as `PROVIDER_ID_COLLISION`, so a package never takes over a shipped engine.
+A package that serves an engine id Studio's bundled catalog or a package of Studio's bundled providers directory serves is refused as `PROVIDER_ID_COLLISION`, so a package never takes over a shipped engine.
 Two packages that serve one engine id are both refused as `PROVIDER_ID_COLLISION`, each naming the others by name and version, so the lock's order decides nothing.
 Both are read from the lock alone, before any file of the package is read.
 
@@ -1218,7 +1218,7 @@ Studio then freezes the implementation and its segments and keeps its own record
 
 ### C-105 (normative): Boot admits each locked package once, after the host core and before anything is served
 
-On the standalone server the providers directory's packages are admitted once per process, when the server starts and before anything is served, one at a time in package-name order, each import under a deadline of 10 s, and no outcome depends on that order (C-43).
+On the standalone server the packages of Studio's bundled providers directory, then those of the operator's providers directory, are admitted once per process, when the server starts and before anything is served, one at a time in package-name order within each directory, each import under a deadline of 10 s, and no outcome depends on that order (C-43).
 A lock refused as a whole, a set directory that does not exist among them, stops the boot with exit 1 and a line naming the lock and the rule.
 Only the packages the catalog's set rules keep (C-106) are registered, each refused package, one whose import settles after its deadline included, is logged once and serves nothing, and a synchronous hang at import blocks the boot (C-37).
 

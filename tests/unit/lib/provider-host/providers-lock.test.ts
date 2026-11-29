@@ -105,7 +105,7 @@ function lockedProviders(...packages: FixturePackage[]): string {
 
 /** The read of a lock that must be read as a whole. */
 function readPackages(providers: string): Extract<ProvidersLockRead, { read: true }>["packages"] {
-  const result = readProvidersLock(providers);
+  const result = readProvidersLock(providers, []);
   if (!result.read) throw new Error(`the lock was refused: ${result.refusal.sentence}`);
   return result.packages;
 }
@@ -131,7 +131,7 @@ function onlyPackage(providers: string) {
 
 /** The refusal of the whole lock, as code, rule and pointer. */
 function lockRefusal(providers: string): { rule: string; pointer?: string; key?: string; errno?: string } {
-  const result = readProvidersLock(providers);
+  const result = readProvidersLock(providers, []);
   if (result.read) throw new Error("the lock was read");
   expect(result.refusal.code).toBe("PROVIDER_LOCK_INVALID");
   const { rule, pointer, key, errno } = result.refusal;
@@ -205,16 +205,16 @@ describe("an entry's directory resolves inside the providers directory", () => {
 
   test("a providers directory named through another spelling of itself reads as its real path does", () => {
     const providers = lockedProviders(fixture("acme-spelled"), fixture("@acme/spelled-scoped", ["acmespelledscoped"]));
-    const real = readProvidersLock(providers);
+    const real = readProvidersLock(providers, []);
     expect(real.read).toBe(true);
 
     const alias = path.join(scratch, `alias-${randomUUID()}`);
     fs.symlinkSync(providers, alias, "junction");
-    expect(readProvidersLock(alias)).toEqual(real);
+    expect(readProvidersLock(alias, [])).toEqual(real);
 
     // The temporary directory as the system names it: the 8.3 form on windows-latest, /var for /private/var on macOS.
     const unresolved = path.join(tmpdir(), path.relative(fs.realpathSync.native(tmpdir()), providers));
-    expect(readProvidersLock(unresolved)).toEqual(real);
+    expect(readProvidersLock(unresolved, [])).toEqual(real);
   });
 });
 
@@ -265,7 +265,7 @@ describe("an artifact is a plain tree", () => {
         const outcome = await runInChild(
           [
             `const { readProvidersLock } = await import(${JSON.stringify(LOCK_READER_PATH)});`,
-            `const result = readProvidersLock(${JSON.stringify(providers)});`,
+            `const result = readProvidersLock(${JSON.stringify(providers)}, []);`,
             "report(result.packages.map((pkg) => [pkg.name, pkg.refusal.code, pkg.refusal.rule]));",
           ].join("\n"),
         );
@@ -288,7 +288,7 @@ describe("an artifact is a plain tree", () => {
         const outcome = await runInChild(
           [
             `const { readProvidersLock } = await import(${JSON.stringify(LOCK_READER_PATH)});`,
-            `const result = readProvidersLock(${JSON.stringify(providers)});`,
+            `const result = readProvidersLock(${JSON.stringify(providers)}, []);`,
             "report([result.read, result.refusal.code, result.refusal.rule]);",
           ].join("\n"),
         );
@@ -562,13 +562,71 @@ describe("an engine id has one server", () => {
   });
 });
 
+describe("an engine id a package of the bundled providers directory serves has that server", () => {
+  test("an entry serving an engine id a package of the bundled providers directory serves is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read", () => {
+    // The bundled directory: one package its lock verifies and one it refuses for its digest; both reserve their engines.
+    const bundledDirectory = freshProviders();
+    const kept = fixture("acme-bundled-kept", ["acmekept"]);
+    const differs = fixture("acme-bundled-differs", ["acmediffers"]);
+    writeArtifact(bundledDirectory, kept);
+    writeArtifact(bundledDirectory, differs);
+    writeLock(bundledDirectory, [lockEntryOf(bundledDirectory, kept), entry(differs.name, differs.engines)]);
+    expect(outcomes(bundledDirectory)).toEqual({
+      "acme-bundled-differs": "PROVIDER_DIGEST_MISMATCH digest-differs",
+      "acme-bundled-kept": "verified",
+    });
+    const bundledRead = readProvidersLock(bundledDirectory, []);
+    if (!bundledRead.read) throw new Error(bundledRead.refusal.sentence);
+
+    // The operator's directory: no directory is written for an entry that takes a bundled package's engine, so a read
+    // of its files would refuse it as PROVIDER_PATH_OUTSIDE; the collision comes first.
+    const providers = freshProviders();
+    const free = fixture("acme-free");
+    writeArtifact(providers, free);
+    writeLock(providers, [
+      entry("acme-taker", ["acmetakerown", "acmekept"]),
+      entry("acme-taker-two", ["acmekept"]),
+      entry("acme-takes-both", ["acmediffers", "acmekept"]),
+      entry("acme-takes-studio", [SHIPPED_DATABASE_TYPES[0] as string, "acmekept"]),
+      lockEntryOf(providers, free),
+    ]);
+    const read = readProvidersLock(providers, bundledRead.packages);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    const refusals = Object.fromEntries(
+      read.packages.map((pkg) => [
+        pkg.name,
+        pkg.verified ? "verified" : [pkg.refusal.code, pkg.refusal.rule, pkg.refusal.others],
+      ]),
+    );
+    expect(refusals).toEqual({
+      "acme-free": "verified",
+      "acme-taker": ["PROVIDER_ID_COLLISION", "bundled-package", [{ name: "acme-bundled-kept", version: "1.0.0" }]],
+      "acme-taker-two": ["PROVIDER_ID_COLLISION", "bundled-package", [{ name: "acme-bundled-kept", version: "1.0.0" }]],
+      "acme-takes-both": [
+        "PROVIDER_ID_COLLISION",
+        "bundled-package",
+        [
+          { name: "acme-bundled-differs", version: "1.0.0" },
+          { name: "acme-bundled-kept", version: "1.0.0" },
+        ],
+      ],
+      "acme-takes-studio": ["PROVIDER_ID_COLLISION", "bundled-engine", undefined],
+    });
+    const taker = read.packages.find((pkg) => pkg.name === "acme-taker");
+    expect(taker?.verified === false && taker.refusal.sentence).toBe(
+      "PROVIDER_ID_COLLISION: acme-taker 1.0.0: it serves an engine id a package of Studio's bundled providers directory serves: acme-bundled-kept 1.0.0",
+    );
+    expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toContain("bundled-package");
+  });
+});
+
 describe("the lock's format", () => {
   test("a lock over its caps is refused before any entry is read", () => {
     expect([LOCK_BYTE_CAP, LOCK_ENTRY_CAP, LOCK_ENGINE_CAP]).toEqual([1024 * 1024, 256, 64]);
     const providers = freshProviders();
 
     writeLockText(providers, serializeProvidersLock([]).padEnd(LOCK_BYTE_CAP, " "));
-    expect(readProvidersLock(providers).read).toBe(true);
+    expect(readProvidersLock(providers, []).read).toBe(true);
     writeLockText(providers, serializeProvidersLock([]).padEnd(LOCK_BYTE_CAP + 1, " "));
     expect(lockRefusal(providers)).toEqual({ rule: "lock-over-cap" });
 
@@ -578,7 +636,7 @@ describe("the lock's format", () => {
     lockOf(providers, { lockVersion: 1, entries });
     expect(lockRefusal(providers)).toEqual({ rule: "too-many", pointer: "/entries" });
     lockOf(providers, { lockVersion: 1, entries: entries.slice(0, LOCK_ENTRY_CAP) });
-    expect(readProvidersLock(providers).read).toBe(true);
+    expect(readProvidersLock(providers, []).read).toBe(true);
 
     const engines = Array.from({ length: LOCK_ENGINE_CAP + 1 }, (_, index) => `acmeengine${index}`);
     lockOf(providers, { lockVersion: 1, entries: [entry("acme-engines", engines)] });
@@ -599,7 +657,7 @@ describe("the lock's format", () => {
       lockOf(providers, { lockVersion: 1, entries: [{ ...VALID_ENTRY, [field]: over }] });
       expect([pointer, lockRefusal(providers)]).toEqual([pointer, { rule: "out-of-range", pointer }]);
       lockOf(providers, { lockVersion: 1, entries: [{ ...VALID_ENTRY, [field]: fitting }] });
-      expect([pointer, readProvidersLock(providers).read]).toEqual([pointer, true]);
+      expect([pointer, readProvidersLock(providers, []).read]).toEqual([pointer, true]);
     }
   });
 
@@ -706,7 +764,7 @@ describe("the lock's format", () => {
       writeLockText(providers, text);
       expect<unknown>([label, lockRefusal(providers)]).toEqual([label, expected]);
     }
-    const result = readProvidersLock(providers);
+    const result = readProvidersLock(providers, []);
     expect(result.read === false && result.refusal.sentence).toBe(
       `PROVIDER_LOCK_INVALID: ${path.join(providers, LOCK_FILE_NAME)}: duplicate at /entries/1/name: the value appears twice`,
     );
@@ -729,7 +787,7 @@ describe("the lock's format", () => {
       kind: "import",
     }));
     lockOf(providers, { lockVersion: 1, entries: [{ ...VALID_ENTRY, imports: atCap }] });
-    expect(readProvidersLock(providers).read).toBe(true);
+    expect(readProvidersLock(providers, []).read).toBe(true);
 
     const cases: [string, string, Record<string, string>][] = [
       [
@@ -841,14 +899,14 @@ describe("the lock's format", () => {
       [pair, { ...pair, kind: "require" }],
     ]) {
       writeLockText(providers, withImports(fitting));
-      expect([fitting, readProvidersLock(providers).read]).toEqual([fitting, true]);
+      expect([fitting, readProvidersLock(providers, []).read]).toEqual([fitting, true]);
     }
   });
 
   test("a missing providers directory or lock, or one of the wrong kind, is refused as PROVIDER_LOCK_INVALID", () => {
     const parent = freshProviders();
     expect(lockRefusal(path.join(parent, "absent"))).toEqual({ rule: "directory-missing" });
-    const missing = readProvidersLock(path.join(parent, "absent"));
+    const missing = readProvidersLock(path.join(parent, "absent"), []);
     expect(missing.read === false && missing.refusal.sentence).toBe(
       `PROVIDER_LOCK_INVALID: ${path.join(parent, "absent", LOCK_FILE_NAME)}: the providers directory does not exist`,
     );
@@ -910,7 +968,7 @@ describe("order and emptiness", () => {
     let first: ProvidersLockRead | undefined;
     for (const order of orders) {
       writeLockText(providers, JSON.stringify({ lockVersion: 1, entries: order }));
-      const result = readProvidersLock(providers);
+      const result = readProvidersLock(providers, []);
       first ??= result;
       expect(result).toEqual(first);
     }
@@ -928,7 +986,7 @@ describe("order and emptiness", () => {
   test("a lock with no entries names no package", () => {
     const providers = freshProviders();
     writeLock(providers, []);
-    expect(readProvidersLock(providers)).toEqual({
+    expect(readProvidersLock(providers, [])).toEqual({
       read: true,
       lockFile: path.join(providers, LOCK_FILE_NAME),
       packages: [],
@@ -1013,7 +1071,7 @@ describe("what a refusal carries", () => {
     fs.writeFileSync(path.join(artifactDirectoryOf(providers, named), `${markers[4]}.txt`), "x");
     fs.symlinkSync(providers, path.join(artifactDirectoryOf(providers, linked), markers[5] as string), "junction");
 
-    const result = readProvidersLock(providers);
+    const result = readProvidersLock(providers, []);
     expect(outcomes(providers)).toEqual({
       "acme-mark-engine": "PROVIDER_IDENTITY_MISMATCH engines",
       "acme-mark-entry": "PROVIDER_IDENTITY_MISMATCH entry",
@@ -1070,7 +1128,7 @@ describe("what a refusal carries", () => {
       expect(PROVIDER_REFUSAL_RULES[refusal.code] as readonly string[]).toContain(refusal.rule);
       expect(Object.isFrozen(refusal)).toBe(true);
     }
-    const whole = readProvidersLock(path.join(providers, "absent"));
+    const whole = readProvidersLock(path.join(providers, "absent"), []);
     expect(whole.read).toBe(false);
     if (!whole.read) {
       expect(PROVIDER_REFUSAL_RULES.PROVIDER_LOCK_INVALID as readonly string[]).toContain(whole.refusal.rule);
@@ -1114,7 +1172,7 @@ describe("what a refusal carries", () => {
     expect(walked.ok).toBe(true);
     if (!walked.ok) return;
 
-    const result = readProvidersLock(providers);
+    const result = readProvidersLock(providers, []);
     expect(result).toEqual({
       read: true,
       lockFile: path.join(providers, LOCK_FILE_NAME),

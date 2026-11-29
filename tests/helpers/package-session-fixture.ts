@@ -164,7 +164,12 @@ export async function admitSessionPackages(
   );
   // One register, read by the catalog's set rules at admission and by the composition.
   const register = granted.length === 0 ? STUDIO_GRANT_REGISTER : parseGrantRegister(granted, LEGACY_ENGINE_IDS);
-  const answer = await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, register, MODULE_MCP_TOOLS);
+  const answer = await bootAdmission(
+    { bundled: null, operator: providers },
+    PROVIDER_IMPORT_DEADLINE_MS,
+    register,
+    MODULE_MCP_TOOLS,
+  );
   if (!answer.read) throw new Error(`the fixture lock is refused: ${answer.refusal.sentence}`);
   if (answer.refused.length > 0) {
     throw new Error(`fixture packages refused: ${answer.refused.map((pkg) => `${pkg.name} ${pkg.code}`).join(", ")}`);

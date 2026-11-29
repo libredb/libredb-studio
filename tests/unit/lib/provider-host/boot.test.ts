@@ -69,9 +69,14 @@ import {
 const ADVICE =
   " Write the lock with npx @libredb/studio providers lock --dir <absolute directory>, or with libredb-studio providers lock --dir <absolute directory> in an image (bun run providers:lock -- --dir <absolute directory> in a checkout of Studio), or unset LIBREDB_PROVIDERS_DIR.";
 
+/** The bundled lock's banner advice line: who writes the bundled providers directory. */
+const BUNDLED_ADVICE =
+  " LIBREDB_BUNDLED_PROVIDERS_DIR is set by Studio's launcher to the providers/ directory its payload builder wrote (bun dev and bun start write one in a checkout of Studio); reinstall Studio or rebuild its payload.";
+
 const scratch = scratchDirectory("libredb-boot-");
 let counter = 0;
 const originalDirectory = process.env.LIBREDB_PROVIDERS_DIR;
+const originalBundledDirectory = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
 
 afterAll(() => {
   removeScratch(scratch);
@@ -80,6 +85,7 @@ afterAll(() => {
 beforeEach(() => {
   forgetServerCatalog();
   forgetProvidersDirectory();
+  delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
 });
 
 afterEach(() => {
@@ -87,6 +93,8 @@ afterEach(() => {
   forgetProvidersDirectory();
   if (originalDirectory === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
   else process.env.LIBREDB_PROVIDERS_DIR = originalDirectory;
+  if (originalBundledDirectory === undefined) delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+  else process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = originalBundledDirectory;
 });
 
 /** What a case writes of one package. */
@@ -97,6 +105,8 @@ interface Spec {
   readonly source?: string;
   /** A change to the manifest's one engine. */
   readonly engine?: (engine: Record<string, Record<string, unknown>>) => void;
+  /** The engine id the package serves, in place of the case's own. */
+  readonly id?: string;
 }
 
 /** A package of the case's own name and engine id, and the digest its lock entry pins. */
@@ -131,7 +141,7 @@ function writePackages(providers: string, specs: readonly Spec[]): Written[] {
   const written = specs.map((spec) => {
     counter += 1;
     const name = `acme-boot-${counter}`;
-    const id = `acmeboot${counter}`;
+    const id = spec.id ?? `acmeboot${counter}`;
     const manifest = rawManifest(id);
     spec.engine?.(manifest.engines[0] as Record<string, Record<string, unknown>>);
     const pkg = {
@@ -174,6 +184,122 @@ function servedBy(id: string): string {
   return answer.kind === "served" ? answer.engine.source.name : answer.kind;
 }
 
+describe("boot admission of the bundled and the operator's providers directories", () => {
+  test("boot admits the bundled directory's packages before the operator's, and refuses an operator package serving a bundled package's engine", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{}]) as [Written];
+    const [own, taker] = writePackages(operator, [{}, { id: shipped.id }]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
+        [
+          "A provider package was admitted",
+          { route: "provider-boot", package: `${shipped.name} 1.0.0`, engines: shipped.id, directory: "bundled" },
+        ],
+        [
+          "A provider package was admitted",
+          { route: "provider-boot", package: `${own.name} 1.0.0`, engines: own.id, directory: "operator" },
+        ],
+      ]);
+      expect(logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes(taker.name))).toEqual([
+        `${named("PROVIDER_ID_COLLISION", taker)}it serves an engine id a package of Studio's bundled providers directory serves: ${shipped.name} 1.0.0`,
+      ]);
+    } finally {
+      logs.restore();
+    }
+    expect(servedBy(shipped.id)).toBe(shipped.name);
+    expect(servedBy(own.id)).toBe(own.name);
+  });
+
+  test("a bundled providers lock refused as a whole exits 1 with a line naming the bundled lock", async () => {
+    const cases: [string, (providers: string) => void, string][] = [
+      [
+        "a bundled directory that does not exist",
+        (p) => fs.rmSync(p, { recursive: true }),
+        "the providers directory does not exist",
+      ],
+      [
+        "a bundled lock that is not JSON",
+        (p) => fs.writeFileSync(path.join(p, "providers.lock.json"), "{"),
+        "the lock is not UTF-8 JSON without a byte order mark",
+      ],
+    ];
+    for (const [label, make, why] of cases) {
+      forgetServerCatalog();
+      forgetProvidersDirectory();
+      const bundled = freshProviders();
+      make(bundled);
+      const operator = freshProviders();
+      writePackages(operator, [{}]);
+      process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+      process.env.LIBREDB_PROVIDERS_DIR = operator;
+      const exits: (number | undefined)[] = [];
+      const exit = spyOn(process, "exit").mockImplementation(((code?: number) => {
+        exits.push(code);
+      }) as typeof process.exit);
+      const banner = spyOn(console, "error").mockImplementation(() => {});
+      const read = spyOn(providersLock, "readProvidersLock");
+      const logs = spyLogs();
+      let answer: boolean;
+      let printed = "";
+      try {
+        answer = await admitProvidersAtBoot(MODULE_MCP_TOOLS);
+        printed = banner.mock.calls.flat().join("\n");
+        // The operator's lock is never read once the bundled one is refused.
+        expect([label, read.mock.calls.map(([directory]) => directory)]).toEqual([label, [bundled]]);
+      } finally {
+        exit.mockRestore();
+        banner.mockRestore();
+        read.mockRestore();
+        logs.restore();
+      }
+      expect([label, answer, exits]).toEqual([label, false, [1]]);
+      const lines = printed.split("\n");
+      expect(lines).toContain(" LibreDB Studio cannot start: its bundled providers lock is invalid");
+      expect(lines).toContain(` PROVIDER_LOCK_INVALID: ${path.join(bundled, "providers.lock.json")}: ${why}`);
+      expect(lines).toContain(BUNDLED_ADVICE);
+      expect(printed).not.toContain(ADVICE);
+      expect([label, serverCatalogInstalled(), serverCatalogBooting()]).toEqual([label, false, true]);
+    }
+  });
+
+  test("a set rule refuses every claimant across both directories, a bundled package included", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const alias = `acmealias${randomUUID().replaceAll("-", "").slice(0, 8)}`;
+    const withAlias = (engine: Record<string, Record<string, unknown>>) => {
+      engine.editor.fenceAliases = [alias];
+    };
+    const [shipped] = writePackages(bundled, [{ engine: withAlias }]) as [Written];
+    const [claimant, quiet] = writePackages(operator, [{ engine: withAlias }, {}]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+      const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
+      expect(lines).toEqual([
+        `${named("PROVIDER_CATALOG_CONFLICT", shipped)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
+        `${named("PROVIDER_CATALOG_CONFLICT", claimant)}it states a fence alias Studio's catalog or another package states, or one that names another engine`,
+      ]);
+    } finally {
+      logs.restore();
+    }
+    for (const pkg of [shipped, claimant]) {
+      expect<unknown>(serverEngine(pkg.id)).toEqual({
+        kind: "unavailable",
+        id: pkg.id,
+        codes: ["PROVIDER_CATALOG_CONFLICT"],
+      });
+    }
+    expect(servedBy(quiet.id)).toBe(quiet.name);
+  });
+});
+
 describe("boot admission", () => {
   test("a refused package leaves Studio running without its engines, named once by code", async () => {
     const providers = freshProviders();
@@ -193,7 +319,7 @@ describe("boot admission", () => {
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
           "A provider package was admitted",
-          { route: "provider-boot", package: `${good.name} 1.0.0`, engines: good.id },
+          { route: "provider-boot", package: `${good.name} 1.0.0`, engines: good.id, directory: "operator" },
         ],
       ]);
     } finally {
@@ -459,7 +585,8 @@ describe("boot admission", () => {
       } else delete process.env.LIBREDB_PROVIDERS_DIR;
       const seen: Array<readonly [string, boolean, boolean]> = [];
       const logs = spyLogs();
-      // The providers directory is read once, and its read logs one line at info: the boot's state is taken there.
+      // Each providers directory, the bundled one and the operator's, is read once, and its read logs one line at info:
+      // the boot's state is taken there.
       logs.info.mockImplementation((message: string) => {
         if (message.includes("providers directory"))
           seen.push(["directory", serverCatalogBooting(), serverCatalogInstalled()]);
@@ -481,9 +608,13 @@ describe("boot admission", () => {
         set
           ? [
               ["directory", true, false],
+              ["directory", true, false],
               ["lock", true, false],
             ]
-          : [["directory", true, false]],
+          : [
+              ["directory", true, false],
+              ["directory", true, false],
+            ],
       );
       expect([serverCatalogBooting(), serverCatalogInstalled()]).toEqual([false, true]);
     }
@@ -554,7 +685,12 @@ describe("boot admission", () => {
     const logs = spyLogs();
     let answer: Awaited<ReturnType<typeof bootAdmission>>;
     try {
-      answer = await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      answer = await bootAdmission(
+        { bundled: null, operator: providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
       const calls = logs.error.mock.calls.filter(([message]) => message.includes(thrower.name));
       expect(calls.length).toBe(1);
       const [message, cause, context] = calls[0] as [string, unknown, unknown];
@@ -584,7 +720,12 @@ describe("boot admission", () => {
       });
     });
     try {
-      const answer = await bootAdmission(providers, 50, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      const answer = await bootAdmission(
+        { bundled: null, operator: providers },
+        50,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
       if (!answer.read) throw new Error("the lock was refused");
       expect(answer.refused.map(({ code }) => code)).toEqual(["PROVIDER_LOAD_FAILED"]);
       expect(logs.warn.mock.calls.filter(([message]) => message.includes(late.name)).length).toBe(1);
@@ -658,7 +799,12 @@ describe("boot admission", () => {
     const logs = spyLogs();
     let answer: Awaited<ReturnType<typeof bootAdmission>>;
     try {
-      answer = await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, register, MODULE_MCP_TOOLS);
+      answer = await bootAdmission(
+        { bundled: null, operator: providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        register,
+        MODULE_MCP_TOOLS,
+      );
       const lines = logs.warn.mock.calls.map(([message]) => message).filter((line) => line.includes("CATALOG"));
       expect(lines).toEqual(
         [first, second].map(
@@ -714,7 +860,12 @@ describe("boot admission", () => {
     let logs = spyLogs();
     let answer: Awaited<ReturnType<typeof bootAdmission>>;
     try {
-      answer = await bootAdmission(shared.providers, PROVIDER_IMPORT_DEADLINE_MS, shared.register, MODULE_MCP_TOOLS);
+      answer = await bootAdmission(
+        { bundled: null, operator: shared.providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        shared.register,
+        MODULE_MCP_TOOLS,
+      );
       const lines = conflictLines(logs);
       expect(lines).toEqual([first, second].map((pkg) => `${named("PROVIDER_CATALOG_CONFLICT", pkg)}${SENTENCE}`));
       expect(lines.join(" ")).not.toContain(tool);
@@ -740,7 +891,12 @@ describe("boot admission", () => {
       const [claimant, bystander] = held.written as [Written, Written];
       logs = spyLogs();
       try {
-        answer = await bootAdmission(held.providers, PROVIDER_IMPORT_DEADLINE_MS, held.register, tools);
+        answer = await bootAdmission(
+          { bundled: null, operator: held.providers },
+          PROVIDER_IMPORT_DEADLINE_MS,
+          held.register,
+          tools,
+        );
         expect(conflictLines(logs)).toEqual(
           admittedHeld ? [] : [`${named("PROVIDER_CATALOG_CONFLICT", claimant)}${SENTENCE}`],
         );
@@ -801,7 +957,12 @@ describe("boot admission", () => {
     const compile = spyOn(admission, "hostManifestValidator");
     const logs = spyLogs();
     try {
-      await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      await bootAdmission(
+        { bundled: null, operator: providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
       expect(compile.mock.calls.length).toBe(1);
       const [bytes] = compile.mock.calls[0] as [Uint8Array];
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(MANIFEST_SCHEMA_SHA256);
@@ -814,7 +975,12 @@ describe("boot admission", () => {
     writeLock(empty, []);
     const none = spyOn(admission, "hostManifestValidator");
     try {
-      await bootAdmission(empty, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      await bootAdmission(
+        { bundled: null, operator: empty },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
       expect(none.mock.calls.length).toBe(0);
     } finally {
       none.mockRestore();
@@ -825,7 +991,12 @@ describe("boot admission", () => {
     forgetPackageDirectories();
     const empty = freshProviders();
     writeLock(empty, []);
-    await bootAdmission(empty, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+    await bootAdmission(
+      { bundled: null, operator: empty },
+      PROVIDER_IMPORT_DEADLINE_MS,
+      STUDIO_GRANT_REGISTER,
+      MODULE_MCP_TOOLS,
+    );
     expect(packagesInStack(() => "")).toBeNull();
 
     const providers = freshProviders();
@@ -835,7 +1006,12 @@ describe("boot admission", () => {
     ];
     const logs = spyLogs();
     try {
-      await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      await bootAdmission(
+        { bundled: null, operator: providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
     } finally {
       logs.restore();
     }
@@ -911,7 +1087,12 @@ describe("boot admission", () => {
     });
     const logs = spyLogs();
     try {
-      await bootAdmission(providers, PROVIDER_IMPORT_DEADLINE_MS, STUDIO_GRANT_REGISTER, MODULE_MCP_TOOLS);
+      await bootAdmission(
+        { bundled: null, operator: providers },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
     } finally {
       admit.mockRestore();
       logs.restore();

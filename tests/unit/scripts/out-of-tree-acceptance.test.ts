@@ -208,7 +208,7 @@ const SAMPLES = {
     pagination: { limit: 500, offset: 0, hasMore: false, totalReturned: 2, wasLimited: false },
     confirmation: "unconfirmed",
   },
-  admittedLine: `[INFO ] [2026-11-25T18:02:02.835Z] {route=provider-boot, package=${fixture.name} ${fixture.version}, engines=${engineId}} A provider package was admitted`,
+  admittedLine: `[INFO ] [2026-11-25T18:02:02.835Z] {route=provider-boot, package=${fixture.name} ${fixture.version}, engines=${engineId}, directory=operator} A provider package was admitted`,
   refusalLine: `[WARN ] [2026-11-25T18:00:30.243Z] {route=provider-boot} PROVIDER_DIGEST_MISMATCH: ${fixture.name} ${fixture.version}: its files differ from the digest its lock entry pins`,
   unavailableBody: {
     error: `The connection type "${engineId}" is served by a provider package this LibreDB Studio refused when it started (PROVIDER_DIGEST_MISMATCH), so no provider can open it; the server's log names the package and why.`,
@@ -1088,7 +1088,7 @@ describe("the out-of-tree fixture", () => {
       installHostCore(createHostCore(), "test");
       await placeOutOfTreeFixture(providers, fixture);
       const answer = await bootAdmission(
-        providers,
+        { bundled: null, operator: providers },
         PROVIDER_IMPORT_DEADLINE_MS,
         STUDIO_GRANT_REGISTER,
         MODULE_MCP_TOOLS,

@@ -199,7 +199,7 @@ export function checkLibLock({
     return { failures, packages, notRun };
   }
 
-  const read = readProvidersLock(probe);
+  const read = readProvidersLock(probe, []);
   if (!read.read) {
     failures.push(`Studio's reader refused the lock the packed command wrote: ${read.refusal.sentence}`);
     return { failures, packages, notRun };
