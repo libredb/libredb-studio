@@ -1,0 +1,150 @@
+/**
+ * The package's manifest, libredb-provider.json: MQTT's declaration, its object model with the key scan's walk, and
+ * the calls its record serves, read as the SDK's validator reads it and held to what the package's own modules serve.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { MQTT_METADATA_ONLY } from "../../src/agent-read";
+import { MQTT_KEY_SCAN } from "../../src/key-scan";
+import { MQTT_OBJECT_KINDS } from "../../src/objects";
+
+const PACKAGE = path.resolve(import.meta.dir, "../..");
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine mqtt", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["mqtt"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest states the one kind the key browser enumerates and the key scan's walk, with no container level", () => {
+    const objects = engine.objects;
+    expect(objects).toBeDefined();
+    if (objects === undefined) return;
+    expect(objects.containerLevels).toEqual([]);
+    expect(objects.rowActions).toEqual([]);
+    expect(objects.objectKinds.map((kind) => kind.id)).toEqual(MQTT_OBJECT_KINDS.map((kind) => kind.id));
+    for (const served of MQTT_OBJECT_KINDS) {
+      expect(objects.objectKinds.find((kind) => kind.id === served.id)).toMatchObject({
+        ...served,
+        // Nothing this package serves writes to a broker: no kind takes an edited source or a row write.
+        acceptsSourceEdits: false,
+        acceptsRowWrites: false,
+      });
+    }
+    expect(objects.keyScan).toEqual({ ...MQTT_KEY_SCAN });
+  });
+
+  test("the editor write path's proof names an export of the package's own module", () => {
+    const editor = engine.safeguards.writePaths.editor;
+    expect(editor.reach).toBe("absent");
+    if (!("proof" in editor) || editor.proof === null) throw new Error("the editor's write path states no proof");
+    const proof = editor.proof;
+    expect(proof).toEqual({ module: "src/valve.ts", symbol: "guardOutboundPacket" });
+    const text = readFileSync(path.join(PACKAGE, proof.module), "utf8");
+    expect(text).toContain(`export function ${proof.symbol}(`);
+  });
+
+  test("the calls offer the source, the key scan, the overview panel and the read-only execute, and no tree, transaction, maintenance or pool statistics", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "not-offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "not-offered", source: "offered", keyScan: "offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    const panels = Object.entries(engine.facets.monitoring)
+      .filter(([, offer]) => offer === "offered")
+      .map(([panel]) => panel);
+    expect(panels).toEqual(["overview"]);
+    expect(engine.facets.maintenance).toEqual([]);
+  });
+
+  test("the compatibility names Eclipse Mosquitto 2.1.2 and EMQX 5.8.9 at the images the recorded runs pinned, with EMQX's default filter note", () => {
+    const pinned = readFileSync(
+      path.join(PACKAGE, "tests/fixtures/mqtt/mosquitto-2.1.2/agent-boundary/run.sh"),
+      "utf8",
+    );
+    const image = (variable: string) => {
+      const found = new RegExp(`^${variable}="([^@":]+):[^@"]+@(sha256:[0-9a-f]{64})"$`, "m").exec(pinned);
+      return { repository: found?.[1] ?? "", digest: found?.[2] ?? "" };
+    };
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "mqtt",
+        product: "Eclipse Mosquitto",
+        versions: { kind: "list", list: ["2.1.2"] },
+        tested: [{ version: "2.1.2", image: image("MOSQUITTO_IMAGE") }],
+      },
+      {
+        engine: "mqtt",
+        product: "EMQX",
+        versions: { kind: "list", list: ["5.8.9"] },
+        tested: [{ version: "5.8.9", image: image("EMQX_IMAGE") }],
+        notes: expect.any(Array),
+      },
+    ]);
+    const notes = manifest.compatibility[1]?.notes ?? [];
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("SUBACK 135");
+  });
+});
+
+describe("the agent read's metadata-only operations", () => {
+  /** The SDK's own form of the manifest's operations. */
+  const operations = engine.safeguards.metadataOnly ?? [];
+
+  /** An answer's columns and positional rows as the host reads them, from a recorded answer's keyed rows. */
+  function held(fields: readonly string[], rows: readonly Record<string, unknown>[]) {
+    const columns = checkMetadataOnlyColumns(operations, [{ columns: fields.map((name) => ({ name })) }]);
+    if (columns.kind === "refused") return { columns: columns.refusals };
+    const cells = checkMetadataOnlyRows(
+      columns.answer,
+      rows.map((row) => fields.map((name) => row[name])),
+    );
+    return { operation: columns.answer.operation, rows: cells.kind === "refused" ? cells.refusals : "read" };
+  }
+
+  test("the agent read's projections are the manifest's metadata-only operations, column for column and kind for kind", () => {
+    expect(Object.entries(MQTT_METADATA_ONLY).map(([operation, columns]) => ({ operation, columns }))).toEqual(
+      operations.map(({ operation, columns }) => ({ operation, columns })),
+    );
+  });
+
+  test("every answer the 2.1.2 captures record fits one of the manifest's metadata-only operations", () => {
+    const capture = (name: string) =>
+      JSON.parse(readFileSync(path.join(PACKAGE, `tests/fixtures/mqtt/mosquitto-2.1.2/${name}/boundary.json`), "utf8"));
+    const answered = [...recordedRows(capture("agent-boundary")), ...recordedRows(capture("mcp-boundary"))];
+    // Six answers of the agent capture and seven of the MCP capture, window and topic reads both among them.
+    expect(answered).toHaveLength(13);
+    const operations = new Set<string>();
+    for (const rows of answered) {
+      const verdict = held(Object.keys(rows[0] ?? {}), rows);
+      expect(verdict).toEqual({ operation: expect.any(String), rows: "read" });
+      operations.add(String(verdict.operation));
+    }
+    expect([...operations].sort()).toEqual(["topic", "window"]);
+  });
+});
+
+/** Every non-empty `rows` list a capture records, wherever the capture keeps it, in document order. */
+function recordedRows(node: unknown): Record<string, unknown>[][] {
+  if (Array.isArray(node)) return node.flatMap(recordedRows);
+  if (node === null || typeof node !== "object") return [];
+  const record = node as Record<string, unknown>;
+  const own = Array.isArray(record.rows) && record.rows.length > 0 ? [record.rows as Record<string, unknown>[]] : [];
+  return [...own, ...Object.values(record).flatMap(recordedRows)];
+}
