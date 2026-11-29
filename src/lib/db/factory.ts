@@ -1803,8 +1803,8 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
  * The refusal `getOrCreateReadOnlyStatementSession` throws for every connection of `engine` by its record alone, with
  * its sentence and code, or null where its record keeps none: an engine read only beneath the read roots a seed
  * declares (`grants.readRootsRequired`). An engine whose connections serve one session (`grants.servesOneSession`) is
- * refused nothing here: that class names the session its tree, monitoring and health reads run on (C-66), and its
- * read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
+ * refused nothing here: that class names the session the editor's tree, monitoring and health reads run on (C-66),
+ * and its read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
  * one-session engine's own provider beside the editor's (C-118). Read by the opener and by MCP's served set
  * (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an engine whose session it could never open.
  * Pure: it reads the record and throws nothing.
@@ -1848,7 +1848,8 @@ export function readOnlyStatementRecordRefusal(
  *    `AGENT_CREDENTIAL_NOT_TAKEN`.
  *
  * An engine whose connections serve one session (`grants.servesOneSession`) gets one here as any other engine does,
- * beside the editor's session, since that class names only the session its tree, monitoring and health reads run on (C-66).
+ * beside the editor's session, since that class names only the session the editor's tree, monitoring and health reads
+ * run on (C-66).
  *
  * A sixth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
  * from the request fields execute honours, which the record's offer, composed from the manifest, cannot show, is closed
@@ -1906,8 +1907,9 @@ export async function getOrCreateReadOnlyStatementSession(
  * opened once per key (C-44), kept by the idle sweep while a read runs on it (`running`), and leaves with the sweep,
  * with every removal that names its connection, its owner or its record's key, and with the caches' teardown under the
  * teardown's deadlines (C-45). A caller that waits with a signal of its own hands it as `wait`, as
- * `getOrCreateEditorSession` takes it. On a connection that serves one session (`sessionCapacity`) it answers the
- * editor's session, as `getOrCreateMetadataSession` does there (C-66).
+ * `getOrCreateEditorSession` takes it. On a connection of either session capacity class (`sessionCapacity`) it opens
+ * beside the editor's session, as the execution-profile acquisition opens a legacy one-session engine's own provider
+ * beside the editor's (C-66).
  *
  * It gates no statement review or read roots, since the session is sent no statement, as the execution-profile
  * acquisition gates none for a profile that sends none. Each connection it cannot open one for is
@@ -1938,7 +1940,6 @@ export async function getOrCreateReadOnlyMetadataSession(
       "AGENT_CREDENTIAL_NOT_TAKEN",
     );
   }
-  if (sessionCapacity(connection) === "one") return getOrCreateEditorSession(connection, engine, execution, wait);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_READ_ONLY_METADATA_PLACE);
 }
 

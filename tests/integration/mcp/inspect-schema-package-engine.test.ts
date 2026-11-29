@@ -20,10 +20,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "b
 import { randomUUID } from "node:crypto";
 import type { OpenContext, SocketEgress, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
+import { metadataTreeTarget } from "@/lib/api/editor-provider";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearProviderCache, getExecutionProfileCacheStats, getProviderCacheStats } from "@/lib/db/factory";
 import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
 import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
@@ -83,6 +84,8 @@ const TREE = "acmemcptree";
 const WORDS = "acmemcpwords";
 const BARE = "acmemcpbare";
 const LANG = "acmemcplang";
+/** A package offering the tree whose register row names a one-session reason. */
+const ONE = "acmemcpone";
 const LANG_DATA = acmereadData("acmemcplangql", "run_acmemcplang_read");
 const exposed = (engine: EditableEngine) => {
   engine.mcp = { ...engine.mcp, exposable: true };
@@ -111,12 +114,14 @@ beforeAll(async () => {
       { name: "acme-mcp-tree", engine: TREE, ...withTree },
       { name: "acme-mcp-words", engine: WORDS, ...withTree },
       { name: "acme-mcp-bare", engine: BARE, edit: exposed },
+      { name: "acme-mcp-one", engine: ONE, ...withTree },
       { name: "acme-mcp-lang", engine: LANG, honours: ["readOnly"], edit: withMcpPackageLanguage(LANG_DATA) },
     ],
     {
       [TREE]: ROW,
       [WORDS]: { ...ROW, ownWords: "scrubbed" },
       [BARE]: ROW,
+      [ONE]: { ...ROW, servesOneSession: "The engine answers one session per connection." },
       [LANG]: { ...ROW, ...mcpPackageLanguageRow(LANG_DATA.name, languageDataSha256(LANG_DATA)) },
     },
   );
@@ -306,6 +311,32 @@ describe("inspect_schema on a provider package's engine", () => {
     // The next call reads the cached session.
     expect((await inspect(listed)).isError).toBeUndefined();
     expect(names(seen).filter((name) => name === "open")).toEqual(["open"]);
+  });
+
+  test("inspect_schema on a one-session package engine reads the tree its package answers under readOnly, not the editor's", async () => {
+    // Capacity class one: the editor's tree reads run on the editor's session, opened first here as the editor's tree
+    // routes open it; MCP's read opens a session of its own under readOnly without sendsStatements (clause C-66).
+    const seen = hooksFor(ONE);
+    const listed = listedOf(ONE);
+    await metadataTreeTarget({ role: "admin" }, listed as unknown as EngineConnection, servedEngineRecord(ONE));
+    expect(getProviderCacheStats().connections).toEqual([listed.id]);
+    const result = await inspect(listed);
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent?.total_tables).toBe(1);
+    expect(((result.structuredContent?.tables ?? []) as { name: string }[]).map(({ name }) => name)).toEqual(["thing"]);
+    expect(JSON.stringify(result)).not.toContain("editoronly");
+    const policies = seen.calls
+      .filter(({ name }) => name === "open")
+      .map(({ args }) => [(args[0] as OpenContext).policy.readOnly, (args[0] as OpenContext).policy.sendsStatements]);
+    expect(policies).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+    // Every tree read ran on the handle opened under readOnly.
+    const trees = seen.calls.filter(({ name }) => name === "tree");
+    expect(trees.length).toBeGreaterThan(0);
+    expect(trees.every(({ args }) => (args[0] as { readOnly?: boolean }).readOnly === true)).toBe(true);
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [listed.id] });
   });
 
   test("a package's sentence in a schema answer reaches the client by its record's grant of its own words", async () => {

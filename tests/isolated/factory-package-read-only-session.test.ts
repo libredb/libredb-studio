@@ -5,8 +5,8 @@
  * swept, removed and torn down with every other profiled entry, and refused by name before the package opens for every
  * engine the factory opens none for, in the gates' order. A provider package's read-only metadata session
  * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
- * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, the editor's
- * session on a one-session connection, and refused by name for a legacy record or an agent credential.
+ * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions on a connection of
+ * either session capacity class, and refused by name for a legacy record or an agent credential.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
@@ -60,6 +60,8 @@ const NEITHER = "acmerosneither";
 const UNREVIEWED_ROOTS = "acmerosunroots";
 /** One that honours readOnly and offers its monitoring panel, under the row MAIN's is. */
 const PANEL = "acmerospanel";
+/** One that honours readOnly and offers its monitoring panel, under the row ONE's is. */
+const ONE_PANEL = "acmerosonepanel";
 
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 
@@ -79,6 +81,7 @@ beforeAll(async () => {
       { name: "acme-ros-neither", engine: NEITHER },
       { name: "acme-ros-unroots", engine: UNREVIEWED_ROOTS, honours: ["readOnly"] },
       { name: "acme-ros-panel", engine: PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
+      { name: "acme-ros-onepanel", engine: ONE_PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
     ],
     {
       [MAIN]: REVIEWED,
@@ -88,6 +91,7 @@ beforeAll(async () => {
       [ONE]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
       [UNREVIEWED_ROOTS]: {},
       [PANEL]: REVIEWED,
+      [ONE_PANEL]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
     },
   );
   installHostCore(createHostCore(), "test");
@@ -381,9 +385,9 @@ describe("a provider package's read-only statement session", () => {
 
   test("a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own", async () => {
     await clearProviderCache();
-    // Capacity class one names the session its tree, monitoring and health reads run on (clause C-66); the read-only
-    // statement session opens beside it, as the execution-profile acquisition opens a legacy one-session engine's own
-    // provider beside the editor's (clause C-118).
+    // Capacity class one names the session the editor's tree, monitoring and health reads run on (clause C-66); the
+    // read-only statement session opens beside it, as the execution-profile acquisition opens a legacy one-session
+    // engine's own provider beside the editor's (clause C-118).
     const hooks = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -399,9 +403,9 @@ describe("a provider package's read-only statement session", () => {
     expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
     expect(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
-    // The metadata reads of a one-session connection still run on the editor's session (clause C-66).
+    // The editor's tree, monitoring and health reads of a one-session connection still run on the editor's session
+    // (clause C-66).
     expect(await getOrCreateMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
-    expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
     expect(names(hooks)).toEqual(["open", "open"]);
     await clearProviderCache();
   });
@@ -567,17 +571,73 @@ describe("a provider package's read-only metadata session", () => {
     await clearProviderCache();
   });
 
-  test("a one-session package's read-only metadata reads run on its editor session, and a legacy record or a connection naming an agent credential is refused by name before any open", async () => {
+  test("a refinement a one-session package answers on its read-only metadata session withdraws the calls it names on that session only, and its editor's session keeps them", async () => {
     await clearProviderCache();
-    // Capacity class one: the editor's session, as the metadata session answers it (clause C-66).
+    const opens: OpenContext[] = [];
+    // The package withdraws its monitoring panel on the session opened for agent mode's and MCP's reads alone.
+    setHooks(ONE_PANEL, {
+      open: (ctx) => {
+        const context = ctx as OpenContext;
+        opens.push(context);
+        const agentRead = context.policy.readOnly && !context.policy.sendsStatements;
+        return Promise.resolve({
+          handle: { session: randomUUID() },
+          ...(agentRead && { refine: { calls: { monitoring: { panel: "not-offered" } } } }),
+        });
+      },
+      close: () => Promise.resolve(),
+    });
+    const connection = connectionOf(ONE_PANEL);
+    const readOnly = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE_PANEL), ADMIN);
+    // On class one the editor-side metadata session is the editor's session.
+    const editor = await getOrCreateMetadataSession(connection, engineOf(ONE_PANEL), ADMIN);
+    expect(editor).toBe(await getOrCreateEditorSession(connection, engineOf(ONE_PANEL), ADMIN));
+    expect(opens.map(({ policy }) => [policy.readOnly, policy.sendsStatements])).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+    if (readOnly.opened.form !== "session" || editor.opened.form !== "session") throw new Error("not a session");
+    expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
+    expect(editor.opened.session.calls.monitoring.panel).toBe("offered");
+    await clearProviderCache();
+  });
+
+  test("a one-session package's agent and MCP reads that send no statement run on a read-only metadata session of their own, opened under the read-only policy beside its editor's session", async () => {
+    await clearProviderCache();
+    // Capacity class one names the session the editor's tree, monitoring and health reads run on; agent mode's and
+    // MCP's reads that send no statement open their own under readOnly without sendsStatements, as on class several
+    // (clause C-66).
     const one = record(ONE);
     const connection = connectionOf(ONE);
+    const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
     const entry = await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE), ADMIN);
-    expect(entry).toBe(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN));
-    expect(names(one)).toEqual(["open"]);
-    expect(openContexts(one)[0]?.policy).toMatchObject({ readOnly: false, sendsStatements: false });
+    expect(entry).not.toBe(editor);
+    expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(entry);
+    // Its frame is the editor's key, by which a removal's key scope names it.
+    expect(entry.frame).toBe(editor.frame);
+    const policies = () => openContexts(one).map(({ policy }) => [policy.readOnly, policy.sendsStatements]);
+    expect(policies()).toEqual([
+      [false, false],
+      [true, false],
+    ]);
+    if (entry.opened.form !== "session") throw new Error("not a session");
+    expect(entry.opened.session.readOnlyStatements).toBe(false);
+    // The read-only statement session is a third entry; the editor's tree reads still run on the editor's session.
+    const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN);
+    expect(new Set([editor, entry, statements]).size).toBe(3);
+    expect(policies()).toEqual([
+      [false, false],
+      [true, false],
+      [true, true],
+    ]);
+    expect(await getOrCreateMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
+    expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 2, connections: [connection.id, connection.id] });
+    // A removal that names its connection closes all three.
+    await removeProvider(connection.id);
+    expect(names(one).filter((name) => name === "close")).toHaveLength(3);
     expect(getExecutionProfileCacheStats().size).toBe(0);
-    await clearProviderCache();
+    expect(getProviderCacheStats().size).toBe(0);
 
     // A legacy record's agent and MCP reads go through the execution-profile acquisition: a host defect here.
     const defect = await rejection(
@@ -593,14 +653,13 @@ describe("a provider package's read-only metadata session", () => {
     );
 
     // An agent credential, which a package's open does not receive (clause C-109).
-    for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
-      const hooks = record(MAIN);
+    // On either capacity class.
+    for (const [id, credential] of [MAIN, ONE].flatMap((id) =>
+      [{ agentUser: "agent" }, { agentPassword: randomUUID() }].map((credential) => [id, credential] as const),
+    )) {
+      const hooks = record(id);
       const error = await rejection(
-        getOrCreateReadOnlyMetadataSession(
-          connectionOf(MAIN, { id: "conn-agent", ...credential }),
-          engineOf(MAIN),
-          ADMIN,
-        ),
+        getOrCreateReadOnlyMetadataSession(connectionOf(id, { id: "conn-agent", ...credential }), engineOf(id), ADMIN),
       );
       expect(error).toBeInstanceOf(StudioProfileRefusal);
       expect(errorOutcome(error)).toBe("not-sent");

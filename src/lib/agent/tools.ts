@@ -3001,8 +3001,8 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * statement-sending run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
- * `inspect_schema` reads, opened under the read-only policy that sends no statement, never the tree routes' except on a
- * connection that serves one session (clause C-66). A failed open is answered by the record (`answers`): Studio's
+ * `inspect_schema` reads, opened under the read-only policy that sends no statement, never the tree routes' (clause
+ * C-66). A failed open is answered by the record (`answers`): Studio's
  * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
  * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
  * is unavailable and the plan run goes on as on a legacy engine it could not reach. The target records every value the
@@ -4115,7 +4115,7 @@ async function runCuratedRead(
  *
  * Any other record, a provider package's engine: its read-only metadata session, opened through the record under the
  * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
- * health routes read except on a connection that serves one session (clause C-66), after the host core's boot order is
+ * health routes read (clause C-66), after the host core's boot order is
  * read and a connection that names an agent credential is refused by name (`refusePackageAgentCredential`), so no
  * package open precedes either. A failed open is answered by the record (`answers`), so the reading is refused before
  * its call is sent.

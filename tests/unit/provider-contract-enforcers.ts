@@ -2967,17 +2967,23 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/isolated/factory-package-read-only-session.test.ts": [
         "a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own",
         "a package's read-only metadata session opens through its package under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, and leaves with a removal and the caches' close",
+        "a one-session package's agent and MCP reads that send no statement run on a read-only metadata session of their own, opened under the read-only policy beside its editor's session",
+        "a refinement a one-session package answers on its read-only metadata session withdraws the calls it names on that session only, and its editor's session keeps them",
       ],
       "tests/isolated/agent-package-engine-drive.test.ts": [
         "an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own",
         "a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds on its package's read-only metadata session, reading what the package answers there",
         "the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name",
+        "a plan-mode run on a one-session package engine grounds on its read-only metadata session, never the editor's",
+        "the operations workflow on a one-session package engine reads its granted readings on its read-only metadata session, never the editor's",
       ],
       "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
         "inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there",
+        "inspect_schema on a one-session package engine reads the tree its package answers under readOnly, not the editor's",
       ],
       "tests/api/db/monitoring-package-engine.test.ts": [
         "monitoring, health, pool statistics, maintenance and its preview answer a package engine through its package, each refused by the session's offer where it offers none",
+        "the editor's monitoring panel on a one-session package engine stays on the editor's session",
       ],
       "tests/isolated/factory-package-engines.test.ts": [
         "a package engine's metadata session opens once per key through its package, beside its editor session",

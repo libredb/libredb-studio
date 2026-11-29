@@ -196,7 +196,7 @@ export async function readOnlyStatementSession(
  * opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
  * (`entryMonitoringTarget`) of that one entry, so agent mode's grounding walk and its curated readings, and MCP's
  * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
- * never on the editor's except on a connection that serves one session. `wait` is a caller's own wait for the open,
+ * never on the editor's, on a connection of either session capacity class. `wait` is a caller's own wait for the open,
  * handed to the factory as it is.
  */
 export async function readOnlyMetadataSession(
