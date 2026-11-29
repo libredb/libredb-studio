@@ -1,124 +1,53 @@
 /**
- * Which files each MQTT seam guard holds, in one place.
+ * Which files the Sparkplug B seam guard holds, in one place.
  *
- * The shape is `tests/helpers/grpc-seam-holdings.ts`, which solved the same problem for the three
- * gRPC providers: one guard is the repository-wide default and every other provider's guard reads
- * its own row from here, so "the files one guard holds" and "the files the default guard skips"
- * are the same list by construction. Its header states the rule this file inherits: a new provider
- * adds its row here and edits no other provider's guard.
+ * Sparkplug B reaches a broker through a session of its own, and its guard proves that session writes only the packets
+ * its encoder produces, an encoder with no function that writes a PUBLISH (SP-S1).
+ * The shape is `tests/helpers/grpc-seam-holdings.ts`: a guard reads its own row from here, so "the files one guard
+ * holds" and "the files another guard skips" are the same list by construction, and a new provider adds its row here
+ * and edits no other provider's guard.
  *
- * WHY THIS FILE EXISTS, stated honestly, because an earlier version of this note had it wrong.
+ * A provider whose outbound guard sweeps its own directory in its own suite, and reads nothing from this record, has
+ * no row here: its guard moves with it, and this record names no file of it.
  *
- * `tests/unit/db/mqtt/outbound.test.ts` builds the directory it sweeps by hand:
- *
- *     const dir = path.join(import.meta.dir, "..", "..", "..", "..",
- *                           "src", "lib", "db", "providers", "keyvalue", "mqtt");
- *
- * The first claim made about that line was that moving the transport to `src/lib/db/mqtt/` would
- * leave the sweep pointing at a directory that no longer holds it, so the test would stay green
- * while guarding nothing. THAT CLAIM WAS WRONG, and it was wrong in the direction that matters:
- * it overstated the danger. MEASURED on 2026-10-13 by copying the eight files of the current
- * directory, removing the four the move would take (`session.ts`, `valve.ts`, `encoder.ts`,
- * `constants.ts`) and running the test's own sweep logic against both layouts:
- *
- * | layout | `files.length > 4` | `.write(` sites, expected 1 | `session.ts` read |
- * |---|---|---|---|
- * | today, eight files | passes | 1, passes | guarded line found |
- * | after the move, four files | FAILS (4) | FAILS (0) | THROWS ENOENT |
- *
- * So the test fails loudly, from three assertions at once. It does not fail silently.
- *
- * The real reason to hold the paths in a record is narrower, and it is about ownership rather than
- * safety: the hard-coded path lives in `outbound.test.ts`, which belongs to the shipped `mqtt`
- * provider. Without this file, every future MQTT provider has to edit that shared test to widen
- * the sweep, and two providers doing it in the same week conflict in it. With this file, the sweep
- * reads its directories from one record, and a second MQTT provider adds a row and touches nothing
- * of `mqtt`'s. That also keeps the preparatory pull request's promise literally true: what changes
- * in `mqtt`'s test is where it reads its paths from, and nothing about what the product does.
- *
- * One thing worth copying from `outbound.test.ts` rather than reinventing: it strips comments
- * before counting `.write(`, so a doc comment naming the rule is not mistaken for a call site.
- * Three separate scans in this project have since produced wrong numbers by counting prose as
- * code, so the stripping is a load-bearing detail, not a nicety.
- *
- * NOT YET ADOPTED. `outbound.test.ts` still builds its directory by hand; pointing it at this
- * record means editing a file that belongs to the shipped `mqtt` provider, which is a shared file
- * under the ordering rule. This record and its test stand on their own until that edit is
- * scheduled: the test already holds the record equal to what the current guard sweeps, so the
- * two cannot drift apart while they wait.
+ * One thing worth keeping from such a guard rather than reinventing: it strips comments before counting `.write(`, so
+ * a doc comment naming the rule is not mistaken for a call site. Three separate scans in this project have produced
+ * wrong numbers by counting prose as code, so the stripping is a load-bearing detail, not a nicety.
  */
 
-/** One MQTT seam guard's share of the repository. */
+/** One seam guard's share of the repository. */
 export interface MqttSeamHolding {
-  /**
-   * Files this row's own guard holds. The default guard skips them, exactly as the gRPC rows do.
-   * Empty for the row whose guard IS the repository-wide default.
-   */
+  /** Files this row's own guard holds, which a default guard skips, exactly as the gRPC rows do. */
   readonly held: readonly RegExp[];
   /**
    * The directories whose top-level `.ts` files the outbound sweep reads for `.write(`.
    *
-   * A list rather than a single path, because after the transport is extracted the guarded write
-   * lives in one directory and the provider's own modules in another, and the sweep has to cover
-   * both or it stops being a proof. Relative to the repository root.
+   * A list rather than a single path, so a row whose guarded write lives in one directory and its provider's own
+   * modules in another sweeps both. Relative to the repository root.
    */
   readonly sweptDirectories: readonly string[];
-  /**
-   * How many `.write(` call sites the swept directories may hold in total, comments stripped.
-   *
-   * One today: the guarded write in the transport's `session.ts`. A row that declares more than
-   * one has to say which file each site is in, in `guardedWriteSites`.
-   */
+  /** How many `.write(` call sites the swept directories may hold in total, comments stripped. */
   readonly allowedWriteSites: number;
   /**
    * Each permitted write site as `<path>`, so the count above cannot be satisfied by a write
    * somewhere else. The sweep checks the count AND that every site sits in one of these files.
    */
   readonly guardedWriteSites: readonly string[];
-  /** The source files of this row that import the shared MQTT transport, held exactly. */
+  /** The source files of this row that import a shared transport, held exactly. */
   readonly transportImporters: readonly string[];
-  /** The provider directory this row's own checks read; absent for the transport row. */
+  /** The provider directory this row's own checks read. */
   readonly providerDirectory?: string;
 }
 
 /**
- * The rows as they stand BEFORE the transport is extracted, so the record can be adopted without
- * waiting for the move: `mqtt`'s row describes today's single directory, and the transport row is
- * present but empty until the preparatory pull request fills it.
- *
- * After the move, `transport.sweptDirectories` becomes `["src/lib/db/mqtt"]`, its
- * `guardedWriteSites` becomes `["src/lib/db/mqtt/session.ts"]`, and `mqtt`'s row keeps its own
- * directory with `allowedWriteSites: 0`. A new MQTT provider's row looks like `sparkplug`'s below.
- *
- * A row's `sweptDirectories` names only directories that EXIST. The first draft of this record had
- * `sparkplug` naming its directory before the family was created, and the test below caught it:
- * a sweep over a directory that is not there throws rather than guarding anything.
+ * The rows. A row's `sweptDirectories` names only directories that EXIST. The first draft of this record had
+ * `sparkplug` naming its directory before the family was created, and the test below caught it: a sweep over a
+ * directory that is not there throws rather than guarding anything.
  */
 export const MQTT_SEAM_HOLDINGS: Readonly<Record<string, MqttSeamHolding>> = Object.freeze({
-  transport: {
-    held: [/^src\/lib\/db\/mqtt\//, /^tests\/unit\/db\/mqtt\/transport\//, /^tests\/helpers\/mqtt-/],
-    // Empty until the extraction lands; `mqtt`'s row carries the guarded write today.
-    sweptDirectories: [],
-    allowedWriteSites: 0,
-    guardedWriteSites: [],
-    transportImporters: [],
-  },
-  mqtt: {
-    held: [],
-    sweptDirectories: ["src/lib/db/providers/keyvalue/mqtt"],
-    allowedWriteSites: 1,
-    guardedWriteSites: ["src/lib/db/providers/keyvalue/mqtt/session.ts"],
-    transportImporters: [],
-    providerDirectory: "src/lib/db/providers/keyvalue/mqtt",
-  },
   /**
-   * The Sparkplug row, which is what this file is for. It declares no write site at all: the
-   * provider reaches a broker only through the shared transport, so a `.write(` anywhere under its
-   * directory is the thing the guard exists to catch (SP-S1).
-   *
-   * Its directory is written as it will be, under the industrial family. The directory is not
-   * created by this session: the family is born when the OPC UA pull request merges (K-01), and
-   * this row is inert until a path matches it.
+   * The Sparkplug row. It once declared no write site at all, while the provider was to reach a broker only through a
+   * shared transport, so a `.write(` anywhere under its directory was the thing the guard existed to catch (SP-S1).
    */
   sparkplug: {
     held: [
@@ -171,7 +100,7 @@ export function allSweptDirectories(): readonly string[] {
   return Object.freeze([...seen].sort());
 }
 
-/** Every `.write(` site the repository permits behind the MQTT seam, across all rows. */
+/** Every `.write(` site the repository permits behind the seam, across all rows. */
 export function allGuardedWriteSites(): readonly string[] {
   const seen = new Set<string>();
   for (const holding of Object.values(MQTT_SEAM_HOLDINGS)) {

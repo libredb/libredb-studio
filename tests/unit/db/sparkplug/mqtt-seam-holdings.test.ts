@@ -87,7 +87,7 @@ describe("the record describes today's repository, not a wish", () => {
     /*
      * THIS ASSERTION USED TO EQUATE THE TWO, AND THAT WAS ONLY TRUE BY ACCIDENT. It read
      * `allGuardedWriteSites().length === sum(allowedWriteSites)`, which holds exactly while every
-     * writing file has exactly one write in it. The shipped `mqtt` session happens to, so nothing
+     * writing file has exactly one write in it. The only row that existed then had one, so nothing
      * failed; `session.ts` here has five writes in one file and the old equation broke. The equation
      * was never the invariant, it was a coincidence of the only row that existed.
      *
@@ -116,11 +116,9 @@ describe("the rows carve the repository up without overlapping", () => {
     // NOBODY. Deleting a pattern from the sparkplug row passed every test. The expected row is
     // named per path now, so both directions fail loudly.
     const expected: ReadonlyArray<readonly [string, string | null]> = [
-      ["src/lib/db/mqtt/session.ts", "transport"],
-      ["tests/unit/db/mqtt/transport/outbound.test.ts", "transport"],
-      ["tests/helpers/mqtt-seam-holdings.ts", "transport"],
-      // `mqtt`'s own files are held by NOBODY on purpose: its guard is the default one.
-      ["src/lib/db/providers/keyvalue/mqtt/session.ts", null],
+      // A sibling directory of the same family, and this record itself, are held by NOBODY.
+      ["src/lib/db/providers/industrial/acme/session.ts", null],
+      ["tests/helpers/mqtt-seam-holdings.ts", null],
       ["src/lib/db/providers/industrial/sparkplug/decode.ts", "sparkplug"],
       ["tests/unit/db/sparkplug/values.test.ts", "sparkplug"],
       ["tests/live/sparkplug-live-check.ts", "sparkplug"],
@@ -133,11 +131,6 @@ describe("the rows carve the repository up without overlapping", () => {
         path,
       ).toEqual(row === null ? [] : [row]);
     }
-  });
-
-  test("the mqtt row holds nothing, so the default guard covers it", () => {
-    expect(MQTT_SEAM_HOLDINGS.mqtt.held).toHaveLength(0);
-    expect(heldByAnotherMqttGuard("src/lib/db/providers/keyvalue/mqtt/session.ts")).toBe(false);
   });
 
   test("the sparkplug row permits writes in ONE file, and names which", () => {
