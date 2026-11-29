@@ -1,7 +1,9 @@
 // The child's request handlers: each reads its params at the edge, then calls the provider layer as the route it
 // mirrors does (part 1, "The backend interface"). A provider-reaching step runs inside `answeringFor`, so its failure is
 // answered with the connection's scrub, as the routes answer it: withheld when its text holds a credential of the
-// connection, with its SQLSTATE otherwise.
+// connection, with its SQLSTATE otherwise. A failure of a provider package's call inside that step (its open, execute,
+// cancel or tree read) is first answered as the routes answer it (`failedAs`), so it reaches the host as the error of
+// the kind the package raised, not-sent for an open, in the words its record grants, and is logged once.
 // The factory functions arrive as one parameter object, which main.ts fills with the real ones and the unit leg with
 // fakes, so this module value-imports neither src/lib/db/factory.ts nor src/lib/api/test-connection.ts itself.
 // Every engine the backend serves, a legacy one and an admitted provider package's alike, is opened through the
@@ -11,8 +13,15 @@ import { type CancellationToken, ErrorCodes, type MessageConnection, ResponseErr
 import { assertEditorFieldsOffered } from "@/lib/api/editor-provider";
 import { cancelEditorRun, checkEditorQuery, openWithinBudget, runEditorQuery } from "@/lib/api/editor-query";
 import { databaseErrorBody, internalErrorBody, withWithheldText } from "@/lib/api/error-body";
-import { objectTree } from "@/lib/api/object-tree";
-import { entryConsoleTarget, entryTreeTarget, providerConsoleTarget } from "@/lib/api/session-target";
+import { type ObjectTree, objectTree } from "@/lib/api/object-tree";
+import { type PackageCall, packageFailureAnswer } from "@/lib/api/package-errors";
+import {
+  entryConsoleTarget,
+  entryTreeTarget,
+  type ObjectRead,
+  providerConsoleTarget,
+  recordingRaised,
+} from "@/lib/api/session-target";
 import { pageOptionError } from "@/lib/api/page-probe";
 import { gateRun, type RunGateAnswerBody, type RunGateRequest } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-token";
@@ -38,6 +47,7 @@ import {
   servedPackage,
 } from "@/lib/db/server-catalog";
 import type {
+  CachedSession,
   clearProviderCache,
   enabledProviderTypes,
   getOrCreateEditorSession,
@@ -60,6 +70,7 @@ import type {
 } from "@/lib/db/types";
 import { noGrammarDefect } from "@/lib/editor/statement-analysis";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
+import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { generateTableQuery } from "@/lib/query-generators";
@@ -119,8 +130,12 @@ export interface BackendRuntime {
 export const TEST_ROUTE = "vscode/connection/test";
 /** The route label a failed cancel of a run is logged under. */
 export const RUN_ROUTE = "vscode/query/run";
-/** The label a failure after a cancel stopped waiting is logged under. */
+/** The route label a cancel's failures, and a failure after a cancel stopped waiting, are logged under. */
 const CANCEL_ROUTE = "vscode/query/cancel";
+/** The route label a failure of connection/open's open is logged under. */
+const OPEN_ROUTE = "vscode/connection/open";
+/** The route label a failure of query/target's open is logged under. */
+const TARGET_ROUTE = "vscode/query/target";
 
 /** The user the run gate's advisory warning names for this child: it serves one VS Code window and has no login. */
 export const RUN_CONFIRMATION_USER = "vscode-extension";
@@ -318,7 +333,8 @@ async function underCancellation<T>(token: CancellationToken, read: (signal: Abo
  * Runs `work`, a handler's provider-reaching step on `connection`, and answers every failure of it as `toResponseError`
  * answers it with the connection's scrub (core's scrub, `providerTextScrub(connection, "any")`): the error's own status,
  * code, kind, outcome and retryable, with its texts replaced when they hold a credential of the connection and its
- * SQLSTATE beside them when they do not. A `ResponseError` of the child's own is rethrown as it is.
+ * SQLSTATE beside them when they do not. A `ResponseError` of the child's own is rethrown as it is. A provider
+ * package's failure reaches it already answered by `failedAs`, as the routes answer it before `createErrorResponse`.
  */
 async function answeringFor<T>(connection: DatabaseConnection, work: () => Promise<T>): Promise<T> {
   try {
@@ -388,7 +404,51 @@ export function createHandlers(
   // clause C-66). The record's connection is the one the editor opens before its per-run catalog scope.
   const treeEntryOf = (record: OpenRecord) =>
     factory.getOrCreateMetadataSession(record.connection, engineOf(record), record.posture);
-  const treeTargetOf = async (record: OpenRecord) => entryTreeTarget(await treeEntryOf(record), record.connection);
+  /**
+   * Answers `error`, a failure of the `call` of an open record's engine, as the routes answer it (`packageFailureAnswer`
+   * in src/lib/api/package-errors.ts; docs/providers/CONTRACT.md, clauses C-112 and E-9): a legacy record's failure and
+   * Studio's own as raised; a provider package's logged once under `route`, its words through the connection's scrub,
+   * and answered as a fresh error of the kind it raised as data or else as Studio's answer of the call, not-sent for an
+   * open, in Studio's sentence naming its code where no register row grants the engine its own words. `answeringFor`
+   * then answers the error it throws, which carries no log line of its own.
+   */
+  const failedAs =
+    (record: OpenRecord, call: PackageCall, route: string) =>
+    (error: unknown): never => {
+      throw packageFailureAnswer(engineOf(record), call, error, providerTextScrub(record.connection, "any"), route);
+    };
+  // The tree calls' session of an open record, a failure of its open answered as the open's.
+  const openTreeEntry = (record: OpenRecord, route: string) =>
+    treeEntryOf(record).catch(failedAs(record, "open", route));
+  /**
+   * `read` on the object tree of `entry`, the tree calls' session of an open record, as the object routes read it
+   * (`readRun` in src/lib/api/object-route.ts): a value the session's own tree function raised (`recordingRaised`) or a
+   * host defect, whose refusals name whose defect it is, is answered as the tree read's (`failedAs`); any other
+   * failure, such as the host core's own timeout or cancel, is Studio's own and answered as raised.
+   */
+  const readTree = async <T>(
+    record: OpenRecord,
+    entry: CachedSession,
+    signal: AbortSignal,
+    route: string,
+    read: (tree: ObjectTree) => Promise<T>,
+  ): Promise<T> => {
+    const raised = new Map<unknown, ObjectRead>();
+    const target = recordingRaised(entryTreeTarget(entry, record.connection), raised);
+    try {
+      return await read(objectTree(target, signal, route));
+    } catch (error) {
+      if (raised.has(error) || error instanceof HostDefectError) failedAs(record, "tree read", route)(error);
+      throw error;
+    }
+  };
+  // `read` on the tree of an open record's metadata session, opened first.
+  const treeOf = async <T>(
+    record: OpenRecord,
+    signal: AbortSignal,
+    route: string,
+    read: (tree: ObjectTree) => Promise<T>,
+  ): Promise<T> => readTree(record, await openTreeEntry(record, route), signal, route, read);
   // How the provider's sentences in a tree answer reach the host, as the object routes answer them: through the
   // connection's scrub, by the engine record's grant of its own words (`providerSentence`), under the method's name.
   const treeWords = (record: OpenRecord, route: string): ProviderWords => ({
@@ -471,7 +531,7 @@ export function createHandlers(
             await factory.removeProvider(id);
           }
           const engine = engineOf(record);
-          await editorEntryOf(record);
+          await editorEntryOf(record).catch(failedAs(record, "open", OPEN_ROUTE));
           registry.set(record);
           const { capabilities, labels } = await declarationsOf(record.connection, engine, () =>
             factory.getOrCreateProvider(record.connection, {}, record.posture),
@@ -508,7 +568,7 @@ export function createHandlers(
       const record = openRecord(connectionId);
       return await underCancellation(token, (signal) =>
         answeringFor(record.connection, async () =>
-          objectTree(await treeTargetOf(record), signal, METHODS.listContainers).listContainers(path),
+          treeOf(record, signal, METHODS.listContainers, (tree) => tree.listContainers(path)),
         ),
       );
     },
@@ -523,7 +583,7 @@ export function createHandlers(
         answeringFor(record.connection, async () =>
           scrubKindCounts(
             treeWords(record, METHODS.countObjects),
-            await objectTree(await treeTargetOf(record), signal, METHODS.countObjects).countObjects(container),
+            await treeOf(record, signal, METHODS.countObjects, (tree) => tree.countObjects(container)),
           ),
         ),
       );
@@ -536,7 +596,7 @@ export function createHandlers(
       const record = openRecord(connectionId);
       return await underCancellation(token, (signal) =>
         answeringFor(record.connection, async () =>
-          objectTree(await treeTargetOf(record), signal, METHODS.listObjects).listObjects(container, kind),
+          treeOf(record, signal, METHODS.listObjects, (tree) => tree.listObjects(container, kind)),
         ),
       );
     },
@@ -552,7 +612,7 @@ export function createHandlers(
         answeringFor(record.connection, async () =>
           scrubObjectDetail(
             treeWords(record, METHODS.describeObject),
-            await objectTree(await treeTargetOf(record), signal, METHODS.describeObject).describeObject(path, kind),
+            await treeOf(record, signal, METHODS.describeObject, (tree) => tree.describeObject(path, kind)),
           ),
         ),
       );
@@ -610,7 +670,8 @@ export function createHandlers(
           // The open waits within the engine's connect budget its record states, as the query route's does: the call
           // stops waiting when the wait ends, and the open goes on for the next call. A run scoped to a catalog, which
           // only a record offering catalog sessions reaches, scopes the editor's legacy provider; every other run
-          // reads the editor's session of any record.
+          // reads the editor's session of any record. A failure of the open is the open's, and any failure of the run
+          // the execute's, as the query route answers them.
           const target = await openWithinBudget(controller.signal, packageConnectBudget(engine), async (wait) =>
             catalog === undefined
               ? entryConsoleTarget(await editorEntryOf(record, wait), record.connection)
@@ -620,7 +681,7 @@ export function createHandlers(
                     catalog,
                   ),
                 ),
-          );
+          ).catch(failedAs(record, "open", RUN_ROUTE));
           const { body, resultSetCount } = await runEditorQuery(target, {
             statement,
             options,
@@ -628,7 +689,7 @@ export function createHandlers(
             signal: controller.signal,
             route: RUN_ROUTE,
             scrub: providerTextScrub(record.connection, "any"),
-          });
+          }).catch(failedAs(record, "execute", RUN_ROUTE));
           return {
             ...body,
             ...(resultSetCount > 1 && { resultSetCount }),
@@ -653,14 +714,18 @@ export function createHandlers(
       if (token.isCancellationRequested) controller.abort();
       try {
         return await answeringFor(record.connection, async () => {
+          // A failure of the open is the open's, and any failure of the cancel the cancel's, as the cancel route answers
+          // them.
           const target = await openWithinBudget(
             controller.signal,
             packageConnectBudget(engineOf(record)),
             async (wait) => entryConsoleTarget(await editorEntryOf(record, wait), record.connection),
-          );
+          ).catch(failedAs(record, "open", CANCEL_ROUTE));
           // Through the provider host core's cancel call on the session, bounded by its cleanup deadline and the
           // request's signal.
-          const answer = await cancelEditorRun(target, queryId, controller.signal, CANCEL_ROUTE);
+          const answer = await cancelEditorRun(target, queryId, controller.signal, CANCEL_ROUTE).catch(
+            failedAs(record, "cancel", CANCEL_ROUTE),
+          );
           if (!answer.offered) {
             throw refusal(400, "CANCEL_UNSUPPORTED", "Query cancellation is not supported for this database type");
           }
@@ -700,14 +765,19 @@ export function createHandlers(
       return await underCancellation(token, (signal) =>
         answeringFor(record.connection, async () => {
           const engine = engineOf(record);
-          const entry = await treeEntryOf(record);
+          const entry = await openTreeEntry(record, METHODS.selectStatement);
           const { capabilities } = await declarationsOf(record.connection, engine, () =>
             factory.getOrCreateMetadataProvider(record.connection, {}, record.posture),
           );
           let columns: readonly ColumnSchema[] | undefined;
           if (capabilities.previewProjection !== undefined && kindHasColumns(findKind(capabilities, object.kind))) {
-            const tree = objectTree(entryTreeTarget(entry, record.connection), signal, METHODS.selectStatement);
-            columns = (await tree.describeObject(object.path, object.kind)).columns;
+            columns = await readTree(
+              record,
+              entry,
+              signal,
+              METHODS.selectStatement,
+              async (tree) => (await tree.describeObject(object.path, object.kind)).columns,
+            );
           }
           try {
             return {
@@ -742,7 +812,7 @@ export function createHandlers(
       // As handleObjectRequest (src/lib/api/object-route.ts) resolves it: the cached session, or a new one opened from
       // the record after the idle sweep closed the old one.
       const { capabilities } = await answeringFor(record.connection, async () => {
-        await editorEntryOf(record);
+        await editorEntryOf(record).catch(failedAs(record, "open", TARGET_ROUTE));
         return declarationsOf(record.connection, engine, () =>
           factory.getOrCreateProvider(record.connection, {}, record.posture),
         );

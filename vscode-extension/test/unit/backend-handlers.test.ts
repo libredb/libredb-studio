@@ -120,7 +120,12 @@ import {
 } from "../fakes/provider";
 import { TEST_PASSWORD } from "../fakes/credentials";
 import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
-import { PLANTED_CONTAINER, writePlantedPackages } from "../fakes/planted-package";
+import {
+  PLANTED_CONTAINER,
+  PLANTED_FAILURE_CUES,
+  PLANTED_FAILURE_WORDS,
+  writePlantedPackages,
+} from "../fakes/planted-package";
 
 const WIRE = {
   id: "c1",
@@ -2942,6 +2947,14 @@ describe("a provider package's engine", () => {
     // A neutral word other than COMMIT, so the answer is the record's and no table's.
     commitKeyword: "SETTLE",
   };
+  // A second package, which offers console.cancel, for the answers of a package's failures.
+  const failing = {
+    name: "acme-handlers-failing",
+    engine: "acmehandlersfailing",
+    displayName: "Acme Handlers Failing",
+    commitKeyword: "SETTLE",
+    offersCancel: true,
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -2950,7 +2963,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted]);
+    writePlantedPackages(scratch, [planted, failing]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -2966,7 +2979,7 @@ describe("a provider package's engine", () => {
   });
 
   /** The handlers over the real factory's openers, the editor's open recorded by its connection's type. */
-  function realHandlers() {
+  function realHandlers(registry: ConnectionRegistry = new ConnectionRegistry()) {
     const factory: BackendFactory = {
       getOrCreateEditorSession: (...args) => {
         editorOpens.push(args[0].type);
@@ -2980,18 +2993,18 @@ describe("a provider package's engine", () => {
       enabledProviderTypes,
       testConnection,
     };
-    return createHandlers(factory, RUNTIME);
+    return createHandlers(factory, RUNTIME, registry);
   }
 
-  /** A connection of the planted engine, its own id and a password generated at run time. */
-  function plantedWire(id: string) {
+  /** A connection of the planted engine, or of `type`, its own id, `user` and a password generated at run time. */
+  function plantedWire(id: string, type: string = planted.engine, user = "app") {
     return {
       id,
       name: "Planted",
-      type: planted.engine,
+      type,
       host: "acme.example",
       port: 7000,
-      user: "app",
+      user,
       password: crypto.randomUUID(),
       // Absolute: a record with no register row is granted the restrictive file rule, so the extension's own path check
       // applies.
@@ -3131,5 +3144,125 @@ describe("a provider package's engine", () => {
       .selectStatement({ connectionId: "p-target", object }, idle)
       .catch((error: unknown) => (error as Error).message);
     assert.deepEqual(answered, expected);
+  });
+
+  /** What the query route answers for a package's failure of `call` whose words no register row grants. */
+  function routeSentence(call: string, code: string): string {
+    return `The provider package's ${call} failed (${code}); the server's log holds its words.`;
+  }
+
+  /**
+   * Asserts `call` rejects with the answer the routes give a package's failure (`packageFailureAnswer`): `message`,
+   * the data's `code` and `outcome`, none of the package's own words, and one log line naming the package's `logged`
+   * call.
+   */
+  async function packageAnswer(
+    call: () => Promise<unknown>,
+    expected: { message: string; code: string; outcome?: "not-sent" },
+    logged: string,
+  ): Promise<void> {
+    const lines: string[] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+    try {
+      await assert.rejects(call(), (failure) => {
+        assert.ok(failure instanceof ResponseError, `expected a ResponseError, got ${String(failure)}`);
+        const data = failure.data as BackendErrorData;
+        assert.deepEqual(
+          { message: failure.message, code: data.code, ...(data.outcome === "not-sent" && { outcome: data.outcome }) },
+          expected,
+        );
+        assert.equal(JSON.stringify(failure.toJson()).includes(PLANTED_FAILURE_WORDS), false);
+        return true;
+      });
+    } finally {
+      console.error = error;
+    }
+    assert.equal(
+      lines.filter((line) => line.includes(`A provider package's ${logged} failed`)).length,
+      1,
+      lines.join("\n"),
+    );
+  }
+
+  it("every call's open answers a package's open failure as the routes do: its kind's class or a connection error, not-sent, in Studio's sentence, logged once", async () => {
+    const cases = [
+      { cue: PLANTED_FAILURE_CUES.kind, code: "AUTH_ERROR", sentence: routeSentence("open", "AUTH_ERROR") },
+      { cue: PLANTED_FAILURE_CUES.plain, code: "CONNECTION_ERROR", sentence: routeSentence("open", "INTERNAL_ERROR") },
+    ];
+    for (const { cue, code, sentence } of cases) {
+      const expected = { message: sentence, code, outcome: "not-sent" as const };
+      const connection = plantedWire(`f-open-${cue}`, failing.engine, cue);
+      // The record stored as a past open stored it, so each call after connection/open reaches its own open.
+      const registry = new ConnectionRegistry();
+      registry.set({
+        connection: { ...connection, createdAt: new Date(connection.createdAt) } as never,
+        posture: POSTURE,
+      });
+      const handlers = realHandlers(registry);
+      const connectionId = connection.id;
+      const calls: (() => Promise<unknown>)[] = [
+        () => handlers.openConnection({ connection, posture: POSTURE }),
+        () => handlers.listContainers({ connectionId }, idle),
+        () => handlers.countObjects({ connectionId, container: [PLANTED_CONTAINER] }, idle),
+        () => handlers.listObjects({ connectionId, container: [PLANTED_CONTAINER], kind: "item" }, idle),
+        () => handlers.describeObject({ connectionId, path: [PLANTED_CONTAINER, "thing"], kind: "item" }, idle),
+        () => handlers.runQuery({ connectionId, queryId: "q-open", statement: "SELECT 1" }, idle),
+        () => handlers.cancelQuery({ connectionId, queryId: "q-open" }, idle),
+        () =>
+          handlers.selectStatement(
+            { connectionId, object: { path: [PLANTED_CONTAINER, "thing"], name: "thing", kind: "item" } },
+            idle,
+          ),
+        () => handlers.runTarget({ connectionId, text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 }),
+      ];
+      for (const call of calls) {
+        // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each one's log line is its own.
+        await packageAnswer(call, expected, "open");
+      }
+    }
+  });
+
+  it("query/run, query/cancel and the tree calls answer a package's failure as the routes do, in Studio's sentence where no row grants its words, logged once", async () => {
+    const handlers = realHandlers();
+    const connectionId = "f-calls";
+    await handlers.openConnection({ connection: plantedWire(connectionId, failing.engine), posture: POSTURE });
+    for (const [cue, code] of [
+      [PLANTED_FAILURE_CUES.kind, "QUERY_ERROR"],
+      [PLANTED_FAILURE_CUES.plain, "INTERNAL_ERROR"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each one's log line is its own.
+      await packageAnswer(
+        () => handlers.runQuery({ connectionId, queryId: "q-run", statement: cue }, idle),
+        { message: routeSentence("execute", code), code },
+        "execute",
+      );
+    }
+    for (const [cue, code] of [
+      [PLANTED_FAILURE_CUES.kind, "CONNECTION_ERROR"],
+      [PLANTED_FAILURE_CUES.plain, "INTERNAL_ERROR"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each one's log line is its own.
+      await packageAnswer(
+        () => handlers.cancelQuery({ connectionId, queryId: cue }, idle),
+        { message: routeSentence("cancel", code), code },
+        "cancel",
+      );
+    }
+    for (const [cue, code] of [
+      [PLANTED_FAILURE_CUES.kind, "PERMISSION_DENIED"],
+      [PLANTED_FAILURE_CUES.plain, "INTERNAL_ERROR"],
+    ] as const) {
+      const reads: (() => Promise<unknown>)[] = [
+        () => handlers.listContainers({ connectionId, parent: [cue] }, idle),
+        () => handlers.countObjects({ connectionId, container: [cue] }, idle),
+        () => handlers.listObjects({ connectionId, container: [cue], kind: "item" }, idle),
+        () => handlers.describeObject({ connectionId, path: [cue, "thing"], kind: "item" }, idle),
+      ];
+      for (const read of reads) {
+        // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each one's log line is its own.
+        await packageAnswer(read, { message: routeSentence("tree read", code), code }, "tree read");
+      }
+    }
   });
 });

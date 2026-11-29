@@ -3,9 +3,12 @@
 // package.json, its manifest and an entry that imports nothing, beside the lock Studio's own serializer writes, its
 // digest computed by Studio's own walk. The manifest is the SDK's minimal manifest, read by path and never copied, with
 // its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
-// the execute call. The entry answers by itself, with no hook a test sets, so a forked child admits it as the unit
-// leg's process does: every open answers a handle, every statement `PLANTED_ROWS` under `PLANTED_COLUMNS`, and every
-// tree request one container and one object of the one kind its model states.
+// the execute call, and `console.cancel` too where the package says so. The entry answers by itself, with no hook a test
+// sets, so a forked child admits it as the unit leg's process does: every open answers a handle, every statement
+// `PLANTED_ROWS` under `PLANTED_COLUMNS`, every tree request one container and one object of the one kind its model
+// states, and every cancel that the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
+// rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
+// with a plain `Error`.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
 // or the lock command's Bun-run scanner, so the unit and integration legs, which run under Node, have this one. The
 // import record of an entry that imports nothing is empty, which is what the lock command's scanner answers for it.
@@ -32,6 +35,8 @@ export interface PlantedPackage {
   readonly displayName: string;
   /** The keyword the engine's manifest declares for its commit, `editor.commitKeyword`. */
   readonly commitKeyword: string;
+  /** Whether the package offers `console.cancel`; absent, it does not. */
+  readonly offersCancel?: boolean;
 }
 
 /** The planted package's version. */
@@ -42,6 +47,24 @@ const PLANTED_COLUMNS = Object.freeze([{ name: "key" }, { name: "value", type: "
 
 /** The rows every planted statement answers. */
 export const PLANTED_ROWS = Object.freeze([Object.freeze(["alpha", "1"]), Object.freeze(["beta", "two"])]);
+
+/**
+ * The values that make a planted call reject, each read from the call's cue: the connection's `user` field for the
+ * open, the statement for an execute, the first segment of the parent, container or path for a tree read, and the run
+ * id for a cancel. `kind` rejects with the kind of `PLANTED_FAILURE_KINDS` raised as data, `plain` with a plain `Error`.
+ */
+export const PLANTED_FAILURE_CUES = Object.freeze({ kind: "planted-fail-kind", plain: "planted-fail-plain" });
+
+/** The kind each planted call raises as data on the `kind` cue. */
+const PLANTED_FAILURE_KINDS = Object.freeze({
+  open: "authentication",
+  execute: "query",
+  tree: "permission",
+  cancel: "connection",
+});
+
+/** The words every planted failure carries, the package's own, which a client receives only where a row grants them. */
+export const PLANTED_FAILURE_WORDS = "PLANTED PACKAGE OWN WORDS";
 
 /** The one container level and the one kind with columns a planted engine's tree states. */
 const OBJECT_MODEL = {
@@ -91,6 +114,7 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (engine as Record<string, unknown>).displayName = pkg.displayName;
   (manifest.compatibility[0] as Record<string, unknown>).engine = pkg.engine;
   (manifest.calls.objects as Record<string, unknown>).tree = "offered";
+  if (pkg.offersCancel === true) (manifest.calls.console as Record<string, unknown>).cancel = "offered";
   // An engine declares a monitoring panel only where the package offers `monitoring.panel`, which a planted one does not.
   (manifest.calls.monitoring as Record<string, unknown>).panel = "not-offered";
   const panels = (engine.facets as Record<string, Record<string, unknown>>).monitoring as Record<string, unknown>;
@@ -106,6 +130,27 @@ function entryOf(manifest: Record<string, unknown>): string {
     `const manifest = ${JSON.stringify(manifest)};`,
     `const columns = ${JSON.stringify(PLANTED_COLUMNS)};`,
     `const rows = ${JSON.stringify(PLANTED_ROWS)};`,
+    `const cues = ${JSON.stringify(PLANTED_FAILURE_CUES)};`,
+    `const kinds = ${JSON.stringify(PLANTED_FAILURE_KINDS)};`,
+    `const words = ${JSON.stringify(PLANTED_FAILURE_WORDS)};`,
+    // The record the SDK's providerError puts on its error, under the same registered symbol, since the entry imports
+    // nothing.
+    "function failure(cue, kind) {",
+    "  if (cue === cues.plain) return new Error(words);",
+    "  if (cue !== cues.kind) return undefined;",
+    "  const error = new Error(words);",
+    "  Object.defineProperty(error, Symbol.for('libredb.provider-error'), {",
+    "    value: Object.freeze({ kind }),",
+    "    enumerable: false,",
+    "    writable: false,",
+    "    configurable: false,",
+    "  });",
+    "  return error;",
+    "}",
+    "function answering(cue, kind, answer) {",
+    "  const failed = failure(cue, kind);",
+    "  return failed === undefined ? Promise.resolve(answer()) : Promise.reject(failed);",
+    "}",
     "function source() {",
     "  let at = 0;",
     "  return {",
@@ -133,13 +178,25 @@ function entryOf(manifest: Record<string, unknown>): string {
     "  }",
     "}",
     "const impl = {",
-    "  open: () => Promise.resolve({ handle: { session: 'planted' } }),",
+    "  open: (ctx) => answering(ctx.connection.user, kinds.open, () => ({ handle: { session: 'planted' } })),",
     "  close: () => Promise.resolve(),",
     "  health: () => Promise.resolve({}),",
     "  console: {",
-    "    execute: () => Promise.resolve({ results: [source()], warnings: [], executionTimeMs: 1, pageApplied: false }),",
+    "    execute: (_handle, request) =>",
+    "      answering(request.statement, kinds.execute, () => ({",
+    "        results: [source()],",
+    "        warnings: [],",
+    "        executionTimeMs: 1,",
+    "        pageApplied: false,",
+    "      })),",
+    ...((manifest.calls as Record<string, Record<string, unknown>>).console.cancel === "offered"
+      ? ["    cancel: (_handle, request) => answering(request.runId, kinds.cancel, () => ({ cancelled: false })),"]
+      : []),
     "  },",
-    "  objects: { tree: (_handle, request) => Promise.resolve(answerOf(request)) },",
+    "  objects: {",
+    "    tree: (_handle, request) =>",
+    "      answering((request.parent ?? request.container ?? request.path ?? [])[0], kinds.tree, () => answerOf(request)),",
+    "  },",
     "  maintenance: {},",
     "  monitoring: {},",
     "};",
