@@ -302,7 +302,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Prometheus | `prometheus` | Time series (PromQL over HTTP, read-only) | [providers/prometheus.md](./providers/prometheus.md) |
 | InfluxDB (InfluxQL) | `influxdb` | Time series (InfluxQL over HTTP, read-only) | [providers/influxdb.md](./providers/influxdb.md) |
 | InfluxDB 3 (SQL) | `influxdb3` | Time series (SQL, Apache DataFusion, read-only) | [providers/influxdb3.md](./providers/influxdb3.md) |
-| Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [providers/kafka.md](./providers/kafka.md) |
+| Apache Kafka | `kafka` | Stream (JSON read requests over the Kafka protocol, read-only) | [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md) |
 | RabbitMQ | `rabbitmq` | Stream (JSON stream read requests over AMQP 0-9-1, read-only) | [providers/rabbitmq.md](./providers/rabbitmq.md) |
 | etcd | `etcd` | Key-Value (etcdctl commands over gRPC) | [providers/etcd.md](./providers/etcd.md) |
 | Neo4j | `neo4j` | Graph (Cypher over Bolt, read-only) | [providers/neo4j.md](./providers/neo4j.md) |
@@ -313,13 +313,13 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | S3-compatible object storage | `s3` | Object storage (AWS CLI read commands over the S3 REST API, read-only) | [providers/s3.md](./providers/s3.md) |
 | Kubernetes | `kubernetes` | Platform (kubectl read commands over the API server's REST API, read-only) | [providers/kubernetes.md](./providers/kubernetes.md) |
 | BigQuery | `bigquery` | SQL (analytics, GoogleSQL over REST) | [providers/bigquery.md](./providers/bigquery.md) |
-| MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [providers/mqtt.md](./providers/mqtt.md) |
+| MQTT | `mqtt` | Key-Value (broker topics over MQTT, read-only) | [packages/provider-mqtt/docs/mqtt.md](../packages/provider-mqtt/docs/mqtt.md) |
 | OPC UA | `opcua` | Industrial (an address space over `opc.tcp`, read-only) | [providers/opcua.md](./providers/opcua.md) |
 | MTConnect | `mtconnect` | Industrial (an agent over HTTP, read-only) | [providers/mtconnect.md](./providers/mtconnect.md) |
 | Modbus | `modbus` | Industrial (a device or a gateway over TCP, read-only) | [providers/modbus.md](./providers/modbus.md) |
 | NETCONF | `netconf` | Network (a device's YANG datastores over NETCONF on SSH, read-only) | [providers/netconf.md](./providers/netconf.md) |
 | SNMP | `snmp` | Device (managed objects over UDP, read-only) | [providers/snmp.md](./providers/snmp.md) |
-| Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [providers/sparkplug.md](./providers/sparkplug.md) |
+| Sparkplug B | `sparkplug` | Industrial (one MQTT broker, read-only) | [packages/provider-sparkplug/docs/sparkplug.md](../packages/provider-sparkplug/docs/sparkplug.md) |
 | LibreDB | `libredb` | Embedded (key-value) | [providers/libredb.md](./providers/libredb.md) |
 
 ## Write reach
@@ -560,7 +560,7 @@ examples live in their prime docs:
 - **Redis** (plain command or `{command, args}`): [providers/redis.md](./providers/redis.md).
 - **Prometheus** (a PromQL expression): [providers/prometheus.md](./providers/prometheus.md).
 - **InfluxDB (InfluxQL)** (one read-only InfluxQL statement): [providers/influxdb.md](./providers/influxdb.md).
-- **Apache Kafka** (a JSON read request): [providers/kafka.md](./providers/kafka.md).
+- **Apache Kafka** (a JSON read request): [packages/provider-kafka/docs/kafka.md](../packages/provider-kafka/docs/kafka.md).
 - **RabbitMQ** (a JSON stream read request): [providers/rabbitmq.md](./providers/rabbitmq.md).
 - **etcd** (one etcdctl command): [providers/etcd.md](./providers/etcd.md).
 - **Neo4j** (one read-only Cypher statement): [providers/neo4j.md](./providers/neo4j.md).

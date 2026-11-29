@@ -29,7 +29,7 @@ until its engine moves into its own package, where it is rewritten from the pack
 | Apache Spark | `spark` | SQL (analytics) | `@grpc/grpc-js` (pure JavaScript, gRPC, the shared gRPC transport; Spark Connect with no Spark client library) and `apache-arrow` (the Arrow results) | SQL (Spark SQL) | [spark.md](./spark.md) |
 | Apache Cassandra | `cassandra` | SQL (wide-column) | `cassandra-driver` (pure JS) | SQL-shaped (CQL) | [cassandra.md](./cassandra.md) |
 | Prometheus | `prometheus` | Time series | none (HTTP: the Prometheus HTTP API, `/api/v1/*`) | PromQL | [prometheus.md](./prometheus.md) |
-| Apache Kafka | `kafka` | Stream | `@platformatic/kafka` (pure TypeScript) | JSON (a read request) | [kafka.md](./kafka.md) |
+| Apache Kafka | `kafka` | Stream | `@platformatic/kafka` (pure TypeScript) | JSON (a read request) | [kafka.md](../../packages/provider-kafka/docs/kafka.md) |
 | etcd | `etcd` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC) | etcdctl commands (a subset) | [etcd.md](./etcd.md) |
 | Oxia | `oxia` | Key-Value | `@grpc/grpc-js` (pure JavaScript, gRPC, the shared gRPC transport) | `oxia client` read commands (read-only) | [oxia.md](./oxia.md) |
 | Neo4j | `neo4j` | Graph | `neo4j-driver-lite` (pure JavaScript, Bolt) | Cypher (read-only) | [neo4j.md](./neo4j.md) |
@@ -40,14 +40,14 @@ until its engine moves into its own package, where it is rewritten from the pack
 | InfluxDB 3 (SQL) | `influxdb3` | Time series | none, HTTP over the shared `node:http(s)` transport | SQL (Apache DataFusion, read-only) | [influxdb3.md](./influxdb3.md) |
 | S3-compatible object storage | `s3` | Object storage | none, REST over the shared `node:http(s)` transport, signed by Studio's own SigV4 code; `hyparquet` for Parquet previews | AWS CLI read commands (a subset, read-only) | [s3.md](./s3.md) |
 | Kubernetes | `kubernetes` | Platform | none, HTTP over the shared `node:https` transport (the API server's REST API) | kubectl read commands (a subset) | [kubernetes.md](./kubernetes.md) |
-| MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](./mqtt.md) |
+| MQTT | `mqtt` | Key-Value (a broker's topic tree) | `mqtt-packet` (its parser only; the packets Studio sends are Studio's own) | None: no query console | [mqtt.md](../../packages/provider-mqtt/docs/mqtt.md) |
 | RabbitMQ | `rabbitmq` | Stream | none: the management HTTP API over the shared `node:http(s)` transport, and Studio's own read-only AMQP 0-9-1 client | A JSON stream read request | [rabbitmq.md](./rabbitmq.md) |
 | OPC UA | `opcua` | Industrial (address space) | `node-opcua-client` (pure JavaScript, `opc.tcp`) | JSON (read request) | [opcua.md](./opcua.md) |
 | MTConnect | `mtconnect` | Industrial (agent) | none: Studio's own client over the shared `node:http(s)` transport | A request line in the agent's own URL grammar | [mtconnect.md](./mtconnect.md) |
 | Modbus | `modbus` | Industrial (device or gateway) | none: Studio's own client over a raw socket through the shared egress rule | One JSON read request against a register map the user supplies | [modbus.md](./modbus.md) |
 | NETCONF | `netconf` | Network (one device) | `ssh2` (the SSH transport only; Studio opens the socket and hands it over, and the NETCONF framing, requests and session are Studio's own) | One NETCONF read request per execution, no statement terminator | [netconf.md](./netconf.md) |
 | SNMP | `snmp` | Device (managed objects) | none: Studio's own client over UDP, through the shared egress rule | Four read words and a numbered name | [snmp.md](./snmp.md) |
-| Sparkplug B | `sparkplug` | Industrial (broker) | none: Studio's own bounded MQTT session over `node:net` and `node:tls`, and its own Sparkplug B payload decoder | JSON (read request) | [sparkplug.md](./sparkplug.md) |
+| Sparkplug B | `sparkplug` | Industrial (broker) | none: Studio's own bounded MQTT session over `node:net` and `node:tls`, and its own Sparkplug B payload decoder | JSON (read request) | [sparkplug.md](../../packages/provider-sparkplug/docs/sparkplug.md) |
 | LibreDB | `libredb` | Embedded (Key-Value) | `@libredb/libredb` | JSON (command grammar) | [libredb.md](./libredb.md) |
 
 ## Conventions
@@ -215,7 +215,7 @@ This is the only layer that can verify who terminated the SSH hop: past it the d
 
 **Which engines take a tunnel.**
 Studio refuses a connection whose SSH tunnel is on, before it dials anything, for each engine below; the reason is the engine's legacy row of the grant register in [`packages/grant-register/src/register.json`](../../packages/grant-register/src/register.json), and the refusal says it:
-- `kafka`: a Kafka client reaches every broker at the address that broker advertises, which a tunnel forwarding one address does not carry ([kafka.md §4.5](./kafka.md#45-no-ssh-tunnel)).
+- `kafka`: a Kafka client reaches every broker at the address that broker advertises, which a tunnel forwarding one address does not carry ([kafka.md, "Where Studio connects next"](../../packages/provider-kafka/docs/kafka.md#where-studio-connects-next)).
 - `cassandra`: the driver reaches every other node of the ring at the address that node advertises ([cassandra.md §4.4](./cassandra.md#44-no-ssh-tunnel)).
 - `couchbase`: queries go to the query service, on another port, at the address the cluster's node map advertises ([couchbase.md §4.6](./couchbase.md#46-no-ssh-tunnel)).
 - `rabbitmq`: the management API and AMQP use two ports, and one tunnel carries one ([rabbitmq.md](./rabbitmq.md)).
@@ -388,7 +388,7 @@ The plain `prometheus` service on 9090 takes no credential at all ([prometheus.m
 `kafka` is seeded by its `kafka-init` sidecar, and its binary and transactional records by `bun docker/kafka/seed-binary.ts localhost:9092` from the host, which the sidecar cannot run.
 `kafka-cluster` is three nodes: start it with `docker compose -f database-compose.yml --profile kafka-cluster up -d` and connect to `localhost:9192`, from which the client learns the other two at 9193 and 9194.
 `kafka-auth` is TLS with SCRAM-SHA-512 and an authorizer: start it with `docker compose -f database-compose.yml --profile kafka-auth up -d kafka-auth`, create the principal `reader` with a password of your choice as the service's comment in `database-compose.yml` shows, copy its CA out of the container, and connect to port `19094` with SASL mechanism `SCRAM-SHA-512`, TLS `verify-full` and that CA.
-`reader` holds no ACL, so it sees an empty cluster and is refused the cluster reads, which is what the fixture is for ([kafka.md §6.1](./kafka.md#listing-counting-and-scale)).
+`reader` holds no ACL, so it sees an empty cluster and is refused the cluster reads, which is what the fixture is for ([kafka.md, "The object model"](../../packages/provider-kafka/docs/kafka.md#the-object-model)).
 
 **etcd has three more fixtures behind two profiles, and the plain `etcd` service takes no credential and no TLS.**
 `etcd` is seeded by its `etcd-seed` one-shot; `etcd-cluster` is three members on `127.0.0.2`, `127.0.0.3` and `127.0.0.4`, port 2379 (profile `etcd-cluster`), and `etcd-auth` (port 12379, TLS with client certificates) and `etcd-auth-password` (port 12479, TLS with a password) run with RBAC on (profile `etcd-auth`).
