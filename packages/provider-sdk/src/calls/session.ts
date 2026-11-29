@@ -25,6 +25,7 @@
 import type {
   Calls,
   ExecuteRequestField,
+  ExecuteSession,
   FacetOffer,
   KeyScanShape,
   MaintenanceOperation,
@@ -706,8 +707,21 @@ function keyScanOffer(offer: FacetOffer | undefined): { readonly keyScan?: Facet
 }
 
 /**
+ * The session's `console.execute.sessions` member: a frozen copy of the statement sessions the manifest states, and no
+ * member where it states none, which reads as the editor's session and, where execute honours readOnly, the read-only
+ * statement session. No refinement names it, so a session's calls never read as serving a session the manifest left
+ * out.
+ */
+function executeSessions(sessions: readonly ExecuteSession[] | undefined): {
+  readonly sessions?: readonly ExecuteSession[];
+} {
+  return sessions === undefined ? {} : { sessions: Object.freeze([...sessions]) };
+}
+
+/**
  * The session's calls: `declared`, the manifest's calls, narrowed by `refine`, frozen at every depth. `declared` is
- * left as it is. A key the refinement leaves out keeps the declared value.
+ * left as it is. A key the refinement leaves out keeps the declared value, and the statement sessions execute serves
+ * are the declared ones (`executeSessions`).
  *
  * @throws {CallRefusalError} With every refusal `checkRefinement` answers, for a refinement it does not admit.
  */
@@ -721,7 +735,10 @@ export function sessionCalls(declared: Calls, refine: Refinement | undefined): C
   const honours = narrowed?.execute?.honours ?? declared.console.execute.honours;
   return Object.freeze({
     console: Object.freeze({
-      execute: Object.freeze({ honours: indexedHonours(honours) }),
+      execute: Object.freeze({
+        honours: indexedHonours(honours),
+        ...executeSessions(declared.console.execute.sessions),
+      }),
       cancel: narrowed?.cancel ?? declared.console.cancel,
       endScope: narrowed?.endScope ?? declared.console.endScope,
       transaction: narrowed?.transaction ?? declared.console.transaction,

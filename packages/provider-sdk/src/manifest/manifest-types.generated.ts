@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "c22ae1bac42e45e0df2b0f99f9d743231d0fb5c9212d04ab48fbb2873c5bac6f";
+export const MANIFEST_SCHEMA_SHA256 = "8f70944f5aafe74399b7ed882a874f20f0e449312eef3dbf414c2315cedb5b9d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -76,7 +76,7 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except a facet added after M-8's amendment (docs/providers/CONTRACT.md), objects.keyScan, whose absence reads as not-offered. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except the members added after M-8's amendment (docs/providers/CONTRACT.md): objects.keyScan, whose absence reads as not-offered, and console.execute.sessions, whose absence reads as its description says. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
@@ -111,11 +111,16 @@ export interface MonitoringCalls {
   readonly poolStats: FacetOffer;
 }
 
-/** What the package's console execute does with the optional fields of its request. */
+/** What the package's console execute does with the optional fields of its request, and which statement sessions it serves. sessions was added after M-8's amendment (docs/providers/CONTRACT.md): absent, execute serves the editor's session, and the read-only statement session where honours lists readOnly. */
 export interface ExecuteCall {
   /** The optional request fields execute honours; the host sends no other. */
   readonly honours: readonly ExecuteRequestField[];
+  /** The statement sessions execute serves; it lists readOnly exactly where honours does. */
+  readonly sessions?: readonly ExecuteSession[];
 }
+
+/** A statement session execute serves. editor: the editor's statements on the connection's session. readOnly: the read-only statement session agent mode and MCP send read-only executes through (C-78). */
+export type ExecuteSession = "editor" | "readOnly";
 
 /** An optional field of the console execute request. params: bound parameter values. offset: a page that starts past the first row. readOnly: a read-only execute, its row and byte budget and its mode, sent only to a session opened under the read-only policy to be sent statements. */
 export type ExecuteRequestField = "params" | "offset" | "readOnly";

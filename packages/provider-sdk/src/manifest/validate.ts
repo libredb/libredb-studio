@@ -148,6 +148,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
   "request-member-duplicate",
+  "execute-sessions-honours-mismatch",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -1421,8 +1422,9 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
- * and an absent offer as not-offered (M-8's amendment), and no maintenance spec kind or catalog capture kind word in an
- * engine that states no model, since no model states that kind.
+ * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
+ * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
+ * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1431,6 +1433,10 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("env-proxy-variable", `/runtime/env/${index}/name`));
     }
   });
+  const { honours, sessions } = manifest.calls.console.execute;
+  if (sessions !== undefined && sessions.includes("readOnly") !== honours.includes("readOnly")) {
+    refusals.push(schemaRefusal("execute-sessions-honours-mismatch", "/calls/console/execute/sessions"));
+  }
   const declared = new Set<string>();
   const covered = new Set(manifest.compatibility.map((entry) => entry.engine));
   manifest.engines.forEach((engine, index) => {
@@ -1764,5 +1770,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
+    case "execute-sessions-honours-mismatch":
+      return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
   }
 }

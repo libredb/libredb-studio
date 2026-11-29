@@ -5392,6 +5392,41 @@ describe("the calls segment", () => {
     ]);
   });
 
+  test("an execute may state the statement sessions it serves, listing readOnly exactly where it honours readOnly, and leaving it out serves both", () => {
+    const SESSIONS = "/calls/console/execute/sessions";
+    const stating = (sessions: unknown, honours: readonly string[]) =>
+      manifest((m) => {
+        m.calls.console.execute.honours = [...honours];
+        m.calls.console.execute.sessions = sessions;
+      });
+    // The member is optional (M-8's amendment): the fixture, which writes none, is today's manifest.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.console.execute.honours = ["readOnly"])))).toEqual([]);
+    // Stated, it lists readOnly exactly where execute honours it.
+    expect(refusalsFor(stating(["readOnly"], ["readOnly"]))).toEqual([]);
+    expect(refusalsFor(stating(["editor", "readOnly"], ["readOnly"]))).toEqual([]);
+    expect(refusalsFor(stating(["editor"], []))).toEqual([]);
+    expect(refusalsFor(stating(["editor"], ["params"]))).toEqual([]);
+    expect(refusalsFor(stating(["readOnly"], []))).toEqual([refusal("execute-sessions-honours-mismatch", SESSIONS)]);
+    expect(refusalsFor(stating(["editor"], ["readOnly"]))).toEqual([
+      refusal("execute-sessions-honours-mismatch", SESSIONS),
+    ]);
+    // The schema holds its shape: a non-empty list of distinct sessions it knows.
+    expect(refusalsFor(stating([], []))).toEqual([refusal("too-few", SESSIONS)]);
+    expect(refusalsFor(stating(["editor", "editor"], []))).toEqual([refusal("duplicate", `${SESSIONS}/1`)]);
+    expect(refusalsFor(stating(["write"], []))).toEqual([refusal("value-not-allowed", `${SESSIONS}/0`)]);
+    expect(refusalsFor(stating("editor", []))).toEqual([refusal("wrong-type", SESSIONS)]);
+    // No refusal carries the value it refused.
+    for (const value of [["readOnly"], ["write"], "editor"]) {
+      for (const refused of refusalsFor(stating(value, []))) {
+        expect(JSON.stringify(refused)).not.toContain(Array.isArray(value) ? (value[0] as string) : value);
+      }
+    }
+    expect(refusalSentence(refusal("execute-sessions-honours-mismatch", SESSIONS))).toBe(
+      `The statement sessions at ${SESSIONS} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`,
+    );
+  });
+
   test("a console facet offer outside the vocabulary, or a key the calls segment does not define, is refused", () => {
     expect(refusalsFor(manifest((m) => (m.calls.console.cancel = "maybe")))).toEqual([
       refusal("value-not-allowed", "/calls/console/cancel"),

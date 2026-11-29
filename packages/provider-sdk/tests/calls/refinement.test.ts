@@ -302,6 +302,28 @@ describe("checkRefinement and sessionCalls", () => {
     }
   });
 
+  test("a session's calls carry the statement sessions the manifest states, which no refinement names", () => {
+    const readOnlyOnly: Calls = {
+      ...DECLARED,
+      console: { ...DECLARED.console, execute: { honours: ["params", "readOnly"], sessions: ["readOnly"] } },
+    };
+    const calls = sessionCalls(readOnlyOnly, undefined);
+    expect(calls.console.execute).toEqual({ honours: ["params", "readOnly"], sessions: ["readOnly"] });
+    expect(Object.isFrozen(calls.console.execute.sessions)).toBe(true);
+    expect(calls.console.execute.sessions).not.toBe(readOnlyOnly.console.execute.sessions);
+    // A refinement narrowing honours leaves the declared sessions as they are.
+    const narrowed = sessionCalls(readOnlyOnly, { calls: { console: { execute: { honours: ["readOnly"] } } } });
+    expect(narrowed.console.execute).toEqual({ honours: ["readOnly"], sessions: ["readOnly"] });
+    // A manifest that leaves the member out answers no member, which reads as both sessions.
+    expect(Object.hasOwn(sessionCalls(DECLARED, undefined).console.execute, "sessions")).toBe(false);
+    // No refinement names it: execute's only refinable key is honours.
+    expect(
+      checkRefinement(readOnlyOnly, {
+        calls: { console: { execute: { honours: ["readOnly"], sessions: ["readOnly"] } } },
+      } as unknown as Refinement),
+    ).toEqual([refused("refinement-key-unknown", "/calls/console/execute/sessions", "sessions")]);
+  });
+
   test("a refinement may withdraw maintenance.run and maintenance.preview, and never offer one the manifest does not", () => {
     const notOffering: Calls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
     let reads = 0;
