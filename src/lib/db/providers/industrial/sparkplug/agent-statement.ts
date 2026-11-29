@@ -23,12 +23,17 @@
  * key of the table. Every refusal is agent mode's own sentence with the list of reads, decided by the request's text
  * alone, so a withheld id and a missing one are refused alike, and none quotes the request.
  *
+ * The checks run in the order the SDK's declared request form runs them (`admitDeclaredRequest`), so a declared form can
+ * state this language exactly: the request's text and keys, the read, an id key the read does not take, then each id
+ * key the read takes in level order, its absence, its text, a wildcard, a `/`, and for the group a group named `STATE`.
+ * A request with two defects is answered by the first of them in that order.
+ *
  * Not the boundary. The boundary is the provider's structural closed table: the encoder holds five packets and no
  * PUBLISH, and CONNECT takes no Will (`encoder.ts`). This is what lets the model read why it was refused, before
  * anything is sent.
  */
 import { repeatsAKey } from "@libredb/provider-sdk/values";
-import { DEFAULT_WINDOW_SECONDS, SPARKPLUG_AGENT_MAX_ID_BYTES } from "./constants";
+import { DEFAULT_WINDOW_SECONDS, SPARKPLUG_AGENT_MAX_ID_CHARACTERS } from "./constants";
 
 export type SparkplugAgentRefusalCode = "request" | "metadata-only";
 
@@ -72,7 +77,7 @@ export const SPARKPLUG_AGENT_SENTENCES = {
   notARead: `That is not one of agent mode's reads: agent mode never publishes, never sends a command or a rebirth request, never takes a host application's role, never registers a will, writes no topic filter of its own and reads no metric value, so only the four reads below are sent. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
   idsRequired: `This read names its group, and for an edge node or a device the levels above it, each in full. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
   idsNotTaken: `This read takes only the ids of its own level and the levels above it. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
-  idText: `An id is one Sparkplug topic level: 1 to ${SPARKPLUG_AGENT_MAX_ID_BYTES.toLocaleString("en-US")} bytes of UTF-8 text with no null character. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
+  idText: `An id is one Sparkplug topic level: 1 to ${SPARKPLUG_AGENT_MAX_ID_CHARACTERS.toLocaleString("en-US")} characters of UTF-8 text with no null character. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
   wildcard: `An id is named in full, with no + and no #: a wildcard would let a read find ids one level at a time, and group, edge node and device ids are withheld from agent mode. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
   separator: `An id is one topic level and holds no /: a / would address another level of the namespace. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
   state: `A group named STATE is never read in agent mode: spBv1.0/STATE/ is where host applications publish their state, under their own ids, which are withheld. ${SPARKPLUG_AGENT_READS} ${NOTHING_SENT}`,
@@ -84,16 +89,17 @@ function refuse(code: SparkplugAgentRefusalCode, message: string): SparkplugAgen
 
 /**
  * Whether `id` is text the encoder sends byte for byte as written: well-formed UTF-16 (a lone surrogate would be sent
- * as U+FFFD, a different id), no null character, at least one character and within Studio's id length.
+ * as U+FFFD, a different id), no null character, and 1 to `SPARKPLUG_AGENT_MAX_ID_CHARACTERS` code points, counted as
+ * the SDK's declared name rule counts them. The count stops one past the bound, so a long id costs no more than that.
  */
 function isIdText(id: unknown): id is string {
-  return (
-    typeof id === "string" &&
-    id.length > 0 &&
-    id.isWellFormed() &&
-    !id.includes("\u0000") &&
-    Buffer.byteLength(id, "utf8") <= SPARKPLUG_AGENT_MAX_ID_BYTES
-  );
+  if (typeof id !== "string" || id.length === 0 || !id.isWellFormed()) return false;
+  let characters = 0;
+  for (const character of id) {
+    characters += 1;
+    if (character === "\u0000" || characters > SPARKPLUG_AGENT_MAX_ID_CHARACTERS) return false;
+  }
+  return true;
 }
 
 /** One agent read request read to the plan the provider sends, or to why it sends nothing. Never sends anything. */
@@ -119,18 +125,19 @@ export function readSparkplugAgentStatement(text: string): SparkplugAgentReading
   }
   const op = read as SparkplugAgentOperation;
   const wanted = IDS_OF[op];
-  for (const key of ID_KEYS) {
-    const given = request[key] !== undefined;
-    if (given && !wanted.includes(key)) return refuse("request", SPARKPLUG_AGENT_SENTENCES.idsNotTaken);
-    if (!given && wanted.includes(key)) return refuse("request", SPARKPLUG_AGENT_SENTENCES.idsRequired);
+  if (ID_KEYS.some((key) => Object.hasOwn(request, key) && !wanted.includes(key))) {
+    return refuse("request", SPARKPLUG_AGENT_SENTENCES.idsNotTaken);
   }
-  const ids = wanted.map((key) => request[key]);
-  if (!ids.every(isIdText)) return refuse("request", SPARKPLUG_AGENT_SENTENCES.idText);
-  if (ids.some((id) => id.includes("+") || id.includes("#"))) {
-    return refuse("metadata-only", SPARKPLUG_AGENT_SENTENCES.wildcard);
+  const ids: string[] = [];
+  for (const key of wanted) {
+    if (!Object.hasOwn(request, key)) return refuse("request", SPARKPLUG_AGENT_SENTENCES.idsRequired);
+    const id = request[key];
+    if (!isIdText(id)) return refuse("request", SPARKPLUG_AGENT_SENTENCES.idText);
+    if (id.includes("+") || id.includes("#")) return refuse("metadata-only", SPARKPLUG_AGENT_SENTENCES.wildcard);
+    if (id.includes("/")) return refuse("request", SPARKPLUG_AGENT_SENTENCES.separator);
+    if (key === "group" && id === "STATE") return refuse("metadata-only", SPARKPLUG_AGENT_SENTENCES.state);
+    ids.push(id);
   }
-  if (ids.some((id) => id.includes("/"))) return refuse("request", SPARKPLUG_AGENT_SENTENCES.separator);
-  if (ids[0] === "STATE") return refuse("metadata-only", SPARKPLUG_AGENT_SENTENCES.state);
 
   const [group, edgeNode, device] = ids as [string, string, string];
   switch (op) {
