@@ -4051,6 +4051,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine that offers the key scan is walked, and one that does not is refused before any open",
         "a package walk's request is refused before the call by the checks a legacy walk of its shape meets",
       ],
+      "tests/components/sidebar/package-engine-tree.test.tsx": [
+        "a package engine that offers the key scan and no tree has the Keys panel as its sidebar",
+      ],
     },
     schema: ["/$defs/keyScanShape", "/$defs/objectsCalls/properties/keyScan", "/$defs/objectModel/properties/keyScan"],
   },
