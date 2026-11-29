@@ -31,6 +31,13 @@
  * codec's domain, and `checkMaintenancePreviewAnswer`, each refusing as its own rule. Every count is a non-negative safe
  * integer, every time, ratio and rate a finite non-negative number, and every date a valid `Date`.
  *
+ * The host passes a key scan page on to the caller whole too, so `checkKeyScanAnswer` reads it once, here, against its
+ * request and the engine's key scan shape: a closed record of the SDK's `KeyScanAnswer`, its keys distinct, filled,
+ * well-formed and under the request's count and pattern, its cursor in the shape's spelling, its descriptors short
+ * words of answered keys, its total the shape's, and the page's text at most `PAGE_MAX_BYTES`, each refused at its
+ * pointer as `key-scan-answer-unreadable`; a refusal inside `types` points at the record, never at a key, since a key
+ * is the engine's data.
+ *
  * The host passes a cancel's `cancelled` and an end of scope's `openTransaction` on to the caller, so
  * `checkCancelAnswer` and `checkEndScopeAnswer` read each answer once, here, as a closed record of that one member, a
  * boolean and one of `none` and `rolled-back`, each refusing as its own rule, so a malformed outcome is never read as
@@ -55,7 +62,9 @@
  * so does a member of another arm of a union in a tree or a source answer; a required member present so is missing.
  */
 import { isPlainRecord, type OwnRead, pointerTo, readOwn } from "./records";
+import type { KeyScanShape } from "../manifest/manifest-types.generated";
 import type { CallRefusal } from "./refusals";
+import { PAGE_MAX_BYTES, utf8Length } from "./results";
 import { SOURCE_CHARACTER_LIMIT, SOURCE_PART_LIMIT } from "./source";
 import { encodeValue } from "../values/codec";
 import type {
@@ -73,6 +82,8 @@ import type {
   HealthInfo,
   IndexSchema,
   IndexStats,
+  KeyScanAnswer,
+  KeyScanRequest,
   KindCount,
   MaintenanceFact,
   MaintenancePreview,
@@ -150,6 +161,7 @@ export const ANSWER_LIST_MAX = Object.freeze({
   rows: 1_048_576,
   fields: 65_536,
   facts: 65_536,
+  provenLoss: 65_536,
 });
 
 /** The members a warning can have: its message, and its optional code and severity. */
@@ -167,7 +179,8 @@ interface Refusals {
     | "maintenance-run-answer-unreadable"
     | "maintenance-preview-answer-unreadable"
     | "cancel-answer-unreadable"
-    | "end-scope-answer-unreadable";
+    | "end-scope-answer-unreadable"
+    | "key-scan-answer-unreadable";
   readonly list: CallRefusal[];
 }
 
@@ -1253,4 +1266,147 @@ export function checkEndScopeAnswer(answer: unknown): AnswerCheck<EndScopeAnswer
   const out: Refusals = { rule: "end-scope-answer-unreadable", list: [] };
   endScopeForm(answer, "", out);
   return checked(answer, out.list);
+}
+
+/** The cursor spellings a key scan shape states: decimal, one or more ASCII digits. */
+const KEY_SCAN_CURSORS: Readonly<Record<KeyScanShape["cursor"], RegExp>> = Object.freeze({ decimal: /^[0-9]+$/ });
+
+/**
+ * Whether `cursor` is a cursor in `shape`'s spelling (`KEY_SCAN_CURSORS`), the one reading of a key scan cursor that
+ * `checkKeyScanRequest` and `checkKeyScanAnswer` share.
+ */
+export function isKeyScanCursor(shape: KeyScanShape, cursor: unknown): cursor is string {
+  return typeof cursor === "string" && KEY_SCAN_CURSORS[shape.cursor].test(cursor);
+}
+
+/** The most UTF-16 code units a key's descriptor holds: a short word for a cell, such as a type or a time left. */
+const KEY_DESCRIPTOR_LIMIT = 64;
+
+/** A control character, C0, DEL or C1, which no key descriptor holds. */
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f-\u009f]/;
+
+/** The scopes a key scan page's read outcome may name; complete is not one, since absence claims nothing. */
+const READ_OUTCOME_SCOPES: Readonly<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>> = Object.freeze({
+  incomplete: true,
+  unknown: true,
+});
+
+/**
+ * Every way `answer`, what an `objects.keyScan` call answered `request` under `shape`, the key scan shape of the
+ * session's engine (clause C-117), is not readable, as `key-scan-answer-unreadable` at a pointer into the answer: a
+ * closed record of the SDK's `KeyScanAnswer`; `keys` a list of at most the request's count, each filled, well-formed
+ * text no earlier key is, beginning with the request's pattern where one was sent; `cursor` in the shape's spelling
+ * (`isKeyScanCursor`); `types` a plain record whose every own key is an answered key and every value, an own data
+ * property, filled, well-formed text of at most `KEY_DESCRIPTOR_LIMIT` code units holding no control character, any
+ * refusal of it pointed at `/types`, never at a key, and its keys held to the answered ones only where every key was
+ * read; `total` 0 under the shape's `none`; `skipped` a positive count and
+ * a sentence; `readOutcome` a scope of `incomplete` or `unknown`, a sentence and at most `ANSWER_LIST_MAX.provenLoss`
+ * sentences; and the UTF-8 bytes of every text read, keys, descriptors and sentences, at most `PAGE_MAX_BYTES`,
+ * refused at the answer. A getter is refused, never called, an inherited property is never read, and no refusal
+ * carries a value. A reading that throws is refused at the pointer being read, so this never throws.
+ */
+function keyScanAnswerRefusals(request: KeyScanRequest, shape: KeyScanShape, answer: unknown): readonly CallRefusal[] {
+  const out: Refusals = { rule: "key-scan-answer-unreadable", list: [] };
+  const answered = new Set<string>();
+  const described: string[] = [];
+  let bytes = 0;
+  const measured = (text: string): void => {
+    bytes += utf8Length(text);
+  };
+  const pattern = request.pattern ?? "";
+  const keyForm: Form = (value, pointer, into) => {
+    if (
+      typeof value !== "string" ||
+      value === "" ||
+      !value.isWellFormed() ||
+      !value.startsWith(pattern) ||
+      answered.has(value)
+    ) {
+      refuse(into, pointer);
+      return;
+    }
+    answered.add(value);
+    measured(value);
+  };
+  // Whether `types` was refused, so the later check of its keys against the answered keys refuses it once at most.
+  let typesRefused = false;
+  /** Whether `value` is a plain record of descriptors, each an own data property; a reading may throw. */
+  const typesReadable = (value: unknown): boolean => {
+    if (!isPlainRecord(value)) return false;
+    let readable = true;
+    for (const key of Object.getOwnPropertyNames(value)) {
+      const read = readOwn(value, key);
+      const descriptor = read.kind === "data" ? read.value : undefined;
+      if (
+        typeof descriptor !== "string" ||
+        descriptor === "" ||
+        descriptor.length > KEY_DESCRIPTOR_LIMIT ||
+        !descriptor.isWellFormed() ||
+        CONTROL_CHARACTER.test(descriptor)
+      ) {
+        readable = false;
+        continue;
+      }
+      described.push(key);
+      measured(key);
+      measured(descriptor);
+    }
+    return readable;
+  };
+  const typesForm: Form = (value, pointer, into) => {
+    let readable = false;
+    try {
+      readable = typesReadable(value);
+    } catch {
+      readable = false;
+    }
+    if (readable) return;
+    typesRefused = true;
+    refuse(into, pointer);
+  };
+  const measuredSentence: Form = (value, pointer, into) => {
+    if (!isSentence(value)) refuse(into, pointer);
+    else measured(value);
+  };
+  recordForm<KeyScanAnswer>({
+    keys: required(listForm(keyForm, request.count, true)),
+    cursor: required((value, pointer, into) => {
+      if (!isKeyScanCursor(shape, value)) refuse(into, pointer);
+    }),
+    types: required(typesForm),
+    total: required(exactlyForm(0)),
+    skipped: optional(
+      recordForm<NonNullable<KeyScanAnswer["skipped"]>>({
+        count: required((value, pointer, into) => {
+          if (!isCount(value) || value === 0) refuse(into, pointer);
+        }),
+        reason: required(measuredSentence),
+      }),
+    ),
+    readOutcome: optional(
+      recordForm<NonNullable<KeyScanAnswer["readOutcome"]>>({
+        scope: required(wordForm(READ_OUTCOME_SCOPES)),
+        endReason: required(measuredSentence),
+        provenLoss: optional(listForm(measuredSentence, ANSWER_LIST_MAX.provenLoss, true)),
+      }),
+    ),
+  })(answer, "", out);
+  // A descriptor's key is held to the answered keys only where every key was read, since a refused key is not answered.
+  const keysRead = !out.list.some(({ pointer }) => pointer === "/keys" || pointer.startsWith("/keys/"));
+  if (keysRead && !typesRefused && described.some((key) => !answered.has(key))) refuse(out, "/types");
+  if (bytes > PAGE_MAX_BYTES) refuse(out, "");
+  return out.list;
+}
+
+/**
+ * `answer`, what an `objects.keyScan` call answered `request` under `shape`, read against its request and the shape
+ * (`keyScanAnswerRefusals`): the answer itself, typed as `KeyScanAnswer`, where nothing is refused, and the refusals
+ * otherwise. Never throws.
+ */
+export function checkKeyScanAnswer(
+  request: KeyScanRequest,
+  shape: KeyScanShape,
+  answer: unknown,
+): AnswerCheck<KeyScanAnswer> {
+  return checked(answer, keyScanAnswerRefusals(request, shape, answer));
 }

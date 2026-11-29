@@ -29,7 +29,8 @@
  * every maintenance request to the session's maintenance (`checkMaintenanceRunRequest`,
  * `checkMaintenancePreviewRequest`), every monitoring panel request to the panels the session's engine offers and its
  * limit to its list's bound (`checkMonitoringPanelRequest`), every tree request to the object model the session's
- * engine states (`checkTreeRequest`, clause M-89) and every source request to it (`checkSourceRequest`, clause C-115),
+ * engine states (`checkTreeRequest`, clause M-89), every source request to it (`checkSourceRequest`, clause C-115) and
+ * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
  * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
  * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
@@ -39,7 +40,8 @@
  * a member outside the SDK's types as a `CallRefusalError`, after closing the answer's sources, so a provider's own
  * test refuses what Studio refuses. It reads a decoded tree answer the same way (`checkTreeAnswer`, clause C-62) and
  * throws an answer that is not its request's action's form as a `CallRefusalError`, a decoded source answer
- * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, and a decoded
+ * (`checkSourceAnswer`, clause C-115), throwing one that is not the SDK's closed source document, a decoded key scan
+ * page against its request and the engine's shape (`checkKeyScanAnswer`, clause C-117), and a decoded
  * monitoring panel, pool statistics, health, maintenance run and maintenance preview answer (`checkPanelAnswer` with
  * the request it sent, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
  * `checkMaintenancePreviewAnswer`, clause C-112). A cancel and an end of scope answer need no reading of their own
@@ -54,7 +56,13 @@
  * delivered whole, its token and served sources included, for the host's late handler to close. Each served instance
  * keeps its sessions in its own tables, so a token of one is foreign to another.
  */
-import type { Calls, MonitoringPanels, ObjectModel, ProviderManifest } from "../manifest/manifest-types.generated";
+import type {
+  Calls,
+  KeyScanShape,
+  MonitoringPanels,
+  ObjectModel,
+  ProviderManifest,
+} from "../manifest/manifest-types.generated";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
 import { freezeContext, freezeData } from "../calls/freeze";
@@ -63,6 +71,7 @@ import {
   type AnswerCheck,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
@@ -74,6 +83,7 @@ import { type CallRefusal, CallRefusalError } from "../calls/refusals";
 import {
   checkConsoleFacet,
   checkExecuteRequest,
+  checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
   checkMaintenanceRunRequest,
@@ -98,6 +108,8 @@ import type {
   EndScopeRequest,
   ExecuteAnswer,
   ExecuteRequest,
+  KeyScanAnswer,
+  KeyScanRequest,
   MaintenanceFacet,
   MaintenanceImpl,
   MaintenancePreviewRequest,
@@ -218,6 +230,36 @@ function sourceRefusals(session: HostSession, request: SourceRequest): readonly 
   return checkSourceRequest(session.objectModel, request);
 }
 
+/**
+ * The refusals of a key scan request on `session`: `objects.keyScan` not offered, else every way the request leaves the
+ * key scan shape the engine's object model states (`checkKeyScanRequest`).
+ *
+ * @throws {Error} When the session offers `objects.keyScan` and its engine states no key scan shape, which the
+ * validator's `object-model-missing` and `object-key-scan-missing` refuse in an admitted manifest: the host's defect,
+ * as for a tree request.
+ */
+function keyScanRefusals(session: HostSession, request: KeyScanRequest): readonly CallRefusal[] {
+  const offered = checkObjectsFacet(session.calls, "keyScan");
+  if (offered.length > 0) return offered;
+  return checkKeyScanRequest(sessionKeyScanShape(session), request);
+}
+
+/**
+ * The key scan shape of `session`'s engine.
+ *
+ * @throws {Error} When its engine states none: the host's defect, since only a session that offers `objects.keyScan`
+ * is asked for it.
+ */
+function sessionKeyScanShape(session: HostSession): KeyScanShape {
+  const shape = session.objectModel?.keyScan ?? null;
+  if (shape === null) {
+    throw new Error(
+      "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",
+    );
+  }
+  return shape;
+}
+
 /** The answer `check` read on the host's side, or its refusals thrown as a `CallRefusalError`, as the host core refuses them. */
 function checkedAnswer<Answer>(check: AnswerCheck<Answer>): Answer {
   if (check.kind === "refused") throw new CallRefusalError(check.refusals);
@@ -290,6 +332,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
     transaction: consoleImpl.transaction,
     tree: objectsImpl?.tree,
     source: objectsImpl?.source,
+    keyScan: objectsImpl?.keyScan,
     run: maintenanceImpl?.run,
     preview: maintenanceImpl?.preview,
     panel: monitoringImpl?.panel,
@@ -379,6 +422,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | "console.transaction"
       | "objects.tree"
       | "objects.source"
+      | "objects.keyScan"
       | "maintenance.run"
       | "maintenance.preview"
       | "monitoring.panel",
@@ -392,6 +436,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       | TransactionRequest
       | TreeRequest
       | SourceRequest
+      | KeyScanRequest
       | MaintenanceRunRequest
       | MaintenancePreviewRequest
       | MonitoringPanelRequest,
@@ -699,7 +744,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             consoleCall<TransactionAnswer>("console.transaction", "transaction", handle, request, ctx),
         }),
   };
-  const { tree, source } = provider;
+  const { tree, source, keyScan } = provider;
   const servedObjects: ObjectsImpl<ServedHandle> = {
     ...(tree === undefined
       ? {}
@@ -735,6 +780,28 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
             const check = checkSourceAnswer(request, answer);
             if (check.kind === "refused") throw new CallRefusalError(check.refusals);
             return check.answer;
+          },
+        }),
+    ...(keyScan === undefined
+      ? {}
+      : {
+          keyScan: async (handle: ServedHandle, request: KeyScanRequest, ctx: CallContext) => {
+            let shape: KeyScanShape | undefined;
+            const answer = await facetCall<KeyScanAnswer>(
+              "objects.keyScan",
+              (session) => {
+                const refusals = keyScanRefusals(session, request);
+                shape = refusals.length === 0 ? sessionKeyScanShape(session) : undefined;
+                return refusals;
+              },
+              keyScan as (handle: unknown, request: unknown, ctx: CallContext) => Promise<unknown>,
+              objectsImpl,
+              handle,
+              request,
+              ctx,
+            );
+            // The check ran, and admitted the request, before the call was made, so it read the session's shape.
+            return checkedAnswer(checkKeyScanAnswer(request, shape as KeyScanShape, answer));
           },
         }),
   };

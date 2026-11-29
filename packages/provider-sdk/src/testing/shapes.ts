@@ -61,6 +61,8 @@ import type {
   ObjectDetailBatch,
   ObjectPartEdit,
   ObjectReadRange,
+  KeyScanAnswer,
+  KeyScanRequest,
   ObjectSourceDocument,
   ObjectSourcePart,
   OpenAnswer,
@@ -176,6 +178,11 @@ export interface FrameShapes {
     readonly context: ContextData<CallContext>;
     readonly request: SourceRequest;
     readonly answer: ObjectSourceDocument;
+  };
+  readonly "objects.keyScan": {
+    readonly context: ContextData<CallContext>;
+    readonly request: KeyScanRequest;
+    readonly answer: KeyScanAnswer;
   };
   readonly "maintenance.run": {
     readonly context: ContextData<CallContext>;
@@ -647,6 +654,33 @@ const sourceAnswer = record<ObjectSourceDocument>({
   parts: required(listOf(sourcePart)),
 });
 
+const keyScanRequest = record<KeyScanRequest>({
+  cursor: required(text),
+  pattern: optional(text),
+  count: required(number),
+});
+
+const READ_OUTCOME_SCOPES = Object.freeze<Record<NonNullable<KeyScanAnswer["readOutcome"]>["scope"], true>>({
+  incomplete: true,
+  unknown: true,
+});
+
+/** A key scan page: its keys, cursor, descriptors by key and total, and what it skipped and could not establish. */
+const keyScanAnswer = record<KeyScanAnswer>({
+  keys: required(listOf(text)),
+  cursor: required(text),
+  types: required(mapOf(text)),
+  total: required(number),
+  skipped: optional(record<NonNullable<KeyScanAnswer["skipped"]>>({ count: required(number), reason: required(text) })),
+  readOutcome: optional(
+    record<NonNullable<KeyScanAnswer["readOutcome"]>>({
+      scope: required(vocabulary(READ_OUTCOME_SCOPES)),
+      endReason: required(text),
+      provenLoss: optional(listOf(text)),
+    }),
+  ),
+});
+
 const MAINTENANCE_OPERATION_WORDS = Object.freeze<Record<MaintenanceRunRequest["operation"], true>>({
   vacuum: true,
   analyze: true,
@@ -1115,6 +1149,7 @@ const READERS = Object.freeze<{
   },
   "objects.tree": { context: callContext, request: treeRequest, answer: treeAnswer },
   "objects.source": { context: callContext, request: sourceRequest, answer: sourceAnswer },
+  "objects.keyScan": { context: callContext, request: keyScanRequest, answer: keyScanAnswer },
   "maintenance.run": { context: callContext, request: maintenanceRunRequest, answer: maintenanceRunAnswer },
   "maintenance.preview": { context: callContext, request: maintenancePreviewRequest, answer: maintenancePreview },
   "monitoring.panel": { context: callContext, request: panelRequest, answer: panelAnswer },

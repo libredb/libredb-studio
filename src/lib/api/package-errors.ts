@@ -109,6 +109,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "request-kind-not-stated": "studio",
   "request-source-not-stated": "studio",
   "request-path-not-admitted": "studio",
+  "request-cursor-unreadable": "studio",
   "facet-not-offered": "studio",
   "call-deadline-passed": "studio",
   "call-signal-aborted": "studio",
@@ -133,6 +134,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "cancel-answer-unreadable": "package",
   "end-scope-answer-unreadable": "package",
   "metadata-only-answer-unreadable": "package",
+  "key-scan-answer-unreadable": "package",
 });
 
 /** The words that open the message of the error logged for a refusal of what a provider package answered. */

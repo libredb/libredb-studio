@@ -280,6 +280,38 @@ describe("checkProviderModule", () => {
     );
   });
 
+  test("objects.keyScan left out of a manifest's calls is not offered, and where offered its function is required", () => {
+    const keyScan = async () => ({ keys: [], cursor: "0", types: {}, total: 0 });
+    const name = "objects.keyScan";
+    const offered = manifest((m) => (m.calls.objects.keyScan = "offered"));
+    const implemented = impl((i) => (i.objects = { keyScan }));
+
+    // The minimal manifest leaves the facet out, as every manifest written before it does: it defines, not offered.
+    expect(Object.hasOwn(manifest().calls.objects, "keyScan")).toBe(false);
+    expect(checkProviderModule(record())).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.manifest.calls.objects.keyScan = "not-offered")))).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.impl = implemented)))).toEqual([
+      refusal("facet-undeclared", "/impl/objects/keyScan", { name }),
+    ]);
+    // Offered, its function is required, and a function is kept as given.
+    expect(defineProvider(offered, implemented).impl.objects?.keyScan).toBe(keyScan);
+    expect(checkProviderModule(record((r) => (r.manifest = offered)))).toEqual([
+      refusal("facet-unimplemented", "/impl/objects/keyScan", { name }),
+    ]);
+    expect(
+      checkProviderModule(
+        record((r) => {
+          r.manifest = offered;
+          r.impl.objects = { keyScan: "keyScan" };
+        }),
+      ),
+    ).toEqual([refusal("facet-unimplemented", "/impl/objects/keyScan", { name })]);
+    // A value outside the offer's vocabulary is unreadable, as for a facet the schema requires.
+    expect(checkProviderModule(record((r) => (r.manifest.calls.objects.keyScan = "maybe")))).toEqual([
+      refusal("manifest-unreadable", "/manifest/calls/objects/keyScan"),
+    ]);
+  });
+
   test("the maintenance facets are declared and implemented both ways, like every console facet", () => {
     const run = async () => ({ success: true, executionTime: 0, message: "done" });
     const preview = async () => ({ summary: "nothing", facts: [] });

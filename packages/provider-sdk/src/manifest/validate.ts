@@ -144,6 +144,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-row-activation-duplicate",
   "object-source-inconsistent",
   "object-source-not-offered",
+  "object-key-scan-missing",
+  "object-key-scan-not-offered",
+  "key-scan-count-inverted",
   "request-member-duplicate",
 ] as const);
 
@@ -876,10 +879,11 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * action states `activates` for a kind: a later activating action naming a kind an earlier one names is refused at its
  * `activates`. Each kind's source members agree with its `hasSource`: a kind with source states its `sourceLanguage`,
  * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
- * `object-source-inconsistent`. A declaration that states no model is read by none of them here:
+ * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
+ * as `key-scan-count-inverted`. A declaration that states no model is read by none of them here:
  * `manifestRuleRefusals` refuses its facet kinds, since no model states any kind, requires a model where the package
- * offers objects.tree or objects.source, and refuses a kind with source where the package does not offer
- * objects.source. A declaration read alone keeps those rules out, so a legacy declaration with no model stays admitted
+ * offers objects.tree, objects.source or objects.keyScan, refuses a kind with source where the package does not offer
+ * objects.source, and holds the key scan shape to the package's objects.keyScan. A declaration read alone keeps those rules out, so a legacy declaration with no model stays admitted
  * under `validateEngine`.
  */
 function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
@@ -927,6 +931,10 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
       refusals.push(schemaRefusal("object-source-inconsistent", `${at}/acceptsSourceEdits`));
   });
   for (const [kind, pointer] of facetKindReferences(engine, at)) named(kind, pointer);
+  const shape = model.keyScan ?? null;
+  if (shape !== null && shape.defaultCount > shape.maxCount) {
+    refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
+  }
   return refusals;
 }
 
@@ -1410,10 +1418,11 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
 /**
  * The rules of a whole manifest the schema cannot state: no proxy variable in the environment, unique engine ids,
  * compatibility entries that match, fence aliases that name one engine each, an object model stated by every
- * engine where the package offers objects.tree or objects.source, since both are read only through it, no kind with
- * source where the package does not offer objects.source, since an engine's source is read only through it, and no
- * maintenance spec kind or catalog capture kind word in an engine that states no model, since no model states that
- * kind.
+ * engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
+ * no kind with source where the package does not offer objects.source, since an engine's source is read only through
+ * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
+ * and an absent offer as not-offered (M-8's amendment), and no maintenance spec kind or catalog capture kind word in an
+ * engine that states no model, since no model states that kind.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1428,21 +1437,30 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
     if (declared.has(engine.id)) refusals.push(schemaRefusal("engine-id-duplicate", `/engines/${index}/id`));
     declared.add(engine.id);
     if (!covered.has(engine.id)) refusals.push(schemaRefusal("compatibility-engine-missing", `/engines/${index}/id`));
+    const { tree, source, keyScan } = manifest.calls.objects;
     if (engine.objects === undefined) {
-      if (manifest.calls.objects.tree === "offered" || manifest.calls.objects.source === "offered") {
+      if (tree === "offered" || source === "offered" || keyScan === "offered") {
         refusals.push(schemaRefusal("object-model-missing", `/engines/${index}`));
       }
       for (const [, pointer] of facetKindReferences(engine, `/engines/${index}`)) {
         refusals.push(schemaRefusal("object-kind-unstated", pointer));
       }
-    } else if (manifest.calls.objects.source !== "offered") {
-      engine.objects.objectKinds.forEach(({ hasSource }, position) => {
-        if (hasSource) {
-          refusals.push(
-            schemaRefusal("object-source-not-offered", `/engines/${index}/objects/objectKinds/${position}/hasSource`),
-          );
-        }
-      });
+    } else {
+      if (source !== "offered") {
+        engine.objects.objectKinds.forEach(({ hasSource }, position) => {
+          if (hasSource) {
+            refusals.push(
+              schemaRefusal("object-source-not-offered", `/engines/${index}/objects/objectKinds/${position}/hasSource`),
+            );
+          }
+        });
+      }
+      const shape = engine.objects.keyScan ?? null;
+      if (keyScan === "offered" && shape === null) {
+        refusals.push(schemaRefusal("object-key-scan-missing", `/engines/${index}/objects/keyScan`));
+      } else if (keyScan !== "offered" && shape !== null) {
+        refusals.push(schemaRefusal("object-key-scan-not-offered", `/engines/${index}/objects/keyScan`));
+      }
     }
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
   });
@@ -1723,7 +1741,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "plan-estimate-prefix-executes":
       return `The estimating prefix at ${at} holds ANALYZE or ANALYSE, a word that runs the plan rather than estimating it.`;
     case "object-model-missing":
-      return `The engine declaration at ${at} states no object model, which an engine of a package that offers objects.tree or objects.source states.`;
+      return `The engine declaration at ${at} states no object model, which an engine of a package that offers objects.tree, objects.source or objects.keyScan states.`;
     case "object-level-duplicate":
       return `The container level id at ${at} repeats the id of an earlier level of the engine's object model.`;
     case "object-level-order":
@@ -1738,6 +1756,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The object kind member at ${at} contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`;
     case "object-source-not-offered":
       return `The object kind at ${at} has source, which an engine reads only through objects.source, and the package does not offer it.`;
+    case "object-key-scan-missing":
+      return `The object model at ${at} states no key scan shape, which an engine of a package that offers objects.keyScan states.`;
+    case "object-key-scan-not-offered":
+      return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
+    case "key-scan-count-inverted":
+      return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
   }

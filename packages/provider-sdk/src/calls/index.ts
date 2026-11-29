@@ -13,11 +13,13 @@
  * `checkMonitoringPanelRequest`, which refuses a panel the session's engine does not offer and a limit outside its
  * list's bound, `checkTreeRequest`, which refuses a tree request naming a level or a kind the session's object model
  * does not state, `checkSourceRequest`, which refuses a source request naming a kind the model states without source
- * or a path deeper than it admits, `checkTransactionAnswer` and `checkTransactionStatement`, which refuse a session
+ * or a path deeper than it admits, `checkKeyScanRequest`, which refuses a key scan request whose cursor, pattern or
+ * count the engine's key scan shape does not admit, `checkTransactionAnswer` and `checkTransactionStatement`, which refuse a session
  * state a transaction call or a statement inside the transaction answered that the host cannot read,
  * `checkExecuteAnswer`, which refuses a member of an execute answer the host reads that is not of the SDK's type there,
  * `checkTreeAnswer`, which refuses a tree answer that is not its action's form, `checkSourceAnswer`, which refuses a
- * source answer that is not the SDK's closed source document, `checkPanelAnswer`, `checkPoolStatsAnswer`,
+ * source answer that is not the SDK's closed source document, `checkKeyScanAnswer`, which refuses a key scan page that
+ * is not the SDK's `KeyScanAnswer` for its request and the engine's key scan shape, `checkPanelAnswer`, `checkPoolStatsAnswer`,
  * `checkHealthAnswer`, `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`, `checkCancelAnswer` and
  * `checkEndScopeAnswer`, which refuse a monitoring panel, pool statistics, health, maintenance run, maintenance
  * preview, cancel or end of scope answer outside the SDK's type, each answering the answer itself, typed, where it refuses nothing
@@ -65,6 +67,7 @@ export {
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
@@ -110,6 +113,7 @@ export {
 export {
   checkConsoleFacet,
   checkExecuteRequest,
+  checkKeyScanRequest,
   checkMaintenanceFacet,
   checkMaintenancePreviewRequest,
   checkMaintenanceRunRequest,

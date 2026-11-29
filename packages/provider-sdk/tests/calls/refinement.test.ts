@@ -273,6 +273,35 @@ describe("checkRefinement and sessionCalls", () => {
     }
   });
 
+  test("a refinement may withdraw objects.keyScan and never widen a manifest that leaves it out", () => {
+    const walking: Calls = { ...DECLARED, objects: { ...DECLARED.objects, keyScan: "offered" } };
+    const withdraw = { calls: { objects: { keyScan: "not-offered" } } };
+    const offer = { calls: { objects: { keyScan: "offered" } } };
+
+    expect(checkRefinement(walking, withdraw)).toEqual([]);
+    const withdrawn = sessionCalls(walking, withdraw as Refinement);
+    expect(withdrawn.objects).toEqual({ tree: "offered", source: "offered", keyScan: "not-offered" });
+    expect(deepFrozen(withdrawn)).toBe(true);
+    expect(sessionCalls(walking, undefined).objects.keyScan).toBe("offered");
+    expect(sessionCalls(walking, { calls: { objects: {} } }).objects.keyScan).toBe("offered");
+    expect(checkRefinement(walking, offer)).toEqual([]);
+    // A manifest that leaves the facet out offers it to no session: a refinement may say so, and never offer it.
+    expect(DECLARED.objects.keyScan).toBeUndefined();
+    expect(checkRefinement(DECLARED, withdraw)).toEqual([]);
+    expect(checkRefinement(DECLARED, offer)).toEqual([refused("refinement-widens", "/calls/objects/keyScan")]);
+    expect(sessionCalls(DECLARED, undefined).objects).toEqual({ tree: "offered", source: "offered" });
+    expect(sessionCalls(DECLARED, withdraw as Refinement).objects).toEqual({
+      tree: "offered",
+      source: "offered",
+      keyScan: "not-offered",
+    });
+    for (const value of ["maybe", true, null]) {
+      expect(checkRefinement(walking, { calls: { objects: { keyScan: value } } })).toEqual([
+        refused("refinement-unreadable", "/calls/objects/keyScan"),
+      ]);
+    }
+  });
+
   test("a refinement may withdraw maintenance.run and maintenance.preview, and never offer one the manifest does not", () => {
     const notOffering: Calls = { ...DECLARED, maintenance: { run: "not-offered", preview: "not-offered" } };
     let reads = 0;
