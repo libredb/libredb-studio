@@ -1452,10 +1452,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toBe(renderQueryEditorFacts(facts));
     expect<unknown>(BUNDLED_QUERY_DIALECTS).toEqual(facts.queryDialects);
     expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toEqual(Object.keys(facts.queryDialects));
-    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(17);
+    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(16);
     expect<unknown>(BUNDLED_DIALECT_EDITORS).toEqual(facts.dialectEditors);
     expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toEqual(Object.keys(facts.dialectEditors));
-    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(22);
+    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(21);
     expect<unknown>(BUNDLED_EDITOR_LANGUAGES).toEqual(facts.editorLanguages);
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toEqual(Object.keys(facts.editorLanguages));
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toHaveLength(16);

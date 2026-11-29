@@ -193,7 +193,6 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       "snmp",
       "snowflake",
       "spark",
-      "sparkplug",
       "trino",
       "weaviate",
     ]);

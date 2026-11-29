@@ -147,15 +147,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  sparkplug: Object.freeze({
-    tabType: "sparkplug",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: null,
-  }),
   weaviate: Object.freeze({
     tabType: "weaviate",
     offersColumnProfiling: false,
@@ -188,7 +179,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   redis: Object.freeze({ monacoId: "redis" }),
   s3: Object.freeze({ monacoId: "s3" }),
   snmp: Object.freeze({ monacoId: "json" }),
-  sparkplug: Object.freeze({ monacoId: "json" }),
   sql: Object.freeze({ monacoId: "sql" }),
   weaviate: Object.freeze({ monacoId: "weaviate" }),
 });

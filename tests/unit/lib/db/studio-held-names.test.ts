@@ -58,7 +58,7 @@ describe("STUDIO_HELD_NAMES", () => {
       return unheldNamePointers(declaration, STUDIO_HELD_NAMES).map((pointer) => `${file}${pointer}`);
     });
 
-    expect(files.length).toBeGreaterThan(40);
+    expect(files.length).toBeGreaterThan(39);
     expect(unheld).toEqual([]);
   });
 });

@@ -418,15 +418,6 @@ export async function openLegacyEngine(
       return new NetconfProvider(connection, options, context);
     }
 
-    // Sparkplug B (#1720), the third member of the `industrial/` family. Its own bounded MQTT session rather than the
-    // shipped MQTT read, which returns one row per topic, since a Sparkplug read depends on the order of successive
-    // messages on one topic. The execution context decides whether the handle answers agent reads.
-    case "sparkplug": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { SparkplugProvider } = await import("@/lib/db/providers/industrial/sparkplug/index");
-      return new SparkplugProvider(connection, options, context);
-    }
-
     // Embedded databases - dynamically imported
     case "libredb": {
       // The execution context decides the open: an acquisition that sends statements opens the file through the

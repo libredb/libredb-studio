@@ -79,7 +79,7 @@ describe("the agent admission's imports", () => {
     // in the tree.
     const shipped = shippedLanguageData().map((data) => data.name);
     // A census pin: the languages the shipped declarations state as data, a set that leaves with their engines.
-    expect(shipped).toEqual(["kafkaread", "mqttread"]);
+    expect(shipped).toEqual(["kafkaread", "mqttread", "sparkplugread"]);
     for (const name of shipped) {
       expect(subdirectories("src/lib/agent/languages")).not.toContain(name);
       expect(languages).toContain(name);

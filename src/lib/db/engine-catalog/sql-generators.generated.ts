@@ -72,7 +72,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   snmp: null,
   snowflake: null,
   spark: null,
-  sparkplug: null,
   sqlite: null,
   trino: null,
   weaviate: null,

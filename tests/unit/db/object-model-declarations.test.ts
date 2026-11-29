@@ -13,8 +13,8 @@
  *
  * A provider whose model depends on its connection is projected under every variant this census can reach without a
  * server: the census connection, the same connection naming no database and no connection string (a server-level
- * connection, whose catalog level some engines add), and the agent execution profile (`readOnly`, under which some
- * engines draw no tree). A variant an engine refuses to build, by a `DatabaseConfigError` naming the connection it does
+ * connection, whose catalog level some engines add), and the agent execution profile (`readOnly`, under which an engine
+ * may draw no tree; no legacy provider does since Sparkplug B moved into its package). A variant an engine refuses to build, by a `DatabaseConfigError` naming the connection it does
  * not open, is not one it serves, and is left out; any other failure fails the census. Which engines' models differ
  * between variants, and which engines each variant skips, are pinned by engine id, so a variant that drops out of reach
  * fails by name rather than silently. Two variants are measured only at connect, so no census reaches them: the
@@ -177,7 +177,7 @@ describe("the object model of every shipped engine", () => {
     expect(projections.filter(({ variant }) => variant === "census").map(({ type }) => type)).toEqual([
       ...SHIPPED_DATABASE_TYPES,
     ]);
-    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(40);
+    expect(SHIPPED_DATABASE_TYPES.length).toBeGreaterThan(39);
     // Vacuity: the variants reach a model the census connection does not answer, so they are read, not repeated, and
     // every variant is built by some engine.
     expect(differing.length).toBeGreaterThan(0);
@@ -210,7 +210,7 @@ describe("the object model of every shipped engine", () => {
 
     // A variant that drops out of reach, or an engine whose model starts or stops depending on its connection, fails
     // here by name, so the census never reads fewer models than it says.
-    expect(differing).toEqual({ "server level": ["postgres"], "agent profile": ["sparkplug"] });
+    expect(differing).toEqual({ "server level": ["postgres"], "agent profile": [] });
     expect(refused).toEqual({
       census: [],
       "server level": ["bigquery", "couchbase", "db2", "duckdb", "mssql", "mysql", "sqlite"],

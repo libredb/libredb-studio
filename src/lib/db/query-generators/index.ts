@@ -14,7 +14,6 @@ import { LIBREDB_GENERATORS } from "@/lib/db/providers/embedded/libredb-generato
 import { MODBUS_GENERATORS } from "@/lib/db/providers/industrial/modbus/generators";
 import { MTCONNECT_GENERATORS } from "@/lib/db/providers/industrial/mtconnect/generators";
 import { OPCUA_GENERATORS } from "@/lib/db/providers/industrial/opcua/generators";
-import { SPARKPLUG_GENERATORS } from "@/lib/db/providers/industrial/sparkplug/generators";
 import { ETCD_GENERATORS } from "@/lib/db/providers/keyvalue/etcd/generators";
 import { OXIA_GENERATORS } from "@/lib/db/providers/keyvalue/oxia/generators";
 import { REDIS_GENERATORS } from "@/lib/db/providers/keyvalue/redis-generators";
@@ -79,7 +78,6 @@ const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   modbus: MODBUS_GENERATORS,
   netconf: NETCONF_GENERATORS,
   snmp: SNMP_GENERATORS,
-  sparkplug: SPARKPLUG_GENERATORS,
 } satisfies Record<Exclude<BundledQueryDialect, TemplateDialect>, DialectGenerators>);
 
 /**

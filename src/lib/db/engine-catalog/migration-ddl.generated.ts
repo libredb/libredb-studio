@@ -490,15 +490,6 @@ export const BUNDLED_MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDd
       "Spark accepts a primary key only as an informational NOT ENFORCED constraint, in a catalog that implements constraints.",
     ] as const),
   }),
-  sparkplug: Object.freeze({
-    tableDdl: "refused",
-    refusal:
-      "-- Sparkplug B: Cannot generate table DDL. A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change.",
-    transactionWrapper: null,
-    reasons: Object.freeze([
-      "A Sparkplug metric's shape is declared in the birth certificate its edge node publishes, not in columns a client can change, and this provider's encoder has no function that writes a PUBLISH, so there is no column definition to change.",
-    ] as const),
-  }),
   sqlite: Object.freeze({
     tableDdl: "written",
     transactionWrapper: null,

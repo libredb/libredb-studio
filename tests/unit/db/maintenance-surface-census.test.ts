@@ -121,9 +121,6 @@ const EXPECTED: Readonly<Record<BundledEngineId, SurfaceRow>> = {
   modbus: NONE,
   netconf: NONE,
   snmp: NONE,
-  // The same, and for an absence rather than a choice: there is no packet this provider can send that writes
-  // (#1720).
-  sparkplug: NONE,
   libredb: NONE,
 };
 

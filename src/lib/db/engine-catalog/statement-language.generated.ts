@@ -42,7 +42,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   snmp: null,
   snowflake: null,
   spark: null,
-  sparkplug: null,
   sqlite: null,
   trino: null,
   weaviate: null,

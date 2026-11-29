@@ -238,8 +238,8 @@ export type DatabaseType =
   // namespace answers an empty document rather than an error on both servers measured.
   | "netconf"
   | "snmp"
-  // Eclipse Sparkplug B (#1720). One MQTT subscription read only, the third member of the `industrial/` family,
-  // with its own bounded session (`src/lib/db/providers/industrial/sparkplug/`) rather than the shipped MQTT read,
+  // Eclipse Sparkplug B (#1720). One MQTT subscription read only, served from its provider package
+  // (`packages/provider-sparkplug/`) with its own bounded session rather than MQTT's read,
   // because that read returns a map keyed by topic while a Sparkplug read depends on the ORDER of successive
   // messages on one topic: a sequence gap is read from two consecutive data messages, a rebirth replaces a
   // definition mid-read, and the specification warns a death can arrive after the next birth. One connection is

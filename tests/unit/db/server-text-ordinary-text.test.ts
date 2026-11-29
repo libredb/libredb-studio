@@ -15,7 +15,12 @@ import { CORPUS_MESSAGES } from "../../fixtures/driver-errors/corpus";
 
 const FIXTURES = join(import.meta.dir, "../../fixtures");
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
-const WORD_COUNT = 50;
+/**
+ * The words sampled from the corpus. About one corpus word in 27 has a base64 offset form some captured text holds (108
+ * of 2,911, measured when Sparkplug B's goldens left the corpus), so a sample of 50 found none once a fixture change
+ * moved its evenly spread picks; 200 keeps the offset check's vacuity bound out of a fixture change's reach.
+ */
+const WORD_COUNT = 200;
 
 /** Every JSON string value and every line of a captured body, trimmed, 8 to 65,536 characters, each once. */
 function corpus(): string[] {

@@ -24,7 +24,6 @@ describe("DIALECT_EDITORS", () => {
       "redis",
       "s3",
       "snmp",
-      "sparkplug",
       "sql",
       "weaviate",
     ]);
@@ -42,7 +41,6 @@ describe("DIALECT_EDITORS", () => {
       mtconnect: "mtconnect",
       netconf: "json",
       snmp: "json",
-      sparkplug: "json",
       libredb: "libredb",
       redis: "redis",
       promql: "promql",

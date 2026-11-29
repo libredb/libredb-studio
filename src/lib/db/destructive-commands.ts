@@ -22,7 +22,6 @@ import { PROMETHEUS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/promql/destru
 import { RABBITMQ_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/rabbitread/destructive";
 import { REDIS_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/rediscli/destructive";
 import { SNMP_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/snmpget/destructive";
-import { SPARKPLUG_DESTRUCTIVE_VOCABULARY } from "@/lib/languages/sparkplugread/destructive";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -80,7 +79,6 @@ export const NON_SQL_DESTRUCTIVE_VOCABULARY: Readonly<Partial<Record<DatabaseTyp
   redis: REDIS_DESTRUCTIVE_VOCABULARY,
   s3: S3_DESTRUCTIVE_VOCABULARY,
   snmp: SNMP_DESTRUCTIVE_VOCABULARY,
-  sparkplug: SPARKPLUG_DESTRUCTIVE_VOCABULARY,
   weaviate: WEAVIATE_DESTRUCTIVE_VOCABULARY,
 };
 

@@ -1013,12 +1013,13 @@ describe("exceptions", () => {
         entry.ids.length > 0 &&
         entry.ids.every((id) => id === "postgres" || id === "sqlite");
       const productName = entry.ids.length === 1 && entry.ids[0] === "libredb";
-      // A published union member: `| "<id>"` in one of the two published union modules, its id one line's own.
+      // A published union member: `| "<id>"` in one of the two published union modules, its id one line's own, or
+      // `| "<id>";` where it is the union's last member.
       const unionMember =
         entry.reason === PUBLISHED_UNION &&
         ["src/lib/types.ts", "src/lib/db/types.ts"].includes(entry.file) &&
         entry.ids.length === 1 &&
-        entry.line === `| "${entry.ids[0]}"`;
+        (entry.line === `| "${entry.ids[0]}"` || entry.line === `| "${entry.ids[0]}";`);
 
       expect({ entry, allowed: storageValue || productName || unionMember }).toEqual({
         entry,

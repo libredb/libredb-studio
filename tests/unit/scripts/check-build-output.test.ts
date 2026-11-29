@@ -539,50 +539,19 @@ describe("the build output check", () => {
     ]);
   });
 
-  test("the exception list names exactly Sparkplug B's session as the importer of mqtt-packet", () => {
-    // Sparkplug B's legacy session imports mqtt-packet's parser, a driver the MQTT provider package declares, until
-    // Sparkplug B's own switch moves it into its package and empties the list again.
-    expect(check.CORE_IMPORTED_DRIVERS).toEqual([
-      { driver: "mqtt-packet", importer: "src/lib/db/providers/industrial/sparkplug/session.ts" },
-    ]);
-  });
-
-  test("an entry naming a core importer of a package's declared driver excepts that driver, and a stale one is refused", () => {
-    expect(check.CORE_IMPORTED_DRIVERS.length).toBeGreaterThan(0);
-    for (const entry of check.CORE_IMPORTED_DRIVERS) {
-      // The entry passes the check every run makes, and a provider package of the repository declares its driver.
-      expect({ entry, problem: check.exceptionProblem(entry, ROOT) }).toEqual({ entry, problem: null });
-      const declaring = providerPackageDirectories(ROOT).filter(
-        (directory: string) => pinned(path.join(ROOT, ...directory.split("/")), entry.driver) !== null,
-      );
-      expect({ entry, declaring: declaring.length > 0 }).toEqual({ entry, declaring: true });
-      // The same driver named for a core module that imports none of it is stale, and refused naming it.
-      const stale = { driver: entry.driver, importer: "src/lib/types.ts" };
-      expect(check.exceptionProblem(stale, ROOT)).toBe(
-        `check-build-output: the exception for ${entry.driver} imported by src/lib/types.ts: the importer imports no module of ${entry.driver}`,
-      );
-    }
-  });
-
-  test("a driver an entry names is pinned in Studio's root to the exact version every declaring package pins", () => {
-    // Core's importer and the package that declares the driver load one driver, so a bump moves both together.
-    expect(check.CORE_IMPORTED_DRIVERS.length).toBeGreaterThan(0);
-    for (const { driver } of check.CORE_IMPORTED_DRIVERS) {
-      const root = pinned(ROOT, driver);
-      expect({ driver, root: root !== null && /^\d+\.\d+\.\d+$/.test(root) }).toEqual({ driver, root: true });
-      for (const directory of providerPackageDirectories(ROOT)) {
-        const version = pinned(path.join(ROOT, ...directory.split("/")), driver);
-        if (version !== null) {
-          expect<{ driver: string; directory: string; version: string | null }>({ driver, directory, version }).toEqual(
-            {
-              driver,
-              directory,
-              version: root,
-            },
-          );
-        }
-      }
-    }
+  test("with no core importer of a declared driver the exception list is empty, and an entry is refused as stale", () => {
+    // The repository holds provider packages, and core imports none of their drivers, so no importer is listed.
+    expect(providerPackageDirectories(ROOT).length).toBeGreaterThan(0);
+    expect(check.CORE_IMPORTED_DRIVERS).toEqual([]);
+    // A driver a provider package declares, named for a core module that imports none of it, excepts nothing: the
+    // check every run makes refuses it naming it.
+    const declaring = providerPackageDirectories(ROOT).filter(
+      (directory: string) => pinned(path.join(ROOT, ...directory.split("/")), "mqtt-packet") !== null,
+    );
+    expect(declaring.length).toBeGreaterThan(0);
+    expect(check.exceptionProblem({ driver: "mqtt-packet", importer: "src/lib/types.ts" }, ROOT)).toBe(
+      "check-build-output: the exception for mqtt-packet imported by src/lib/types.ts: the importer imports no module of mqtt-packet",
+    );
   });
 });
 

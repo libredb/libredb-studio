@@ -490,8 +490,8 @@ describe("Studio's grant of each connection claim", () => {
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtCatalogChoice)).toEqual([
       "postgres",
     ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(31);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).agentCredential === null).length).toBe(11);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(30);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).agentCredential === null).length).toBe(10);
     expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtAdmission)).toEqual([
       "postgres",
     ]);
@@ -752,11 +752,7 @@ describe("Studio's grant of each agent mode claim", () => {
       ),
     ).toEqual([]);
     // Vacuity: the legacy rows hold full, partial and empty readings.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedReadings[type].length === 0)).toEqual([
-      "mtconnect",
-      "opcua",
-      "sparkplug",
-    ]);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedReadings[type].length === 0)).toEqual(["mtconnect", "opcua"]);
     expect(
       SHIPPED_DATABASE_TYPES.some((type) => {
         const readings = grantedReadings[type];

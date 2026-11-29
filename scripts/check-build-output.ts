@@ -43,8 +43,7 @@
  * (src, bin, scripts, vscode-extension/src), exist, and import a module of the driver, read by the TypeScript
  * compiler's public `preProcessFile` (static and dynamic imports, `require` and re-exports alike); a stale entry is
  * refused naming it, and so is an entry whose driver no checked package declares, since it would except nothing. The
- * list's one entry is Sparkplug B's legacy session, which imports mqtt-packet's parser, a driver the MQTT provider
- * package declares; it leaves with Sparkplug B's switch (#2756), which empties the list again. The core import refusal of
+ * list is empty while no core module imports a provider package's driver. The core import refusal of
  * tests/unit/package-imports.test.ts reads the same list, `DRIVER_FIELDS` and `exceptionProblem`, so a core import of a
  * declared driver fails there unless an entry here names its importer.
  *
@@ -106,13 +105,8 @@ export interface CoreImportedDriver {
   readonly importer: string;
 }
 
-/**
- * The closed exception list. Sparkplug B's legacy session imports mqtt-packet's parser, a driver the MQTT provider
- * package declares, until Sparkplug B's switch moves the session into its own package (#2756).
- */
-export const CORE_IMPORTED_DRIVERS: readonly CoreImportedDriver[] = Object.freeze([
-  Object.freeze({ driver: "mqtt-packet", importer: "src/lib/db/providers/industrial/sparkplug/session.ts" }),
-]);
+/** The closed exception list: empty while no core module imports a provider package's driver. */
+export const CORE_IMPORTED_DRIVERS: readonly CoreImportedDriver[] = Object.freeze([]);
 
 /** What the check reads. */
 export interface CheckOptions {

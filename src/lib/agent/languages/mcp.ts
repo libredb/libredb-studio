@@ -37,7 +37,6 @@ import { RABBITREAD_MCP_FACET } from "./rabbitread/mcp";
 import { REDISCLI_MCP_FACET } from "./rediscli/mcp";
 import { S3API_MCP_FACET } from "./s3api/mcp";
 import { SNMPGET_MCP_FACET } from "./snmpget/mcp";
-import { SPARKPLUGREAD_MCP_FACET } from "./sparkplugread/mcp";
 import { SQL_MCP_FACET } from "./sql/mcp";
 import { WEAVIATEAPI_MCP_FACET } from "./weaviateapi/mcp";
 
@@ -141,7 +140,6 @@ const MODULE_MCP_FACETS = Object.freeze({
   promql: null,
   opcuaread: OPCUAREAD_MCP_FACET,
   mtconnectread: MTCONNECTREAD_MCP_FACET,
-  sparkplugread: SPARKPLUGREAD_MCP_FACET,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageMcpFacet | null>);
 
 /**

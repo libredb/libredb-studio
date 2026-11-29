@@ -422,7 +422,7 @@ describe("Studio's SQL writing, composed from the declarations", () => {
       }
     }
     expect(unbound).toEqual([]);
-    expect(named.filter((binding) => binding.startsWith("shared ")).length).toBe(173);
+    expect(named.filter((binding) => binding.startsWith("shared ")).length).toBe(169);
     expect(named.filter((binding) => binding.startsWith("own ")).length).toBe(17);
   });
 

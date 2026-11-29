@@ -456,10 +456,10 @@ describe("the accessor", () => {
 });
 
 describe("one engine record for every engine", () => {
-  test("with nothing installed, serverEngine answers a served record for each of the 41 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
+  test("with nothing installed, serverEngine answers a served record for each of the 40 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
     expect(serverCatalogInstalled()).toBe(false);
     const ids = declaredIds();
-    expect(ids).toHaveLength(41);
+    expect(ids).toHaveLength(40);
     const version = rootVersion();
     for (const id of ids) {
       const engine = servedRecord(id);

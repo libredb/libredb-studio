@@ -65,8 +65,6 @@ const OFFERED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   modbus: false,
   netconf: false,
   snmp: false,
-  // The same, and more plainly: there is no packet this provider can send that writes (#1720).
-  sparkplug: false,
 });
 
 const TYPES = Object.keys(OFFERED) as BundledEngineId[];

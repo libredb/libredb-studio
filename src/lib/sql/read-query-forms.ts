@@ -173,7 +173,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
   modbus: null,
   netconf: null,
   snmp: null,
-  sparkplug: null,
   libredb: null,
 } satisfies Record<BundledEngineId, ReadQueryForms | null>);
 

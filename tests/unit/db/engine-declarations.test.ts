@@ -2969,7 +2969,7 @@ describe("the census", () => {
       count(
         (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
       ),
-    ).toBe(26);
+    ).toBe(25);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -3726,7 +3726,7 @@ describe("the census", () => {
     expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
     expect(names.length).toBeGreaterThan(180);
-    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(170);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(160);
     expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(10);
   });
 
@@ -4155,7 +4155,7 @@ describe("the census", () => {
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
     expect(Object.keys(languages).length).toBe(16);
-    expect(Object.keys(tabTypes).length).toBe(22);
+    expect(Object.keys(tabTypes).length).toBe(21);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {

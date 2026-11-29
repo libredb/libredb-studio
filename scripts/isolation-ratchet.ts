@@ -509,6 +509,8 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["mqtt"], line: '| "mqtt"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
 ];
 
 const CODE_FILE = /\.(c|m)?(t|j)sx?$/;

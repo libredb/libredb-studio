@@ -55,7 +55,6 @@ import { MODBUSREAD_SERVER_PACK } from "./modbusread/server";
 import { PROMQL_SERVER_PACK } from "./promql/server";
 import { OPCUAREAD_SERVER_PACK } from "./opcuaread/server";
 import { MTCONNECTREAD_SERVER_PACK } from "./mtconnectread/server";
-import { SPARKPLUGREAD_SERVER_PACK } from "./sparkplugread/server";
 import type { AgentClientPacks } from "./client";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { clientPacksOf, composeDeclaredLanguages } from "./declared-registry";
@@ -98,7 +97,6 @@ const MODULE_SERVER_PACKS = Object.freeze({
   promql: PROMQL_SERVER_PACK,
   opcuaread: OPCUAREAD_SERVER_PACK,
   mtconnectread: MTCONNECTREAD_SERVER_PACK,
-  sparkplugread: SPARKPLUGREAD_SERVER_PACK,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageServerPack>);
 
 /**
@@ -266,7 +264,6 @@ export const LANGUAGE_BASE_DEFINITIONS = mergeDisjoint(
     PROMQL_SERVER_PACK.baseDefinitions,
     OPCUAREAD_SERVER_PACK.baseDefinitions,
     MTCONNECTREAD_SERVER_PACK.baseDefinitions,
-    SPARKPLUGREAD_SERVER_PACK.baseDefinitions,
   ],
   "LANGUAGE_BASE_DEFINITIONS",
 );
@@ -294,7 +291,6 @@ const MODULE_WORKFLOW_TOOL_RULES = Object.freeze({
   promql: PROMQL_SERVER_PACK.workflowToolRules,
   opcuaread: OPCUAREAD_SERVER_PACK.workflowToolRules,
   mtconnectread: MTCONNECTREAD_SERVER_PACK.workflowToolRules,
-  sparkplugread: SPARKPLUGREAD_SERVER_PACK.workflowToolRules,
 } satisfies Record<AgentModuleLanguageId, Partial<Record<AgentRunWorkflowType, string>>>);
 
 /**
@@ -344,7 +340,6 @@ export const LANGUAGE_SHORTFALL_NOTICES = mergeDisjoint(
     PROMQL_SERVER_PACK.shortfallNotices,
     OPCUAREAD_SERVER_PACK.shortfallNotices,
     MTCONNECTREAD_SERVER_PACK.shortfallNotices,
-    SPARKPLUGREAD_SERVER_PACK.shortfallNotices,
   ],
   "LANGUAGE_SHORTFALL_NOTICES",
 );

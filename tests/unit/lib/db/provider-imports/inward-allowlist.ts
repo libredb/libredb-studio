@@ -129,27 +129,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["network/snmp/agent-statement.ts"],
   },
   {
-    file: "src/lib/agent/languages/sparkplugread/adapter.ts",
-    modules: ["industrial/sparkplug/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/sparkplugread/definitions.ts",
-    modules: [
-      "industrial/sparkplug/agent-read.ts",
-      "industrial/sparkplug/agent-statement.ts",
-      "industrial/sparkplug/agent-surface.ts",
-      "industrial/sparkplug/constants.ts",
-    ],
-  },
-  {
-    file: "src/lib/agent/languages/sparkplugread/mcp.ts",
-    modules: ["industrial/sparkplug/constants.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/sparkplugread/server.ts",
-    modules: ["industrial/sparkplug/agent-read.ts", "industrial/sparkplug/agent-surface.ts"],
-  },
-  {
     file: "src/lib/connection-string-parser.ts",
     modules: ["sql/databend/paste.ts", "sql/snowflake/paste.ts"],
   },
@@ -230,7 +209,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/modbus/engine-facets.ts",
       "industrial/mtconnect/engine-facets.ts",
       "industrial/opcua/engine-facets.ts",
-      "industrial/sparkplug/engine-facets.ts",
       "keyvalue/etcd/engine-facets.ts",
       "keyvalue/oxia/engine-facets.ts",
       "keyvalue/redis-engine-facets.ts",
@@ -357,10 +335,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["network/snmp/agent-statement.ts"],
   },
   {
-    file: "src/lib/db/operations/sparkplugread-admission.ts",
-    modules: ["industrial/sparkplug/agent-statement.ts"],
-  },
-  {
     file: "src/lib/db/query-generators/index.ts",
     modules: [
       "document/couchbase/generators.ts",
@@ -370,7 +344,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/modbus/generators.ts",
       "industrial/mtconnect/generators.ts",
       "industrial/opcua/generators.ts",
-      "industrial/sparkplug/generators.ts",
       "keyvalue/etcd/generators.ts",
       "keyvalue/oxia/generators.ts",
       "keyvalue/redis-generators.ts",
@@ -432,7 +405,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
       "industrial/mtconnect/index.ts",
       "industrial/opcua/index.ts",
       "industrial/opcua/library.ts",
-      "industrial/sparkplug/index.ts",
       "keyvalue/etcd/index.ts",
       "keyvalue/oxia/index.ts",
       "keyvalue/redis.ts",

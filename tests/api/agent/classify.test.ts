@@ -366,10 +366,10 @@ describe("POST /api/agent/classify", () => {
 
   /*
     F2: the classifier is offered only the workflows a run on the connection opens in the run's mode, so an
-    Automatic run is never classified into a workflow Start then refuses. In agent mode these three engines offer no
+    Automatic run is never classified into a workflow Start then refuses. In agent mode these two engines offer no
     operations reading, so the operations workflow does not open there; plan mode opens every workflow.
   */
-  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["opcua", "mtconnect"] as const)(
     "an agent-mode run on %s is offered no operations workflow",
     async (type) => {
       mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
@@ -385,26 +385,23 @@ describe("POST /api/agent/classify", () => {
     },
   );
 
-  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
-    "a plan-mode run on %s is offered every workflow",
-    async (type) => {
-      mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
+  test.each(["opcua", "mtconnect"] as const)("a plan-mode run on %s is offered every workflow", async (type) => {
+    mockResolveConnection.mockResolvedValueOnce({ id: "seed:plant", name: "Plant", type });
 
-      const res = await POST(
-        classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
-      );
+    const res = await POST(
+      classifyRequest({ objective: "why is the line slow", connectionId: "seed:plant", mode: "planning" }),
+    );
 
-      expect(res.status).toBe(200);
-      const [, options] = mockClassify.mock.calls[0];
-      expect(options?.workflows).toEqual([
-        "investigation",
-        "query-optimization",
-        "database-assessment",
-        "operations",
-        "data-analysis",
-      ]);
-    },
-  );
+    expect(res.status).toBe(200);
+    const [, options] = mockClassify.mock.calls[0];
+    expect(options?.workflows).toEqual([
+      "investigation",
+      "query-optimization",
+      "database-assessment",
+      "operations",
+      "data-analysis",
+    ]);
+  });
 
   test("an agent-mode run on an engine with no statement language is offered only the operations workflow", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:lake", name: "Lake", type: "spark" });
