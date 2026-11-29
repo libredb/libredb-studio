@@ -106,13 +106,13 @@ describe("a package engine's write path proof names a module of its package", ()
     "%s: resolves under the package's root to an exported function or frozen table",
     async (_label, { directory, proof }) => {
       const packageRoot = join(ROOT, directory);
-      const module = resolve(packageRoot, proof.module);
-      expect({ module: proof.module, underPackage: !relative(packageRoot, module).startsWith("..") }).toEqual({
+      const located = resolve(packageRoot, proof.module);
+      expect({ module: proof.module, underPackage: !relative(packageRoot, located).startsWith("..") }).toEqual({
         module: proof.module,
         underPackage: true,
       });
-      expect({ module: proof.module, exists: existsSync(module) }).toEqual({ module: proof.module, exists: true });
-      const loaded = (await import(module)) as Record<string, unknown>;
+      expect({ module: proof.module, exists: existsSync(located) }).toEqual({ module: proof.module, exists: true });
+      const loaded = (await import(located)) as Record<string, unknown>;
       const exported = loaded[proof.symbol];
       const kept = typeof exported === "function" || (typeof exported === "object" && Object.isFrozen(exported));
       expect({ symbol: proof.symbol, kept }).toEqual({ symbol: proof.symbol, kept: true });
