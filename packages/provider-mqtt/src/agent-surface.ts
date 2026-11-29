@@ -11,7 +11,7 @@
 import { MQTT_AGENT_READS } from "./agent-statement";
 
 /** Why topic names never reach agent mode, in the words the grounding and the refusals share. */
-const MQTT_TOPICS_WITHHELD_SENTENCE =
+export const MQTT_TOPICS_WITHHELD_SENTENCE =
   "Topic names are withheld from agent mode, because a topic path names the people and devices behind it, and so are payloads, user properties, correlation data, response topics and content types: no topic is listed or named to agent mode, and a read answers counts and flags only.";
 
 /** Each surface or reading an agent-mode session does not take, with its reason. No sentence names a broker value. */

@@ -6,9 +6,16 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
-import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import {
+  compileManifestValidator,
+  type ProviderManifest,
+  type StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
-import { MQTT_METADATA_ONLY } from "../../src/agent-read";
+import { MQTT_AGENT_MIN_STATEMENT_MS, MQTT_COMPLETENESS, MQTT_METADATA_ONLY } from "../../src/agent-read";
+import { MQTT_AGENT_READS } from "../../src/agent-statement";
+import { MQTT_TOPICS_WITHHELD_SENTENCE } from "../../src/agent-surface";
+import { MQTT_READ_BUDGET_MS } from "../../src/constants";
 import { MQTT_KEY_SCAN } from "../../src/key-scan";
 import { MQTT_OBJECT_KINDS } from "../../src/objects";
 
@@ -100,6 +107,57 @@ describe("the manifest", () => {
     const notes = manifest.compatibility[1]?.notes ?? [];
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("SUBACK 135");
+  });
+});
+
+/** A declared text as one string, each fill written as its name in braces. */
+function written(text: string | readonly (string | { readonly fill: string })[]): string {
+  return typeof text === "string"
+    ? text
+    : text.map((part) => (typeof part === "string" ? part : `{${part.fill}}`)).join("");
+}
+
+/** A number as the texts write it out, grouped as English groups it. */
+const ms = (value: number) => value.toLocaleString("en-US");
+
+describe("mqttread's declared data", () => {
+  test("the numbers MQTT's declared language writes out are the provider's constants", () => {
+    const data = (engine as { readonly statementLanguageData?: StatementLanguageData }).statementLanguageData;
+    if (data === undefined || data === null) throw new Error("The manifest states no statement language data.");
+    const agent = data.agent;
+    if (agent === null) throw new Error("The manifest's mqttread states no agent part.");
+    const mcp = agent.mcp;
+    if (mcp === null || mcp.leastTimeout === undefined || mcp.leastTimeout === null) {
+      throw new Error("The manifest's mqttread states no MCP tool with a least timeout.");
+    }
+
+    expect(data.name).toBe("mqttread");
+    // The least timeout is the read's own least plus the 1,000 ms a call leaves the acquisition's handshake, which
+    // dials the broker and waits for its CONNACK before the read's time is counted.
+    expect(mcp.leastTimeout.ms).toBe(MQTT_AGENT_MIN_STATEMENT_MS + 1_000);
+    const why = written(mcp.leastTimeout.why);
+    expect(why).toContain(`listens for a ${ms(MQTT_READ_BUDGET_MS)} ms window`);
+    expect(why).toContain(`needs ${ms(MQTT_AGENT_MIN_STATEMENT_MS)} ms with its dial`);
+    const description = written(mcp.text.description);
+    expect(description).toContain(`for one ${ms(MQTT_READ_BUDGET_MS)} ms window`);
+    expect(description).toContain(`timeout_ms must be at least ${mcp.leastTimeout.ms}.`);
+    expect(description).toContain(MQTT_COMPLETENESS);
+    // The request bound is the number its refusal names.
+    expect(written(agent.request.refusals.tooLong.sentence)).toContain(
+      `longer than ${agent.request.maxCharacters} characters`,
+    );
+    // The window's seconds, written out in the posture.
+    expect(written(agent.text.posture.qualifier)).toContain(
+      `each read one ${MQTT_READ_BUDGET_MS / 1000}-second window`,
+    );
+    expect(written(agent.text.posture.body)).toContain(`for ${MQTT_READ_BUDGET_MS / 1000} seconds`);
+    // The provider's own sentences, word for word.
+    const investigation = agent.text.investigation;
+    expect(written(investigation.toolDescription)).toContain(MQTT_AGENT_READS);
+    for (const text of [investigation.toolDescription, investigation.toolRule, agent.text.grounding.omissionAdvice]) {
+      expect(written(text)).toContain(MQTT_COMPLETENESS);
+      expect(written(text)).toContain(MQTT_TOPICS_WITHHELD_SENTENCE);
+    }
   });
 });
 
