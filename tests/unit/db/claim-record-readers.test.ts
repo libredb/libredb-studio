@@ -8,7 +8,9 @@
  * records, is the grant register, `@libredb/grant-register`, and no longer a record of core: no module but the grant
  * reader loads the register, by an import declaration, a side-effect import, a re-export, an `export *`, a dynamic
  * `import()` or a `require()` of its package name, a subpath of it or a relative path into packages/grant-register/,
- * while a type-only import or export, which loads nothing, passes. The grant reader imports none of the records whose
+ * while a type-only import or export, which loads nothing, passes. One module is listed by path with the two subpaths
+ * it may load, `REGISTER_FORM_READERS`: the providers lock format, which reads a lock entry's grant by the register's
+ * schema and row reader (`@libredb/grant-register/parse` and its `register.schema.json`), neither of which holds a row. The grant reader imports none of the records whose
  * rows moved there, `MOVED_TO_REGISTER`, and no module of `MOVED_FROM_MODULES` exports one; `STUDIO_CLAIM_RECORDS`, the
  * table form the grant reader once composed from the register's legacy rows, is among them, since every engine is now
  * granted against its own row by one call.
@@ -81,6 +83,20 @@ const MOVED_FROM_MODULES: readonly string[] = [
 /** The grant register's package name, and its directory in this repository. */
 const GRANT_REGISTER_PACKAGE = "@libredb/grant-register";
 const GRANT_REGISTER_DIRECTORY = "packages/grant-register";
+
+/**
+ * The modules that load the register's form but no row of it, each with the subpaths it may load and the reason; any
+ * other specifier naming the register still counts against it.
+ */
+const REGISTER_FORM_READERS: Readonly<
+  Record<string, { readonly subpaths: readonly string[]; readonly reason: string }>
+> = {
+  "src/lib/provider-host/providers-lock-format.ts": {
+    subpaths: [`${GRANT_REGISTER_PACKAGE}/parse`, `${GRANT_REGISTER_PACKAGE}/register.schema.json`],
+    reason:
+      "reads a lock entry's grant by the register's row schema and reader, which hold no row (clause M-84: a package's grant travels in its lock entry)",
+  },
+};
 
 interface SourceText {
   readonly path: string;
@@ -179,9 +195,10 @@ function agentReadingsReaders(files: readonly SourceText[]): string[] {
 
 /**
  * Whether `specifier`, written in `file`, names the grant register: its package name or a subpath of it, or a relative
- * specifier resolving into its directory.
+ * specifier resolving into its directory; a subpath `REGISTER_FORM_READERS` lists for `file` is passed over.
  */
 function namesGrantRegister(file: string, specifier: string): boolean {
+  if (REGISTER_FORM_READERS[file]?.subpaths.includes(specifier) === true) return false;
   if (specifier === GRANT_REGISTER_PACKAGE || specifier.startsWith(`${GRANT_REGISTER_PACKAGE}/`)) return true;
   if (!specifier.startsWith(".")) return false;
   const resolved = path.posix.normalize(path.posix.join(path.posix.dirname(file), specifier));
@@ -334,6 +351,17 @@ describe("the claim record readers", () => {
       ),
     ).toEqual([]);
     expect(planted(GRANT_READER, 'import { readGrantRegister } from "@libredb/grant-register";')).toEqual([]);
+
+    // A listed form reader loads its subpaths and nothing else of the register; another module loading them counts.
+    const [formReader] = Object.keys(REGISTER_FORM_READERS);
+    if (formReader === undefined) throw new Error("REGISTER_FORM_READERS lists no module");
+    expect(planted(formReader, 'import { registerRefusals } from "@libredb/grant-register/parse";')).toEqual([]);
+    expect(planted(formReader, 'import { readGrantRegister } from "@libredb/grant-register";')).toEqual(
+      imports(formReader),
+    );
+    expect(planted("src/lib/a.ts", 'import { registerRefusals } from "@libredb/grant-register/parse";')).toEqual(
+      imports("src/lib/a.ts"),
+    );
   }, 60_000);
 
   test("the grant reader imports no claim record whose rows moved to the grant register", () => {

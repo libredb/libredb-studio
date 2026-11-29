@@ -60,9 +60,15 @@ import {
   runInChild,
 } from "../../../helpers/special-files";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
-import { grants as registerGrants } from "../../../../packages/grant-register/tests/helpers/rows";
+import { generatedDigest, packageRow } from "../../../helpers/package-catalog";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
+
+/** A complete grants object, every member at a value the register's schema reads, with `overrides` laid over it. */
+function registerGrants(overrides: Parameters<typeof packageRow>[2] = {}) {
+  return packageRow({ name: "@acme/granted", version: "1.0.0", digest: generatedDigest() }, "acmegranted", overrides)
+    .grants;
+}
 const LOCK_READER = "src/lib/provider-host/providers-lock.ts";
 /**
  * The modules outside src/lib/provider-host that may import the lock reader, each with its reason, and each deciding no
