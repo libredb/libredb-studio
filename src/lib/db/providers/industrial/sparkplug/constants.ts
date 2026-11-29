@@ -186,13 +186,15 @@ export const MAX_HEX_BYTES_IN_CELL = 256;
 export const SEQ_MODULUS = 256;
 
 /**
- * The longest group, edge node or device id an agent read may name, in UTF-8 bytes.
+ * The longest group, edge node or device id an agent read may name, in characters, counted in Unicode code points as the
+ * SDK's declared name rule counts them, so a declared request form states this bound exactly.
  *
  * CHOSEN, no measurement behind it: the specification sets no length for an id (4.1.2), and real ids are short names.
- * Three ids at this length, the namespace and the longest message type still make a topic far inside MQTT's 65,535-byte
- * string, so a request the agent's reader admits is always one the encoder can write.
+ * A code point is at most four UTF-8 bytes, so three ids at this length are at most 3,072 bytes, and with the namespace
+ * and the longest message type the topic stays about 3,100 bytes, far inside MQTT's 65,535-byte string: a request the
+ * agent's reader admits is always one the encoder can write.
  */
-export const SPARKPLUG_AGENT_MAX_ID_BYTES = 1_024;
+export const SPARKPLUG_AGENT_MAX_ID_CHARACTERS = 256;
 
 /**
  * The least time budget an agent read is admitted with: the window plus a second for its answer to settle. Every agent

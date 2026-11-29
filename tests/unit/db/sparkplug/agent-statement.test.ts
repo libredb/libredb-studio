@@ -8,7 +8,7 @@ import {
   SPARKPLUG_AGENT_READS,
   SPARKPLUG_AGENT_SENTENCES,
 } from "@/lib/db/providers/industrial/sparkplug/agent-statement";
-import { SPARKPLUG_AGENT_MAX_ID_BYTES } from "@/lib/db/providers/industrial/sparkplug/constants";
+import { SPARKPLUG_AGENT_MAX_ID_CHARACTERS } from "@/lib/db/providers/industrial/sparkplug/constants";
 
 function refusal(text: string) {
   const reading = readSparkplugAgentStatement(text);
@@ -32,16 +32,30 @@ describe("the four reads of the closed table", () => {
     ).toEqual({ ok: true, plan: { op: "device", group: "G1", edgeNode: "E1", device: "Pump 3" } });
   });
 
-  test("an id at the length bound is admitted, and one byte past it is refused", () => {
-    const longest = "a".repeat(SPARKPLUG_AGENT_MAX_ID_BYTES);
-    expect(readSparkplugAgentStatement(JSON.stringify({ read: "group", group: longest })).ok).toBe(true);
-    expect(refusal(JSON.stringify({ read: "group", group: `${longest}a` }))).toEqual({
-      code: "request",
-      message: SPARKPLUG_AGENT_SENTENCES.idText,
-    });
-    // Counted in UTF-8 bytes, not characters: 512 two-byte characters fit and one more does not.
-    expect(readSparkplugAgentStatement(JSON.stringify({ read: "group", group: "é".repeat(512) })).ok).toBe(true);
-    expect(refusal(JSON.stringify({ read: "group", group: "é".repeat(513) })).message).toBe(
+  test("an id is 1 to 256 characters, counted in code points", () => {
+    expect(SPARKPLUG_AGENT_SENTENCES.idText).toContain("1 to 256 characters of UTF-8 text with no null character.");
+    const admitted = (id: string) => readSparkplugAgentStatement(JSON.stringify({ read: "group", group: id })).ok;
+    // One-byte, three-byte and four-byte characters (the last two UTF-16 units each) are counted alike, one each.
+    for (const character of ["a", "\u4e2d", "\u{1F600}"]) {
+      expect(admitted(character.repeat(SPARKPLUG_AGENT_MAX_ID_CHARACTERS))).toBe(true);
+      expect(refusal(JSON.stringify({ read: "group", group: character.repeat(257) }))).toEqual({
+        code: "request",
+        message: SPARKPLUG_AGENT_SENTENCES.idText,
+      });
+    }
+    // The bound holds on every level, not only the group's.
+    const longest = "a".repeat(256);
+    const tooLong = "a".repeat(257);
+    expect(readSparkplugAgentStatement(JSON.stringify({ read: "edgeNode", group: "G", edgeNode: longest })).ok).toBe(
+      true,
+    );
+    expect(refusal(JSON.stringify({ read: "edgeNode", group: "G", edgeNode: tooLong })).message).toBe(
+      SPARKPLUG_AGENT_SENTENCES.idText,
+    );
+    expect(
+      readSparkplugAgentStatement(JSON.stringify({ read: "device", group: "G", edgeNode: "E", device: longest })).ok,
+    ).toBe(true);
+    expect(refusal(JSON.stringify({ read: "device", group: "G", edgeNode: "E", device: tooLong })).message).toBe(
       SPARKPLUG_AGENT_SENTENCES.idText,
     );
   });
@@ -96,6 +110,21 @@ describe("every refusal is decided by the text alone, before anything is sent", 
   ] as const)("%s is refused as %s (%s)", (text, code, sentence) => {
     expect(refusal(text)).toEqual({ code, message: SPARKPLUG_AGENT_SENTENCES[sentence] });
   });
+
+  test.each([
+    ['{"read": "group", "edgeNode": "E1"}', "request", "idsNotTaken"],
+    ['{"read": "edgeNode", "group": "G1+", "device": "D1"}', "request", "idsNotTaken"],
+    ['{"read": "device", "group": "G1+", "edgeNode": "E1"}', "metadata-only", "wildcard"],
+    ['{"read": "edgeNode", "group": "G1/x", "edgeNode": "E1+"}', "request", "separator"],
+    ['{"read": "device", "group": "STATE", "edgeNode": "E1", "device": "D#"}', "metadata-only", "state"],
+    ['{"read": "edgeNode", "group": "G+", "edgeNode": ""}', "metadata-only", "wildcard"],
+    ['{"read": "edgeNode", "group": "", "edgeNode": "E+"}', "request", "idText"],
+  ] as const)(
+    "a request with two defects is answered by the declared form's first refusal: a key the read does not take, then each id key in turn: %s is %s (%s)",
+    (text, code, sentence) => {
+      expect(refusal(text)).toEqual({ code, message: SPARKPLUG_AGENT_SENTENCES[sentence] });
+    },
+  );
 
   test("a group named like STATE in another case is an ordinary group, read by its own name", () => {
     expect(readSparkplugAgentStatement('{"read": "group", "group": "state"}').ok).toBe(true);
