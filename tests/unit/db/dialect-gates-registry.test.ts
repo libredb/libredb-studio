@@ -1,45 +1,34 @@
 /**
- * The three row-menu gates read a declared dialect's answers from the dialect registry and from nothing else
- * (vector-family spec 3.8): a dialect added later is one record, and no arm in any gate.
+ * The three row-menu gates read a declared dialect's answers from the dialect row their reader passes, the engine's
+ * catalog entry's `client.editor.dialect`, and from nothing else (vector-family spec 3.8; docs/providers/CONTRACT.md,
+ * clause M-50): a dialect added later is one row, and no arm in any gate.
  *
- * The registry is replaced by a stand-in that offers every action to the `libredb` dialect, which the real record
- * refuses all but the code generator, so a gate that still branched on the dialect could not answer `true`. A
- * module mock is process-wide, so the real records' answers are pinned in `dialect-gates-inputs.test.ts`.
+ * Each case passes a row crafted here, so a gate that still looked a dialect up by the capabilities' name, or branched
+ * on it, could not answer as the row says. The shipped rows' answers are pinned in `dialect-gates-inputs.test.ts`.
  */
-import { describe, expect, mock, test } from "bun:test";
-import type { DialectSpec } from "@/lib/db/query-dialects";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import { describe, expect, test } from "bun:test";
+import {
+  type DialectOffers,
+  offersCodeGeneration,
+  offersColumnProfiling,
+  offersCountQuery,
+  type ProviderCapabilities,
+} from "@/lib/db/types";
 
-const OFFERS_EVERYTHING: DialectSpec = {
-  tabType: "libredb",
+const OFFERS_EVERYTHING: DialectOffers = {
   offersColumnProfiling: true,
   offersCodeGeneration: true,
   offersCountQuery: true,
   offersSqlExport: true,
-  historyMask: null,
   generators: null,
 };
-const OFFERS_NOTHING: DialectSpec = {
-  tabType: "kafka",
+const OFFERS_NOTHING: DialectOffers = {
   offersColumnProfiling: false,
   offersCodeGeneration: false,
   offersCountQuery: false,
   offersSqlExport: true,
-  historyMask: null,
   generators: null,
 };
-
-mock.module("@/lib/db/query-dialects", () => ({
-  QUERY_DIALECTS: {},
-  dialectSpec: (capabilities: ProviderCapabilities | undefined) => {
-    if (capabilities?.queryDialect === undefined) return undefined;
-    return capabilities.queryDialect === "libredb" ? OFFERS_EVERYTHING : OFFERS_NOTHING;
-  },
-  declaresDialect: (capabilities: ProviderCapabilities | undefined) => capabilities?.queryDialect !== undefined,
-  registeredDialect: () => undefined,
-}));
-
-const { offersCodeGeneration, offersColumnProfiling, offersCountQuery } = await import("@/lib/db/types");
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -56,22 +45,81 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
   };
 }
 
-describe("the row-menu gates take a declared dialect's answers from its registry record", () => {
+/** Every row of the four booleans, stating no request templates, each a crafted row no shipped dialect need state. */
+function everyRow(): DialectOffers[] {
+  const rows: DialectOffers[] = [];
+  for (let bits = 0; bits < 16; bits++) {
+    rows.push({
+      offersColumnProfiling: (bits & 1) !== 0,
+      offersCodeGeneration: (bits & 2) !== 0,
+      offersCountQuery: (bits & 4) !== 0,
+      offersSqlExport: (bits & 8) !== 0,
+      generators: null,
+    });
+  }
+  return rows;
+}
+
+describe("the row-menu gates take a dialect's answers from the row their reader passes", () => {
   test("a record that offers profiling, code generation and a count is offered all three", () => {
     const caps = makeCaps({ queryDialect: "libredb" });
-    expect(offersColumnProfiling(caps)).toBe(true);
-    expect(offersCodeGeneration(caps)).toBe(true);
-    expect(offersCountQuery(caps)).toBe(true);
+    expect(offersColumnProfiling(caps, OFFERS_EVERYTHING)).toBe(true);
+    expect(offersCodeGeneration(caps, OFFERS_EVERYTHING)).toBe(true);
+    expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
   });
 
   test("a record that offers nothing is offered nothing, Redis's dialect included", () => {
     const caps = makeCaps({ queryDialect: "redis" });
-    expect(offersColumnProfiling(caps)).toBe(false);
-    expect(offersCodeGeneration(caps)).toBe(false);
-    expect(offersCountQuery(caps)).toBe(false);
+    expect(offersColumnProfiling(caps, OFFERS_NOTHING)).toBe(false);
+    expect(offersCodeGeneration(caps, OFFERS_NOTHING)).toBe(false);
+    expect(offersCountQuery(caps, OFFERS_NOTHING)).toBe(false);
   });
 
   test("a derived grouping is still refused its count, whatever the record says", () => {
-    expect(offersCountQuery(makeCaps({ queryDialect: "libredb", tablesAreDerivedGroupings: true }))).toBe(false);
+    const caps = makeCaps({ queryDialect: "libredb", tablesAreDerivedGroupings: true });
+    expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(false);
+  });
+
+  test("the row passed decides, whatever dialect the capabilities name", () => {
+    // The same capabilities, naming one dialect, answer each crafted row as the row says.
+    const caps = makeCaps({ queryDialect: "redis" });
+    for (const row of everyRow()) {
+      expect([row, offersColumnProfiling(caps, row)]).toEqual([row, row.offersColumnProfiling]);
+      expect([row, offersCodeGeneration(caps, row)]).toEqual([row, row.offersCodeGeneration]);
+      expect([row, offersCountQuery(caps, row)]).toEqual([row, row.offersCountQuery]);
+    }
+  });
+
+  test("with no row each gate answers by the language alone", () => {
+    for (const queryLanguage of ["sql", "json"] as const) {
+      const caps = makeCaps({ queryLanguage });
+      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, true]);
+      expect([queryLanguage, offersCodeGeneration(caps, null)]).toEqual([queryLanguage, true]);
+      expect([queryLanguage, offersCountQuery(caps, null)]).toEqual([queryLanguage, true]);
+    }
+    for (const queryLanguage of ["promql", "cypher"] as const) {
+      const caps = makeCaps({ queryLanguage });
+      expect([queryLanguage, offersColumnProfiling(caps, null)]).toEqual([queryLanguage, false]);
+      expect([queryLanguage, offersCodeGeneration(caps, null)]).toEqual([queryLanguage, false]);
+      expect([queryLanguage, offersCountQuery(caps, null)]).toEqual([queryLanguage, false]);
+    }
+  });
+
+  test("a SQL engine is offered profiling whatever its row says, and its count and code only where the row offers them", () => {
+    const caps = makeCaps({ queryLanguage: "sql" });
+    expect(offersColumnProfiling(caps, OFFERS_NOTHING)).toBe(true);
+    expect(offersCodeGeneration(caps, OFFERS_NOTHING)).toBe(false);
+    expect(offersCountQuery(caps, OFFERS_NOTHING)).toBe(false);
+    expect(offersCodeGeneration(caps, OFFERS_EVERYTHING)).toBe(true);
+    expect(offersCountQuery(caps, OFFERS_EVERYTHING)).toBe(true);
+  });
+
+  test("unknown capabilities are offered none of the three, and an engine declining the profiler is refused it", () => {
+    for (const row of [null, OFFERS_EVERYTHING]) {
+      expect(offersColumnProfiling(undefined, row)).toBe(false);
+      expect(offersCodeGeneration(undefined, row)).toBe(false);
+      expect(offersCountQuery(undefined, row)).toBe(false);
+    }
+    expect(offersColumnProfiling(makeCaps({ queryLanguage: "sql", supportsColumnProfiling: false }), null)).toBe(false);
   });
 });

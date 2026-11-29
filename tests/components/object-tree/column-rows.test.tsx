@@ -1,7 +1,8 @@
 import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
-import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import { ObjectTree } from "@/components/object-tree";

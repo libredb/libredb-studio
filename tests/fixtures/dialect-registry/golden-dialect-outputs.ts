@@ -52,19 +52,20 @@ export async function goldenDialectOutputs(): Promise<string> {
     for (const [index, type] of SHIPPED_DATABASE_TYPES.entries()) {
       const caps = providers[index].getCapabilities();
       const tab = resolveTabType(caps);
+      const engine = generatorEngine(type);
+      // The engine's dialect row as the browser's catalog entry states it, which every row menu passes its offers.
+      const row = engine.client.editor.dialect;
       out[type] = {
         queryLanguage: caps.queryLanguage,
         queryDialect: caps.queryDialect ?? null,
         tabType: tab,
         monacoLanguage: editorLanguageForTabType(tab),
-        offersColumnProfiling: offersColumnProfiling(caps),
-        offersCodeGeneration: offersCodeGeneration(caps),
-        offersCountQuery: offersCountQuery(caps),
-        tableQuery: attempt(() => generateTableQuery(PATH, generatorEngine(type), caps, COLUMNS, { readOnly: false })),
-        selectQuery: attempt(() =>
-          generateSelectQuery(PATH, COLUMNS, generatorEngine(type), caps, { readOnly: false }),
-        ),
-        countQuery: attempt(() => generateCountQuery(PATH, generatorEngine(type), caps)),
+        offersColumnProfiling: offersColumnProfiling(caps, row),
+        offersCodeGeneration: offersCodeGeneration(caps, row),
+        offersCountQuery: offersCountQuery(caps, row),
+        tableQuery: attempt(() => generateTableQuery(PATH, engine, caps, COLUMNS, { readOnly: false })),
+        selectQuery: attempt(() => generateSelectQuery(PATH, COLUMNS, engine, caps, { readOnly: false })),
+        countQuery: attempt(() => generateCountQuery(PATH, engine, caps)),
       };
     }
   } finally {

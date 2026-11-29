@@ -1,31 +1,53 @@
 /**
- * `generateTableQuery` and `generateSelectQuery` reach a dialect's text through the dialect registry and through
- * nothing else (vector-family spec 3.8): a dialect added later is one record, and no arm in either generator.
+ * `generateTableQuery` and `generateSelectQuery` reach a dialect's text through the engine's catalog entry and through
+ * nothing else (vector-family spec 3.8; docs/providers/CONTRACT.md, clause M-50): a dialect added later is one row, and
+ * no arm in either generator.
  *
- * The registry is replaced by a stand-in that names the Kafka dialect for a PromQL or an InfluxQL declaration, which
- * no real declaration does, so a generator that still branched on `queryDialect` could not write a Kafka read
- * request for it, and one that asked its language arm first would write PromQL or InfluxQL. A module mock is
- * process-wide, so the real records' text is pinned in `dialect-generators-inputs.test.ts` and by the golden file of
- * `tests/isolated/dialect-golden.test.ts`.
+ * Each engine is crafted here: its entry states a dialect of its own, named at run time, whose row states request
+ * templates with member names generated at run time, beside PromQL or InfluxQL capabilities, which no real declaration
+ * pairs with a dialect. So a generator that still looked a dialect up by the capabilities' name could not write the
+ * row's request, and one that asked its language arm first would write PromQL or InfluxQL. The shipped rows' text is
+ * pinned in `dialect-generators-inputs.test.ts` and by the golden file of `tests/isolated/dialect-golden.test.ts`.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { describe, expect, test } from "bun:test";
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
+import { writtenRequest } from "@/lib/db/query-generators/request-template";
+import type { GeneratorEngine } from "@/lib/db/query-generators/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 
-mock.module("@/lib/db/query-dialects", () => ({
-  QUERY_DIALECTS: {},
-  dialectSpec: () => undefined,
-  declaresDialect: (capabilities: ProviderCapabilities | undefined) => capabilities?.queryDialect !== undefined,
-  registeredDialect: (capabilities: ProviderCapabilities | undefined) =>
-    capabilities?.queryLanguage === "promql" || capabilities?.queryLanguage === "influxql" ? "kafka" : undefined,
-}));
+/** A name generated at run time, `prefix` then 24 hex characters. */
+const generatedName = (prefix: string): string => `${prefix}${randomUUID().replaceAll("-", "").slice(0, 24)}`;
 
-const { generateSelectQuery, generateTableQuery } = await import("@/lib/query-generators");
+/** Request templates whose member names are generated at run time. */
+function templates(): NonNullable<DialectRequests> {
+  const objectMember = generatedName("o");
+  return {
+    table: { objectMember, members: [{ name: generatedName("f"), value: "latest" }] },
+    select: { objectMember, members: [{ name: generatedName("p"), value: 0 }] },
+  };
+}
 
-/**
- * An engine whose entry states no SQL forms of its own, named `id`. Written here rather than read from the bundled
- * catalog, whose records load the dialect registry this file replaces; the dialect arm never reads the forms.
- */
-const generatorEngine = (id: string) => ({ id, client: { sqlGenerators: null } });
+/** An engine stating no SQL forms whose entry states a dialect of its own, its row stating `generators`. */
+function craftedEngine(generators: NonNullable<DialectRequests>): GeneratorEngine {
+  return {
+    id: generatedName("acme"),
+    client: {
+      sqlGenerators: null,
+      editor: {
+        queryDialect: generatedName("x"),
+        dialect: {
+          offersColumnProfiling: false,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: true,
+          generators,
+        },
+      },
+    },
+  };
+}
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -42,38 +64,28 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
   };
 }
 
-describe("the generators take a dialect's text from its DIALECT_GENERATORS record", () => {
-  test("a tree click writes the record's read, ahead of the language's own arm", () => {
-    expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("prometheus"), makeCaps()))).toEqual({
-      topic: "orders",
-      from: "latest",
-      limit: 50,
-    });
+describe("the generators take a dialect's text from the engine's catalog entry", () => {
+  test("a tree click writes the entry's read, ahead of the language's own arm", () => {
+    const requests = templates();
+    expect(generateTableQuery(["orders"], craftedEngine(requests), makeCaps())).toBe(
+      writtenRequest(requests.table, ["orders"]),
+    );
   });
 
-  test("Generate Query writes the record's text, ahead of the language's own arm", () => {
-    expect(JSON.parse(generateSelectQuery(["orders"], [], generatorEngine("prometheus"), makeCaps()))).toEqual({
-      topic: "orders",
-      partition: 0,
-      from: "earliest",
-      limit: 50,
-    });
+  test("Generate Query writes the entry's text, ahead of the language's own arm", () => {
+    const requests = templates();
+    expect(generateSelectQuery(["orders"], [], craftedEngine(requests), makeCaps())).toBe(
+      writtenRequest(requests.select, ["orders"]),
+    );
   });
 });
 
-describe("the record comes ahead of the InfluxQL arm too (InfluxDB spec 6.7)", () => {
-  test("a tree click and Generate Query write the record's text, never the InfluxQL preview", () => {
+describe("the entry's row comes ahead of the InfluxQL arm too (InfluxDB spec 6.7)", () => {
+  test("a tree click and Generate Query write the entry's text, never the InfluxQL preview", () => {
+    const requests = templates();
+    const engine = craftedEngine(requests);
     const caps = makeCaps({ queryLanguage: "influxql" });
-    expect(JSON.parse(generateTableQuery(["orders"], generatorEngine("influxdb"), caps))).toEqual({
-      topic: "orders",
-      from: "latest",
-      limit: 50,
-    });
-    expect(JSON.parse(generateSelectQuery(["orders"], [], generatorEngine("influxdb"), caps))).toEqual({
-      topic: "orders",
-      partition: 0,
-      from: "earliest",
-      limit: 50,
-    });
+    expect(generateTableQuery(["orders"], engine, caps)).toBe(writtenRequest(requests.table, ["orders"]));
+    expect(generateSelectQuery(["orders"], [], engine, caps)).toBe(writtenRequest(requests.select, ["orders"]));
   });
 });

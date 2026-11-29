@@ -661,7 +661,9 @@ export function useTabManager({
         throw new Error(`no row action "${actionId}" is declared for the kind "${object.kind}"`);
       }
       const scope = { kind: object.kind, readOnly: activeConnection?.readOnly === true };
-      const query = generatedOrRefused(() => generateRowAction(object.path, actionId, capabilities, scope));
+      const query = generatedOrRefused(() =>
+        generateRowAction(object.path, actionId, activeEngine ?? undefined, capabilities, scope),
+      );
       if (query === undefined) return;
       const id = newLocalId();
       setTabs((prev) => [

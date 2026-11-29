@@ -188,7 +188,8 @@ mock.module("@/lib/storage", () => ({
 
 import { describe, test, expect, afterEach, beforeAll, spyOn } from "bun:test";
 import { fireEvent, cleanup, act, within } from "@testing-library/react";
-import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
+import { craftedCatalog } from "../../helpers/planted-editor-engine";
 import userEvent from "@testing-library/user-event";
 import React from "react";
 
@@ -582,8 +583,16 @@ describe("BottomPanel", () => {
         const schema = [{ name: "orders" }];
         const broken = { id: "c1", name: "broken", type: TYPE_THROWS, createdAt: new Date(0) };
         const props = createDefaultProps({ mode, schema, activeConnection: broken });
+        // The panel reads the active engine's catalog entry, so the catalog serves the broken type: a copy of a bundled
+        // engine's entry under it.
+        const catalog = craftedCatalog(bundledClientCatalog(), (copy) => {
+          const [first] = copy.engines;
+          if (first === undefined) throw new Error("the bundled catalog serves no engine");
+          copy.engines.push({ ...structuredClone(first), id: TYPE_THROWS });
+        });
         const { getByTestId, queryByTestId, rerender } = render(
           <BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />,
+          { catalog },
         );
         expect(getByTestId("render-error")).toBeTruthy();
 

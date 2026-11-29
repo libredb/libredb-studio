@@ -45,7 +45,7 @@ import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
 import { influxqlSelectQuery, influxqlTableQuery } from "@/lib/db/providers/timeseries/influxdb/influxql-generators";
 import { InfluxqlQuoteError } from "@/lib/db/providers/timeseries/influxdb/influxql-quote";
 import { offersSchemaDiagram } from "@/lib/db/types";
-import { generatorEngine } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
 
 // ============================================================================
 // Helpers
@@ -3026,7 +3026,7 @@ describe("generateTableQuery and generateSelectQuery: S3", () => {
 // ============================================================================
 
 describe("generateRowActionQuery", () => {
-  /** A dialect record that writes a row action, injected because no shipped dialect writes one yet. */
+  /** A dialect's generators that write a row action, passed as the registry and found there by the entry's dialect name. */
   const asked: { path: readonly string[]; actionId: string; kind?: string; readOnly?: boolean }[] = [];
   const writing: DialectGenerators = {
     table: () => "table",
@@ -3036,31 +3036,53 @@ describe("generateRowActionQuery", () => {
       return `${actionId} ${scope.kind}/${path[path.length - 1]}`;
     },
   };
-  const kafkaCaps = makeCaps({ queryLanguage: "json", queryDialect: "kafka" });
+  /** The bundled engine whose entry's dialect row states request templates, found by what its entry states. */
+  const templated = () => {
+    const engine = bundledGeneratorCatalog().engines.find(
+      ({ client }) => (client.editor.dialect?.generators ?? null) !== null,
+    );
+    if (engine === undefined) throw new Error("no bundled dialect row states request templates");
+    return engine;
+  };
+  /** Capabilities naming no dialect: the entry's name alone finds the row. */
+  const jsonCaps = makeCaps({ queryLanguage: "json" });
 
   test("hands the dialect's generator the path, the action id and the object's kind, and returns its statement", () => {
+    // A bundled engine whose entry's dialect row states no request templates, found by what its entry states.
+    const engine = bundledGeneratorCatalog().engines.find(
+      ({ client }) => client.editor.dialect !== null && client.editor.dialect.generators === null,
+    );
+    if (engine === undefined) throw new Error("every bundled dialect row states request templates");
+    const dialect = engine.client.editor.queryDialect as string;
     const text = generateRowActionQuery(
       ["shop", "web-1"],
       "describe",
-      kafkaCaps,
+      engine,
+      jsonCaps,
       { kind: "pods", readOnly: true },
-      {
-        kafka: writing,
-      },
+      { [dialect]: writing },
     );
     expect(text).toBe("describe pods/web-1");
     expect(asked).toEqual([{ path: ["shop", "web-1"], actionId: "describe", kind: "pods", readOnly: true }]);
   });
 
   test("raises for a dialect that writes no row action, which is every shipped one", () => {
-    expect(() => generateRowActionQuery(["orders"], "describe", kafkaCaps, { kind: "topic" })).toThrow(
-      'the kafka dialect writes no statement for the row action "describe"',
+    // A row stating request templates writes no row action.
+    const engine = templated();
+    const dialect = engine.client.editor.queryDialect as string;
+    expect(() => generateRowActionQuery(["orders"], "describe", engine, jsonCaps, { kind: "topic" })).toThrow(
+      `the ${dialect} dialect writes no statement for the row action "describe"`,
     );
   });
 
   test("raises for a declaration that names no dialect, by its query language", () => {
+    const plain = bundledGeneratorCatalog().engines.find(
+      ({ client }) => client.editor.queryLanguage === "sql" && client.editor.dialect === null,
+    );
+    if (plain === undefined) throw new Error("no bundled engine speaks sql with no dialect");
+    const dialect = templated().client.editor.queryDialect as string;
     expect(() =>
-      generateRowActionQuery(["orders"], "describe", makeCaps(), { kind: "table" }, { kafka: writing }),
+      generateRowActionQuery(["orders"], "describe", plain, makeCaps(), { kind: "table" }, { [dialect]: writing }),
     ).toThrow('the sql dialect writes no statement for the row action "describe"');
   });
 });

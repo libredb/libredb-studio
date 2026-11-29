@@ -6,8 +6,9 @@
  * The committed templates replaced generator functions a provider directory held. Their answers for every path the
  * generator tests used were captured from those functions before they were deleted, into
  * tests/fixtures/dialect-templates/replaced-generator-requests.json, keyed by dialect, so the committed rows are held
- * to the replaced functions' bytes through the registry and through the dispatcher. The dialects and the engines are
- * read from Studio's catalog and declarations at run time, so this file names none.
+ * to the replaced functions' bytes through the registry, through each engine's catalog entry and through the
+ * dispatcher. The dialects and the engines are read from Studio's catalog and declarations at run time, so this file
+ * names none.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -16,7 +17,7 @@ import path from "node:path";
 import type { DialectRequests, RequestTemplate } from "@libredb/provider-sdk/manifest";
 import { type AuthoredDeclaration, projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
-import { composeDialectGenerators, DIALECT_GENERATORS } from "@/lib/db/query-generators";
+import { composeDialectGenerators, DIALECT_GENERATORS, dialectGeneratorsOf } from "@/lib/db/query-generators";
 import { templateGenerators, writtenRequest } from "@/lib/db/query-generators/request-template";
 import type { DialectGenerators } from "@/lib/db/query-generators/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
@@ -137,6 +138,10 @@ describe("a dialect's request templates", () => {
         expect(generators.table(at, undefined, undefined)).toBe(table);
         expect(generators.select(at, [], undefined)).toBe(select);
         for (const engine of engines) {
+          // The engine's entry finds the same generators the registry holds for its dialect.
+          const ofEntry = dialectGeneratorsOf(generatorEngine(engine));
+          expect(ofEntry?.table(at, undefined, undefined)).toBe(table);
+          expect(ofEntry?.select(at, [], undefined)).toBe(select);
           expect(generateTableQuery([...at], generatorEngine(engine), capabilities)).toBe(table);
           expect(generateSelectQuery([...at], [], generatorEngine(engine), capabilities)).toBe(select);
         }

@@ -288,9 +288,10 @@ describe("declarations (spec 6.3)", () => {
 
   test("the shared readers: Count, Profile, SQL export and the diagram are offered (R9, R25)", () => {
     const capabilities = harness([]).provider.getCapabilities();
-    expect(offersCountQuery(capabilities)).toBe(true);
-    expect(offersColumnProfiling(capabilities)).toBe(true);
-    expect(offersSqlExport(capabilities)).toBe(true);
+    const row = generatorEngine("influxdb3").client.editor.dialect;
+    expect(offersCountQuery(capabilities, row)).toBe(true);
+    expect(offersColumnProfiling(capabilities, row)).toBe(true);
+    expect(offersSqlExport(row)).toBe(true);
     expect(offersSchemaDiagram(capabilities)).toBe(true);
   });
 

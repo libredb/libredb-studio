@@ -14,8 +14,10 @@ import path from "node:path";
 import ts from "typescript";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
+import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
 import {
   composeSqlEngineGenerators,
+  DIALECT_GENERATORS_REFUSED_SENTENCE,
   GeneratorRefusedError,
   LANGUAGE_GENERATORS,
   SQL_GENERATOR_FUNCTIONS,
@@ -24,6 +26,7 @@ import {
   sqlGeneratorRefusal,
 } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
+import { offersCountQuery } from "@/lib/db/types";
 import {
   containerSpellingOf,
   generateCountQuery,
@@ -74,6 +77,60 @@ describe("the generators read the engine's catalog entry", () => {
     expect(quoteObjectPath(["c0", "Or ders"], engine, capabilities)).toBe(
       language.quotePath?.(["c0", "Or ders"]) as string,
     );
+  });
+
+  test("the dialect arm reads the engine's entry, whatever dialect the capabilities name", () => {
+    const { engine, capabilities } = plantedEditorEngine();
+    const row = engine.client.editor.dialect;
+    if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+    // Capabilities naming a dialect Studio's bundled records hold, read at run time: the entry's own row still writes.
+    const named = { ...capabilities, queryDialect: Object.keys(BUNDLED_QUERY_DIALECTS)[0] as never };
+    for (const at of PATHS) {
+      expect(generateTableQuery(at, engine, named)).toBe(writtenRequest(row.generators.table, at));
+      expect(generateSelectQuery(at, [ID], engine, named)).toBe(writtenRequest(row.generators.select, at));
+    }
+    // The planted row offers no count, so none is written, whatever the capabilities name.
+    expect(generateCountQuery(["orders"], engine, named)).toBeNull();
+    expect(generatorRefusalFor(engine, named)).toBeNull();
+
+    // An engine whose entry states no dialect, beside JSON capabilities naming one: its language's own arm answers.
+    const plain = bundledGeneratorCatalog().engines.find(
+      ({ client }) => client.editor.queryLanguage === "json" && client.editor.dialect === null,
+    );
+    if (plain === undefined) throw new Error("no bundled engine speaks json with no dialect");
+    const language = LANGUAGE_GENERATORS.json;
+    expect(generateTableQuery(["orders"], plain, named)).toBe(language.table(["orders"], undefined, named));
+    expect(generateSelectQuery(["orders"], [ID], plain, named)).toBe(language.select(["orders"], [ID], named));
+  });
+
+  test("a dialect row stating request templates offers no count, whatever its offersCountQuery states", () => {
+    // A template writes a tree click's request and Generate Query's, and no count: a row that also offers the count
+    // would draw Generate Count Query that no generator writes, so the offer and the writer both answer none.
+    const { engine, capabilities } = plantedEditorEngine({ offers: { offersCountQuery: true } });
+    const row = engine.client.editor.dialect;
+    if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+    expect(row.offersCountQuery).toBe(true);
+    expect(offersCountQuery(capabilities, row)).toBe(false);
+    expect(generateCountQuery(["orders"], engine, capabilities)).toBeNull();
+    expect(generatorRefusalFor(engine, capabilities)).toBeNull();
+  });
+
+  test("an own dialect stating no request templates writes nothing, by Studio's sentence", () => {
+    const { engine, capabilities } = plantedEditorEngine({ templates: false });
+    expect(engine.client.editor.dialect?.generators).toBeNull();
+    expect(DIALECT_GENERATORS_REFUSED_SENTENCE).not.toContain(engine.client.editor.queryDialect ?? "");
+    expect(generatorRefusalFor(engine, capabilities)).toBe(DIALECT_GENERATORS_REFUSED_SENTENCE);
+    const calls: readonly (readonly [string, () => unknown])[] = [
+      ["generateTableQuery", () => generateTableQuery(["orders"], engine, capabilities)],
+      ["generateSelectQuery", () => generateSelectQuery(["orders"], [ID], engine, capabilities)],
+    ];
+    for (const [name, call] of calls) {
+      const error = raisedBy(call);
+      expect([name, error instanceof GeneratorRefusedError]).toEqual([name, true]);
+      expect([name, (error as Error).message]).toEqual([name, DIALECT_GENERATORS_REFUSED_SENTENCE]);
+    }
+    // Its row offers no count, so the count is withheld before any generator is read.
+    expect(generateCountQuery(["orders"], engine, capabilities)).toBeNull();
   });
 
   test("an entry with no generator offers none, by name", () => {

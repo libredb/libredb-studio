@@ -1,10 +1,13 @@
 /**
- * The row-menu gates over the inputs the dialect registry did not exist for, each answered as before it
- * (vector-family spec 3.8): a dialect declared beside SQL, a dialect with no record of Studio's, which a host's own
- * declaration or a provider package's own dialect names, and capabilities that have not arrived.
+ * The row-menu gates over the inputs the dialect registry did not exist for (vector-family spec 3.8): a dialect declared
+ * beside SQL, a dialect name in a host's own declaration that is not its engine's row, and capabilities that have not
+ * arrived. Each gate reads the engine's dialect row its reader passes from the catalog entry, here the shipped row as the
+ * generated registry holds it, or null for an engine that states none; the dialect the capabilities name is not read.
  */
 import { describe, expect, test } from "bun:test";
+import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import {
+  type DialectOffers,
   offersCodeGeneration,
   offersColumnProfiling,
   offersCountQuery,
@@ -26,24 +29,24 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
   };
 }
 
-const gates = (caps: ProviderCapabilities | undefined) => ({
-  profile: offersColumnProfiling(caps),
-  code: offersCodeGeneration(caps),
-  count: offersCountQuery(caps),
+const gates = (caps: ProviderCapabilities | undefined, row: DialectOffers | null) => ({
+  profile: offersColumnProfiling(caps, row),
+  code: offersCodeGeneration(caps, row),
+  count: offersCountQuery(caps, row),
 });
 
 describe("a dialect declared beside SQL", () => {
   test("is offered Profile and the code generator but withheld its count, the asymmetry kept on purpose", () => {
     // offersColumnProfiling reads a dialect only beside "json"; offersCountQuery reads any declared dialect.
     for (const dialect of ["libredb", "redis"] as const) {
-      expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }))).toEqual({
+      expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }), QUERY_DIALECTS[dialect])).toEqual({
         profile: true,
         code: true,
         count: false,
       });
     }
     for (const dialect of ["kafka", "etcd"] as const) {
-      expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }))).toEqual({
+      expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }), QUERY_DIALECTS[dialect])).toEqual({
         profile: true,
         code: false,
         count: false,
@@ -52,30 +55,35 @@ describe("a dialect declared beside SQL", () => {
   });
 });
 
-describe("a host declaring a dialect this release has no record for", () => {
-  test("is withheld Profile and the count and offered the code generator, as before the registry", () => {
+describe("a host declaring a dialect its engine's row is not", () => {
+  test("is offered what its engine's row and language say, the declared name never read", () => {
     for (const dialect of ["a-later-engine", "constructor", "toString", "__proto__"]) {
       const caps = makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
-      expect(gates(caps)).toEqual({ profile: false, code: true, count: false });
-      expect(gates({ ...caps, queryLanguage: "promql" })).toEqual({ profile: false, code: false, count: false });
-      expect(gates({ ...caps, queryLanguage: "influxql" })).toEqual({ profile: false, code: false, count: false });
+      expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
+      expect(gates(caps, QUERY_DIALECTS.redis)).toEqual(gates(makeCaps(), QUERY_DIALECTS.redis));
+      expect(gates({ ...caps, queryLanguage: "promql" }, null)).toEqual({ profile: false, code: false, count: false });
+      expect(gates({ ...caps, queryLanguage: "influxql" }, null)).toEqual({
+        profile: false,
+        code: false,
+        count: false,
+      });
     }
   });
 });
 
 describe("a host declaring a dialect that is not a string", () => {
-  test("gets the answers of a dialect with no record and never throws, as before the registry", () => {
-    // An own-key lookup would read `["kafka"]` as `kafka` and withhold the code generator, and throw on an object
-    // whose `toString` is not callable; before the registry every such value missed every comparison.
+  test("never throws, and is offered what its engine's row says", () => {
     for (const dialect of [{ toString: 0 }, ["kafka"], ["etcd"], 42, true] as const) {
       const caps = makeCaps({ queryDialect: dialect as unknown as ProviderCapabilities["queryDialect"] });
-      expect(gates(caps)).toEqual({ profile: false, code: true, count: false });
+      expect(gates(caps, null)).toEqual({ profile: true, code: true, count: true });
+      expect(gates(caps, QUERY_DIALECTS.kafka)).toEqual({ profile: false, code: false, count: false });
     }
   });
 });
 
 describe("capabilities that have not arrived", () => {
   test("offer nothing, while provider-meta is in flight or after it failed", () => {
-    expect(gates(undefined)).toEqual({ profile: false, code: false, count: false });
+    expect(gates(undefined, null)).toEqual({ profile: false, code: false, count: false });
+    expect(gates(undefined, QUERY_DIALECTS.firestore)).toEqual({ profile: false, code: false, count: false });
   });
 });

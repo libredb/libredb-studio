@@ -24,7 +24,7 @@ import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseri
 import { evaluateInfluxql } from "@/lib/languages/influxql/policy";
 import { CypherNameError } from "@/lib/db/graph/cypher/quote";
 import type { generateRowActionQuery } from "@/lib/query-generators";
-import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
+import { DIALECT_GENERATORS_REFUSED_SENTENCE, SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import { writtenRequest } from "@/lib/db/query-generators/request-template";
 import { offersCountQuery } from "@/lib/db/types";
 import { plantedSqlEngines } from "../helpers/generator-engine";
@@ -161,7 +161,10 @@ describe("useTabManager", () => {
     null,
     { ...defaultMetadata, capabilities: { ...defaultMetadata.capabilities, queryDialect: "redis" as const } },
   ])("unresolved or unsupported metadata never creates a count tab (%#)", (metadata) => {
-    const { result } = renderHook(() => useTabManager({ activeConnection: makeConnection(), metadata, schema: [] }));
+    // The engine whose entry states the dialect the second case's capabilities name.
+    const { result } = renderHook(() =>
+      useTabManager({ activeConnection: makeConnection({ type: "redis" }), metadata, schema: [] }),
+    );
     act(() => result.current.handleGenerateCount(["user:*"]));
     expect(result.current.tabs).toHaveLength(1);
     expect(result.current.activeTabId).toBe("default");
@@ -2880,8 +2883,9 @@ describe("runRowAction", () => {
     const tab = result.current.tabs[1];
     expect(tab).toMatchObject({ name: "Describe: pod/web-1", query: "describe pod/web-1", type: "kafka" });
     expect(result.current.activeTabId).toBe(tab.id);
+    const engine = bundledClientCatalog().engines.find(({ id }) => id === "kafka");
     expect(written).toEqual([
-      [["shop", "pod/web-1"], "describe", rowActionMetadata.capabilities, { kind: "pods", readOnly: true }],
+      [["shop", "pod/web-1"], "describe", engine, rowActionMetadata.capabilities, { kind: "pods", readOnly: true }],
     ]);
     await waitFor(() =>
       expect(executeFn).toHaveBeenCalledWith("describe pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
@@ -3246,6 +3250,29 @@ describe("the generators read the active engine's catalog entry", () => {
     await waitFor(() => expect(executeFn).toHaveBeenCalledTimes(1));
   });
 
+  test("an own dialect stating no request templates opens no tab, and says why", async () => {
+    const planted = plantedEditorEngine({ templates: false });
+    const executeFn = mock(() => {});
+    const { result } = renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({ type: planted.engine.id as DatabaseConnection["type"] }),
+          metadata: { capabilities: planted.capabilities },
+          schema: [],
+        }),
+      { catalog: planted.catalog },
+    );
+    act(() => result.current.handleTableClick(["c0", "orders"], executeFn));
+    act(() => result.current.handleGenerateSelect(["c0", "orders"]));
+    expect(result.current.tabs).toHaveLength(1);
+    expect(mockToastError.mock.calls.map((call) => (call as unknown[])[0])).toEqual([
+      DIALECT_GENERATORS_REFUSED_SENTENCE,
+      DIALECT_GENERATORS_REFUSED_SENTENCE,
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(executeFn).not.toHaveBeenCalled();
+  });
+
   test("an engine whose SQL forms Studio does not run opens no tab, and says why", async () => {
     const { catalog, named } = plantedSqlEngines();
     const executeFn = mock(() => {});
@@ -3259,7 +3286,7 @@ describe("the generators read the active engine's catalog entry", () => {
       { catalog },
     );
     // Vacuity: the composed capabilities offer Generate Count Query, so the count reaches the forms as well.
-    expect(offersCountQuery(named.capabilities)).toBe(true);
+    expect(offersCountQuery(named.capabilities, named.engine.client.editor.dialect)).toBe(true);
     act(() => result.current.handleTableClick(["app", "Orders"], executeFn));
     act(() => result.current.handleGenerateSelect(["app", "Orders"]));
     act(() => result.current.handleGenerateCount(["app", "Orders"]));

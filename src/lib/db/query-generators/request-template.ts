@@ -27,8 +27,8 @@ export function writtenRequest(template: RequestTemplate, path: readonly string[
 
 /**
  * The generators of a dialect whose row states `requests`: its tree click writes the `table` template and Generate
- * Query the `select` template. The row offers no row action and no count, so `generateCountQuery` refuses a row that
- * offers Generate Count Query by its own sentence. Frozen.
+ * Query the `select` template. The row writes no row action and no count, so `offersCountQuery` offers no count for a
+ * row stating templates, and `generateCountQuery` writes none. Frozen.
  */
 export function templateGenerators(requests: NonNullable<DialectRequests>): DialectGenerators {
   return Object.freeze<DialectGenerators>({

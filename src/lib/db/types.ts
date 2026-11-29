@@ -27,8 +27,8 @@ import type {
   ForeignKeySchema,
   ExclusionConstraintSchema,
 } from "../types";
+import type { DialectRequests } from "@libredb/provider-sdk/manifest";
 import type { MonitoringPanel } from "./engine-facets/types";
-import { declaresDialect, dialectSpec } from "./query-dialects";
 import type { RunReadAllowance } from "./read-allowance";
 import type { MetadataOnlyDeclaration } from "@libredb/provider-sdk/calls";
 
@@ -494,6 +494,21 @@ export type TypedConfirmationAsk =
   | { readonly type: "connection-name"; readonly targets: readonly string[] };
 
 /**
+ * The answers of an engine's dialect row that decide what the row menus and the result export offer: its catalog
+ * entry's `client.editor.dialect` (docs/providers/CONTRACT.md, clause M-50), or null where the engine states no
+ * dialect. A served engine's entry and a server record both carry it, and each reader passes its engine's; no reader
+ * looks a dialect up by name. The four offers, and the row's request templates, which `offersCountQuery` reads because
+ * a template writes no count.
+ */
+export interface DialectOffers {
+  readonly offersColumnProfiling: boolean;
+  readonly offersCodeGeneration: boolean;
+  readonly offersCountQuery: boolean;
+  readonly offersSqlExport: boolean;
+  readonly generators: DialectRequests;
+}
+
+/**
  * Whether column profiling may be offered for this engine: the one gate both row menus
  * (`src/components/object-tree/row-actions.ts` and the mobile
  * `src/components/schema-explorer/TableItem.tsx`) and `POST /api/db/profile` ask, so that no
@@ -501,31 +516,31 @@ export type TypedConfirmationAsk =
  *
  * The route writes exactly two statement shapes: SQL aggregates, and a MongoDB `aggregate`
  * document with a `$sample` stage. So profiling is offered for `"sql"`, and for `"json"` only
- * when no `queryDialect` says the JSON is some other grammar. Several engines, among them Redis, LibreDB, Kafka
+ * when no dialect row says the JSON is some other grammar. Several engines, among them Redis, LibreDB, Kafka
  * and etcd, declare
  * `"json"` with a dialect of their own, a Kafka read request being JSON of this product's own
  * schema (#1088) and an etcd command a line of etcdctl's (#1089), and `"promql"` is not JSON at all;
  * before this gate the route sent Redis,
  * LibreDB and Prometheus the MongoDB document, which only MongoDB reads (#1085).
  *
- * A dialect's answer is its record's `offersColumnProfiling` in `QUERY_DIALECTS`
- * (`src/lib/db/query-dialects.ts`), false for every dialect there. It is read beside `"json"` only: the language is
+ * A dialect's answer is the `offersColumnProfiling` of the engine's dialect row, `dialect`, which its reader passes from
+ * the engine's catalog entry. It is read beside `"json"` only: the language is
  * first, so a dialect declared beside `"sql"` is offered profiling, while `offersCountQuery` below withholds its
- * count. The asymmetry is kept on purpose, because changing either answer would change what a menu offers. A
- * declared dialect with no record, which a host's own declaration or a provider package's own dialect names
- * (docs/providers/CONTRACT.md, M-50), is refused, as it always was.
+ * count. The asymmetry is kept on purpose, because changing either answer would change what a menu offers.
  *
  * An engine declaring `supportsColumnProfiling: false` is refused before the language rule, whatever it speaks.
  *
  * Unknown capabilities are not a permission, for the reason `maintenanceControl` gives:
  * `/api/db/provider-meta` answers with nothing both while it is in flight and when it failed.
  */
-export function offersColumnProfiling(capabilities: ProviderCapabilities | undefined): boolean {
+export function offersColumnProfiling(
+  capabilities: ProviderCapabilities | undefined,
+  dialect: DialectOffers | null,
+): boolean {
   if (capabilities === undefined) return false;
   if (capabilities.supportsColumnProfiling === false) return false;
   if (capabilities.queryLanguage === "sql") return true;
-  const profilesDialect = dialectSpec(capabilities)?.offersColumnProfiling ?? !declaresDialect(capabilities);
-  return capabilities.queryLanguage === "json" && profilesDialect;
+  return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);
 }
 
 /**
@@ -540,22 +555,25 @@ export function offersColumnProfiling(capabilities: ProviderCapabilities | undef
  * The two languages are named rather than `"promql"` excluded, so a language added later is not
  * offered the generator until somebody decides that it should be.
  *
- * A dialect refuses it through its record's `offersCodeGeneration: false` in `QUERY_DIALECTS`
- * (`src/lib/db/query-dialects.ts`), and a record that says `true` leaves the answer to the language.
+ * A dialect refuses it through its row's `offersCodeGeneration: false` (`dialect`, from the engine's catalog entry), and
+ * a row that says `true` leaves the answer to the language.
  *
- * The `"kafka"` dialect's record refuses it, for the reason PromQL is (#1088): a topic's
+ * The `"kafka"` dialect's row refuses it, for the reason PromQL is (#1088): a topic's
  * columns are the fixed shape of a read result, not a record an application stores, and the models
  * written over them reject the rows a read returns, a `Date` for a timestamp that arrives as an ISO
  * string and a record type for a value that arrives as text, base64 or a Confluent schema label.
  *
- * The `"etcd"` dialect's record refuses it too (#1089, section 3.3): a key-prefix group's columns are
+ * The `"etcd"` dialect's row refuses it too (#1089, section 3.3): a key-prefix group's columns are
  * the fixed shape of a `get` row, and a model written over them is not a record an application stores in
  * a key-value store.
  *
  * Unknown capabilities are not a permission, as for `offersColumnProfiling`.
  */
-export function offersCodeGeneration(capabilities: ProviderCapabilities | undefined): boolean {
-  if (dialectSpec(capabilities)?.offersCodeGeneration === false) return false;
+export function offersCodeGeneration(
+  capabilities: ProviderCapabilities | undefined,
+  dialect: DialectOffers | null,
+): boolean {
+  if (dialect?.offersCodeGeneration === false) return false;
   return capabilities?.queryLanguage === "sql" || capabilities?.queryLanguage === "json";
 }
 
@@ -564,8 +582,8 @@ export function offersCodeGeneration(capabilities: ProviderCapabilities | undefi
  * `generateCountQuery` itself (#702).
  *
  * The generator writes two shapes: a SQL `SELECT COUNT(*)`, and a MongoDB `count` document. So
- * it is offered for `"sql"` and `"json"`, and only when no `queryDialect` says the language is
- * some other grammar. The dialect is read for both languages rather than for JSON alone, as
+ * it is offered for `"sql"` and `"json"`, and only when no dialect row says the language is
+ * some other grammar. The row is read for both languages rather than for JSON alone, as
  * `offersColumnProfiling` does, so that a dialect declared on a SQL engine later refuses the
  * action until somebody writes its count. Redis and LibreDB have no count
  * statement in their command grammars, Kafka's read request reads a topic's messages and counts
@@ -573,18 +591,23 @@ export function offersCodeGeneration(capabilities: ProviderCapabilities | undefi
  * (#1089), and `"promql"` is not offered it either: `count()` in
  * PromQL counts series at an instant, which is not the row count this action promises.
  *
- * A declared dialect is offered it only where its record's `offersCountQuery` in `QUERY_DIALECTS`
- * (`src/lib/db/query-dialects.ts`) says so, which Firestore's alone does, and a declared dialect with no record is refused.
+ * An engine with a dialect row is offered it only where its row's `offersCountQuery` (`dialect`, from the engine's
+ * catalog entry) says so, which Firestore's alone does, and its row states no request templates: a template writes a
+ * tree click's request and Generate Query's, never a count (docs/providers/CONTRACT.md, clause M-50), so a row stating
+ * templates is offered no count whatever its `offersCountQuery` states, and no menu draws a count its writer refuses.
  *
  * A derived grouping is refused on top of the language, because a Redis `user:*` row is a
  * summary this server built and there is no object to address (#427).
  *
  * Unknown capabilities are not a permission, as for `offersColumnProfiling`.
  */
-export function offersCountQuery(capabilities: ProviderCapabilities | undefined): boolean {
+export function offersCountQuery(
+  capabilities: ProviderCapabilities | undefined,
+  dialect: DialectOffers | null,
+): boolean {
   if (capabilities === undefined) return false;
   if (capabilities.tablesAreDerivedGroupings === true) return false;
-  if (declaresDialect(capabilities) && dialectSpec(capabilities)?.offersCountQuery !== true) return false;
+  if (dialect !== null && (!dialect.offersCountQuery || dialect.generators !== null)) return false;
   return capabilities.queryLanguage === "sql" || capabilities.queryLanguage === "json";
 }
 
@@ -594,16 +617,16 @@ export function offersCountQuery(capabilities: ProviderCapabilities | undefined)
  *
  * Both formats write a table of rows for a SQL database. A result whose records are not rows of such a table
  * cannot become one: a vector cell is written as quoted text into a `TEXT` column, a file that loads nowhere as a
- * vector. A dialect declines them through its record's `offersSqlExport: false` in `QUERY_DIALECTS`
- * (`src/lib/db/query-dialects.ts`).
+ * vector. A dialect declines them through its row's `offersSqlExport: false` (`dialect`, from the engine's catalog
+ * entry).
  *
- * Everything else keeps them, unlike the row-menu gates above: an absent field, no dialect, a dialect with no
- * record, and capabilities that have not arrived. The menu offered both to every engine before the field existed,
- * so each of those answers is the menu as it was, and an export the user asks for writes a file from rows already
- * on screen, which is no permission this gate guards.
+ * Everything else keeps them, unlike the row-menu gates above: no dialect row, and a row that offers them. The gate
+ * reads no capabilities: the row is the entry's, known before provider-meta answers. The menu offered both to every
+ * engine before the field existed, so each of those answers is the menu as it was, and an export the user asks for
+ * writes a file from rows already on screen, which is no permission this gate guards.
  */
-export function offersSqlExport(capabilities: ProviderCapabilities | undefined): boolean {
-  return dialectSpec(capabilities)?.offersSqlExport !== false;
+export function offersSqlExport(dialect: DialectOffers | null): boolean {
+  return dialect?.offersSqlExport !== false;
 }
 
 /**

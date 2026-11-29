@@ -78,6 +78,7 @@ import { mcpToolInputSchemas } from "@/lib/mcp/tools";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { generatorEngine } from "../helpers/generator-engine";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const exposable = legacyRegisterTable("exposable");
@@ -1010,8 +1011,11 @@ function everyHandler(): TreeRowActionHandlers {
   };
 }
 
-/** One object row of the named kind, built the way `flatten.ts` builds one, and its action ids. */
-function rowMenuIds(capabilities: ProviderCapabilities, kindId: string): readonly string[] {
+/**
+ * One object row of the named kind, built the way `flatten.ts` builds one, and its action ids, beside engine `type`'s
+ * dialect row as its catalog entry states it.
+ */
+function rowMenuIds(type: DatabaseType, capabilities: ProviderCapabilities, kindId: string): readonly string[] {
   const path = ["census_container", "census_object"];
   const object: DatabaseObject = { path, name: "census_object", kind: kindId };
   const row: TreeRowModel = {
@@ -1028,6 +1032,7 @@ function rowMenuIds(capabilities: ProviderCapabilities, kindId: string): readonl
     row,
     object,
     capabilities,
+    dialect: generatorEngine(type).client.editor.dialect,
     handlers: everyHandler(),
   }).map((action) => action.id);
 }
@@ -1051,8 +1056,8 @@ describe("the rows a person saw carrying no menu trigger", () => {
       if (findKind(capabilities, entry.control) === undefined) {
         throw new Error(`${entry.type} declares no ${entry.control} kind, so the control cannot run`);
       }
-      expect(rowMenuIds(capabilities, entry.kind)).toEqual([]);
-      expect(rowMenuIds(capabilities, entry.control).length).toBeGreaterThan(0);
+      expect(rowMenuIds(entry.type, capabilities, entry.kind)).toEqual([]);
+      expect(rowMenuIds(entry.type, capabilities, entry.control).length).toBeGreaterThan(0);
       drivenNegatives.push(`${entry.type}/${entry.kind}`);
     }
     expect(drivenNegatives).toEqual(ZERO_ACTION_ROWS.map((entry) => `${entry.type}/${entry.kind}`));
@@ -1068,11 +1073,11 @@ describe("the rows a person saw carrying no menu trigger", () => {
       if (kinds.length === 0) {
         throw new Error(`${type} declared no kinds, so "no kind offers View Source" is vacuously true`);
       }
-      const offering = kinds.filter((kind) => rowMenuIds(capabilities, kind.id).includes("view-source"));
+      const offering = kinds.filter((kind) => rowMenuIds(type, capabilities, kind.id).includes("view-source"));
       expect(offering.map((kind) => `${type}/${kind.id}`)).toEqual([]);
       // The control: these rows are not actionless, they simply have no source. An engine whose
       // menus all came back empty would satisfy the assertion above for the wrong reason.
-      expect(kinds.filter((kind) => rowMenuIds(capabilities, kind.id).length > 0).length).toBeGreaterThan(0);
+      expect(kinds.filter((kind) => rowMenuIds(type, capabilities, kind.id).length > 0).length).toBeGreaterThan(0);
     }
   });
 });

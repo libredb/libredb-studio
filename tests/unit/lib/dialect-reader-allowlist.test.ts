@@ -2,8 +2,8 @@
  * Every reader of a query dialect outside the dialect registries, held to a closed list (vector-family spec 3.8).
  *
  * The registries (`src/lib/db/query-dialects.ts`, `src/lib/editor/dialect-editors.ts`, and `DIALECT_GENERATORS`
- * in `src/lib/db/query-generators/index.ts`) answer what the per-dialect arms used to: a tab type, a Monaco language, a
- * formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere else, a
+ * in `src/lib/db/query-generators/index.ts`) and each engine's catalog entry's dialect row answer what the per-dialect
+ * arms used to: a tab type, a Monaco language, a formatter, three row-menu gates and the generated statements. A comparison of `queryDialect` anywhere else, a
  * read of the JSON language that would take a dialect's text for MongoDB's, or a negated read of the language that
  * would send a new member into one branch (#1085), is the #427 class coming back, so every such line under `src/`
  * must be on the list below with the owner that keeps it.
@@ -75,18 +75,18 @@ const ALLOWED: readonly Reader[] = [
   },
   {
     path: "src/lib/db/types.ts",
-    text: 'return capabilities.queryLanguage === "json" && profilesDialect;',
-    owner: "offersColumnProfiling: the language half, a dialect's answer read from its registry record",
+    text: 'return capabilities.queryLanguage === "json" && (dialect === null || dialect.offersColumnProfiling);',
+    owner: "offersColumnProfiling: the language half, a dialect's answer read from the engine's catalog entry's row",
   },
   {
     path: "src/lib/db/types.ts",
     text: 'return capabilities?.queryLanguage === "sql" || capabilities?.queryLanguage === "json";',
-    owner: "offersCodeGeneration: the language half, after the registry record's refusal",
+    owner: "offersCodeGeneration: the language half, after the refusal of the engine's catalog entry's row",
   },
   {
     path: "src/lib/db/types.ts",
     text: 'return capabilities.queryLanguage === "sql" || capabilities.queryLanguage === "json";',
-    owner: "offersCountQuery: the language half, after the registry record's refusal",
+    owner: "offersCountQuery: the language half, after the refusal of the engine's catalog entry's row",
   },
   {
     path: "src/lib/db/types.ts",

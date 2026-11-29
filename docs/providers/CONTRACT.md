@@ -282,9 +282,9 @@ A provider may answer another format, or none, for a connection it measures at c
 
 ### M-50 (normative): The query dialect
 
-An engine states, in `editor.dialect`, null or a query dialect of its own naming, with the answers of its row: whether Profile, the code generator, Generate Count Query and the SQL export formats are offered, and the command-line flags query history never keeps.
+An engine states, in `editor.dialect`, null or a query dialect of its own naming, with the answers of its row: whether Profile, the code generator, Generate Count Query (never to a row that states `generators`) and the SQL export formats are offered, and the command-line flags query history never keeps.
 The editor names the engine's tabs by the dialect, and every declaration of one dialect states the same row.
-A dialect whose tabs hold a JSON request may state, in `generators`, the request a tree click and Generate Query write, each one JSON object whose first member names the object and whose other members are the constants it lists, or null where the row states none.
+A dialect whose tabs hold a JSON request may state, in `generators`, the request a tree click and Generate Query write, each one JSON object whose first member names the object and whose other members are the constants it lists, or null where the row states none, and a row stating none under a name Studio holds no generators for is offered no tree-click statement and no Generate Query, each drawn refused with Studio's sentence.
 
 ### M-51 (normative): The connect budget
 

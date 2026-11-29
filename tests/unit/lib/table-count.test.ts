@@ -6,7 +6,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
-import { generatorEngine } from "../../helpers/generator-engine";
+import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
 
 function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return { queryLanguage: "sql", defaultPort: 5432, ...overrides } as ProviderCapabilities;
@@ -137,7 +137,7 @@ describe("editable count queries (#702)", () => {
     async (type) => {
       const capabilities = await censusCapabilities(type);
       const expected = EXPECTED_COUNT[type];
-      expect(offersCountQuery(capabilities)).toBe(expected !== null);
+      expect(offersCountQuery(capabilities, generatorEngine(type).client.editor.dialect)).toBe(expected !== null);
       expect(generators.generateCountQuery(censusPath(capabilities), generatorEngine(type), capabilities)).toBe(
         expected,
       );
@@ -145,7 +145,7 @@ describe("editable count queries (#702)", () => {
   );
 
   test("unresolved metadata is not a permission", () => {
-    expect(offersCountQuery(undefined)).toBe(false);
+    expect(offersCountQuery(undefined, null)).toBe(false);
   });
 
   test("MongoDB emits an editable count/filter document with a lossless collection name", () => {
@@ -169,8 +169,25 @@ describe("editable count queries (#702)", () => {
     // No shipped provider pairs the two, so the census above cannot reach this arm: Redis and
     // LibreDB are refused by their dialect first. The grouping alone must be enough.
     const derived = caps({ tablesAreDerivedGroupings: true });
-    expect(offersCountQuery(derived)).toBe(false);
+    expect(offersCountQuery(derived, null)).toBe(false);
     expect(generators.generateCountQuery(["user:*"], generatorEngine("postgres"), derived)).toBeNull();
+  });
+
+  test("a count is written only where the engine's entry offers it", async () => {
+    // The bundled engine whose dialect row offers a count, found by what its entry states, and a crafted copy of its
+    // entry whose row withholds it: the copy is written no count, beside the same capabilities.
+    const offering = bundledGeneratorCatalog().engines.find(
+      ({ client }) => client.editor.dialect?.offersCountQuery === true,
+    );
+    if (offering === undefined) throw new Error("no bundled dialect row offers a count");
+    const capabilities = await censusCapabilities(offering.id as DatabaseType);
+    const path = censusPath(capabilities);
+    expect(generators.generateCountQuery(path, offering, capabilities)).not.toBeNull();
+    const crafted = structuredClone(offering) as { client: { editor: { dialect: { offersCountQuery: boolean } } } };
+    crafted.client.editor.dialect.offersCountQuery = false;
+    const withheld = crafted as unknown as typeof offering;
+    expect(offersCountQuery(capabilities, withheld.client.editor.dialect)).toBe(false);
+    expect(generators.generateCountQuery(path, withheld, capabilities)).toBeNull();
   });
 
   test("refuses an empty object address", () => {

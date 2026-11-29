@@ -31,7 +31,7 @@ package, which does not ship `public/` — set `NEXT_PUBLIC_MONACO_VS_PATH`.
 | Tab type / language ladder | `src/lib/editor/tab-language.ts` |
 | Dialect editor registry (each tab type's Monaco language) | `src/lib/editor/dialect-editors.ts`, projected from the declarations' `editor.language` into `src/lib/db/engine-catalog/query-editor.generated.ts` |
 | Editor language registry (each language's registration, completion, formatter and accent) | `src/lib/db/editor-language/index.ts`, one `editor-language.ts` code row beside each owning provider, composed with the accent and console the declarations' `editor.language` states |
-| Query dialect registry (each dialect's tab type and row-menu gates) | `src/lib/db/query-dialects.ts`, projected from the declarations' `editor.dialect` into `src/lib/db/engine-catalog/query-editor.generated.ts` |
+| Query dialect registry (each dialect's tab type) | `src/lib/db/query-dialects.ts`, projected from the declarations' `editor.dialect` into `src/lib/db/engine-catalog/query-editor.generated.ts`; the row menus, the result export and the query generators read a dialect's row from the engine's catalog entry (`client.editor.dialect`) |
 | Non-SQL command languages | `src/lib/db/providers/embedded/libredb-editor-syntax.ts`, `src/lib/db/providers/keyvalue/redis-editor-syntax.ts`, `src/lib/db/providers/keyvalue/etcd/editor-syntax.ts`, `src/lib/db/providers/keyvalue/oxia/editor-syntax.ts`, `src/lib/db/providers/objectstore/s3/editor-syntax.ts`, `src/lib/db/providers/platform/kubernetes/editor-syntax.ts` |
 | PromQL language | `src/lib/db/providers/timeseries/prometheus/editor-syntax.ts` |
 | Alias extraction | `src/lib/sql/alias-extractor.ts` |

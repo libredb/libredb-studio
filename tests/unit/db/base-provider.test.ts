@@ -9,6 +9,7 @@ import {
 } from "@/lib/db/types";
 import { AuthenticationError, ConnectionError, DatabaseConfigError, DatabaseError } from "@/lib/db/errors";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
+import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { MONITORING_PANELS } from "@/lib/db/engine-facets/types";
 import type {
   DatabaseConnection,
@@ -1002,93 +1003,113 @@ const languageCaps = (overrides: Partial<ProviderCapabilities>): ProviderCapabil
 
 describe("offersColumnProfiling", () => {
   test("SQL and MongoDB's JSON are profiled: those are the two statements the route builds", () => {
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }))).toBe(true);
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }))).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
   });
 
   test("JSON in a dialect of its own is not the MongoDB document the route builds", () => {
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(false);
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe(false);
+    expect(
+      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
+    ).toBe(false);
+    expect(
+      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
+    ).toBe(false);
     // A Kafka read request is JSON of this product's own schema (#1088), no MongoDB document either.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }))).toBe(false);
+    expect(
+      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }), QUERY_DIALECTS.kafka),
+    ).toBe(false);
     // An etcd command is a line of etcdctl's (#1089), no MongoDB document either.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe(false);
+    expect(
+      offersColumnProfiling(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }), QUERY_DIALECTS.etcd),
+    ).toBe(false);
     // The control: the same language with the dialect removed.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }))).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
   });
 
   test("Cypher is not profiled, because the route writes no Cypher (Neo4j spec 6.5)", () => {
     // Correct as a fall-through: the gate names the two languages the route writes.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "cypher" }))).toBe(false);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "cypher" }), null)).toBe(false);
   });
 
   test("PromQL is not profiled, because the route writes no PromQL", () => {
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "promql" }))).toBe(false);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "promql" }), null)).toBe(false);
     // The control: the same declaration in SQL.
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }))).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
   });
 
   test("InfluxQL is not profiled, because the route writes no InfluxQL (InfluxDB spec 6.7)", () => {
     // Correct as a fall-through: the gate names the two languages the route writes. InfluxDB 3 declares SQL and
     // keeps Profile, which runs the route's SQL on its session database (InfluxDB spec R25).
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "influxql" }))).toBe(false);
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }))).toBe(true);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "influxql" }), null)).toBe(false);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
   });
 
   test("undefined capabilities are a denial, not a permission", () => {
     // /api/db/provider-meta answers with nothing both while it is in flight and when it
     // failed, which is the rule maintenanceControl already keeps.
-    expect(offersColumnProfiling(undefined)).toBe(false);
-    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }))).toBe(true);
+    expect(offersColumnProfiling(undefined, null)).toBe(false);
+    expect(offersColumnProfiling(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
   });
 });
 
 describe("offersCodeGeneration", () => {
   test("SQL and JSON are offered it, dialects included, because it names the row", () => {
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }))).toBe(true);
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }))).toBe(true);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
     // Redis and LibreDB keep it, as they did before (#427).
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(true);
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }))).toBe(true);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
+    ).toBe(true);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "libredb" }), QUERY_DIALECTS.libredb),
+    ).toBe(true);
   });
 
   test("PromQL is not offered it: a metric's label names model no stored record", () => {
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "promql" }))).toBe(false);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "promql" }), null)).toBe(false);
     // The control: the same declaration in SQL.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }))).toBe(true);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "sql" }), null)).toBe(true);
   });
 
   test("Kafka is not offered it: a topic's columns are a read result's shape, which the models reject (#1088)", () => {
     // The models type `timestamp` as a Date where a read answers an ISO string, and `value` as a
     // record where a read answers text, base64 or a Confluent label (#1088, section 3.3).
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }))).toBe(false);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "kafka" }), QUERY_DIALECTS.kafka),
+    ).toBe(false);
     // The controls: the same language with the dialect removed, and with another JSON dialect, which
     // keeps it, so the refusal is Kafka's own arm and not the dialect rule of the profiling gate.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }))).toBe(true);
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(true);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
+    ).toBe(true);
   });
 
   test("etcd is not offered it: a key-prefix group's columns are a get row's fixed shape, no stored record (#1089)", () => {
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }))).toBe(false);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "etcd" }), QUERY_DIALECTS.etcd),
+    ).toBe(false);
     // The controls: the same language with the dialect removed, and with another JSON dialect, which
     // keeps it, so the refusal is the etcd arm and not the dialect rule of the profiling gate.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }))).toBe(true);
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }))).toBe(true);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
+    expect(
+      offersCodeGeneration(languageCaps({ queryLanguage: "json", queryDialect: "redis" }), QUERY_DIALECTS.redis),
+    ).toBe(true);
   });
 
   test("Cypher is not offered it: a label's columns are sampled property keys, not a record type (Neo4j spec 6.5)", () => {
     // Correct as a fall-through: the gate names SQL and JSON, so a language added later is not offered it.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "cypher" }))).toBe(false);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "cypher" }), null)).toBe(false);
   });
 
   test("InfluxQL is not offered it: a measurement's columns are the tag and field keys its points carried (InfluxDB spec 6.7)", () => {
     // Correct as a fall-through, as for Cypher: the gate names SQL and JSON.
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "influxql" }))).toBe(false);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "influxql" }), null)).toBe(false);
   });
 
   test("undefined capabilities are a denial, not a permission", () => {
-    expect(offersCodeGeneration(undefined)).toBe(false);
-    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }))).toBe(true);
+    expect(offersCodeGeneration(undefined, null)).toBe(false);
+    expect(offersCodeGeneration(languageCaps({ queryLanguage: "json" }), null)).toBe(true);
   });
 });
 

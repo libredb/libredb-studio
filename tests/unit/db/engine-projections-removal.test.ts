@@ -462,7 +462,9 @@ describe("each projection of the admitted declarations, built with and without a
     // Nothing is kept on purpose: the catalog composed from the committed modules serves no engine of the fixture's id,
     // so it is refused by name before any form is read, and its stated forms are refused where they would be read.
     expect(() => servedEngine(bundledClientCatalog(), FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
-    expect(() => sqlFormsOf({ id: FIXTURE.id, client: { sqlGenerators: entry } })).toThrow(GeneratorRefusedError);
+    expect(() =>
+      sqlFormsOf({ id: FIXTURE.id, client: { sqlGenerators: entry, editor: { queryDialect: null, dialect: null } } }),
+    ).toThrow(GeneratorRefusedError);
   });
 
   test("the SQL generator forms are the same whatever order the declarations are admitted in", () => {
