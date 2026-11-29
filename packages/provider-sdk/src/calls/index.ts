@@ -72,7 +72,7 @@ export {
   checkSourceAnswer,
   checkTreeAnswer,
 } from "./answers";
-export { type SocketEgress } from "./egress";
+export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export { freezeContext, freezeData } from "./freeze";
 export {
