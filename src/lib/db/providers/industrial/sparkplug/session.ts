@@ -224,7 +224,8 @@ interface ParserLike {
  * THE IMPORT PATH IS THE GUARANTEE. The package root re-exports `generate` and `writeToStream`, so
  * importing it would put a packet writer in the bundle one call away from a PUBLISH. The subpath is
  * `module.exports = Parser` and reaches no writer. `tests/unit/db/sparkplug/encoder.test.ts` holds
- * that from both sides: undefined on the subpath, functions at the root.
+ * this module to the subpath, and the MQTT provider package's outbound test, where the driver is declared, holds
+ * the driver from both sides: undefined on the subpath, functions at the root.
  */
 async function newParser(): Promise<ParserLike> {
   const loaded = await import("mqtt-packet/parser.js");

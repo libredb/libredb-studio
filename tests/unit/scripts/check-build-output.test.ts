@@ -117,6 +117,19 @@ function run(
   });
 }
 
+/** The version of `driver` that the package.json in `directory` pins under one of its driver fields, or null. */
+const pinned = (directory: string, driver: string): string | null => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(directory, "package.json"), "utf8")) as Record<
+    string,
+    Readonly<Record<string, string>> | undefined
+  >;
+  for (const field of check.DRIVER_FIELDS) {
+    const version = manifest[field]?.[driver];
+    if (version !== undefined) return version;
+  }
+  return null;
+};
+
 describe("the build output check", () => {
   test("a payload holding a file of a provider package or its driver fails by file", () => {
     const root = repository();
@@ -341,13 +354,27 @@ describe("the build output check", () => {
     expect(passed.exitCode).toBe(0);
     expect(passed.err).toEqual([]);
     // One line for each of the repository's own provider packages, which the command always checks, by name, then the
-    // planted one.
-    const repositoryNames = providerPackageDirectories(ROOT).map(
-      (directory: string) =>
-        (JSON.parse(fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as { name: string }).name,
+    // planted one; and one line for each exception used, naming the package that declares the driver and the importer.
+    const repositoryPackages = providerPackageDirectories(ROOT).map((directory: string) => {
+      const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, directory, "package.json"), "utf8")) as {
+        name: string;
+      };
+      return { name: manifest.name, directory: path.join(ROOT, ...directory.split("/")) };
+    });
+    const exceptionLines = passed.out.filter((line) => line.includes(" not compared, since "));
+    const counted = passed.out.filter((line) => !line.includes(" not compared, since "));
+    expect(counted.map((line) => line.slice(0, line.indexOf(": ")))).toEqual([
+      ...repositoryPackages.map((pkg) => pkg.name),
+      "cli-provider",
+    ]);
+    expect(exceptionLines).toEqual(
+      repositoryPackages.flatMap((pkg) =>
+        check.CORE_IMPORTED_DRIVERS.filter((entry) => pinned(pkg.directory, entry.driver) !== null).map(
+          (entry) => `${pkg.name}: ${entry.driver} not compared, since ${entry.importer} imports it`,
+        ),
+      ),
     );
-    expect(passed.out.map((line) => line.slice(0, line.indexOf(": ")))).toEqual([...repositoryNames, "cli-provider"]);
-    for (const line of passed.out.slice(0, -1)) {
+    for (const line of counted.slice(0, -1)) {
       expect(line).toContain(
         `: none of 2 files under ${path.join(payload, ".next")} and node_modules equals one of its`,
       );
@@ -512,10 +539,42 @@ describe("the build output check", () => {
     ]);
   });
 
-  test("the exception list is empty: core imports no driver of any repository provider package", () => {
-    // The repository holds provider packages, and core imports none of their drivers, so no importer is listed.
-    expect(providerPackageDirectories(ROOT).length).toBeGreaterThan(0);
-    expect(check.CORE_IMPORTED_DRIVERS).toEqual([]);
+  test("the exception list names exactly Sparkplug B's session as the importer of mqtt-packet", () => {
+    // Sparkplug B's legacy session imports mqtt-packet's parser, a driver the MQTT provider package declares, until
+    // Sparkplug B's own switch moves it into its package and empties the list again.
+    expect(check.CORE_IMPORTED_DRIVERS).toEqual([
+      { driver: "mqtt-packet", importer: "src/lib/db/providers/industrial/sparkplug/session.ts" },
+    ]);
+  });
+
+  test("an entry naming a core importer of a package's declared driver excepts that driver, and a stale one is refused", () => {
+    expect(check.CORE_IMPORTED_DRIVERS.length).toBeGreaterThan(0);
+    for (const entry of check.CORE_IMPORTED_DRIVERS) {
+      // The entry passes the check every run makes, and a provider package of the repository declares its driver.
+      expect({ entry, problem: check.exceptionProblem(entry, ROOT) }).toEqual({ entry, problem: null });
+      const declaring = providerPackageDirectories(ROOT).filter(
+        (directory: string) => pinned(path.join(ROOT, ...directory.split("/")), entry.driver) !== null,
+      );
+      expect({ entry, declaring: declaring.length > 0 }).toEqual({ entry, declaring: true });
+      // The same driver named for a core module that imports none of it is stale, and refused naming it.
+      const stale = { driver: entry.driver, importer: "src/lib/types.ts" };
+      expect(check.exceptionProblem(stale, ROOT)).toBe(
+        `check-build-output: the exception for ${entry.driver} imported by src/lib/types.ts: the importer imports no module of ${entry.driver}`,
+      );
+    }
+  });
+
+  test("a driver an entry names is pinned in Studio's root to the exact version every declaring package pins", () => {
+    // Core's importer and the package that declares the driver load one driver, so a bump moves both together.
+    expect(check.CORE_IMPORTED_DRIVERS.length).toBeGreaterThan(0);
+    for (const { driver } of check.CORE_IMPORTED_DRIVERS) {
+      const root = pinned(ROOT, driver);
+      expect({ driver, root: root !== null && /^\d+\.\d+\.\d+$/.test(root) }).toEqual({ driver, root: true });
+      for (const directory of providerPackageDirectories(ROOT)) {
+        const version = pinned(path.join(ROOT, ...directory.split("/")), driver);
+        if (version !== null) expect({ driver, directory, version }).toEqual({ driver, directory, version: root });
+      }
+    }
   });
 });
 

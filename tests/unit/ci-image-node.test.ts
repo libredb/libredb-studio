@@ -38,7 +38,7 @@ const RUNTIME_FILES = [
   "tests/unit/db/http/node-transport-runtimes.test.ts",
   "tests/unit/db/s3/client-wire.test.ts",
   "tests/unit/db/rabbitmq/dial-runtimes.test.ts",
-  "tests/unit/db/mqtt/dial-runtimes.test.ts",
+  "packages/provider-mqtt/tests/unit/dial-runtimes.test.ts",
   "tests/unit/db/snowflake/key-runtimes.test.ts",
   "tests/integration/db/redis-driver.test.ts",
   "tests/unit/lib/shutdown-drain-runtimes.test.ts",
