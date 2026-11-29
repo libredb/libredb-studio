@@ -20,11 +20,11 @@
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
  *   (src/lib/db/factory.ts). Each first reserves the directory against connection paths, as the server reserves its
  *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
- *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no catalog is installed and the connection's type
- *   names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
+ *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no
+ *   catalog is installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
  *   since only the catalog the admission installs knows a package's engine. Any other open of a bundled engine never
- *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in flight to settle, whatever its outcome,
- *   so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
+ *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
+ *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
  *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
  *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
  *   engine, and a host opens its session with `openSession` instead.

@@ -17,8 +17,8 @@
  * name. With nothing installed and no boot begun (a unit test, the library) the bundled engines are served, each a type
  * id (`isDatabaseType`), and none is unavailable, as `servedEngines` in ./server-catalog answers then; so the published
  * library's open guard admits its provider packages before an open when the variable names an id the bundled records do
- * not serve (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is read from the process's slot
- * (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
+ * not serve (`enabledProvidersListed`), and the list is then read against the catalog they compose. The catalog is
+ * read from the process's slot (./server-catalog-slot), which loads no engine code, since the built-in samples read this list at boot. The check
  * reads the boot's state first, as every composition from the catalog does: a read while boot has begun and not
  * installed the catalog is a defect of Studio's own composition order (`EnabledProvidersOrderError`), and a read after
  * a boot that ended unfinished is that boot's failure (`EnabledProvidersBootUnfinishedError`), never an answer from the

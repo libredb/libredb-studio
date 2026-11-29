@@ -7,7 +7,8 @@
 // `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the factory's
 // own behind the library's admission of the provider packages its build carries, and
 // `admitBundledProviders` admits them on an explicit call (../lib/provider-host/library-admission).
-// `LibraryProvidersLockError` is what the admission throws for a bundled lock refused as a whole, so a host catches it by class.
+// `LibraryProvidersLockError` is what the admission throws for a bundled lock refused as a
+// whole, so a host catches it by class.
 export {
   admitBundledProviders,
   createDatabaseProvider,

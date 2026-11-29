@@ -18,8 +18,8 @@
  * (`admitBundledProvidersAtBoot` in ./boot) and the operator's, which that boot never reads, at the first reservation
  * check; and in the published package, each at the first reservation check, where neither is set: the published
  * library's bundled directory, the dist's `providers/` (./library-providers-directory.cjs), is named by no variable, so
- * its open guard reserves it before its first open (`reserveBundledProvidersDirectory`). The value is trimmed; unset, empty or blank is no providers directory; a relative
- * value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
+ * its open guard reserves it before its first open (`reserveBundledProvidersDirectory`). The value is trimmed;
+ * unset, empty or blank is no providers directory; a relative value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
  * Next.js server changes into its own directory before it boots). The outcome lives on `globalThis` under a registered
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so
  * one server process holds this module twice (`src/lib/data-dir.ts` keeps the storage location the same way).

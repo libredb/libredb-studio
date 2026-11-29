@@ -5,8 +5,8 @@
  * when its process starts: `register()` in src/instrumentation.ts for the server, the VS Code backend child's entry
  * (vscode-extension/src/backend/main.ts) for its child, the host page benchmark's child entry for each case, and a test
  * that runs the editor query in its own setup. The published library's session opener
- * (src/lib/provider-host/library-sessions.ts) installs it on its first `openSession`, never at import. The caller facade (src/lib/api/editor-query.ts) reads it at the start of
- * every call. Next.js loads instrumentation and every route handler as separate module instances, so the slot is a
+ * (src/lib/provider-host/library-sessions.ts) installs it on its first `openSession`, never at import. The caller
+ * facade (src/lib/api/editor-query.ts) reads it at the start of every call. Next.js loads instrumentation and every route handler as separate module instances, so the slot is a
  * global under `Symbol.for`, which every bundle of the process resolves to one key, as src/lib/db/owner-removal.ts
  * keeps its registry.
  *
