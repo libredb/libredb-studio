@@ -401,7 +401,7 @@ describe("the socket egress service of a package's open", () => {
 
 describe("the SSH tunnel a package's open runs through", () => {
   test("a tunnelled package open is handed the local end and the far end, never the record's address as the far end", () => {
-    const tunnelPassword = randomUUID();
+    const password = randomUUID();
     const privateKey = randomUUID();
     const passphrase = randomUUID();
     const bastion = `bastion-${randomUUID()}.example`;
@@ -414,7 +414,7 @@ describe("the SSH tunnel a package's open runs through", () => {
         port: 22,
         username: "jump",
         authMethod: "privateKey",
-        password: tunnelPassword,
+        password,
         privateKey,
         passphrase,
       },
@@ -446,7 +446,7 @@ describe("the SSH tunnel a package's open runs through", () => {
     expect(Object.hasOwn(ctx, "tunnelRoute")).toBe(false);
     // Every member but the environment reader and the signal, which hold no connection value.
     const text = JSON.stringify({ ...ctx, env: undefined, signal: undefined });
-    for (const secret of [tunnelPassword, privateKey, passphrase, bastion]) expect(text).not.toContain(secret);
+    for (const secret of [password, privateKey, passphrase, bastion]) expect(text).not.toContain(secret);
 
     // A declaration naming `host` and not `port` is still handed the local port, so the tunnel core opened is usable.
     const narrowed = open(narrow, tunnelled(narrow));
