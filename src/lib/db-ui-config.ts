@@ -222,8 +222,8 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // A mark drawn for Studio, never the MTConnect Institute's logo: a baseline with three samples on it.
   // The step this hue never had, rather than a new colour. MEASURED on theme.css at 90881379: of nineteen base
   // hues exactly two carried no `-alt` in either theme, `mist` and `slate`, and `slate`'s base is OPC UA's. The
-  // pairing says nothing about a provider family, which the palette itself shows: `trino` and `mqtt` share a hue
-  // across two families, as do `mysql` and `kubernetes`. `slate-alt` joined the identity steps with this entry and
+  // pairing says nothing about a provider family, which the palette itself shows: `mysql` and `kubernetes` share a
+  // hue across two families. `slate-alt` joined the identity steps with this entry and
   // leaves both closest identity pairs exactly where they were (tests/unit/theme-accent-contrast.test.ts).
   mtconnect: branded(CONNECTION_FORM.mtconnect, MtconnectIcon, "text-hue-slate-alt"),
   // A mark drawn for Studio, never the Modbus Organization's: a terminal block with three screws.

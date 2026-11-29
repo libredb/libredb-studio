@@ -178,7 +178,7 @@ export type DatabaseType =
   // are its own fields; a client certificate rides in the SSL panel.
   | "kubernetes"
   // MQTT (#1635). A broker's topic tree, read only, over MQTT 5.0 on TCP or TLS by a client of this
-  // repository's own (`src/lib/db/providers/keyvalue/mqtt/`). MQTT has no command that lists topics, so the tree
+  // repository's own (`packages/provider-mqtt/`). MQTT has no command that lists topics, so the tree
   // is built from what a subscription delivers and the provider never claims a read was complete; what it can
   // prove it reports, and nothing else. The connection is one broker address plus TLS and an optional
   // credential, with the discovery filter below naming what to subscribe to. Read-only is structural rather

@@ -230,8 +230,8 @@
   /* MTConnect (#1722) takes the step this hue never had. MEASURED against this file at 90881379:
      of nineteen base hues, exactly two carried no `-alt` in either theme, `mist` and `slate`, so
      this is one of the two steps the palette was still missing rather than a new colour. A base
-     and its `-alt` step say nothing about a provider family: `trino` is an SQL engine and `mqtt`
-     an industrial one on one hue, and `mysql` and `kubernetes` share another. */
+     and its `-alt` step say nothing about a provider family: `mysql` is an SQL engine and
+     `kubernetes` a platform on one hue. */
   --studio-hue-slate-alt: #0f172b;
   --studio-hue-taupe: #473c39;
   --studio-hue-mauve: #463947;
