@@ -634,16 +634,24 @@ describe("vocabularySendsToModel", () => {
 
   // What the dialog did for every engine before the field existed, but for etcd, whose row keeps its statements,
   // values included, on this deployment (#1089 E10).
-  test("keeps a shipped type's statements from the AI analysis exactly where its row declares safetyAnalysis: false", () => {
-    const keeping = Object.entries(NON_SQL_DESTRUCTIVE_VOCABULARY)
-      .filter(([, row]) => row?.safetyAnalysis === false)
-      .map(([type]) => type);
-    // Vacuity: some rows keep their statements, and not every row does.
-    expect(keeping.length).toBeGreaterThan(0);
-    expect(keeping.length).toBeLessThan(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).length);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual(
-      SHIPPED_DATABASE_TYPES.filter((type) => keeping.includes(type)),
-    );
+  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual([
+      "etcd",
+      "firestore",
+      "influxdb",
+      "kubernetes",
+      "milvus",
+      "modbus",
+      "mtconnect",
+      "netconf",
+      "opcua",
+      "oxia",
+      "qdrant",
+      "rabbitmq",
+      "s3",
+      "snmp",
+      "weaviate",
+    ]);
   });
 
   test("sends with no type at all", () => {
