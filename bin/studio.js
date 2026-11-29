@@ -50,6 +50,9 @@ import {
   artifactName,
   assessNodeRuntime,
   assessProvenance,
+  BUNDLED_PROVIDERS_REFUSAL,
+  BUNDLED_PROVIDERS_VARIABLE,
+  bundledProvidersEnv,
   extractArchive,
   DEFAULT_PORT,
   startupUrl,
@@ -375,6 +378,9 @@ function startServer(payloadDir, port, host) {
   // that keeps each key's own case, so a seed_assets_dir there would miss env.SEED_ASSETS_DIR, and
   // spawn on Windows keeps only the first of two keys differing in case, which would be the default.
   Object.assign(env, seedAssetsEnv(payloadDir, process.env.SEED_ASSETS_DIR));
+  // The payload's bundled providers directory (docs/DISTRIBUTION.md, "Bundled providers directory"), always: main
+  // refused a value the caller set before any payload step.
+  Object.assign(env, bundledProvidersEnv(payloadDir));
   // Studio's shutdown handler ends the server on SIGTERM and SIGINT where it runs on Node.js, this launcher's
   // own runtime (docs/DISTRIBUTION.md, "Stopping the server"); presence is read from process.env, as above.
   Object.assign(env, manualSignalHandlingEnv(process.versions, process.env[MANUAL_SIGNAL_HANDLING_VARIABLE]));
@@ -444,6 +450,12 @@ async function main() {
   // floor - the payload's one native module is ABI-independent.
   const runtime = assessNodeRuntime(process.versions.node);
   if (runtime.action === "fail") fail(runtime.message);
+
+  // Only Studio sets the bundled providers directory: a value the caller set, the empty one included, is refused
+  // here, before any archive, cache or download step (docs/DISTRIBUTION.md, "Bundled providers directory").
+  // Presence is read from process.env, which is case-insensitive on Windows. The `providers lock` subcommand above
+  // starts no server and is not refused.
+  if (process.env[BUNDLED_PROVIDERS_VARIABLE] !== undefined) fail(BUNDLED_PROVIDERS_REFUSAL);
 
   const cacheDir = resolveCacheDir(pkg.version, os.homedir());
   const archive = args.archive || process.env.LIBREDB_STUDIO_ARCHIVE || null;

@@ -212,6 +212,12 @@ fn boot(handle: tauri::AppHandle) {
 
 /// Boot the sidecar, hand off, then keep it alive until the app exits.
 fn supervise(handle: &tauri::AppHandle, window: Option<&WebviewWindow>) -> Result<(), String> {
+    // Only Studio sets the bundled providers directory: an inherited value is refused before the
+    // data directory or the sidecar exists, so the failure report names it (docs/DISTRIBUTION.md,
+    // "Bundled providers directory").
+    sidecar::refuse_inherited_bundled_providers(
+        std::env::var_os(sidecar::BUNDLED_PROVIDERS_VARIABLE).as_deref(),
+    )?;
     let state = handle
         .try_state::<DesktopState>()
         .ok_or_else(|| "desktop state is not initialized".to_string())?;

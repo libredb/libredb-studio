@@ -72,6 +72,13 @@ class LibredbStudio < Formula
         echo 'libredb-studio: this install does not run providers lock; run npx @libredb/studio providers lock --dir <absolute directory>, or libredb-studio providers lock --dir <absolute directory> in a LibreDB Studio container image.' >&2
         exit 2
       fi
+      # Only Studio sets the bundled providers directory: refuse a value the
+      # environment already holds, the empty one included, before a server
+      # starts (docs/DISTRIBUTION.md, "Bundled providers directory").
+      if [ -n "${LIBREDB_BUNDLED_PROVIDERS_DIR+set}" ]; then
+        echo 'libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).' >&2
+        exit 1
+      fi
       # Local-first bind (issue #134): default to loopback on a direct run,
       # regardless of any inherited HOSTNAME (empty, or - e.g. under Docker -
       # a container ID that Next.js would otherwise bind to); LIBREDB_BIND
@@ -94,6 +101,9 @@ class LibredbStudio < Formula
       if [ -z "${SEED_ASSETS_DIR:-}" ]; then
         export SEED_ASSETS_DIR="#{libexec}/seed-assets"
       fi
+      # Studio's bundled providers directory ships in the payload too
+      # (libexec/providers); a value from the environment was refused above.
+      export LIBREDB_BUNDLED_PROVIDERS_DIR="#{libexec}/providers"
       # Studio's shutdown handler ends the server on SIGTERM and SIGINT
       # (docs/DISTRIBUTION.md, "Stopping the server"), since the runtime
       # below is Node.js. Presence, not emptiness: an operator's empty value

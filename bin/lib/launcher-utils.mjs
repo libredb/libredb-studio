@@ -239,6 +239,34 @@ export function seedAssetsEnv(payloadDir, current) {
   return { SEED_ASSETS_DIR: path.resolve(payloadDir, "seed-assets") };
 }
 
+/** The variable that names Studio's bundled providers directory (src/lib/provider-host/providers-dir.ts reads it). */
+export const BUNDLED_PROVIDERS_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
+
+/**
+ * The one sentence every packaged launcher prints, exit 1, when the environment it starts in already holds
+ * LIBREDB_BUNDLED_PROVIDERS_DIR, the empty value included (docs/DISTRIBUTION.md, "Bundled providers directory"): only
+ * Studio sets the variable, so a caller's value is refused rather than kept or silently replaced. The Linux, Homebrew
+ * and snap wrappers, the Windows launcher and the desktop shell print the same text, and
+ * tests/unit/packaging-bundled-providers-dir.test.ts holds them equal to this constant. It carries no apostrophe, no
+ * backslash and no `#{`, so it fits a single-quoted shell echo, a Ruby heredoc, a Go string and a Rust string as it is.
+ */
+export const BUNDLED_PROVIDERS_REFUSAL =
+  "libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).";
+
+/**
+ * The bundled providers directory the launcher hands the server (docs/DISTRIBUTION.md, "Bundled providers
+ * directory"): the payload's own `providers`, always, since bin/studio.js refuses a value the caller set before any
+ * payload step. The value is always absolute: server.js changes into its own directory before it reads the variable,
+ * so a relative payload directory (a relative HOME) is resolved here against the launcher's working directory, the
+ * same directory spawn resolves the server's cwd against. Pure.
+ *
+ * @param {string} payloadDir the payload server.js runs from, absolute or relative to the launcher's cwd
+ * @returns {Record<string, string>}
+ */
+export function bundledProvidersEnv(payloadDir) {
+  return { [BUNDLED_PROVIDERS_VARIABLE]: path.resolve(payloadDir, "providers") };
+}
+
 /** The variable that, set to `true`, gives Studio's shutdown handler the exit (src/lib/shutdown-handler.ts reads it). */
 export const MANUAL_SIGNAL_HANDLING_VARIABLE = "NEXT_MANUAL_SIG_HANDLE";
 

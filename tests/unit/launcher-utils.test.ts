@@ -11,6 +11,9 @@ import {
   artifactName,
   startupUrl,
   assertReleaseVersion,
+  BUNDLED_PROVIDERS_REFUSAL,
+  BUNDLED_PROVIDERS_VARIABLE,
+  bundledProvidersEnv,
   assessNodeRuntime,
   assessProvenance,
   extractArchive,
@@ -755,6 +758,20 @@ describe("seedAssetsEnv", () => {
   });
 });
 
+describe("bundledProvidersEnv", () => {
+  test("names the payload's providers directory as an absolute path", () => {
+    const payloadDir = path.join(tempDir, "payload");
+    expect(bundledProvidersEnv(payloadDir)).toEqual({
+      [BUNDLED_PROVIDERS_VARIABLE]: path.join(payloadDir, "providers"),
+    });
+    // A relative HOME gives a relative payload directory, and server.js changes into it before it reads the
+    // variable, so the value is resolved here against the launcher's directory, as spawn resolves cwd.
+    expect(bundledProvidersEnv(path.join("rel-home", "payload"))).toEqual({
+      LIBREDB_BUNDLED_PROVIDERS_DIR: path.resolve("rel-home", "payload", "providers"),
+    });
+  });
+});
+
 describe("manualSignalHandlingEnv", () => {
   const onNode = { node: "24.11.0" };
   const onBun = { node: "26.3.0", bun: "1.4.4" };
@@ -1179,6 +1196,96 @@ describe("launcher seed assets directory", () => {
     () => {
       const own = path.join(tempDir, "operator-seed-assets-lowercase");
       expect(launch({ seed_assets_dir: own }).output).toContain(`SEED_ASSETS=${own}\n`);
+    },
+  );
+});
+
+/**
+ * The bundled providers directory the launcher hands the server (docs/DISTRIBUTION.md, "Bundled providers
+ * directory"), read back from a real launcher process on the harness of `launcher seed assets directory` above: the
+ * stub payload prints what it was given. The launcher always sets it, and refuses a value the caller set.
+ */
+describe("launcher bundled providers directory", () => {
+  /**
+   * With `relativeHome`, os.homedir() reports the fixture home by its bare name and the launcher runs from
+   * the home's parent directory, as with a relative HOME on POSIX, where os.homedir() returns HOME as given.
+   */
+  function launch(
+    overrides: Record<string, string> = {},
+    { relativeHome = false } = {},
+  ): { exitCode: number; stdout: string; stderr: string; payload: string } {
+    const node = Bun.which("node");
+    expect(node).not.toBeNull();
+    const ambient = Bun.spawnSync([node!, "-p", "process.versions.node"]).stdout.toString().trim();
+    expect(assessNodeRuntime(ambient).message).toBeNull();
+
+    const home = fs.mkdtempSync(path.join(tempDir, "bundled-providers-"));
+    const cwd = relativeHome ? path.dirname(home) : undefined;
+    const root = path.resolve(import.meta.dir, "../..");
+    const version = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+    const payload = path.join(home, ".libredb-studio", version, "payload");
+    fs.mkdirSync(payload, { recursive: true });
+    fs.writeFileSync(
+      path.join(payload, "server.js"),
+      'console.log("BUNDLED=" + process.env.LIBREDB_BUNDLED_PROVIDERS_DIR);',
+    );
+    const preload = path.join(home, "home-fixture.mjs");
+    fs.writeFileSync(
+      preload,
+      'import os from "node:os"; import { syncBuiltinESMExports } from "node:module"; ' +
+        `os.homedir = () => ${JSON.stringify(relativeHome ? path.basename(home) : home)}; syncBuiltinESMExports();`,
+    );
+    const env = { ...process.env };
+    for (const name of ["PORT", "LIBREDB_STUDIO_ARCHIVE", "LIBREDB_BIND", "HOSTNAME", BUNDLED_PROVIDERS_VARIABLE])
+      delete env[name];
+    Object.assign(env, overrides);
+    const run = Bun.spawnSync([node!, "--import", pathToFileURL(preload).href, path.join(root, "bin/studio.js")], {
+      cwd,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    return { exitCode: run.exitCode, stdout: run.stdout.toString(), stderr: run.stderr.toString(), payload };
+  }
+
+  test("hands the server the payload's providers directory", () => {
+    const { exitCode, stdout, stderr, payload } = launch();
+    expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
+    expect(stdout).toContain(`BUNDLED=${path.join(payload, "providers")}\n`);
+  });
+
+  test("hands an absolute providers directory when the home directory is relative", () => {
+    const { exitCode, stdout, stderr, payload } = launch({}, { relativeHome: true });
+    expect(exitCode, `launcher stderr: ${stderr}`).toBe(0);
+    // realpath: on macOS the temp directory is a symlink, and process.cwd() reports its target.
+    expect(stdout).toContain(`BUNDLED=${path.join(fs.realpathSync(payload), "providers")}\n`);
+  });
+
+  test("refuses a LIBREDB_BUNDLED_PROVIDERS_DIR the caller sets by one sentence, exit 1, before any payload step", () => {
+    // The empty value is a POSIX case: Bun's spawn on Windows is not relied on to pass an empty value through.
+    const values = [path.join(tempDir, "caller-providers"), ...(process.platform === "win32" ? [] : [""])];
+    for (const value of values) {
+      // A missing archive fails the first payload step with "Archive not found", so its absence shows the
+      // refusal came first.
+      const { exitCode, stdout, stderr } = launch({
+        [BUNDLED_PROVIDERS_VARIABLE]: value,
+        LIBREDB_STUDIO_ARCHIVE: path.join(tempDir, "no-such-archive.tar.gz"),
+      });
+      expect(stderr).toBe(`${BUNDLED_PROVIDERS_REFUSAL}\n`);
+      expect(exitCode).toBe(1);
+      expect(stdout).not.toContain("BUNDLED=");
+    }
+  });
+
+  // Only Windows reads environment names without letter case.
+  testIf(
+    process.platform === "win32" ? null : "letter case in environment names: only Windows ignores it",
+    "refuses it under a name in another letter case",
+    () => {
+      const { exitCode, stdout, stderr } = launch({ libredb_bundled_providers_dir: path.join(tempDir, "lower") });
+      expect(stderr).toBe(`${BUNDLED_PROVIDERS_REFUSAL}\n`);
+      expect(exitCode).toBe(1);
+      expect(stdout).not.toContain("BUNDLED=");
     },
   );
 });
