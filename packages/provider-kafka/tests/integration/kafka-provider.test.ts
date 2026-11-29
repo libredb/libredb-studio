@@ -13,6 +13,8 @@
  * answered; the memory transport hands a thrown value over by reference, so these tests read both the sentence and the
  * record under `PROVIDER_ERROR_KEY`, as Studio's core reads it.
  */
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
   type CallContext,
@@ -774,6 +776,364 @@ describe("the call's signal", () => {
       // to stop one, so that request settles within the client's request timeout and its answer is dropped.
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(session.clientCalls.slice(calledBeforeAbort)).toEqual([]);
+    },
+  );
+});
+
+/** The lag rows of a group's source: its second part, the committed offsets, as JSON. */
+async function lagRows(provider: ProviderImpl<ServedHandle>, handle: ServedHandle, group: string) {
+  const source = provider.objects?.source;
+  if (source === undefined) throw new Error("the source is not served");
+  const document = await source(handle, { path: [group], kind: "consumer_group" }, callContext());
+  const part = document.parts[1] as { text: string };
+  return JSON.parse(part.text) as Array<{
+    topic: string;
+    partition: number;
+    committedOffset: string | null;
+    latestOffset?: string | null;
+    lag: string | null;
+    note?: string;
+  }>;
+}
+
+describe("reads over captured payloads", () => {
+  test.each(["gzip", "snappy", "lz4", "zstd"])("reads the %s topic from its captured batch", async (codec) => {
+    const { provider, handle } = await opened();
+    const rows = await rowsOf(
+      await execute(provider, handle, `{"topic":"codec-${codec}","from":"earliest","limit":1}`),
+    );
+    expect(rows.map((row) => row.value)).toEqual([{ n: 1, codec }]);
+  });
+
+  test("a non-UTF-8 value is base64 and the framed value is labelled confluent", async () => {
+    const { provider, handle } = await opened();
+    const rows = await rowsOf(await execute(provider, handle, '{"topic":"bytes","from":"earliest","limit":5}'));
+    expect(rows.map((row) => [row.value_encoding, row.value])).toEqual([
+      ["confluent", "schema id 42, not decoded"],
+      ["base64", "//4AAQ== (4 bytes)"],
+    ]);
+  });
+
+  test("a transactional topic reads its committed records only, and no transaction marker is a row", async () => {
+    const { provider, handle } = await opened();
+    const rows = await rowsOf(await execute(provider, handle, '{"topic":"txn","from":"earliest","limit":50}'));
+    expect(rows.map((row) => [row.offset, row.value])).toEqual([
+      ["0", { txn: "committed", n: 1 }],
+      ["1", { txn: "committed", n: 2 }],
+    ]);
+  });
+
+  test("a LogAppendTime topic's rows carry the broker's append time, the batch's maxTimestamp", async () => {
+    const { provider, handle } = await opened();
+    type Batch = { maxTimestamp: bigint; firstTimestamp: bigint; records: Array<{ timestampDelta: bigint }> };
+    const [batch] = kafkaFixture<{ responses: Array<{ partitions: Array<{ records: Batch[] }> }> }>("fetch-ts-append")
+      .responses[0].partitions[0].records;
+    const rows = await rowsOf(await execute(provider, handle, '{"topic":"ts-append","from":"earliest"}'));
+    const appended = new Date(Number(batch.maxTimestamp)).toISOString();
+    expect(rows.map((row) => row.timestamp)).toEqual([appended, appended]);
+    // The control: the producer's own clock, which the records' deltas keep, is another instant.
+    expect(new Date(Number(batch.firstTimestamp + batch.records[0].timestampDelta)).toISOString()).not.toBe(appended);
+  });
+
+  test("a timestamp read starts each partition at the first offset at or after it", async () => {
+    const { provider, handle, recorded } = await opened({
+      "consumer.listOffsetsWithTimestamps": () =>
+        new Map([["codec-gzip", new Map([[0, { offset: BigInt(4), timestamp: BigInt(1) }]])]]),
+    });
+    const rows = await rowsOf(
+      await execute(provider, handle, '{"topic":"codec-gzip","from":{"timestamp":"2026-09-23T00:00:00Z"},"limit":1}'),
+    );
+    expect(rows.map((row) => [row.offset, row.value])).toEqual([["4", { n: 5, codec: "gzip" }]]);
+    expect((argsOf(recorded.calls, "consumer.listOffsetsWithTimestamps")[0] as { timestamp: bigint }).timestamp).toBe(
+      BigInt(Date.parse("2026-09-23T00:00:00Z")),
+    );
+  });
+
+  test("an authorization failure from the broker answers the authentication kind", async () => {
+    const { provider, handle } = await opened({
+      fetchV13: () => {
+        throw libError("error-authorization");
+      },
+    });
+    expect(await rejectionOf(execute(provider, handle, '{"topic":"orders","from":"earliest"}'))).toEqual({
+      message: "The broker denied access to this topic",
+      record: { kind: "authentication", engineCode: "TOPIC_AUTHORIZATION_FAILED" },
+    });
+  });
+});
+
+describe("consumer group sources", () => {
+  type Committed = Array<{
+    groupId: string;
+    topics: Array<{ name: string; partitions: Array<{ partitionIndex: number; committedOffset: bigint }> }>;
+  }>;
+
+  test("group sources carry lag equal to the high watermark minus the committed offset, for both protocols", async () => {
+    const { provider, handle } = await opened();
+    const latest = kafkaFixture<Map<string, bigint[]>>("offsets-latest").get("orders") ?? [];
+    const committed = kafkaFixture<Committed>("committed-offsets");
+    for (const group of ["lag-classic", "lag-kip848"]) {
+      const orders = committed.find((entry) => entry.groupId === group)?.topics.find((t) => t.name === "orders");
+      const expected = [...(orders?.partitions ?? [])]
+        .sort((a, b) => a.partitionIndex - b.partitionIndex)
+        .map((p) => (latest[p.partitionIndex] - p.committedOffset).toString());
+      expect(expected).toHaveLength(3);
+      // oxlint-disable-next-line no-await-in-loop -- one group's source at a time, each compared on its own
+      const rows = await lagRows(provider, handle, group);
+      expect(rows.filter((row) => row.topic === "orders").map((row) => row.lag)).toEqual(expected);
+    }
+  });
+
+  test("a partition the group never committed on is a row with no lag, saying so (lag-partial)", async () => {
+    const { provider, handle } = await opened();
+    const rows = await lagRows(provider, handle, "lag-partial");
+    expect(rows.find((row) => row.partition === 1)).toMatchObject({
+      committedOffset: null,
+      lag: null,
+      note: "no committed offset",
+    });
+    expect(rows.find((row) => row.partition === 0)).toMatchObject({ committedOffset: "1", lag: "0" });
+  });
+
+  test.each([
+    ["subscription", "issue1520-subscription", "describe-groups-classic-undecodable-subscription"],
+    ["assignment", "issue1520-assignment", "describe-groups-classic-undecodable-assignment"],
+  ] as const)(
+    "a classic group whose member's %s the client could not decode is refused its whole description, naming the group, and no high watermark is read for it",
+    async (_what, groupId, fixture) => {
+      const { provider, handle, recorded } = await opened({
+        "admin.listGroups": () =>
+          new Map([[groupId, { id: groupId, state: "Stable", groupType: "classic", protocolType: "consumer" }]]),
+        // The captured 2.13.0 answer: the one member before the bad one, and `error`.
+        "admin.describeGroups": () => kafkaFixture(fixture),
+        "admin.listConsumerGroupOffsets": () => [{ groupId, topics: [] }],
+      });
+      const sent = recorded.calls.length;
+      const source = provider.objects?.source;
+      if (source === undefined) throw new Error("the source is not served");
+      const refusal = await rejectionOf(source(handle, { path: [groupId], kind: "consumer_group" }, callContext()));
+      expect(refusal.record).toEqual({ kind: "query" });
+      expect(refusal.message).toContain(JSON.stringify(groupId));
+      expect(refusal.message).toMatch(/a member's subscription or assignment could not be decoded/);
+      // The refusal is the package's own sentence: neither the library's message nor its cause reaches the caller.
+      expect(refusal.message).not.toContain("Malformed consumer protocol");
+      expect(refusal.message).not.toContain("Out of bounds");
+      expect(argsOf(recorded.calls.slice(sent), "consumer.listOffsets")).toEqual([]);
+    },
+  );
+});
+
+describe("internal topics, never named to the broker", () => {
+  const INTERNAL = ["__consumer_offsets", "__transaction_state", "__share_group_state"];
+  const refusal = (name: string) =>
+    `Topic ${JSON.stringify(name)} is internal to Kafka, and the client this provider uses drops internal topics from its metadata, so it is not readable here`;
+  const SURFACES_NAMING_A_TOPIC: ReadonlyArray<
+    readonly [string, (provider: ProviderImpl<ServedHandle>, handle: ServedHandle, name: string) => Promise<unknown>]
+  > = [
+    ["a read", (provider, handle, name) => execute(provider, handle, JSON.stringify({ topic: name }))],
+    [
+      "a topic's description",
+      async (provider, handle, name) =>
+        provider.objects?.tree?.(handle, { action: "describe", path: [name], kind: "topic" }, callContext()),
+    ],
+    [
+      "a topic's source",
+      async (provider, handle, name) =>
+        provider.objects?.source?.(handle, { path: [name], kind: "topic" }, callContext()),
+    ],
+  ];
+
+  test.each(INTERNAL.flatMap((name) => SURFACES_NAMING_A_TOPIC.map(([surface]) => [name, surface] as const)))(
+    "%s: an internal topic is refused before any request names it, on %s",
+    async (name, surface) => {
+      const { provider, handle, recorded } = await opened();
+      const sent = recorded.calls.length;
+      const ask = SURFACES_NAMING_A_TOPIC.find(([named]) => named === surface)?.[1];
+      if (ask === undefined) throw new Error(`no surface ${surface}`);
+      expect(await rejectionOf(ask(provider, handle, name))).toEqual({
+        message: refusal(name),
+        record: { kind: "query" },
+      });
+      expect(recorded.calls.slice(sent)).toEqual([]);
+    },
+  );
+});
+
+describe("captured failures", () => {
+  /**
+   * The words and kind each captured failure reaches a caller in, end to end: the adapter's own sentence under the
+   * error table's kind, never the client's message, which can carry a host and port. One row per capture, held to the
+   * captures found by name, so a capture added later needs its row here. Each is thrown at a topic source's config
+   * read, which is no fetch, so the two offset refusals name no range. An authorization refusal at that read is the
+   * configs part's refusal, in the same words, and no error, so its row is that part.
+   */
+  const configsRefused = (unavailable: string) => ({
+    id: "configs",
+    label: "Configs that differ from the default",
+    unavailable,
+  });
+  const CAPTURED_WORDS: Readonly<Record<string, unknown>> = {
+    "error-authorization": configsRefused("The broker denied access to this topic"),
+    "error-cluster-authorization": configsRefused("The broker denied access to this cluster"),
+    "error-connect-timeout": {
+      message:
+        "The broker advertised 10.255.255.1:9092, which this server cannot reach; the cluster's advertised listeners must be reachable from where Studio runs",
+      record: { kind: "connection" },
+    },
+    "error-connection-closed": {
+      message: "The broker could not be reached (connection-lost)",
+      record: { kind: "connection" },
+    },
+    "error-consumer-group-describe-mixed": {
+      message: "The request to the broker failed (GROUP_ID_NOT_FOUND)",
+      record: { kind: "query", engineCode: "GROUP_ID_NOT_FOUND" },
+    },
+    "error-leaderless-list-topics": {
+      message: "A partition of the topic has no leader, and the topic cannot be read until every partition has one",
+      record: { kind: "query", engineCode: "LEADER_NOT_AVAILABLE" },
+    },
+    "error-leaderless-metadata": {
+      message: "A partition of the topic has no leader, and the topic cannot be read until every partition has one",
+      record: { kind: "query", engineCode: "LEADER_NOT_AVAILABLE" },
+    },
+    "error-offset-out-of-range": {
+      message: "The offset is outside the partition's range",
+      record: { kind: "query", engineCode: "OFFSET_OUT_OF_RANGE" },
+    },
+    "error-refused": {
+      message:
+        "The broker advertised localhost:19099, which this server cannot reach; the cluster's advertised listeners must be reachable from where Studio runs",
+      record: { kind: "connection" },
+    },
+    "error-request-timeout": { message: "The broker did not answer in time", record: { kind: "timeout" } },
+    "error-requires-tls": {
+      message: "The broker requires TLS: turn TLS on for this connection",
+      record: { kind: "connection" },
+    },
+    "error-sasl": { message: "SASL authentication failed", record: { kind: "authentication" } },
+    "error-tls-ca": {
+      message: "The TLS handshake failed (UNABLE_TO_VERIFY_LEAF_SIGNATURE)",
+      record: { kind: "connection" },
+    },
+    "error-tls-handshake": {
+      message: "The TLS handshake failed: this port may not speak TLS",
+      record: { kind: "connection" },
+    },
+    "error-topic-authorization": configsRefused("The broker denied access to this topic"),
+    "error-unknown-topic": {
+      message: "The topic does not exist",
+      record: { kind: "query" },
+    },
+    // Redpanda closes the connection on a ConsumerGroupDescribe it does not offer.
+    "redpanda-error-consumer-group-describe-mixed": {
+      message: "The broker could not be reached (connection-lost)",
+      record: { kind: "connection" },
+    },
+    "redpanda-error-offset-out-of-range": {
+      message: "The offset is outside the partition's range",
+      record: { kind: "query", engineCode: "OFFSET_OUT_OF_RANGE" },
+    },
+    "redpanda-error-unknown-topic": {
+      message: "The topic does not exist",
+      record: { kind: "query" },
+    },
+  };
+
+  test("every captured failure reaches the caller as its kind and in the adapter's words, at a topic source's config read", async () => {
+    const captures = readdirSync(join(import.meta.dir, "..", "fixtures", "kafka"))
+      .filter((name) => /^(redpanda-)?error-.+\.json$/.test(name))
+      .map((name) => name.replace(/\.json$/, ""))
+      .sort();
+    expect(Object.keys(CAPTURED_WORDS).sort()).toEqual(captures);
+    const words = await Promise.all(
+      captures.map(async (name) => {
+        let armed = false;
+        const { provider, handle } = await opened({
+          "admin.describeConfigs": (request) => {
+            if (armed) throw libError(name);
+            return (BROKER_ANSWERS["admin.describeConfigs"] as Answer)(request);
+          },
+        });
+        armed = true;
+        const source = provider.objects?.source;
+        if (source === undefined) throw new Error("the source is not served");
+        const reading = source(handle, { path: ["orders"], kind: "topic" }, callContext());
+        const document = await reading.catch(() => undefined);
+        // A refusal there is the configs part's own answer, beside the partitions part.
+        if (document !== undefined) return [name, document.parts[1]] as const;
+        return [name, await rejectionOf(reading)] as const;
+      }),
+    );
+    expect(Object.fromEntries(words)).toEqual(CAPTURED_WORDS);
+  });
+});
+
+describe("write reach", () => {
+  /** The library calls the adapter's API key set covers, as tests/unit/write-reach.test.ts maps them. */
+  const READ_CALLS = new Set([
+    "admin.metadata",
+    "admin.listTopics",
+    "admin.describeConfigs",
+    "admin.listGroups",
+    "admin.describeGroups",
+    "admin.listConsumerGroupOffsets",
+    "admin.describeLogDirs",
+    "admin.findCoordinator",
+    "admin.listApis",
+    "consumer.listOffsets",
+    "consumer.listOffsetsWithTimestamps",
+    "connection.connect",
+    "pool.get",
+    "fetchV13",
+    "consumerGroupDescribeV0",
+    "admin.close",
+    "consumer.close",
+    "connection.close",
+    "pool.close",
+  ]);
+
+  test.each([
+    ["the editor's policy", POLICY],
+    ["the editor's policy with writes refused", { ...POLICY, refuseWrites: true }],
+    ["a read-only policy", { ...POLICY, readOnly: true }],
+  ] as const)(
+    "every surface of a session opened under %s reaches the broker through read calls alone",
+    async (_label, policy) => {
+      const { provider, recorded } = served();
+      const { handle } = await provider.open(openContext({ policy }));
+      const attempt = (call: Promise<unknown> | undefined): Promise<unknown> =>
+        Promise.resolve(call).catch((error: unknown) => error);
+      await attempt(execute(provider, handle, '{"topic":"orders","from":"earliest","limit":5}'));
+      const tree = provider.objects?.tree;
+      const source = provider.objects?.source;
+      const panel = provider.monitoring?.panel;
+      if (tree === undefined || source === undefined || panel === undefined) throw new Error("a facet is not served");
+      await attempt(tree(handle, { action: "containers" }, callContext()));
+      await attempt(tree(handle, { action: "count", container: [] }, callContext()));
+      // Each kind's surfaces one after another, as a user opens them: a listing first, then what it lists.
+      for (const kind of manifest.engines[0].objects.objectKinds.map((objectKind) => objectKind.id)) {
+        // oxlint-disable-next-line no-await-in-loop -- each kind's describe and source read what its listing answered
+        const listed = await attempt(tree(handle, { action: "list", container: [], kind }, callContext()));
+        // oxlint-disable-next-line no-await-in-loop -- as above
+        await attempt(tree(handle, { action: "describeMany", container: [], kind, limit: 5 }, callContext()));
+        const first = (listed as { objects?: Array<{ path: readonly string[] }> }).objects?.[0];
+        if (first !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await attempt(tree(handle, { action: "describe", path: first.path, kind }, callContext()));
+          // oxlint-disable-next-line no-await-in-loop -- as above
+          await attempt(source(handle, { path: first.path, kind }, callContext()));
+        }
+      }
+      await attempt(provider.health(handle, callContext()));
+      await attempt(panel(handle, { panel: "overview" }, callContext()));
+      await attempt(panel(handle, { panel: "storage" }, callContext()));
+      await provider.close(handle, callContext());
+      // The control: the surfaces did reach the broker, over several read calls.
+      expect(new Set(recorded.calls.map(([name]) => name)).size).toBeGreaterThan(policy.readOnly ? 2 : 10);
+      for (const [name] of recorded.calls) expect({ name, read: READ_CALLS.has(name) }).toEqual({ name, read: true });
+      for (const request of argsOf(recorded.calls, "admin.metadata")) {
+        expect(request).toMatchObject({ autocreateTopics: false });
+      }
     },
   );
 });
