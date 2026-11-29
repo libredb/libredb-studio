@@ -11,7 +11,9 @@
  * a name: the property held is that the socket dials the very address the lookup checked and handed it. The zoned
  * literal fe80::1%lo is held at the service itself (tests/unit/lib/provider-host/open-context.test.ts), since the open
  * check refuses that host before any open. Every password is generated at run time. Nothing awaits a timer: each case
- * waits on the route's own answer. The listener binds loopback on both families, the same step on every platform.
+ * waits on the route's own answer, and a dial that connected waits on the listener's accept of that very connection,
+ * since a client's connect can be reported before the listener's accept (macOS). The listener binds loopback on both
+ * families, the same step on every platform.
  */
 // oxlint-disable no-await-in-loop -- each post reads the dials its own open recorded, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -50,18 +52,39 @@ const TEST_CONNECTION = await import("@/app/api/db/test-connection/route");
 const { clearProviderCache } = await import("@/lib/db/factory");
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
+/** One connection the listener accepted: the address it was accepted on, and the dialling socket's own port. */
+interface Accepted {
+  readonly local: string;
+  readonly peerPort: number;
+}
+
 /**
- * A TCP listener on 127.0.0.1 that counts every connection and holds it until `close`, with a twin on ::1 at the same
- * port counting into the same record, so a dial to the name localhost reaches it whichever family the name resolves to
- * first.
+ * A TCP listener on 127.0.0.1 that records every connection it accepts and holds it until `close`, with a twin on ::1
+ * at the same port recording into the same list, so a dial to the name localhost reaches it whichever family the name
+ * resolves to first. `acceptedFrom` answers the accept of the connection a client dialled from `peerPort`, once the
+ * listener has accepted it.
  */
-async function countingTcpListener(): Promise<{ port: number; accepted: () => number; close: () => Promise<void> }> {
-  let accepted = 0;
+async function countingTcpListener(): Promise<{
+  port: number;
+  accepted: () => readonly Accepted[];
+  acceptedFrom: (peerPort: number) => Promise<Accepted>;
+  close: () => Promise<void>;
+}> {
+  const accepted: Accepted[] = [];
+  const awaited = new Map<number, (connection: Accepted) => void>();
   const sockets = new Set<TcpSocket>();
   const accept = (socket: TcpSocket) => {
-    accepted += 1;
+    const connection: Accepted = { local: socket.localAddress as string, peerPort: socket.remotePort as number };
+    accepted.push(connection);
     sockets.add(socket);
     socket.on("error", () => undefined);
+    awaited.get(connection.peerPort)?.(connection);
+    awaited.delete(connection.peerPort);
+  };
+  const acceptedFrom = (peerPort: number) => {
+    const connection = accepted.find((candidate) => candidate.peerPort === peerPort);
+    if (connection !== undefined) return Promise.resolve(connection);
+    return new Promise<Accepted>((resolve) => awaited.set(peerPort, resolve));
   };
   const listen = (server: ReturnType<typeof createTcpServer>, port: number, host: string) =>
     new Promise<number>((resolve, reject) => {
@@ -85,6 +108,7 @@ async function countingTcpListener(): Promise<{ port: number; accepted: () => nu
       return {
         port,
         accepted: () => accepted,
+        acceptedFrom,
         close: async () => {
           for (const socket of sockets) socket.destroy();
           await Promise.all([close(v4), close(v6)]);
@@ -106,6 +130,8 @@ interface Dial {
   readonly handed: string[];
   /** The address the socket connected to; absent where it never connected. */
   remote?: string;
+  /** The socket's own port, by which the listener's accept of it is found; absent where it never connected. */
+  localPort?: number;
   /** The error the open rejected with; absent where it answered. */
   failure?: unknown;
   /** The socket egress service the open's context carried, and the one the session's health read and close carried. */
@@ -153,6 +179,7 @@ function dialHooks(engine: string, dials: Dial[], decorate?: (error: Error & { c
         socket.once("error", fail);
         socket.once("connect", () => {
           dial.remote = socket.remoteAddress;
+          dial.localPort = socket.localPort;
           resolve({ handle: { socket, dial } });
         });
       });
@@ -247,10 +274,11 @@ describe("a provider package dials its sockets through core's egress service (N4
           expect(dials[0]?.remote).toBeUndefined();
         }
       }
-      expect(listener.accepted()).toBe(0);
+      expect(listener.accepted()).toEqual([]);
       expect(error.mock.calls.filter(([line]) => line === "A provider package's open failed")).toEqual([]);
 
-      // With the flag unset a name dials, and the socket connects to the very address the lookup checked and handed it.
+      // With the flag unset a name dials, and the socket connects to the very address the lookup checked and handed it:
+      // the listener accepted that connection on that address.
       setEgressFlag(undefined);
       for (const engine of [DIAL_CODE_ONLY, DIAL_GRANTED]) {
         const dials: Dial[] = [];
@@ -260,12 +288,14 @@ describe("a provider package dials its sockets through core's egress service (N4
         expect(dials).toHaveLength(1);
         expect(dials[0]?.handed.length).toBeGreaterThan(0);
         expect(dials[0]?.handed).toContain(dials[0]?.remote as string);
+        const connection = await listener.acceptedFrom(dials[0]?.localPort as number);
+        expect(connection.local).toBe(dials[0]?.remote as string);
         // Test Connection's health read and its teardown's close are handed the service the open was.
         expect(dials[0]?.service).toBeDefined();
         expect(dials[0]?.healthService).toBe(dials[0]?.service as SocketEgress);
         expect(dials[0]?.closeService).toBe(dials[0]?.service as SocketEgress);
       }
-      expect(listener.accepted()).toBe(2);
+      expect(listener.accepted()).toHaveLength(2);
     } finally {
       error.mockRestore();
       await listener.close();
