@@ -4,13 +4,16 @@
  * clauses C-107, C-111, C-112 and C-117): a package that offers `objects.keyScan` is walked on the record's editor
  * session, its request held before the call by the checks a legacy walk of its declared shape meets, in the legacy
  * route's sentences, and its page by the host core's `checkKeyScanAnswer`; the page's skipped reason and read outcome
- * sentences reach the client as the record grants the engine its words; a package that offers no key scan is refused by
- * the record's offer before any open, and a session whose open withdrew the facet by the session's offer.
+ * sentences reach the client as the record grants the engine its words, and so does the package's own error; each page
+ * is recorded as one key-scan query event; a package that offers no key scan is refused by the record's offer before
+ * any open, and a session whose open withdrew the facet by the session's offer.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets, and every planted value is
- * generated at run time. Only `@/lib/auth` is mocked. Paths are built with `path.join` by the fixture, no file mode,
- * link or line ending is read, and nothing awaits a timer, so every platform reaches the same step.
+ * generated at run time. Only `@/lib/auth` is mocked; the query event sink's `recordQueryEvent` is spied on where a case
+ * reads the events, since outside governance the real one records nothing. Paths are built with `path.join` by the
+ * fixture, no file mode, link or line ending is read, and nothing awaits a timer, so every platform reaches the same
+ * step.
  */
 // oxlint-disable no-await-in-loop -- each post runs after the one before, on one rate limiter cleared per post.
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
@@ -25,10 +28,16 @@ import {
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import {
+  PACKAGE_SENTENCE_WITHHELD,
+  PROVIDER_TEXT_WITHHELD,
+  withheldErrorMessage,
+} from "@/lib/db/operations/provider-text";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
+import * as querySink from "@/lib/query-events/sink";
+import type { QueryEventInput } from "@/lib/query-events/types";
 import { parseResponseJSON } from "../../helpers/mock-next";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
@@ -351,6 +360,86 @@ describe("POST /api/db/keys/scan on a provider package's engine", () => {
         expect(error).toHaveBeenCalledTimes(1);
       }
     } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a package's own key scan error is answered as Studio's sentence naming its code where no row grants its words, through core's scrub where one does, and logged once", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const engine of [WALK, WORDS]) {
+        error.mockClear();
+        const connection = connectionOf(engine);
+        const own = `the walk broke ${randomUUID()}`;
+        hooksFor(engine, { keyScan: () => Promise.reject(new Error(own)) });
+        const failed = await post({ connection });
+        expect([engine, failed.status]).toEqual([engine, 500]);
+        const answered = (failed.body as { error: string }).error;
+        if (engine === WORDS) expect(answered).toBe(own);
+        else {
+          expect(answered).toMatch(
+            /^The provider package's key scan failed \(.+\); the server's log holds its words\.$/,
+          );
+          expect(answered).not.toContain(own);
+        }
+        expect(error.mock.calls.map(([line]) => line)).toEqual(["A provider package's key scan failed"]);
+
+        // Words holding the connection's credential are withheld by core's scrub even where the record grants them.
+        const holding = `the walk broke for ${connection.password as string}`;
+        hooksFor(engine, { keyScan: () => Promise.reject(new Error(holding)) });
+        const scrubbed = await post({ connection });
+        expect([engine, scrubbed.status]).toEqual([engine, 500]);
+        expect(JSON.stringify(scrubbed.body)).not.toContain(connection.password as string);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("each package page is recorded as one key-scan query event with the keys it answered as its row count, and a failure's credential is withheld from its event", async () => {
+    const events = spyOn(querySink, "recordQueryEvent").mockImplementation(() => undefined);
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const recorded = () => events.mock.calls.map(([input]) => input as QueryEventInput);
+    try {
+      const connection = connectionOf(WALK);
+      const prefix = `${randomUUID()}/`;
+      hooksFor(WALK, {
+        keyScan: (request) =>
+          Promise.resolve(
+            request.cursor === "0" ? pageOf(prefix) : { keys: [`${prefix}z`], cursor: "0", types: {}, total: 0 },
+          ),
+      });
+      expect((await post({ connection, pattern: prefix, count: 2 })).status).toBe(200);
+      expect((await post({ connection, cursor: "2", pattern: prefix, count: 2 })).status).toBe(200);
+      expect(recorded()).toEqual([
+        expect.objectContaining({
+          source: "key-scan",
+          connection: { id: connection.id, name: connection.name, engine: WALK, accessLevel: null },
+          statement: `SCAN 0 MATCH ${prefix} COUNT 2`,
+          statementType: "OTHER",
+          status: "success",
+          rowCount: 2,
+        }),
+        expect.objectContaining({
+          source: "key-scan",
+          statement: `SCAN 2 MATCH ${prefix} COUNT 2`,
+          status: "success",
+          rowCount: 1,
+        }),
+      ]);
+
+      // A failure whose words hold the connection's credential is recorded with the withheld sentence, never the words.
+      events.mockClear();
+      hooksFor(WALK, {
+        keyScan: () => Promise.reject(new Error(`the walk broke for ${connection.password as string}`)),
+      });
+      expect((await post({ connection })).status).toBe(500);
+      expect(recorded()).toEqual([
+        expect.objectContaining({ source: "key-scan", status: "error", errorMessage: withheldErrorMessage("Error") }),
+      ]);
+      expect(JSON.stringify(recorded())).not.toContain(connection.password as string);
+    } finally {
+      events.mockRestore();
       error.mockRestore();
     }
   });

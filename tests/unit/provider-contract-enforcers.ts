@@ -3805,6 +3805,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "tests/api/db/keys-scan-package-engine.test.ts": [
         "a package's page is checked, and its sentences reach the client as its record grants them",
+        "a package's own key scan error is answered as Studio's sentence naming its code where no row grants its words, through core's scrub where one does, and logged once",
       ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package's open or execute failure is answered by its grant and logged once",
