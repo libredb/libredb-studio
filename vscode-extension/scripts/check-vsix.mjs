@@ -9,7 +9,10 @@ const MIB = 1024 * 1024;
 
 export const BUDGET = { vsixBytes: 8 * MIB, unpackedBytes: 24 * MIB, backendBytes: 16 * MIB };
 
-/** Entries every VSIX must hold, the results webview's script and stylesheet among them; LICENSE matches with or without the .txt vsce appends. */
+/**
+ * Entries every VSIX must hold, the results webview's script and stylesheet and the bundled providers directory's lock
+ * among them; LICENSE matches with or without the .txt vsce appends.
+ */
 export const REQUIRED = [
   "extension/package.json",
   "extension/dist/extension.js",
@@ -21,6 +24,7 @@ export const REQUIRED = [
   "extension/media/icon.png",
   "extension/media/libredb.svg",
   "extension/media/engines/index.json",
+  "extension/dist/providers/providers.lock.json",
 ];
 
 /**
@@ -35,6 +39,9 @@ export const ALLOWED = [
   "extension/readme.md",
   "extension/package.nls.json",
   /^extension\/media\/engines\/[a-z0-9-]+\.(light|dark)\.svg$/,
+  // A file of a locked package's artifact, <name>/<version>/ or @<scope>/<name>/<version>/ under the bundled providers
+  // directory, which the build writes with Studio's bundled step (scripts/bundled-providers.mjs); FORBIDDEN still holds.
+  /^extension\/dist\/providers\/(@[^/]+\/)?[^/@][^/]*\/[^/]+\/.+$/,
 ];
 
 /** [test on an entry's path, rule]; an entry reports the first rule it breaks, and one on none of them is held to ALLOWED. */
