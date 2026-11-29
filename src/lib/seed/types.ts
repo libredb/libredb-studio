@@ -417,15 +417,15 @@ export const SeedConnectionSchema = z
     // no error. Refuse at parse instead.
     apiKeyId: z.string().optional(),
     apiKeySecret: z.string().optional(),
-    // Kafka only (#1088): which SASL mechanism checks `user` and `password`, absent meaning none.
-    // Declared, because zod strips an undeclared key and a seeded SCRAM connection would then reach
-    // the provider as a credential with no mechanism, which it refuses. Kept in step with the union
-    // on DatabaseConnection by hand, as the SSL modes above are. A mechanism names no credential
-    // and no address, so it is not a field a `${ENV}` or `${vault:...}` reference is resolved in
-    // (RESOLVABLE_FIELDS in credential-resolver.ts), and the file is validated before anything is
-    // resolved: this enum refuses a reference here at load, naming the field. No type refine: the
-    // field is inert on every other engine, and nothing falls back silently when it is absent.
-    saslMechanism: z.enum(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"]).optional(),
+    // A select field: which SASL mechanism checks `user` and `password`, absent meaning none.
+    // Declared, because zod strips an undeclared key and a seeded connection would then reach the
+    // provider as a credential with no mechanism to send it by. Its values are the choices the
+    // engine declares for it (`connection.dialog.options`), checked for an engine a provider package
+    // serves by `refuseUndeclaredChoices`. A mechanism names no credential and no address, so it is
+    // not a field a `${ENV}` or `${vault:...}` reference is resolved in (RESOLVABLE_FIELDS in
+    // credential-resolver.ts): a reference here is refused at load as not one of the choices, naming
+    // the field. No type refine: the field is inert on every engine that does not take it.
+    saslMechanism: z.string().optional(),
     schema: z.string().optional(),
     // Read no catalog when this connection opens (#765). Declarable in the seed file
     // because the deployment that ships a 40,000-object owner is the one that knows, and
@@ -461,7 +461,7 @@ export const SeedConnectionSchema = z
     warehouse: z.string().optional(),
     // BigQuery only: the job location; absent, the provider detects it.
     location: z.string().optional(),
-    // Snowflake only: the sign-in method. A string rather than an enum of `keypair` and `pat`, unlike saslMechanism,
+    // Snowflake only: the sign-in method. A string rather than an enum of `keypair` and `pat`,
     // because it is resolvable (`RESOLVABLE_FIELDS`) and the file is validated before anything is resolved, so an enum
     // would refuse a `${ENV}` reference here; the provider refuses any value other than `keypair` and `pat`.
     authMethod: z.string().optional(),
@@ -498,8 +498,8 @@ export const SeedConnectionSchema = z
      * default, which trusts a server on first sight. An operator who seeded a pinned plant
      * connection would have been given the one thing the mode exists to prevent, with no warning.
      *
-     * The mode is an enum rather than a string, for the reason `saslMechanism` is: it names no
-     * credential and no address, so it is not resolved from `${ENV}` or `${vault:...}`
+     * The mode is an enum rather than a string: it names no credential and no address, so it is
+     * not resolved from `${ENV}` or `${vault:...}`
      * (RESOLVABLE_FIELDS), and this enum refuses a reference here at load, naming the field. The
      * thumbprint is a literal 64 hexadecimal characters, case-insensitive and separators removed by
      * the provider, and it is not a secret: it is published by the server it names.
@@ -753,30 +753,62 @@ function refuseUnboundSeedCheck(engine: EngineRecord) {
 }
 
 /**
+ * Whether a seed entry's value of `field` is the value the package receives, and so is judged whole by the load's
+ * checks of a provider package engine's entry. A credential reference written in a field the resolver resolves
+ * (`isResolvableSeedField`), in a file not read in literal mode (`literalValues`, SEED_LITERAL_VALUES), names a value
+ * the file does not hold, so it is not judged whole. Every other value, reference text in a field the resolver never
+ * resolves or any value of a file read in literal mode, is the value the package receives and is judged whole.
+ */
+function judgedWhole(values: Readonly<Record<string, unknown>>, literalValues: boolean): (field: string) => boolean {
+  return (field) => {
+    const value = values[field];
+    if (literalValues || !isResolvableSeedField(field)) return true;
+    return typeof value !== "string" || !isCredentialReference(value);
+  };
+}
+
+/**
  * The load's refusal of the first field the engine's field rules refuse (docs/providers/CONTRACT.md, clause M-33), read
  * by the dialog's own evaluator over the record's rules (`connectionFieldRuleRefusal` in
  * src/lib/db/connection-field-rules.ts), so a seed file is refused what the dialog refuses, with its sentence framed as
- * the seed check's and the "Nothing was sent." ending cut. A credential reference written in a field the resolver
- * resolves (`isResolvableSeedField`), in a file not read in literal mode (`literalValues`, SEED_LITERAL_VALUES), names a
- * value the file does not hold: it counts as set for `required` and is matched by no format or length range, while a
- * named check still reads it, and a package's check is one Studio cannot run, which refuses any value. Every other
- * value, reference text in a field the resolver never resolves or any value of a file read in literal mode, is the
- * value the package receives and is judged whole. Names the field, never the value.
+ * the seed check's and the "Nothing was sent." ending cut. A value not judged whole (`judgedWhole`) counts as set for
+ * `required` and is matched by no format or length range, while a named check still reads it, and a package's check is
+ * one Studio cannot run, which refuses any value. Names the field, never the value.
  */
 function refuseByFieldRules(engine: EngineRecord, literalValues: boolean) {
   return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
     const values: Readonly<Record<string, unknown>> = conn;
-    const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, (field) => {
-      const value = values[field];
-      if (literalValues || !isResolvableSeedField(field)) return true;
-      return typeof value !== "string" || !isCredentialReference(value);
-    });
+    const refusal = connectionFieldRuleRefusal(engine.fieldRules, values, judgedWhole(values, literalValues));
     if (refusal === undefined) return;
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: `Seed connection "${conn.id}": ${refusal.field} is refused: ${atLoad(refusal.sentence)}`,
       path: [refusal.field],
     });
+  };
+}
+
+/**
+ * The load's refusal of each select field whose value is not one of the choices the engine declares for it
+ * (`connection.dialog.options`), as the dialog offers only those choices. A value not judged whole (`judgedWhole`) is
+ * not checked, since the file does not hold the value the package receives. Names the connection, the field and the
+ * engine, and neither the value written nor the declared choices: a choice is package text with no character pattern,
+ * and this sentence reaches the server log and the admin seed report.
+ */
+function refuseUndeclaredChoices(engine: EngineRecord, literalValues: boolean) {
+  return (conn: PackageSeedConnection, ctx: z.RefinementCtx): void => {
+    const values: Readonly<Record<string, unknown>> = conn;
+    const whole = judgedWhole(values, literalValues);
+    for (const { field, choices } of engine.client.connection.form.dialog.options) {
+      const value = values[field];
+      if (value === undefined || !whole(field)) continue;
+      if (choices.some((choice) => choice.value === value)) continue;
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Seed connection "${conn.id}": ${field} is refused: it is not one of the choices the ${engine.id} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`,
+        path: [field],
+      });
+    }
   };
 }
 
@@ -808,8 +840,8 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   declared seed-only names (`connection.seedOnly.fields`, which need not be among the fields, clause M-11); every
  *   other key an entry writes is refused by its name (`seedEntrySchema`);
  * - `fields`: `PackageSeedFieldsSchema`, each member checked as `SeedConnectionSchema` checks it;
- * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its seed
- *   check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
+ * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
+ *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
  *   bundled table is read: an entry of a package's engine is checked by what its package declares and Studio grants.
  *   Its MCP opt-in is kept as written and decided by MCP itself, by the same grants, when it lists or opens the
@@ -822,6 +854,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   const known = schemas.get(engine);
   if (known !== undefined) return known;
   const entry = PackageSeedFieldsSchema.superRefine(refuseByFieldRules(engine, literalValues))
+    .superRefine(refuseUndeclaredChoices(engine, literalValues))
     .superRefine(refuseUnboundSeedCheck(engine))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
     .superRefine(refuseReadOnlyWhereOpen(servedGrants))

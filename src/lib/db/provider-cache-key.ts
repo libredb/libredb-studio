@@ -190,9 +190,9 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS
  *   (`mode`, `caCert`, `rejectUnauthorized`).
- * - `saslMechanism` decides which stored credential the broker checks the password against,
- *   because Kafka keeps a SCRAM credential per mechanism (#1088), so the same user and password
- *   under another mechanism are another principal's secret. Nothing asks for it here: this list is
+ * - `saslMechanism` decides which stored credential the server checks the password against,
+ *   because a server may keep a credential per mechanism (SCRAM does, #1088), so the same user and
+ *   password under another mechanism are another principal's secret. Nothing asks for it here: this list is
  *   hand-kept and no compiler walks `DatabaseConnection` for it, and without it two connections
  *   differing only in the mechanism would share one cached provider.
  * - `authSource` names the database MongoDB looks the user up in (`buildConnectionString` in

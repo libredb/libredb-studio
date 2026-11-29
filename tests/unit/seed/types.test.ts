@@ -683,8 +683,8 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 });
 
 /**
- * Core's SASL mechanism field, held on a planted package engine whose manifest declares it (neutral ids of
- * tests/helpers/package-catalog.ts): the field and its three mechanisms are core's until the field moves out of core.
+ * Core's SASL mechanism field, held on a planted package engine whose manifest declares it with three choices (neutral
+ * ids of tests/helpers/package-catalog.ts).
  */
 describe("SeedConfigSchema: the SASL mechanism field of an engine that declares it", () => {
   beforeEach(() => {
@@ -740,6 +740,7 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
   it.each([
     ["a mechanism the provider does not implement", "OAUTHBEARER"],
+    ["a mechanism the engine does not declare", "GSSAPI"],
     ["a mechanism spelled in the wrong case", "scram-sha-512"],
     ["an empty mechanism", ""],
   ])("rejects %s, naming the field", (_label, mechanism) => {
@@ -747,6 +748,9 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+    const message = result.error?.issues[0]?.message ?? "";
+    expect(message).toBe(undeclaredChoiceSentence("events", "saslMechanism", "acmeseedsasl"));
+    if (mechanism !== "") expect(message).not.toContain(mechanism);
   });
 
   it("rejects an environment reference, because the field takes a literal mechanism name", () => {
@@ -756,6 +760,100 @@ describe("SeedConfigSchema: the SASL mechanism field of an engine that declares 
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+  });
+});
+
+/** The load's refusal of a select field's value its engine does not declare among the field's choices. */
+const undeclaredChoiceSentence = (id: string, field: string, engine: string): string =>
+  `Seed connection "${id}": ${field} is refused: it is not one of the choices the ${engine} engine's provider package declares for this field. Write one of the choices its connection dialog offers, or remove ${field} from this connection.`;
+
+/**
+ * A select field's seed value and the choices its engine declares (`connection.dialog.options`): a planted package
+ * engine declares choices generated at run time, so a value is checked against its engine's declaration and never
+ * against a list core holds.
+ */
+describe("SeedConfigSchema: a select field's value and its engine's declared choices", () => {
+  const first = `ALPHA-${randomUUID()}`;
+  const second = `BETA-${randomUUID()}`;
+  const choices = [first, second].map((value) => ({ value, label: value }));
+
+  beforeEach(() => {
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor(
+            "acme-seedchoice",
+            admittedManifest("acmeseedchoice", (engine) => {
+              withSaslMechanismField(engine);
+              (engine.connection.dialog as Record<string, unknown>).options = [{ field: "saslMechanism", choices }];
+            }),
+          ),
+          admittedFor(
+            "acme-seedmethod",
+            admittedManifest("acmeseedmethod", (engine) => {
+              withSaslMechanismField(engine);
+              engine.connection.fields = ["host", "port", "authMethod", "user", "password"];
+              engine.connection.dialog = {
+                ...(engine.connection.dialog as Record<string, unknown>),
+                labels: [],
+                hints: [],
+                options: [{ field: "authMethod", choices }],
+              };
+            }),
+          ),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const file = (connection: Record<string, unknown>) => ({ version: "1", connections: [connection] });
+  const entry = (type: string, values: Record<string, unknown>) => ({
+    id: "events",
+    name: "Events",
+    type,
+    host: "broker.internal",
+    port: 9092,
+    roles: ["*"],
+    ...values,
+  });
+
+  it("a select field's value is checked against the engine's declared choices", () => {
+    const declared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: first })));
+    expect(declared.success).toBe(true);
+    expect(declared.data?.connections[0]?.saslMechanism).toBe(first);
+
+    const undeclared = SeedConfigSchema.safeParse(file(entry("acmeseedchoice", { saslMechanism: "SCRAM-SHA-512" })));
+    expect(undeclared.success).toBe(false);
+    expect(undeclared.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.saslMechanism"]);
+    const message = undeclared.error?.issues[0]?.message ?? "";
+    expect(message).toBe(undeclaredChoiceSentence("events", "saslMechanism", "acmeseedchoice"));
+    expect(message).not.toContain("SCRAM-SHA-512");
+  });
+
+  it("a reference in a select field the resolver resolves is judged after resolution, and whole in literal mode", () => {
+    const reference = `\${AUTH_METHOD_${randomUUID().replaceAll("-", "_").toUpperCase()}}`;
+    const written = entry("acmeseedmethod", { authMethod: reference });
+
+    expect(SeedConfigSchema.safeParse(file(written)).success).toBe(true);
+    const literal = LiteralSeedConfigSchema.safeParse(file(written));
+    expect(literal.success).toBe(false);
+    expect(literal.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.authMethod"]);
+    expect(literal.error?.issues[0]?.message).toBe(undeclaredChoiceSentence("events", "authMethod", "acmeseedmethod"));
+
+    const nonChoice = entry("acmeseedmethod", { authMethod: `GAMMA-${randomUUID()}` });
+    for (const schema of [SeedConfigSchema, LiteralSeedConfigSchema]) {
+      const result = schema.safeParse(file(nonChoice));
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.authMethod"]);
+    }
+    for (const schema of [SeedConfigSchema, LiteralSeedConfigSchema]) {
+      expect(schema.safeParse(file(entry("acmeseedmethod", { authMethod: second }))).success).toBe(true);
+    }
   });
 });
 

@@ -315,7 +315,7 @@ export function declaredLanguageSha256(manifest: ProviderManifest): string {
   return languageDataSha256(data);
 }
 
-/** The SASL mechanisms core's `saslMechanism` field takes (`DatabaseConnection.saslMechanism` in src/lib/types.ts). */
+/** Three SASL mechanisms a planted engine declares as the choices of core's `saslMechanism` field. */
 export const SASL_MECHANISMS = Object.freeze(["PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512"] as const);
 
 /**
