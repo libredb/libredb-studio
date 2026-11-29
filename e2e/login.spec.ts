@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 import { listShowcaseDatabases } from "../src/lib/db-showcase";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "../src/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "../src/lib/distribution/deploy-groups";
-import { WIRE_COMPATIBLE_ENGINES } from "../src/lib/db/compatibility";
+import { publishedRelativeNames } from "./helpers/published-relatives";
 
 test.describe("Login Flow", () => {
   test.beforeEach(async ({ page }) => {
@@ -143,14 +143,16 @@ test.describe("Login showcase", () => {
 
   test("hero names every wire-compatible relative, with the registry's own count", async ({ page }) => {
     // The gap this closes: the hero named the shipped drivers and stopped, while the product
-    // also connects to every wire-compatible relative in WIRE_COMPATIBLE_ENGINES. Those relatives
+    // also connects to every wire-compatible relative: the bundled rows of WIRE_COMPATIBLE_ENGINES
+    // and the relatives each bundled provider package's manifest declares. Those relatives
     // were published in README.md and the docs compatibility table but on no surface a visitor
     // sees first.
+    const names = publishedRelativeNames();
     const line = page.getByTestId("wire-compatible-desktop");
     await expect(line).toBeVisible();
-    await expect(line).toContainText(`${WIRE_COMPATIBLE_ENGINES.length}`);
-    for (const engine of WIRE_COMPATIBLE_ENGINES) {
-      await expect(line).toContainText(engine.name);
+    await expect(line).toContainText(`${names.length}`);
+    for (const name of names) {
+      await expect(line).toContainText(name);
     }
     // No tier word: the per-engine tier belongs to the connection dialog's hint, which has
     // room to qualify it. A hero line that implied parity would be the overclaim #424 bans.
@@ -202,7 +204,7 @@ test.describe("Login showcase", () => {
     // collapse too - a mobile visitor is the one most likely to be evaluating on a phone.
     const mobileRelatives = page.getByTestId("wire-compatible-mobile");
     await expect(mobileRelatives).toBeVisible();
-    await expect(mobileRelatives).toContainText(`${WIRE_COMPATIBLE_ENGINES.length}`);
+    await expect(mobileRelatives).toContainText(`${publishedRelativeNames().length}`);
 
     // The condensed line restates the same claims on one row. Both surfaces mark their
     // agent claim with the same test id, so it is selected by the text only the mobile one

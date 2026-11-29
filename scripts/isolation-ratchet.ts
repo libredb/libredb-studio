@@ -61,10 +61,9 @@
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
  *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
  *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; the product name `libredb` where it is not the engine;
- *   a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts` or
- *   `src/lib/db/types.ts`; and a wire-compatible relative's row naming the driver it rides on (`WIRE_RELATIVE`), in
- *   `src/lib/db/compatibility.ts`. An entry of the last two kinds excepts only the ids of engines a provider package of
- *   the tree serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
+ *   and a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts`
+ *   or `src/lib/db/types.ts`. An entry of the last kind excepts only the ids of engines a provider package of the tree
+ *   serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
  *   removes only its ids, only from lines of its file whose trimmed text equals its text, and only from the
  *   hand-written core naming counters; any other id on that line still counts. An entry that matches no line naming
  *   each of its ids is stale and fails. Lines are matched by text, not by number, so an entry never goes stale
@@ -321,8 +320,6 @@ const VSCODE_SECTION = "the VS Code extension's configuration section, not the e
 const VSCODE_VIEW = "the VS Code extension's view container id, not the engine";
 /** The reason of a published library union's member, an exception kind of its own (see `EXCEPTIONS`). */
 export const PUBLISHED_UNION = "a member of a published library union kept until the one release (Q3)";
-/** The reason of a wire-compatible relative's row, an exception kind of its own (see `EXCEPTIONS`). */
-export const WIRE_RELATIVE = "a wire-compatible relative's row naming the driver it rides on, removed by m6-12 (D5)";
 
 export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
@@ -510,19 +507,6 @@ export const EXCEPTIONS: readonly Exception[] = [
   },
   { file: "src/lib/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
   { file: "src/lib/db/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
-  {
-    file: "src/lib/db/compatibility.ts",
-    ids: ["kafka"],
-    line: "* Redpanda, the first relative of the `kafka` driver, from a tenth on 2026-09-25.",
-    reason: WIRE_RELATIVE,
-  },
-  {
-    file: "src/lib/db/compatibility.ts",
-    ids: ["kafka"],
-    line: "// The first relative of the `kafka` driver: it answers the Kafka protocol, so the provider serves",
-    reason: WIRE_RELATIVE,
-  },
-  { file: "src/lib/db/compatibility.ts", ids: ["kafka"], line: 'via: "kafka",', reason: WIRE_RELATIVE },
 ];
 
 const CODE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -810,15 +794,15 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const inPath = (file: string) =>
     [...engineIds].some((id) => new RegExp(`(^|[/_.-])${escapeRegExp(id)}([/_.-]|$)`).test(file));
 
-  // An exception of a packaged engine's kind excepts only the ids of engines a provider package of the tree serves and
-  // no engine declaration states; one naming any other id is stale and excepts nothing.
+  // A published union member excepts only the ids of engines a provider package of the tree serves and no engine
+  // declaration states; one naming any other id is stale and excepts nothing.
   const declared = new Set(declarations.map((file) => DECLARATION.exec(file)?.[1] as string));
   const applied = lists.exceptions.filter((entry) => {
-    if (entry.reason !== PUBLISHED_UNION && entry.reason !== WIRE_RELATIVE) return true;
+    if (entry.reason !== PUBLISHED_UNION) return true;
     const unpackaged = entry.ids.filter((id) => !packaged.has(id) || declared.has(id));
     if (unpackaged.length === 0) return true;
     stale.push(
-      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as ${entry.reason === PUBLISHED_UNION ? "a published union member" : "a wire-compatible relative's row"}, which only the id of an engine a provider package serves and no declaration states may be`,
+      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as a published union member, which only the id of an engine a provider package serves and no declaration states may be`,
     );
     return false;
   });

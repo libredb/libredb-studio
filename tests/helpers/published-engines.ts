@@ -60,9 +60,41 @@ export function publishedExternalEngines(root: string = REPOSITORY_ROOT): readon
   ];
 }
 
-/** The published connectable product count: the published external engines plus the wire-compatible engines. */
+/**
+ * The relatives the listed package `directory` under `root` declares: each compatibility entry of its manifest whose
+ * product is not its engine's display name, in manifest order, as Studio composes an engine record's relatives.
+ *
+ * @throws {Error} Naming the manifest, where it states no compatibility array.
+ */
+function packageRelatives(root: string, directory: string): string[] {
+  const manifestFile = path.join(root, ...directory.split("/"), "libredb-provider.json");
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8")) as {
+    engines?: { id: string; displayName: string }[];
+    compatibility?: unknown;
+  };
+  if (!Array.isArray(manifest.compatibility)) throw new Error(`${manifestFile} states no compatibility array`);
+  const ownProduct = new Map((manifest.engines ?? []).map(({ id, displayName }) => [id, displayName]));
+  return (manifest.compatibility as { engine: string; product: string }[])
+    .filter(({ engine, product }) => product !== ownProduct.get(engine))
+    .map(({ product }) => product);
+}
+
+/**
+ * The published wire-compatible products' names: Studio's bundled rows (`WIRE_COMPATIBLE_ENGINES`), then each listed
+ * package's declared relatives, in the list's order, the names the login line shows a served Studio.
+ */
+export function publishedWireCompatibleNames(root: string = REPOSITORY_ROOT): readonly string[] {
+  const listed = bundledProviderPackages(root);
+  if (!listed.ok) throw new Error(listed.refusal);
+  return [
+    ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+    ...listed.packages.flatMap((directory) => packageRelatives(root, directory)),
+  ];
+}
+
+/** The published connectable product count: the published external engines plus the wire-compatible products. */
 export function publishedConnectableProductCount(root: string = REPOSITORY_ROOT): number {
-  return publishedExternalEngines(root).length + WIRE_COMPATIBLE_ENGINES.length;
+  return publishedExternalEngines(root).length + publishedWireCompatibleNames(root).length;
 }
 
 /**

@@ -12,6 +12,7 @@ The package never produces, commits an offset, joins a group or creates a topic.
 
 The package serves one engine, `kafka`, displayed as Apache Kafka.
 The manifest's `compatibility` lists Apache Kafka 4.3.1, tested against the `apache/kafka` image at the digest it pins.
+It lists Redpanda 26.2.2 as Kafka's relative too, tested against the `redpandadata/redpanda` image at the digest the recorded captures pin, with the four notes of the Redpanda section below.
 A read sends Fetch v13, the first version that names a topic by id (KIP-516), which Apache Kafka answers from 3.1 on.
 A broker whose Fetch range does not hold version 13 is refused at the first read with a sentence naming its range, such as "This broker answers Fetch versions 0 to 12; a read sends Fetch 13, which Apache Kafka answers from 3.1 on".
 The client library's own README states Apache Kafka 3.5.0 to 4.2.0 as its supported range; this package was verified against 4.3.1.
@@ -381,7 +382,7 @@ A deadline ends the wait, not the work: measured with the broker paused, a read 
 ## Redpanda
 
 Redpanda v26.2.2 answered every surface, with data wherever Kafka held data, and the broker's state was unchanged by the live run, measured on 2026-09-25 and again on 2026-09-27.
-The manifest's `compatibility` makes no claim for it.
+The manifest's `compatibility` lists Redpanda 26.2.2 as Kafka's relative, with four notes, which the connection dialog shows beside it.
 Four things read differently from Kafka there.
 Max connections reads 0, no limit published, because Redpanda's DescribeConfigs answer for a broker holds no `max.connections`.
 That answer holds nine entries where Kafka 4.3.1's holds 340, so a broker's source is short.

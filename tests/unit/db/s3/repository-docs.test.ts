@@ -7,12 +7,13 @@
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import {
   publishedConnectableProductCount,
+  publishedWireCompatibleNames,
   publishedEngineIds,
   publishedExternalEngines,
   publishedPackageEngineDeclarations,
 } from "../../../helpers/published-engines";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
-import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { LINK_LOCAL_NETWORKS } from "@/lib/db/http/egress-policy";
 import { S3Provider } from "@/lib/db/providers/objectstore/s3/index";
 import { readsSqlText } from "@/lib/sql/grammar";
@@ -219,7 +220,9 @@ describe("the repository's documents name S3 and count the engines", () => {
     expect(readme).toContain(`${Word(engines)} engines share one interface:`);
     expect(readme).toContain(`Three of the ${word(engines)} have no write in their own SQL`);
     expect(readme).toContain(`- **${Word(engines)} engines, one interface**:`);
-    expect(readme).toContain(`> **${Word(WIRE_COMPATIBLE_ENGINES.length)} more engines have no driver of their own.**`);
+    expect(readme).toContain(
+      `> **${Word(publishedWireCompatibleNames().length)} more engines have no driver of their own.**`,
+    );
     expect(readme).toContain(`The ${word(engines)} above are the drivers this build ships.`);
     expect(readme).toContain(
       `so ${word(engines)} drivers reach ${word(publishedConnectableProductCount())} named engines in all.`,

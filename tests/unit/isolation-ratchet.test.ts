@@ -37,7 +37,6 @@ import {
   realIo,
   renderBaseline,
   STATEMENT_LANGUAGE_PROJECTION,
-  WIRE_RELATIVE,
 } from "../../scripts/isolation-ratchet";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
 
@@ -1007,7 +1006,7 @@ describe("exceptions", () => {
     expect(measured.stale.length).toBe(1);
   });
 
-  test("every exception is of a reviewed kind: a storage provider value, the product name libredb, a published union member or a wire-compatible relative's row", () => {
+  test("every exception is of a reviewed kind: a storage provider value, the product name libredb or a published union member", () => {
     for (const entry of EXCEPTIONS) {
       const storageValue =
         entry.file.startsWith("src/lib/storage/") &&
@@ -1020,9 +1019,8 @@ describe("exceptions", () => {
         ["src/lib/types.ts", "src/lib/db/types.ts"].includes(entry.file) &&
         entry.ids.length === 1 &&
         entry.line === `| "${entry.ids[0]}"`;
-      const wireRelative = entry.reason === WIRE_RELATIVE && entry.file === "src/lib/db/compatibility.ts";
 
-      expect({ entry, allowed: storageValue || productName || unionMember || wireRelative }).toEqual({
+      expect({ entry, allowed: storageValue || productName || unionMember }).toEqual({
         entry,
         allowed: true,
       });
@@ -1034,32 +1032,22 @@ describe("exceptions", () => {
   test("a published union member is an exception of its own kind, and a stale one fails", () => {
     const union = 'export type DatabaseType =\n  | "beta"\n  | "postgres";\n';
     const member: Exception = { file: "src/lib/types.ts", ids: ["beta"], line: '| "beta"', reason: PUBLISHED_UNION };
-    const relative: Exception = {
-      file: "src/lib/db/compatibility.ts",
-      ids: ["beta"],
-      line: 'via: "beta",',
-      reason: WIRE_RELATIVE,
-    };
-    const files = { "src/lib/types.ts": union, "src/lib/db/compatibility.ts": 'via: "beta",\n' };
+    const files = { "src/lib/types.ts": union };
 
-    // While a provider package serves beta and no declaration states it, both lines are excepted.
-    const packaged = measureFiles(
-      { ...files, "packages/provider-beta/src/index.ts": "" },
-      { exceptions: [member, relative] },
-    );
+    // While a provider package serves beta and no declaration states it, the line is excepted.
+    const packaged = measureFiles({ ...files, "packages/provider-beta/src/index.ts": "" }, { exceptions: [member] });
     expect(packaged.stale).toEqual([]);
     expect(packaged.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["postgres"]);
 
-    // Once beta is declared again, or no package serves it, the entries are stale and except nothing.
+    // Once beta is declared again, or no package serves it, the entry is stale and excepts nothing.
     const unpackagedTrees: Files[] = [
       { "packages/provider-beta/src/index.ts": "", "src/lib/db/engine-declarations/beta.json": "{}\n" },
       { "src/lib/db/engine-declarations/beta.json": "{}\n" },
     ];
     for (const where of unpackagedTrees) {
-      const unpackaged = measureFiles({ ...files, ...where }, { exceptions: [member, relative] });
+      const unpackaged = measureFiles({ ...files, ...where }, { exceptions: [member] });
       expect(unpackaged.stale).toEqual([
         "EXCEPTIONS: src/lib/types.ts excepts beta as a published union member, which only the id of an engine a provider package serves and no declaration states may be",
-        "EXCEPTIONS: src/lib/db/compatibility.ts excepts beta as a wire-compatible relative's row, which only the id of an engine a provider package serves and no declaration states may be",
       ]);
       expect(unpackaged.baseline.ids["coreHandwritten.engineIdsNamed"]).toEqual(["beta", "postgres"]);
     }
@@ -1308,8 +1296,8 @@ describe("the command line", () => {
     };
     for (const entry of EXCEPTIONS) {
       files[entry.file] = `${files[entry.file] ?? ""}${entry.line}\n`;
-      // A published union member or a wire relative's row is excepted only while a provider package serves its id.
-      if (entry.reason === PUBLISHED_UNION || entry.reason === WIRE_RELATIVE) {
+      // A published union member is excepted only while a provider package serves its id.
+      if (entry.reason === PUBLISHED_UNION) {
         for (const id of entry.ids) files[`packages/provider-${id}/src/index.ts`] = "";
       }
     }

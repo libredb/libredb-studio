@@ -45,6 +45,22 @@ test.describe("Apache Kafka in the connection dialog", () => {
     await expect(dialog.getByText("Connection String", { exact: true })).toHaveCount(0);
   });
 
+  test("selecting Apache Kafka shows Redpanda from the package's record, with its tested version and four notes and no tier", async ({
+    page,
+  }) => {
+    const dialog = page.locator('[role="dialog"]');
+    await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();
+
+    // The relative is the one Kafka's manifest declares, served from its record through the page's catalog.
+    const hint = dialog.getByTestId("wire-compat-hint");
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText("Redpanda");
+    await expect(hint).toContainText("(tested on 26.2.2)");
+    await expect(hint.getByTestId("wire-compat-notes-Redpanda").getByRole("listitem")).toHaveCount(4);
+    await expect(hint.getByTestId("wire-compat-tier-Redpanda")).toHaveCount(0);
+    await expect(hint.getByTestId("wire-compat-caveat-notice")).toHaveCount(0);
+  });
+
   test("renders no Database box and no SSH Tunnel toggle, while its own fields and the TLS panel are there", async ({
     page,
   }) => {
