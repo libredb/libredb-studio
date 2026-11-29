@@ -18,17 +18,12 @@
  * 3. packs the listed packages into it with the pack step (`packProviders`, scripts/providers-pack.ts), which places
  *    each as `<name>/<version>/`; an empty list packs nothing and never calls the pack step, which packs every provider
  *    package of the repository when handed none. Any pack refusal answers every sentence and writes no lock;
- * 4. writes the lock with the lock command's own `main(["--dir", out, "--grants", <grants file>])`
- *    (scripts/providers-lock.ts), so the shipped lock is written exactly as an operator's is, with LibreDB's reviewed
- *    grants in the entries of the packages they key; the lock command prints its own refusal, and a non-zero exit is
- *    one more sentence naming it, the grants file and the key command a reviewed row is keyed from.
- *
- * The reviewed grants are distribution data too: `distribution/provider-grants.json` (`PROVIDER_GRANTS`), a JSON list
- * of grant register package rows, LibreDB's review of each bundled package's grants, keyed by the package's name,
- * version and the digest the pack step gives it (`bun run providers:key -- --dir <its packed directory>` prints it).
- * The lock command reads the file with the grant register's own reader and refuses a row for a package the directory
- * does not hold, or for another version or digest of one, so a stale review fails the step by name instead of shipping
- * a package with no grant.
+ * 4. writes the lock with the lock command's own `main(["--dir", out])` (scripts/providers-lock.ts), so the shipped lock
+ *    is written exactly as an operator's is; the lock command prints its own refusal, and a non-zero exit is one more
+ *    sentence naming it.
+ * The bundled lock carries no grant: a bundled package's grants are each engine's `grants` member in its own manifest,
+ * reviewed with the manifest's change (docs/providers/CONTRACT.md, clause M-84), and boot refuses a bundled lock whose
+ * entry holds one (`readBundledProvidersLock`, src/lib/provider-host/providers-lock.ts).
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `--out <absolute directory>`. It runs under Bun, since the pack step runs each package's
@@ -49,9 +44,6 @@ import { providerPackageDirectories } from "./workspace-packages.mjs";
 
 /** The distribution list, relative to the repository's root. */
 export const BUNDLED_LIST = "distribution/bundled-providers.json";
-
-/** LibreDB's reviewed grants of the bundled packages, relative to the repository's root. */
-export const PROVIDER_GRANTS = "distribution/provider-grants.json";
 
 const USAGE = "Usage: bun scripts/bundled-providers.ts --out <absolute directory>";
 const PREFIX = "bundled-providers";
@@ -151,15 +143,8 @@ export function buildBundledProviders(options: BundledOptions): { readonly refus
     });
     if (refusals.length > 0) return { refusals };
   }
-  const grants = path.join(options.repositoryRoot, ...PROVIDER_GRANTS.split("/"));
-  const locked = lockMain(["--dir", out.real, "--grants", grants]);
-  if (locked !== 0) {
-    return {
-      refusals: [
-        `${PREFIX}: ${out.real}: the lock command exited with ${locked}; the reviewed grants of ${grants} are keyed by each package's pack, as \`bun run providers:key -- --dir <its directory under ${out.real}>\` prints them`,
-      ],
-    };
-  }
+  const locked = lockMain(["--dir", out.real]);
+  if (locked !== 0) return { refusals: [`${PREFIX}: ${out.real}: the lock command exited with ${locked}`] };
   return { refusals: [] };
 }
 

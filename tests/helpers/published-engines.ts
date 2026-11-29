@@ -10,13 +10,16 @@
  * id Studio's bundled catalog serves, a list the reader refuses and a manifest that does not state each engine's id,
  * display name and location are each thrown by name, never counted twice or skipped.
  */
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type GrantRegister, parseGrantRegister, type RegisterPackageRow } from "@libredb/grant-register";
+import type { RegisterPackageRow } from "@libredb/grant-register";
+import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { isDatabaseType } from "@/lib/db/type-id";
-import { bundledProviderPackages, PROVIDER_GRANTS } from "../../scripts/bundled-providers";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
+import { bundledProviderPackages } from "../../scripts/bundled-providers";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -139,50 +142,28 @@ export function publishedEngineIds(root: string = REPOSITORY_ROOT): readonly str
 }
 
 /**
- * LibreDB's reviewed grants of the packages it bundles, `distribution/provider-grants.json` under `root` (`PROVIDER_GRANTS`
- * in scripts/bundled-providers.ts), read by the grant register's own reader as a register of package rows alone, as
- * the lock command reads it when the bundled step writes them into the bundled lock.
+ * The grant row of each engine of each listed package, read from its own manifest's `grants` member as boot reads a
+ * bundled package's (`manifestGrantRows`, src/lib/provider-host/manifest-grants.ts), keyed by the package's name and
+ * version from its package.json and one digest generated at run time per package, since nothing is keyed by a package
+ * digest any more, in the list's order: what Studio grants a packaged engine once it admits the package.
  *
- * @throws {Error} Naming the file when it is not JSON, or the reader's refusal of its rows.
- */
-export function reviewedPackageGrants(root: string = REPOSITORY_ROOT): GrantRegister {
-  const file = path.join(root, ...PROVIDER_GRANTS.split("/"));
-  let value: unknown;
-  try {
-    value = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    throw new Error(`${file} is not a readable JSON file`, { cause: error });
-  }
-  return parseGrantRegister(value, []);
-}
-
-/**
- * The reviewed grant row of each engine of each listed package (`reviewedPackageGrants`), keyed by the package's name
- * and version from its package.json, in the list's order: what the bundled lock grants a packaged engine, and so what
- * Studio grants it once it admits the package.
- *
- * @throws {Error} Naming the package and the engine, where the reviewed grants hold no row of them at that version.
+ * @throws {Error} Naming the package and the engine, where the engine's manifest states no grants.
  */
 export function publishedPackageRegisterRows(root: string = REPOSITORY_ROOT): readonly RegisterPackageRow[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
-  const rows = reviewedPackageGrants(root).packageRows();
   return listed.packages.flatMap((directory) => {
     const base = path.join(root, ...directory.split("/"));
     const { name, version } = JSON.parse(readFileSync(path.join(base, "package.json"), "utf8")) as {
       name: string;
       version: string;
     };
-    const { engines } = JSON.parse(readFileSync(path.join(base, "libredb-provider.json"), "utf8")) as {
-      engines: { id: string }[];
-    };
-    return engines.map(({ id }) => {
-      const row = rows.find(
-        (candidate) =>
-          candidate.package.name === name && candidate.package.version === version && candidate.engine === id,
-      );
-      if (row === undefined) throw new Error(`the reviewed grants hold no row of ${name} ${version} ${id}`);
-      return row;
-    });
+    const manifest = JSON.parse(readFileSync(path.join(base, "libredb-provider.json"), "utf8")) as ProviderManifest;
+    const digest = `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
+    const rows = manifestGrantRows({ name, version, digest }, manifest);
+    for (const { id } of manifest.engines) {
+      if (!rows.some(({ engine }) => engine === id)) throw new Error(`${name} ${version} ${id} states no grants`);
+    }
+    return rows;
   });
 }

@@ -250,11 +250,13 @@ describe("boot admission of the bundled and the operator's providers directories
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const exit = spyOn(process, "exit").mockImplementation((() => {}) as typeof process.exit);
-    const read = spyOn(providersLock, "readProvidersLock");
+    const read = spyOn(providersLock, "readBundledProvidersLock");
+    const operatorRead = spyOn(providersLock, "readProvidersLock");
     const logs = spyLogs();
     try {
       expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
       expect(read.mock.calls.map(([directory]) => directory)).toEqual([bundled]);
+      expect(operatorRead).not.toHaveBeenCalled();
       expect(exit.mock.calls.length).toBe(0);
       expect(logs.info.mock.calls.filter(([message]) => message === "A provider package was admitted")).toEqual([
         [
@@ -268,6 +270,7 @@ describe("boot admission of the bundled and the operator's providers directories
     } finally {
       exit.mockRestore();
       read.mockRestore();
+      operatorRead.mockRestore();
       logs.restore();
     }
     expect(servedBy(shipped.id)).toBe(shipped.name);
@@ -277,12 +280,12 @@ describe("boot admission of the bundled and the operator's providers directories
     forgetServerCatalog();
     forgetProvidersDirectory();
     delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
-    const unread = spyOn(providersLock, "readProvidersLock");
+    const unread = [spyOn(providersLock, "readProvidersLock"), spyOn(providersLock, "readBundledProvidersLock")];
     try {
       expect(await admitBundledProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
-      expect(unread.mock.calls.length).toBe(0);
+      expect(unread.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
     } finally {
-      unread.mockRestore();
+      for (const spy of unread) spy.mockRestore();
     }
     expect(serverCatalogInstalled()).toBe(true);
     expect(servedBy("postgres")).toBe("@libredb/studio");
@@ -300,6 +303,11 @@ describe("boot admission of the bundled and the operator's providers directories
         (p) => fs.writeFileSync(path.join(p, "providers.lock.json"), "{"),
         "the lock is not UTF-8 JSON without a byte order mark",
       ],
+      [
+        "a bundled lock whose entry holds a grant",
+        (p) => writePackages(p, [{ grants: { agentExecution: true } }]),
+        "bundled-lock-grant at /entries/0/grants: the lock of Studio's bundled providers directory carries no grant, since a bundled package's grants are its manifest's",
+      ],
     ];
     for (const [label, make, why] of cases) {
       forgetServerCatalog();
@@ -315,7 +323,8 @@ describe("boot admission of the bundled and the operator's providers directories
         exits.push(code);
       }) as typeof process.exit);
       const banner = spyOn(console, "error").mockImplementation(() => {});
-      const read = spyOn(providersLock, "readProvidersLock");
+      const read = spyOn(providersLock, "readBundledProvidersLock");
+      const operatorRead = spyOn(providersLock, "readProvidersLock");
       const logs = spyLogs();
       let answer: boolean;
       let printed = "";
@@ -323,11 +332,16 @@ describe("boot admission of the bundled and the operator's providers directories
         answer = await admitProvidersAtBoot(MODULE_MCP_TOOLS);
         printed = banner.mock.calls.flat().join("\n");
         // The operator's lock is never read once the bundled one is refused.
-        expect([label, read.mock.calls.map(([directory]) => directory)]).toEqual([label, [bundled]]);
+        expect([label, read.mock.calls.map(([directory]) => directory), operatorRead.mock.calls.length]).toEqual([
+          label,
+          [bundled],
+          0,
+        ]);
       } finally {
         exit.mockRestore();
         banner.mockRestore();
         read.mockRestore();
+        operatorRead.mockRestore();
         logs.restore();
       }
       expect([label, answer, exits]).toEqual([label, false, [1]]);
@@ -463,6 +477,29 @@ describe("boot admission of the bundled and the operator's providers directories
     const record = serverEngine(served.id);
     if (record.kind !== "served") throw new Error(`${served.id} answered ${record.kind}`);
     expect(record.engine.grants.agentExecution).toBe(true);
+
+    // A bundled lock entry that holds a grant is refused by pointer before any import: one source per bundled engine.
+    const locked = freshProviders();
+    const imports = spyOn(admission, "admitPackage");
+    const lockedNames = writePackages(locked, [{}, { grants: { agentExecution: true } }]).map(({ name }) => name);
+    // The lock lists its entries by name: the pointer is the granted entry's place in that order.
+    const grantedAt = [...lockedNames].sort().indexOf(lockedNames[1] as string);
+    try {
+      const refusedLock = await bootAdmission(
+        { bundled: locked, operator: null },
+        PROVIDER_IMPORT_DEADLINE_MS,
+        STUDIO_GRANT_REGISTER,
+        MODULE_MCP_TOOLS,
+      );
+      expect(
+        refusedLock.read
+          ? "read"
+          : [refusedLock.directory, refusedLock.refusal.code, refusedLock.refusal.rule, refusedLock.refusal.pointer],
+      ).toEqual(["bundled", "PROVIDER_LOCK_INVALID", "bundled-lock-grant", `/entries/${grantedAt}/grants`]);
+      expect(imports).not.toHaveBeenCalled();
+    } finally {
+      imports.mockRestore();
+    }
   });
 
   test("a bundled manifest grant the register's code rules refuse stops the boot, naming the package", async () => {
@@ -560,6 +597,7 @@ describe("boot admission of the bundled and the operator's providers directories
   });
 
   test("a lock grant whose key the handed register already holds is thrown as duplicate-key", async () => {
+    // A lock grant is an operator's: the bundled lock holds none.
     const providers = freshProviders();
     const [only] = writePackages(providers, [{ grants: { exposable: true } }]) as [Written];
     const register = STUDIO_GRANT_REGISTER.withPackageRows([
@@ -568,7 +606,7 @@ describe("boot admission of the bundled and the operator's providers directories
     const logs = spyLogs();
     let thrown: unknown;
     try {
-      await bootAdmission({ bundled: providers, operator: null }, PROVIDER_IMPORT_DEADLINE_MS, register, []);
+      await bootAdmission({ bundled: null, operator: providers }, PROVIDER_IMPORT_DEADLINE_MS, register, []);
     } catch (error) {
       thrown = error;
     } finally {

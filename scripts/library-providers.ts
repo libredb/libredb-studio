@@ -12,8 +12,8 @@
  *    temporary root, since that step writes nothing inside the repository, copies the result to
  *    `.lib-build/providers` and removes the temporary directory;
  * 3. admits `.lib-build/providers` as a bundled providers directory through the server's own boot admission
- *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with the staged lock's grants
- *    and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
+ *    (`bootAdmission`, src/lib/provider-host/boot.ts), against Studio's grant register with each staged package's
+ *    manifest grants and the module languages' MCP statement tools, so the build applies every set rule the server's boot applies;
  *    the library's own admission at run time passes no MCP tools, since the published package holds no agent module;
  * 4. stops on a lock refused as a whole or on any listed package refused, answering one sentence per refusal (the
  *    admission logs each package's own sentence before), and removes `.lib-build/`, so nothing is staged;
@@ -29,8 +29,9 @@
  * bundled providers directory beside it, which the library's chunks load as external files, so a process holds one
  * loader registry whichever format a host loads. It refuses by name a missing source and a missing `dist/`, copying
  * nothing then; it replaces each destination as a whole, since only this step writes them and tsup's clean, which
- * removes dist's files, leaves their emptied directories behind; and it reads `dist/providers` back with the lock's own
- * read, refusing any package the read does not verify.
+ * removes dist's files, leaves their emptied directories behind; and it reads `dist/providers` back with the bundled
+ * lock's own read (`readBundledProvidersLock`), refusing a lock that holds a grant and any package the read does not
+ * verify.
  *
  * The command answers 0 when nothing was refused and 1 when anything was, every refusal printed on standard error; 2
  * for any command line but `stage` or `place`. It runs under Bun, since the bundled step's pack runs each package's
@@ -48,7 +49,7 @@ import { STUDIO_GRANT_REGISTER } from "../src/lib/db/claim-grants";
 import type { EngineRecord } from "../src/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "../src/lib/db/server-catalog-compose";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "../src/lib/provider-host/boot";
-import { readProvidersLock } from "../src/lib/provider-host/providers-lock";
+import { readBundledProvidersLock } from "../src/lib/provider-host/providers-lock";
 import { gateHoldsGrammar } from "../src/lib/sql/dangerous-query";
 import { buildBundledProviders } from "./bundled-providers";
 
@@ -197,7 +198,7 @@ export function placeLibraryProviders(repositoryRoot: string): StepResult {
     fs.rmSync(destination, { recursive: true, force: true });
     fs.cpSync(source, destination, { recursive: true });
   }
-  const lock = readProvidersLock(path.join(dist, PROVIDERS), []);
+  const lock = readBundledProvidersLock(path.join(dist, PROVIDERS));
   if (!lock.read) return { refusals: [`${PREFIX}: ${lock.refusal.sentence}`] };
   return {
     refusals: lock.packages.flatMap((pkg) =>

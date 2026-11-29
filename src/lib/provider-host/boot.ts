@@ -34,8 +34,9 @@
  * grant serves only the artifact its lock entry pins; an engine no grant names reads every claim at its restrictive
  * value.
  *
- * `bootAdmission(directories, deadlineMs, register, moduleMcpTools)` reads the bundled lock first (`readProvidersLock`,
- * with no bundled package), then the operator's with the packages the bundled lock names, verified or refused, so an
+ * `bootAdmission(directories, deadlineMs, register, moduleMcpTools)` reads the bundled lock first
+ * (`readBundledProvidersLock`, which refuses a lock whose entry holds a grant, since a bundled package's grants are its
+ * manifest's), then the operator's with the packages the bundled lock names, verified or refused, so an
  * operator package that has one of their names (`bundled-package-name`) or serves one of their engines
  * (`bundled-package`) is refused as `PROVIDER_ID_COLLISION` before any of its files is read, and no two admitted
  * packages share a name; a lock refused as a whole answers its refusal and which directory's lock it is, and the other lock
@@ -47,7 +48,7 @@
  * ./admission), each manifest's explain formats, query languages, Monaco languages and formatter languages held to
  * Studio's own tables, `STUDIO_HELD_NAMES` (src/lib/db/studio-held-names.ts). Before the first import it adds every
  * verified package's lock grants to `register` as package rows, so a lock grant whose key `register` already holds is
- * thrown as `duplicate-key`, an error of the register handed, not of the lock. Each bundled package admitted adds its
+ * thrown as `duplicate-key`, an error of the register handed, not of the lock; only an operator's lock holds one. Each bundled package admitted adds its
  * manifest's grants the same way, once its manifest is validated; a row the register's code rules refuse is thrown,
  * naming the package and its version and listing the register's refusal lines, so the boot ends unfinished, since the
  * bundled directory is LibreDB's own build. An operator package's manifest grants are never handed to the register.
@@ -220,7 +221,7 @@ export async function bootAdmission(
   }[] = [];
   let bundledPackages: readonly providersLock.BundledPackage[] = [];
   if (directories.bundled !== null) {
-    const lock = providersLock.readProvidersLock(directories.bundled, []);
+    const lock = providersLock.readBundledProvidersLock(directories.bundled);
     if (!lock.read) return Object.freeze({ read: false, refusal: lock.refusal, directory: "bundled" });
     bundledPackages = lock.packages;
     reads.push({ directory: "bundled", lock });

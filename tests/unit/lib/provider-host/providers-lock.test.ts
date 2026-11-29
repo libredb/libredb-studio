@@ -24,7 +24,11 @@ import {
   PROVIDER_REFUSAL_CODES,
   PROVIDER_REFUSAL_RULES,
 } from "@/lib/provider-host/provider-refusals";
-import { type ProvidersLockRead, readProvidersLock } from "@/lib/provider-host/providers-lock";
+import {
+  type ProvidersLockRead,
+  readBundledProvidersLock,
+  readProvidersLock,
+} from "@/lib/provider-host/providers-lock";
 import {
   DIGEST_FORM,
   ENGINE_ID_FORM,
@@ -855,6 +859,47 @@ describe("the lock's format", () => {
     expect(lockRefusal(providers)).toEqual({ rule: "unknown-key", pointer: "/entries/0", key: "grants" });
     const refused = readProvidersLock(providers, []);
     expect(refused.read === false && refused.refusal.sentence.includes(marker)).toBe(false);
+  });
+
+  test("the bundled providers directory's lock is refused by pointer where an entry holds a grant, and an operator's lock with one is read", () => {
+    const plain = fixture("@acme/bundled-plain");
+    const granted = fixture("@acme/bundled-granted");
+    const providers = freshProviders();
+    for (const pkg of [plain, granted]) writeArtifact(providers, pkg);
+    const marker = `planted-${randomUUID()}`;
+    const grant = {
+      engine: granted.engines[0],
+      grants: registerGrants({ sshTunnel: marker }),
+      reasons: { writeReach: marker },
+    };
+    // The entry holding a grant is the second in the lock's own order, the first by name.
+    lockOf(providers, {
+      lockVersion: 2,
+      entries: [lockEntryOf(providers, plain), { ...lockEntryOf(providers, granted), grants: [grant] }],
+    });
+    const bundled = readBundledProvidersLock(providers);
+    if (bundled.read) throw new Error("the bundled lock holding a grant was read");
+    expect([bundled.refusal.code, bundled.refusal.rule, bundled.refusal.pointer]).toEqual([
+      "PROVIDER_LOCK_INVALID",
+      "bundled-lock-grant",
+      "/entries/1/grants",
+    ]);
+    expect(bundled.refusal.sentence).toBe(
+      `PROVIDER_LOCK_INVALID: ${path.join(fs.realpathSync.native(providers), LOCK_FILE_NAME)}: bundled-lock-grant at /entries/1/grants: the lock of Studio's bundled providers directory carries no grant, since a bundled package's grants are its manifest's`,
+    );
+    // The operator's lock reader reads the same lock, the grant included.
+    const operator = readPackages(providers).find(({ name }) => name === granted.name);
+    expect(operator?.verified && operator.grants).toEqual([grant] as never);
+    // A bundled lock with no grant is read as the operator's reader reads it.
+    writeLock(
+      providers,
+      [plain, granted].map((pkg) => lockEntryOf(providers, pkg)),
+    );
+    const read = readBundledProvidersLock(providers);
+    expect(read.read && read.packages.map((pkg) => [pkg.name, pkg.verified && pkg.grants])).toEqual([
+      [granted.name, []],
+      [plain.name, []],
+    ]);
   });
 
   test("a lock grant outside the register row schema or its entry's engines is refused as PROVIDER_LOCK_INVALID by pointer, never by value", () => {
