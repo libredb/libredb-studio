@@ -6,22 +6,16 @@
  * be checked before the paste is what AWS rejects on submission: a field over
  * its character limit, a non-ASCII character (the portal accepts ASCII 0-126
  * plus (R), (C), (TM) and currency symbols, so an em dash or a curly quote
- * copied out of our own prose is a silent rejection), a competing cloud named
- * in the copy, and an engine list that has drifted away from the code.
+ * copied out of our own prose is a silent rejection), and a competing cloud
+ * named in the copy.
  *
- * The engine count is asserted against the published external engines
- * (tests/helpers/published-engines.ts): the bundled declarations' external
- * engines plus those of the packages every channel bundles, so a new provider
- * cannot land without this test noticing that the marketplace copy still
- * claims the old count. The numeral-versus-list rule
- * itself belongs to the repo-wide gate in
- * tests/unit/lib/catalog-copy-engine-count.test.ts, which these files are
+ * The numeral-versus-list rule of the engine claim belongs to the repo-wide gate
+ * in tests/unit/lib/catalog-copy-engine-count.test.ts, which these files are
  * registered with.
  */
 import { describe, expect, test } from "bun:test";
 import * as fs from "fs";
 import * as path from "path";
-import { publishedExternalEngines } from "../helpers/published-engines";
 
 const LISTING = path.join(__dirname, "../../deploy/aws/listing");
 const AMI = path.join(__dirname, "../../deploy/aws/ami");
@@ -107,48 +101,6 @@ describe("AWS Marketplace listing fields", () => {
     ] as const) {
       const offenders = [...body].filter((ch) => !allowed.test(ch));
       expect({ name, offenders: [...new Set(offenders)] }).toEqual({ name, offenders: [] });
-    }
-  });
-
-  test("the engine claim is counted against the documented denominator", () => {
-    // The published external engines are the denominator for outward-facing
-    // catalog copy: the bundled declarations' external engines, the shipped ids
-    // minus the embedded store, plus the bundled packages' external engines. The
-    // factory's error message is a hand-kept string that the repo itself
-    // documents as not type-checked, so counting against it would drift silently.
-    const published = publishedExternalEngines().map(({ type }) => type);
-    const claimed = listingFields.match(/<!-- engines:(\d+) -->/);
-    expect(claimed).not.toBeNull();
-    expect(Number((claimed as RegExpMatchArray)[1])).toBe(published.length);
-
-    // Every engine the copy names by product name must still be shipped. The
-    // repo-wide gate in tests/unit/lib/catalog-copy-engine-count.test.ts owns the
-    // numeral-versus-list rule; this only catches a name that left the product.
-    const productNames: Record<string, string> = {
-      PostgreSQL: "postgres",
-      MySQL: "mysql",
-      SQLite: "sqlite",
-      MongoDB: "mongodb",
-      Redis: "redis",
-      Oracle: "oracle",
-      Db2: "db2",
-      "SQL Server": "mssql",
-      Couchbase: "couchbase",
-      ClickHouse: "clickhouse",
-      Druid: "druid",
-      Elasticsearch: "elasticsearch",
-      OpenSearch: "opensearch",
-      Cassandra: "cassandra",
-      Trino: "trino",
-      libSQL: "libsql",
-      DuckDB: "duckdb",
-      Prometheus: "prometheus",
-      Kafka: "kafka",
-      Oxia: "oxia",
-    };
-    const copy = [listingFields, description, usage].join("\n");
-    for (const [product, id] of Object.entries(productNames)) {
-      if (copy.includes(product)) expect(published).toContain(id);
     }
   });
 

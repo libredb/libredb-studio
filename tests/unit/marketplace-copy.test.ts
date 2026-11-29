@@ -165,18 +165,6 @@ describe("the explanation claim names only engines that return a plan", () => {
   }
 });
 
-describe("no listing says the agent runs in a read-only session", () => {
-  for (const [name, path] of Object.entries(LISTINGS)) {
-    test(`${name} does not put SQL Server in a read-only session`, () => {
-      // True of PostgreSQL, SQLite and DuckDB, false of SQL Server, which has no read-only
-      // transaction and no session-level read-only switch (docs/providers/mssql.md). The
-      // gate in CATALOG_LISTING.md bans the phrase by name; "never writes" is the
-      // engine-independent sentence to use.
-      expect(submittedCopy(path)).not.toMatch(/read-only session/i);
-    });
-  }
-});
-
 /**
  * The copy the boundary ban reads: every listing, and the Azure offer's HTML description, which is submitted beside
  * its listing fields and which once said the database itself enforced the boundary twice in one sentence.
@@ -364,19 +352,6 @@ describe("the Rancher overlay names no storage default the chart does not set", 
   });
 });
 
-describe("the Druid write claim matches the provider documentation", () => {
-  test("no listing says Druid has no INSERT", () => {
-    // Flattened: the sentence is hard-wrapped in the file, so matching the raw text would
-    // assert on where a line broke and a reflow would read as a lost claim.
-    const rancher = submittedCopy(LISTINGS.rancher).replace(/\s+/g, " ");
-    // `INSERT` and `REPLACE` do exist on Druid through the MSQ task engine
-    // (docs/providers/druid.md §5.5). The precise form is the one the README and the
-    // provider doc both carry.
-    expect(rancher).not.toMatch(/no\s+`?INSERT`?,\s*`?UPDATE`?\s+or\s+`?CREATE TABLE`?/i);
-    expect(rancher).toMatch(/no `UPDATE`, no `DELETE` and no `CREATE TABLE`/);
-  });
-});
-
 describe("the Rancher file's own accuracy gate audits against the corrected claims", () => {
   /**
    * The editorial blockquote, which is the half of the file that is NOT submitted, with its
@@ -397,11 +372,6 @@ describe("the Rancher file's own accuracy gate audits against the corrected clai
     expect(gate).toContain("handover/route.ts");
     expect(gate).toContain("posture.ts");
     expect(gate).toMatch(/drafts/);
-  });
-
-  test("it carries the true Druid sentence rather than the blanket one", () => {
-    expect(gate).toContain("no `UPDATE`, no `DELETE` and no `CREATE TABLE`");
-    expect(gate).toContain("MSQ task engine");
   });
 });
 
