@@ -154,8 +154,9 @@ const TREE_MODEL: ObjectModel = {
  * row grants `sql` and agent execution and reviews no grammar (its manifest states SQL text, its row no digest); and one
  * declaring the crafted language `acmeread` (tests/helpers/declared-agent-language.ts), its row granting it under the
  * digest of its data and agent execution, its package honouring `readOnly` and its row reading no read roots, so the
- * factory opens its read-only statement session; and one declaring the same language whose row grants none, so Studio
- * has not reviewed its statement path.
+ * factory opens its read-only statement session; one declaring the same language whose row grants none, so Studio
+ * has not reviewed its statement path; and one declaring the same language under another name, granted as the first
+ * one's is, whose row also grants one session per connection.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -163,16 +164,20 @@ const BARE = "acmedrivebare";
 const EXEC = "acmedriveexec";
 const LANG = "acmedrivelang";
 const UNREVIEWED = "acmedriveunreviewed";
+const ONE = "acmedriveone";
 const LANGUAGE_DATA = acmereadData();
+const ONE_DATA = acmereadData("acmedriveoneread", "run_acmedriveone_read");
 const withModel = (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(TREE_MODEL);
 };
-/** The tree model and the crafted language, requested as the engine's agent statement language. */
-const withModelAndLanguage = (engine: EditableEngine) => {
+/** The tree model and the crafted language `data`, requested as the engine's agent statement language. */
+const withModelAndLanguageOf = (data: typeof LANGUAGE_DATA) => (engine: EditableEngine) => {
   withModel(engine);
-  engine.agent = { statementLanguage: LANGUAGE_DATA.name, overlay: { dialect: null, grounding: null } };
-  withStatementLanguageData(engine, LANGUAGE_DATA);
+  engine.agent = { statementLanguage: data.name, overlay: { dialect: null, grounding: null } };
+  withStatementLanguageData(engine, data);
 };
+/** The tree model and the crafted language, requested as the engine's agent statement language. */
+const withModelAndLanguage = withModelAndLanguageOf(LANGUAGE_DATA);
 /** The tree model, the active sessions panel, and a request of the health and sessions readings. */
 const withModelAndReadings = (engine: EditableEngine) => {
   withModel(engine);
@@ -214,6 +219,13 @@ beforeAll(async () => {
         edit: withModelAndLanguage,
       },
       {
+        name: "acme-drive-one",
+        engine: ONE,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: withModelAndLanguageOf(ONE_DATA),
+      },
+      {
         name: "acme-drive-unreviewed",
         engine: UNREVIEWED,
         offered: ["objects.tree"],
@@ -233,6 +245,14 @@ beforeAll(async () => {
         readRootsRequired: false,
       },
       [UNREVIEWED]: { ...OPEN, readRootsRequired: false },
+      [ONE]: {
+        ...OPEN,
+        statementLanguage: ONE_DATA.name,
+        languageSha256: languageDataSha256(ONE_DATA),
+        agentExecution: true,
+        readRootsRequired: false,
+        servesOneSession: "The engine answers one session per connection.",
+      },
     },
   );
 });
@@ -676,6 +696,65 @@ describe("an agent run's drive on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own", async () => {
+    const executes: ExecuteRequest[] = [];
+    const seen = hooksFor(ONE, {
+      execute: (request) => {
+        executes.push(request);
+        return Promise.resolve({
+          results: [
+            {
+              columns: [{ name: "topic" }],
+              next: () => Promise.resolve({ rows: [["orders"]], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        });
+      },
+    });
+    const on = connectionOf(ONE);
+    // The editor's session of the connection is open first (clause C-66: a one-session connection's tree reads run on it).
+    const editor = await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), {
+      allowExternalFileAccess: true,
+    });
+    const run = await drive(
+      on,
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one topic."),
+      ],
+      undefined,
+      ONE_DATA.name,
+    );
+
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    expect(run.outcome?.kind).toBe("finished");
+    // A second open, under the read-only statement policy, beside the editor's (clause C-78).
+    expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
+    expect(policies).toEqual([
+      expect.objectContaining({ readOnly: false, sendsStatements: false }),
+      expect.objectContaining({ readOnly: true, sendsStatements: true }),
+    ]);
+    // The grounding walk read the read-only statement session, whose tree withholds one collection, not the editor's.
+    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
+      tableCount: 1,
+      snapshot: { readVia: "provider-inventory" },
+    });
+    expect(executes.map(({ statement }) => statement)).toEqual(['{"read":"topics"}']);
+    expect(acquired).not.toHaveBeenCalled();
+    // The editor's entry stays cached.
+    expect(
+      await realFactory.getOrCreateEditorSession(on, servedEngineRecord(ONE), { allowExternalFileAccess: true }),
+    ).toBe(editor);
+    expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
   });
 
   test("a run recorded with a database on an engine whose record offers no catalog session no longer resolves, refused by name before anything opens", async () => {

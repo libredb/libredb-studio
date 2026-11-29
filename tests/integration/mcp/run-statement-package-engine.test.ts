@@ -32,11 +32,16 @@ import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
 import { ConnectionError } from "@/lib/db/errors";
-import { clearProviderCache, getExecutionProfileCacheStats } from "@/lib/db/factory";
+import {
+  clearProviderCache,
+  getExecutionProfileCacheStats,
+  getOrCreateEditorSession,
+  getProviderCacheStats,
+} from "@/lib/db/factory";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
-import { forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
 import {
@@ -73,12 +78,19 @@ const WARN_CODE = "acmemcpwarn";
 const WARN_WORDS = "acmemcpwarnwords";
 const WARN_CODE_DATA = answeringWarnings(acmereadData("acmemcpwarnql", "run_acmemcpwarn_read"));
 const WARN_WORDS_DATA = answeringWarnings(acmereadData("acmemcpwarnwordsql", "run_acmemcpwarnwords_read"));
+/**
+ * A package whose row grants one session per connection, its execute honouring readOnly: the shape of a one-session
+ * engine whose statements are read through agent mode and MCP only.
+ */
+const ONE = "acmemcpone";
+const ONE_DATA = acmereadData("acmemcponeql", "run_acmemcpone_read");
 const PACKAGES = {
   [CODE]: "acme-mcp-run",
   [WORDS]: "acme-mcp-run-words",
   [METADATA]: "acme-mcp-run-meta",
   [WARN_CODE]: "acme-mcp-warn",
   [WARN_WORDS]: "acme-mcp-warn-words",
+  [ONE]: "acme-mcp-one",
 } as const;
 
 /** `data` with its MCP statement tool stating that its answers carry the provider's warnings. */
@@ -124,6 +136,7 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: withMcpPackageLanguage(WARN_WORDS_DATA),
       },
+      { name: PACKAGES[ONE], engine: ONE, honours: ["readOnly"], edit: withMcpPackageLanguage(ONE_DATA) },
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -138,6 +151,11 @@ beforeAll(async () => {
         ...OPEN,
         ...mcpPackageLanguageRow(WARN_WORDS_DATA.name, languageDataSha256(WARN_WORDS_DATA)),
         ownWords: "scrubbed",
+      },
+      [ONE]: {
+        ...OPEN,
+        ...mcpPackageLanguageRow(ONE_DATA.name, languageDataSha256(ONE_DATA)),
+        servesOneSession: "The engine answers one session per connection.",
       },
     },
   );
@@ -193,6 +211,7 @@ function armOf(engine: string): McpStatementArm {
       [METADATA]: METADATA_DATA,
       [WARN_CODE]: WARN_CODE_DATA,
       [WARN_WORDS]: WARN_WORDS_DATA,
+      [ONE]: ONE_DATA,
     }[engine] ?? WORDS_DATA;
   return mcpStatementArm(data.agent?.mcp?.tool as McpStatementTool);
 }
@@ -331,6 +350,33 @@ describe("a provider package's engine on its own language's MCP statement tool",
     // The next call sends on the cached session: no second open.
     expect((await call(CODE, listed, '{"read":"topics"}')).isError).toBeUndefined();
     expect(seen.calls).toEqual(["open", "execute", "execute"]);
+  });
+
+  test("a one-session package engine whose execute serves only the read-only statement session answers its language's tool through a read-only statement session beside its editor's", async () => {
+    const seen = hooksFor(ONE);
+    const listed = listedOf(ONE);
+    const arm = armOf(ONE);
+    // The tool lists the engine: its record's one session refuses it nothing (clause C-78).
+    expect(arm.types).toEqual([ONE]);
+    // The editor's session of the connection is open first, as the editor's own tree read opens it (clause C-66).
+    const editor = await getOrCreateEditorSession(listed as unknown as EngineConnection, servedEngineRecord(ONE), {
+      allowExternalFileAccess: true,
+    });
+    expect(seen.calls).toEqual(["open"]);
+    const result = await call(ONE, listed, '{"read":"topics"}');
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject({ connection_id: listed.id, rows: [{ topic: "orders" }] });
+    // A second open, under the read-only statement policy, in the profiled cache; the editor's entry stays cached.
+    expect(seen.calls).toEqual(["open", "open", "execute"]);
+    expect(seen.opens[1]?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
+    expect(getExecutionProfileCacheStats().connections).toEqual([listed.id]);
+    expect(getProviderCacheStats().connections).toEqual([listed.id]);
+    expect(
+      await getOrCreateEditorSession(listed as unknown as EngineConnection, servedEngineRecord(ONE), {
+        allowExternalFileAccess: true,
+      }),
+    ).toBe(editor);
+    expect(seen.calls).toEqual(["open", "open", "execute"]);
   });
 
   test("a declared language's warnings reach notes only under an own-words grant", async () => {
