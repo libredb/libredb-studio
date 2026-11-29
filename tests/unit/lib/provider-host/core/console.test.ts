@@ -649,7 +649,7 @@ describe("executeCall", () => {
     expect(overPage).toEqual({
       kind: "refused",
       called: true,
-      refusals: [{ rule: "row-over-page", pointer: "/rows/0", limit: 16, size: 68 }],
+      refusals: [{ rule: "row-over-page", pointer: "/rows/0", limit: 16 }],
     });
     expect(wide.seen.closes).toBe(1);
     expect(other.seen).toEqual({ pulls: 0, closes: 1 });

@@ -14,9 +14,11 @@
  *
  * Each row is measured once: every pull's limit carries the pump's own measure for that pull (`BatchLimit.measure`),
  * a source sizes each row it answers with it, and the pump takes the size its measure recorded for that same row array
- * and measures any other row itself. A pull's measure answers only during its pull.
+ * and measures any other row itself. A pull's measure answers only during its pull. The measure stops at the page's
+ * byte limit: it reads a row's cells in order only until the size passes that limit, and answers one byte more than
+ * the limit for a larger row, so its work is bounded by the page and not by the row.
  */
-import { encodeValue } from "../values/codec";
+import { encodedLengthWithin, encodeValue } from "../values/codec";
 import { refuseCallStart } from "./deadline";
 import { isPlainRecord, pointerTo, readOwn } from "./records";
 import { type CallRefusal, CallRefusalError } from "./refusals";
@@ -135,7 +137,10 @@ const MEASURE_AFTER_PULL =
 
 /** The pump's row measure for one pull, and the sizes it recorded, read back in the order measured. */
 interface PullMeasure {
-  /** The size of `row`, recorded with the row array; throws once the pull ended. */
+  /**
+   * The size of `row` up to the page's byte limit, and one more than that limit for a larger row, recorded with the row
+   * array; throws once the pull ended.
+   */
   readonly measure: (row: readonly unknown[]) => number;
   /**
    * The size of `row`, a row of the pull's batch read in order: the size recorded for that same array at the cursor,
@@ -149,9 +154,10 @@ interface PullMeasure {
 /**
  * A new measure for one pull. The cursor only moves forward, so a source that answers the rows it measured, in the
  * order it measured them, has each one's size taken once; a copy of a measured row, a row measured in another pull, a
- * row answered twice or a row measured out of that order is measured by the pump, at the cost of one more encoding.
+ * row answered twice or a row measured out of that order is measured by the pump, at the cost of one more measure.
+ * Every measure stops at `maxBytes`, the page's byte limit, answering `maxBytes + 1` for a larger row.
  */
-function pullMeasure(): PullMeasure {
+function pullMeasure(maxBytes: number): PullMeasure {
   let measured: (readonly unknown[])[] = [];
   let sizes: number[] = [];
   let ended = false;
@@ -159,7 +165,7 @@ function pullMeasure(): PullMeasure {
   return {
     measure(row) {
       if (ended) throw new Error(MEASURE_AFTER_PULL);
-      const size = encodedRowBytes(row);
+      const size = encodedLengthWithin(row, maxBytes);
       measured.push(row);
       sizes.push(size);
       return size;
@@ -169,7 +175,7 @@ function pullMeasure(): PullMeasure {
         cursor += 1;
         return sizes[cursor - 1];
       }
-      return encodedRowBytes(row);
+      return encodedLengthWithin(row, maxBytes);
     },
     end() {
       ended = true;
@@ -188,10 +194,11 @@ interface Step {
 
 /**
  * What `batch`, answered to `limit`, adds to a page that has `bytesLeft` of `maxBytes` left and holds `width`-cell
- * rows, each row sized by `sizeOf`.
+ * rows, each row sized by `sizeOf`, which answers `maxBytes + 1` for a row larger than the page. A refusal states a
+ * size only when every row of the batch was measured within the page's limit, since a larger row's size is not known.
  *
  * @throws {CallRefusalError} For a batch a source should not have answered.
- * @throws {ValueCodecError} For a cell outside the value codec's domain.
+ * @throws {ValueCodecError} For a cell outside the value codec's domain that the measure read.
  */
 function step(
   batch: unknown,
@@ -218,13 +225,19 @@ function step(
   }
   if (refusals.length > 0) throw new CallRefusalError(refusals);
   if (positional.length === 0 && !done) throw new CallRefusalError([{ rule: "batch-empty-not-done", pointer: "" }]);
-  const bytes = positional.reduce((sum, row) => sum + sizeOf(row), 0);
+  let bytes = 0;
+  let overPage = false;
+  for (const row of positional) {
+    const size = sizeOf(row);
+    if (size > maxBytes) overPage = true;
+    bytes += size;
+  }
   if (bytes > limit.maxBytes && positional.length > 1) {
-    throw new CallRefusalError([{ rule: "batch-over-bytes", pointer: "/rows", limit: limit.maxBytes, size: bytes }]);
+    throw new CallRefusalError([
+      { rule: "batch-over-bytes", pointer: "/rows", limit: limit.maxBytes, ...(overPage ? {} : { size: bytes }) },
+    ]);
   }
-  if (bytes > maxBytes) {
-    throw new CallRefusalError([{ rule: "row-over-page", pointer: "/rows/0", limit: maxBytes, size: bytes }]);
-  }
+  if (bytes > maxBytes) throw new CallRefusalError([{ rule: "row-over-page", pointer: "/rows/0", limit: maxBytes }]);
   if (bytes > bytesLeft) return { rows: [], bytes: 0, end: "byte-limit" };
   return done ? { rows: positional, bytes, end: "done" } : { rows: positional, bytes };
 }
@@ -232,11 +245,12 @@ function step(
 /**
  * One page of `source`, pulled one batch at a time and cut by size: each pull asks for no more than the page has left,
  * `limits.batchMaxBytes` at most, and the limit object it passes is frozen, with a new measure of the pump's own for
- * that pull. Every batch is read defensively and measured, each row once: a row the source sized with the pull's
- * measure has the size that measure recorded for that same array, and any other row is measured by the pump. Once the
- * batch is read the pull's measure drops its records and throws if called again. A batch a source should not have
- * answered is refused by name, as is a row larger than the whole page. The page ends when the source is done, when it
- * holds `limits.maxRows` rows, or when it holds `limits.maxBytes` bytes or the next row would not fit.
+ * that pull, which stops at `limits.maxBytes`. Every batch is read defensively and measured, each row once: a row the
+ * source sized with the pull's measure has the size that measure recorded for that same array, and any other row is
+ * measured by the pump. Once the batch is read the pull's measure drops its records and throws if called again. A
+ * batch a source should not have answered is refused by name, as is a row larger than the whole page. The page ends
+ * when the source is done, when it holds `limits.maxRows` rows, or when it holds `limits.maxBytes` bytes or the next
+ * row would not fit.
  *
  * `ctx` is the context of the execute call that answered the source, whose deadline and signal every pull runs under:
  * before each pull the pump refuses, as `checkCallStart` does, a call whose deadline has passed or whose signal has
@@ -270,7 +284,7 @@ export async function pumpPage(
     const { maxRows, maxBytes, batchMaxBytes } = limits;
     const width = source.columns.length;
     while (end === undefined) {
-      const pull = pullMeasure();
+      const pull = pullMeasure(maxBytes);
       const limit: BatchLimit = Object.freeze({
         maxRows: maxRows - rows.length,
         maxBytes: Math.min(batchMaxBytes, maxBytes - bytes),

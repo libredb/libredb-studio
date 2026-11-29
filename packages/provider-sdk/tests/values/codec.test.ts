@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { decodeValue, encodeValue, MAX_VALUE_DEPTH, ValueCodecError } from "@libredb/provider-sdk/values";
+import { encodedLengthWithin } from "../../src/values/codec";
 
 /**
  * Studio's value codec, held by seeded property tests per tag.
@@ -439,6 +440,23 @@ describe("refusals", () => {
     }
   });
 
+  test("the encoded length refuses every value outside the codec's domain as encodeValue does, message and path", () => {
+    const wide = [-(BigInt(2) ** BigInt(63)) - BigInt(1), BigInt(2) ** BigInt(64)];
+    const makers = [...outOfDomain.map(([, make]) => make), ...wide.map((bigint) => () => bigint)];
+    for (const make of makers) {
+      // An object member whose value is undefined is left out (V-9), so undefined is nested as an array element only.
+      const wraps = [(value: unknown) => value, (value: unknown) => [[value]]];
+      if (make() !== undefined) wraps.push((value: unknown) => [{ "k/~": value }]);
+      for (const wrap of wraps) {
+        const value = wrap(make());
+        const expected = refusal(() => encodeValue(value));
+        const actual = refusal(() => encodedLengthWithin(value, Number.MAX_SAFE_INTEGER));
+        expect(actual.message).toBe(expected.message);
+        expect(actual.path).toBe(expected.path);
+      }
+    }
+  });
+
   test("an unknown tag or a payload of the wrong type is refused on decode, naming its path", () => {
     for (const wire of [
       { $: "dec", v: "1.5" },
@@ -573,5 +591,106 @@ describe("undefined", () => {
     expect(encodeValue({ $: 1, v: 2, w: undefined })).toEqual({ $: "obj", v: { $: 1, v: 2 } });
     expect(decodeValue(encodeValue({ $: 1, v: 2, w: undefined }))).toEqual({ $: 1, v: 2 });
     expect(encodeValue({ $: undefined, v: undefined })).toEqual({});
+  });
+});
+
+/** The UTF-8 length of the JSON text of `value`'s encoded form, the count the encoded length must answer. */
+function utf8Length(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(encodeValue(value))).byteLength;
+}
+
+/** `target` behind a proxy that records in `reads` every string key of it that is read, in order. */
+function readsOf<T extends object>(target: T, reads: string[]): T {
+  return new Proxy(target, {
+    get(inner, key, receiver) {
+      if (typeof key === "string") reads.push(key);
+      return Reflect.get(inner, key, receiver);
+    },
+  });
+}
+
+describe("encoded length", () => {
+  const nullPrototype = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1, b: "two" });
+  const corpus: unknown[] = [
+    -0,
+    1e21,
+    5e-324,
+    -1e-7,
+    Number.MAX_VALUE,
+    0.1,
+    '"',
+    "\\",
+    "\b\t\n\f\r",
+    "\u0000\u0001\u001f",
+    "\u007f",
+    "\u2028\u2029",
+    "éß",
+    "€中",
+    "\u{1f600}\u{10348}",
+    "\ud800",
+    "\udc00",
+    "a\ud800",
+    "\ud800a",
+    "\udc00\ud800",
+    ...[0, 1, 2, 3, 4, 5, 300].map((length) => Uint8Array.from({ length }, (_, index) => index % 256)),
+    new Date(-8.64e15),
+    new Date(8.64e15),
+    new Date(Date.UTC(10000, 0, 1)),
+    new Date(Date.UTC(-1, 0, 1)),
+    -(BigInt(2) ** BigInt(63)),
+    BigInt(2) ** BigInt(64) - BigInt(1),
+    Number.NaN,
+    Number.NEGATIVE_INFINITY,
+    null,
+    true,
+    false,
+    [],
+    {},
+    { $: 1, v: 2, w: undefined },
+    { $: "i64", v: undefined },
+    JSON.parse('{"__proto__": 1, "a": [2]}'),
+    nullPrototype,
+    [{ a: { $: { $: 1, v: [2] }, v: "x" } }, [[]]],
+  ];
+
+  test("the encoded length of every generated value is the UTF-8 length of its JSON text", () => {
+    for (const [tag, leaf] of Object.entries(LEAVES)) {
+      forEveryCase(leaf, (value, label) => {
+        expect(encodedLengthWithin(value, Number.MAX_SAFE_INTEGER), `${tag}, ${label}`).toBe(utf8Length(value));
+      });
+    }
+    corpus.forEach((value, index) => {
+      expect(encodedLengthWithin(value, Number.MAX_SAFE_INTEGER), `corpus ${index}`).toBe(utf8Length(value));
+    });
+  });
+
+  test("an encoded length past the limit answers one more than the limit, reading no member past it", () => {
+    for (const [index, value] of corpus.entries()) {
+      const length = utf8Length(value);
+      const half = Math.floor(length / 2);
+      expect(encodedLengthWithin(value, length), `corpus ${index}`).toBe(length);
+      expect(encodedLengthWithin(value, half), `corpus ${index}`).toBe(half + 1);
+    }
+
+    const arrayReads: string[] = [];
+    const array = readsOf(["x".repeat(10), "y", new Map()], arrayReads);
+    expect(encodedLengthWithin(array, 5)).toBe(6);
+    expect(arrayReads.filter((key) => /^\d+$/.test(key))).toEqual(["0"]);
+
+    const objectReads: string[] = [];
+    const object = readsOf({ a: "x".repeat(10), b: "y", c: new Map() }, objectReads);
+    expect(encodedLengthWithin(object, 5)).toBe(6);
+    expect(objectReads).toEqual(["a"]);
+  });
+
+  test("the encoded length refuses a value past the depth bound and a cyclic object as encodeValue does", () => {
+    const cyclic: Record<string, unknown> = {};
+    cyclic.self = cyclic;
+    for (const value of [nest(MAX_VALUE_DEPTH + 1, 1, "array"), nest(MAX_VALUE_DEPTH + 1, 1, "object"), cyclic]) {
+      const expected = refusal(() => encodeValue(value));
+      const actual = refusal(() => encodedLengthWithin(value, Number.MAX_SAFE_INTEGER));
+      expect(actual.message).toBe(expected.message);
+      expect(actual.path).toBe(expected.path);
+    }
   });
 });
