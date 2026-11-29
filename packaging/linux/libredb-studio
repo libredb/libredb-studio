@@ -9,6 +9,10 @@
 # (zero-config first run generates missing auth secrets and prints the
 # admin password once). A first argument `providers` is refused by one
 # sentence, exit 2, since server.js would ignore it and start a server.
+# LIBREDB_BUNDLED_PROVIDERS_DIR is set to the payload's providers directory
+# (docs/DISTRIBUTION.md, "Bundled providers directory"); one already in the
+# environment, from the shell or /etc/libredb-studio/env and the empty one
+# included, is refused by one sentence, exit 1, before a server starts.
 #
 # server.js chdirs to the payload directory itself, so relative defaults
 # (e.g. STORAGE_SQLITE_PATH=./data/...) would resolve inside the read-only,
@@ -26,6 +30,14 @@ set -eu
 if [ "${1:-}" = "providers" ]; then
   echo 'libredb-studio: this install does not run providers lock; run npx @libredb/studio providers lock --dir <absolute directory>, or libredb-studio providers lock --dir <absolute directory> in a LibreDB Studio container image.' >&2
   exit 2
+fi
+
+# Only Studio sets the bundled providers directory: refuse a value the
+# environment already holds, the empty one included, before anything else
+# reads the environment (docs/DISTRIBUTION.md, "Bundled providers directory").
+if [ -n "${LIBREDB_BUNDLED_PROVIDERS_DIR+set}" ]; then
+  echo 'libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).' >&2
+  exit 1
 fi
 
 LIBREDB_STUDIO_HOME="${LIBREDB_STUDIO_HOME:-/usr/lib/libredb-studio}"
@@ -63,6 +75,12 @@ if [ -z "${SEED_ASSETS_DIR:-}" ]; then
   SEED_ASSETS_DIR="$LIBREDB_STUDIO_HOME/seed-assets"
   export SEED_ASSETS_DIR
 fi
+
+# Studio's bundled providers directory ships in the payload too
+# (docs/DISTRIBUTION.md, "Bundled providers directory"); a value from the
+# environment was refused above.
+LIBREDB_BUNDLED_PROVIDERS_DIR="$LIBREDB_STUDIO_HOME/providers"
+export LIBREDB_BUNDLED_PROVIDERS_DIR
 
 # Studio's shutdown handler ends the server on SIGTERM and SIGINT (docs/DISTRIBUTION.md,
 # "Stopping the server"), since the runtime below is Node.js. Presence, not emptiness: an

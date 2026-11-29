@@ -16,8 +16,18 @@
 # (docs/DISTRIBUTION.md, "Built-in sample assets"). NEXT_MANUAL_SIG_HANDLE=true
 # gives Studio's shutdown handler the exit, since the runtime is the bundled
 # Node.js (docs/DISTRIBUTION.md, "Stopping the server").
+# LIBREDB_BUNDLED_PROVIDERS_DIR is not a default: it is always set to the
+# payload's providers directory (docs/DISTRIBUTION.md, "Bundled providers
+# directory"), and a value from the systemd drop-in or the caller, the empty
+# one included, is refused by one sentence, exit 1, before a server starts.
 # ==============================================================================
 set -eu
+
+if [ -n "${LIBREDB_BUNDLED_PROVIDERS_DIR+set}" ]; then
+  echo 'libredb-studio: LIBREDB_BUNDLED_PROVIDERS_DIR is set in the environment this launcher runs in, and only Studio sets it: this launcher sets it to the providers directory of its payload, so unset it (docs/DISTRIBUTION.md#bundled-providers-directory).' >&2
+  exit 1
+fi
+LIBREDB_BUNDLED_PROVIDERS_DIR="$SNAP/providers"
 
 : "${NODE_ENV:=production}"
 : "${NEXT_TELEMETRY_DISABLED:=1}"
@@ -39,6 +49,6 @@ else
   HOSTNAME="${LIBREDB_BIND:-127.0.0.1}"
 fi
 
-export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH PORT HOSTNAME SEED_ASSETS_DIR NEXT_MANUAL_SIG_HANDLE
+export NODE_ENV NEXT_TELEMETRY_DISABLED STORAGE_PROVIDER STORAGE_SQLITE_PATH PORT HOSTNAME SEED_ASSETS_DIR NEXT_MANUAL_SIG_HANDLE LIBREDB_BUNDLED_PROVIDERS_DIR
 
 exec "$SNAP/node/bin/node" "$SNAP/server.js"
