@@ -41,8 +41,8 @@
  * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
  *   beside `socketEgress`.
  * No `admittedFile`, `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses every
- * connection that would need one, but a tunnel, which core opens and hands as above (`assertOpenable` in src/lib/db/open-check.ts, which `openEngine` in
- * ./open-engine runs before it builds this context).
+ * connection that would need one, but a tunnel, which core opens and hands as above (`assertOpenable` in
+ * src/lib/db/open-check.ts, which `openEngine` in ./open-engine runs before it builds this context).
  */
 import type { LookupFunction } from "node:net";
 import {
