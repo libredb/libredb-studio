@@ -273,6 +273,113 @@ function encodeAt(value: unknown, segments: string[]): WireValue {
   return hasTagKeys(entries.map(([key]) => key)) ? { $: "obj", v: out } : out;
 }
 
+/**
+ * `count` plus the length of `text` as `JSON.stringify` writes it, quotes included, in UTF-8 bytes: an escape for `"`,
+ * `\`, `\b`, `\t`, `\n`, `\f` and `\r` is two, any other code unit below 0x20 and any surrogate not in a pair is six
+ * (`\uXXXX`), a pair is four. Stops once the count passes `limit`, answering what it has counted.
+ */
+function stringLengthAt(text: string, count: number, limit: number): number {
+  // Every code unit writes at least one byte, so a text that cannot fit is answered without being read.
+  let total = count + 2 + text.length;
+  if (total > limit) return total;
+  total = count + 2;
+  for (let index = 0; index < text.length && total <= limit; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code === 0x22 || code === 0x5c) total += 2;
+    else if (code < 0x20)
+      total += code === 0x08 || code === 0x09 || code === 0x0a || code === 0x0c || code === 0x0d ? 2 : 6;
+    else if (code < 0x80) total += 1;
+    else if (code < 0x800) total += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && (text.charCodeAt(index + 1) & 0xfc00) === 0xdc00) {
+      total += 4;
+      index += 1;
+    } else if (code >= 0xd800 && code <= 0xdfff) total += 6;
+    else total += 3;
+  }
+  return total;
+}
+
+/** The length of a tagged value's wire text, `{"$":"<tag>","v":"<payload>"}`, for an ASCII payload of `payload` bytes. */
+function taggedLength(tag: string, payload: number): number {
+  return 15 + tag.length + payload;
+}
+
+/**
+ * `count` plus the encoded length of `value`, walked in `encodeAt`'s order and refusing where it refuses; stops once the
+ * count passes `limit`, answering what it has counted and reading nothing further.
+ */
+function lengthAt(value: unknown, segments: string[], count: number, limit: number): number {
+  switch (typeof value) {
+    case "string":
+      return stringLengthAt(value, count, limit);
+    case "boolean":
+      return count + (value ? 4 : 5);
+    case "number":
+      if (Number.isFinite(value)) return count + String(value === 0 ? 0 : value).length;
+      return count + taggedLength("nf", String(value).length);
+    case "bigint":
+      if (value < MIN_I64 || value > MAX_U64) refuse("encode", "a bigint outside the 64-bit range", segments);
+      return count + taggedLength("i64", value.toString().length);
+    case "undefined":
+      return refuse("encode", "undefined", segments);
+    case "function":
+      return refuse("encode", "a function", segments);
+    case "symbol":
+      return refuse("encode", "a symbol", segments);
+  }
+  if (value === null) return count + 4;
+  const object = value as object;
+  if (Array.isArray(object)) {
+    boundDepth("encode", segments);
+    let total = count + 1;
+    for (let index = 0; index < object.length; index++) {
+      if (index > 0) total += 1;
+      if (total > limit) return total;
+      segments.push(String(index));
+      if (!(index in object)) refuse("encode", "an array hole", segments);
+      total = lengthAt(object[index], segments, total, limit);
+      segments.pop();
+      if (total > limit) return total;
+    }
+    return total + 1;
+  }
+  // Standard base64 with padding writes four characters for every three bytes or part of three; nothing is encoded.
+  if (object instanceof Uint8Array) return count + taggedLength("bytes", 4 * Math.ceil(object.length / 3));
+  if (object instanceof Date && !Number.isNaN(object.getTime())) {
+    return count + taggedLength("ts", object.toISOString().length);
+  }
+  if (!isDataObject(object)) refuse("encode", objectKind(object), segments);
+  boundDepth("encode", segments);
+  const record = object as Record<string, unknown>;
+  const written: string[] = [];
+  let total = count + 1;
+  for (const key of Object.keys(record)) {
+    const member = record[key];
+    if (member === undefined) continue;
+    if (written.length > 0) total += 1;
+    written.push(key);
+    total = stringLengthAt(key, total, limit) + 1;
+    if (total > limit) return total;
+    segments.push(key);
+    total = lengthAt(member, segments, total, limit);
+    segments.pop();
+    if (total > limit) return total;
+  }
+  // The obj escape writes `{"$":"obj","v":` before the object and `}` after it.
+  return total + 1 + (hasTagKeys(written) ? 16 : 0);
+}
+
+/**
+ * The UTF-8 length of `JSON.stringify(encodeValue(value))` when it is at most `limit`, and `limit + 1` when it is
+ * larger: the value is read in `encodeValue`'s order only until the length passes `limit`, its remaining members not
+ * read, and neither the wire form nor its text is built. A part of the value it reads that is outside the domain is
+ * refused with the `ValueCodecError` `encodeValue` throws for it.
+ */
+export function encodedLengthWithin(value: unknown, limit: number): number {
+  const length = lengthAt(value, [], 0, limit);
+  return length > limit ? limit + 1 : length;
+}
+
 /** Encode one value into its wire form; refuses a value outside the domain with `ValueCodecError`. */
 export function encodeValue(value: unknown): WireValue {
   return encodeAt(value, []);

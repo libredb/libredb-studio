@@ -392,10 +392,11 @@ export interface BatchLimit {
   readonly maxRows: number;
   readonly maxBytes: number;
   /**
-   * The size of `row`, as `encodedRowBytes` answers it: the pump's own measure for this pull, so a source sizes each
+   * The size of `row`, as `encodedRowBytes` answers it, up to the page's byte limit, and one more than that limit for a
+   * larger row, whose remaining cells it does not read: the pump's own measure for this pull, so a source sizes each
    * row it answers with it, and the pump measures no such row again. Called after its pull answered, it throws.
    *
-   * @throws {ValueCodecError} For a cell outside the value codec's domain.
+   * @throws {ValueCodecError} For a cell it reads that is outside the value codec's domain.
    * @throws {Error} When called after its pull answered, a defect of the source.
    */
   readonly measure: (row: readonly unknown[]) => number;

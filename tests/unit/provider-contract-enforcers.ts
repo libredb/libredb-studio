@@ -2121,6 +2121,20 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/calls/results.test.ts": [
         "the batch and page budgets are one MiB and 32 MiB",
         "a row's size is the UTF-8 length of its encoded JSON text",
+        "a pull's measure answers encodedRowBytes' count for every row within the page's limit",
+        "a pull's measure answers one byte more than the page's limit for a larger row, and reads none of its cells past that limit",
+        "a batch of more than one row that holds a row larger than the page is refused over bytes without a size",
+      ],
+      "packages/provider-sdk/tests/calls/measure-bounds.test.ts": [
+        "a deeply nested row is measured within the page's byte limit, reading no more cells than a flat row of that size and one per level of its nesting, in a bounded child",
+        "a row larger than the page is refused at the host's page limit without being read whole, in a bounded child",
+        "a batch of more than one row holding such a row is refused over bytes without a size, in a bounded child",
+      ],
+      "packages/provider-sdk/tests/values/codec.test.ts": [
+        "the encoded length refuses every value outside the codec's domain as encodeValue does, message and path",
+        "the encoded length of every generated value is the UTF-8 length of its JSON text",
+        "an encoded length past the limit answers one more than the limit, reading no member past it",
+        "the encoded length refuses a value past the depth bound and a cyclic object as encodeValue does",
       ],
     },
   },

@@ -99,7 +99,7 @@
  * value codec form, or, when the codec refuses a cell (`undefined`, a class instance, a `Map`), the JSON form the
  * answer writes for that row, `undefined` as `null`. It sizes that array with the measure of the pull that asks for it,
  * `limit.measure`, and answers that same array, so the pump takes the size its measure recorded and each row is
- * encoded once. Which cells the codec refuses is found before encoding, so no `ValueCodecError` is thrown per row;
+ * measured once. Which cells the codec refuses is found before measuring, so no `ValueCodecError` is thrown per row;
  * every error measuring throws passes by reference. This is how a row is measured, not how it is answered: the facade
  * answers the legacy rows themselves, by the page's count. A key a row holds outside `fields` is answered and not
  * measured.

@@ -808,8 +808,8 @@ Both freeze in place, so the host builds a fresh context and request for each ca
 ### C-13 (normative): The byte budgets and the row measure
 
 The byte budgets of a result are `BATCH_MAX_BYTES` for one batch and `PAGE_MAX_BYTES` for one page.
-A row's size is the UTF-8 length of its encoded JSON text, `encodedRowBytes`, a batch's and a page's the sum of their rows', and each pull hands its own `measure`, on its limit, which answers that size.
-Measuring a row encodes every cell, so a cell outside the value codec's domain is refused by the codec's own error.
+A row's size is the UTF-8 length of its encoded JSON text, `encodedRowBytes`, a batch's and a page's the sum of their rows', and each pull hands its own `measure`, on its limit, which answers that size up to the page's byte limit and one more than that limit for a larger row.
+The measure reads a row's cells in order and stops once the size passes the page's byte limit, so a cell outside the value codec's domain that it reads is refused by the codec's own error.
 
 ### C-14 (normative): A result source answers within the limit it is asked for
 

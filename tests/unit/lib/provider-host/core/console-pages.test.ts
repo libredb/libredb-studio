@@ -262,7 +262,7 @@ describe("the console execute under the page budget", () => {
     expect(refused).toEqual({
       kind: "refused",
       called: true,
-      refusals: [{ rule: "row-over-page", pointer: "/rows/0", limit: 16, size: 68 }],
+      refusals: [{ rule: "row-over-page", pointer: "/rows/0", limit: 16 }],
     });
     expect(budget.state()).toEqual({ slots: 1, held: 0, waiting: 0 });
 

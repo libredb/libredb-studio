@@ -631,7 +631,7 @@ describe("the hand-over's statement on the host core", () => {
       expect(body.kind).toBe("studio-byte-budget-refusal");
       expect(body.outcome).toBe("unknown");
       expect(String(body.error)).toMatch(
-        /^A row of the result is \d+ bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it\.$/,
+        /^A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it\.$/,
       );
       expect(body.result).toBeUndefined();
     } finally {

@@ -224,12 +224,62 @@ describe("pumpPage", () => {
     );
     expect(endedBefore).toEqual({ rows: filler, bytes: 320, end: "byte-limit" });
 
-    const source = scripted(ONE, () => ({ rows: [rowOf(1001)], done: true }));
+    const source = scripted(ONE, () => ({ rows: [rowOf(5000)], done: true }));
     const error = await thrownBy(() => pumpPage(source, SMALL, live()));
     expect(error).toBeInstanceOf(CallRefusalError);
-    expect((error as CallRefusalError).refusals).toEqual([
-      { rule: "row-over-page", pointer: "/rows/0", limit: 1000, size: 1001 },
+    expect((error as CallRefusalError).refusals).toEqual([{ rule: "row-over-page", pointer: "/rows/0", limit: 1000 }]);
+    expect(source.closes).toBe(1);
+  });
+
+  test("a pull's measure answers encodedRowBytes' count for every row within the page's limit", async () => {
+    const text = (): string => randomUUID();
+    const rows: unknown[][] = [
+      [],
+      [text(), `${text()}éß`, `${text()}€中`, `${text()}\u{1f600}\u{10348}`, '"\\\n\u0001'],
+      [BigInt(2) ** BigInt(63), -(BigInt(2) ** BigInt(63)), 0, -0, 1.5, Number.NaN, Infinity, -Infinity],
+      [new Uint8Array([0, 255, 7]), new Date(86_400_000), null, true, false],
+      [{ a: { b: [text(), { $: text(), v: 1 }] } }, [[text()]]],
+      rowOf(999),
+      rowOf(1000),
+    ];
+    const sizes: number[] = [];
+    const source = scripted(ONE, (_, limit) => {
+      for (const row of rows) sizes.push(limit.measure(row));
+      return { rows: [], done: true };
+    });
+
+    await pumpPage(source, { maxRows: 100, maxBytes: 1000, batchMaxBytes: 1000 }, live());
+
+    expect(sizes).toEqual(rows.map((row) => encodedRowBytes(row)));
+  });
+
+  test("a pull's measure answers one byte more than the page's limit for a larger row, and reads none of its cells past that limit", async () => {
+    const reads: string[] = [];
+    const sizes: number[] = [];
+    const source = scripted(TWO, (_, limit) => {
+      sizes.push(limit.measure(counted(["x".repeat(2000), "y"], reads)));
+      return { rows: [], done: true };
+    });
+    await pumpPage(source, SMALL, live());
+    expect(sizes).toEqual([1001]);
+    expect(reads).toEqual(["0"]);
+
+    const pastTheLimit = scripted(TWO, () => ({ rows: [["x".repeat(2000), new Map()]], done: true }));
+    const refused = await thrownBy(() => pumpPage(pastTheLimit, { ...SMALL, maxBytes: 1000 }, live()));
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "row-over-page", pointer: "/rows/0", limit: 1000 },
     ]);
+
+    const first = scripted(TWO, () => ({ rows: [[new Map(), "x".repeat(2000)]], done: true }));
+    expect(await thrownBy(() => pumpPage(first, SMALL, live()))).toBeInstanceOf(ValueCodecError);
+  });
+
+  test("a batch of more than one row that holds a row larger than the page is refused over bytes without a size", async () => {
+    const source = scripted(ONE, () => ({ rows: [[1], rowOf(5000)], done: true }));
+    const error = await thrownBy(() => pumpPage(source, SMALL, live()));
+    expect(error).toBeInstanceOf(CallRefusalError);
+    expect((error as CallRefusalError).refusals).toEqual([{ rule: "batch-over-bytes", pointer: "/rows", limit: 100 }]);
     expect(source.closes).toBe(1);
   });
 

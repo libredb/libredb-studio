@@ -4,7 +4,7 @@
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
- * the rule, the quoted pointer, the field or key, and for a budget the limit and the measured size, which are counts. Mapping a refusal onto Studio's error classes is
+ * the rule, the quoted pointer, the field or key, and for a budget the limit and the measured size where it is known, which are counts. Mapping a refusal onto Studio's error classes is
  * the host core's.
  */
 
@@ -63,11 +63,14 @@ export const CALL_REFUSAL_RULES = Object.freeze([
   "batch-malformed",
   /** A batch of more rows than it was asked for; the pointer is `/rows`, with the limit and the count. */
   "batch-over-rows",
-  /** A batch of more than one row and more bytes than it was asked for; the pointer is `/rows`, with both sizes. */
+  /**
+   * A batch of more than one row and more bytes than it was asked for; the pointer is `/rows`, with the limit, and the
+   * batch's size when every row was measured within the page's limit.
+   */
   "batch-over-bytes",
   /** A row that is not an array of one cell per column; the pointer is the row's, into the batch. */
   "row-not-positional",
-  /** A row larger than a whole page may hold; the pointer is the row's, with the page's bytes and the row's size. */
+  /** A row larger than a whole page may hold; the pointer is the row's, with the page's bytes. */
   "row-over-page",
   /** A batch of no row that does not say the result is done; the pointer is the batch's own. */
   "batch-empty-not-done",

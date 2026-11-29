@@ -5,7 +5,7 @@
  * Core answers records and constructs no class, so a class a caller tests with `instanceof` is always built here, by
  * the bundle that tests it. A call the caller left is `QueryCancelledError` with today's sentence. A call its deadline
  * ended is `StudioTimeoutRefusal` with the caller's sentence, which names the wait. A row no page can hold is
- * `StudioByteBudgetRefusal`, naming the page's bytes and the row's size. A refusal before the call was made answers
+ * `StudioByteBudgetRefusal`, naming the page's bytes. A refusal before the call was made answers
  * outcome `not-sent`, written with `markNotSent`, since nothing reached the database; once the provider was called the
  * outcome stays `unknown`, since the statement may have run. A wait for the provider's open that ended
  * (`openStopError`) is `QueryCancelledError` when the caller left and `StudioTimeoutRefusal` with the caller's sentence
@@ -213,7 +213,7 @@ function refusalOf(record: RefusedRecord, caller: AbortSignal, timeRefusal: () =
   const overPage = refusals.find((refusal) => refusal.rule === "row-over-page");
   if (overPage !== undefined) {
     return new StudioByteBudgetRefusal(
-      `A row of the result is ${overPage.size} bytes, over the ${overPage.limit} bytes one page of a result may hold, so Studio answers no page of it.`,
+      `A row of the result is larger than the ${overPage.limit} bytes one page of a result may hold, so Studio answers no page of it.`,
     );
   }
   const notOffered = notOfferedError(refusals);
