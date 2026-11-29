@@ -33,10 +33,38 @@ fixture with no packets cannot let an assertion pass on no evidence at all.
 every datatype the provider reads. `tests/unit/reference-encoder.test.ts` reads it
 through the production path and imports Tahu nowhere, so the test cannot drift with the package.
 
-It carries its own `regenerateWith`, and `record-tahu-datatypes.mjs` beside it is the script
-those lines run: Tahu is installed in a scratch directory, never here, so the reference encoder
-never becomes a dependency of this repository. A recording no one can re-make is a recording
-the repository owns without understanding.
+It carries its own `regenerateWith`, and the recorder those lines run is below, kept as text
+rather than as a module of this package: it loads Tahu from the directory it runs in, and Tahu is
+installed in a scratch directory, never here, so the reference encoder never becomes a dependency
+of this package. A recording no one can re-make is a recording the package owns without
+understanding.
+
+Save it as `record.mjs` in the scratch directory and run it there. It prints the payload hex as
+one field, `hex`, not the file: paste it into the file's `payloadHex`, since the file carries six
+more fields that redirecting the output over it would destroy.
+
+```js
+import { createRequire } from "node:module";
+const require = createRequire(`${process.cwd()}/`);
+const payload = require("sparkplug-payload").get("spBv1.0");
+const TS = 1700000000000;
+const metrics = [
+  { name: "Int8Min", alias: 1, timestamp: TS, type: "Int8", value: -1 },
+  { name: "Int16Min", alias: 2, timestamp: TS, type: "Int16", value: -32768 },
+  { name: "Int32Neg", alias: 3, timestamp: TS, type: "Int32", value: -1 },
+  { name: "UInt8Max", alias: 4, timestamp: TS, type: "UInt8", value: 255 },
+  { name: "UInt32Max", alias: 5, timestamp: TS, type: "UInt32", value: 4294967295 },
+  { name: "Int64Neg", alias: 6, timestamp: TS, type: "Int64", value: -5 },
+  { name: "UInt64Max", alias: 7, timestamp: TS, type: "UInt64", value: "18446744073709551615" },
+  { name: "DoubleOne", alias: 8, timestamp: TS, type: "Double", value: 42.5 },
+  { name: "FloatOne", alias: 9, timestamp: TS, type: "Float", value: 1.5 },
+  { name: "BoolTrue", alias: 10, timestamp: TS, type: "Boolean", value: true },
+  { name: "TextOne", alias: 11, timestamp: TS, type: "String", value: "NIGHT-SHIFT" },
+];
+console.log(
+  JSON.stringify({ hex: Buffer.from(payload.encodePayload({ timestamp: TS, seq: 0, metrics })).toString("hex") }),
+);
+```
 
 Three facts measured against that package on 2026-10-13 and checked again on 2026-10-15, with
 the bytes read by a parser that is not Tahu's: Int8 -1 arrives as `int_value` 4294967295,

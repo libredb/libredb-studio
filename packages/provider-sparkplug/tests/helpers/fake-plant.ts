@@ -8,7 +8,7 @@
 import { dialAndRead, type SparkplugReadRequest, type SparkplugReader } from "../../src/read";
 import type { Transport, TransportFactory } from "../../src/session";
 
-export function varint(value: number): number[] {
+function varint(value: number): number[] {
   const out: number[] = [];
   let left = value;
   do {
@@ -47,7 +47,7 @@ export function payload(...metrics: number[][]): number[] {
 export const UNDECODABLE = [0xff, 0x01];
 
 /** A broker that answers the ready event with `script`, then closes, and records what was written to it. */
-export function scripted(script: readonly number[]): { factory: TransportFactory; written: Uint8Array[] } {
+function scripted(script: readonly number[]): { factory: TransportFactory; written: Uint8Array[] } {
   const written: Uint8Array[] = [];
   const handlers = new Map<string, ((value?: unknown) => void)[]>();
   const add = (event: string, handler: unknown) => {

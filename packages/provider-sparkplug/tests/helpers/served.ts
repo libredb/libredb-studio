@@ -23,7 +23,7 @@ import manifest from "../../libredb-provider.json" with { type: "json" };
 import { sparkplugProviderImpl, sparkplugProviderOver } from "../../src/provider";
 import type { SparkplugReader } from "../../src/read";
 
-export const EDITOR: OpenPolicy = {
+const EDITOR: OpenPolicy = {
   readOnly: false,
   sendsStatements: true,
   allowExternalFileAccess: false,
@@ -33,7 +33,7 @@ export const EDITOR: OpenPolicy = {
 };
 
 /** A stand-in egress service whose lookup is the runtime's own, for a test that dials a loopback listener. */
-export const LOOPBACK_EGRESS = { lookup: (): LookupFunction => dnsLookup as unknown as LookupFunction };
+const LOOPBACK_EGRESS = { lookup: (): LookupFunction => dnsLookup as unknown as LookupFunction };
 
 export function callContext(): CallContext {
   return {
