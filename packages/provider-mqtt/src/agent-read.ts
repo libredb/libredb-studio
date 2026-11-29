@@ -158,7 +158,7 @@ export const MQTT_COMPLETENESS =
  * takes them for totals misreports both (measured in a browser pass: seven messages read as "13 bytes combined" and
  * "not retained" of a topic whose broker held a retained message on it).
  */
-export const MQTT_TOPIC_LAST_MESSAGE =
+const MQTT_TOPIC_LAST_MESSAGE =
   "The topic's retained flag, delivered QoS and payload size are those of the last message seen on it, not totals over the window: a broker delivers a retained message only as the subscription starts, and every message published after that arrives with the retained flag clear, so retained false does not say the broker holds no retained message on the topic.";
 
 /** Why a window stopped, in agent mode's words: no remedy that writes a narrower filter, which agent mode cannot. */

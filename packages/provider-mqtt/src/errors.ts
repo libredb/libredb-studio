@@ -12,7 +12,7 @@ import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/err
 export type MqttErrorKind = Extract<ProviderErrorKind, "config" | "query">;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
-export class MqttError extends Error {
+class MqttError extends Error {
   constructor(
     message: string,
     readonly kind: MqttErrorKind,

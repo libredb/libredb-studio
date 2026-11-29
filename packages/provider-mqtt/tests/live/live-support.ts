@@ -21,7 +21,7 @@
  * Each check prints `PASS <title>: <detail>` or `FAIL <title>: <verbatim error>`, and the run exits non-zero once any
  * check failed. No value of an environment variable is printed.
  */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 
 const MIB = 1024 * 1024;
 /** How long one HTTP request to Studio may take before the check fails it. */
@@ -258,24 +258,13 @@ export class Mcp {
 // ============================================================================
 
 /** Runs a program to its end and answers its standard output; a failure names its exit and its standard error. */
-export function sh(command: string, args: readonly string[]): string {
+function sh(command: string, args: readonly string[]): string {
   return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * MIB, stdio: ["ignore", "pipe", "pipe"] });
 }
 
 /** One of Mosquitto's client tools inside `container`, such as `mosquitto_pub` or `mosquitto_sub`. */
 export function mosquittoTool(container: string, name: string, ...args: string[]): string {
   return sh("docker", ["exec", container, name, ...args]);
-}
-
-/** A container's log, standard output and standard error together, whole or since an instant. */
-export function dockerLogs(container: string, since?: string): string {
-  const args = since === undefined ? ["logs", container] : ["logs", "--since", since, container];
-  const answer = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 256 * MIB });
-  if (answer.status !== 0) {
-    const how = answer.error === undefined ? `exited ${answer.status ?? `on ${answer.signal}`}` : answer.error.message;
-    throw new Error(`docker ${args.join(" ")} ${how}: ${answer.stderr}`);
-  }
-  return `${answer.stdout}${answer.stderr}`;
 }
 
 /** The lines of a tool's output, blank lines dropped, sorted. */

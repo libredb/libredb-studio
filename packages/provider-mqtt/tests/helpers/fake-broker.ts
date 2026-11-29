@@ -51,7 +51,7 @@ export function packet(type: number, flags: number, body: Buffer): Buffer {
   return Buffer.concat([Buffer.from([(type << 4) | flags]), Buffer.from(encodeVariableByteInteger(body.length)), body]);
 }
 
-export function publishPacket(message: FakeMessage): Buffer {
+function publishPacket(message: FakeMessage): Buffer {
   const qos = message.qos ?? 0;
   const body = Buffer.concat([
     Buffer.from(encodeString(message.topic)),
