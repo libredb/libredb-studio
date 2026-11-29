@@ -163,8 +163,9 @@ export type MqttTransportFactory = (options: MqttSessionOptions) => {
    */
   readonly openedEvent?: string;
   /**
-   * The errors the egress service's lookup handed the socket, each passed on as the very object, since a refusal of the
-   * service is Studio's own answer and never the broker's. Absent where no lookup was used, as with a test's transport.
+   * The errors the egress service's lookup handed the socket, the resolver's own excepted, each passed on as the very
+   * object, since a refusal of the service is Studio's own answer and never the broker's. Absent where no lookup was
+   * used, as with a test's transport.
    */
   readonly lookupErrors?: ReadonlySet<Error>;
 };
@@ -272,15 +273,24 @@ const MQTT_NO_EGRESS_SERVICE =
  * is not checked here.
  *
  * Every error the answered lookup hands the socket is recorded in `lookupErrors`, so the read passes it on as the very
- * object, whatever it is: a refusal of the service is Studio's answer, never a broker that could not be reached.
+ * object: a refusal of the service is Studio's answer, never a broker that could not be reached. The one exception is
+ * the resolver's own error, which Studio's checked lookup hands on as the resolver gave it: a name no resolver answers
+ * is a broker that could not be reached, so it is not recorded and the read answers `unreachable`, as for any other
+ * transport failure. It is told apart by `syscall === "getaddrinfo"`, the member Node documents on a system error and
+ * sets on every `dns.lookup` failure (Bun sets it too); a refusal of the service carries no `syscall`.
  */
+/** Whether a lookup's error is the resolver's own failure (`dns.lookup` sets `syscall: "getaddrinfo"`). */
+function isResolverError(error: Error): boolean {
+  return (error as NodeJS.ErrnoException).syscall === "getaddrinfo";
+}
+
 const dialBroker: MqttTransportFactory = (options) => {
   if (options.lookup === undefined) throw new MqttConfigError(MQTT_NO_EGRESS_SERVICE);
   const answered = options.lookup(options.host);
   const lookupErrors = new Set<Error>();
   const lookup: LookupFunction = (hostname, lookupOptions, callback) =>
     answered(hostname, lookupOptions, (error, address, family) => {
-      if (error) lookupErrors.add(error);
+      if (error && !isResolverError(error)) lookupErrors.add(error);
       callback(error, address, family);
     });
   const target = { host: options.host, port: options.port, lookup };
@@ -778,7 +788,8 @@ export async function readTopics(options: MqttSessionOptions): Promise<MqttReadO
       if (bytes >= MQTT_READ_BUDGET_BYTES) finish("budget-bytes");
     });
 
-    // An error the egress service's lookup handed the socket reaches the caller unchanged: it is Studio's answer.
+    // An error recorded in `lookupErrors` reaches the caller unchanged: it is Studio's answer. A resolver error is not
+    // recorded, so a name no resolver answers is a broker that could not be reached.
     socket.on("error", (error: Error) =>
       fail(
         opened.lookupErrors?.has(error) === true

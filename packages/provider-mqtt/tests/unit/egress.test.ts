@@ -14,8 +14,9 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { lookup as dnsLookup } from "node:dns";
 import { createServer, type LookupFunction, type Server, type Socket } from "node:net";
-import { readTopics } from "../../src/session";
+import { MqttSessionError, readTopics } from "../../src/session";
 
 const servers: Server[] = [];
 afterAll(() => {
@@ -115,6 +116,24 @@ describe("the dial's egress service", () => {
       );
       expect(atName).toBe(answered);
       expect({ tls, accepted: accepted() }).toEqual({ tls, accepted: 0 });
+    }
+  });
+
+  test("a name the resolver does not know is a broker that could not be reached, over TCP and TLS", async () => {
+    // Studio's checked lookup hands a resolver error to the socket as the resolver gave it, so the service here answers
+    // the runtime's own lookup, and the name is under .invalid, which RFC 6761 reserves so that no resolver answers it.
+    for (const tls of [false, true]) {
+      const egress = service(() => dnsLookup as LookupFunction);
+      const failure = await settled(
+        readTopics({ host: "no-such-broker.invalid", port: 1883, tls, dialTimeoutMs: 5_000, lookup: egress.lookup }),
+      );
+      expect(failure).toBeInstanceOf(MqttSessionError);
+      const { category, message } = failure as MqttSessionError;
+      expect({ tls, category, reached: message.startsWith("The broker could not be reached: ") }).toEqual({
+        tls,
+        category: "unreachable",
+        reached: true,
+      });
     }
   });
 
