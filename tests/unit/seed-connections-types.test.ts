@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { publishedEngineIds } from "../helpers/published-engines";
+import { publishedEngineIds, publishedPackageEngineDeclarations } from "../helpers/published-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
@@ -29,11 +29,23 @@ describe("docs/SEED_CONNECTIONS.md names every type a seed may carry", () => {
 
 describe("the allowInsecureAuth field names every engine that reads it", () => {
   test("docs/SEED_CONNECTIONS.md names Db2, both InfluxDB types, Oxia, Databend, S3, MQTT, RabbitMQ and SNMP, the types whose form offers the field", () => {
-    const readers = Object.entries(DB_UI_CONFIG)
-      .filter(([, config]) => (config.connectionFields as readonly string[] | undefined)?.includes("allowInsecureAuth"))
-      .map(([type]) => type);
+    // The bundled engines' forms, then each listed provider package's engines, whose form is their manifest's.
+    const readers = [
+      ...Object.entries(DB_UI_CONFIG)
+        .filter(([, config]) =>
+          (config.connectionFields as readonly string[] | undefined)?.includes("allowInsecureAuth"),
+        )
+        .map(([type]) => type),
+      ...publishedPackageEngineDeclarations()
+        .filter((engine) =>
+          ((engine.connection as { fields?: readonly string[] } | undefined)?.fields ?? []).includes(
+            "allowInsecureAuth",
+          ),
+        )
+        .map(({ id }) => id),
+    ];
     // The control: a tenth type taking the field fails here until the doc names it.
-    expect(readers).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "mqtt", "rabbitmq", "snmp"]);
+    expect(readers).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "rabbitmq", "snmp", "mqtt"]);
     expect(read("docs/SEED_CONNECTIONS.md")).toContain(
       "| `connections[].allowInsecureAuth` | No | absent | Db2, both InfluxDB types, Oxia, Databend, S3, MQTT, RabbitMQ and SNMP (#786):",
     );
