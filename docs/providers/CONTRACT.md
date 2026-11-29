@@ -993,7 +993,7 @@ The kit, `@libredb/provider-kit`, is admitted only in a package's tests and its 
 
 The order of the lock's entries carries no meaning, and no provider is required for Studio to start.
 The lock's read and the catalog boot composes answer the same for every order of the same packages (C-106).
-With no providers directory set, no package is read.
+With neither Studio's bundled providers directory nor the operator's providers directory set, no package is read.
 
 ### C-44 (normative): The host owns each open
 

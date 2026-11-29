@@ -2517,7 +2517,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/provider-host/providers-dir.test.ts": [
         "an unset, empty or blank LIBREDB_PROVIDERS_DIR is no providers directory",
+        "the bundled providers directory is read from LIBREDB_BUNDLED_PROVIDERS_DIR alone, once per process",
       ],
+      "tests/unit/lib/provider-host/boot.test.ts": ["an unset directory admits nothing and boots"],
       "tests/unit/lib/provider-loader/registry.test.ts": [
         "a record enters the registry only through registerAdmitted, listed frozen in the order registered",
       ],
