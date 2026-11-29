@@ -116,9 +116,15 @@ async function withinOpen<T>(probe: Promise<T>, signal: AbortSignal): Promise<T>
  * What an agent-mode session answers narrower than the manifest's calls: no source and no panel, since an object's
  * source holds configs, consumer group members and committed offsets, and both panels read the brokers' configs and
  * log directories, none of which agent mode reads. Studio refuses either by name before any call.
+ *
+ * Every open answers this one value, so each of its objects is frozen as the literal is built: a write to any of them
+ * throws, and no session can change what the next open answers.
  */
-const AGENT_MODE_REFINEMENT: Refinement = Object.freeze<Refinement>({
-  calls: { objects: { source: "not-offered" }, monitoring: { panel: "not-offered" } },
+const AGENT_MODE_REFINEMENT: Refinement = Object.freeze({
+  calls: Object.freeze({
+    objects: Object.freeze({ source: "not-offered" }),
+    monitoring: Object.freeze({ panel: "not-offered" }),
+  }),
 });
 
 /** The session's client as one call sees it: every read method but `close`, each held to the call's signal. */

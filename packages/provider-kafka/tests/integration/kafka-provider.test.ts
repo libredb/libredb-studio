@@ -413,6 +413,36 @@ describe("open and close", () => {
     },
   );
 
+  test("the agent-mode refinement is frozen to its depth: a write to any object in it throws, and the next open answers it unchanged", async () => {
+    // Called on the implementation itself: a refinement crosses the SDK's transport as a frame, a copy, so only the
+    // implementation's own answer shows whether one open can change what the next answers.
+    const impl = kafkaProviderImpl(async (options) =>
+      createPlatformaticClient(options, recordedLib(BROKER_ANSWERS).lib),
+    );
+    const agentPolicy = { policy: { ...POLICY, readOnly: true, sendsStatements: true } };
+    const first = await impl.open(openContext(agentPolicy));
+    const refine = first.refine;
+    if (refine?.calls?.objects === undefined || refine.calls.monitoring === undefined) {
+      throw new Error("the agent-mode open answered no refinement of the objects and monitoring calls");
+    }
+    for (const part of [refine, refine.calls, refine.calls.objects, refine.calls.monitoring]) {
+      expect(Object.isFrozen(part)).toBe(true);
+    }
+    const objectsRefinement = refine.calls.objects as { source?: string };
+    const monitoringRefinement = refine.calls.monitoring as { panel?: string };
+    // A test module is an ES module, so it runs in strict mode, where a write to a frozen object throws.
+    expect(() => {
+      objectsRefinement.source = "offered";
+    }).toThrow(TypeError);
+    expect(() => {
+      monitoringRefinement.panel = "offered";
+    }).toThrow(TypeError);
+    const second = await impl.open(openContext(agentPolicy));
+    expect(second.refine).toEqual({
+      calls: { objects: { source: "not-offered" }, monitoring: { panel: "not-offered" } },
+    });
+  });
+
   test("an open under the editor's policy answers no refinement", async () => {
     const { provider } = served();
     expect((await provider.open(openContext())).refine).toBeUndefined();
