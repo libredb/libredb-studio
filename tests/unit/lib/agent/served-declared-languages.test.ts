@@ -68,6 +68,10 @@ import {
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
+/** The names of the statement languages the bundled declarations state, which the server serves with no package. */
+const BUNDLED_NAMES: string[] = Object.values(BUNDLED_STATEMENT_LANGUAGE_DATA).flatMap((data) =>
+  data === null ? [] : [data.name],
+);
 
 afterEach(() => forgetServerCatalog());
 
@@ -121,7 +125,7 @@ describe("the server's declared language registries", () => {
 
     // The record's data, by reference: the admitted declaration's own.
     expect(servedLanguageData().at(-1)).toBe(data);
-    expect(servedNames()).toEqual(["kafkaread", "acmeread"]);
+    expect(servedNames()).toEqual([...BUNDLED_NAMES, "acmeread"]);
 
     const server = languageServerPack(ACME);
     expect<string>(server.adapter.readOperation).toBe("acmeread.query.read");
@@ -159,7 +163,7 @@ describe("the server's declared language registries", () => {
 
     // Forgotten, the bundled set again: each registry refuses or answers false by its existing named error.
     forgetServerCatalog();
-    expect(servedNames()).toEqual(["kafkaread"]);
+    expect(servedNames()).toEqual(BUNDLED_NAMES);
     expect(() => languageServerPack(ACME)).toThrow("no server adapter for acmeread");
     expect(() => languageServer(ACME)).toThrow("no server adapter for acmeread");
     expect(() => agentLanguagePack(ACME)).toThrow("no language pack for acmeread");
@@ -187,7 +191,7 @@ describe("the server's declared language registries", () => {
     for (const rows of ungranted) {
       installServerCatalog(catalogOf([planted], rows));
       expect(servedEngines().get("acmeserved")?.statementLanguageData).toBe(data);
-      expect(servedNames()).toEqual(["kafkaread"]);
+      expect(servedNames()).toEqual(BUNDLED_NAMES);
       expect(() => languageServerPack(ACME)).toThrow("no server adapter for acmeread");
       expect(() => agentLanguagePack(ACME)).toThrow("no language pack for acmeread");
       expect(Object.keys(workflowToolRules())).not.toContain("acmeread");
@@ -271,7 +275,7 @@ describe("the server's declared language registries", () => {
     expect(() => mcpStatementSurface()).toThrow(McpCatalogBootUnfinishedError);
 
     forgetServerCatalog();
-    expect(servedNames()).toEqual(["kafkaread"]);
+    expect(servedNames()).toEqual(BUNDLED_NAMES);
     expect(languageServerPack(moduleLanguage)).toBe(agentLanguagePack(moduleLanguage).server);
   });
 

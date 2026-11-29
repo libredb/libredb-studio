@@ -16,11 +16,10 @@
 import { describe, expect, mock, test } from "bun:test";
 
 const realGrants = { ...(await import("@/lib/db/claim-grants")) };
-/** The legacy grants planted over the real ones, by engine: postgres granted no language, two engines no reading. */
+/** The legacy grants planted over the real ones, by engine: postgres granted no language, one engine no reading. */
 const PLANTED: Readonly<Record<string, object>> = Object.freeze({
   postgres: Object.freeze({ statementLanguage: null }),
   mongodb: Object.freeze({ agentReadings: Object.freeze([]) }),
-  kafka: Object.freeze({ agentReadings: Object.freeze([]) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
   ...realGrants,
@@ -67,11 +66,9 @@ describe("the agent mode gates", () => {
 
     // The records hold the readings the planted grants take away.
     expect(legacyRegisterTable("agentReadings").mongodb?.length).toBeGreaterThan(0);
-    expect(legacyRegisterTable("agentReadings").kafka).toEqual(["health"]);
     // The operations workflow does not open on an engine granted no reading, and refuses with the requirement's
     // sentence; one granted its readings still opens.
     expect(operationsWorkflowOpens(legacyAgentEngine("mongodb"))).toBe(false);
-    expect(operationsWorkflowOpens(legacyAgentEngine("kafka"))).toBe(false);
     expect(operationsWorkflowOpens(legacyAgentEngine("mysql"))).toBe(true);
     expect(workflowAvailability("agent", "operations", legacyAgentEngine("mongodb"))).toEqual({
       open: false,

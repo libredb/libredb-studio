@@ -40,7 +40,9 @@ import {
   DECLARED_AGENT_LANGUAGES,
   languageClientPack as bundledClientPack,
   projectClientPacks as projectBundledPacks,
+  registryOf,
 } from "../../../helpers/bundled-agent-registry";
+import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { randomUUID } from "node:crypto";
 
@@ -850,25 +852,27 @@ describe("what a language pack supplies to the posture", () => {
  * declared languages of its own.
  */
 describe("the agent rail's words of a language declared as data", () => {
-  /** The bundled engines granted a language declared as data, by id, with the language each is granted. */
-  const DECLARED_GRANTS = [...LEGACY_ENGINES.values()].flatMap((record) => {
-    const granted = record.grants.statementLanguage;
-    return granted === null || Object.hasOwn(MODULE_CLIENT_PACKS, granted) ? [] : [[record, granted] as const];
-  });
+  /**
+   * The planted package engine granted its own language declared as data, the language it is granted, and the registry
+   * the server would compose over its catalog.
+   */
+  const plantedGrant = () => {
+    const planted = agentPackageLanguageCatalog();
+    const record = planted.engines.get(AGENT_PACKAGE_LANGUAGE);
+    if (record === undefined) throw new Error(`the planted catalog serves no ${AGENT_PACKAGE_LANGUAGE}`);
+    const granted = record.grants.statementLanguage as manifest.AgentStatementLanguageId;
+    // Premise: the planted engine is granted its own declared language, no module language.
+    expect<readonly unknown[]>([granted, Object.hasOwn(MODULE_CLIENT_PACKS, granted)]).toEqual(["acmeread", false]);
+    return { record, granted, packs: registryOf(planted.engines) };
+  };
   const marked = (label: string) => `${label} ${randomUUID()}`;
   const markedWords = () => ({ qualifier: marked("qualifier"), title: marked("title"), body: marked("body") });
 
   test("agentRailOf composes a declared language's reads words from the registry it is handed, and null for a module language or none", () => {
-    // Vacuity: the bundled set grants at least one engine a language declared as data.
-    expect(DECLARED_GRANTS.length).toBeGreaterThan(0);
-    for (const [record, granted] of DECLARED_GRANTS) {
-      const rail = agentRailOf(record, BUNDLED_CLIENT_PACKS);
-      expect([record.id, rail]).toEqual([
-        record.id,
-        { reads: bundledClientPack(granted as manifest.AgentStatementLanguageId).posture.reads(STATEMENT_BUDGETS) },
-      ]);
-      expect([Object.isFrozen(rail), Object.isFrozen(rail?.reads)]).toEqual([true, true]);
-    }
+    const { record: declared, granted: language, packs } = plantedGrant();
+    const rail = agentRailOf(declared, packs);
+    expect(rail).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS) });
+    expect([Object.isFrozen(rail), Object.isFrozen(rail?.reads)]).toEqual([true, true]);
     for (const record of LEGACY_ENGINES.values()) {
       const granted = record.grants.statementLanguage;
       if (granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted)) continue;
@@ -877,11 +881,10 @@ describe("the agent rail's words of a language declared as data", () => {
   });
 
   test("agentRailOf refuses a declared facet that offers a plan, widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
-    const [record, granted] = DECLARED_GRANTS[0] ?? [];
-    if (record === undefined || granted === undefined) throw new Error("the bundled set grants no declared language");
-    const pack = bundledClientPack(granted as manifest.AgentStatementLanguageId);
+    const { record, granted, packs } = plantedGrant();
+    const pack = packs[granted];
     const copy = { qualifier: "q", title: "t", body: "b" };
-    const changed = (facet: AgentLanguageClientPack) => ({ ...BUNDLED_CLIENT_PACKS, [granted]: facet });
+    const changed = (facet: AgentLanguageClientPack) => ({ ...packs, [granted]: facet });
     const cases: [AgentLanguageClientPack, string][] = [
       [{ ...pack, posture: { ...pack.posture, plan: () => copy } }, "a plan arm"],
       [{ ...pack, posture: { ...pack.posture, widened: () => copy } }, "a widened arm"],

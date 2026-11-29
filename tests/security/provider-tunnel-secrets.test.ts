@@ -158,7 +158,7 @@ describe("no provider receives the SSH tunnel: it gets the route under core's ma
         return true;
       }
     }
-    const record = { ...CENSUS_CONNECTION.kafka, sshTunnel: new Tunnel() } as unknown as DatabaseConnection;
+    const record = { ...CENSUS_CONNECTION.etcd, sshTunnel: new Tunnel() } as unknown as DatabaseConnection;
     await expect(createDatabaseProvider(record)).rejects.toThrow(
       "The connection's sshTunnel must be a plain object of data fields; no provider was built.",
     );

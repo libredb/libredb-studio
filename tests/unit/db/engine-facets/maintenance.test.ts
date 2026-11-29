@@ -11,6 +11,9 @@ import { FacetNotOfferedError } from "@/lib/db/errors";
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { quoteTypeId } from "@/lib/db/type-id";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 
 /** The error `run` throws, failing the test when it throws nothing. */
 function thrownBy(run: () => void): unknown {
@@ -45,13 +48,20 @@ describe("assertMaintenanceOffered: the engine facets row before any provider", 
   });
 
   test("an engine that offers no maintenance refuses every operation and says it offers none", () => {
-    const error = thrownBy(() =>
-      assertMaintenanceOffered(servedEngineRecord("kafka"), "vacuum"),
-    ) as FacetNotOfferedError;
+    // A planted package engine whose declaration offers no maintenance.
+    const id = "acmemaintnone";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-maint-none", admittedManifest(id))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const record = catalog.engines.get(id) as EngineRecord;
+    const error = thrownBy(() => assertMaintenanceOffered(record, "vacuum")) as FacetNotOfferedError;
     expect(error).toBeInstanceOf(FacetNotOfferedError);
-    expect(error.provider).toBe("kafka");
+    // A package engine's record names no legacy provider type (`legacyProviderType`).
+    expect(error.provider).toBeUndefined();
     expect(error.message).toBe(
-      '"vacuum" is not a maintenance operation LibreDB Studio offers on Apache Kafka, which offers none; no connection was opened and nothing was run.',
+      `"vacuum" is not a maintenance operation LibreDB Studio offers on ${record.displayName}, which offers none; no connection was opened and nothing was run.`,
     );
   });
 

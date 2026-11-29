@@ -4,6 +4,9 @@ import { createMockProvider } from "../../helpers/mock-provider";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import type { DatabaseProvider, MaintenanceOperation, MaintenancePreview } from "@/lib/db/types";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
 import { editorEntryOf } from "../../helpers/editor-session-entry";
 import {
   QueryError,
@@ -326,18 +329,23 @@ describe("POST /api/db/maintenance/preview", () => {
   });
 
   test("an operation the engine does not offer is refused FACET_NOT_OFFERED before any provider is built", async () => {
-    const res = await preview({
-      type: "compact",
-      target: "orders",
-      connection: { ...validConnection, type: "kafka", port: 9092 },
-    });
+    // A planted package engine whose declaration offers no maintenance.
+    const id = "acmemaintnone";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-maint-none", admittedManifest(id))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const displayName = catalog.engines.get(id)?.displayName;
+    const res = await withCatalog(catalog, () =>
+      preview({ type: "compact", target: "orders", connection: { ...validConnection, type: id } }),
+    );
 
     expect(res.status).toBe(400);
     expect(
       await parseResponseJSON<{ error: string; code: string; statusCode: number; kind: string; outcome: string }>(res),
     ).toEqual({
-      error:
-        '"compact" is not a maintenance operation LibreDB Studio offers on Apache Kafka, which offers none; no connection was opened and nothing was run.',
+      error: `"compact" is not a maintenance operation LibreDB Studio offers on ${displayName}, which offers none; no connection was opened and nothing was run.`,
       code: "FACET_NOT_OFFERED",
       statusCode: 400,
       kind: "not-offered",

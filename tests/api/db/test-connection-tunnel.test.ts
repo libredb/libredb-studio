@@ -7,9 +7,11 @@
  * the bastion dial an end user's Test click causes.
  */
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -67,16 +69,18 @@ describe("POST /api/db/test-connection with an SSH tunnel core refuses (FND-2 sl
     clearRateLimitState();
   });
 
-  test("a Kafka connection whose tunnel is on is refused before any tunnel is dialled", async () => {
+  test("a connection whose engine's record refuses the tunnel is refused before any tunnel is dialled", async () => {
+    // A crafted record of postgres whose tunnel grant is refused by a sentence generated at run time.
+    const sentence = `acme tunnel refusal ${randomUUID()}`;
     const req = createMockRequest("/api/db/test-connection", {
       method: "POST",
       body: {
         connection: {
-          id: "kafka-tunnelled",
-          name: "Events",
-          type: "kafka",
-          host: "broker.internal",
-          port: 9092,
+          id: "refused-tunnelled",
+          name: "Orders",
+          type: "postgres",
+          host: "db.internal",
+          port: 5432,
           sshTunnel: {
             enabled: true,
             host: "bastion.example.com",
@@ -89,14 +93,12 @@ describe("POST /api/db/test-connection with an SSH tunnel core refuses (FND-2 sl
       },
     });
 
-    const res = await POST(req as never);
+    const res = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () => POST(req as never));
     const body = await parseResponseJSON<{ error: string; code: string }>(res);
 
     expect(res.status).toBe(400);
     expect(body.code).toBe("CONFIG_ERROR");
-    expect(body.error).toBe(
-      "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
-    );
+    expect(body.error).toBe(sentence);
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
   });
 });

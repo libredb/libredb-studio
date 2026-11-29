@@ -255,6 +255,7 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import type { MonitoringPanel } from "@/lib/db/engine-facets/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 
 // Dynamic import AFTER the mock.module() calls above: a static import would be
 // hoisted and evaluate the real tab modules, poisoning coverage with all-zero
@@ -819,46 +820,19 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
     Object.assign(storageRecord, originals);
   });
 
-  const openOn = async (connections: ReturnType<typeof ofType>[], activeId: string) => {
+  /** The dashboard opened on `connections`, inside `catalog` when one is named, else Studio's own. */
+  const openOn = async (connections: ReturnType<typeof ofType>[], activeId: string, catalog?: ClientCatalog) => {
     storageRecord.getConnections = mock(() => connections);
     storageRecord.getActiveConnectionId = mock(() => activeId);
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<MonitoringDashboard />);
+      view = render(<MonitoringDashboard />, { catalog });
     });
     return view!;
   };
 
   const tabTitles = (view: ReturnType<typeof render>): string[] =>
     Array.from(view.container.querySelectorAll('[role="tab"]')).map((tab) => tab.getAttribute("title") ?? "");
-
-  test("draws a tab for each panel a Kafka connection's engine offers and Pool, and names the four it does not", async () => {
-    const offer = ENGINE_FACETS.kafka.monitoring;
-    expect([offer.overview, offer.storage]).toEqual(["offered", "offered"]);
-    const view = await openOn([ofType("k1", "kafka")], "k1");
-
-    expect(tabTitles(view)).toEqual(["Overview", "Storage", "Pool"]);
-    expect(view.getByTestId("monitoring-not-offered").textContent).toBe(
-      "Not offered by this engine: Performance, Queries, Sessions, Tables.",
-    );
-  });
-
-  test("hands a Kafka connection's own offer to the Overview and Storage tabs", async () => {
-    const user = userEvent.setup();
-    overviewTabProps.length = 0;
-    storageTabProps.length = 0;
-    const view = await openOn([ofType("k1", "kafka")], "k1");
-    expect(overviewTabProps.at(-1)?.offer).toEqual(ENGINE_FACETS.kafka.monitoring);
-
-    const storage = Array.from(view.container.querySelectorAll('[role="tab"]')).find(
-      (tab) => tab.getAttribute("title") === "Storage",
-    ) as HTMLElement;
-    await user.click(storage);
-    await waitFor(() => {
-      expect(view.queryByTestId("monitoring-storagetab")).not.toBeNull();
-    });
-    expect(storageTabProps.at(-1)?.offer).toEqual(ENGINE_FACETS.kafka.monitoring);
-  });
 
   /** The panel each tab draws, written out here so a tab wired to another panel fails on the engines that tell them apart. */
   const PANEL_OF_TAB: readonly [string, MonitoringPanel][] = [
@@ -908,7 +882,10 @@ describe("MonitoringDashboard draws only the panels an engine offers", () => {
 
   test("a connection whose engine does not offer the open tab opens on the first tab it offers", async () => {
     const user = userEvent.setup();
-    const view = await openOn([ofType("p1", "postgres"), ofType("k1", "kafka")], "p1");
+    // The planted engine is the SDK's minimal declaration: overview offered, every other panel, Sessions with them, not.
+    const planted = "acmemonfirsttab";
+    const catalog = plantedClientCatalog([planted]).client;
+    const view = await openOn([ofType("p1", "postgres"), ofType("k1", planted)], "p1", catalog);
     const sessions = Array.from(view.container.querySelectorAll('[role="tab"]')).find(
       (tab) => tab.getAttribute("title") === "Sessions",
     ) as HTMLElement;
@@ -1014,14 +991,21 @@ describe("MonitoringDashboard on a server-level connection", () => {
 /**
  * A served package engine's connection is drawn by its entry in the served catalog: the panels its declaration offers,
  * never the closed union's refusal. The planted engines are the SDK's minimal declaration (overview offered, every
- * other panel not), and one edited to offer no panel.
+ * other panel not), one edited to offer no panel, and one edited to offer storage beside the overview.
  */
 describe("MonitoringDashboard on a served provider package's engine", () => {
   const PANELS_ID = "acmemonpanels";
   const NONE_ID = "acmemonnone";
+  const STORAGE_ID = "acmemonstorage";
   const offersNone = (engine: Record<string, Record<string, unknown>>) => {
     const monitoring = engine.facets.monitoring as Record<string, string>;
     for (const panel of Object.keys(monitoring)) monitoring[panel] = "not-offered";
+  };
+  const offersStorage = (engine: Record<string, Record<string, unknown>>) => {
+    const monitoring = engine.facets.monitoring as Record<string, string>;
+    for (const panel of Object.keys(monitoring)) monitoring[panel] = "not-offered";
+    monitoring.overview = "offered";
+    monitoring.storage = "offered";
   };
   let storageRecord: Record<string, unknown>;
   let originals: Record<string, unknown>;
@@ -1044,7 +1028,7 @@ describe("MonitoringDashboard on a served provider package's engine", () => {
     currentCapabilities = mockCapabilities;
   });
 
-  /** The dashboard opened on one saved connection of engine `type`, inside a catalog serving both planted engines. */
+  /** The dashboard opened on one saved connection of engine `type`, inside a catalog serving the planted engines. */
   const openOn = async (type: string) => {
     const connection = {
       id: randomUUID(),
@@ -1057,7 +1041,10 @@ describe("MonitoringDashboard on a served provider package's engine", () => {
     };
     storageRecord.getConnections = mock(() => [connection]);
     storageRecord.getActiveConnectionId = mock(() => connection.id);
-    const catalog = plantedClientCatalog([PANELS_ID, NONE_ID], [], { [NONE_ID]: offersNone }).client;
+    const catalog = plantedClientCatalog([PANELS_ID, NONE_ID, STORAGE_ID], [], {
+      [NONE_ID]: offersNone,
+      [STORAGE_ID]: offersStorage,
+    }).client;
     let view: ReturnType<typeof render>;
     await act(async () => {
       view = render(<MonitoringDashboard />, { catalog });
@@ -1081,6 +1068,25 @@ describe("MonitoringDashboard on a served provider package's engine", () => {
     );
     expect(view.queryByText("Connection Unavailable")).toBeNull();
     expect(handedConnections().some((handed) => (handed as { id?: string } | null)?.id === connection.id)).toBe(true);
+  });
+
+  test("hands a served package engine's own offer to the Overview and Storage tabs", async () => {
+    const user = userEvent.setup();
+    overviewTabProps.length = 0;
+    storageTabProps.length = 0;
+    const { view, catalog } = await openOn(STORAGE_ID);
+    const offer = catalog.engines.find(({ id }) => id === STORAGE_ID)?.client.monitoring;
+    expect(offer?.storage).toBe("offered");
+    expect(overviewTabProps.at(-1)?.offer).toEqual(offer);
+
+    const storage = Array.from(view.container.querySelectorAll('[role="tab"]')).find(
+      (tab) => tab.getAttribute("title") === "Storage",
+    ) as HTMLElement;
+    await user.click(storage);
+    await waitFor(() => {
+      expect(view.queryByTestId("monitoring-storagetab")).not.toBeNull();
+    });
+    expect(storageTabProps.at(-1)?.offer).toEqual(offer);
   });
 
   test("a served package engine whose entry offers no panel says so and requests no monitoring data", async () => {

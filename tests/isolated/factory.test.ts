@@ -499,6 +499,7 @@ const {
 } = await import("@/lib/db/factory");
 const { assertReadOnlyHonoured: assertReadOnlyOf } = await import("@/lib/db/open-check");
 const { legacyConnection, legacyProviderEngine, servedEngineRecord } = await import("@/lib/db/server-catalog");
+const { craftedCatalog, withCatalog } = await import("../helpers/package-catalog");
 /** `assertReadOnlyHonoured` of `connection`, read with its engine's record as the factory's entry points read it. */
 function assertReadOnlyHonoured(connection: DatabaseConnection): void {
   assertReadOnlyOf(legacyProviderEngine(connection.type), connection);
@@ -6802,12 +6803,6 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
 
   const refusedEngines = [
     {
-      type: "kafka",
-      port: 9092,
-      sentence:
-        "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
-    },
-    {
       type: "couchbase",
       port: 8091,
       sentence:
@@ -6883,11 +6878,25 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   }
 
   test("the engine's refusal comes before the statement review on a profile that sends statements", async () => {
-    const connection = makeConnection("kafka", { id: "kafka-read-only", port: 9092, sshTunnel: bastion() });
+    // A crafted record of postgres that grants no agent execution, so the statement review refuses the profile, and
+    // whose tunnel grant is either taken or refused by a sentence generated at run time.
+    const sentence = `acme tunnel refusal ${randomUUID()}`;
+    const connection = makeConnection("postgres", { id: "refused-read-only", sshTunnel: bastion() });
+    const acquire = () => acquireExecutionProfileProvider(connection, "agent-read-only");
 
-    const error = await refusal(() => acquireExecutionProfileProvider(connection, "agent-read-only"));
+    const reviewed = await withCatalog(craftedCatalog({ postgres: { sshTunnel: null, agentExecution: false } }), () =>
+      acquire().then(
+        () => undefined,
+        (e: unknown) => e,
+      ),
+    );
+    expect((reviewed as ExecutionProfileError).reasonCode).toBe("PROFILE_ENGINE_NOT_REVIEWED");
 
-    expect(error.message).toBe(refusedEngines[0].sentence);
+    const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence, agentExecution: false } }), () =>
+      refusal(acquire),
+    );
+
+    expect(error.message).toBe(sentence);
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
   });
 
@@ -6915,10 +6924,15 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
   });
 
   test("readProviderDeclarations refuses what the decision refuses", async () => {
-    const kafka = makeConnection("kafka", { id: "declarations-kafka", port: 9092, sshTunnel: bastion() });
+    // A crafted record of postgres whose tunnel grant is refused by a sentence generated at run time.
+    const sentence = `acme tunnel refusal ${randomUUID()}`;
+    const refused = makeConnection("postgres", { id: "declarations-refused", sshTunnel: bastion() });
     const noPort = makeConnection("postgres", { id: "declarations-no-port", port: undefined, sshTunnel: bastion() });
 
-    expect((await refusal(() => readProviderDeclarations(kafka))).message).toBe(refusedEngines[0].sentence);
+    const error = await withCatalog(craftedCatalog({ postgres: { sshTunnel: sentence } }), () =>
+      refusal(() => readProviderDeclarations(refused)),
+    );
+    expect(error.message).toBe(sentence);
     expect((await refusal(() => readProviderDeclarations(noPort))).message).toBe(UNOPENABLE_TUNNEL);
     expect(mockCreateSSHTunnel).not.toHaveBeenCalled();
   });

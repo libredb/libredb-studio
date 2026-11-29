@@ -3436,24 +3436,6 @@ describe("OperationsTab", () => {
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
   });
 
-  test("says in one sentence that an engine with no maintenance and neither panel has nothing to operate on", async () => {
-    expect(ENGINE_FACETS.kafka.monitoring.tables).toBe("not-offered");
-    expect(ENGINE_FACETS.kafka.monitoring.activeSessions).toBe("not-offered");
-    mockConnectionsList = [connectionOfType("kafka")];
-    mockActiveConnectionId = "c-facets";
-    mockMetadata = { capabilities: { supportsMaintenance: false, maintenanceOperations: [] } };
-    let view: ReturnType<typeof render>;
-    await act(async () => {
-      view = render(<OperationsTab />);
-    });
-    expect(view!.getByTestId("operations-nothing-offered").textContent).toBe(
-      "This engine offers no maintenance, no session list and no table statistics in LibreDB Studio.",
-    );
-    expect(view!.queryByText(/^Sessions/)).toBeNull();
-    expect(view!.queryByText(/^Tables/)).toBeNull();
-    expect(view!.queryByText("Global Operations")).toBeNull();
-  });
-
   test("says the same of SNMP, whose rows are derived groupings and which offers no table statistics", async () => {
     expect(ENGINE_FACETS.snmp.monitoring.tables).toBe("not-offered");
     expect(ENGINE_FACETS.snmp.monitoring.activeSessions).toBe("not-offered");
@@ -3493,12 +3475,11 @@ describe("OperationsTab", () => {
   });
 
   test("claims nothing while the engine's capabilities are unknown", async () => {
-    mockConnectionsList = [connectionOfType("kafka")];
-    mockActiveConnectionId = "c-facets";
+    savedConnectionOf(NONE_ID);
     mockMetadata = null;
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();
     expect(view!.queryByTestId("operations-derived-tables-only")).toBeNull();
@@ -3522,13 +3503,12 @@ describe("OperationsTab", () => {
   });
 
   test("names a failed capabilities read, and what the engine's row says it does not offer", async () => {
-    mockConnectionsList = [connectionOfType("kafka")];
-    mockActiveConnectionId = "c-facets";
+    savedConnectionOf(NONE_ID);
     mockMetadata = null;
     mockMetadataError = "provider-meta refused";
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.getByTestId("operations-capabilities-unavailable").textContent).toBe(
       "Maintenance is withheld because this engine's capabilities could not be read.provider-meta refused",
@@ -3555,11 +3535,10 @@ describe("OperationsTab", () => {
   });
 
   test("draws no nothing-offered sentence where the engine offers maintenance", async () => {
-    mockConnectionsList = [connectionOfType("kafka")];
-    mockActiveConnectionId = "c-facets";
+    savedConnectionOf(NONE_ID);
     let view: ReturnType<typeof render>;
     await act(async () => {
-      view = render(<OperationsTab />);
+      view = render(<OperationsTab />, { catalog: plantedCatalog() });
     });
     expect(view!.queryByText("Global Operations")).not.toBeNull();
     expect(view!.queryByTestId("operations-nothing-offered")).toBeNull();

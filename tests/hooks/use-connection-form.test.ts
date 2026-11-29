@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withGrants } from "../helpers/planted-client-catalog";
+import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
 // ── Shared mocks — process-wide singletons (no contamination) ────────────────
@@ -196,11 +196,11 @@ mock.module("@/lib/db-ui-config", () => ({
   takesConnectionField: (type: string, field: string) => mockFields(type).includes(field),
   connectionFieldRefusal: mockFieldRefusal,
   connectionFieldShown: mockFieldShown,
-  // The real rule: the engine's legacy register row of the tunnel claim (FND-2 slice 5). Each catalog the hook hands it
-  // is recorded, so a test can hold that the hook reads the catalog it is rendered in.
+  // The real rule: the tunnel grant of the engine's entry in the catalog the hook hands it (FND-2 slice 5). Each catalog
+  // the hook hands it is recorded, so a test can hold that the hook reads the catalog it is rendered in.
   offersSshTunnel: (catalog: ClientCatalog, type: string) => {
     sshTunnelCatalogs.push(catalog);
-    return sshTunnel[type as DatabaseType] === null;
+    return catalog.engines.find((engine) => engine.id === type)?.grants.sshTunnel === null;
   },
 }));
 
@@ -223,7 +223,6 @@ import { BODY_CONNECTION_FIELDS, initialFieldValues } from "@/lib/db/connection-
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const writeReach = legacyRegisterTable("writeReach");
-const sshTunnel = legacyRegisterTable("sshTunnel");
 
 // =============================================================================
 // useConnectionForm Tests
@@ -3344,12 +3343,15 @@ describe("useConnectionForm", () => {
 
   // ── The SSH tunnel is written only for an engine that offers one (#1088 6.1) ──
 
-  test("a tunnel switched on under PostgreSQL is not sent once the dialog is switched to Kafka", async () => {
+  test("a tunnel switched on under PostgreSQL is not sent once the dialog is switched to an engine that takes none", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
+    // A planted package engine with no register row, so its entry's tunnel grant is the ungranted refusal.
+    const planted = "acmeformnotunnel";
+    const catalog = plantedClientCatalog([planted]).client;
     const onConnect = mock<(connection: DatabaseConnection) => void>(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }), { catalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
@@ -3365,9 +3367,9 @@ describe("useConnectionForm", () => {
     });
 
     act(() => {
-      result.current.setType("kafka");
-      result.current.setHost("broker.internal");
-      result.current.setPort("9092");
+      result.current.setType(planted);
+      result.current.setHost("acme.internal");
+      result.current.setPort("7000");
     });
     await act(async () => {
       await result.current.handleTestConnection();
@@ -3376,11 +3378,11 @@ describe("useConnectionForm", () => {
       await result.current.handleConnect();
     });
 
-    const [underPostgres, underKafka, savedUnderKafka] = testConnectionBodies(fetchMock);
+    const [underPostgres, underPlanted, savedUnderPlanted] = testConnectionBodies(fetchMock);
     expect(underPostgres.type).toBe("postgres");
     expect((underPostgres.sshTunnel as { host?: string } | undefined)?.host).toBe("bastion.test.com");
-    for (const body of [underKafka, savedUnderKafka]) {
-      expect(body.type).toBe("kafka");
+    for (const body of [underPlanted, savedUnderPlanted]) {
+      expect(body.type).toBe(planted);
       expect("sshTunnel" in body).toBe(false);
     }
     // The save reset (#1155) has cleared the tunnel from the dialog's state as well.
@@ -3391,7 +3393,7 @@ describe("useConnectionForm", () => {
     expect("sshTunnel" in onConnect.mock.calls[0][0]).toBe(false);
   });
 
-  test("a Kafka edit after a tunnelled one opens with the tunnel off", async () => {
+  test("an edit after a tunnelled one opens with the tunnel off, on an engine that takes none", async () => {
     const fetchMock = mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
@@ -3411,21 +3413,25 @@ describe("useConnectionForm", () => {
         password: "tunnel-secret",
       },
     };
-    const kafkaWithoutTunnel: DatabaseConnection = {
-      id: "k3",
-      name: "Events",
-      type: "kafka",
-      host: "broker.internal",
-      port: 9092,
+    // A planted package engine with no register row, so its entry's tunnel grant is the ungranted refusal.
+    const planted = "acmeformnotunnel";
+    const catalog = plantedClientCatalog([planted]).client;
+    const plantedWithoutTunnel = {
+      id: "acme-edit",
+      name: "Acme",
+      type: planted,
+      host: "acme.internal",
+      port: 7000,
       createdAt: new Date(),
-    };
+    } as unknown as DatabaseConnection;
     const { result, rerender } = renderHook((props) => useConnectionForm(props), {
       initialProps: { ...defaultProps, isOpen: true, editConnection: tunnelledPostgres },
+      catalog,
     });
     rerender({ ...defaultProps, isOpen: false, editConnection: tunnelledPostgres });
-    rerender({ ...defaultProps, isOpen: true, editConnection: kafkaWithoutTunnel });
+    rerender({ ...defaultProps, isOpen: true, editConnection: plantedWithoutTunnel });
 
-    expect(result.current.type).toBe("kafka");
+    expect(result.current.type).toBe(planted);
     expect(result.current.sshEnabled).toBe(false);
 
     await act(async () => {
@@ -3433,7 +3439,7 @@ describe("useConnectionForm", () => {
     });
 
     const [body] = testConnectionBodies(fetchMock);
-    expect(body.type).toBe("kafka");
+    expect(body.type).toBe(planted);
     expect("sshTunnel" in body).toBe(false);
   });
 

@@ -17,7 +17,10 @@ import type { AgentGoalVerifierId } from "@/lib/agent/goal-verifier";
 import { statementFamilyOf } from "@/lib/agent/languages/client";
 import { AgentStateError } from "@/lib/agent/state-guard";
 import type { AgentRunActor, AgentRunEvent } from "@/lib/agent/types";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { AGENT_WORKFLOW_VARIANTS } from "../../../helpers/bundled-agent-registry";
+import { admittedFor, admittedManifest, withCatalog } from "../../../helpers/package-catalog";
 
 /**
  * These tests run against a REAL `@workflow/world-local` instance over a real
@@ -878,12 +881,21 @@ describe("AgentRunStore — refuses a ledger it cannot trust", () => {
   });
 
   test("openRun writes the engine and the fold reads it back", async () => {
-    const { store, dataDir } = storeAt();
-    const opened = await store.openRun({ ...OPEN_INPUT, engine: "kafka" });
+    // A planted package engine this build serves through the installed catalog.
+    const engine = "acmerunengine";
+    const catalog = composeServerCatalog(
+      [admittedFor("acme-run-engine", admittedManifest(engine))],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    await withCatalog(catalog, async () => {
+      const { store, dataDir } = storeAt();
+      const opened = await store.openRun({ ...OPEN_INPUT, engine: engine as never });
 
-    expect(opened.engine).toBe("kafka");
-    const { store: resumed } = storeAt(dataDir);
-    expect((await resumed.read(opened.runId))?.record.engine).toBe("kafka");
+      expect(opened.engine).toBe(engine);
+      const { store: resumed } = storeAt(dataDir);
+      expect((await resumed.read(opened.runId))?.record.engine).toBe(engine);
+    });
   });
 
   test("a header written before the engine field folds without one", async () => {

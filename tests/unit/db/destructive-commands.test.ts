@@ -508,36 +508,6 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     expect(NON_SQL_DESTRUCTIVE_VOCABULARY.neo4j?.operations.size).toBe(0);
   });
 
-  test("a row compiled from declared data whose reader names no operation names nothing and asks nothing typed, whatever the text, and the code table holds no row for its engine", () => {
-    // Not "unreadable, so ask": a reader that names no operation answers none for any text, a request named like a SQL
-    // write, SQL itself, a text that never closes and no text alike. The row is compiled from the engine's declaration,
-    // so the code table holds none.
-    const texts = [
-      '{"name": "delete", "limit": 50}',
-      '{"name": "DROP"}',
-      "DELETE FROM orders",
-      '{"name": "orders"',
-      "",
-    ];
-    const declared = SHIPPED_DATABASE_TYPES.filter((type) => {
-      const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
-      return data !== null && data.confirmation.reader === "names-no-operation";
-    });
-    expect(declared.length).toBeGreaterThan(0);
-    for (const type of declared) {
-      expect({ type, coded: Object.hasOwn(NON_SQL_DESTRUCTIVE_VOCABULARY, type) }).toEqual({ type, coded: false });
-      expect({ type, operations: typeStatementLanguageRow(type)?.operations.size }).toEqual({ type, operations: 0 });
-      for (const text of texts) {
-        expect([type, text, rowAsks(text, type), vocabularyTypedConfirmation(type, text)]).toEqual([
-          type,
-          text,
-          false,
-          undefined,
-        ]);
-      }
-    }
-  });
-
   // `readsSqlText` is the gate's other table. A type it reports as not SQL skips the SQL
   // span check, and without a row here nothing but the SQL keyword test reads its text:
   // that is how PromQL came to be read as SQL. A type added to one table and not the
@@ -1274,22 +1244,15 @@ describe("the browser's gate on an engine's catalog entry", () => {
     }
     expect(browserGate.engineStatementLanguageRow(standIn)).toBeNull();
 
-    // The bundled entry carrying a confirmation part: compiled once per entry object.
-    const declaring = catalog.engines.filter((engine) => engine.client.languageConfirmation !== null);
-    expect(declaring.length).toBeGreaterThan(0);
-    for (const entry of declaring) {
-      const row = browserGate.engineStatementLanguageRow(entry);
-      expect(row).not.toBeNull();
-      expect(browserGate.engineStatementLanguageRow(entry)).toBe(row);
-      const again = servedEngine(bundledClientCatalog(), entry.id);
-      const other = browserGate.engineStatementLanguageRow(again);
-      expect(other).not.toBe(row);
-      expect([entry.id, other?.decidesAlone, rowTextByteLimit(other ?? null)]).toEqual([
-        entry.id,
-        row?.decidesAlone,
-        rowTextByteLimit(row),
-      ]);
-    }
+    // A planted package engine's entry carrying a confirmation part: compiled once per entry object.
+    const entry = plantedGateCatalog().entry("language");
+    const row = browserGate.engineStatementLanguageRow(entry);
+    expect(row).not.toBeNull();
+    expect(browserGate.engineStatementLanguageRow(entry)).toBe(row);
+    const again = plantedGateCatalog().entry("language");
+    const other = browserGate.engineStatementLanguageRow(again);
+    expect(other).not.toBe(row);
+    expect([other?.decidesAlone, rowTextByteLimit(other ?? null)]).toEqual([row?.decidesAlone, rowTextByteLimit(row)]);
   });
 
   test("an entry carrying a confirmation part for an id Studio holds a code row for is refused as a host defect, by name", () => {

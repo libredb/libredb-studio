@@ -482,7 +482,7 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   const connection = { id: "cluster", name: "Cluster", host: "cluster.internal", roles: ["*"] };
   const notOffered = (type: string) =>
     `mcp is not offered for ${type}: the product does not expose this engine to MCP clients. Remove mcp from this connection.`;
-  const refusingOnly = (type: "kafka" | "redis") =>
+  const refusingOnly = (type: "redis") =>
     SeedConnectionSchema.superRefine(
       refuseMcpWhereNotOffered((engine) => ({ exposable: engine === type ? false : exposable[engine] })),
     );
@@ -511,7 +511,7 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
     expect(refused).toEqual([]);
   });
 
-  it.each(["kafka", "redis"] as const)(
+  it.each(["redis"] as const)(
     "refuses mcp: true on %s where the record answers false, naming the type and the field",
     (type) => {
       const result = refusingOnly(type).safeParse({ ...connection, type, mcp: true });
@@ -522,12 +522,12 @@ describe("SeedConnectionSchema: the MCP opt-in where MCP is not offered (#1089)"
   );
 
   it("accepts mcp: false, and no mcp at all, on an engine the record answers false for", () => {
-    expect(refusingOnly("kafka").safeParse({ ...connection, type: "kafka", mcp: false }).success).toBe(true);
-    expect(refusingOnly("kafka").safeParse({ ...connection, type: "kafka" }).success).toBe(true);
+    expect(refusingOnly("redis").safeParse({ ...connection, type: "redis", mcp: false }).success).toBe(true);
+    expect(refusingOnly("redis").safeParse({ ...connection, type: "redis" }).success).toBe(true);
   });
 
   it("refuses only the engine the record answers false for", () => {
-    expect(refusingOnly("kafka").safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
+    expect(refusingOnly("redis").safeParse({ ...connection, type: "postgres", mcp: true }).success).toBe(true);
   });
 });
 

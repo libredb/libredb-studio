@@ -37,7 +37,6 @@ import type { DatabaseType } from "@/lib/types";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../../helpers/package-catalog";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 import {
   legacyRegisterEngines,
   legacyRegisterTable,
@@ -670,7 +669,7 @@ describe("workflowAvailability", () => {
     },
   );
 
-  test.each(["spark", "kubernetes", "kafka"] as const)(
+  test.each(["spark", "kubernetes"] as const)(
     "operations still opens in agent mode on %s, which offers a reading",
     (type) => {
       expect(workflowAvailability("agent", "operations", legacyAgentEngine(type))).toMatchObject({
@@ -898,15 +897,6 @@ describe("workflowAvailability", () => {
       if (!open.open) throw new Error("refused");
       expect(persistedRunFacts(mode, "operations", "spark", open), mode).toEqual({ engine: "spark" });
     }
-  });
-
-  test.each(["agent", "planning"] as const)("persistedRunFacts records the engine in %s mode", (mode) => {
-    const open = workflowAvailability(mode, "operations", legacyAgentEngine("kafka"));
-    if (!open.open) throw new Error("refused");
-    expect(persistedRunFacts(mode, "operations", "kafka", open)).toEqual({
-      engine: "kafka",
-      statementLanguage: shippedDeclaredLanguage("kafkaread"),
-    });
   });
 
   test("another language persists itself, and an agent run its own verifier where it is not the SQL one", () => {

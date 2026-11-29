@@ -967,15 +967,6 @@ describe("POST /api/agent/runs", () => {
     expect(mockStart.mock.calls[0]?.[0].statementLanguage).toBe("mongo");
   });
 
-  test("the start route records the connection's type on the run header", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:events", name: "Events", type: "kafka" });
-
-    const res = await POST(startRequest({ ...VALID_BODY, workflowType: "operations" }));
-
-    expect(res.status).toBe(202);
-    expect(mockStart.mock.calls[0]?.[0]).toMatchObject({ engine: "kafka", statementLanguage: "kafkaread" });
-  });
-
   test("a Postgres run is opened with its engine and no statement language or verifier, which absence reads as", async () => {
     for (const mode of ["agent", "planning"]) {
       mockStart.mockClear();
