@@ -244,7 +244,12 @@ describe("the factory's editor cache and a provider package's engine", () => {
     expect(metadata).not.toBe(editor);
     expect(openedSession(editor.opened).engineUser).toBe(engineUser);
     expect(openedSession(metadata.opened).engineUser).toBe(engineUser);
-    expect(openedSession(editor.opened)).toEqual({ session: expect.anything(), env: expect.anything(), engineUser });
+    expect(openedSession(editor.opened)).toEqual({
+      session: expect.anything(),
+      env: expect.anything(),
+      socketEgress: expect.anything(),
+      engineUser,
+    });
 
     hooks = packageHooks();
     const unnamed = await getOrCreateEditorSession(packageConnection(), engine, ADMIN);

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { ObjectTree } from "@/lib/api/object-tree";
-import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, packageFailureAnswer, studioFailureAnswer } from "@/lib/api/package-errors";
 import { type ObjectRead, raisedByTreeRead, recordingRaised } from "@/lib/api/session-target";
 import { machineColumns } from "@/lib/db/detailed-object";
 import { ExecutionProfileError } from "@/lib/db/errors";
@@ -624,7 +624,9 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
       author,
     );
     return finish(result, failure);
-  } catch (error) {
+  } catch (caught) {
+    // A failure that is not the package's is answered as Studio's own, a socket egress refusal from core's record of it.
+    const error = studioFailureAnswer(caught);
     if (error instanceof InspectStopped) {
       const text = error.reason === "mcp_timeout" ? inspectSchemaTimeoutText(args.timeout_ms) : MCP_CANCELLED_TEXT;
       return finish(ownWordsError(text), error.reason);

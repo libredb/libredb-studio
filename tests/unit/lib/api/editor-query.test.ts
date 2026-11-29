@@ -6,6 +6,7 @@ import {
   envReader,
   PAGE_MAX_BYTES,
   type ResultSource,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { randomUUID } from "node:crypto";
 import type { Calls } from "@libredb/provider-sdk/manifest";
@@ -1395,6 +1396,12 @@ describe("the call's context", () => {
     caller.abort(reason);
     expect(called.signal.aborted).toBe(true);
     expect(called.signal.reason).toBe(reason);
+
+    // A package session's socket egress service is carried by reference where it is given, and no key where it is not.
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
+    const env = envReader([], () => undefined);
+    expect(contextOn(deadline, held.signal, env, socketEgress).socketEgress).toBe(socketEgress);
+    expect(callContext(deadline, caller.signal, env, socketEgress).socketEgress).toBe(socketEgress);
   });
 });
 
@@ -1437,6 +1444,7 @@ describe("cancelEditorRun", () => {
   test("the cancel runs on any session its target states, a package's and the bridge's alike, and one that does not offer console.cancel is answered not offered without a call", async () => {
     const queryId = randomUUID();
     const env = envReader([], () => undefined);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
 
     // A package's session: the cancel is sent with the run id under the target's environment and the cleanup deadline,
     // between the target's marks, and answers the session's outcome.
@@ -1454,6 +1462,7 @@ describe("cancelEditorRun", () => {
         },
       },
       env,
+      socketEgress,
       timeout: () => 1,
       started: () => {
         marks.push("started");
@@ -1481,6 +1490,7 @@ describe("cancelEditorRun", () => {
     });
     expect(seen.map(({ request }) => request)).toEqual([{ runId: queryId }]);
     expect(seen[0]?.ctx.env).toBe(env);
+    expect(seen[0]?.ctx.socketEgress).toBe(socketEgress);
     expect(seen[0]?.ctx.deadline).toBeGreaterThanOrEqual(before + CLEANUP_DEADLINE_MS);
     expect(marks).toEqual(["started", "called", "ended answered"]);
 

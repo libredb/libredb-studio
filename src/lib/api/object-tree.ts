@@ -229,7 +229,7 @@ export function objectTree(
   async function read<R extends TreeRequest>(request: R): Promise<TreeAnswerOf<R["action"]>> {
     const core = hostCore();
     const view: CallerView = { caller, deadlineSentence: sentenceOf(request.action) };
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env);
+    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
     const record = await markedTreeCall(core, target, request, ctx, route);
     if (record.kind === "refused") throw refusalError(record, view);
     if (record.kind === "stopped") throw stopError(record.reason, view);
@@ -267,7 +267,13 @@ function sessionReads(
   end: TreeEnd,
 ): TreeRead {
   return async (request) => {
-    const record = await markedTreeCall(core, target, request, contextOn(deadline, signal, target.env), route);
+    const record = await markedTreeCall(
+      core,
+      target,
+      request,
+      contextOn(deadline, signal, target.env, target.socketEgress),
+      route,
+    );
     if (record.kind !== "answered") throw end(record);
     return record.answer;
   };

@@ -530,7 +530,7 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),

@@ -191,6 +191,21 @@ describe("the one open function", () => {
     expect(() => opened.env.get("PATH")).toThrow();
   });
 
+  test("a package record's opened session carries the socket egress service its open was handed, and openedSession keeps it", async () => {
+    const session = await openEngine(pkg, {
+      connection: packageConnection(),
+      execution: {},
+      purpose: "connect",
+      options: {},
+      within: within(),
+    });
+    const handed = opens[0]?.socketEgress;
+
+    expect(typeof handed?.lookup).toBe("function");
+    expect((session as { socketEgress?: unknown }).socketEgress).toBe(handed);
+    expect(openedSession(session).socketEgress).toBe(handed as never);
+  });
+
   test("openedProvider and openedSession answer their own form and raise a host defect naming the other", async () => {
     const legacy = await openEngine(LEGACY, {
       connection: legacyConnection(),

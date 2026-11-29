@@ -93,7 +93,7 @@ export function objectSource(
   return {
     read: async (path, kind) => {
       const core = hostCore();
-      const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env);
+      const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
       target.started();
       let record: SourceRecord | undefined;
       try {

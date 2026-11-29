@@ -2171,6 +2171,14 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an accessor property is refused by its pointer, its getter never runs, and nothing is frozen",
         "a symbol-keyed property is refused by the pointer of the object that holds it, and nothing is frozen",
         "an invalid Date is refused by its pointer, as the value codec refuses it, and nothing is frozen",
+        "the socket egress service is left as the host passed it, neither walked nor frozen",
+      ],
+      "packages/provider-sdk/tests/testing/serve.test.ts": [
+        "the egress service crosses serve by reference, as env does",
+      ],
+      "tests/security/package-egress-dial.test.ts": [
+        "a refusal of the egress service reaches the client as core's configuration error, not-sent, in core's sentence, whatever the package's grant",
+        "a refusal of the egress service the package changed in place reaches the client and the log in core's words, never in the package's",
       ],
     },
   },
@@ -2298,6 +2306,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/testing/serve.test.ts": [
         "a served module answers every call through one request frame and one answer frame",
         "the provider receives decoded copies, frozen at every depth, with the host's signal and environment reader by reference",
+        "the egress service crosses serve by reference, as env does",
         "the host's own context and request are left as the host built them, and the host receives decoded copies of each answer",
         "a value the codec cannot carry, or a frame key the call does not define, fails the call before the provider is called",
         "an error a call or a source throws reaches the host as the same object",
@@ -3672,6 +3681,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an engine an admitted package serves opens through the package's open with core's context, and no legacy class is built",
         "each open check refuses before the package's open is called and before any file is read",
         "a refinement the host refuses fails the open as the package's defect, and Test Connection's one open is never cached",
+        "every call of a package session is handed core's egress service built from the process's decision",
       ],
       "tests/unit/lib/provider-host/open-context.test.ts": [
         "the open context carries the deadline, the connect budget and only the fields the declaration admits",
@@ -3683,6 +3693,14 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the pool is the metadata session's smaller pool when the open asks for it, shared and owned",
         "the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements",
         "the open context carries the seed's id exactly where the connection is the operator's seed of that id",
+        "the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error",
+      ],
+      "tests/isolated/open-engine.test.ts": [
+        "a package record's opened session carries the socket egress service its open was handed, and openedSession keeps it",
+      ],
+      "tests/security/package-egress-dial.test.ts": [
+        "a package's dial through the egress service is refused for a private address under the flag, and for a link-local address always",
+        "a refusal of the egress service reaches the client as core's configuration error, not-sent, in core's sentence, whatever the package's grant",
       ],
       "tests/integration/seed/seed-pipeline.test.ts": [
         "a package engine's seed lists, resolves and opens through its package",
@@ -3692,6 +3710,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an open answer with no handle throws by name, and one that arrives after the stop is closed once and never answered",
         "a close of a handle Studio does not admit that fails or is cut reaches the late port, and the open still answers",
         "an open refused at its start calls nothing",
+        "a cleanup close of a handle Studio does not admit, and a teardown, are handed the socket egress service of the session's open",
       ],
       "tests/api/db/test-connection-package-engine.test.ts": ["the open checks refuse before the budget starts"],
       "tests/unit/lib/db/open-check.test.ts": [

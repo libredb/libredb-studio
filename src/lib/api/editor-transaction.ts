@@ -182,7 +182,12 @@ function transactionOn(
 ): Promise<TransactionRecord> {
   const core = hostCore();
   return markedCall(target, () =>
-    core.transactionCall(target.session, request, callContext(deadline, signal, target.env), hostPorts(route)),
+    core.transactionCall(
+      target.session,
+      request,
+      callContext(deadline, signal, target.env, target.socketEgress),
+      hostPorts(route),
+    ),
   );
 }
 
@@ -338,7 +343,7 @@ export async function runInTransaction(
       record = await core.executeCall(
         form.session,
         request,
-        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env),
+        callContext(executeDeadlineFor(target.timeout(), now), caller.signal, target.env, target.socketEgress),
         form.pumpLimits,
         hostPorts(caller.route),
       );

@@ -1,6 +1,6 @@
 /**
- * The host passes every context and request deep-frozen, leaving the signal and the environment reader as they are
- * (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * The host passes every context and request deep-frozen, leaving the signal, the environment reader and the socket
+ * egress service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
  *
  * The test files are modules, so each write below runs in strict mode, where a write to a frozen object throws.
  */
@@ -12,6 +12,7 @@ import {
   freezeContext,
   freezeData,
   type OpenContext,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
 
@@ -106,6 +107,29 @@ describe("freezeContext", () => {
     expect(ctx.signal.aborted).toBe(true);
     expect(heard).toBe(1);
     expect(dependant.aborted).toBe(true);
+  });
+
+  test("the socket egress service is left as the host passed it, neither walked nor frozen", () => {
+    const { ctx } = openContext();
+    const held = { [randomUUID()]: [randomUUID()] };
+    const socketEgress: SocketEgress = Object.assign(
+      {
+        lookup: () => () => {},
+      },
+      held,
+    );
+    const withService: OpenContext = { ...ctx, socketEgress };
+
+    expect(freezeContext(withService)).toBe(withService);
+
+    expect(withService.socketEgress).toBe(socketEgress);
+    expect(Object.isFrozen(socketEgress)).toBe(false);
+    for (const value of Object.values(held)) expect(Object.isFrozen(value)).toBe(false);
+    expect(Object.isFrozen(withService)).toBe(true);
+    expect(Object.isFrozen(withService.connection)).toBe(true);
+    expect(Object.isFrozen(withService.egress)).toBe(true);
+    // A context without the service freezes as before.
+    expect(Object.isFrozen(freezeContext(openContext().ctx))).toBe(true);
   });
 });
 

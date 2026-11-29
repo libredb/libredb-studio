@@ -191,7 +191,7 @@ export function providerMonitoring(
     ) => Promise<RefusedRecord | StoppedRecord | { readonly kind: "answered"; readonly answer: Answer }>,
     member: (answer: Answer) => Member,
   ): Promise<Member> {
-    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env);
+    const ctx = callContext(executeDeadlineFor(target.timeout(), clock()), caller, target.env, target.socketEgress);
     try {
       return member(answerOf(await markedCall(target, () => call(ctx)), viewOf(read)));
     } catch (error) {
@@ -260,8 +260,8 @@ export function providerMonitoring(
 /**
  * Test Connection's health read of `session`, a session the test holds, a legacy provider's bridged one or a provider
  * package's own (docs/providers/CONTRACT.md, clause C-75; `testConnection` in ./test-connection): one health
- * call of `core` with the context `ctx`, the test's own deadline, its signal and the environment the session's calls
- * are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or
+ * call of `core` with the context `ctx`, the test's own deadline, its signal, and the environment and, for a provider
+ * package's session, the socket egress service the session's calls are given. The promise answers the session's health by reference, or `ended` when the wait ended before the call or
  * while it was pending; a health answer the host core refused (`checkHealthAnswer`, clause C-112) rejects as the
  * `HostDefectError` naming its refusals, whose author the caller reads (`packageFailureAnswer` in ./package-errors); a
  * failure after the wait ended is logged under `route` by kind and code.
@@ -301,7 +301,7 @@ export type GrantedPanel<P extends MonitoringPanelRequest["panel"]> =
 
 /** A granted read's context: the grant's deadline, a signal that aborts at it alone, and the target's environment. */
 function grantedContext(grant: GrantedRead, target: MonitoringTarget) {
-  return contextOn(grant.deadline, deadlineSignal(grant.deadline), target.env);
+  return contextOn(grant.deadline, deadlineSignal(grant.deadline), target.env, target.socketEgress);
 }
 
 /**

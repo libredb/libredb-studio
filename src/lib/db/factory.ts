@@ -1104,7 +1104,7 @@ async function teardownProvider(
  * connection, kind and code, never its text.
  */
 async function teardownSession(connectionId: string, opened: OpenedPackageSession): Promise<boolean> {
-  const outcome = await teardownContractSession(opened.session, opened.env);
+  const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress);
   if (outcome.close === "done") return true;
   logger.warn(
     outcome.close === "timed-out"

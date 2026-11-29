@@ -62,6 +62,7 @@ import {
   type ProviderImpl,
   type Refinement,
   sessionCalls,
+  type SocketEgress,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MetadataOnlyOperation, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
@@ -245,8 +246,8 @@ function bindSession(
 const CLOSE_CUT = `The provider package's close of a session Studio did not admit did not answer within ${CLEANUP_DEADLINE_MS} ms.`;
 
 /**
- * Closes `handle`, which Studio does not admit, once, under a cleanup context of its own (clause C-47), waited for at
- * most that context's deadline; answers once it settled or was cut, and never rejects. A close that fails reaches
+ * Closes `handle`, which Studio does not admit, once, under a cleanup context of its own (clause C-47) with the open's
+ * environment and socket egress service, waited for at most that context's deadline; answers once it settled or was cut, and never rejects. A close that fails reaches
  * `late` with its error by reference, and one the deadline cut with Studio's sentence.
  */
 async function closeUnadmitted(
@@ -255,7 +256,7 @@ async function closeUnadmitted(
   ctx: OpenContext,
   late: (error: unknown) => void,
 ): Promise<void> {
-  const cleanup = freezeContext(cleanupContext(ctx.env));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
   const settled = await settleWithin(
     startCall(() => impl.close(handle, cleanup)),
     CLEANUP_DEADLINE_MS,
@@ -345,13 +346,15 @@ export async function openContractSession(
 
 /**
  * Tears `session` down under `deadlines`, the teardown's own by default: no rollback, then its close under a cleanup
- * context with the package's environment `env`, waited for at most `deadlines.closeMs`. Answers how the close ended and
- * never rejects; the caller logs a close that failed or was cut.
+ * context with the package's environment `env` and the socket egress service of the session's open, `socketEgress`,
+ * where it has one, waited for at most `deadlines.closeMs`. Answers how the close ended and never rejects; the caller
+ * logs a close that failed or was cut.
  */
 export function teardownContractSession(
   session: Pick<ContractSession, "close">,
   env: EnvReader,
+  socketEgress: SocketEgress | undefined,
   deadlines: TeardownDeadlines = { rollbackMs: TEARDOWN_ROLLBACK_MS, closeMs: TEARDOWN_CLOSE_MS },
 ): Promise<TeardownOutcome> {
-  return teardownWithin({ close: () => session.close(cleanupContext(env)) }, deadlines);
+  return teardownWithin({ close: () => session.close(cleanupContext(env, socketEgress)) }, deadlines);
 }

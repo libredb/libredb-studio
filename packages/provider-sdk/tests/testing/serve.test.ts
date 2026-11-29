@@ -57,6 +57,7 @@ import {
   type RowBatch,
   rowsSource,
   SOURCE_CHARACTER_LIMIT,
+  type SocketEgress,
   type SourceRequest,
   type TransactionAnswer,
   type TransactionRequest,
@@ -371,7 +372,9 @@ function deepFrozen(value: unknown): boolean {
 
 /** `ctx` without its host services, as a frame carries it. */
 function dataOf(ctx: CallContext): Json {
-  return Object.fromEntries(Object.entries(ctx).filter(([key]) => key !== "signal" && key !== "env"));
+  return Object.fromEntries(
+    Object.entries(ctx).filter(([key]) => key !== "signal" && key !== "env" && key !== "socketEgress"),
+  );
 }
 
 /** A pull's limit as a host passes it by hand, with `encodedRowBytes` as its measure. */
@@ -467,6 +470,51 @@ describe("serve", () => {
     controller.abort();
     expect(atOpen.ctx?.signal.aborted).toBe(true);
     expect(atExecute.ctx?.signal.aborted).toBe(true);
+  });
+
+  test("the egress service crosses serve by reference, as env does", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const held = marker();
+    const socketEgress: SocketEgress = Object.assign({ lookup: () => () => {} }, { [held]: marker() });
+    const withService = <C extends CallContext>(ctx: C): C => ({ ...ctx, socketEgress });
+
+    const opened = await impl.open(withService(openContext()));
+    await impl.console.execute(opened.handle, request(), withService(callContext()));
+    await impl.health(opened.handle, withService(callContext()));
+    await impl.close(opened.handle, withService(callContext()));
+    const reached = Object.fromEntries(fx.seen.map((item) => [item.call, item.ctx?.socketEgress]));
+
+    expect(reached).toEqual({
+      open: socketEgress,
+      "console.execute": socketEgress,
+      health: socketEgress,
+      close: socketEgress,
+    });
+    for (const item of fx.seen) expect(item.ctx?.socketEgress).toBe(socketEgress);
+    expect(Object.isFrozen(socketEgress)).toBe(false);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const frame of frames) {
+      expect(frame.text).not.toContain("socketEgress");
+      expect(frame.text).not.toContain(held);
+    }
+
+    // A host context without the service reaches the provider without the key.
+    const bare = fixture();
+    await served(bare).impl.open(openContext());
+    expect(Object.hasOwn(bare.seen[0]?.ctx as object, "socketEgress")).toBe(false);
+
+    // A refused open answer's cleanup close is handed the open's service.
+    const refusing = fixture({ endScope: false });
+    refusing.answers.open = () => ({
+      handle: refusing.handle,
+      refine: { calls: { console: { endScope: "offered" } } },
+    });
+    expect(await failure(() => served(refusing).impl.open(withService(openContext())))).toBeInstanceOf(
+      CallRefusalError,
+    );
+    const close = refusing.seen.find((item) => item.call === "close");
+    expect(close?.ctx?.socketEgress).toBe(socketEgress);
   });
 
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {

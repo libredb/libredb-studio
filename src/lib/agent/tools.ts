@@ -1699,9 +1699,9 @@ const AGENT_STATEMENT_ROUTE = "agent/statement";
 
 /**
  * The statements target of `engine`'s read-only statement session, a provider package's, which the run's statements
- * are sent on. A failed open sent nothing: Studio's refusal is answered as raised, and the package's own failure as a
- * not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent `ConnectionError`,
- * logged once (`packageFailureAnswer`).
+ * are sent on. A failed open sent nothing: Studio's refusal is answered as Studio's own, and the package's own failure
+ * as a not-sent error of the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent
+ * `ConnectionError`, logged once (`packageFailureAnswer`).
  */
 async function packageStatements(context: AgentToolContext, engine: EngineRecord): Promise<ReadOnlyStatementTarget> {
   try {
@@ -4071,8 +4071,8 @@ async function runCuratedRead(
   try {
     answered = await started;
   } catch (error) {
-    // A provider package's failure is answered by its record and logged once; a legacy provider's error and Studio's
-    // own, its timeout refusal among them, are answered as raised (`packageFailureAnswer`).
+    // A provider package's failure is answered by its record and logged once; a legacy provider's error is answered as
+    // raised, and Studio's own, its timeout refusal among them, as Studio's (`packageFailureAnswer`).
     throw asReadingFailure(answers.answer(reading.call, error), legacyProviderType(engine));
   }
   if (answered.kind === "not-offered") throw new AgentCuratedReadError("KIND_UNSUPPORTED_BY_PROVIDER");

@@ -14,6 +14,7 @@ import {
   type CallContext,
   envReader,
   rowsSource,
+  type SocketEgress,
   type TransactionAnswer,
 } from "@libredb/provider-sdk/calls";
 import type { SessionState } from "@libredb/provider-sdk/errors";
@@ -676,6 +677,7 @@ describe("the transaction facade on a provider package's session", () => {
       hold: undefined as (() => Promise<TransactionAnswer>) | undefined,
     };
     const env = envReader([], () => undefined);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
     const session: ConsoleSession = {
       calls: CALLS,
       readOnlyStatements: false,
@@ -701,12 +703,12 @@ describe("the transaction facade on a provider package's session", () => {
       },
     };
     const entry = {
-      opened: { form: "session", session, env },
+      opened: { form: "session", session, env, socketEgress },
       engine: { grants: { ownWords: "scrubbed" } },
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;
-    return { fx, env, entry, target: entryConsoleTarget(entry, connection) };
+    return { fx, env, socketEgress, entry, target: entryConsoleTarget(entry, connection) };
   }
 
   test("transactionOffered answers whether the target's session offers console.transaction, a package's and the bridge's alike", () => {
@@ -726,7 +728,7 @@ describe("the transaction facade on a provider package's session", () => {
   });
 
   test("a begin, COMMIT, ROLLBACK and state read on a package entry's console target call the package's transaction with its declared environment, each counted on the entry until it answered", async () => {
-    const { fx, env, entry, target } = packageTransactional();
+    const { fx, env, socketEgress, entry, target } = packageTransactional();
 
     const begun = await beginInTransaction(target, true, callerOf());
     const state = await readTransactionState(target, callerOf());
@@ -753,6 +755,7 @@ describe("the transaction facade on a provider package's session", () => {
     ]);
     for (const call of fx.seen) {
       expect(call.ctx.env).toBe(env);
+      expect(call.ctx.socketEgress).toBe(socketEgress);
       expect(call.running).toBe(1);
     }
     // The deadlines read the connection's own statement timeout.
@@ -761,7 +764,7 @@ describe("the transaction facade on a provider package's session", () => {
   });
 
   test("a statement inside a package's transaction is sent with transaction and answers its page as the query route's package run does, with the session state the execute answered", async () => {
-    const { fx, entry, target } = packageTransactional();
+    const { fx, socketEgress, entry, target } = packageTransactional();
     fx.state = "in-transaction";
 
     const outcome = await runInTransaction(
@@ -786,6 +789,7 @@ describe("the transaction facade on a provider package's session", () => {
       { statement: "SELECT n FROM t", page: { limit: 3, offset: 0 }, transaction: true },
       { statement: "SELECT n FROM t", page: { limit: 3, offset: 0 } },
     ]);
+    for (const call of fx.seen) expect(call.ctx.socketEgress).toBe(socketEgress);
     expect(fx.seen[0]?.running).toBe(1);
     expect(entry.running).toBe(0);
   });

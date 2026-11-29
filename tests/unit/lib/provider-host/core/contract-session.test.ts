@@ -24,11 +24,16 @@ import {
   BATCH_MAX_BYTES,
   type ProviderImpl,
   rowsSource,
+  type SocketEgress,
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
-import { type ContractSession, openContractSession } from "@/lib/provider-host/core/contract-session";
+import {
+  type ContractSession,
+  openContractSession,
+  teardownContractSession,
+} from "@/lib/provider-host/core/contract-session";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 
 const NOT = "not-offered" as const;
@@ -690,6 +695,35 @@ describe("a session opened on a provider package", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  test("a cleanup close of a handle Studio does not admit, and a teardown, are handed the socket egress service of the session's open", async () => {
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
+    const log: Recorded[] = [];
+    const refused = await openContractSession(
+      implOf(async () => ({ handle: 5, refine: { calls: { console: { cancel: OFFERED } } } }), log),
+      { ...contextOf(), socketEgress },
+      declared(callsOf()),
+      onLate,
+    );
+    expect(refused.kind).toBe("refused");
+    const cleanup = log.find(({ name }) => name === "close")?.args[1] as CallContext;
+    expect(cleanup.socketEgress).toBe(socketEgress);
+
+    const handed: CallContext[] = [];
+    const outcome = await teardownContractSession(
+      {
+        close: (ctx) => {
+          handed.push(ctx);
+          return Promise.resolve();
+        },
+      },
+      NO_ENV,
+      socketEgress,
+    );
+    expect(outcome).toEqual({ rollback: "none", close: "done" });
+    expect(handed.map((ctx) => [ctx.env, ctx.socketEgress])).toEqual([[NO_ENV, socketEgress]]);
+    expect(handed[0]?.socketEgress).toBe(socketEgress);
   });
 
   test("an open refused at its start calls nothing", async () => {

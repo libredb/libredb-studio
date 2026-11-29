@@ -12,7 +12,7 @@
  */
 import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { CallContext, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
+import type { CallContext, SocketEgress, TreeAnswer, TreeRequest } from "@libredb/provider-sdk/calls";
 import { EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
 import {
   type GrantedObjectTree,
@@ -948,6 +948,7 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
     describeMany: { details: [] },
   };
   const env = { get: () => undefined } as unknown as TreeTarget["env"];
+  const socketEgress: SocketEgress = { lookup: () => () => undefined };
   const target: TreeTarget = {
     session: {
       calls: callsWith(tree),
@@ -958,6 +959,7 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
       },
     },
     env,
+    socketEgress,
     timeout: () => timeout,
     wholeServer: () => null,
     started: () => {
@@ -967,18 +969,19 @@ function packageTarget(tree: "offered" | "not-offered" = "offered", timeout = 2_
       marks.push(`ended ${record?.kind}`);
     },
   };
-  return { target, calls, marks, env };
+  return { target, calls, marks, env, socketEgress };
 }
 
 describe("the tree facades on a session target", () => {
   test("the tree facades read any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each read on the entry", async () => {
-    const { target, calls, marks, env } = packageTarget("offered", 2_000);
+    const { target, calls, marks, env, socketEgress } = packageTarget("offered", 2_000);
     const start = Date.now();
     const tree = objectTree(target, new AbortController().signal, ROUTE, () => start);
     await Promise.all(READS.map(({ run }) => run(tree)));
     expect(calls.map(({ request }) => request.action)).toEqual(READS.map(({ action }) => action));
     for (const { ctx } of calls) {
       expect(ctx.env).toBe(env);
+      expect(ctx.socketEgress).toBe(socketEgress);
       expect(ctx.deadline).toBe(start + 2_000 + EXECUTE_SLACK_MS);
     }
     expect(marks).toEqual([...READS.map(() => "started"), ...READS.map(() => "ended answered")]);
@@ -990,7 +993,10 @@ describe("the tree facades on a session target", () => {
     const granted = grantedObjectTree(target, grantOf());
     await Promise.all(GRANTED_READS.map(({ run }) => run(granted)));
     expect(calls).toHaveLength(WITHIN_READS.length + GRANTED_READS.length);
-    for (const { ctx } of calls) expect(ctx.env).toBe(env);
+    for (const { ctx } of calls) {
+      expect(ctx.env).toBe(env);
+      expect(ctx.socketEgress).toBe(socketEgress);
+    }
     expect(marks.filter((mark) => mark === "started")).toHaveLength(calls.length);
     expect(marks.filter((mark) => mark === "ended answered")).toHaveLength(calls.length);
 

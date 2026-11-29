@@ -81,7 +81,7 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/grpc/channel.ts` | host service: gRPC transport | The one gRPC channel the host opens, with its option set, deadlines and cancellation. |
 | `src/lib/db/grpc/tls.ts` | host service: gRPC transport | It turns the TLS panel into trust material and a client identity for the host's channel. |
 | `src/lib/db/http/bounded-body.ts` | SDK /net | Pure bounded UTF-8 reading of a response body. |
-| `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy. |
+| `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy; a provider package applies the socket rule through the `socketEgress` service of each call's context. |
 | `src/lib/db/http/endpoint.ts` | host service: egress | The host and port validators raise Studio's configuration error class, beside the link-local and redirect refusals of the egress policy; a package reads its connection fields from the open context. |
 | `src/lib/db/http/fetch-failure.ts` | SDK /net | Pure wording of a network failure; the TLS failure code test it reads from `node-transport.ts` moves with it when PR 9 splits that module. |
 | `src/lib/db/http/node-transport.ts` | host service: egress | The shared REST transport over Node's sockets, bound to the egress policy. |

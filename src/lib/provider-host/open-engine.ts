@@ -10,7 +10,8 @@
  * and `openedSession`, each of which refuses the other form as a host defect, so a caller reads the form it was answered
  * and never who serves the engine:
  * - `"provider"`: a legacy provider, built and not connected, whose caller connects it under its own deadline;
- * - `"session"`: a package's connected session, with the package's declared environment every later call is given.
+ * - `"session"`: a package's connected session, with the package's declared environment and the socket egress service
+ *   its open was handed, which every later call is given.
  * A legacy open reads the caller's `options` and is bounded by nothing, since it connects nothing; a package's open
  * reads `within`, its deadline and the signal that stops it, and refuses an open without one as a host defect, before
  * the package's `open` is called.
@@ -19,7 +20,7 @@
  * for Test Connection's one open (`openEngineOnce`), and inside `connectPhase` for the editor's cached open that
  * connects (`getOrCreateEditorSession`), which mark its errors not-sent.
  */
-import type { EnvReader } from "@libredb/provider-sdk/calls";
+import type { EnvReader, SocketEgress } from "@libredb/provider-sdk/calls";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { assertOpenable, type OpenPurpose } from "@/lib/db/open-check";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -52,12 +53,14 @@ export interface EngineOpen {
 }
 
 /**
- * An opened session of a package's engine, the package's declared environment its calls are given, and the engine user
- * its open answered.
+ * An opened session of a package's engine, the package's declared environment and the socket egress service its calls
+ * are given, and the engine user its open answered.
  */
 export interface OpenedPackageSession {
   readonly session: ContractSession;
   readonly env: EnvReader;
+  /** The socket egress service the session's open was handed, the very object, which every later call is given. */
+  readonly socketEgress: SocketEgress;
   /**
    * The engine principal the package's open answered, a user name, never any part of a secret, read once at open
    * (docs/providers/CONTRACT.md, clause C-67); absent where the open answered none. The maintenance audit names it.
@@ -109,6 +112,7 @@ async function openPackageEngine(
   return {
     session: record.session,
     env,
+    socketEgress: ctx.socketEgress,
     ...(record.engineUser !== undefined && { engineUser: record.engineUser }),
   };
 }
@@ -167,7 +171,8 @@ export function openedProvider(opened: OpenedEngine): DatabaseProvider {
 }
 
 /**
- * The package's session `opened` holds, with its declared environment and the engine user its open answered.
+ * The package's session `opened` holds, with its declared environment, its socket egress service and the engine user
+ * its open answered.
  *
  * @throws {Error} A host defect, when `opened` is a legacy provider: a caller that reads a package's session of it.
  */
@@ -180,6 +185,7 @@ export function openedSession(opened: OpenedEngine): OpenedPackageSession {
   return {
     session: opened.session,
     env: opened.env,
+    socketEgress: opened.socketEgress,
     ...(opened.engineUser !== undefined && { engineUser: opened.engineUser }),
   };
 }

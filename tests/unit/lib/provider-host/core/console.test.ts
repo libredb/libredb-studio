@@ -29,6 +29,7 @@ import {
   type PumpLimits,
   type ResultSource,
   rowsSource,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, MetadataOnlyOperation } from "@libredb/provider-sdk/manifest";
 import {
@@ -942,7 +943,8 @@ describe("a stopped wait", () => {
     const controller = new AbortController();
     const reason = new Error(marker());
     const runId = marker();
-    const ctx = contextOf(controller);
+    const socketEgress: SocketEgress = { lookup: () => () => undefined };
+    const ctx = { ...contextOf(controller), socketEgress };
 
     const running = executeCall(fx.session, requestOf({ runId }), ctx, () => LIMITS, ports);
     await fx.executeCalled;
@@ -960,6 +962,7 @@ describe("a stopped wait", () => {
     expect(Object.isFrozen(cancel.ctx)).toBe(true);
     expect(cancel.ctx.signal.aborted).toBe(false);
     expect(cancel.ctx.env).toBe(ctx.env);
+    expect(cancel.ctx.socketEgress).toBe(socketEgress);
     expect(cancel.ctx.deadline).toBeGreaterThanOrEqual(before + CLEANUP_DEADLINE_MS);
     expect(cancel.ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     answer.resolve(answerOf([]));

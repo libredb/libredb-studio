@@ -3,8 +3,10 @@
  *
  * One function, `packageFailureAnswer`, answers every failure of a provider package's call on every route, whatever its
  * record grants. A package's error is any value one of its calls rejects with that is not Studio's own `DatabaseError`:
- * the SDK gives a package no error class to raise, and Studio's classes are outside a package's closure, so a package
- * cannot construct one. A package raises a kind as data instead, the value the SDK's `providerError` returns
+ * the SDK gives a package no error class to raise, and Studio's classes are outside a package's closure. The one Studio
+ * error a package is handed is a refusal of core's socket egress service, which the package may change in place, so it
+ * is answered from the host's record of what core raised (`studioFailureAnswer`), never from the object as it stands.
+ * A package raises a kind as data instead, the value the SDK's `providerError` returns
  * (docs/providers/CONTRACT.md, clause E-9), which `packageErrorKind` (src/lib/db/error-record.ts) reads and which is
  * answered as a fresh error of the Studio class of that kind (`raisedKindAnswer`); any other value is of kind internal.
  * It is logged once under the route, its words through core's scrub of the connection, on both grants. An open that
@@ -83,6 +85,7 @@ import {
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { HostDefectError } from "@/lib/provider-host/access";
+import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
 import type { QueryWarning } from "@/lib/types";
 
 /**
@@ -200,8 +203,8 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
 
 /**
  * How the Studio class of each kind a provider package may raise (`PROVIDER_ERROR_KINDS`) is built from a message, on
- * the package's behalf, the one place core constructs a provider's class for a package: a package cannot construct one,
- * since Studio's classes are outside its closure, so it raises the kind as data (docs/providers/CONTRACT.md, clause E-9)
+ * the package's behalf, the one place core constructs a provider's class for a package: the SDK gives a package none of
+ * Studio's classes, which are outside its closure, so it raises the kind as data (docs/providers/CONTRACT.md, clause E-9)
  * and this answers it as the class a legacy provider would have raised. A switch over every kind, so a kind added to
  * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
  * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
@@ -291,11 +294,24 @@ function logPackageError(call: string, error: unknown, scrub: ProviderTextScrub,
 
 /**
  * Whether `error`, a failure of a provider package's call, is Studio's own: Studio's `DatabaseError` or
- * `StudioProfileRefusal`, which a package cannot construct (a profile refusal is one only core constructs), or a host
- * defect of Studio's own (`isStudioDefect`). A caller answers it as itself, never as the package's.
+ * `StudioProfileRefusal` (a profile refusal is one only core constructs), or a host defect of Studio's own
+ * (`isStudioDefect`). The SDK gives a package none of these classes; the one instance of them a package is handed is a
+ * refusal of core's socket egress service. A caller answers it as Studio's own through `studioFailureAnswer`, never as
+ * the package's.
  */
 export function isStudioFailure(error: unknown): boolean {
   return error instanceof DatabaseError || error instanceof StudioProfileRefusal || isStudioDefect(error);
+}
+
+/**
+ * The error Studio answers for `error`, a failure of a provider package's call that is not the package's
+ * (`isPackageFailure`): a refusal core's socket egress service raised, answered from the host's record of it as a fresh
+ * not-sent `DatabaseConfigError` in the sentence and code core raised it with (`recordedSocketEgressRefusal` in
+ * src/lib/provider-host/socket-egress-refusals.ts), whatever the object the package held holds by then; any other
+ * value as itself.
+ */
+export function studioFailureAnswer(error: unknown): unknown {
+  return recordedSocketEgressRefusal(error) ?? error;
 }
 
 /**
@@ -342,9 +358,9 @@ export type PackageCall =
 /**
  * The error a route answers for `error`, a failure of the `call` of `engine`'s session, the one answer of a provider
  * package's failure on every route: a legacy record's failure (`offers.legacyProvider`) and Studio's own failure
- * (`isStudioFailure`) as raised; a host defect with a refusal of what the package answered logged once as
- * `loggedDefect` and answered in `packageDefectAnswer`'s words, on both grants, as a `ConnectionError` marked not-sent
- * for an open; and any other value logged once as the package's (`logPackageError`), on both grants, then answered by
+ * (`isStudioFailure`) as `studioFailureAnswer` answers it; a host defect with a refusal of what the package answered
+ * logged once as `loggedDefect` and answered in `packageDefectAnswer`'s words, on both grants, as a `ConnectionError`
+ * marked not-sent for an open; and any other value logged once as the package's (`logPackageError`), on both grants, then answered by
  * the record's `grants.ownWords`. What it logs is exactly what `isPackageFailure` holds for. A value raising a kind as
  * data (`packageErrorKind`) is answered as a fresh error of that kind's class on every call (`raisedKindAnswer`), an
  * open's marked not-sent. Any other open's is a `ConnectionError` marked not-sent, since an open sends no statement:
@@ -363,7 +379,7 @@ export function packageFailureAnswer(
   scrub: ProviderTextScrub,
   route: string,
 ): unknown {
-  if (!isPackageFailure(engine, error)) return error;
+  if (!isPackageFailure(engine, error)) return studioFailureAnswer(error);
   if (error instanceof HostDefectError) {
     logPackageError(call, loggedDefect(error, scrub), scrub, route);
     const answer = packageDefectAnswer(engine, error, scrub);
@@ -386,7 +402,7 @@ export function packageFailureAnswer(
  * MCP's statement answers read one class, in the words the record grants (clause C-112): Studio's sentence naming its
  * code, the package-defect words, or the error's own message through core's scrub, and Studio's sentence naming its
  * code for a value that is no `Error` and has no words; its outcome is unknown, since the statement may have run.
- * Studio's own failure and a legacy record's are answered as raised.
+ * Studio's own failure and a legacy record's are answered as `packageFailureAnswer` answers them.
  */
 export function packageStatementFailure(
   engine: EngineRecord,

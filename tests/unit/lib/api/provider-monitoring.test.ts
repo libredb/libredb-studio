@@ -21,6 +21,7 @@ import {
   type CallContext,
   type HealthInfo,
   type MonitoringPanelRequest,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { contextOn, EXECUTE_SLACK_MS, executeDeadline } from "@/lib/api/editor-query";
 import { PACKAGE_DEFECT_PREFIX, packageAnswers } from "@/lib/api/package-errors";
@@ -1033,6 +1034,7 @@ function packageMonitoringTarget(panel: "offered" | "not-offered" = "offered", t
   const calls: { facet: string; ctx: CallContext }[] = [];
   const marks: string[] = [];
   const env = { get: () => undefined } as unknown as MonitoringTarget["env"];
+  const socketEgress: SocketEgress = { lookup: () => () => undefined };
   const target: MonitoringTarget = {
     session: {
       calls: monitoringCalls(panel),
@@ -1051,6 +1053,7 @@ function packageMonitoringTarget(panel: "offered" | "not-offered" = "offered", t
       },
     },
     env,
+    socketEgress,
     timeout: () => timeout,
     accepted: () => ({ supportsMaintenance: false, maintenanceOperations: [] }),
     started: () => {
@@ -1060,7 +1063,7 @@ function packageMonitoringTarget(panel: "offered" | "not-offered" = "offered", t
       marks.push(`ended ${record?.kind}`);
     },
   };
-  return { target, calls, marks, env };
+  return { target, calls, marks, env, socketEgress };
 }
 
 /** The errors logged while `body` runs, `logger.error` restored afterwards. */
@@ -1079,7 +1082,7 @@ async function errorsOf(body: () => Promise<void>): Promise<unknown[][]> {
 
 describe("the monitoring facades on a session target", () => {
   test("the monitoring facades read any session the target states, a package's and the bridge's alike, under its environment and timeout, counting each call on the entry", async () => {
-    const { target, calls, marks, env } = packageMonitoringTarget("offered", 2_000);
+    const { target, calls, marks, env, socketEgress } = packageMonitoringTarget("offered", 2_000);
     const start = Date.now();
     const engine = engineOf(false, "code-only");
     const monitoring = providerMonitoring(
@@ -1098,6 +1101,7 @@ describe("the monitoring facades on a session target", () => {
     expect(calls.map(({ facet }) => facet)).toEqual(["overview", "tables", "poolStats", "health", "overview"]);
     for (const { ctx } of calls) {
       expect(ctx.env).toBe(env);
+      expect(ctx.socketEgress).toBe(socketEgress);
       expect(ctx.deadline).toBe(start + 2_000 + EXECUTE_SLACK_MS);
     }
     expect(marks).toEqual([
@@ -1117,6 +1121,7 @@ describe("the monitoring facades on a session target", () => {
     expect(calls.map(({ facet }) => facet)).toEqual(["tables", "health"]);
     for (const { ctx } of calls) {
       expect(ctx.env).toBe(env);
+      expect(ctx.socketEgress).toBe(socketEgress);
       expect(ctx.deadline).toBe(grant.deadline);
     }
     expect(marks).toEqual(["started", "ended answered", "started", "ended answered"]);

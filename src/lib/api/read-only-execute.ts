@@ -298,7 +298,7 @@ async function readOnlySessionPage(
       core.executeCall(
         session,
         request,
-        contextOn(deadline, deadlineSignal(deadline, call.caller), target.env),
+        contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
         pumpLimits,
         hostPorts(call.route),
       ),

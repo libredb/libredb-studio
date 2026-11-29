@@ -16,7 +16,8 @@
  *   value.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
  *   refused by name otherwise.
- * - `egress`: core's egress decision (src/lib/db/egress-decision.ts). `trust`: core's trust material
+ * - `egress`: core's egress decision (src/lib/db/egress-decision.ts), and `socketEgress`, the socket egress service built
+ *   from it (`packageSocketEgress`), which every later call of the session gets too. `trust`: core's trust material
  *   (src/lib/db/trust-material.ts) when the declaration reads it, an empty list otherwise, so the file
  *   `NODE_EXTRA_CA_CERTS` names is read only for such an engine.
  * - `policy`: a read-only statement session (both `readOnly` and `sendsStatements`) exactly where the caller's
@@ -32,11 +33,13 @@
  *   owned alike (`PackageOpenRequest.pool`; docs/providers/CONTRACT.md, clause C-66).
  * - `deadline` and `signal`: the caller's, the deadline being the open's start plus the engine's connect budget
  *   (`packageConnectBudget`).
- * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too.
+ * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
+ *   beside `socketEgress`.
  * No `admittedFile`, `admittedHostPaths`, `tunnelFarEnd`, `tunnelRoute` or `timezone`: the one ordered open check
  * refuses every connection that would need one (`assertOpenable` in src/lib/db/open-check.ts, which `openEngine` in
  * ./open-engine runs before it builds this context).
  */
+import type { LookupFunction } from "node:net";
 import {
   type ConnectionFieldValue,
   type ConnectionFieldValues,
@@ -44,15 +47,18 @@ import {
   type EnvReader,
   envReader,
   type OpenContext,
+  type SocketEgress,
   type TlsSettings,
 } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
+import { socketEgress } from "@/lib/db/http/egress-policy";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
-import { DEFAULT_POOL_CONFIG, type ProviderExecutionContext } from "@/lib/db/types";
+import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import { LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 
 /** What `packageOpenContext` builds an open context from. */
 export interface PackageOpenRequest {
@@ -84,6 +90,44 @@ export function packageConnectBudget(engine: EngineRecord): number {
  */
 export function packageEnvironment(manifest: ProviderManifest): EnvReader {
   return envReader(manifest.runtime.env, (name) => process.env[name]);
+}
+
+/**
+ * The socket egress service a package's calls are handed (clause C-109): core's socket rule, the one the legacy socket
+ * dialers apply, `socketEgress` with link-local and metadata addresses always refused, under `decision`, which the
+ * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
+ * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
+ * DNS answer and hands the checked address to the socket. Every refusal is core's `DatabaseConfigError` with core's
+ * sentence, marked not-sent and recorded where it is raised (`recordSocketEgressRefusal` in ./socket-egress-refusals),
+ * both the one `lookup` throws and the one the lookup hands the socket's callback, so a package call that rejects with
+ * it is answered as core's own refusal from that record, in the sentence and code core raised it with, whatever the
+ * object holds by then (`studioFailureAnswer` in src/lib/api/package-errors.ts). A resolver's own error, such as
+ * `ENOTFOUND`, is no `DatabaseError` and passes as it is.
+ */
+function packageSocketEgress(decision: EgressDecision): SocketEgress {
+  return Object.freeze({
+    lookup(host: string): LookupFunction {
+      let lookup: LookupFunction | undefined;
+      try {
+        lookup = socketEgress(host, { refusesLinkLocal: true }, decision);
+      } catch (error) {
+        markNotSent(error);
+        if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
+        throw error;
+      }
+      if (lookup === undefined) {
+        throw new Error("Core's socket rule answered no lookup with link-local refusal on, a host defect.");
+      }
+      const checked = lookup;
+      return (hostname, options, callback) => {
+        checked(hostname, options, (error, ...answer) => {
+          if (error !== null) markNotSent(error);
+          if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
+          (callback as (...args: unknown[]) => void)(error, ...answer);
+        });
+      };
+    },
+  });
 }
 
 /** A not-sent configuration error with `sentence`: the open was never called. */
@@ -183,19 +227,21 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  * declaration does not take, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an engine that reads trust
  * material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
  */
-export function packageOpenContext(request: PackageOpenRequest): OpenContext {
+export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
   const { connection, engine, execution } = request;
   const owner = execution.owner;
   const tls = tlsOf(connection, engine);
   // sendsStatements never reaches a package alone: a session opened to be sent statements here is always read-only.
   const readOnly = execution.readOnly === true;
+  const decision = egressDecision();
   return {
     engine: engine.id,
     connectionId: connection.id,
     ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
     connection: declaredValues(connection, engine),
     ...(tls !== undefined && { tls }),
-    egress: egressDecision(),
+    egress: decision,
+    socketEgress: packageSocketEgress(decision),
     trust: engine.connection.readsTrustMaterial ? trustMaterial() : { certificates: [] },
     policy: {
       readOnly,
