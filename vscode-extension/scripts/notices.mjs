@@ -37,6 +37,15 @@ export const LICENSE_OVERRIDES = {
   },
 };
 
+/**
+ * Studio's own packages the child bundles from node_modules, by name: first-party code under the extension's own
+ * LICENSE, given no third-party entry. Each is read only from the repository's own `node_modules/<name>`, where a
+ * `file:` dependency of the root package.json installs it (`@libredb/provider-loader`, from src/lib/provider-loader;
+ * docs/TOOLCHAIN.md, "The provider loader"); a copy of the name anywhere else is a third-party package. A new name is a
+ * reviewed change to this list.
+ */
+export const FIRST_PARTY_PACKAGES = ["@libredb/provider-loader"];
+
 const HEADER =
   "Third-party notices for LibreDB Studio for VS Code\n\n" +
   "Each entry below names a package whose code the extension's bundles in dist/ include, its version and its licence,\n" +
@@ -54,7 +63,9 @@ export function renderNotices(metafiles, workingDir) {
       const pkg = inputPackage(input);
       if (pkg === null) continue;
       const at = input.lastIndexOf(`node_modules/${pkg}/`);
-      packageDirs.add(resolve(workingDir, input.slice(0, at), "node_modules", pkg));
+      const dir = resolve(workingDir, input.slice(0, at), "node_modules", pkg);
+      if (FIRST_PARTY_PACKAGES.includes(pkg) && dir === resolve(workingDir, "..", "node_modules", pkg)) continue;
+      packageDirs.add(dir);
     }
   }
   if (packageDirs.size === 0) return `${HEADER}\nNo third-party package is bundled.\n`;

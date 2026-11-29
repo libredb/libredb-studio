@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { backendForkOptions } from "../../src/host/fork-options";
+import { join } from "node:path";
+import { backendForkOptions, inheritedBundledDirectoryRefusal } from "../../src/host/fork-options";
 
 describe("backendForkOptions", () => {
   it("forks the child as part 1 starts it, with no execPath of its own", () => {
@@ -39,5 +40,29 @@ describe("backendForkOptions", () => {
 
   it("uses the execPath it is given", () => {
     assert.equal(backendForkOptions("/ext", "/vscode/code").execPath, "/vscode/code");
+  });
+
+  it("forks the child with LIBREDB_BUNDLED_PROVIDERS_DIR at the extension's dist/providers", () => {
+    const root = join("ext", "root");
+    const { env } = backendForkOptions(root);
+    assert.ok(env);
+    // join, so the separator is the platform's: a backslash on Windows, a slash elsewhere.
+    assert.equal(env.LIBREDB_BUNDLED_PROVIDERS_DIR, join(root, "dist", "providers"));
+  });
+
+  it("refuses an inherited LIBREDB_BUNDLED_PROVIDERS_DIR in any letter case, naming it, and forks nothing", () => {
+    // Windows' environment does not tell cases apart, and a copy keeps the key as it was cased.
+    for (const planted of ["LIBREDB_BUNDLED_PROVIDERS_DIR", "Libredb_Bundled_Providers_Dir"]) {
+      process.env[planted] = join("elsewhere", "providers");
+      try {
+        assert.throws(() => backendForkOptions("/ext"), { message: inheritedBundledDirectoryRefusal(planted) });
+      } finally {
+        delete process.env[planted];
+      }
+    }
+    assert.equal(
+      inheritedBundledDirectoryRefusal("LIBREDB_BUNDLED_PROVIDERS_DIR"),
+      "The LibreDB backend cannot start: LIBREDB_BUNDLED_PROVIDERS_DIR is set in VS Code's environment, and the extension sets it for its backend to the providers directory it ships; unset it and restart VS Code.",
+    );
   });
 });

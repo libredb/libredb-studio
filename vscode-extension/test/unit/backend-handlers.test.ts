@@ -2556,7 +2556,12 @@ describe("registerHandlers", () => {
   function served(over: Partial<BackendHandlers> = {}, made = fakeFactory()) {
     const { host, child } = pair();
     const exits: number[] = [];
-    registerHandlers(child, { ...createHandlers(made.factory, RUNTIME), ...over }, (code) => exits.push(code));
+    registerHandlers(
+      child,
+      { ...createHandlers(made.factory, RUNTIME), ...over },
+      (code) => exits.push(code),
+      Promise.resolve(true),
+    );
     child.listen();
     host.listen();
     open.push(host, child);
@@ -2577,7 +2582,12 @@ describe("registerHandlers", () => {
       onRequest: (method: string) => requests.push(method),
       onNotification: (method: string) => notifications.push(method),
     } as unknown as MessageConnection;
-    registerHandlers(connection, createHandlers(fakeFactory().factory, RUNTIME), () => undefined);
+    registerHandlers(
+      connection,
+      createHandlers(fakeFactory().factory, RUNTIME),
+      () => undefined,
+      Promise.resolve(true),
+    );
     assert.deepEqual(requests, Object.values(METHODS));
     assert.ok(requests.includes("objects/selectStatement") && requests.includes("query/target"));
     assert.deepEqual(notifications, [EXIT_NOTIFICATION]);

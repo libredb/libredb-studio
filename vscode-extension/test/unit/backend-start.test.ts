@@ -1,22 +1,33 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type Clock, install } from "@sinonjs/fake-timers";
 import { cancelCall } from "@/lib/provider-host/core/console";
 import { forgetEnabledProviders, readEnabledProviders } from "@/lib/db/enabled-providers";
-import { servedEngines } from "@/lib/db/server-catalog";
+import { enabledProviderTypes } from "@/lib/db/factory";
+import { forgetServerCatalog, servedEngines } from "@/lib/db/server-catalog";
 import { forgetHostCore, HostCoreBootOrderError, hostCore } from "@/lib/provider-host/instance";
-import { channelEnabledEngines } from "../../src/backend/channel";
+import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { admitChannelEngines, channelEnabledEngines } from "../../src/backend/channel";
 import type { BackendFactory } from "../../src/backend/handlers";
 import {
   type BackendProcess,
   closeCutLine,
   closeFailedLine,
+  ADMISSION_FAILED_LINE,
   DISCONNECT_CLOSE_MS,
   NO_IPC_CHANNEL,
   startBackend,
 } from "../../src/backend/start";
+import { writePlantedPackages } from "../fakes/planted-package";
 
 const VERSIONS = { ...process.versions, node: "24.21.0", electron: "43.7.7", modules: "148" };
+
+/** An admission step that admits nothing and lets the backend serve, for the cases about the backend's other steps. */
+const ADMITTED = async () => true;
 
 /** A child's process over a fake IPC channel: the host's messages are emitted as message, the child's recorded. */
 class FakeProcess extends EventEmitter implements BackendProcess {
@@ -69,14 +80,14 @@ describe("startBackend", () => {
       once: () => undefined,
       exit: (() => undefined) as unknown as BackendProcess["exit"],
     };
-    assert.throws(() => startBackend(noIpc, fakeFactory(async () => {}).factory, ">=24.0.0"), {
+    assert.throws(() => startBackend(noIpc, fakeFactory(async () => {}).factory, ">=24.0.0", ADMITTED), {
       message: NO_IPC_CHANNEL,
     });
   });
 
   it("answers initialize over the IPC channel with its runtime and its enabled providers", async () => {
     const proc = new FakeProcess();
-    const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0");
+    const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", ADMITTED);
     proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
     await settle();
     assert.deepEqual(proc.sent, [
@@ -95,7 +106,7 @@ describe("startBackend", () => {
 
   it("exits 0 on the exit notification", async () => {
     const proc = new FakeProcess();
-    const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0");
+    const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", ADMITTED);
     proc.emit("message", { jsonrpc: "2.0", method: "exit" });
     await settle();
     assert.deepEqual(proc.exits, [0]);
@@ -124,7 +135,7 @@ describe("startBackend", () => {
       let close = () => {};
       const { factory, clears } = fakeFactory(() => new Promise<void>((resolve) => (close = resolve)));
       const proc = new FakeProcess();
-      startBackend(proc, factory, ">=24.0.0");
+      startBackend(proc, factory, ">=24.0.0", ADMITTED);
       proc.emit("disconnect");
       await clock.tickAsync(100);
       assert.equal(clears(), 1);
@@ -138,7 +149,7 @@ describe("startBackend", () => {
 
     it("exits 0 at 2,000 ms when the close never resolves, with a line saying its connections were not closed", async () => {
       const proc = new FakeProcess();
-      startBackend(proc, fakeFactory(() => new Promise<void>(() => {})).factory, ">=24.0.0");
+      startBackend(proc, fakeFactory(() => new Promise<void>(() => {})).factory, ">=24.0.0", ADMITTED);
       proc.emit("disconnect");
       await clock.tickAsync(DISCONNECT_CLOSE_MS - 1);
       assert.equal(DISCONNECT_CLOSE_MS, 2000);
@@ -155,7 +166,7 @@ describe("startBackend", () => {
     it("logs a close that fails, then exits 0", async () => {
       const failure = new Error("pool hung");
       const proc = new FakeProcess();
-      startBackend(proc, fakeFactory(() => Promise.reject(failure)).factory, ">=24.0.0");
+      startBackend(proc, fakeFactory(() => Promise.reject(failure)).factory, ">=24.0.0", ADMITTED);
       proc.emit("disconnect");
       await clock.tickAsync(0);
       assert.deepEqual(errors, [[closeFailedLine("disconnect"), failure]]);
@@ -191,7 +202,7 @@ describe("on SIGTERM or SIGINT", () => {
       let close = () => {};
       const { factory, clears } = fakeFactory(() => new Promise<void>((resolve) => (close = resolve)));
       const proc = new FakeProcess();
-      const connection = startBackend(proc, factory, ">=24.0.0");
+      const connection = startBackend(proc, factory, ">=24.0.0", ADMITTED);
       proc.emit(signal, signal);
       // A repeated signal, as a terminal's Ctrl+C beside a forwarded one, starts no second close.
       proc.emit(signal, signal);
@@ -208,7 +219,7 @@ describe("on SIGTERM or SIGINT", () => {
     it(`names ${signal} in the line of a close that fails, then exits 0`, async () => {
       const failure = new Error("pool hung");
       const proc = new FakeProcess();
-      const connection = startBackend(proc, fakeFactory(() => Promise.reject(failure)).factory, ">=24.0.0");
+      const connection = startBackend(proc, fakeFactory(() => Promise.reject(failure)).factory, ">=24.0.0", ADMITTED);
       proc.emit(signal, signal);
       await clock.tickAsync(0);
       assert.deepEqual(errors, [[closeFailedLine(signal), failure]]);
@@ -219,7 +230,12 @@ describe("on SIGTERM or SIGINT", () => {
 
     it(`names ${signal} in the line of a close cut at 2,000 ms, then exits 0`, async () => {
       const proc = new FakeProcess();
-      const connection = startBackend(proc, fakeFactory(() => new Promise<void>(() => {})).factory, ">=24.0.0");
+      const connection = startBackend(
+        proc,
+        fakeFactory(() => new Promise<void>(() => {})).factory,
+        ">=24.0.0",
+        ADMITTED,
+      );
       proc.emit(signal, signal);
       await clock.tickAsync(DISCONNECT_CLOSE_MS);
       assert.deepEqual(proc.exits, [0]);
@@ -231,6 +247,112 @@ describe("on SIGTERM or SIGINT", () => {
       connection.dispose();
     });
   }
+});
+
+/** Waits on setImmediate turns until `done` holds, up to `turns` of them, so an I/O step between them can settle. */
+async function until(done: () => boolean, turns = 20_000): Promise<void> {
+  // oxlint-disable-next-line no-await-in-loop -- each turn waits for the one before, on purpose.
+  for (let turn = 0; turn < turns && !done(); turn += 1) await settle(1);
+  assert.ok(done(), `not done within ${turns} turns`);
+}
+
+describe("the backend's admission", () => {
+  // The admission reads the bundled directory's variable and the enabled set refuses a set variable, so both are set
+  // aside here, and every process-wide outcome the admission keeps is forgotten after each case.
+  const saved = {
+    bundled: process.env.LIBREDB_BUNDLED_PROVIDERS_DIR,
+    enabled: process.env.LIBREDB_ENABLED_PROVIDERS,
+  };
+  let scratch: string;
+  const consoleError = console.error;
+  let errors: unknown[][];
+  beforeEach(() => {
+    // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
+    scratch = realpathSync.native(mkdtempSync(join(tmpdir(), "libredb-backend-start-")));
+    delete process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
+    delete process.env.LIBREDB_ENABLED_PROVIDERS;
+    forgetServerCatalog();
+    forgetProvidersDirectory();
+    forgetEnabledProviders();
+    errors = [];
+    console.error = (...args: unknown[]) => {
+      errors.push(args);
+    };
+  });
+  afterEach(() => {
+    console.error = consoleError;
+    forgetServerCatalog();
+    forgetProvidersDirectory();
+    forgetEnabledProviders();
+    rmSync(scratch, { recursive: true, force: true });
+    for (const [key, value] of [
+      ["LIBREDB_BUNDLED_PROVIDERS_DIR", saved.bundled],
+      ["LIBREDB_ENABLED_PROVIDERS", saved.enabled],
+    ] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it("the backend admits its bundled packages before it serves, and serves their engines", async () => {
+    const planted = { name: "acme-start-planted", engine: "acmestartplanted", displayName: "Acme Start Planted" };
+    writePlantedPackages(scratch, [{ ...planted, commitKeyword: "SETTLE" }]);
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const proc = new FakeProcess();
+    const factory = { ...fakeFactory(async () => {}).factory, enabledProviderTypes };
+    const connection = startBackend(proc, factory, ">=24.0.0", async () => {
+      await held;
+      return admitChannelEngines();
+    });
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
+    await settle();
+    // Sent before the admission settled: not answered until it has.
+    assert.deepEqual(proc.sent, []);
+    release();
+    await until(() => proc.sent.length === 1);
+    const [initialized] = proc.sent as { result: { enabledProviders: string[] } }[];
+    assert.ok(initialized?.result.enabledProviders.includes(planted.engine));
+    assert.deepEqual(initialized?.result.enabledProviders, channelEnabledEngines(servedEngines()));
+    proc.emit("message", { jsonrpc: "2.0", id: 2, method: "engines/list", params: {} });
+    await until(() => proc.sent.length === 2);
+    const listed = (proc.sent[1] as { result: { engines: { type: string; label: string }[] } }).result.engines;
+    assert.deepEqual(
+      listed.filter((engine) => engine.type === planted.engine).map(({ type, label }) => ({ type, label })),
+      [{ type: planted.engine, label: planted.displayName }],
+    );
+    assert.deepEqual(proc.exits, []);
+    assert.deepEqual(errors, []);
+    connection.dispose();
+  });
+
+  it("with no bundled directory set, the backend serves the legacy catalog and enables its channel's engines", async () => {
+    assert.equal(await admitChannelEngines(), true);
+    assert.deepEqual([...servedEngines().keys()], [...LEGACY_ENGINES.keys()]);
+    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(LEGACY_ENGINES) });
+  });
+
+  it("an admission that throws exits 1 with a line naming the failure, and answers nothing before it", async () => {
+    const failure = new Error("the lock could not be read");
+    const proc = new FakeProcess();
+    const sentAtExit: number[] = [];
+    const exit = proc.exit.bind(proc);
+    proc.exit = (code: number) => {
+      sentAtExit.push(proc.sent.length);
+      return exit(code);
+    };
+    const connection = startBackend(proc, fakeFactory(async () => {}).factory, ">=24.0.0", () =>
+      Promise.reject(failure),
+    );
+    proc.emit("message", { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: 3 } });
+    await settle();
+    assert.deepEqual(proc.exits, [1]);
+    assert.deepEqual(sentAtExit, [0]);
+    assert.deepEqual(errors, [[ADMISSION_FAILED_LINE, failure]]);
+    assert.equal(ADMISSION_FAILED_LINE, "The LibreDB backend could not admit its bundled provider packages:");
+    connection.dispose();
+  });
 });
 
 describe("the child entry", () => {
@@ -246,7 +368,7 @@ describe("the child entry", () => {
     if (savedEnabled !== undefined) process.env.LIBREDB_ENABLED_PROVIDERS = savedEnabled;
   });
 
-  it("installs the provider host core and sets its enabled set, then starts the backend on its own process, which under Mocha has no IPC channel", async () => {
+  it("installs the provider host core, then starts the backend on its own process, which under Mocha has no IPC channel, so it admits nothing", async () => {
     assert.throws(() => hostCore(), HostCoreBootOrderError);
     assert.deepEqual(readEnabledProviders(), { kind: "every" });
 
@@ -268,6 +390,7 @@ describe("the child entry", () => {
     ]);
     assert.equal(core.cancelCall, cancelCall);
     assert.ok(Object.isFrozen(core));
-    assert.deepEqual(readEnabledProviders(), { kind: "listed", types: channelEnabledEngines(servedEngines()) });
+    // The admission step runs only once the backend has its channel: the enabled set is not set yet.
+    assert.deepEqual(readEnabledProviders(), { kind: "every" });
   });
 });

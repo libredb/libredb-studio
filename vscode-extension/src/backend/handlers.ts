@@ -733,11 +733,19 @@ export function toResponseError(error: unknown, scrub?: ProviderTextScrub): Resp
   });
 }
 
-/** Registers one request handler per METHODS entry and the exit notification on a connection of any transport. */
+/** The answer to a request when the backend's admission did not let it serve; its process has exited already. */
+const NOT_ADMITTED_MESSAGE = "The LibreDB backend did not admit its provider packages.";
+
+/**
+ * Registers one request handler per METHODS entry and the exit notification on a connection of any transport. Every
+ * request waits for `admitted`, the backend's admission (./start.ts), before anything else: answered true, the handler
+ * runs; false, the request is refused with NOT_ADMITTED_MESSAGE.
+ */
 export function registerHandlers(
   connection: MessageConnection,
   handlers: BackendHandlers,
   exit: (code: number) => void,
+  admitted: Promise<boolean>,
 ): void {
   let initialized = false;
   let shuttingDown = false;
@@ -749,6 +757,7 @@ export function registerHandlers(
       const token = args.at(-1) as CancellationToken;
       const params = args.length > 1 ? args[0] : undefined;
       try {
+        if (!(await admitted)) throw new ResponseError(ErrorCodes.InternalError, NOT_ADMITTED_MESSAGE);
         if (shuttingDown) throw refusal(503, "SHUTTING_DOWN", "The LibreDB backend is shutting down.");
         if (!initialized && name !== "initialize") {
           throw new ResponseError(ErrorCodes.ServerNotInitialized, "The LibreDB backend has not been initialized.");
