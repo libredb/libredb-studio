@@ -5,8 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { checkMetadataOnlyColumns, checkMetadataOnlyRows } from "@libredb/provider-sdk/calls";
 import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import { KAFKA_METADATA_ONLY } from "../../src/agent-metadata-read";
 import { KAFKA_OBJECT_KINDS } from "../../src/objects";
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
@@ -85,5 +87,59 @@ describe("the manifest", () => {
         tested: [{ version: "4.3.1", image: { repository: image?.[1] ?? "", digest: image?.[2] ?? "" } }],
       },
     ]);
+  });
+});
+
+describe("the agent read's metadata-only operations", () => {
+  /** The SDK's own form of the manifest's operations. */
+  const operations = engine.safeguards.metadataOnly ?? [];
+
+  /** An answer's columns and positional rows as the host reads them, from a recorded answer's keyed rows. */
+  function held(fields: readonly string[], rows: readonly Record<string, unknown>[]) {
+    const columns = checkMetadataOnlyColumns(operations, [{ columns: fields.map((name) => ({ name })) }]);
+    if (columns.kind === "refused") return { columns: columns.refusals };
+    const cells = checkMetadataOnlyRows(
+      columns.answer,
+      rows.map((row) => fields.map((name) => row[name])),
+    );
+    return { operation: columns.answer.operation, rows: cells.kind === "refused" ? cells.refusals : "read" };
+  }
+
+  test("the agent read's projections are the manifest's metadata-only operations, column for column and kind for kind", () => {
+    expect(Object.entries(KAFKA_METADATA_ONLY).map(([operation, columns]) => ({ operation, columns }))).toEqual(
+      operations.map(({ operation, columns }) => ({ operation, columns })),
+    );
+  });
+
+  test("the recorded agent answers of the 4.3.1 captures fit the manifest's metadata-only operations, null admitted in every column", () => {
+    const capture = (name: string) =>
+      JSON.parse(readFileSync(path.join(PACKAGE, `tests/fixtures/kafka/4.3.1/${name}/boundary.json`), "utf8"));
+    const answered: Array<{ read: string; fields: string[]; rows: Record<string, unknown>[] }> = [];
+    for (const run of capture("agent-boundary").agent as Array<{
+      reads: Array<{ statement: string; answer: { answered?: { fields: string[]; rows: Record<string, unknown>[] } } }>;
+    }>) {
+      for (const { statement, answer } of run.reads) {
+        if (answer.answered === undefined) continue;
+        answered.push({ read: JSON.parse(statement).read, ...answer.answered });
+      }
+    }
+    for (const { check, detail } of capture("mcp-boundary").checks as Array<{
+      check: string;
+      detail: { rows?: Record<string, unknown>[] };
+    }>) {
+      const statement = /^\w+: (\{.*\}) answers$/.exec(check)?.[1];
+      if (statement === undefined || detail.rows === undefined) continue;
+      answered.push({ read: JSON.parse(statement).read, fields: Object.keys(detail.rows[0] ?? {}), rows: detail.rows });
+    }
+    // Ten agent reads (two principals, five reads each) and twelve MCP reads (three principals, four reads each).
+    expect(answered).toHaveLength(22);
+    for (const { read, fields, rows } of answered) {
+      expect(held(fields, rows)).toEqual({ operation: read, rows: "read" });
+    }
+    // A null rack and null offline replicas are among what was held.
+    const cells = answered.flatMap(({ rows }) => rows.flatMap((row) => Object.entries(row)));
+    expect(cells.filter(([, value]) => value === null).map(([column]) => column)).toEqual(
+      expect.arrayContaining(["rack", "offline_replicas"]),
+    );
   });
 });
