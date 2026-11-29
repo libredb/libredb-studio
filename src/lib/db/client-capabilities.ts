@@ -20,6 +20,7 @@ import type {
   AgentWalkScope,
   Calls,
   ContainerLevel,
+  KeyScanShape as DeclaredKeyScanShape,
   KindRowAction as DeclaredRowAction,
   ObjectKind,
   ObjectModel,
@@ -28,7 +29,14 @@ import { QUERY_LANGUAGE_TAB_TYPES } from "@/lib/db/engine-catalog/projection";
 import { quoteTypeId } from "@/lib/db/type-id";
 import { EXPLAIN_FORMATS } from "@/lib/explain";
 import { type EngineRecord, servedEngineRecord } from "./server-catalog";
-import type { ContainerLevels, ContainerLevelSpec, KindRowAction, ObjectKindSpec, ProviderCapabilities } from "./types";
+import type {
+  ContainerLevels,
+  ContainerLevelSpec,
+  KeyScanCapability,
+  KindRowAction,
+  ObjectKindSpec,
+  ProviderCapabilities,
+} from "./types";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -100,6 +108,9 @@ const NOT_OFFERED = Object.freeze({
  *   form, each member written where the model states a value other than the one its absence reads as (an empty list,
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
  *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
+ * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
+ *   It is the one model member the legacy projection does not read back: a legacy walk's shape is its provider's, and
+ *   a legacy record's walk stays on its provider.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
  *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
@@ -107,7 +118,7 @@ const NOT_OFFERED = Object.freeze({
  *   members are composed whatever the tree offer, since the body states one model.
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data, Load
- *   More, blocking claim, implicit commit, key browser, metadata-only reading, agent reading, catalog
+ *   More, blocking claim, implicit commit, metadata-only reading, agent reading, catalog
  *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
  *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
@@ -148,6 +159,7 @@ export function recordCapabilities(
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
 function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<ProviderCapabilities> {
   const { containerPathShapes } = model;
+  const keyScan = model.keyScan ?? null;
   return {
     ...(model.containerLevels.length === 0 ? {} : { containerLevels: capabilityLevels(engine, model.containerLevels) }),
     ...(containerPathShapes === "exact" ? {} : { containerPathShapes }),
@@ -166,7 +178,24 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
     ...(model.maskedNameKinds.length === 0
       ? {}
       : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
+    ...(keyScan === null ? {} : { keyScan: capabilityKeyScan(keyScan) }),
   };
+}
+
+/**
+ * `shape`, an engine's declared key scan shape (clause C-117), in Studio's form: a new frozen `KeyScanCapability` with
+ * every member the shape states, so `keyScanShape` (./types) reads no default for it. The key scan route reads a
+ * package's walk through it too, so the browser's shape and the route's checks are one reading.
+ */
+export function capabilityKeyScan(shape: DeclaredKeyScanShape): KeyScanCapability {
+  return Object.freeze({
+    defaultCount: shape.defaultCount,
+    maxCount: shape.maxCount,
+    separator: shape.separator,
+    cursor: shape.cursor,
+    pattern: shape.pattern,
+    totalScope: shape.totalScope,
+  });
 }
 
 /**

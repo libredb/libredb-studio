@@ -754,6 +754,63 @@ describe("one engine record for every engine", () => {
     expect(others("acmetunnelro")).toEqual({ ...servedRecord("acmetunnelungranted").offers, readOnlyStatements: true });
   });
 
+  test("a package engine offers the key scan exactly where its package offers objects.keyScan", () => {
+    /** A package of the engine `id` that offers objects.keyScan with MQTT's walk shape where `walks`, admitted. */
+    const packageOf = (name: string, id: string, walks: boolean, honours: readonly string[] = []) => {
+      const raw = rawManifest(id);
+      const calls = raw.calls as Record<string, Record<string, unknown>>;
+      (calls.console as Record<string, unknown>).execute = { honours: [...honours] };
+      if (walks) {
+        (calls.objects as Record<string, unknown>).keyScan = "offered";
+        const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
+        engine.objects = {
+          containerLevels: [],
+          containerPathShapes: "exact",
+          containerNameSpelling: null,
+          objectKinds: [],
+          rowActions: [],
+          containersNameKinds: false,
+          tablesNeedContainer: false,
+          tablesAreDerivedGroupings: false,
+          agentWalkScope: null,
+          schemaDiffScope: null,
+          maskedNameKinds: [],
+          keyScan: {
+            defaultCount: 1_000,
+            maxCount: 10_000,
+            separator: "/",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+          },
+        };
+      }
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          packageOf("acme-walk", "acmewalk", true),
+          packageOf("acme-walk-ro", "acmewalkro", true, ["readOnly"]),
+          packageOf("acme-nowalk", "acmenowalk", false),
+          packageOf("acme-nowalk-ro", "acmenowalkro", false, ["readOnly"]),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.keyScan;
+    expect(["acmewalk", "acmewalkro", "acmenowalk", "acmenowalkro"].map(offered)).toEqual([true, true, false, false]);
+    // The member is the only offer the facet changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmewalk").offers, keyScan: false }).toEqual(servedRecord("acmenowalk").offers);
+    expect({ ...servedRecord("acmewalkro").offers, keyScan: false }).toEqual(servedRecord("acmenowalkro").offers);
+    expect(Object.isFrozen(servedRecord("acmewalk").offers)).toBe(true);
+    // Every legacy record offers it, as before: its walk is its provider's.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
   test("a package engine's record holds its manifest's relatives, the entries whose product is not its display name, and a legacy record holds none", () => {
     const raw = rawManifest("acmerelone");
     (raw.engines as Record<string, unknown>[]).push({ ...structuredClone(raw.engines[0]), id: "acmereltwo" });

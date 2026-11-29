@@ -8,11 +8,19 @@ import userEvent from "@testing-library/user-event";
 import { Sidebar } from "@/components/sidebar/Sidebar";
 import { OBJECT_TREE_NOT_OFFERED_SENTENCE, OBJECT_TREE_NOT_OFFERED_TITLE } from "@/components/object-tree/not-offered";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
-import type { DatabaseObject } from "@/lib/db/types";
+import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
+import { servedPackage } from "@/lib/db/server-catalog";
+import type { DatabaseObject, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import { expectNoBundledRows } from "../../helpers/bundled-rows";
 import { renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { PLANTED_CAPABILITY_ENGINES, packageEngineCapabilities } from "../../helpers/package-engine-capabilities";
+import {
+  PLANTED_CAPABILITY_ENGINES,
+  packageEngineCapabilities,
+  plantedCapabilitiesCatalog,
+  plantedRecord,
+} from "../../helpers/package-engine-capabilities";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 
 /**
@@ -48,6 +56,9 @@ function installFetch(): void {
     }
     if (route === "/api/db/objects/counts") return Response.json({ item: { count: 1 } });
     if (route === "/api/db/objects/list" && body.kind === "item") return Response.json(items);
+    if (route === "/api/db/keys/scan") {
+      return Response.json({ keys: ["plant/a"], cursor: "0", types: { "plant/a": "retained" }, total: 0 });
+    }
     return Response.json({ error: `no answer for ${route}` }, { status: 500 });
   }) as never;
 }
@@ -62,9 +73,12 @@ function connectionOf(type: string): DatabaseConnection {
   };
 }
 
-/** The sidebar with `connection` active and its composed capabilities as the metadata. */
-function renderSidebar(connection: DatabaseConnection) {
-  const metadata: ProviderMetadata = { capabilities: packageEngineCapabilities(connection.type) };
+/** The sidebar with `connection` active and `capabilities`, its composed ones unless given, as the metadata. */
+function renderSidebar(
+  connection: DatabaseConnection,
+  capabilities: ProviderCapabilities = packageEngineCapabilities(connection.type),
+) {
+  const metadata: ProviderMetadata = { capabilities };
   return render(
     <Sidebar
       connections={[connection]}
@@ -135,5 +149,68 @@ describe("a provider package's engine in the sidebar", () => {
       expect(screen.queryByRole("tree", { name: "Database objects" })).toBeNull();
       cleanup();
     }
+  });
+
+  test("a package engine whose declaration states a key scan opens the Keys panel", async () => {
+    installFetch();
+    const connection = connectionOf(PLAIN);
+    // What provider-meta composes for an engine whose package offers the tree and the key scan, and whose model states
+    // one kind only the key browser enumerates, after the browser's JSON round trip.
+    const planted = plantedRecord(plantedCapabilitiesCatalog(), PLAIN);
+    const declared = servedPackage(planted).session.calls;
+    const calls: Calls = { ...declared, objects: { ...declared.objects, tree: "offered", keyScan: "offered" } };
+    const model: ObjectModel = {
+      containerLevels: [],
+      containerPathShapes: "exact",
+      containerNameSpelling: null,
+      objectKinds: [
+        {
+          id: "entry",
+          role: "config",
+          label: "Acme entry",
+          labelPlural: "Acme entries",
+          hasSource: false,
+          sourceLanguage: null,
+          hasColumns: false,
+          acceptsSourceEdits: false,
+          childKinds: [],
+          attachedTo: null,
+          acceptsRowWrites: false,
+          enumeratedBy: "key-browser",
+          countIsListing: false,
+          machineNames: null,
+          group: null,
+        },
+      ],
+      rowActions: [],
+      containersNameKinds: false,
+      tablesNeedContainer: false,
+      tablesAreDerivedGroupings: false,
+      agentWalkScope: null,
+      schemaDiffScope: null,
+      maskedNameKinds: [],
+      keyScan: {
+        defaultCount: 25,
+        maxCount: 50,
+        separator: "/",
+        cursor: "decimal",
+        pattern: "prefix",
+        totalScope: "none",
+      },
+    };
+    const capabilities = JSON.parse(JSON.stringify(recordCapabilities(planted, model, calls))) as ProviderCapabilities;
+    renderSidebar(connection, capabilities);
+
+    // An engine that enumerates nothing opens on its Keys panel, which walks the planted connection's key space.
+    expect(await screen.findByTestId("key-browser")).toBeTruthy();
+    // The page is drawn in the key browser, its key grouped under its separator.
+    await waitFor(() => expect(within(screen.getByTestId("key-browser")).getByTitle("plant/*")).toBeTruthy());
+    const walks = requests.filter(({ route }) => route === "/api/db/keys/scan");
+    expect(walks.length).toBeGreaterThan(0);
+    for (const { body } of walks) {
+      expect((body.connection as DatabaseConnection | undefined)?.id).toBe(connection.id);
+      expect(body.count).toBe(25);
+    }
+    expect(requests.filter(({ route }) => route.startsWith("/api/db/objects/"))).toEqual([]);
   });
 });

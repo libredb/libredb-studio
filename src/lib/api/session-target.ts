@@ -689,22 +689,22 @@ function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
 }
 
 /** A read of an object facet a raised value is named by: the read of the session's member that raised it. */
-export type ObjectRead = "tree read" | "source read";
+export type ObjectRead = "tree read" | "source read" | "key scan";
 
 /**
- * `target` with each function its session holds, the tree read where the session offers `objects.tree` and the source
- * read where it offers `objects.source`, recording in `raised` each value it threw or rejected with by the read of the
- * member that raised it, passed on as the same value, so a caller answers by the record only what the session's own
- * calls raised, and the object routes as the read that raised it. The session handed on holds exactly the members
- * `target`'s session holds, so a function is present exactly where the session offers its call, as `ObjectsSession`
- * states.
+ * `target` with each function its session holds, the tree read where the session offers `objects.tree`, the source read
+ * where it offers `objects.source` and the key scan where it offers `objects.keyScan`, recording in `raised` each value
+ * it threw or rejected with by the read of the member that raised it, passed on as the same value, so a caller answers
+ * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
+ * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
+ * offers its call, as `ObjectsSession` states.
  */
 export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
   target: Target,
   raised: Map<unknown, ObjectRead>,
 ): Target {
   const { session } = target;
-  const { tree, source } = session;
+  const { tree, source, keyScan } = session;
   const recorded =
     <Request, Answer>(call: (request: Request, ctx: CallContext) => Promise<Answer>, read: ObjectRead) =>
     async (request: Request, ctx: CallContext): Promise<Answer> => {
@@ -722,6 +722,7 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
       ...(session.objectModel === undefined ? {} : { objectModel: session.objectModel }),
       ...(tree === undefined ? {} : { tree: recorded(tree, "tree read") }),
       ...(source === undefined ? {} : { source: recorded(source, "source read") }),
+      ...(keyScan === undefined ? {} : { keyScan: recorded(keyScan, "key scan") }),
     },
   };
 }

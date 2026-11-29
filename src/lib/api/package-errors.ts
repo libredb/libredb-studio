@@ -12,30 +12,29 @@
  * It is logged once under the route, its words through core's scrub of the connection, on both grants. An open that
  * fails sent no statement, so it is answered marked not-sent, as the error of the kind it raised or else as a
  * `ConnectionError`: in Studio's sentence naming its code where no register row grants the engine its own words
- * (docs/providers/CONTRACT.md, clause M-84), in the error's own words through core's scrub where one does, its
- * record's `grants.ownWords` `"scrubbed"`, and in the package-defect words below for a refusal of what the package's
- * open answered. An execute that fails may have run, so it is answered in Studio's sentence where no row grants the
- * words, and through core's scrub where one does, as the error of the kind it raised or else as raised; a tree read, a
- * source read, a health read, a panel read, a pool statistics read, a maintenance run, a maintenance preview, a cancel
- * and a transaction call that fail are answered as an execute is. A statement sent on a read-only statement session
- * that fails is a statement failure: the error of the kind it raised, or else a `QueryError` in the same words
+ * (docs/providers/CONTRACT.md, clause M-84), in the error's own words through core's scrub where one does, its record's
+ * `grants.ownWords` `"scrubbed"`, and in the package-defect words below for a refusal of what the package's open
+ * answered. An execute that fails may have run, so it is answered in Studio's sentence where no row grants the words,
+ * and through core's scrub where one does, as the error of the kind it raised or else as raised; a tree read, a source
+ * read, a key scan, a health read, a panel read, a pool statistics read, a maintenance run, a maintenance preview, a
+ * cancel and a transaction call that fail are answered as an execute is. A statement sent on a read-only statement
+ * session that fails is a statement failure: the error of the kind it raised, or else a `QueryError` in the same words
  * (`packageStatementFailure`).
  *
  * A value the host core builds about a package's answer it cannot read, a `HostDefectError` with a refusal of a rule
  * `REFUSAL_AUTHOR` names the package's, is the package's defect: on both grants it is answered and logged in Studio's
  * words under `PACKAGE_DEFECT_PREFIX`, where the accessor's message names Studio, as a not-sent `ConnectionError` for
  * an open and a plain `Error` for any other call, a tree, source, panel, pool statistics, health, maintenance run,
- * maintenance preview, cancel, end of scope or transaction answer the core refused (`checkTreeAnswer`,
- * `checkSourceAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`, `checkMaintenanceRunAnswer`,
- * `checkMaintenancePreviewAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`, `checkTransactionAnswer`,
- * `checkTransactionStatement`) included; an end of scope's under the call whose run it ended. Its one log line names
- * each rule and pointer, and the words of each close that failed after the refused answer, through core's scrub
- * (`loggedDefect`). The client is answered each rule and
- * pointer where a register row grants the package's words, each refusal's sentence through core's scrub, since its
- * pointer and the key it names may hold a key the package chose, and each rule alone where none does
- * (`packageDefectAnswer`). A `HostDefectError` whose refusals are
- * each about Studio's own request is Studio's defect, and is answered as Studio's own internal error. A legacy record's
- * provider is Studio's own code, so its failure is answered as raised.
+ * maintenance preview, cancel, end of scope, transaction or key scan answer the core refused (`checkTreeAnswer`,
+ * `checkSourceAnswer`, `checkKeyScanAnswer`, `checkPanelAnswer`, `checkPoolStatsAnswer`, `checkHealthAnswer`,
+ * `checkMaintenanceRunAnswer`, `checkMaintenancePreviewAnswer`, `checkCancelAnswer`, `checkEndScopeAnswer`,
+ * `checkTransactionAnswer`, `checkTransactionStatement`) included; an end of scope's under the call whose run it ended.
+ * Its one log line names each rule and pointer, and the words of each close that failed after the refused answer,
+ * through core's scrub (`loggedDefect`). The client is answered each rule and pointer where a register row grants the
+ * package's words, each refusal's sentence through core's scrub, since its pointer and the key it names may hold a key
+ * the package chose, and each rule alone where none does (`packageDefectAnswer`). A `HostDefectError` whose refusals
+ * are each about Studio's own request is Studio's defect, and is answered as Studio's own internal error. A legacy
+ * record's provider is Studio's own code, so its failure is answered as raised.
  *
  * Every failure `packageFailureAnswer` answers as the package's (`isPackageFailure`) it logs, once; the query route and
  * the Test Connection route (through `testConnection`'s `failure`, src/lib/api/test-connection.ts), which render the
@@ -349,6 +348,7 @@ export type PackageCall =
   | "execute"
   | "tree read"
   | "source read"
+  | "key scan"
   | "health"
   | "panel read"
   | "pool statistics read"
@@ -370,7 +370,7 @@ export type PackageCall =
  * code where they are `"code-only"` or the value is no `Error` and has no words. Any other execute's is the error as
  * raised where the words are `"scrubbed"`, answered through core's scrub by the route, and a plain `Error` with
  * Studio's sentence, kind internal and outcome unknown, where they are `"code-only"`, since the statement may have
- * run. A tree read's, a source read's, a health read's, a panel read's, a pool statistics read's,
+ * run. A tree read's, a source read's, a key scan's, a health read's, a panel read's, a pool statistics read's,
  * a maintenance run's, a maintenance preview's, a cancel's and a transaction call's are answered as an execute's.
  * `call` is the noun Studio's sentence and the log line name the call by.
  */
