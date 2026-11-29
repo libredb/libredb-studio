@@ -755,13 +755,13 @@ describe("one engine record for every engine", () => {
   });
 
   test("a package engine offers the key scan exactly where its package offers objects.keyScan", () => {
-    /** A package of the engine `id` that offers objects.keyScan with a decimal-cursor prefix walk where `walks`, admitted. */
+    /** A package of the engine `id` that offers objects.tree and objects.keyScan with a decimal-cursor prefix walk where `walks`, admitted. */
     const packageOf = (name: string, id: string, walks: boolean, honours: readonly string[] = []) => {
       const raw = rawManifest(id);
       const calls = raw.calls as Record<string, Record<string, unknown>>;
       (calls.console as Record<string, unknown>).execute = { honours: [...honours] };
       if (walks) {
-        (calls.objects as Record<string, unknown>).keyScan = "offered";
+        Object.assign(calls.objects as Record<string, unknown>, { tree: "offered", keyScan: "offered" });
         const engine = (raw.engines as Record<string, unknown>[])[0] as Record<string, unknown>;
         engine.objects = {
           containerLevels: [],

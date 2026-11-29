@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "c22ae1bac42e45e0df2b0f99f9d743231d0fb5c9212d04ab48fbb2873c5bac6f";
+export const MANIFEST_SCHEMA_SHA256 = "653d1b93bfc77173e8f7e15e793e293b2c882c8350bcaab1f59b8891fdbb559a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -92,7 +92,7 @@ export interface ConsoleCalls {
   readonly transaction: FacetOffer;
 }
 
-/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. */
+/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states, offered only beside tree; added after M-8's amendment, so a package that leaves it out offers no key scan. */
 export interface ObjectsCalls {
   readonly tree: FacetOffer;
   readonly source: FacetOffer;

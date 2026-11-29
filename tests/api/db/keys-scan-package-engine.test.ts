@@ -90,12 +90,12 @@ const WALK_MODEL: ObjectModel = {
   keyScan: SHAPE,
 };
 
-/** A package offering the key scan, granted no words; one granted its words; one offering only the tree. */
+/** A package offering the tree and the key scan, granted no words; one granted its words; one offering only the tree. */
 const WALK = "acmewalkroute";
 const WORDS = "acmewalkwords";
 const TREE = "acmewalktree";
 const walking = {
-  offered: ["objects.keyScan"],
+  offered: ["objects.tree", "objects.keyScan"],
   edit: (engine: Record<string, unknown>) => (engine.objects = structuredClone(WALK_MODEL) as never),
 };
 const providers = scratchDirectory("studio-keys-scan-package-");

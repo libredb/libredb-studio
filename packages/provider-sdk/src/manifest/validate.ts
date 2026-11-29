@@ -147,6 +147,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-missing",
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
+  "key-scan-without-tree",
   "request-member-duplicate",
 ] as const);
 
@@ -1421,7 +1422,8 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * engine where the package offers objects.tree, objects.source or objects.keyScan, since each is read only through it,
  * no kind with source where the package does not offer objects.source, since an engine's source is read only through
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
- * and an absent offer as not-offered (M-8's amendment), and no maintenance spec kind or catalog capture kind word in an
+ * and an absent offer as not-offered (M-8's amendment), objects.keyScan offered only beside objects.tree, since
+ * Studio draws the Keys panel only beside the object tree, and no maintenance spec kind or catalog capture kind word in an
  * engine that states no model, since no model states that kind.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
@@ -1431,6 +1433,9 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       refusals.push(schemaRefusal("env-proxy-variable", `/runtime/env/${index}/name`));
     }
   });
+  if (manifest.calls.objects.keyScan === "offered" && manifest.calls.objects.tree !== "offered") {
+    refusals.push(schemaRefusal("key-scan-without-tree", "/calls/objects/keyScan"));
+  }
   const declared = new Set<string>();
   const covered = new Set(manifest.compatibility.map((entry) => entry.engine));
   manifest.engines.forEach((engine, index) => {
@@ -1762,6 +1767,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
     case "key-scan-count-inverted":
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
+    case "key-scan-without-tree":
+      return `The key scan offer at ${at} stands beside no objects.tree offer, and the key scan is read only beside the object tree.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
   }

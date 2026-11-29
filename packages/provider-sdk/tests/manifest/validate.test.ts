@@ -5644,6 +5644,7 @@ describe("the object model", () => {
     });
     const walked = (change: (m: Json) => void = () => {}) =>
       manifest((m) => {
+        m.calls.objects.tree = "offered";
         m.calls.objects.keyScan = "offered";
         m.engines[0].objects = { ...objectModel(), keyScan: shape() };
         change(m);
@@ -5655,9 +5656,14 @@ describe("the object model", () => {
     expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([]);
     expect(refusalsFor(walked())).toEqual([]);
     // The offer needs a model, and the model needs the shape.
-    expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "offered")))).toEqual([
-      refusal("object-model-missing", "/engines/0"),
-    ]);
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.calls.objects.tree = "offered";
+          m.calls.objects.keyScan = "offered";
+        }),
+      ),
+    ).toEqual([refusal("object-model-missing", "/engines/0")]);
     expect(refusalsFor(walked((m) => (objectsOf(m).keyScan = null)))).toEqual([
       refusal("object-key-scan-missing", SHAPE),
     ]);
@@ -5706,6 +5712,32 @@ describe("the object model", () => {
     );
     expect(refusalSentence(refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`))).toBe(
       `The key scan's default count at ${SHAPE}/defaultCount is above its maxCount, so no reader could ask for the default page.`,
+    );
+  });
+
+  test("objects.keyScan is offered only beside objects.tree, and refused at its pointer where the tree is not", () => {
+    // The Keys panel is drawn beside the object tree, so a walk offered without the tree would reach no reader.
+    const walking = (tree: string) =>
+      manifest((m) => {
+        m.calls.objects.tree = tree;
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = {
+          ...objectModel(),
+          keyScan: {
+            defaultCount: 10,
+            maxCount: 10,
+            separator: "/",
+            cursor: "decimal",
+            pattern: "prefix",
+            totalScope: "none",
+          },
+        };
+      });
+
+    expect(refusalsFor(walking("not-offered"))).toEqual([refusal("key-scan-without-tree", "/calls/objects/keyScan")]);
+    expect(refusalsFor(walking("offered"))).toEqual([]);
+    expect(refusalSentence(refusal("key-scan-without-tree", "/calls/objects/keyScan"))).toBe(
+      "The key scan offer at /calls/objects/keyScan stands beside no objects.tree offer, and the key scan is read only beside the object tree.",
     );
   });
 

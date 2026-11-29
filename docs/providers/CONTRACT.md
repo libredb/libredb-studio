@@ -1289,7 +1289,7 @@ Text a declaration states reaches the browser as declared, and words a package a
 
 `objects.keyScan` pages a walk of an engine's key space under the shape its object model states (`objects.keyScan`), answering keys, a short descriptor of each, a cursor and, where the engine can say so, a skipped count with its reason and what it cannot establish about the walk's completeness.
 Core calls it only with a cursor in the declared spelling, a pattern every answered key begins with and a count from 1 to the declared `maxCount`, and checks each page with `checkKeyScanAnswer` before it is answered.
-A package that offers it states a shape for every engine, and an engine whose package does not offer it states none.
+A package that offers it also offers `objects.tree` and states a shape for every engine, and an engine whose package does not offer it states none.
 
 ## Not yet in this contract
 
