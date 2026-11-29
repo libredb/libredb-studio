@@ -13,7 +13,9 @@
  *
  * A provider package's engine granted a tunnel is opened through it as a legacy engine is: core decides the tunnel,
  * dials it through the pool, hands the package the local end and the far end, keys the session by the tunnel's route,
- * releases a tunnel whose session did not open and closes it with the session. The SSH tunnel module is stood in for
+ * releases a tunnel whose session did not open and closes it with the session. Its dial through the egress service at
+ * the local forward meets DB_HTTP_BLOCK_PRIVATE_HOSTS exactly as a tunnelled NETCONF record's dial does, the local end
+ * being a TCP listener on 127.0.0.1, the same step on every platform. The SSH tunnel module is stood in for
  * the whole file, recording each call the factory makes into the pool; the census above never reaches it, since
  * `createDatabaseProvider` opens no tunnel. The planted packages are written into a scratch providers directory and
  * admitted by Studio's boot admission (tests/helpers/package-session-fixture.ts); every order is set by a promise a
@@ -21,19 +23,21 @@
  */
 // oxlint-disable no-await-in-loop -- each opener runs after the one before, so its dials are read after each.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import { randomUUID } from "node:crypto";
-import { createServer, type Server } from "node:net";
-import type { OpenContext } from "@libredb/provider-sdk/calls";
+import { randomBytes, randomUUID } from "node:crypto";
+import { type AddressInfo, connect, createServer, type LookupFunction, type Server, type Socket } from "node:net";
+import type { OpenContext, SocketEgress } from "@libredb/provider-sdk/calls";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
+import { BLOCKED_HOST } from "@/lib/db/http/egress-policy";
 import {
   clearProviderCache,
   createDatabaseProvider,
   evictIdleProviders,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
+  getOrCreateProvider,
   getOrCreateReadOnlyMetadataSession,
   getOrCreateReadOnlyStatementSession,
   removeProvider,
@@ -45,6 +49,7 @@ import { installHostCore } from "@/lib/provider-host/instance";
 import { TUNNEL_FAR_END, type DatabaseType, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { withEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
@@ -425,5 +430,98 @@ describe("a provider package engine's SSH tunnel (docs/providers/CONTRACT.md, cl
     const withdrawn = nextLocalPort - 1;
     expect(events).toEqual([`dial ${withdrawn}`, "session close", `release ${withdrawn}`]);
     await clearProviderCache();
+  });
+
+  test("a tunnelled package's dial through the egress service meets the egress rule at the local forward exactly as a tunnelled legacy socket dialer's", async () => {
+    await clearProviderCache();
+    const engine = engines.get(TUNNELLED) as EngineRecord;
+    // A TCP listener on 127.0.0.1 standing in for the tunnel's local forward, counting every connection it accepts.
+    let accepted = 0;
+    const accepting = createServer((socket) => {
+      accepted += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => accepting.listen(0, "127.0.0.1", resolve));
+    const forward = (accepting.address() as AddressInfo).port;
+
+    /**
+     * Hooks whose open dials `ctx.connection`'s host and port as a conforming package does: `net.connect` with the
+     * lookup the context's egress service answers for the host, rejecting with the service's refusal where it throws
+     * for a literal, or with the socket's error.
+     */
+    const dialling = () =>
+      setHooks(TUNNELLED, {
+        open: (ctx: unknown) => {
+          const { connection, socketEgress } = ctx as OpenContext;
+          return new Promise((resolve, reject) => {
+            let lookup: LookupFunction;
+            try {
+              lookup = (socketEgress as SocketEgress).lookup(connection.host as string);
+            } catch (refusal) {
+              reject(refusal);
+              return;
+            }
+            const socket = connect({ host: connection.host as string, port: connection.port as number, lookup });
+            socket.once("error", reject);
+            socket.once("connect", () => resolve({ handle: { socket } }));
+          });
+        },
+        close: (handle: unknown) => {
+          (handle as { socket: Socket }).socket.destroy();
+          return Promise.resolve();
+        },
+      });
+    /** A NETCONF record, a legacy socket dialer that takes a tunnel, at `db.internal:5432` with its tunnel on. */
+    const legacy = () =>
+      ({
+        ...tunnelledConnection("netconf"),
+        user: "reader",
+        // A pin readPin accepts: SHA256 and the unpadded base64 of 32 bytes, generated per run.
+        hostKeyFingerprint: `SHA256:${randomBytes(32).toString("base64").replace(/=+$/, "")}`,
+      }) as unknown as DatabaseConnection;
+    /** What `open` settled with, the stood-in tunnel's local end being the listener. */
+    const throughForward = async (open: () => Promise<unknown>) => {
+      reset();
+      nextLocalPort = forward;
+      const settled = await open().then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(dials).toHaveLength(1);
+      expect([dials[0]?.host, dials[0]?.port]).toEqual(["db.internal", 5432]);
+      return settled;
+    };
+
+    try {
+      // Flag on: both dials are refused at the local forward with core's sentence, not-sent, and nothing reaches it.
+      await withEgressFlag("true", async () => {
+        dialling();
+        const packaged = await throughForward(() =>
+          getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN),
+        );
+        const legacyRefusal = await throughForward(() => getOrCreateProvider(legacy()));
+        for (const refusal of [packaged, legacyRefusal]) {
+          expect(refusal).toBeInstanceOf(DatabaseConfigError);
+          expect((refusal as Error).message).toBe(BLOCKED_HOST);
+          expect(errorOutcome(refusal)).toBe("not-sent");
+        }
+        expect(accepted).toBe(0);
+      });
+
+      // Flag unset: both dials reach the local forward, so each is let through as the other is.
+      await withEgressFlag(undefined, async () => {
+        dialling();
+        expect(
+          await throughForward(() => getOrCreateEditorSession(tunnelledConnection(TUNNELLED), engine, ADMIN)),
+        ).toBeNull();
+        expect(accepted).toBe(1);
+        // The listener is no SSH server, so the legacy dialer's handshake fails after its socket connected.
+        expect(await throughForward(() => getOrCreateProvider(legacy()))).not.toBeInstanceOf(DatabaseConfigError);
+        expect(accepted).toBe(2);
+      });
+    } finally {
+      await clearProviderCache();
+      await new Promise<void>((resolve, reject) => accepting.close((error) => (error ? reject(error) : resolve())));
+    }
   });
 });

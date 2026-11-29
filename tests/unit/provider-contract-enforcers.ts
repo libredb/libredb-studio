@@ -3723,6 +3723,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/security/provider-tunnel-decisions.test.ts": [
         "a package engine's tunnel is opened, keyed, released and closed by core as a legacy engine's is",
+        "a tunnelled package's dial through the egress service meets the egress rule at the local forward exactly as a tunnelled legacy socket dialer's",
       ],
     },
   },
