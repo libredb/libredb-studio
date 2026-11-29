@@ -977,7 +977,7 @@ Today two launchers set it: `scripts/next-with-seed-assets.mjs`, which writes a 
 The packaged channels do not set it yet, so their servers read no bundled providers directory.
 In a checkout, a `LIBREDB_BUNDLED_PROVIDERS_DIR` set in the shell or in a `.env` file Next.js loads stops `bun dev` and `bun start` with exit 1, naming where it is set, and `bun dev` and `bun start` need Bun on PATH to write the directory.
 At boot the bundled directory's packages are admitted before the operator's (`LIBREDB_PROVIDERS_DIR`), each directory's in package-name order, under the same admission and catalog rules.
-A package of the operator's directory that serves an engine a bundled package serves is refused as `PROVIDER_ID_COLLISION`, naming the bundled package, so an operator cannot replace a shipped engine by name.
+A package of the operator's directory that serves an engine a bundled package serves, or that has a bundled package's name, is refused as `PROVIDER_ID_COLLISION`, naming the bundled package, so an operator cannot replace a shipped engine or package.
 A bundled directory that is set but missing, or whose lock cannot be read, stops the boot with exit 1 and a line naming the bundled lock.
 
 ### Launcher provenance check

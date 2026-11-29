@@ -1363,6 +1363,7 @@ describe("what admission carries and reaches", () => {
     expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toEqual([
       "bundled-engine",
       "bundled-package",
+      "bundled-package-name",
       "shared-engine",
       "registered-engine",
       "registered-package",

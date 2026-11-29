@@ -92,6 +92,7 @@ export const PROVIDER_REFUSAL_RULES = Object.freeze({
   PROVIDER_ID_COLLISION: Object.freeze([
     "bundled-engine",
     "bundled-package",
+    "bundled-package-name",
     "shared-engine",
     "registered-engine",
     "registered-package",
@@ -141,7 +142,8 @@ export interface PackageRefusal {
   readonly errno?: string;
   /**
    * For `shared-engine`: every other entry that serves one of this entry's engine ids, by name and version; for
-   * `bundled-package`: every package of Studio's bundled providers directory that does.
+   * `bundled-package`: every package of Studio's bundled providers directory that does; for `bundled-package-name`: the
+   * package of Studio's bundled providers directory that has this entry's name.
    */
   readonly others?: readonly PackageName[];
   /** For `PROVIDER_SCHEMA_INVALID`: the JSON pointer into the manifest of the first refusal, `""` its top level. */
@@ -172,6 +174,7 @@ export interface LockRefusal {
 const PACKAGE_SENTENCES: Readonly<Record<string, string>> = {
   "bundled-engine": "it serves an engine id Studio's bundled catalog serves",
   "bundled-package": "it serves an engine id a package of Studio's bundled providers directory serves",
+  "bundled-package-name": "a package of its name is in Studio's bundled providers directory",
   "shared-engine": "it serves an engine id another entry of the lock serves too",
   "registered-engine": "it serves an engine id a package admitted earlier in this process serves",
   "registered-package": "a package of its name was admitted earlier in this process",
@@ -219,12 +222,14 @@ export function bundledEngineRefusal(pkg: PackageName): PackageRefusal {
 
 /**
  * The refusal of a package that serves an engine id `others` serve too: `shared-engine` when they are other entries of
- * its lock, `bundled-package` when they are packages of Studio's bundled providers directory.
+ * its lock, `bundled-package` when they are packages of Studio's bundled providers directory; or, as
+ * `bundled-package-name`, of a package that has the name of `others`, the package of Studio's bundled providers
+ * directory of that name.
  */
 export function sharedEngineRefusal(
   pkg: PackageName,
   others: readonly PackageName[],
-  rule: "shared-engine" | "bundled-package" = "shared-engine",
+  rule: "shared-engine" | "bundled-package" | "bundled-package-name" = "shared-engine",
 ): PackageRefusal {
   const named = others.map((other) => `${other.name} ${other.version}`).join(", ");
   return Object.freeze({

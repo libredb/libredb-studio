@@ -3252,6 +3252,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an entry serving an engine id the bundled catalog serves is refused as PROVIDER_ID_COLLISION",
         "two entries serving one engine id are both refused as PROVIDER_ID_COLLISION, each naming the other, before any of their files is read",
         "an entry serving an engine id a package of the bundled providers directory serves is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read",
+        "an entry with the name of a package of the bundled providers directory is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read",
       ],
     },
   },

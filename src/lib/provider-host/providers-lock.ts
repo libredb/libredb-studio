@@ -12,10 +12,11 @@
  * package or one refusal, the first of, in this order:
  *
  * 1. `PROVIDER_ID_COLLISION`, read from the lock alone before any file of the package is read: `bundled-engine` when an
- *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `bundled-package` when a package of
- *    Studio's bundled providers directory serves one (`bundled`, the packages its lock names, verified or refused,
- *    naming each), else `shared-engine` when another entry serves one of its engine ids, every claimant refused and
- *    naming the others;
+ *    engine id is one Studio's bundled catalog serves (`isDatabaseType`), else `bundled-package-name` when a package of
+ *    Studio's bundled providers directory (`bundled`, the packages its lock names, verified or refused) has its name,
+ *    naming it, so no two admitted packages share a name and a set rule's conflict names only the package that broke
+ *    it, else `bundled-package` when a package of that directory serves one of its engine ids, naming each, else
+ *    `shared-engine` when another entry serves one of its engine ids, every claimant refused and naming the others;
  * 2. the directory `<name>/<version>/`, resolved inside the providers directory by real path (`resolveArtifactDirectory`);
  * 3. the walk of its files (`walkArtifact`);
  * 4. the digest of its files and its entry's import record against the lock's (`digest-differs`);
@@ -119,6 +120,11 @@ function collisions(entries: readonly LockEntry[], bundled: readonly BundledPack
   for (const entry of entries) {
     if (entry.engines.some((id) => isDatabaseType(id))) {
       found.set(entry.name, bundledEngineRefusal(entry));
+      continue;
+    }
+    const sameName = bundled.filter((pkg) => pkg.name === entry.name);
+    if (sameName.length > 0) {
+      found.set(entry.name, sharedEngineRefusal(entry, sameName, "bundled-package-name"));
       continue;
     }
     const taken = bundled.filter((pkg) => pkg.engines.some((id) => entry.engines.includes(id))).sort(byName);

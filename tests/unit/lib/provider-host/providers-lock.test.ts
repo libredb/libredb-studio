@@ -579,7 +579,7 @@ describe("an engine id a package of the bundled providers directory serves has t
     if (!bundledRead.read) throw new Error(bundledRead.refusal.sentence);
 
     // The operator's directory: no directory is written for an entry that takes a bundled package's engine, so a read
-    // of its files would refuse it as PROVIDER_PATH_OUTSIDE; the collision comes first.
+    // of its files would refuse it as PROVIDER_DIGEST_MISMATCH (artifact-missing); the collision comes first.
     const providers = freshProviders();
     const free = fixture("acme-free");
     writeArtifact(providers, free);
@@ -617,6 +617,33 @@ describe("an engine id a package of the bundled providers directory serves has t
       "PROVIDER_ID_COLLISION: acme-taker 1.0.0: it serves an engine id a package of Studio's bundled providers directory serves: acme-bundled-kept 1.0.0",
     );
     expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toContain("bundled-package");
+  });
+
+  test("an entry with the name of a package of the bundled providers directory is refused as PROVIDER_ID_COLLISION, naming that package, before any of its files is read", () => {
+    // The bundled directory holds acme-named for its own engine; the operator's entry of that name serves another
+    // engine, so no engine collides and only the name does. Its directory is not written, so a read of its files would
+    // refuse it as PROVIDER_DIGEST_MISMATCH (artifact-missing); the collision comes first.
+    const bundledDirectory = freshProviders();
+    const named = fixture("acme-named", ["acmenamedbundled"]);
+    writeArtifact(bundledDirectory, named);
+    writeLock(bundledDirectory, [lockEntryOf(bundledDirectory, named)]);
+    const bundledRead = readProvidersLock(bundledDirectory, []);
+    if (!bundledRead.read) throw new Error(bundledRead.refusal.sentence);
+
+    const providers = freshProviders();
+    writeLock(providers, [{ ...entry("acme-named", ["acmenamedoperator"]), version: "2.0.0" }]);
+    const read = readProvidersLock(providers, bundledRead.packages);
+    if (!read.read) throw new Error(read.refusal.sentence);
+    const [taker] = read.packages;
+    expect(taker?.verified === false && [taker.refusal.code, taker.refusal.rule, taker.refusal.others]).toEqual([
+      "PROVIDER_ID_COLLISION",
+      "bundled-package-name",
+      [{ name: "acme-named", version: "1.0.0" }],
+    ]);
+    expect(taker?.verified === false && taker.refusal.sentence).toBe(
+      "PROVIDER_ID_COLLISION: acme-named 2.0.0: a package of its name is in Studio's bundled providers directory: acme-named 1.0.0",
+    );
+    expect(PROVIDER_REFUSAL_RULES.PROVIDER_ID_COLLISION).toContain("bundled-package-name");
   });
 });
 

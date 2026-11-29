@@ -1158,7 +1158,7 @@ A `package.json` or manifest that cannot be read, or whose `engines` or `runtime
 
 ### C-95 (normative): A package serves no engine Studio already serves
 
-A package that serves an engine id Studio's bundled catalog or a package of Studio's bundled providers directory serves is refused as `PROVIDER_ID_COLLISION`, so a package never takes over a shipped engine.
+A package that serves an engine id Studio's bundled catalog or a package of Studio's bundled providers directory serves, or that has the name of a package of that directory, is refused as `PROVIDER_ID_COLLISION`, so a package never takes over a shipped engine.
 Two packages that serve one engine id are both refused as `PROVIDER_ID_COLLISION`, each naming the others by name and version, so the lock's order decides nothing.
 Both are read from the lock alone, before any file of the package is read.
 

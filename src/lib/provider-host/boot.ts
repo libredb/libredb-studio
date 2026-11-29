@@ -28,8 +28,9 @@
  *
  * `bootAdmission(directories, deadlineMs, register, moduleMcpTools)` reads the bundled lock first (`readProvidersLock`,
  * with no bundled package), then the operator's with the packages the bundled lock names, verified or refused, so an
- * operator package serving one of their engines is refused as `PROVIDER_ID_COLLISION` (`bundled-package`) before any of
- * its files is read; a lock refused as a whole answers its refusal and which directory's lock it is, and the other lock
+ * operator package that has one of their names (`bundled-package-name`) or serves one of their engines
+ * (`bundled-package`) is refused as `PROVIDER_ID_COLLISION` before any of its files is read, and no two admitted
+ * packages share a name; a lock refused as a whole answers its refusal and which directory's lock it is, and the other lock
  * is not read after it. It logs each package a lock refused, and, when at least one package passed its lock, records
  * the directory of each such package of both directories for the uncaught-exception line (./package-directories, clause
  * C-108), compiles the manifest validator once from the SDK's schema text, whose digest the validator checks, then
@@ -222,7 +223,8 @@ export async function bootAdmission(
   );
   const kept: AdmittedForCatalog[] = [];
   for (const { directory, pkg, answer } of admittedPackages) {
-    // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule.
+    // The first rule a package breaks names its refusal; conflicts are sorted by name, then by rule. No two admitted
+    // packages share a name (the operator's lock refuses a bundled package's name), so a conflict names one package.
     const conflict = conflicts.find(({ name }) => name === answer.name);
     const refusal =
       conflict === undefined ? admission.registerAdmission(answer) : catalogConflictRefusal(answer, conflict.rule);
