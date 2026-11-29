@@ -35,6 +35,13 @@
 #                                      runtime from SEED_ASSETS_DIR, which
 #                                      every launcher sets; not seen by file
 #                                      tracing)
+#   - providers/                    -> Studio's bundled providers directory:
+#                                      the packages
+#                                      distribution/bundled-providers.json
+#                                      lists, packed and locked by
+#                                      scripts/bundled-providers.ts (read at
+#                                      runtime from
+#                                      LIBREDB_BUNDLED_PROVIDERS_DIR)
 #   - data/                         -> default SQLite storage directory
 #
 # Usage: scripts/build-standalone-payload.sh <output-dir> [--smoke]
@@ -311,6 +318,23 @@ done
 rm -rf "$PAYLOAD_DIR/seed-assets"
 cp -R seed-assets "$PAYLOAD_DIR/seed-assets"
 
+# Studio's bundled providers directory (providers/): the provider packages
+# distribution/bundled-providers.json lists, packed and locked by the bundled
+# step straight into the payload, which is staged outside the checkout as the
+# pack step requires (docs/DISTRIBUTION.md, "Bundled providers directory").
+# The server reads it from LIBREDB_BUNDLED_PROVIDERS_DIR, which the launcher
+# sets. The step needs an empty directory, so a providers/ already in the
+# payload stops the build here. bun.exe on Windows cannot resolve Git Bash's
+# POSIX-style paths, so the path goes through cygpath there.
+BUNDLED_PROVIDERS_DIR="$PAYLOAD_DIR/providers"
+mkdir "$BUNDLED_PROVIDERS_DIR"
+BUN_BUNDLED_PROVIDERS_DIR="$BUNDLED_PROVIDERS_DIR"
+if [ "$OS" = "win32" ]; then
+  BUN_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$BUNDLED_PROVIDERS_DIR")"
+fi
+echo "==> Packing and locking the bundled providers directory"
+bun scripts/bundled-providers.ts --out "$BUN_BUNDLED_PROVIDERS_DIR"
+
 # The commit this payload was built from, one line beside .next/BUILD_ID: the
 # out-of-tree acceptance (scripts/out-of-tree-acceptance.ts --standalone)
 # refuses a payload whose commit is not its checkout's HEAD. Run outside a git
@@ -338,13 +362,17 @@ if [ "$RUN_SMOKE" = "true" ]; then
   mkdir -p "$SMOKE_DIR" "$STORAGE_DIR"
   # The native node.exe on Windows cannot resolve Git Bash's POSIX-style
   # mktemp paths (/tmp/... would land on the current drive root), so every
-  # path handed to node goes through cygpath there; NODE_STORAGE_DIR and
-  # NODE_SEED_ASSETS_DIR stay the plain POSIX paths everywhere else.
+  # path handed to node goes through cygpath there; NODE_STORAGE_DIR,
+  # NODE_SEED_ASSETS_DIR and NODE_BUNDLED_PROVIDERS_DIR stay the plain POSIX
+  # paths everywhere else. The server boots through the payload's own bundled
+  # providers lock, so a payload whose lock is refused fails the health wait.
   NODE_STORAGE_DIR="$STORAGE_DIR"
   NODE_SEED_ASSETS_DIR="$SMOKE_DIR/seed-assets"
+  NODE_BUNDLED_PROVIDERS_DIR="$SMOKE_DIR/providers"
   if [ "$OS" = "win32" ]; then
     NODE_STORAGE_DIR="$(cygpath -w "$STORAGE_DIR")"
     NODE_SEED_ASSETS_DIR="$(cygpath -w "$SMOKE_DIR/seed-assets")"
+    NODE_BUNDLED_PROVIDERS_DIR="$(cygpath -w "$SMOKE_DIR/providers")"
     # Flat zip: nothing to strip. Use the System32 bsdtar explicitly - it
     # reads zip natively, while Git Bash's own `tar` is GNU tar (no zip).
     # Env-var casing differs between shells (SystemRoot vs SYSTEMROOT).
@@ -380,6 +408,7 @@ if [ "$RUN_SMOKE" = "true" ]; then
       STORAGE_PROVIDER=sqlite \
       STORAGE_SQLITE_PATH="$NODE_STORAGE_DIR/storage.db" \
       SEED_ASSETS_DIR="$NODE_SEED_ASSETS_DIR" \
+      LIBREDB_BUNDLED_PROVIDERS_DIR="$NODE_BUNDLED_PROVIDERS_DIR" \
       node server.js
   ) >"$STAGE_DIR/server.log" 2>&1 &
   SERVER_PID=$!
