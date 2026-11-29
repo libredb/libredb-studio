@@ -38,7 +38,6 @@ import { MODBUSREAD_PACK } from "./modbusread/index";
 import { PROMQL_PACK } from "./promql/index";
 import { OPCUAREAD_PACK } from "./opcuaread/index";
 import { MTCONNECTREAD_PACK } from "./mtconnectread/index";
-import { MQTTREAD_PACK } from "./mqttread/index";
 import { SPARKPLUGREAD_PACK } from "./sparkplugread/index";
 import type { DeclaredAgentLanguage } from "./declared-client";
 import { composeDeclaredLanguages } from "./declared-registry";
@@ -68,7 +67,6 @@ const MODULE_PACKS = Object.freeze({
   promql: PROMQL_PACK,
   opcuaread: OPCUAREAD_PACK,
   mtconnectread: MTCONNECTREAD_PACK,
-  mqttread: MQTTREAD_PACK,
   sparkplugread: SPARKPLUGREAD_PACK,
 } satisfies Record<AgentModuleLanguageId, AgentLanguagePack>);
 
@@ -166,7 +164,6 @@ const MODULE_TOOL_ARMS = Object.freeze({
   promql: PROMQL_PACK.execution.arms,
   opcuaread: OPCUAREAD_PACK.execution.arms,
   mtconnectread: MTCONNECTREAD_PACK.execution.arms,
-  mqttread: MQTTREAD_PACK.execution.arms,
   sparkplugread: SPARKPLUGREAD_PACK.execution.arms,
 } satisfies Record<AgentModuleLanguageId, LanguageToolArms>);
 
@@ -197,7 +194,6 @@ export const AGENT_EVIDENCE_TOOLS: Readonly<Record<EvidenceToolName, AgentEviden
     PROMQL_PACK.execution.evidenceTools,
     OPCUAREAD_PACK.execution.evidenceTools,
     MTCONNECTREAD_PACK.execution.evidenceTools,
-    MQTTREAD_PACK.execution.evidenceTools,
     SPARKPLUGREAD_PACK.execution.evidenceTools,
   ],
   "AGENT_EVIDENCE_TOOLS",

@@ -64,11 +64,26 @@ test("a type-id whose statement language is declared as data has no agent leg fi
       readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", `${type}.json`), "utf8"),
     ).statementLanguageData;
 
-  // No bundled declaration states its language as data since Kafka moved into its package, whose manifest states it.
-  expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual([]);
+  // A census pin: MQTT's is the one bundled declaration that states its language as data, since Kafka moved into its
+  // package, whose manifest states it.
+  expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(["mqtt"]);
   // Redis's rediscli is still a module of Studio's: its overlay and its language's client overlays stay.
   expect(declared("redis")).toBeNull();
   const redis = providerTriad(REPOSITORY_ROOT, "redis").agent;
   expect(redis).not.toBeNull();
   for (const leg of [redis?.overlay, redis?.client]) expect(existsSync(leg ?? "")).toBe(true);
+});
+
+test("mqtt states its statement language as data, and keeps no agent leg", () => {
+  const declaration = JSON.parse(
+    readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", "mqtt.json"), "utf8"),
+  );
+
+  expect(declaration.statementLanguageData?.name).toBe("mqttread");
+  expect(providerTriad(REPOSITORY_ROOT, "mqtt")).toMatchObject({ type: "mqtt", layout: "legacy", agent: null });
+  // The leg the module language kept is gone: its overlay and its language's client overlays.
+  const languageDirectory = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", "mqttread");
+  for (const leg of ["mqtt.ts", "client.ts"]) {
+    expect(existsSync(path.join(languageDirectory, "engines", leg))).toBe(false);
+  }
 });

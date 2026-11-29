@@ -53,22 +53,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
     modules: ["industrial/modbus/agent-pacing.ts", "industrial/modbus/agent-read.ts"],
   },
   {
-    file: "src/lib/agent/languages/mqttread/adapter.ts",
-    modules: ["keyvalue/mqtt/agent-statement.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mqttread/definitions.ts",
-    modules: ["keyvalue/mqtt/agent-read.ts", "keyvalue/mqtt/agent-statement.ts", "keyvalue/mqtt/agent-surface.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mqttread/mcp.ts",
-    modules: ["keyvalue/mqtt/agent-read.ts", "keyvalue/mqtt/constants.ts"],
-  },
-  {
-    file: "src/lib/agent/languages/mqttread/server.ts",
-    modules: ["keyvalue/mqtt/agent-read.ts", "keyvalue/mqtt/agent-surface.ts"],
-  },
-  {
     file: "src/lib/agent/languages/mtconnectread/adapter.ts",
     modules: ["industrial/mtconnect/agent-statement.ts"],
   },
@@ -336,10 +320,6 @@ export const INWARD_IMPORTS: readonly AllowlistEntry[] = [
   {
     file: "src/lib/db/operations/mongo-admission.ts",
     modules: ["document/mongodb/envelope.ts"],
-  },
-  {
-    file: "src/lib/db/operations/mqttread-admission.ts",
-    modules: ["keyvalue/mqtt/agent-statement.ts"],
   },
   {
     file: "src/lib/db/operations/mtconnectread-admission.ts",

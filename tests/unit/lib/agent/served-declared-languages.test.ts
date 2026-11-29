@@ -223,9 +223,9 @@ describe("the server's declared language registries", () => {
       expect(Object.keys(languageToolArms())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
       expect(Object.keys(agentLanguageMcpFacets())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
     };
-    // A census pin: no bundled declaration states an agent language since Kafka, the one engine that did, moved into its
-    // provider package; the census holds the rule for the next one.
-    expect(DECLARED_AGENT_LANGUAGES).toEqual([]);
+    // A census pin: MQTT's mqttread is the one bundled agent language stated as data, since Kafka moved into its
+    // provider package; the census holds the rule for each.
+    expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(["mqttread"]);
     census();
     installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
     census();

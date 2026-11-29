@@ -35,7 +35,6 @@ import { MODBUS_SERVER_OVERLAY } from "../modbusread/engines/modbus";
 import { PROMETHEUS_SERVER_OVERLAY } from "../promql/engines/prometheus";
 import { OPCUA_SERVER_OVERLAY } from "../opcuaread/engines/opcua";
 import { MTCONNECT_SERVER_OVERLAY } from "../mtconnectread/engines/mtconnect";
-import { MQTT_SERVER_OVERLAY } from "../mqttread/engines/mqtt";
 import { SPARKPLUG_SERVER_OVERLAY } from "../sparkplugread/engines/sparkplug";
 import type { AgentStatementLanguageId } from "../../agent-manifest";
 import { statementFamilyOf } from "../client";
@@ -104,7 +103,6 @@ const SERVER_OVERLAYS: AgentEngineServerOverlays = Object.freeze({
   prometheus: Object.freeze({ ...PROMETHEUS_SERVER_OVERLAY }),
   opcua: Object.freeze({ ...OPCUA_SERVER_OVERLAY }),
   mtconnect: Object.freeze({ ...MTCONNECT_SERVER_OVERLAY }),
-  mqtt: Object.freeze({ ...MQTT_SERVER_OVERLAY }),
   sparkplug: Object.freeze({ ...SPARKPLUG_SERVER_OVERLAY }),
 } satisfies AgentEngineServerOverlays);
 

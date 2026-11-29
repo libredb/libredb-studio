@@ -980,7 +980,7 @@
       "confirmExemptForms": [],
       "decidesAlone": true,
       "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-      "languageSha256": null
+      "languageSha256": "112a88b5770a53d7cf8c26d2638979250918917a330d7e476cf13fc8ae491150"
     },
     "reasons": {
       "writeReach": "Structural rather than a mode: the encoder has no function that writes a PUBLISH, so there is no write to enforce against. The valve repeats the check on the bytes.",
@@ -988,7 +988,8 @@
       "statementRead": "Opened on its own: run_mqtt_read runs under the boundary agent mode uses, the provider's closed five-packet encoder and valve, which send no PUBLISH and no Will, with every answer projected to one window's counts and flags, never a topic name or a payload, and carrying its window and the completeness sentence as notes (docs/providers/mqtt.md section 15).",
       "agentReadings": "`health` is withheld: the agent handle's health read refuses it, so no reading is offered.",
       "readsSqlText": "The MQTT provider has no console and takes no statement text at all (#1635).",
-      "decidesAlone": "The provider has no console and no code that can write to a broker (#1635)."
+      "decidesAlone": "The provider has no console and no code that can write to a broker (#1635).",
+      "languageSha256": "MQTT: the provider's structural closed table: one read of a closed table of two, the window read, one subscription to the whole filter # for one window, and the topic read, one subscription to the one topic the request names in full, each a fresh session written by an encoder of five packets (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT) with no function that writes a PUBLISH and a CONNECT with no Will parameter, every outbound byte re-checked by the valve, so no PUBLISH, Will, shared or exclusive subscription, wildcard below the root or filter of the model's own can be sent. Topic names, payloads, user properties, correlation data, response topics and content types are withheld: every answer is projected to counts and flags (agent-read.ts), with the window it listened for, its stop reason and that a topic not seen may still exist; a time budget that cannot hold a whole window is refused before anything is sent, and a result past the byte budget is refused, never truncated."
     }
   },
   {

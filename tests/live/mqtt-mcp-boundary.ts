@@ -47,6 +47,7 @@ import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statem
 import { mcpStatementArm, type McpStatementArm } from "@/lib/mcp/tools/statement-arms";
 import type { ManagedConnection } from "@/lib/seed";
 import { fakeTextScrub, providerRefusalText } from "../helpers/mcp-fixtures";
+import { shippedDeclaredMcpTool } from "../helpers/shipped-declared-language";
 
 // An MCP statement runs through the host core, so this script installs it once, as a test's composition root does.
 installHostCore(createHostCore(), "test");
@@ -137,7 +138,7 @@ function seed(name: string, port: number, login?: { user: string; password: stri
   } as unknown as ManagedConnection;
 }
 
-const RUN_MQTT_READ = mcpStatementArm("run_mqtt_read");
+const RUN_MQTT_READ = mcpStatementArm(shippedDeclaredMcpTool("mqttread"));
 /** The tool with its reader removed as a fence: the boundary under test. */
 const UNFENCED: McpStatementArm = { ...RUN_MQTT_READ, fence: () => null };
 const NOT_SENT = "The statement was refused before it reached the database: ";

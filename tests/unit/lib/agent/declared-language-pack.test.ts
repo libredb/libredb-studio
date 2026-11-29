@@ -540,9 +540,9 @@ describe("the composer of a data-declared language", () => {
         .filter(({ source }) => source === "declaration")
         .map(({ data }) => data),
     );
-    // A census pin: no committed declaration states a language as data since Kafka, the one engine that did, moved into
-    // its provider package.
-    expect(projected.map(({ name }) => name)).toEqual([]);
+    // A census pin: MQTT's is the one committed declaration that states a language as data, since Kafka moved into its
+    // provider package.
+    expect(projected.map(({ name }) => name)).toEqual(["mqttread"]);
     // The bundled registry composes exactly the projection's languages that state an agent part, in its order.
     expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
       projected.filter((data) => data.agent !== null).map(({ name }) => name),

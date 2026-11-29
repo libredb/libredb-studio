@@ -121,10 +121,12 @@ function declaredLanguageModules(closure: readonly string[], declared: readonly 
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
     const declared = declaredLanguages();
-    // No committed declaration states its language as data any more: every such language is a provider package's, so
-    // the walk below holds that the gate imports no module of any package.
+    // MQTT's is the one committed declaration that states its language as data; every other such language is a
+    // provider package's, so the walk below holds that the gate imports no module of mqttread nor of any package.
     expect(declared.length).toBeGreaterThan(0);
-    expect(declared.filter(({ packageDirectory }) => packageDirectory === undefined)).toEqual([]);
+    expect(declared.filter(({ packageDirectory }) => packageDirectory === undefined)).toEqual([
+      { engine: "mqtt", name: "mqttread" },
+    ]);
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 

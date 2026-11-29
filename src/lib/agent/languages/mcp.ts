@@ -30,7 +30,6 @@ import { KUBECTL_MCP_FACET } from "./kubectl/mcp";
 import { LIBREDBKV_MCP_FACET } from "./libredbkv/mcp";
 import { MILVUSRPC_MCP_FACET } from "./milvusrpc/mcp";
 import { MONGO_MCP_FACET } from "./mongo/mcp";
-import { MQTTREAD_MCP_FACET } from "./mqttread/mcp";
 import { MTCONNECTREAD_MCP_FACET } from "./mtconnectread/mcp";
 import { OPCUAREAD_MCP_FACET } from "./opcuaread/mcp";
 import { QDRANTAPI_MCP_FACET } from "./qdrantapi/mcp";
@@ -142,7 +141,6 @@ const MODULE_MCP_FACETS = Object.freeze({
   promql: null,
   opcuaread: OPCUAREAD_MCP_FACET,
   mtconnectread: MTCONNECTREAD_MCP_FACET,
-  mqttread: MQTTREAD_MCP_FACET,
   sparkplugread: SPARKPLUGREAD_MCP_FACET,
 } satisfies Record<AgentModuleLanguageId, AgentLanguageMcpFacet | null>);
 

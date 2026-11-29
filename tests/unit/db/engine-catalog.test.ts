@@ -1659,9 +1659,9 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // A record total over the type ids, null for every engine that states none.
     expect(Object.keys(BUNDLED_STATEMENT_LANGUAGE_DATA)).toEqual([...SHIPPED_DATABASE_TYPES]);
     const stating = Object.entries(BUNDLED_STATEMENT_LANGUAGE_DATA).filter(([, entry]) => entry !== null);
-    // A census pin: no bundled declaration states statement language data since Kafka moved into its package, whose
-    // manifest states it; the rows below hold any declaration that states it again.
-    expect(stating.map(([id]) => id)).toEqual([]);
+    // A census pin: MQTT's is the one bundled declaration that states statement language data, since Kafka moved into
+    // its package, whose manifest states it; the rows below hold each declaration that states it.
+    expect(stating.map(([id]) => id)).toEqual(["mqtt"]);
     // Each row is its declaration's member as the file states it, in its own member order.
     for (const [id, entry] of stating) {
       const stated = JSON.parse(readFileSync(path.join(DIRECTORY, `${id}.json`), "utf8")).statementLanguageData;

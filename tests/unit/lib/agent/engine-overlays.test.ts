@@ -59,9 +59,6 @@ import { OPCUAREAD_PACK } from "@/lib/agent/languages/opcuaread/index";
 import * as MTCONNECTREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/mtconnectread/engines/client";
 import * as MTCONNECT from "@/lib/agent/languages/mtconnectread/engines/mtconnect";
 import { MTCONNECTREAD_PACK } from "@/lib/agent/languages/mtconnectread/index";
-import * as MQTTREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/mqttread/engines/client";
-import * as MQTT from "@/lib/agent/languages/mqttread/engines/mqtt";
-import { MQTTREAD_PACK } from "@/lib/agent/languages/mqttread/index";
 import * as SPARKPLUGREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/sparkplugread/engines/client";
 import * as SPARKPLUG from "@/lib/agent/languages/sparkplugread/engines/sparkplug";
 import { SPARKPLUGREAD_PACK } from "@/lib/agent/languages/sparkplugread/index";
@@ -206,8 +203,6 @@ const ENGINE_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>
   "opcuaread/engines/client": OPCUAREAD_CLIENT_OVERLAYS,
   "mtconnectread/engines/mtconnect": MTCONNECT,
   "mtconnectread/engines/client": MTCONNECTREAD_CLIENT_OVERLAYS,
-  "mqttread/engines/mqtt": MQTT,
-  "mqttread/engines/client": MQTTREAD_CLIENT_OVERLAYS,
   "sparkplugread/engines/sparkplug": SPARKPLUG,
   "sparkplugread/engines/client": SPARKPLUGREAD_CLIENT_OVERLAYS,
 };
@@ -319,7 +314,7 @@ describe("the engine registry", () => {
 
   test("every engine module's server overlay holds a dialect and overridable members, its client one a dialect alone (ruling 2)", () => {
     const exported = exportedOverlays();
-    expect(exported).toHaveLength(76);
+    expect(exported).toHaveLength(74);
     // The one other export is the PostgreSQL retry's rewrite, which its tests call directly.
     expect(
       Object.entries(ENGINE_MODULES)
@@ -381,9 +376,9 @@ describe("the engine packs", () => {
     const declaredEngines = ENGINES.filter((type) =>
       DECLARED_AGENT_LANGUAGES.some(({ id }) => id === statementLanguage[type]),
     );
-    // A census pin: no shipped engine is granted a language declared as data since Kafka, the one that was, moved into
-    // its provider package.
-    expect(declaredEngines).toEqual([]);
+    // A census pin: MQTT is the one shipped engine granted a language declared as data, since Kafka moved into its
+    // provider package.
+    expect(declaredEngines).toEqual(["mqtt"]);
     for (const type of declaredEngines) {
       const declared = shippedDeclaredLanguage(statementLanguage[type] as string);
       expect(existsSync(path.join(import.meta.dir, "../../../../src/lib/agent/languages", declared))).toBe(false);
@@ -430,7 +425,6 @@ describe("the engine packs", () => {
     expect(agentEnginePack("prometheus")).toBe(PROMQL_PACK);
     expect(agentEnginePack("opcua")).toBe(OPCUAREAD_PACK);
     expect(agentEnginePack("mtconnect")).toBe(MTCONNECTREAD_PACK);
-    expect(agentEnginePack("mqtt")).toBe(MQTTREAD_PACK);
     expect(agentEnginePack("sparkplug")).toBe(SPARKPLUGREAD_PACK);
   });
 

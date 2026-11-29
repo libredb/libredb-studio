@@ -161,11 +161,6 @@ type MtconnectreadOperation =
   /** One MTConnect read the model wrote, on an `mtconnect` connection; see `mtconnectreadQueryReadDescriptor`. */
   "mtconnectread.query.read";
 
-/** The mqttread request language's operation: its one read. */
-type MqttreadOperation =
-  /** One MQTT read the model wrote, on an `mqtt` connection; see `mqttreadQueryReadDescriptor`. */
-  "mqttread.query.read";
-
 /** The sparkplugread request language's operation: its one read. */
 type SparkplugreadOperation =
   /** One Sparkplug read the model wrote, on a `sparkplug` connection; see `sparkplugreadQueryReadDescriptor`. */
@@ -202,7 +197,6 @@ export interface AgentFamilyOperationIds {
   readonly promql: PromqlOperation;
   readonly opcuaread: OpcuareadOperation;
   readonly mtconnectread: MtconnectreadOperation;
-  readonly mqttread: MqttreadOperation;
   readonly sparkplugread: SparkplugreadOperation;
 }
 
@@ -278,8 +272,6 @@ export interface AgentFamilyVerifierIds {
   readonly opcuaread: never;
   /** None: its workflows are judged by the core's own rules. */
   readonly mtconnectread: never;
-  /** None: its workflows are judged by the core's own rules. */
-  readonly mqttread: never;
   /** None: its workflows are judged by the core's own rules. */
   readonly sparkplugread: never;
 }
@@ -573,7 +565,6 @@ export interface AgentFamilyEvidenceTools {
   readonly promql: never;
   readonly opcuaread: never;
   readonly mtconnectread: never;
-  readonly mqttread: never;
   readonly sparkplugread: never;
 }
 
@@ -603,7 +594,6 @@ export interface AgentFamilyReadingDenyCodes {
   readonly promql: never;
   readonly opcuaread: never;
   readonly mtconnectread: never;
-  readonly mqttread: never;
   readonly sparkplugread: never;
 }
 
@@ -633,7 +623,6 @@ export interface AgentFamilyShortfalls {
   readonly promql: never;
   readonly opcuaread: never;
   readonly mtconnectread: never;
-  readonly mqttread: never;
   readonly sparkplugread: never;
 }
 
@@ -663,7 +652,6 @@ export interface AgentFamilyVariantRequirements {
   readonly promql: never;
   readonly opcuaread: never;
   readonly mtconnectread: never;
-  readonly mqttread: never;
   readonly sparkplugread: never;
 }
 
@@ -727,7 +715,6 @@ export interface AgentFamilyEvidenceEvents {
   readonly promql: never;
   readonly opcuaread: never;
   readonly mtconnectread: never;
-  readonly mqttread: never;
   readonly sparkplugread: never;
 }
 
@@ -969,7 +956,6 @@ export interface AgentFamilyDialectRows {
   promql: { client: Record<never, never>; server: Record<never, never> };
   opcuaread: { client: Record<never, never>; server: Record<never, never> };
   mtconnectread: { client: Record<never, never>; server: Record<never, never> };
-  mqttread: { client: Record<never, never>; server: Record<never, never> };
   sparkplugread: { client: Record<never, never>; server: Record<never, never> };
 }
 

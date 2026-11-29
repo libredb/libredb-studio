@@ -14,6 +14,7 @@ import type {
   AgentRunWorkflowType,
 } from "@/lib/agent/types";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
+import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
 
 /**
  * The goal verifier (#330 T1): the thing that can see a run which finished
@@ -313,10 +314,13 @@ describe("a planning run is judged by what planning mode can produce", () => {
   });
 
   test("a plan whose variant's deliverable is prose keeps the prose rule, whatever its workflow", () => {
-    // MQTT's investigation plan is prose (`planDeliverable` in `languages/mqttread/client.ts`): an MQTT
+    // MQTT's investigation plan is prose (`planDeliverable` of mqttread's data in its declaration): an MQTT
     // connection has no query console to run a drafted request in, so its plan-mode prompt asks for
     // prose, and the verdict must not then fail it for drafting no statement.
-    const prose = { ...run("planning", "succeeded", [lecture]), statementLanguage: "mqttread" as const };
+    const prose = {
+      ...run("planning", "succeeded", [lecture]),
+      statementLanguage: shippedDeclaredLanguage("mqttread"),
+    };
 
     expect(verifyRunGoal(prose, BUNDLED_CLIENT_PACKS)).toEqual({
       outcome: "answered",
