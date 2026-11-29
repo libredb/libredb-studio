@@ -554,7 +554,6 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [readOnlyExecute, "readOnlySessionPage", "packageWarnings"],
   [routeEvents, "failure", "connectionTextScrub"],
   [routeEvents, "failure", "withheldProviderError"],
-  [recordedRun, "runRecorded", "providerTextScrub"],
   [recordedRun, "runRecorded", "withheldProviderError"],
   [dbRoute("cancel"), "POST", "connectionTextScrub"],
   [dbRoute("health"), "POST", "connectionTextScrub"],

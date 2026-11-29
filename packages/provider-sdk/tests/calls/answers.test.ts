@@ -3,7 +3,7 @@
  * read (docs/providers/CONTRACT.md, clause C-112); it reads what a tree call answered against its action's form the
  * same way (clause C-62), what a source call answered against the SDK's closed source document (clause C-115), and
  * what a monitoring panel, pool statistics, health, maintenance run or maintenance preview call answered against its SDK
- * type (clause C-112).
+ * type (clause C-112), and what a key scan answered against its request and the engine's key scan shape (clause C-117).
  *
  * Each case hands one of the answer checks one answer and asserts the exact refusal list: a pointer
  * into the answer, the key where the answer has one it cannot have, and never a value of the answer. A getter is planted
@@ -23,18 +23,23 @@ import {
   checkEndScopeAnswer,
   checkExecuteAnswer,
   checkHealthAnswer,
+  checkKeyScanAnswer,
   checkMaintenancePreviewAnswer,
   checkMaintenanceRunAnswer,
   checkPanelAnswer,
   checkPoolStatsAnswer,
   checkSourceAnswer,
   checkTreeAnswer,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type MonitoringPanelRequest,
+  PAGE_MAX_BYTES,
   SOURCE_CHARACTER_LIMIT,
   SOURCE_PART_LIMIT,
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
+import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
 
 const marker = (): string => randomUUID();
 
@@ -1903,5 +1908,125 @@ describe("checkCancelAnswer and checkEndScopeAnswer", () => {
     expect(refusalsOf(checkEndScopeAnswer(revoked()))).toEqual([endScopeUnreadable("")]);
     expect(Object.keys(checkCancelAnswer(noThrow()))).toEqual(["kind", "refusals"]);
     expect(Object.keys(checkEndScopeAnswer(noThrow()))).toEqual(["kind", "refusals"]);
+  });
+});
+
+describe("checkKeyScanAnswer", () => {
+  /** A walk of pages of up to 10,000 keys under a `/` separator, a decimal cursor, a prefix pattern and no total. */
+  const SHAPE: KeyScanShape = {
+    defaultCount: 1_000,
+    maxCount: 10_000,
+    separator: "/",
+    cursor: "decimal",
+    pattern: "prefix",
+    totalScope: "none",
+  };
+  const REQUEST: KeyScanRequest = { cursor: "0", pattern: "plant/", count: 3 };
+  /** A page of that walk: two keys under the prefix, a descriptor of each, and what it skipped and could not prove. */
+  const page = (): Record<string, unknown> => ({
+    keys: ["plant/a", "plant/b"],
+    cursor: "0",
+    types: { "plant/a": "retained", "plant/b": "4,294,967,295s left" },
+    total: 0,
+    skipped: { count: 2, reason: "Two keys did not fit the page." },
+    readOutcome: { scope: "unknown", endReason: "The read stopped at its budget.", provenLoss: ["One was lost."] },
+  });
+  const refusalsOf = (answer: unknown, request: KeyScanRequest = REQUEST): readonly CallRefusal[] => {
+    const check = checkKeyScanAnswer(request, SHAPE, answer);
+    return check.kind === "refused" ? check.refusals : [];
+  };
+  const at = (pointer: string, name?: string): CallRefusal =>
+    name === undefined
+      ? { rule: "key-scan-answer-unreadable", pointer }
+      : { rule: "key-scan-answer-unreadable", pointer, name };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a page each case bends into a shape the check refuses.
+  const changed = (change: (answer: Record<string, any>) => void): Record<string, unknown> => {
+    const answer = page();
+    change(answer);
+    return answer;
+  };
+
+  test("a key scan page is checked against its declared shape", () => {
+    const answer = page();
+    const check = checkKeyScanAnswer(REQUEST, SHAPE, answer);
+    expect(check.kind).toBe("read");
+    expect(check.kind === "read" ? check.answer : undefined).toBe(answer as unknown as KeyScanAnswer);
+    expect(refusalsOf({ keys: [], cursor: "0", types: {}, total: 0 }, { cursor: "0", count: 1 })).toEqual([]);
+
+    // Keys: at most the request's count, distinct, filled, well-formed, each under the request's pattern.
+    expect(refusalsOf(changed((a) => a.keys.push("plant/c", "plant/d")))).toEqual([at("/keys")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "plant/a"])))).toEqual([at("/keys/1")]);
+    expect(
+      refusalsOf(
+        changed((a) => (a.keys = ["plant/a", ""])),
+        { cursor: "0", count: 3 },
+      ),
+    ).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "plant/\uD800"])))).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", "other/b"])))).toEqual([at("/keys/1")]);
+    expect(refusalsOf(changed((a) => (a.keys = ["plant/a", 7])))).toEqual([at("/keys/1")]);
+    // Types: a record keyed by answered keys, each a short descriptor with no control character, refused at the
+    // record and never at a key, since a key is the engine's data.
+    expect(refusalsOf(changed((a) => (a.types["plant/z"] = "live")))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "x".repeat(65))))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "x".repeat(64))))).toEqual([]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "bell\u0007")))).toEqual([at("/types")]);
+    expect(refusalsOf(changed((a) => (a.types["plant/a"] = "")))).toEqual([at("/types")]);
+    expect(
+      refusalsOf(changed((a) => Object.defineProperty(a.types, "plant/b", { enumerable: true, get: () => "live" }))),
+    ).toEqual([at("/types")]);
+    // The cursor in the shape's spelling, and no total under totalScope none.
+    expect(refusalsOf(changed((a) => (a.cursor = "x")))).toEqual([at("/cursor")]);
+    expect(refusalsOf(changed((a) => (a.total = 3)))).toEqual([at("/total")]);
+    // What it skipped and could not prove: a positive count, filled sentences, a scope that never claims complete.
+    expect(refusalsOf(changed((a) => (a.skipped.count = 0)))).toEqual([at("/skipped/count")]);
+    expect(refusalsOf(changed((a) => (a.skipped.reason = " ")))).toEqual([at("/skipped/reason")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.endReason = "")))).toEqual([at("/readOutcome/endReason")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.scope = "complete")))).toEqual([at("/readOutcome/scope")]);
+    expect(refusalsOf(changed((a) => (a.readOutcome.provenLoss = [""])))).toEqual([at("/readOutcome/provenLoss/0")]);
+    expect(refusalsOf(changed((a) => delete a.readOutcome.provenLoss))).toEqual([]);
+    // A list past its bound is refused at the list before any item is read.
+    const reads = { count: 0 };
+    expect(
+      refusalsOf(changed((a) => (a.readOutcome.provenLoss = longList(ANSWER_LIST_MAX.provenLoss + 1, reads)))),
+    ).toEqual([at("/readOutcome/provenLoss")]);
+    expect(reads.count).toBe(0);
+    // A level page's prefixes and a cluster's flag are members a page of this shape cannot have.
+    expect(refusalsOf(changed((a) => (a.prefixes = ["plant/x/"])))).toEqual([at("/prefixes", "prefixes")]);
+    expect(refusalsOf(changed((a) => (a.clustered = false)))).toEqual([at("/clustered", "clustered")]);
+    // A getter is refused and never called; a reading that throws is refused, never thrown.
+    let calls = 0;
+    const withGetter = page();
+    Object.defineProperty(withGetter, "cursor", { enumerable: true, get: () => ((calls += 1), "0") });
+    expect(refusalsOf(withGetter)).toEqual([at("/cursor")]);
+    expect(calls).toBe(0);
+    expect(refusalsOf(revoked())).toEqual([at("")]);
+    expect(refusalsOf(changed((a) => (a.types = revoked())))).toEqual([at("/types")]);
+    // The page's text, keys, descriptors and sentences together, at most PAGE_MAX_BYTES of UTF-8.
+    const filler = "x".repeat(SOURCE_CHARACTER_LIMIT);
+    const big = Array.from({ length: Math.ceil(PAGE_MAX_BYTES / filler.length) }, () => filler);
+    expect(
+      refusalsOf(
+        changed((a) => (a.readOutcome.provenLoss = big)),
+        { cursor: "0", count: 3 },
+      ).map((r) => r.pointer),
+    ).toEqual([""]);
+    // No refusal carries a value of the page.
+    const secret = marker();
+    const refused = refusalsOf(
+      changed((a) => {
+        a.keys = [`plant/${secret}`, `plant/${secret}`];
+        a.cursor = secret;
+        a.types["plant/a"] = `${secret}\u0007`;
+      }),
+    );
+    expect(refused.map((r) => r.pointer)).toEqual(["/keys/1", "/cursor", "/types"]);
+    expect(JSON.stringify(refused) + new CallRefusalError(refused).message).not.toContain(secret);
+    expect(callRefusalSentence(at("/cursor"))).toBe(
+      'The key scan page value at "/cursor" is missing, an accessor, or not what the provider contract allows there for the request and the engine\'s key scan shape, so Studio did not read it.',
+    );
+    expect(callRefusalSentence(at("/prefixes", "prefixes"))).toBe(
+      'The key scan page has the key "prefixes" at "/prefixes", which the provider contract does not define there, so Studio did not read it.',
+    );
   });
 });

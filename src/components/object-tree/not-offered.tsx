@@ -2,8 +2,8 @@
 
 /**
  * What the sidebar and the schema explorer draw for a connection whose session offers no object tree
- * (`offersObjectTree` in src/lib/db/types.ts): a true statement about the engine, never a failure, so no read is issued
- * for it and no error is reported.
+ * (`offersObjectTree` in src/lib/db/types.ts), the sidebar only where the session offers no key scan either: a true
+ * statement about the engine, never a failure, so no read is issued for it and no error is reported.
  *
  * Imported by its path, never through ./index.ts: tests/components/sidebar/Sidebar.test.tsx replaces that barrel with
  * an explicit list.

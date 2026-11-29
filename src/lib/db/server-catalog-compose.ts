@@ -56,7 +56,8 @@
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the
  * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
- * `readOnly`, an SSH tunnel exactly where its composed grant takes one, `PACKAGE_OFFERS` otherwise). The
+ * `readOnly`, an SSH tunnel exactly where its composed grant takes one, the key scan exactly where its package offers
+ * `objects.keyScan`, `PACKAGE_OFFERS` otherwise). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -98,8 +99,8 @@ import type {
 } from "./server-catalog";
 
 /**
- * What an engine an admitted package serves offers where its package takes no read-only execute and its composed grant
- * takes no SSH tunnel: nothing beyond the provider contract's own calls.
+ * What an engine an admitted package serves offers where its package takes no read-only execute and offers no key scan,
+ * and its composed grant takes no SSH tunnel: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -118,30 +119,36 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   readOnlyStatements: false,
 });
 
-/** What an engine offers whose package's console execute honours `readOnly`: a read-only statement session too. */
-const READ_ONLY_PACKAGE_OFFERS: EngineOffers = Object.freeze({ ...PACKAGE_OFFERS, readOnlyStatements: true });
-
-/** `PACKAGE_OFFERS` with an SSH tunnel, which core opens for the engine (docs/providers/CONTRACT.md, clause C-109). */
-const TUNNELLED_PACKAGE_OFFERS: EngineOffers = Object.freeze({ ...PACKAGE_OFFERS, sshTunnel: true });
-
-/** `READ_ONLY_PACKAGE_OFFERS` with an SSH tunnel. */
-const TUNNELLED_READ_ONLY_PACKAGE_OFFERS: EngineOffers = Object.freeze({
-  ...READ_ONLY_PACKAGE_OFFERS,
-  sshTunnel: true,
-});
+/**
+ * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
+ * grant takes an SSH tunnel and whether its package offers `objects.keyScan`: `PACKAGE_OFFERS` with a read-only statement
+ * session, an SSH tunnel and the key scan where each holds, each frozen once.
+ */
+const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
+  [false, true].flatMap((readOnlyStatements) =>
+    [false, true].flatMap((sshTunnel) =>
+      [false, true].map((keyScan): [string, EngineOffers] => [
+        `${readOnlyStatements}/${sshTunnel}/${keyScan}`,
+        Object.freeze({ ...PACKAGE_OFFERS, readOnlyStatements, sshTunnel, keyScan }),
+      ]),
+    ),
+  ),
+);
 
 /**
  * The offers of an engine of a package whose calls are `calls`: a read-only statement session where its console execute
- * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), and an SSH tunnel where `tunnelGranted`, the engine's
+ * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
- * offers a tunnel exactly where its grant takes it, whatever the grant's source. Each answer is one of four frozen
- * objects, so the engines of a package with the same tunnel grant share one offers object.
+ * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
+ * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none. Each
+ * answer is one of eight frozen objects, so the engines with the same facets share one offers object.
  */
 function packageOffers(calls: Calls, tunnelGranted: boolean): EngineOffers {
-  if (calls.console.execute.honours.includes("readOnly")) {
-    return tunnelGranted ? TUNNELLED_READ_ONLY_PACKAGE_OFFERS : READ_ONLY_PACKAGE_OFFERS;
-  }
-  return tunnelGranted ? TUNNELLED_PACKAGE_OFFERS : PACKAGE_OFFERS;
+  const readOnly = calls.console.execute.honours.includes("readOnly");
+  const keyScan = calls.objects.keyScan === "offered";
+  const offers = PACKAGE_OFFERS_BY_FACET.get(`${readOnly}/${tunnelGranted}/${keyScan}`);
+  if (offers === undefined) throw new Error("every facet combination has a package offers object");
+  return offers;
 }
 
 /** An admitted package as boot hands it to the composer. */

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "5b5a6f9c97375b7e5a8282a5d71cd89222e0330cc0df0299ca6df8fa5bc87ac5";
+export const MANIFEST_SCHEMA_SHA256 = "c22ae1bac42e45e0df2b0f99f9d743231d0fb5c9212d04ab48fbb2873c5bac6f";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -76,7 +76,7 @@ export interface EnvDeclaration {
   readonly purpose: string;
 }
 
-/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more. */
+/** What the package's code answers beyond the mandatory calls. One implementation serves every engine the package declares, so these are facts of the package, not of an engine; every key is required, written as not-offered or an empty list where the package answers nothing more, except a facet added after M-8's amendment (docs/providers/CONTRACT.md), objects.keyScan, whose absence reads as not-offered. */
 export interface Calls {
   readonly console: ConsoleCalls;
   readonly objects: ObjectsCalls;
@@ -92,10 +92,11 @@ export interface ConsoleCalls {
   readonly transaction: FacetOffer;
 }
 
-/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. */
+/** The object facets: each optional call that reads what a connection holds, keyed by the path to its function under the implementation's objects. tree: list a connection's containers and the objects of one kind in one container, count each kind's objects in one container, and describe one object or every object of one kind in one container. source: read the source document of one object of a kind whose object model states it has source. keyScan: page a walk of the engine's key space under the shape its object model states; added after M-8's amendment, so a package that leaves it out offers no key scan. */
 export interface ObjectsCalls {
   readonly tree: FacetOffer;
   readonly source: FacetOffer;
+  readonly keyScan?: FacetOffer;
 }
 
 /** The maintenance facets: each optional call that runs or previews a maintenance operation an engine lists, keyed by the path to its function under the implementation's maintenance. run: run one operation on the object or session it targets, or over the whole database. preview: read what one per-row operation would do to the object its path addresses, before it runs. */
@@ -1628,7 +1629,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree or objects.source, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, and how a container is addressed, named and walked. Every member is required, written as null, false or an empty list where the engine has none. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except a member added after M-8's amendment (docs/providers/CONTRACT.md), keyScan, whose absence reads as null. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -1650,6 +1651,24 @@ export interface ObjectModel {
   readonly schemaDiffScope: "agent-walk" | "session-container" | null;
   /** The object kinds whose names the engine masks in what its read-only statement path answers machine readers, each once; every one a kind the model states. */
   readonly maskedNameKinds: readonly ObjectKindId[];
+  /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; null, or absent, where it does not. */
+  readonly keyScan?: KeyScanShape | null;
+}
+
+/** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is the one value an engine needs so far, widened by the engine that needs another (a glob pattern, an opaque cursor, a walk total), and the shape names no levels and no container database for the same reason. */
+export interface KeyScanShape {
+  /** The keys a page asks for where the reader names no count, at most maxCount. */
+  readonly defaultCount: number;
+  /** The most keys a page may ask for. */
+  readonly maxCount: number;
+  /** The text a key name nests by, which the key browser groups keys on. */
+  readonly separator: string;
+  /** decimal: a cursor is one or more ASCII digits, and the first page's is 0. */
+  readonly cursor: "decimal";
+  /** prefix: a pattern is a literal text every key a page answers begins with. */
+  readonly pattern: "prefix";
+  /** none: the walk counts no total, so a page answers a total of 0. */
+  readonly totalScope: "none";
 }
 
 /** One container level, in the engine's own words. id: its structural role, catalog for the outer of two levels or a lone catalog, and schema for the inner of two levels or a lone schema, as containerLevels admits them. */

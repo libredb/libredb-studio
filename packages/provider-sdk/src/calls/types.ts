@@ -59,9 +59,14 @@ export type TransactionAction = (typeof TRANSACTION_ACTIONS)[number];
 
 /**
  * The optional object facets, the keys of `$defs/objectsCalls`, in schema order. Each is the path to its function under
- * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not.
+ * the implementation's `objects`, and the manifest's `calls.objects` declares each as offered or not; `keyScan`, added
+ * after M-8's amendment, may be left out, which reads as not offered.
  */
-export const OBJECTS_FACETS = Object.freeze(["tree", "source"] as const) satisfies readonly (keyof ObjectsCalls)[];
+export const OBJECTS_FACETS = Object.freeze([
+  "tree",
+  "source",
+  "keyScan",
+] as const) satisfies readonly (keyof ObjectsCalls)[];
 
 export type ObjectsFacet = (typeof OBJECTS_FACETS)[number];
 
@@ -301,6 +306,7 @@ export interface Refinement {
     readonly objects?: {
       readonly tree?: FacetOffer;
       readonly source?: FacetOffer;
+      readonly keyScan?: FacetOffer;
     };
     readonly maintenance?: {
       readonly run?: FacetOffer;
@@ -724,12 +730,46 @@ export interface SourceRequest {
 }
 
 /**
+ * One page of a walk of the engine's key space, under the shape the engine's object model states (`keyScan`): from
+ * `cursor`, in the shape's spelling (`"0"` starts a walk), at most `count` keys, from 1 to the shape's `maxCount`, and,
+ * where `pattern` is sent, only keys that begin with it, under the shape's prefix pattern. An absent pattern walks
+ * every key.
+ */
+export interface KeyScanRequest {
+  readonly cursor: string;
+  readonly pattern?: string;
+  readonly count: number;
+}
+
+/**
+ * What one page of a key scan answers: the keys it read, each once, at most the request's count and each beginning
+ * with its pattern; the cursor of the next page in the shape's spelling, `"0"` where the walk reached its end; a short
+ * descriptor of a key, by key, where the engine has one; the walk's total in the shape's `totalScope`, 0 under `none`;
+ * where the page read keys it left out, how many and why; and, where the engine cannot establish that the read is
+ * complete, what it can say about it: `incomplete` where it can prove the read short and `unknown` otherwise, why the
+ * read stopped, and each loss it can prove, every one a sentence.
+ */
+export interface KeyScanAnswer {
+  readonly keys: readonly string[];
+  readonly cursor: string;
+  readonly types: Readonly<Record<string, string>>;
+  readonly total: number;
+  readonly skipped?: { readonly count: number; readonly reason: string };
+  readonly readOutcome?: {
+    readonly scope: "incomplete" | "unknown";
+    readonly endReason: string;
+    readonly provenLoss?: readonly string[];
+  };
+}
+
+/**
  * The object facets. Each is implemented exactly when the manifest's `calls.objects` offers it. Written as methods so
  * an implementation over its own handle type is a `ProviderImpl<unknown>` too.
  */
 export interface ObjectsImpl<Handle> {
   tree?(handle: Handle, request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;
   source?(handle: Handle, request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
+  keyScan?(handle: Handle, request: KeyScanRequest, ctx: CallContext): Promise<KeyScanAnswer>;
 }
 
 /**

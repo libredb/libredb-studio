@@ -461,14 +461,17 @@ describe("on every route that resolves the calling connection", () => {
         refusal: PROVIDER_TEXT_WITHHELD,
         note: PROVIDER_TEXT_WITHHELD,
       });
-      const page = scrubKeyScanPage(scrub, {
-        keys: [],
-        cursor: "0",
-        total: 0,
-        types: {},
-        skipped: { count: 1, reason: `skipped for ${form}` },
-        readOutcome: { scope: "incomplete", endReason: `ended for ${form}`, provenLoss: [`lost for ${form}`] },
-      });
+      const page = scrubKeyScanPage(
+        { scrub, ownWords: "scrubbed", route: "provider-text" },
+        {
+          keys: [],
+          cursor: "0",
+          total: 0,
+          types: {},
+          skipped: { count: 1, reason: `skipped for ${form}` },
+          readOutcome: { scope: "incomplete", endReason: `ended for ${form}`, provenLoss: [`lost for ${form}`] },
+        },
+      );
       const refusal = scrubObjectEditRefusal(scrub, {
         refusal: "privilege",
         sentence: `denied ${form}`,

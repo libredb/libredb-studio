@@ -321,27 +321,29 @@ export function scrubMaintenancePreview(words: ProviderWords, preview: Maintenan
 }
 
 /**
- * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry scrubbed, the
- * provider's own words. Keys, types, prefixes, the cursor, the total, the skipped count and the scope are kept, and a
- * page with neither `skipped` nor `readOutcome` is answered as given.
+ * A key page with its `skipped.reason`, `readOutcome.endReason` and each `readOutcome.provenLoss` entry read under
+ * `words` (`providerSentence`), the provider's own words: through core's scrub where the record grants the engine its
+ * words, as every legacy record does, and as Studio's sentence, each logged once, where it does not. Keys, types,
+ * prefixes, the cursor, the total, the skipped count and the scope are data and kept, and a page with neither
+ * `skipped` nor `readOutcome` is answered as given.
  */
-export function scrubKeyScanPage(scrub: ProviderTextScrub, page: KeyScanPage): KeyScanPage {
+export function scrubKeyScanPage(words: ProviderWords, page: KeyScanPage): KeyScanPage {
   const { skipped, readOutcome } = page;
   if (skipped === undefined && readOutcome === undefined) return page;
   return {
     ...page,
     ...(skipped === undefined
       ? {}
-      : { skipped: { count: skipped.count, reason: scrubProviderText(scrub, skipped.reason) } }),
+      : { skipped: { count: skipped.count, reason: providerSentence(words, skipped.reason) } }),
     ...(readOutcome === undefined
       ? {}
       : {
           readOutcome: {
             scope: readOutcome.scope,
-            endReason: scrubProviderText(scrub, readOutcome.endReason),
+            endReason: providerSentence(words, readOutcome.endReason),
             ...(readOutcome.provenLoss === undefined
               ? {}
-              : { provenLoss: readOutcome.provenLoss.map((loss) => scrubProviderText(scrub, loss)) }),
+              : { provenLoss: readOutcome.provenLoss.map((loss) => providerSentence(words, loss)) }),
           },
         }),
   };

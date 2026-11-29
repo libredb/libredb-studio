@@ -5603,7 +5603,7 @@ describe("the object model", () => {
       `The object kind member at ${OBJECTS}/objectKinds/0/sourceLanguage contradicts the kind's hasSource: a kind with source states its source language, and only a kind with source states one or accepts source edits.`,
     );
     expect(refusalSentence(refusal("object-model-missing", "/engines/0"))).toBe(
-      "The engine declaration at /engines/0 states no object model, which an engine of a package that offers objects.tree or objects.source states.",
+      "The engine declaration at /engines/0 states no object model, which an engine of a package that offers objects.tree, objects.source or objects.keyScan states.",
     );
   });
 
@@ -5630,6 +5630,82 @@ describe("the object model", () => {
     expect(validator.validateEngine(modelled(withSource).engines[0]).admitted).toBe(true);
     expect(refusalSentence(refusal("object-source-not-offered", `${OBJECTS}/objectKinds/2/hasSource`))).toBe(
       `The object kind at ${OBJECTS}/objectKinds/2/hasSource has source, which an engine reads only through objects.source, and the package does not offer it.`,
+    );
+  });
+
+  test("an engine states its key scan's shape exactly where its package offers objects.keyScan, and leaving both out is admitted", () => {
+    const shape = () => ({
+      defaultCount: 1_000,
+      maxCount: 10_000,
+      separator: "/",
+      cursor: "decimal",
+      pattern: "prefix",
+      totalScope: "none",
+    });
+    const walked = (change: (m: Json) => void = () => {}) =>
+      manifest((m) => {
+        m.calls.objects.keyScan = "offered";
+        m.engines[0].objects = { ...objectModel(), keyScan: shape() };
+        change(m);
+      });
+    const SHAPE = `${OBJECTS}/keyScan`;
+
+    // Both members are optional (M-8's amendment): the fixture, which writes neither, is today's manifest.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([]);
+    expect(refusalsFor(walked())).toEqual([]);
+    // The offer needs a model, and the model needs the shape.
+    expect(refusalsFor(manifest((m) => (m.calls.objects.keyScan = "offered")))).toEqual([
+      refusal("object-model-missing", "/engines/0"),
+    ]);
+    expect(refusalsFor(walked((m) => (objectsOf(m).keyScan = null)))).toEqual([
+      refusal("object-key-scan-missing", SHAPE),
+    ]);
+    expect(refusalsFor(walked((m) => delete objectsOf(m).keyScan))).toEqual([
+      refusal("object-key-scan-missing", SHAPE),
+    ]);
+    // A shape where the package does not offer the facet is refused; a null shape is no shape.
+    expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "not-offered")))).toEqual([
+      refusal("object-key-scan-not-offered", SHAPE),
+    ]);
+    expect(refusalsFor(walked((m) => delete m.calls.objects.keyScan))).toEqual([
+      refusal("object-key-scan-not-offered", SHAPE),
+    ]);
+    expect(refusalsFor(modelled((m) => (objectsOf(m).keyScan = null)))).toEqual([]);
+    // The default page fits the largest one.
+    expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 11, maxCount: 10 })))).toEqual(
+      [refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`)],
+    );
+    expect(refusalsFor(walked((m) => Object.assign(objectsOf(m).keyScan, { defaultCount: 10, maxCount: 10 })))).toEqual(
+      [],
+    );
+    // Each spelling is the one value an engine needs so far, and the shape is closed.
+    const refusedShape = (member: string, value: unknown) =>
+      refusalsFor(walked((m) => (objectsOf(m).keyScan[member] = value)));
+    expect(refusedShape("cursor", "opaque")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("pattern", "glob")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("totalScope", "walk")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("levels", { delimiter: "/" })).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("database", true)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("maxCount", 10_001)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("defaultCount", 0)).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("separator", "")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusedShape("separator", "/////")).toEqual([refusal("no-variant", SHAPE)]);
+    expect(refusalsFor(walked((m) => (m.calls.objects.keyScan = "maybe")))).toEqual([
+      refusal("value-not-allowed", "/calls/objects/keyScan"),
+    ]);
+    // An engine read alone has no package calls, so only its model's own rule holds it.
+    expect(validator.validateEngine(walked((m) => (m.calls.objects.keyScan = "not-offered")).engines[0]).admitted).toBe(
+      true,
+    );
+    expect(refusalSentence(refusal("object-key-scan-missing", SHAPE))).toBe(
+      `The object model at ${SHAPE} states no key scan shape, which an engine of a package that offers objects.keyScan states.`,
+    );
+    expect(refusalSentence(refusal("object-key-scan-not-offered", SHAPE))).toBe(
+      `The key scan shape at ${SHAPE} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`,
+    );
+    expect(refusalSentence(refusal("key-scan-count-inverted", `${SHAPE}/defaultCount`))).toBe(
+      `The key scan's default count at ${SHAPE}/defaultCount is above its maxCount, so no reader could ask for the default page.`,
     );
   });
 

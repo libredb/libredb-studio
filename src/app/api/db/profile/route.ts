@@ -276,6 +276,7 @@ export async function POST(req: NextRequest) {
       source: "profile",
       session: guard.session,
       connection,
+      scrub: connectionScrub,
       statement,
       statementType: "SELECT",
     });

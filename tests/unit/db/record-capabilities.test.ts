@@ -110,7 +110,9 @@ const CLASSIFICATION = {
   declaresForeignKeys: absent("absence keeps the hedge, the weaker claim"),
   maintenanceOperationSpecs: absent("absence states no specification; refined after a connect", true),
   catalogSessions: absent("absence declares no catalog sessions; answered per connection", true),
-  keyScan: absent("absence offers no key browser"),
+  keyScan: model(
+    "the model's key scan shape, in Studio's form; absent where it states none, which offers no key browser",
+  ),
   metadataOnly: absent("absence: the answer is as read"),
   agentReadings: absent("absence answers none"),
   writeReach: absent("no browser module reads it; the server's gates read the record's grants"),
@@ -514,5 +516,33 @@ describe("record capabilities", () => {
     expect(
       Object.hasOwn(recordCapabilities(planted, declaredSessionModel(planted), treeOffered), "supportsObjectTree"),
     ).toBe(false);
+  });
+
+  test("a package engine's key scan shape reaches provider-meta", () => {
+    const catalog = plantedCapabilitiesCatalog();
+    const planted = plantedRecord(catalog, PLANTED_CAPABILITY_ENGINES.noTree);
+    const declared = servedPackage(planted).session.calls;
+    const walking: Calls = { ...declared, objects: { ...declared.objects, keyScan: "offered" } };
+    const shape = {
+      defaultCount: 1_000,
+      maxCount: 10_000,
+      separator: "/",
+      cursor: "decimal",
+      pattern: "prefix",
+      totalScope: "none",
+    } as const;
+
+    const composed = recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: shape }, walking);
+    expect(composed.keyScan).toStrictEqual({ ...shape });
+    expect(Object.isFrozen(composed.keyScan)).toBe(true);
+    // The member is the only one the shape changes, and a model that states none, null or absent, composes none.
+    const { keyScan: _shape, ...rest } = composed;
+    expect(rest).toStrictEqual(recordCapabilities(planted, PLANTED_TREE_MODEL, walking));
+    expect(Object.hasOwn(recordCapabilities(planted, PLANTED_TREE_MODEL, walking), "keyScan")).toBe(false);
+    expect(
+      Object.hasOwn(recordCapabilities(planted, { ...PLANTED_TREE_MODEL, keyScan: null }, walking), "keyScan"),
+    ).toBe(false);
+    // The legacy projection reads the model back without the walk, which stays its provider's.
+    expect(declaredObjectModel(composed)).toStrictEqual(PLANTED_TREE_MODEL);
   });
 });

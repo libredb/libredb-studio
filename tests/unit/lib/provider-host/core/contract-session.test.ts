@@ -49,7 +49,7 @@ function callsOf(offered: readonly string[] = [], honours: readonly string[] = [
       endScope: offer("console.endScope"),
       transaction: offer("console.transaction"),
     },
-    objects: { tree: offer("objects.tree"), source: offer("objects.source") },
+    objects: { tree: offer("objects.tree"), source: offer("objects.source"), keyScan: offer("objects.keyScan") },
     maintenance: { run: offer("maintenance.run"), preview: offer("maintenance.preview") },
     monitoring: { panel: offer("monitoring.panel"), poolStats: offer("monitoring.poolStats") },
   };
@@ -145,6 +145,10 @@ function implOf(
         const { path, kind } = args[1] as SourceRequest;
         const part = { id: "body", label: "Body", text: "body", language: "sql", form: "complete", origin: "stored" };
         return Promise.resolve({ path, kind, parts: [part] });
+      } as never,
+      keyScan: function (this: unknown, ...args: unknown[]) {
+        log.push({ name: "keyScan", self: this === impl.objects, args });
+        return Promise.resolve({ keys: [], cursor: "0", types: {}, total: 0 });
       } as never,
     },
     maintenance: {
@@ -409,6 +413,31 @@ describe("a session opened on a provider package", () => {
     await offering.source?.(request, ctx);
     expect(log.map(({ name }) => name)).toEqual(["open", "open", "open", "source"]);
     expect(log.at(-1)).toEqual({ name: "source", self: true, args: [handle, request, ctx] });
+  });
+
+  test("a package session that offers objects.keyScan binds it with its handle first and states its declaration's object model", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const offering = await sessionOf(
+      implOf(async () => ({ handle }), log),
+      callsOf(["objects.keyScan"]),
+    );
+    const withdrawn = await sessionOf(
+      implOf(async () => ({ handle, refine: { calls: { objects: { keyScan: NOT } } } }), log),
+      callsOf(["objects.keyScan"]),
+    );
+
+    // The model is stated where the key scan alone is offered, and the member only where it is.
+    expect(offering.objectModel).toBe(MODEL);
+    expect(Object.hasOwn(offering, "keyScan")).toBe(true);
+    expect(Object.hasOwn(offering, "tree")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "keyScan")).toBe(false);
+    expect(Object.hasOwn(withdrawn, "objectModel")).toBe(false);
+
+    const request = { cursor: "0", count: 1 };
+    const ctx = callContext();
+    await offering.keyScan?.(request, ctx);
+    expect(log.at(-1)).toEqual({ name: "keyScan", self: true, args: [handle, request, ctx] });
   });
 
   test("a refinement narrows the calls and the maintenance; a widening one is refused and the handle is closed under a cleanup context", async () => {

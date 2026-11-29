@@ -113,7 +113,8 @@
  * the language its row grants sends its statements on the record's read-only statement session where it offers
  * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests, the
  * column profile and the statement analysis resolve through `resolveServedConnection` too and refuse a package's engine
- * by the record's offer (`objectEdit`, `keyScan`, `columnProfile`, `connectionDeclarations`) or its statement grammar.
+ * by the record's offer (`objectEdit`, `keyScan`, `columnProfile`, `connectionDeclarations`) or its statement grammar;
+ * a package's engine whose record offers `keyScan` is walked on its editor session through the host core.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
@@ -315,8 +316,10 @@ export interface EngineOffers {
    */
   readonly objectEdit: boolean;
   /**
-   * The key scan (`POST /api/db/keys/scan`), read by a legacy provider's key walk; the provider contract has no key scan
-   * call yet, so a package's engine is refused it by this offer before any open.
+   * The key scan (`POST /api/db/keys/scan`): a legacy provider's key walk, which every legacy record offers, and a
+   * package's `objects.keyScan` (clause C-117), offered exactly where its manifest offers the facet; an engine whose
+   * record does not offer it is refused the request by this offer before any open (`handleObjectRequest` in
+   * src/lib/api/object-route.ts).
    */
   readonly keyScan: boolean;
 }

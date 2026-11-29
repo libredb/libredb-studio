@@ -1279,7 +1279,8 @@ export interface ProviderCapabilities {
   supportsSqlFormat?: false;
   /**
    * False where the connection's session offers no object tree (`objects.tree`): Studio reads none of its objects, and
-   * the sidebar, the schema explorer and the object list say the engine lists no objects (`offersObjectTree`). Absent:
+   * the schema explorer and the object list say the engine lists no objects (`offersObjectTree`), as the sidebar does
+   * unless the session offers a key scan (`keyScan`), whose Keys panel is then the whole sidebar. Absent:
    * the tree is offered, as every legacy provider's session offers it through the legacy bridge. Written by
    * `recordCapabilities` (src/lib/db/client-capabilities.ts) for a provider package's engine from its session's declared
    * calls; a provider never writes it.

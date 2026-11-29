@@ -38,6 +38,8 @@ import {
   type ExecuteAnswer,
   type ExecuteRequest,
   type HealthInfo,
+  type KeyScanAnswer,
+  type KeyScanRequest,
   type LateOutcome,
   type MaintenancePreview,
   type MaintenancePreviewRequest,
@@ -142,7 +144,20 @@ function objectModel(): Json {
   };
 }
 
-/** A provider module over the minimal manifest: honours both fields, offers every facet unless told otherwise. */
+/** A key scan shape: pages of up to 10,000 keys under a `/` separator, a decimal cursor and a prefix pattern. */
+const KEY_SCAN_SHAPE = Object.freeze({
+  defaultCount: 1_000,
+  maxCount: 10_000,
+  separator: "/",
+  cursor: "decimal",
+  pattern: "prefix",
+  totalScope: "none",
+});
+
+/**
+ * A provider module over the minimal manifest: honours both fields, offers every facet unless told otherwise, and the
+ * key scan only where told.
+ */
 function fixture(
   options: {
     readonly cancel?: boolean;
@@ -150,6 +165,8 @@ function fixture(
     readonly transaction?: boolean;
     readonly tree?: boolean;
     readonly source?: boolean;
+    /** Whether the package offers objects.keyScan, its engine stating `KEY_SCAN_SHAPE`; false by default. */
+    readonly keyScan?: boolean;
     readonly run?: boolean;
     readonly preview?: boolean;
     readonly panel?: boolean;
@@ -177,6 +194,10 @@ function fixture(
   manifest.engines[0].facets.monitoring.overview = options.offersPanels === true ? "offered" : "not-offered";
   manifest.engines[0].facets.monitoring.tables = options.offersPanels === true ? "offered" : "not-offered";
   if (options.statesModel !== false) manifest.engines[0].objects = objectModel();
+  if (options.keyScan === true) {
+    manifest.calls.objects.keyScan = "offered";
+    if (options.statesModel !== false) manifest.engines[0].objects.keyScan = KEY_SCAN_SHAPE;
+  }
   if (options.listsMaintenance === true) {
     const placed: [string, boolean, boolean, boolean][] = [
       ["vacuum", true, true, false],
@@ -223,6 +244,7 @@ function fixture(
     endScope: () => ({ openTransaction: "none" }),
     transaction: () => ({ sessionState: "in-transaction" }),
     tree: () => ({ containers: [] }),
+    keyScan: () => ({ keys: [], cursor: "0", types: {}, total: 0 }),
     source: () => ({
       path: [marker()],
       kind: "routine",
@@ -284,7 +306,13 @@ function fixture(
       return answers.source();
     };
   }
-  if (options.tree !== false || options.source !== false) impl.objects = objects;
+  if (options.keyScan === true) {
+    objects.keyScan = async (h: unknown, request: unknown, ctx: CallContext) => {
+      seen.push({ call: "objects.keyScan", handle: h, request, ctx });
+      return answers.keyScan();
+    };
+  }
+  if (options.tree !== false || options.source !== false || options.keyScan === true) impl.objects = objects;
   const maintenance: Json = {};
   if (options.run !== false) {
     maintenance.run = async (h: unknown, request: unknown, ctx: CallContext) => {
@@ -1395,6 +1423,74 @@ describe("serve", () => {
     expect(defect).not.toBeInstanceOf(CallRefusalError);
     expect((defect as Error).message).toBe(
       "The session offers objects.source and its engine states no object model, a defect of the host's session.",
+    );
+  });
+
+  test("a served key scan crosses its request and answer as frames, held to the session's offer and its engine's shape", async () => {
+    const fx = fixture({ keyScan: true });
+    const { impl, frames } = served(fx);
+    const opened = await impl.open(openContext());
+    const before = frames.length;
+    const request: KeyScanRequest = { cursor: "0", pattern: `${marker()}/`, count: 2 };
+    const answer: KeyScanAnswer = {
+      keys: [`${request.pattern}a`],
+      cursor: "0",
+      types: { [`${request.pattern}a`]: "retained" },
+      total: 0,
+      readOutcome: { scope: "unknown", endReason: marker(), provenLoss: [marker()] },
+    };
+    fx.answers.keyScan = () => answer;
+    const got = await impl.objects?.keyScan?.(opened.handle, request, callContext());
+    expect(got).toEqual(answer);
+    const [seen] = fx.seen.slice(1);
+    expect(seen?.call).toBe("objects.keyScan");
+    expect(seen?.request).toEqual(request);
+    expect(deepFrozen(seen?.request)).toBe(true);
+    expect(frames.slice(before).map((frame) => `${frame.direction} ${frame.call}`)).toEqual([
+      "to-provider objects.keyScan",
+      "to-host objects.keyScan",
+    ]);
+
+    // A request its engine's shape does not admit is refused before any frame.
+    const outside = await failure(async () =>
+      impl.objects?.keyScan?.(opened.handle, { cursor: "x", count: 10_001 }, callContext()),
+    );
+    expect((outside as CallRefusalError).refusals).toEqual([
+      { rule: "request-cursor-unreadable", pointer: "/cursor" },
+      { rule: "request-limit-out-of-range", pointer: "/count", name: "count" },
+    ]);
+    // A page the answer check refuses is refused on the host's side with its refusals.
+    fx.answers.keyScan = () => ({ ...answer, total: 3 });
+    const refused = await failure(async () => impl.objects?.keyScan?.(opened.handle, request, callContext()));
+    expect((refused as CallRefusalError).refusals).toEqual([{ rule: "key-scan-answer-unreadable", pointer: "/total" }]);
+
+    // A package that leaves the facet out serves no key scan, and a withdrawn one is refused by name before any frame.
+    expect(served(fixture()).impl.objects?.keyScan).toBeUndefined();
+    const withdrawn = fixture({ keyScan: true });
+    withdrawn.answers.open = () => ({
+      handle: withdrawn.handle,
+      refine: { calls: { objects: { keyScan: "not-offered" } } },
+    });
+    const narrowed = served(withdrawn);
+    const narrowedSession = await narrowed.impl.open(openContext());
+    const narrowedBefore = narrowed.frames.length;
+    const notOffered = await failure(async () =>
+      narrowed.impl.objects?.keyScan?.(narrowedSession.handle, request, callContext()),
+    );
+    expect((notOffered as CallRefusalError).refusals).toEqual([
+      { rule: "facet-not-offered", pointer: "/objects/keyScan", name: "objects.keyScan" },
+    ]);
+    expect(narrowed.frames.length).toBe(narrowedBefore);
+
+    // A session offering the facet whose engine states no shape is the host's defect, before any frame.
+    const noModel = served(fixture({ keyScan: true, statesModel: false }));
+    const noModelSession = await noModel.impl.open(openContext());
+    const defect = await failure(async () =>
+      noModel.impl.objects?.keyScan?.(noModelSession.handle, request, callContext()),
+    );
+    expect(defect).not.toBeInstanceOf(CallRefusalError);
+    expect((defect as Error).message).toBe(
+      "The session offers objects.keyScan and its engine states no key scan shape, a defect of the host's session.",
     );
   });
 

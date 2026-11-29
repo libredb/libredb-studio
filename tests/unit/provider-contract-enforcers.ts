@@ -2260,6 +2260,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-17": {
     tests: {
       "packages/provider-sdk/tests/calls/request.test.ts": [
+        "a key scan request is checked against its declared shape",
+        "objects.keyScan left out of the calls is not offered, and a session that offers it is called",
         "a console facet the session does not offer is refused before the call",
         "a console facet the session offers is called",
         "the transaction facet is refused by name to a session that does not offer it",
@@ -3574,6 +3576,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-107": {
     tests: {
+      "tests/api/db/keys-scan-package-engine.test.ts": [
+        "a package engine that offers the key scan is walked, and one that does not is refused before any open",
+      ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package engine's statement is served by its language's tool through its read-only statement session",
       ],
@@ -3729,6 +3734,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-111": {
     tests: {
+      "tests/unit/lib/provider-host/core/objects.test.ts": [
+        "a package session's key scan is called only with a request its shape admits",
+      ],
       "tests/api/db/rest-package-engine.test.ts": [
         "cancel runs on a package engine's session through the console's cancel",
         "a transaction runs on a package engine's session through the console's transaction calls",
@@ -3795,6 +3803,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-112": {
     tests: {
+      "tests/api/db/keys-scan-package-engine.test.ts": [
+        "a package's page is checked, and its sentences reach the client as its record grants them",
+        "a package's own key scan error is answered as Studio's sentence naming its code where no row grants its words, through core's scrub where one does, and logged once",
+      ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package's open or execute failure is answered by its grant and logged once",
         "a package's read-only answer outside its declared metadata-only columns is answered as the package's defect naming the rule, and logged naming where, never the value",
@@ -3810,6 +3822,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's table count sentence reaches the client as Studio's sentence where no row grants its words, logged once, and through core's scrub where one does",
       ],
       "tests/unit/db/operations/provider-text.test.ts": [
+        "a key page's skipped and read outcome sentences are answered as the record grants the engine's words",
         "a tree answer's sentence is scrubbed where the record grants its words and Studio's sentence where it does not, logged once",
         "a maintenance run's message and a preview's summary, refusal and note are scrubbed where the record grants its words and Studio's sentence where it does not, logged once, and every legacy record grants its words scrubbed",
         "scrubMonitoringData reads the overview's table count sentence and the cache advice under the record's grant: Studio's sentence where it grants none, logged once each, through core's scrub where it does, and a panel error through core's scrub on either grant",
@@ -4013,6 +4026,36 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/objectsCalls/properties/source"],
+  },
+  "C-117": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine states its key scan's shape exactly where its package offers objects.keyScan, and leaving both out is admitted",
+      ],
+      "packages/provider-sdk/tests/calls/request.test.ts": ["a key scan request is checked against its declared shape"],
+      "packages/provider-sdk/tests/calls/answers.test.ts": ["a key scan page is checked against its declared shape"],
+      "packages/provider-sdk/tests/calls/define-provider.test.ts": [
+        "objects.keyScan left out of a manifest's calls is not offered, and where offered its function is required",
+      ],
+      "packages/provider-sdk/tests/calls/refinement.test.ts": [
+        "a refinement may withdraw objects.keyScan and never widen a manifest that leaves it out",
+      ],
+      "packages/provider-sdk/tests/testing/serve.test.ts": [
+        "a served key scan crosses its request and answer as frames, held to the session's offer and its engine's shape",
+      ],
+      "tests/unit/lib/provider-host/core/objects.test.ts": [
+        "a package session's key scan is called only with a request its shape admits",
+        "a package session's key scan page is refused for what it answered, and a stopped call settles once",
+      ],
+      "tests/api/db/keys-scan-package-engine.test.ts": [
+        "a package engine that offers the key scan is walked, and one that does not is refused before any open",
+        "a package walk's request is refused before the call by the checks a legacy walk of its shape meets",
+      ],
+      "tests/components/sidebar/package-engine-tree.test.tsx": [
+        "a package engine that offers the key scan and no tree has the Keys panel as its sidebar",
+      ],
+    },
+    schema: ["/$defs/keyScanShape", "/$defs/objectsCalls/properties/keyScan", "/$defs/objectModel/properties/keyScan"],
   },
   "C-116": {
     tests: {

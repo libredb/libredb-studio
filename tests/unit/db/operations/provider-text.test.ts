@@ -875,7 +875,7 @@ describe("the success sentences of a provider's answers", () => {
         provenLoss: [`dropped a message for ${password}`, "a clean loss"],
       },
     };
-    expect(scrubKeyScanPage(scrub, page)).toEqual({
+    expect(scrubKeyScanPage(scrubbed(scrub), page)).toEqual({
       ...page,
       skipped: { count: 2, reason: PROVIDER_TEXT_WITHHELD },
       readOutcome: {
@@ -891,12 +891,53 @@ describe("the success sentences of a provider's answers", () => {
       types: {},
       readOutcome: { scope: "unknown", endReason: "the walk reached its end" },
     };
-    const answered = scrubKeyScanPage(scrub, unknown);
+    const answered = scrubKeyScanPage(scrubbed(scrub), unknown);
     expect(answered).toEqual(unknown);
     expect(answered.readOutcome !== undefined && "provenLoss" in answered.readOutcome).toBe(false);
     const plain: KeyScanPage = { keys: ["a"], cursor: "0", total: 1, types: {} };
-    expect(scrubKeyScanPage(scrub, plain)).toEqual(plain);
-    expect(Object.keys(scrubKeyScanPage(scrub, plain)).sort()).toEqual(["cursor", "keys", "total", "types"]);
+    expect(scrubKeyScanPage(scrubbed(scrub), plain)).toEqual(plain);
+    expect(Object.keys(scrubKeyScanPage(scrubbed(scrub), plain)).sort()).toEqual(["cursor", "keys", "total", "types"]);
+  });
+
+  test("a key page's skipped and read outcome sentences are answered as the record grants the engine's words", () => {
+    const reason = `skipped ${crypto.randomUUID()}`;
+    const endReason = `ended ${crypto.randomUUID()}`;
+    const page: KeyScanPage = {
+      keys: ["plant/a", "plant/b"],
+      cursor: "0",
+      total: 0,
+      types: { "plant/a": "4,294,967,295s left" },
+      skipped: { count: 2, reason },
+      readOutcome: { scope: "unknown", endReason, provenLoss: [`lost for ${password}`, reason] },
+    };
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // Granted: through core's scrub, as a legacy record's page is answered.
+      expect(scrubKeyScanPage(scrubbed(scrub), page)).toEqual({
+        ...page,
+        readOutcome: { scope: "unknown", endReason, provenLoss: [PROVIDER_TEXT_WITHHELD, reason] },
+      });
+      expect(warn).not.toHaveBeenCalled();
+      // Code-only: each sentence is Studio's, logged once through core's scrub; keys, types and counts are data.
+      const codeOnly: ProviderWords = { scrub, ownWords: "code-only", route: "api/db/keys/scan" };
+      expect(scrubKeyScanPage(codeOnly, page)).toEqual({
+        ...page,
+        skipped: { count: 2, reason: PACKAGE_SENTENCE_WITHHELD },
+        readOutcome: {
+          scope: "unknown",
+          endReason: PACKAGE_SENTENCE_WITHHELD,
+          provenLoss: [PACKAGE_SENTENCE_WITHHELD, PACKAGE_SENTENCE_WITHHELD],
+        },
+      });
+      expect(warn.mock.calls.map(([line, payload]) => [line, (payload as { reason: string }).reason])).toEqual([
+        ["A provider package's answer gave a reason", reason],
+        ["A provider package's answer gave a reason", endReason],
+        ["A provider package's answer gave a reason", PROVIDER_TEXT_WITHHELD],
+        ["A provider package's answer gave a reason", reason],
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   /** A plan as a build answers it: its unit, session, revision and consequences are database facts. */
@@ -1122,7 +1163,7 @@ describe("the success sentences of a provider's answers", () => {
       types: { [password]: password },
       prefixes: [`${password}/`],
     };
-    expect(scrubKeyScanPage(scrub, page)).toEqual(page);
+    expect(scrubKeyScanPage(scrubbed(scrub), page)).toEqual(page);
     const plan = editPlan({
       path: [password],
       unit: {
@@ -1203,7 +1244,7 @@ describe("the success sentences of a provider's answers", () => {
     scrubMonitoringData(scrubbed(scrub), data);
     scrubMaintenanceResult(scrubbed(scrub), result);
     scrubMaintenancePreview(scrubbed(scrub), preview);
-    scrubKeyScanPage(scrub, page);
+    scrubKeyScanPage(scrubbed(scrub), page);
     scrubObjectEditRefusal(scrub, refusal);
     scrubObjectEditPlan(scrub, plan);
     scrubObjectEditPreimage(scrub, preimage);
@@ -1214,7 +1255,7 @@ describe("the success sentences of a provider's answers", () => {
     expect(scrubMonitoringData(scrubbed(clean), data)).toEqual(data);
     expect(scrubMaintenanceResult(scrubbed(clean), result)).toEqual(result);
     expect(scrubMaintenancePreview(scrubbed(clean), preview)).toEqual(preview);
-    expect(scrubKeyScanPage(clean, page)).toEqual(page);
+    expect(scrubKeyScanPage(scrubbed(clean), page)).toEqual(page);
     expect(scrubObjectEditRefusal(clean, refusal)).toEqual(refusal);
     expect(scrubObjectEditPlan(clean, plan)).toEqual(plan);
     expect(scrubObjectEditPreimage(clean, preimage)).toEqual(preimage);

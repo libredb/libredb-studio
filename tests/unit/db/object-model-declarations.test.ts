@@ -359,7 +359,10 @@ describe("the object model of every shipped engine", () => {
       projections.flatMap(({ capabilities }) => (capabilities.objectKinds ?? []).flatMap((kind) => Object.keys(kind))),
     );
 
-    expect(Object.keys(defs.objectModel?.properties ?? {})).toEqual([...OBJECT_MODEL_MEMBERS]);
+    expect(Object.keys(defs.objectModel?.properties ?? {})).toEqual([
+      ...OBJECT_MODEL_MEMBERS,
+      ...Object.keys(LEFT_UNPROJECTED),
+    ]);
     expect(Object.keys(defs.objectKind?.properties ?? {})).toEqual([...OBJECT_KIND_MEMBERS]);
     for (const { model } of projections) {
       expect(Object.keys(model)).toEqual([...OBJECT_MODEL_MEMBERS]);
@@ -442,6 +445,15 @@ function readerAnswers(model: ObjectModelView) {
 }
 
 /**
+ * The members of the schema's object model the legacy projection does not write, each with its reason: a legacy walk's
+ * shape is its provider's, which a shape limited to the values a package walk needs cannot state, and a legacy
+ * record's walk stays on its provider.
+ */
+const LEFT_UNPROJECTED: Readonly<Record<string, string>> = Object.freeze({
+  keyScan: "a legacy walk's shape is its provider's, and its walk stays on its provider",
+});
+
+/**
  * Every `ProviderCapabilities` member that is not part of the object model, with where it is stated instead. A
  * `Record` over the type's keys, so a member added to the interface is a compile error here until it is classified.
  */
@@ -449,7 +461,7 @@ const NOT_THE_OBJECT_MODEL: Readonly<
   Record<Exclude<keyof ProviderCapabilities, (typeof CAPABILITY_MODEL_MEMBERS)[number]>, string>
 > = Object.freeze({
   catalogSessions: "a claim: granted through the record's serverLevelAtCatalogChoice grant (M-57)",
-  keyScan: "parked with the key scan route",
+  keyScan: "the object model's key scan shape, which the projection leaves unprojected (LEFT_UNPROJECTED)",
   supportsInlineRowEdit: "an editor gate, read by the browser",
   supportsTestDataGeneration: "an editor gate, read by the browser",
   supportsColumnProfiling: "an editor gate, read by the browser",

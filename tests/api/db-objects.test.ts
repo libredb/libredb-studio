@@ -3252,7 +3252,7 @@ describe("the context the handler hands run", () => {
     expect(seen?.route).toBe(probeRoute);
     expect(seen?.scrub).toEqual(providerTextScrub(resolved as never, "any"));
     expect(seen?.scrub.forms).toContain(password);
-    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "route", "scrub", "session"]);
+    expect(Object.keys(seen ?? {}).sort()).toEqual(["connection", "route", "scrub", "session", "words"]);
   });
 
   test("an INLINE connection reaches the context as the resolution answered it", async () => {

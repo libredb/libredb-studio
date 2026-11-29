@@ -171,8 +171,15 @@ function readHonours(execute: Fields, refusals: DefinitionRefusal[]): void {
 type Offers = Partial<Record<string, boolean>>;
 
 /**
+ * The facets the schema leaves optional, by contract name: each was added after M-8's amendment, so a manifest that
+ * leaves one out does not offer it.
+ */
+const OPTIONAL_FACETS: readonly string[] = Object.freeze(["objects.keyScan"]);
+
+/**
  * The offers of `facets` in `segment`, the manifest's `calls.<segment>`, each recorded under its contract name, with a
- * refusal for every offer that is missing, of the wrong type or an accessor.
+ * refusal for every offer that is of the wrong type or an accessor, or missing where the schema requires it; a facet of
+ * `OPTIONAL_FACETS` left out is recorded as not offered.
  */
 function readOffers(
   segment: Fields,
@@ -185,6 +192,10 @@ function readOffers(
     const pointer = `/manifest/calls/${name}/${facet}`;
     const read = own(segment, facet, pointer, refusals);
     if (read.kind === "accessor") continue;
+    if (read.kind === "absent" && OPTIONAL_FACETS.includes(`${name}.${facet}`)) {
+      offers[`${name}.${facet}`] = false;
+      continue;
+    }
     const offer = valueOf(read);
     if (OFFERS.includes(offer)) offers[`${name}.${facet}`] = offer === "offered";
     else refusals.push({ rule: "manifest-unreadable", pointer });
