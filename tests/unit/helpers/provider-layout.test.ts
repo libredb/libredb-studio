@@ -30,11 +30,15 @@ function manifest(name: string): string {
   return `${JSON.stringify({ name: `@libredb/${name}`, private: true })}\n`;
 }
 
-/** A complete provider package for `type`, with no legacy file. */
-function providerPackage(type: string): Record<string, string> {
+/**
+ * A complete provider package for `type`, with no legacy file, whose provider manifest declares `type` stating `data`
+ * as its statement language data.
+ */
+function providerPackage(type: string, data: { readonly name: string } | null = null): Record<string, string> {
   const directory = `packages/provider-${type}`;
   return {
     [`${directory}/package.json`]: manifest(`provider-${type}`),
+    [`${directory}/libredb-provider.json`]: `${JSON.stringify({ engines: [{ id: type, statementLanguageData: data }] })}\n`,
     [`${directory}/src/index.ts`]: CODE,
     [`${directory}/docs/${type}.md`]: DOC,
     [`${directory}/tests/integration/${type}-provider.test.ts`]: CODE,
@@ -199,6 +203,11 @@ describe("missing legs", () => {
       named: ["packages/provider-bigquery/tests/integration/bigquery-provider.test.ts"],
     },
     {
+      label: "a package without its provider manifest",
+      files: without(pkg, "packages/provider-bigquery/libredb-provider.json"),
+      named: ["packages/provider-bigquery/libredb-provider.json"],
+    },
+    {
       label: "a package without its src directory",
       files: without(pkg, "packages/provider-bigquery/src/index.ts"),
       named: ["packages/provider-bigquery/src"],
@@ -319,24 +328,43 @@ describe("the agent leg", () => {
 });
 
 describe("the agent leg of a statement language declared as data", () => {
-  const kafka = {
-    ...legacyTriad("kafka", "src/lib/db/providers/stream/kafka/index.ts"),
-    ...declaration("kafka", { name: "kafkaread" }),
+  // Redis's legacy row grants rediscli, a module of Studio's; each case plants a declaration or a manifest that
+  // states it as data instead, so the rule is read apart from any engine that states its language as data today.
+  const legs = [
+    "src/lib/agent/languages/rediscli/engines/redis.ts",
+    "src/lib/agent/languages/rediscli/engines/client.ts",
+  ];
+  const redis = {
+    ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
+    ...declaration("redis", { name: "rediscli" }),
   };
 
   test("resolves with no agent leg, its overlay being its declaration's", () => {
-    expect(providerTriad(root(kafka), "kafka").agent).toBeNull();
+    expect(providerTriad(root(redis), "redis").agent).toBeNull();
   });
 
   test("refuses, by name, an overlay module or a client overlays module left for the declared language", () => {
-    for (const leg of [
-      "src/lib/agent/languages/kafkaread/engines/kafka.ts",
-      "src/lib/agent/languages/kafkaread/engines/client.ts",
-    ]) {
-      const message = refusal(root({ ...kafka, [leg]: CODE }), "kafka");
+    for (const leg of legs) {
+      const message = refusal(root({ ...redis, [leg]: CODE }), "redis");
 
       expect(message).toBe(
-        `kafka declares kafkaread as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
+        `redis declares rediscli as data, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
+      );
+    }
+  });
+
+  test("a provider package whose manifest states its language as data resolves with no agent leg, its overlay being its manifest's", () => {
+    const made = root(providerPackage("redis", { name: "rediscli" }));
+
+    expect(providerTriad(made, "redis")).toMatchObject({ type: "redis", layout: "package", agent: null });
+  });
+
+  test("a provider package refuses a leg file left for the language its manifest declares as data", () => {
+    for (const leg of legs) {
+      const message = refusal(root({ ...providerPackage("redis", { name: "rediscli" }), [leg]: CODE }), "redis");
+
+      expect(message).toBe(
+        `redis declares rediscli as data in packages/provider-redis/libredb-provider.json, so ${leg} has no place: the change that writes a language as data deletes its agent leg.`,
       );
     }
   });

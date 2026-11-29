@@ -6,8 +6,8 @@
  * `<type-id>/` holding `index.ts`, or a directory `tests/helpers/provider-directory-map.ts` maps to the type-id; the
  * doc `docs/providers/<type-id>.md`; the integration test `tests/integration/db/<type-id>-provider.test.ts`.
  * The package layout: the workspace package `packages/provider-<type-id>/` (packages/README.md, "Provider
- * packages"), with its code under `src/`, its doc `docs/<type-id>.md` and its integration test
- * `tests/integration/<type-id>-provider.test.ts`.
+ * packages"), with its code under `src/`, its doc `docs/<type-id>.md`, its integration test
+ * `tests/integration/<type-id>-provider.test.ts` and its provider manifest `libredb-provider.json`.
  *
  * Each refusal names the paths it is about, so a failing test says what to add, move or delete:
  * - a type-id lives in exactly one layout, so a package beside any remaining legacy leg is refused, because a move
@@ -19,6 +19,10 @@
  *   layout so far,
  *   `src/lib/agent/languages/<language>/engines/<type-id>.ts` beside that language's `client.ts`, so a type-id with
  *   such a row is refused in a package until the change that moves it gives the package a place for it;
+ * - a package whose manifest's engine for its type-id states its statement language as data (`statementLanguageData`)
+ *   needs no agent leg, its overlay being its manifest's `agent.overlay`, so it is admitted whatever its legacy row
+ *   says, and either leg file left for that language is refused by name; a package's engine with no legacy row (the
+ *   move rewrote it as a package row) and no language data speaks no language Studio holds a leg for;
  * - a legacy type-id whose declaration (`src/lib/db/engine-declarations/<type-id>.json` under the root) states its
  *   statement language as data (`statementLanguageData`) keeps no agent leg, its overlay being its declaration's
  *   `agent.overlay`: either leg file left for that language is refused by name, since the change that writes a language
@@ -111,6 +115,13 @@ function resolve(root: string, type: DatabaseType): Resolution {
   const legacyDoc = ["docs", "providers", `${type}.md`];
   const legacyTest = ["tests", "integration", "db", `${type}-provider.test.ts`];
   const language = statementLanguage[type];
+  const agentLegs = (name: string): Segments[] => {
+    const engines = ["src", "lib", "agent", "languages", name, "engines"];
+    return [
+      [...engines, `${type}.ts`],
+      [...engines, "client.ts"],
+    ];
+  };
   const missing = (legs: Segments[]) => {
     for (const leg of legs)
       if (!existsSync(path.join(root, ...leg))) problems.push(`${type}: ${relative(leg)} is missing.`);
@@ -126,9 +137,17 @@ function resolve(root: string, type: DatabaseType): Resolution {
     const packageCode = [...own, "src"];
     const doc = [...own, "docs", `${type}.md`];
     const test = [...own, "tests", "integration", `${type}-provider.test.ts`];
+    const manifest = [...own, "libredb-provider.json"];
     if (!isDirectory(root, packageCode)) problems.push(`${type}: ${relative(packageCode)} is missing.`);
-    missing([doc, test]);
-    if (language !== null) {
+    missing([doc, test, manifest]);
+    const declared = isFile(root, manifest) ? manifestLanguageData(root, manifest, type, problems) : undefined;
+    if (declared) {
+      for (const leg of agentLegs(declared).filter((leg) => existsSync(path.join(root, ...leg)))) {
+        problems.push(
+          `${type} declares ${declared} as data in ${relative(manifest)}, so ${relative(leg)} has no place: the change that writes a language as data deletes its agent leg.`,
+        );
+      }
+    } else if (Object.hasOwn(statementLanguage, type) && language !== null) {
       problems.push(
         `${type} speaks ${language}, and a provider package has no place for its agent leg yet: keep ${type} in the legacy layout until the change that moves it gives ${relative(own)} one.`,
       );
@@ -154,9 +173,7 @@ function resolve(root: string, type: DatabaseType): Resolution {
   const declaration = ["src", "lib", "db", "engine-declarations", `${type}.json`];
   if (language !== null && !isFile(root, declaration)) missing([declaration]);
   if (language !== null && isFile(root, declaration)) {
-    const engines = ["src", "lib", "agent", "languages", language, "engines"];
-    const overlay = [...engines, `${type}.ts`];
-    const client = [...engines, "client.ts"];
+    const [overlay, client] = agentLegs(language);
     if (statesLanguageData(root, declaration)) {
       for (const leg of [overlay, client].filter((leg) => existsSync(path.join(root, ...leg)))) {
         problems.push(
@@ -187,6 +204,36 @@ function statesLanguageData(root: string, declaration: Segments): boolean {
     throw new Error(`${relative(declaration)} states no statementLanguageData, not even null.`);
   }
   return parsed.statementLanguageData !== null;
+}
+
+/**
+ * The statement language name the manifest file `manifest` under `root` states as data for its engine `type`, or null
+ * when it states none; undefined, with the problem pushed onto `problems`, when the manifest declares no engine `type`
+ * or that engine states no `statementLanguageData`, not even null (the manifest schema requires the member).
+ */
+function manifestLanguageData(
+  root: string,
+  manifest: Segments,
+  type: DatabaseType,
+  problems: string[],
+): string | null | undefined {
+  const parsed = JSON.parse(readFileSync(path.join(root, ...manifest), "utf8")) as {
+    readonly engines?: readonly {
+      readonly id?: unknown;
+      readonly statementLanguageData?: { readonly name: string } | null;
+    }[];
+  };
+  const engine = (parsed.engines ?? []).find((candidate) => candidate.id === type);
+  if (engine === undefined) {
+    problems.push(`${type}: ${relative(manifest)} declares no engine ${type}.`);
+    return undefined;
+  }
+  if (!Object.hasOwn(engine, "statementLanguageData")) {
+    problems.push(`${type}: ${relative(manifest)} states no statementLanguageData for ${type}, not even null.`);
+    return undefined;
+  }
+  const data = engine.statementLanguageData as { readonly name: string } | null;
+  return data === null ? null : data.name;
 }
 
 function finish(problems: string[], triad: ProviderTriad): Resolution {
