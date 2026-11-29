@@ -44,6 +44,7 @@ import {
 } from "@/lib/sql/dangerous-query";
 import { rowRefusal, rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { bundledClientCatalog } from "../../helpers/bundled-client-catalog";
+import { censusOf } from "../../helpers/engine-census";
 import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
@@ -567,7 +568,8 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
 // each test, so each rule is pinned apart from any shipped vocabulary row; the readers tested here hand the text to
 // the row as written, so no grammar reads it. etcd's row, the one shipped row that declares both fields, is
 // pinned as well: its typed confirmation with its own commands in describe("the etcd row") below, and its
-// safetyAnalysis: false by the etcd test of describe("vocabularySendsToModel").
+// safetyAnalysis: false by etcd's census module (`sendsStatementsToModel`), which describe("vocabularySendsToModel")
+// reads.
 
 describe("vocabularyTypedConfirmation", () => {
   let remove: () => void = () => {};
@@ -632,26 +634,14 @@ describe("vocabularySendsToModel", () => {
     remove = () => {};
   });
 
-  // What the dialog did for every engine before the field existed, but for etcd, whose row keeps its statements,
-  // values included, on this deployment (#1089 E10).
-  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mtconnect",
-      "netconf",
-      "opcua",
-      "oxia",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "snmp",
-      "weaviate",
-    ]);
+  // What the dialog did for every engine before the field existed, but for the engines whose census module states
+  // `sendsStatementsToModel: false`: etcd first, whose row keeps its statements, values included, on this deployment
+  // (#1089 E10).
+  test("keeps a legacy engine's statements from the AI analysis exactly where its census module says so, and sends some", () => {
+    const kept = SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type));
+    expect(kept).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => !censusOf(type).sendsStatementsToModel));
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("sends with no type at all", () => {

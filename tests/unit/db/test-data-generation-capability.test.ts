@@ -1,8 +1,9 @@
 import { describe, test, expect } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds, offersTestDataGeneration } from "@/lib/db/object-kinds";
 import { censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import type { DatabaseType } from "@/lib/types";
 
 /**
@@ -15,59 +16,11 @@ import type { DatabaseType } from "@/lib/types";
  * whose grid edits rows. The flag kept exactly that set and added MongoDB, whose collection
  * takes the generator's `insertMany` although its grid has no `UPDATE` to emit.
  *
- * A Record so a new bundled engine (`BundledEngineId`) is a compile error here rather than an engine
- * that silently gains or loses the menu item.
+ * Each legacy engine's expectation is `testDataOffered` in its census module (tests/helpers/engine-census/), and every
+ * legacy engine has exactly one (tests/unit/engine-census-modules.test.ts), so a new bundled engine without one fails
+ * by name rather than silently gaining or losing the menu item.
  */
-const OFFERED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
-  postgres: true,
-  mysql: true,
-  sqlite: true,
-  libsql: true,
-  duckdb: true,
-  oracle: true,
-  db2: true,
-  mssql: true,
-  mongodb: true,
-  clickhouse: false,
-  druid: false,
-  trino: false,
-  cassandra: false,
-  elasticsearch: false,
-  opensearch: false,
-  redis: false,
-  couchbase: false,
-  libredb: false,
-  prometheus: false,
-  etcd: false,
-  neo4j: false,
-  milvus: false,
-  qdrant: false,
-  weaviate: false,
-  influxdb: false,
-  influxdb3: false,
-  oxia: false,
-  // No test data (design 2.4).
-  databend: false,
-  bigquery: false,
-  // No test data: it would write on the warehouse, outside v1.
-  snowflake: false,
-  spark: false,
-  // No test data: v1 sends no write.
-  s3: false,
-  kubernetes: false,
-  firestore: false,
-  rabbitmq: false,
-  // Generating test data would be a write, and this provider has no code that can write (#1677).
-  opcua: false,
-  // The same, and more plainly: every route this provider sends is a GET (#1722).
-  mtconnect: false,
-  // The same, and structurally: there is no code here that can build a write (#1723).
-  modbus: false,
-  netconf: false,
-  snmp: false,
-});
-
-const TYPES = Object.keys(OFFERED) as BundledEngineId[];
+const TYPES = [...legacyEngineIds()];
 
 /** Whether ANY kind the provider declares is offered the generator by the menus' own predicate. */
 async function offeredOn(type: DatabaseType): Promise<boolean> {
@@ -84,23 +37,15 @@ describe("supportsTestDataGeneration (#1468)", () => {
   });
 
   test.each(TYPES)("%s is offered Generate Test Data exactly where the census says", async (type) => {
-    expect(await offeredOn(type)).toBe(OFFERED[type]);
+    expect(await offeredOn(type)).toBe(censusOf(type).testDataOffered);
   });
 
-  test("the offered set is the old grid-edit set plus MongoDB", async () => {
+  test("the offered set is the census modules' offered engines, some but not all of the legacy engines", async () => {
     const offered: DatabaseType[] = [];
     for (const type of TYPES) if (await offeredOn(type)) offered.push(type);
-    const expected: DatabaseType[] = [
-      "db2",
-      "duckdb",
-      "libsql",
-      "mongodb",
-      "mssql",
-      "mysql",
-      "oracle",
-      "postgres",
-      "sqlite",
-    ];
-    expect(offered.sort()).toEqual(expected.sort());
+    const expected = TYPES.filter((type) => censusOf(type).testDataOffered);
+    expect(offered).toEqual(expected);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.length).toBeLessThan(TYPES.length);
   });
 });

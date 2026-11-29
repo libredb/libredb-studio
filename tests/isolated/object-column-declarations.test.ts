@@ -9,7 +9,7 @@
  * here by building every provider through the REAL `createDatabaseProvider` and reading what each
  * one actually declares.
  *
- * THE TWO HALVES ARE INDEPENDENT OR THIS FILE CERTIFIES NOTHING. `EXPECTED_COLUMN_KINDS` below is
+ * THE TWO HALVES ARE INDEPENDENT OR THIS FILE CERTIFIES NOTHING. Each engine's `columnKinds` (its census module) is
  * transcribed from the design's per-engine declaration table and was committed in wave 1, BEFORE
  * any provider declared anything: at that commit every row is red, and that
  * red is the deliverable. The measurement comes from the build. A census that derived its
@@ -21,10 +21,9 @@
  * because each has been got wrong at least once:
  *
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
- *    typed here, so a new engine is censused the day it lands. `CENSUS_CONNECTION`
- *    (`tests/helpers/census-connection.ts`, shared with both other censuses) is a
- *    `Record<BundledEngineId, ...>`, so a new bundled engine is a COMPILE error rather than a
- *    missing row.
+ *    typed here, so a new engine is censused the day it lands. Every legacy engine has exactly one
+ *    census module stating every key (tests/unit/engine-census-modules.test.ts), so a new bundled
+ *    engine without one fails by name rather than as a missing row.
  * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
  *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
  *    structurally EXCLUDES MariaDB's `package` and `sequence`. MariaDB's `sequence` is one of the
@@ -69,10 +68,11 @@ import { declaredKinds, findKind, kindHasColumns } from "@/lib/db/object-kinds";
 import type { ObjectKindSpec } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
 
 /**
- * The committed expectation, transcribed from the design's per-engine declaration table, one row
- * per type-id. Everything a row does not name declares nothing.
+ * The committed expectation, transcribed from the design's per-engine declaration table: each legacy engine's
+ * `columnKinds` in its census module (tests/helpers/engine-census/). Everything a row does not name declares nothing.
  *
  * Each row is SORTED before comparison rather than compared in declaration order, which is the
  * shape both other censuses use and is a deliberate weakening: `declaredKinds` answers in the
@@ -84,79 +84,7 @@ import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connectio
  * The mysql row is the MySQL branch ONLY. MariaDB's `sequence` is asserted separately, because an
  * unconnected provider cannot show it at all.
  */
-const EXPECTED_COLUMN_KINDS: Readonly<Record<BundledEngineId, readonly string[]>> = Object.freeze({
-  postgres: ["table", "view", "materialized_view", "sequence"],
-  mysql: ["table", "view"],
-  oracle: ["table", "view", "materialized_view"],
-  db2: ["table", "view", "materialized_query_table"],
-  mssql: ["table", "view"],
-  sqlite: ["table", "view"],
-  libsql: ["table", "view"],
-  duckdb: ["table", "view"],
-  clickhouse: ["table", "view", "materialized_view", "dictionary"],
-  trino: ["table", "view", "materialized_view"],
-  cassandra: ["table", "materialized_view", "type"],
-  druid: ["datasource", "system_table", "lookup"],
-  // One declaration constant serves both ids, so these two rows always move together.
-  elasticsearch: ["index", "alias", "stream"],
-  opensearch: ["index", "alias", "stream"],
-  mongodb: ["collection", "view"],
-  couchbase: ["collection"],
-  redis: ["keyspace"],
-  // One kind has columns: a metric, whose columns are its label names, then `timestamp` and
-  // `value` (#1085 4.2). Rule groups, rules, scrape pools and targets describe none.
-  prometheus: ["metric"],
-  // One kind has columns: a topic, whose columns are the fixed shape of a read result (#1088
-  // 4.2). Consumer groups and brokers describe none.
-  // One kind has columns: a key-prefix group, whose columns are the fixed shape of a `get` row (#1089 4.2).
-  // Keys, members, leases, users and roles describe none.
-  etcd: ["prefix"],
-  // Two kinds have columns: a node label and a relationship type, whose columns are the property keys the
-  // server reports for them (Neo4j spec 4.1). Indexes and constraints describe none.
-  neo4j: ["label", "relationship_type"],
-  // One kind, a collection, whose columns are its fields (vector-family spec 5.3).
-  milvus: ["collection"],
-  // One kind, a collection, whose columns are its id, its vectors and its payload fields (vector-family spec 6.3).
-  qdrant: ["collection"],
-  weaviate: ["collection"],
-  // One kind each: a measurement, whose columns are its time, tag keys and field keys, and an InfluxDB 3 table, whose
-  // columns are its information-schema columns (InfluxDB spec I11, R16).
-  influxdb: ["measurement"],
-  influxdb3: ["table"],
-  // No kind has columns (consistency ruling 24): a shard and a key are listed and their Source read, and neither
-  // declares `hasColumns` (SB2-7.1).
-  oxia: [],
-  // Four kinds, each with columns (design 2.4): a table, a view, a materialized view and a dynamic table.
-  databend: ["table", "view", "materialized_view", "dynamic_table"],
-  bigquery: ["table", "view", "materialized_view"],
-  // Ten kinds, columns on tables and views only, the two describe reads.
-  snowflake: ["table", "view"],
-  spark: ["table", "view"],
-  // Neither kind has columns: a bucket and an object are listed and their Source read, and neither declares
-  // `hasColumns`.
-  s3: [],
-  // Every Kubernetes kind is config with a YAML source and no columns: a click opens the YAML.
-  kubernetes: [],
-  // A collection's columns are `__name__` and the fields a 20-document sample shows; a document opens its Source tab.
-  firestore: ["collection"],
-  // One kind with columns: a stream, whose columns are the fixed shape of a read result.
-  rabbitmq: ["stream"],
-  // A node has attributes defined by its type in the server's model, not columns (#1677).
-  opcua: [],
-  // All three kinds: a data item and a condition each answer value, timestamp and sequence, and an
-  // asset answers the fixed shape of an asset read (#1722).
-  mtconnect: ["dataitem", "condition", "asset"],
-  // No kind declares columns: a point is one value, and what a read answers is a row per point rather
-  // than a shape the tree can show under the point itself (#1723).
-  modbus: [],
-  // first committed, which was a claim about `describeObject` rather than about the declaration
-  // this census measures; see docs/providers/netconf.md section 6.3 for what each surface answers.
-  netconf: ["node"],
-  // Both kinds: a table's columns are the ones its entry declares in the bundled MIB modules, and a
-  // scalar group's are its scalars, read from the same modules with no request to the agent.
-  snmp: ["scalars", "table"],
-  libredb: ["table", "collection", "keyspace"],
-});
+const expectedColumnKinds = (type: BundledEngineId): readonly string[] => censusOf(type).columnKinds;
 
 /** The census population: every external engine plus the embedded store. */
 const CENSUS_TYPES: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
@@ -238,14 +166,12 @@ describe("the fleet census of object column declarations", () => {
     // The population every assertion below iterates. If this were empty or short, each of those
     // loops would certify only the engines it happened to reach, so it is asserted first.
     expect([...CENSUS_TYPES].sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(Object.keys(EXPECTED_COLUMN_KINDS).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    // A row naming nothing would make its type-id's census pass on the empty set, so the design's
-    // table has three such rows, and they are named here: every engine but Oxia, S3, Kubernetes, OPC UA and Modbus has at least one
-    // kind with columns; Oxia's shard and key and S3's bucket and object declare none (consistency ruling 24), and
-    // every Kubernetes kind opens its YAML instead. A Modbus point is one value rather than a
-    // shape the tree can show beneath it (#1723).
-    const empty = CENSUS_TYPES.filter((type) => EXPECTED_COLUMN_KINDS[type].length === 0);
-    expect(empty).toEqual(["kubernetes", "modbus", "opcua", "oxia", "s3"]);
+    // A row naming nothing would make its type-id's census pass on the empty set, so each such row is a declaration
+    // its census module gives the reason for, and the fleet holds both kinds of row: the census below reads populated
+    // rows, and the empty ones are not the whole fleet.
+    const empty = CENSUS_TYPES.filter((type) => expectedColumnKinds(type).length === 0);
+    expect(empty.length).toBeGreaterThan(0);
+    expect(empty.length).toBeLessThan(CENSUS_TYPES.length);
   });
 
   test("every kind id the expectation names is a kind its provider actually declares", async () => {
@@ -261,7 +187,7 @@ describe("the fleet census of object column declarations", () => {
     let inspected = 0;
     for (const type of CENSUS_TYPES) {
       const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
-      for (const id of EXPECTED_COLUMN_KINDS[type]) {
+      for (const id of expectedColumnKinds(type)) {
         inspected += 1;
         if (findKind(capabilities, id) === undefined) unknown.push(`${type}/${id}`);
       }
@@ -291,7 +217,7 @@ describe("the fleet census of object column declarations", () => {
       measured[type] = measuredRow(rows.filter((row) => row.type === type).map((row) => row.kind));
     }
     const expected: Record<string, readonly string[]> = {};
-    for (const type of CENSUS_TYPES) expected[type] = [...EXPECTED_COLUMN_KINDS[type]].sort();
+    for (const type of CENSUS_TYPES) expected[type] = [...expectedColumnKinds(type)].sort();
     // EVERY ROW IN ONE DIFF, on purpose. One test per row would report the same
     // facts, and a per-type comparison inside a loop would die on the first engine and say nothing
     // about the rest. A reader of the red needs the whole fleet's state at once, because
@@ -318,7 +244,7 @@ describe("the fleet census of object column declarations", () => {
       throw new Error("the over-declaration guard never reached mysql/sequence, so it misses the MariaDB branch");
     }
     const permitted = (type: BundledEngineId, id: string): boolean =>
-      EXPECTED_COLUMN_KINDS[type].includes(id) || (type === "mysql" && MARIADB_COLUMN_KINDS.includes(id));
+      expectedColumnKinds(type).includes(id) || (type === "mysql" && MARIADB_COLUMN_KINDS.includes(id));
     const unexpected = rows
       .filter((row) => kindHasColumns(row.kind) && !permitted(row.type, row.kind.id))
       .map((row) => pair(row.type, row.kind));
@@ -344,6 +270,6 @@ describe("the fleet census of object column declarations", () => {
     // Both halves by name rather than by count: `sequence` is the only one of MariaDB's two extra
     // kinds that has columns, and `package` gaining the declaration would otherwise only move a
     // length.
-    expect(measuredRow(unconnected)).toEqual([...EXPECTED_COLUMN_KINDS.mysql].sort());
+    expect(measuredRow(unconnected)).toEqual([...expectedColumnKinds("mysql")].sort());
   });
 });

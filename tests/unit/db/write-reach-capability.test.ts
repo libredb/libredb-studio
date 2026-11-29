@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { legacyEngineGrants } from "@/lib/db/claim-grants";
@@ -13,8 +12,9 @@ import type { DatabaseProvider, ProviderCapabilities, WritePath } from "@/lib/db
 import { summarizeWriteReach, WRITE_PATHS } from "@/lib/db/write-reach";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
-import { shippedEngines } from "../../helpers/shipped-engines";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const writeReach = legacyRegisterTable("writeReach");
 
@@ -43,52 +43,13 @@ const OTHER_PASSWORD = ["not", "a", "real", "password"].join("-");
 const ROOT = join(import.meta.dir, "..", "..", "..");
 
 /**
- * The read-only map Studio held before it was derived from the record, so deriving it changes no answer, with one
- * entry flipped since: Prometheus, once a test held its closed endpoint table to reads. Kafka's entry, flipped once a
- * test held its client's API key set to reads, left with Kafka for its provider package.
+ * The read-only map Studio held before it was derived from the record, so deriving it changes no answer, with the
+ * entries flipped since: each legacy engine's `readOnlyEnforcedBefore` in its census module
+ * (tests/helpers/engine-census/). Prometheus's entry flipped once a test held its closed endpoint table to reads.
  */
-const READ_ONLY_ENFORCED_BEFORE: Readonly<Record<BundledEngineId, boolean>> = {
-  postgres: false,
-  bigquery: false,
-  snowflake: false,
-  spark: false,
-  mysql: false,
-  sqlite: false,
-  libsql: false,
-  duckdb: false,
-  oracle: false,
-  db2: false,
-  mssql: false,
-  clickhouse: false,
-  druid: false,
-  trino: false,
-  cassandra: false,
-  elasticsearch: false,
-  opensearch: false,
-  mongodb: false,
-  couchbase: false,
-  redis: false,
-  prometheus: true,
-  etcd: true,
-  neo4j: true,
-  milvus: true,
-  qdrant: true,
-  weaviate: true,
-  influxdb: true,
-  influxdb3: true,
-  oxia: true,
-  databend: false,
-  s3: true,
-  kubernetes: true,
-  firestore: true,
-  rabbitmq: true,
-  opcua: true,
-  mtconnect: true,
-  modbus: true,
-  netconf: true,
-  snmp: true,
-  libredb: false,
-};
+const READ_ONLY_ENFORCED_BEFORE = Object.fromEntries(
+  legacyEngineIds().map((type) => [type, censusOf(type).readOnlyEnforcedBefore]),
+);
 
 const TRANSACTION_METHODS = ["beginTransaction", "commitTransaction", "rollbackTransaction", "queryInTransaction"];
 const WRITE_METHODS = [

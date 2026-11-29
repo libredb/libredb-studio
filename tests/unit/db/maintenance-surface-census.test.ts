@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
@@ -11,6 +10,8 @@ import {
   type ProviderLabels,
 } from "@/lib/db/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusOf, type MaintenanceSurface } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * What every shipped provider's per-row maintenance controls offer, pinned before the maintenance extensions of spec
@@ -18,9 +19,10 @@ import { CENSUS_CONNECTION } from "../../helpers/census-connection";
  *
  * The four per-row surfaces ask `maintenanceControl` one question each: the Operations tab (`TABLE_ACTIONS`) and the
  * monitoring Tables tab (`MAINTENANCE_ACTIONS`) over the same five candidates in the same order, and both row menus
- * over `analyze` and the provider's `vacuumActionOperation` redirect. The table below is the one measured over these
- * questions at `42050550` (R46 C3): ten type-ids offer per-row controls on the two tabs, nine on the row menus, and
- * none declares a per-row operation outside `MaintenanceType`. Five type-ids joined after that measurement: `neo4j`
+ * over `analyze` and the provider's `vacuumActionOperation` redirect. The census modules' `maintenanceSurface` values
+ * (tests/helpers/engine-census/) are the table measured over these questions at `42050550` (R46 C3): ten type-ids
+ * offer per-row controls on the two tabs, nine on the row menus, and none declares a per-row operation outside
+ * `MaintenanceType`. Five type-ids joined after that measurement: `neo4j`
  * (#1239) offers none, `db2` (#1238) offers analyze and optimize on both, `qdrant` (vector-family spec 6.7) and
  * `oxia` (SB3-1.3) offer none, since neither declares maintenance, and `milvus` (vector-family spec 5.8) offers
  * Load and Release per collection, the first per-row operations outside `MaintenanceType`, which the surfaces
@@ -42,16 +44,7 @@ const MAINTENANCE_TYPE_MEMBERS: readonly MaintenanceOperation[] = [
   "check",
 ];
 
-interface SurfaceRow {
-  /** The per-row controls of the Operations tab and of the Tables tab, which ask the same candidates. */
-  readonly tabs: string;
-  /** The maintenance items of both row menus. */
-  readonly tree: string;
-  /** Declared operations outside `MaintenanceType` that a per-row control could offer. */
-  readonly outsideMaintenanceType: string;
-}
-
-function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels): SurfaceRow {
+function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels): MaintenanceSurface {
   const vacuumOperation = labels.vacuumActionOperation ?? "vacuum";
   return {
     tabs: ROW_CANDIDATES.filter((type) => maintenanceControl(capabilities, type, "perEntity").offered).join(","),
@@ -71,75 +64,22 @@ function surfacesOf(capabilities: ProviderCapabilities, labels: ProviderLabels):
   };
 }
 
-const NONE: SurfaceRow = { tabs: "", tree: "", outsideMaintenanceType: "" };
-
-/** R46 C3's measured table, one row per shipped type-id. */
-const EXPECTED: Readonly<Record<BundledEngineId, SurfaceRow>> = {
-  postgres: { tabs: "analyze,vacuum,reindex", tree: "analyze+vacuum(vacuum)", outsideMaintenanceType: "" },
-  mysql: { tabs: "analyze,optimize,check", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
-  sqlite: { tabs: "analyze,reindex", tree: "analyze", outsideMaintenanceType: "" },
-  libsql: { tabs: "reindex", tree: "", outsideMaintenanceType: "" },
-  duckdb: { tabs: "analyze,vacuum", tree: "analyze+vacuum(vacuum)", outsideMaintenanceType: "" },
-  oracle: { tabs: "analyze,optimize", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
-  mssql: { tabs: "analyze,optimize", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
-  clickhouse: { tabs: "analyze,optimize", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
-  druid: NONE,
-  trino: NONE,
-  cassandra: NONE,
-  elasticsearch: NONE,
-  opensearch: NONE,
-  mongodb: { tabs: "analyze,vacuum,check", tree: "analyze+vacuum(vacuum)", outsideMaintenanceType: "" },
-  couchbase: { tabs: "analyze,reindex", tree: "analyze", outsideMaintenanceType: "" },
-  redis: NONE,
-  prometheus: NONE,
-  etcd: NONE,
-  neo4j: NONE,
-  milvus: { tabs: "", tree: "", outsideMaintenanceType: "load,release" },
-  db2: { tabs: "analyze,optimize", tree: "analyze+vacuum(optimize)", outsideMaintenanceType: "" },
-  qdrant: NONE,
-  weaviate: NONE,
-  // Neither offers maintenance (InfluxDB spec I1): both declare `supportsMaintenance: false`.
-  influxdb: NONE,
-  influxdb3: NONE,
-  oxia: NONE,
-  // Its one operation is `kill`, a session's and never an object row's (design 2.4).
-  databend: NONE,
-  bigquery: NONE,
-  // No operation: a kill would reach other users' statements from a shared connection.
-  snowflake: NONE,
-  spark: NONE,
-  s3: NONE,
-  kubernetes: NONE,
-  firestore: NONE,
-  rabbitmq: NONE,
-  // Maintenance would be a write, and this provider has no code that can write to a server (#1677).
-  opcua: NONE,
-  // The same: every route this provider sends is a GET (#1722).
-  mtconnect: NONE,
-  // The same: the encoder can build four read requests and the identification request, and nothing else
-  // (#1723).
-  modbus: NONE,
-  netconf: NONE,
-  snmp: NONE,
-  libredb: NONE,
-};
-
 describe("every shipped provider's per-row maintenance controls (R46 C3)", () => {
-  test("the table names every shipped type-id and nothing else", () => {
-    expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-  });
-
-  test.each([...SHIPPED_DATABASE_TYPES])("%s offers what the measured table pins", async (type) => {
+  test.each([...legacyEngineIds()])("%s offers what the measured table pins", async (type) => {
     const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
-    expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(EXPECTED[type]);
+    expect(surfacesOf(provider.getCapabilities(), provider.getLabels())).toEqual(censusOf(type).maintenanceSurface);
   });
 
-  test("11 of the catalog's engines offer per-row controls on the two tabs, 10 on the row menus, one outside MaintenanceType", () => {
-    const rows = Object.values(EXPECTED);
-    expect(Object.keys(EXPECTED).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(rows.filter((row) => row.tabs !== "").length).toBe(11);
-    expect(rows.filter((row) => row.tree !== "").length).toBe(10);
-    expect(rows.filter((row) => row.outsideMaintenanceType !== "").length).toBe(1);
+  test("some, not all, of the legacy engines offer per-row controls on the two tabs, on the row menus and outside MaintenanceType", () => {
+    const rows = legacyEngineIds().map((type) => censusOf(type).maintenanceSurface);
+    for (const offering of [
+      rows.filter((row) => row.tabs !== ""),
+      rows.filter((row) => row.tree !== ""),
+      rows.filter((row) => row.outsideMaintenanceType !== ""),
+    ]) {
+      expect(offering.length).toBeGreaterThan(0);
+      expect(offering.length).toBeLessThan(rows.length);
+    }
   });
 });
 

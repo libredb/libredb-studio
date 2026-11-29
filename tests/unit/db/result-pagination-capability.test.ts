@@ -2,6 +2,8 @@ import { describe, test, expect } from "bun:test";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { censusConnection } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { generateTableQuery } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
 import type { PreparedQuery } from "@/lib/db/types";
@@ -33,7 +35,7 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
 });
 
 /**
- * The declaration every provider must carry, measured 2026-09-20 by calling each
+ * The declaration every legacy provider must carry, measured 2026-09-20 by calling each
  * provider's own `prepareQuery(STATEMENT, { limit: 50, offset: 50 })`:
  *
  * - `false` for `cassandra` and `elasticsearch`, which THROW a `QueryError` rather than
@@ -59,65 +61,13 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
  *   differ per dialect and the invariant below does not care which, only that the
  *   statement CHANGED and the provider says it applied the bound.
  *
- * A Record so a new bundled engine (`BundledEngineId`) is a compile error here rather than an
- * engine this census silently skips.
+ * Each legacy engine's value is `resultPagination` in its census module (tests/helpers/engine-census/), and every
+ * legacy engine has exactly one (tests/unit/engine-census-modules.test.ts), so a new bundled engine without one fails
+ * by name rather than being an engine this census silently skips.
  */
-const EXPECTED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
-  postgres: true,
-  mysql: true,
-  sqlite: true,
-  libsql: true,
-  duckdb: true,
-  oracle: true,
-  db2: true,
-  mssql: true,
-  clickhouse: true,
-  druid: true,
-  trino: true,
-  couchbase: true,
-  opensearch: true,
-  cassandra: false,
-  elasticsearch: false,
-  mongodb: false,
-  redis: false,
-  libredb: false,
-  prometheus: false,
-  etcd: false,
-  neo4j: false,
-  milvus: false,
-  qdrant: false,
-  weaviate: false,
-  influxdb: false,
-  influxdb3: true,
-  oxia: false,
-  // `LIMIT n OFFSET m` is native, and it inherits `SQLBaseProvider.prepareQuery` (design 2.4).
-  databend: true,
-  bigquery: true,
-  // Off by decision, not by its prepareQuery: see DECLINED below.
-  snowflake: false,
-  spark: false,
-  // One AWS CLI subset command per run; the console pages with --starting-token, never with LIMIT and OFFSET.
-  s3: false,
-  // The list form of a single-type get, through the provider's own paging line (console/paging.ts).
-  kubernetes: true,
-  // One statement is one request, and its own `prepareQuery` hands the text on with `offset: 0`: a page is the
-  // statement's own `.limit(n)` and `.startAfter(...)`, which the user writes (Firestore spec 3.4).
-  firestore: false,
-  rabbitmq: false,
-  // A value read answers one row per node the request named, and a history read carries its own cap,
-  // so neither has a second page a panel could ask for (#1677).
-  opcua: false,
-  // A read is bounded by bytes and by `count`, and the next page of a stream is the reader's own
-  // next request from the sequence the last answer ended at, not a page a panel can ask for (#1722).
-  mtconnect: false,
-  // A read carries the protocol's own limits, 125 registers or 2000 bits, and the answer is the whole of
-  // what was asked for: there is no page two to ask for (#1723).
-  modbus: false,
-  netconf: false,
-  snmp: false,
-});
+const expected = (type: BundledEngineId): boolean => censusOf(type).resultPagination;
 
-const TYPES = Object.keys(EXPECTED) as BundledEngineId[];
+const TYPES = [...legacyEngineIds()];
 
 /**
  * The engines whose `prepareQuery` would page, and which declare `false` all the same, each with its reason. The
@@ -153,6 +103,12 @@ function prepare(
 }
 
 describe("supportsResultPagination (#816)", () => {
+  test("some, not all, of the legacy engines page, so both walks below over the census read a populated set", () => {
+    const paging = TYPES.filter((type) => expected(type));
+    expect(paging.length).toBeGreaterThan(0);
+    expect(paging.length).toBeLessThan(TYPES.length);
+  });
+
   test.each(TYPES)("%s declares the flag explicitly", async (type) => {
     const provider = await createDatabaseProvider(censusConnection(type));
     // `typeof` rather than a truthiness check: the UI gates on `=== true`, so an ABSENT
@@ -163,10 +119,10 @@ describe("supportsResultPagination (#816)", () => {
 
   test.each(TYPES)("%s declares the value its own prepareQuery earns", async (type) => {
     const provider = await createDatabaseProvider(censusConnection(type));
-    expect(provider.getCapabilities().supportsResultPagination).toBe(EXPECTED[type]);
+    expect(provider.getCapabilities().supportsResultPagination).toBe(expected(type));
   });
 
-  test.each(TYPES.filter((type) => EXPECTED[type]))("%s applies an offset it was offered", async (type) => {
+  test.each(TYPES.filter((type) => expected(type)))("%s applies an offset it was offered", async (type) => {
     const provider = await createDatabaseProvider(censusConnection(type));
     const statement = PAGED_STATEMENT[type] ?? STATEMENT;
     const pageOne = prepare(provider, 0, statement);
@@ -202,7 +158,7 @@ describe("supportsResultPagination (#816)", () => {
    * It runs over every type-id because item 4 is about the engines that CANNOT page: "no engine
    * is left with a larger preview and no control". Cassandra and Elasticsearch are exactly the
    * pair whose generated `LIMIT 50` this change removed and whose flag is false, so restricting
-   * the chain to `EXPECTED[type]` would have excluded the two engines the item was written
+   * the chain to the engines that page would have excluded the two engines the item was written
    * about. The split below is on a capability and never on a type-id: the JSON grammars
    * carry their bound inside the document the generator writes, because the limiter cannot
    * reach into one.
@@ -252,7 +208,7 @@ describe("supportsResultPagination (#816)", () => {
     "%s could page, and declares false for its own reason",
     async (type) => {
       const provider = await createDatabaseProvider(censusConnection(type));
-      expect(EXPECTED[type]).toBe(false);
+      expect(expected(type)).toBe(false);
       expect(DECLINED[type]?.length).toBeGreaterThan(0);
       const pageTwo = prepare(provider, PAGE_SIZE);
       if (pageTwo.threw) throw pageTwo.error;
@@ -261,7 +217,7 @@ describe("supportsResultPagination (#816)", () => {
     },
   );
 
-  test.each(TYPES.filter((type) => !EXPECTED[type] && DECLINED[type] === undefined))(
+  test.each(TYPES.filter((type) => !expected(type) && DECLINED[type] === undefined))(
     "%s cannot be asked for page two",
     async (type) => {
       const provider = await createDatabaseProvider(censusConnection(type));

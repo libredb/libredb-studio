@@ -26,8 +26,9 @@
  * Under one bun process per test file that double count is in every run. Copying the record
  * instead was the other option and it is the worse one: a second per-type-id
  * `Record<DatabaseType, DatabaseConnection>` goes stale the first time an engine's port moves in
- * only one of them, and the record exists so a new member of the union is a compile error rather
- * than a missing row, which two records defeat exactly.
+ * only one of them, and the record exists so a new engine without a census module fails by name
+ * (tests/unit/engine-census-modules.test.ts) rather than as a missing row, which two records defeat
+ * exactly.
  *
  * THE MARIADB LEVER, and it is measured rather than a worry. `createDatabaseProvider("mysql")`
  * is UNCONNECTED, and mysql is the one provider whose `objectKinds` is not a constant:
