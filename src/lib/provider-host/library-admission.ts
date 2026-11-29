@@ -1,0 +1,191 @@
+/**
+ * The published library's admission of the provider packages its build carries (docs/providers/CONTRACT.md, clause
+ * C-106): the library's build places them in its dist as a bundled providers directory with its lock
+ * (scripts/library-providers.ts), and its server entry, `@libredb/studio/providers`, admits that directory under Node
+ * through the server's own boot admission and composition, then installs the server catalog they compose.
+ *
+ * `libraryAdmission(directory)` answers the providers entry's admission over the bundled providers directory
+ * `directory`:
+ * - `admitBundledProviders()` admits it once per instance and answers what it admitted and refused. It begins the
+ *   catalog's boot (`beginServerCatalogBoot`), which throws when a catalog is installed already, by another
+ *   composition of the process, or a boot has begun; runs `bootAdmission` over the directory as a bundled one, with no
+ *   operator directory and no module MCP tools, since the published package holds no agent module and the library's
+ *   build already held the listed packages to the MCP set rule; throws `LibraryProvidersLockError` for a lock refused as
+ *   a whole; and installs the catalog `composeServerCatalog` composes. An error after the boot began ends it
+ *   unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
+ *   rejection included.
+ * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
+ *   (src/lib/db/factory.ts), each called after the admission when no catalog is installed and the connection's type
+ *   names no engine the bundled records serve. An open of a bundled engine never admits, so a host that opens only
+ *   bundled engines imports no package. After the admission a package's engine is served, and the factory answers its
+ *   open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's engine.
+ *
+ * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
+ * which the providers entry exports (src/exports/providers.ts), are those of the instance over
+ * `libraryProvidersDirectory`, the `providers/` beside the dist's anchor file (./library-providers-directory.cjs). The
+ * library's admission composes no operator directory.
+ *
+ * A host that bundles the published package (webpack, Turbopack, a bundling server-side render) rewrites the anchor's
+ * `__dirname` and the loader's `import()`, so the admission finds no directory, refused as `directory-missing`, or
+ * cannot import a package, refused as `import-threw`; such a host leaves `@libredb/studio` external (Next.js
+ * `serverExternalPackages`). The browser catalog lists what the build admitted (src/workspace/library-catalog.ts): a
+ * package refused here, such as an install whose files no longer match its lock, is listed there and answered as
+ * unavailable when opened.
+ */
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import {
+  createDatabaseProvider as factoryCreateDatabaseProvider,
+  getOrCreateProvider as factoryGetOrCreateProvider,
+  withOneShotTunnel as factoryWithOneShotTunnel,
+} from "@/lib/db/factory";
+import {
+  beginServerCatalogBoot,
+  endServerCatalogBootUnfinished,
+  installServerCatalog,
+  serverCatalogInstalled,
+  serverEngine,
+} from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type {
+  DatabaseConnection,
+  DatabaseProvider,
+  EditorExecutionContext,
+  ProviderExecutionContext,
+  ProviderOptions,
+} from "@/lib/db/types";
+import type { OpenWait } from "@/lib/provider-host/core/open-once";
+import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "./boot";
+import { libraryProvidersDirectory } from "./library-providers-directory.cjs";
+import type { LockRefusal } from "./provider-refusals";
+
+/** The bundled providers directory's lock, refused as a whole: the library's build wrote it, so the install is broken. */
+export class LibraryProvidersLockError extends Error {
+  constructor(
+    /** The lock's refusal, its rule and sentence among it. */
+    readonly refusal: LockRefusal,
+  ) {
+    super(
+      `${refusal.sentence}. The published library's bundled providers directory is written by its build: reinstall the package.`,
+    );
+    this.name = "LibraryProvidersLockError";
+  }
+}
+
+/** What the library's admission admitted and refused, by package. */
+export interface LibraryAdmissionSummary {
+  readonly admitted: readonly {
+    readonly name: string;
+    readonly version: string;
+    readonly engines: readonly string[];
+  }[];
+  readonly refused: readonly { readonly name: string; readonly version: string; readonly code: string }[];
+}
+
+/**
+ * The providers entry's admission and the factory's entry points it guards, each with the factory's own signature
+ * (src/lib/db/factory.ts); see the module's docblock.
+ */
+export interface LibraryAdmission {
+  readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
+  readonly createDatabaseProvider: (
+    connection: DatabaseConnection,
+    options?: ProviderOptions,
+    execution?: ProviderExecutionContext,
+  ) => Promise<DatabaseProvider>;
+  readonly getOrCreateProvider: (
+    connection: DatabaseConnection,
+    options?: ProviderOptions,
+    execution?: EditorExecutionContext,
+    wait?: OpenWait,
+  ) => Promise<DatabaseProvider>;
+  readonly withOneShotTunnel: <T>(
+    connection: DatabaseConnection,
+    run: (effective: DatabaseConnection) => Promise<T>,
+  ) => Promise<T>;
+}
+
+/** Admits `directory` and installs the catalog it composes; see the module's docblock. */
+async function admitAndInstall(directory: string): Promise<LibraryAdmissionSummary> {
+  beginServerCatalogBoot();
+  try {
+    const answer = await bootAdmission(
+      { bundled: directory, operator: null },
+      PROVIDER_IMPORT_DEADLINE_MS,
+      STUDIO_GRANT_REGISTER,
+      [],
+    );
+    if (!answer.read) throw new LibraryProvidersLockError(answer.refusal);
+    installServerCatalog(composeServerCatalog(answer.admitted, answer.refused, STUDIO_GRANT_REGISTER));
+    return Object.freeze({
+      admitted: Object.freeze(
+        answer.admitted.map(({ name, version, manifest }) =>
+          Object.freeze({ name, version, engines: Object.freeze(manifest.engines.map(({ id }) => id)) }),
+        ),
+      ),
+      refused: Object.freeze(answer.refused.map(({ name, version, code }) => Object.freeze({ name, version, code }))),
+    });
+  } catch (error) {
+    endServerCatalogBootUnfinished();
+    throw error;
+  }
+}
+
+/** The library's admission over the bundled providers directory `directory`; see the module's docblock. */
+export function libraryAdmission(directory: string): LibraryAdmission {
+  let admission: Promise<LibraryAdmissionSummary> | undefined;
+  const admitBundledProviders = (): Promise<LibraryAdmissionSummary> => {
+    admission ??= admitAndInstall(directory);
+    return admission;
+  };
+  /** Admits before an open of `type` when no catalog is installed and the bundled records serve no engine of it. */
+  const admitFor = async (type: unknown): Promise<void> => {
+    if (!serverCatalogInstalled() && serverEngine(type).kind !== "served") await admitBundledProviders();
+  };
+  return Object.freeze({
+    admitBundledProviders,
+    createDatabaseProvider: async (
+      connection: DatabaseConnection,
+      options?: ProviderOptions,
+      execution?: ProviderExecutionContext,
+    ): Promise<DatabaseProvider> => {
+      await admitFor(connection.type);
+      return await factoryCreateDatabaseProvider(connection, options, execution);
+    },
+    getOrCreateProvider: async (
+      connection: DatabaseConnection,
+      options?: ProviderOptions,
+      execution?: EditorExecutionContext,
+      wait?: OpenWait,
+    ): Promise<DatabaseProvider> => {
+      await admitFor(connection.type);
+      return await factoryGetOrCreateProvider(connection, options, execution, wait);
+    },
+    withOneShotTunnel: async <T>(
+      connection: DatabaseConnection,
+      run: (effective: DatabaseConnection) => Promise<T>,
+    ): Promise<T> => {
+      await admitFor(connection.type);
+      return await factoryWithOneShotTunnel(connection, run);
+    },
+  });
+}
+
+/** The published library's admission over its bundled providers directory, the one the providers entry exports. */
+const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
+
+/**
+ * Admits the published library's bundled providers directory once and answers what it admitted and refused; the first
+ * open of an engine the bundled records do not serve calls it too.
+ *
+ * @throws {LibraryProvidersLockError} When the directory's lock is refused as a whole.
+ */
+export const admitBundledProviders = LIBRARY_ADMISSION.admitBundledProviders;
+
+/** The provider factory's `createDatabaseProvider`, after the library's admission when the type asks for it. */
+export const createDatabaseProvider = LIBRARY_ADMISSION.createDatabaseProvider;
+
+/** The provider factory's `getOrCreateProvider`, after the library's admission when the type asks for it. */
+export const getOrCreateProvider = LIBRARY_ADMISSION.getOrCreateProvider;
+
+/** The provider factory's `withOneShotTunnel`, after the library's admission when the type asks for it. */
+export const withOneShotTunnel = LIBRARY_ADMISSION.withOneShotTunnel;

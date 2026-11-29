@@ -72,6 +72,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
   "src/lib/provider-host/legacy-adapter/open.ts": ["openLegacyEngine"],
+  "src/lib/provider-host/library-admission.ts": ["createDatabaseProvider", "getOrCreateProvider", "withOneShotTunnel"],
   "src/lib/api/editor-provider.ts": [
     "editorProvider",
     "editorTarget",
@@ -114,6 +115,10 @@ const MAINTENANCE_ROUTE =
 /** The agent runtime: its principal carries no identity provider subject. */
 const AGENT_RUNTIME =
   "drives a run on the connection its recorded connectionId resolves to through resolveServedConnection, with a principal that carries no identity provider subject or issuer, so the review denies every reviewed connection; agent mode is held while the review is on";
+
+/** The published library's admission: each entry point the providers entry exports delegates to the factory's own. */
+const LIBRARY_ENTRY_POINT =
+  "the published library's entry point of the same name calls it for the connection an embedder hands it, after the library's admission of its bundled providers, with no Studio session, listing or review; nothing in the app imports it";
 
 /** Every file that imports a gated function, under that function, with the reason it may. */
 const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -253,12 +258,16 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/lib/provider-host/open-engine.ts":
       "the one open function, gated above, calls it for a record no package serves, after the open check",
   },
+  createDatabaseProvider: {
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
+  },
   getOrCreateProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/lib/api/editor-provider.ts":
       "editorProvider builds for the connection its caller hands it, and every caller is a route listed under editorProvider here, which resolved it through resolveServedConnection first",
     "src/lib/api/object-route.ts":
       "handleObjectRequest builds the edit and key scan requests' provider only after resolving the request's connection through resolveServedConnection",
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
@@ -290,6 +299,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   withOneShotTunnel: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the tunnel of the connection its caller hands it, and its one caller, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
   },
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
@@ -391,10 +401,10 @@ const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
   ],
   "src/exports/providers.ts": [
     {
-      origin: "src/lib/db/factory.ts",
+      origin: "src/lib/provider-host/library-admission.ts",
       form: "re-export",
       reason:
-        "the npm package surface re-exports the factory for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
+        "the npm package surface re-exports the library's entry points, the factory's own behind the library's admission, for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
     },
   ],
   "src/exports/index.ts": [
