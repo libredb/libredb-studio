@@ -5,8 +5,8 @@
  * the licence and notice files of every package the bundle includes (notices.mjs says how), and nothing else written
  * there. esbuild's default for legal comments is kept, so a licence banner an input carries stays in the bundle too.
  *
- * Three facts of the driver make the bundle one the pack step, the lock and admission take, each measured when the
- * build was first made (`@platformatic/kafka` 2.14.0, `@platformatic/wasm-utils` 0.3.0, esbuild 0.28.2):
+ * Four facts of the driver make the bundle one the pack step, the lock and admission take, each measured when the
+ * build was first made (`@platformatic/kafka` 2.14.0, `@platformatic/wasm-utils` 0.3.0, `debug` 4.4.3, esbuild 0.28.2):
  * 1. `@platformatic/wasm-utils` resolves to its `bundled` entry, which inlines native.wasm as base64, so the artifact
  *    reads no file by URL.
  * 2. A CommonJS `require()` of a Node built-in becomes a static ES import of it, through two virtual modules, so
@@ -16,6 +16,15 @@
  *    runs) and `protobufjs` (dist/registries/confluent-schema-registry.js, whose loader then throws an Error the
  *    method's own catch reports as an unsupported format). Each text must be found exactly once, or the build throws
  *    naming the file, so a driver upgrade that moves one fails the build instead of shipping a load.
+ * 4. `debug`'s optional load of `supports-color` (src/node.js, in a try) is removed the same way: the constant it
+ *    assigns becomes null, so debug keeps its basic colour list, which matters only with `DEBUG` set, and the bundle
+ *    carries neither `supports-color` nor the `has-flag` it reads the environment and argv through, whatever the
+ *    install holds.
+ *
+ * The TypeScript the build compiles is read under the package's own compile settings, `tsconfigRaw` below, never a
+ * tsconfig.json esbuild would otherwise find above the package: class fields are defined (`useDefineForClassFields`),
+ * as the SDK's own build compiles (packages/provider-sdk/tsconfig.build.json) and as a repository of the package's
+ * own would, so the bundle's bytes do not depend on the repository that holds the package.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { builtinModules } from "node:module";
@@ -88,7 +97,7 @@ const builtinRequires = {
 const NATIVE_CRC32C_START = "export function loadNativeCRC32C() {";
 const NATIVE_CRC32C_END = "export function jsCRC32C(";
 
-/** Fact 3: the driver's two optional run-time loads, removed from its source by exact text. */
+/** Facts 3 and 4: the driver's two optional run-time loads and debug's one, removed from its source by exact text. */
 const optionalLoads = {
   name: "leave-out-optional-loads",
   setup(esbuild) {
@@ -117,6 +126,15 @@ const optionalLoads = {
         return { contents: text, loader: "js" };
       },
     );
+    esbuild.onLoad({ filter: /[\\/]debug[\\/]src[\\/]node\.js$/ }, (args) => {
+      const text = removeExactlyOnce(
+        readFileSync(args.path, "utf8"),
+        "const supportsColor = require('supports-color');",
+        "const supportsColor = null;",
+        args.path,
+      );
+      return { contents: text, loader: "js" };
+    });
   },
 };
 
@@ -131,6 +149,8 @@ export async function buildPackage({ outdir, metafile }) {
     format: "esm",
     platform: "node",
     target: "node24",
+    // The package's own compile settings, never a tsconfig.json above the package.
+    tsconfigRaw: { compilerOptions: { useDefineForClassFields: true } },
     outfile: path.join(outdir, manifest.runtime.entry),
     // Fact 1: the WebAssembly CRC32C inlined, never read from beside the bundle.
     alias: { "@platformatic/wasm-utils": "@platformatic/wasm-utils/bundled" },

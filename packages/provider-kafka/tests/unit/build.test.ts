@@ -12,6 +12,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { build } from "esbuild";
 import { buildPackage, removeExactlyOnce, USAGE } from "../../build-steps.mjs";
 import { renderNotices } from "../../notices.mjs";
 
@@ -89,6 +90,57 @@ describe("the build", () => {
       expect(bundle).not.toContain("require('protobufjs')");
       // The WebAssembly CRC32C is inlined, never read from beside the bundle.
       expect(inputs.some((input) => /@platformatic[\\/]wasm-utils[\\/]/.test(input))).toBe(true);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the bundle carries no supports-color: debug's optional load is left out, and the bundle reads require only as the callee of a call with a string",
+    async () => {
+      expect(inputs.filter((input) => /(^|\/)node_modules\/(supports-color|has-flag)\//.test(input))).toEqual([]);
+      // esbuild's `__require` shim is the arrow that tests `typeof require`; the bundle holds none.
+      expect(bundle).not.toContain("typeof require");
+      // The scan: esbuild parses the bundle again as an entry point, each require call with a string resolved to an
+      // empty module. Any other read of `require` (a computed argument, `require.resolve`, `require` passed as a
+      // value) is one esbuild can only meet with its shim, so the shim's text in that output is the finding. A
+      // `require` inside a string literal or as a property name is no read and is not met.
+      const calls: string[] = [];
+      const reread = await build({
+        stdin: { contents: bundle, loader: "js", sourcefile: "index.mjs" },
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        write: false,
+        logLevel: "silent",
+        plugins: [
+          {
+            name: "record-require-calls",
+            setup(esbuild) {
+              esbuild.onResolve({ filter: /.*/ }, (args) => {
+                if (args.kind === "require-call") calls.push(args.path);
+                return { path: args.path, namespace: "recorded" };
+              });
+              esbuild.onLoad({ filter: /.*/, namespace: "recorded" }, () => ({ contents: "", loader: "js" }));
+            },
+          },
+        ],
+      });
+      expect(reread.outputFiles?.[0]?.text).not.toContain("typeof require");
+      expect(calls.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build reads the package's own compile settings, never a tsconfig.json above it",
+    () => {
+      // KafkaError declares `category` and `detail` as parameter properties: class fields under the package's own
+      // setting (useDefineForClassFields), which a parent tsconfig.json's ES2017 target would leave out.
+      const start = bundle.indexOf("var KafkaError = class extends Error {");
+      expect(start).toBeGreaterThan(-1);
+      const body = bundle.slice(start, bundle.indexOf("\n};\n", start));
+      expect(body).toMatch(/^ {2}category;$/m);
+      expect(body).toMatch(/^ {2}detail;$/m);
     },
     BUILD_BOUND_MS,
   );
