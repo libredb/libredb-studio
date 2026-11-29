@@ -21,7 +21,7 @@ import { pathToFileURL } from "node:url";
 import { admitted } from "@libredb/provider-loader";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { MANIFEST_SCHEMA_SHA256 } from "@libredb/provider-sdk/manifest";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { editorLanguageOfTabType, tabTypeOf } from "@/lib/catalog/editor-facts";
@@ -594,6 +594,30 @@ describe("boot admission of the bundled and the operator's providers directories
       false,
       true,
     ]);
+  });
+
+  test("a package engine offers an SSH tunnel exactly where its composed grant takes it, from a bundled lock entry or an operator's", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{ grants: { sshTunnel: null } }]) as [Written];
+    const [granted, plain] = writePackages(operator, [{ grants: { sshTunnel: null } }, {}]) as [Written, Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    const tunnel = (pkg: Written) => {
+      const record = serverEngine(pkg.id);
+      if (record.kind !== "served") throw new Error(`${pkg.id} answered ${record.kind}`);
+      return [record.engine.offers.sshTunnel, record.engine.grants.sshTunnel];
+    };
+    expect(tunnel(shipped)).toEqual([true, null]);
+    expect(tunnel(granted)).toEqual([true, null]);
+    // A package no lock grants keeps the refusal.
+    expect(tunnel(plain)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
   });
 
   test("a lock grant whose key the handed register already holds is thrown as duplicate-key", async () => {
