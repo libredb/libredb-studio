@@ -517,6 +517,10 @@ describe("every surface of an agent-mode session", () => {
     const request = { statement: '{"topic": "orders"}', page: { limit: 501, offset: 0 } };
     const error = await rejection(provider.console.execute(handle, request, callContext()));
     expect((error as Error).message).toBe(KAFKA_AGENT_WITHHELD.query);
+    // The refusal is worded in the contract's terms: a session and its policy, never a legacy method or handle.
+    expect(KAFKA_AGENT_WITHHELD.query).not.toContain("queryReadOnly");
+    expect(KAFKA_AGENT_WITHHELD.query).not.toContain("handle");
+    expect(KAFKA_AGENT_WITHHELD.query).toContain("agent mode reads through its read-only statement session");
     expect(recordOf(error)).toEqual({ kind: "refused-before-send", outcome: "not-sent" });
     // On a read-only statement session the host refuses it first: every statement there is a read-only execute.
     const statements = await connected(READ_ONLY);

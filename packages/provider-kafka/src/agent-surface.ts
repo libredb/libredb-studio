@@ -24,7 +24,7 @@ const AGENT_READS =
 export const KAFKA_AGENT_WITHHELD = {
   groups: `${AGENT_READS} Consumer groups (their ids, members, client ids and hosts, committed offsets and lag) are not read in agent mode, so none is listed or counted.`,
   logDirs: `${AGENT_READS} The size on disk is read from the brokers' log directories, which agent mode does not read, so it is not reported.`,
-  query: `${AGENT_READS} A record's key, value, headers and timestamp are stored values, so the editor's read request, which fetches records, is refused on an agent-mode handle; agent reads go through queryReadOnly.`,
+  query: `${AGENT_READS} A record's key, value, headers and timestamp are stored values, so the editor's read request, which fetches records, is refused on a session opened for agent mode; agent mode reads through its read-only statement session.`,
 } as const;
 
 /** The refusal of a kind an agent-mode session does not read, as the read's failure. */
