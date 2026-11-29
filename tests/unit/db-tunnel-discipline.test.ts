@@ -8,8 +8,8 @@ import * as path from "path";
  * `createDatabaseProvider` is a provider switch and nothing more: it does NOT open the
  * connection's SSH tunnel. Only the two caching entry points do that -
  * `getOrCreateProvider` and `acquireExecutionProfileProvider` - so anything that builds a
- * provider directly and then CONNECTS it must go through `withOneShotTunnel`, or it
- * silently dials the raw database host.
+ * provider directly and then CONNECTS it must go through `withOneShotTunnel`, or
+ * `withEngineOneShotTunnel`, the same scope over an engine's record, or it silently dials the raw database host.
  *
  * That is not a hypothetical. Two routes followed this pattern and both were written
  * without the tunnel: `/api/db/test-connection` (reported as #457) and
@@ -83,12 +83,12 @@ function analyseTunnelDiscipline(relPath: string, source: string): Violation | n
   // there. Those are correct as they stand, and the rule must not force a tunnel on them.
   if (!/\.connect\s*\(\s*\)/.test(source)) return null;
 
-  if (/\bwithOneShotTunnel\b/.test(source)) return null;
+  if (/\bwith(?:Engine)?OneShotTunnel\b/.test(source)) return null;
 
   return {
     file: relPath,
     reason:
-      "builds a provider with createDatabaseProvider or openEngineOnce and connects it, without withOneShotTunnel - " +
+      "builds a provider with createDatabaseProvider or openEngineOnce and connects it, without withOneShotTunnel or withEngineOneShotTunnel - " +
       "so a connection with an SSH tunnel would dial the raw database host (#457)",
   };
 }
@@ -211,7 +211,9 @@ describe("SSH tunnel discipline (#457)", () => {
       const source = fs.readFileSync(path.join(ROOT, route), "utf8");
       // Compliant today, and provably in scope: strip the scope and the rule bites.
       expect(analyseTunnelDiscipline(route, source)).toBeNull();
-      expect(analyseTunnelDiscipline(route, source.replace(/withOneShotTunnel/g, "somethingElse"))).not.toBeNull();
+      expect(
+        analyseTunnelDiscipline(route, source.replace(/with(?:Engine)?OneShotTunnel/g, "somethingElse")),
+      ).not.toBeNull();
     }
   });
 

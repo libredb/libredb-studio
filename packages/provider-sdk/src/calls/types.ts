@@ -251,7 +251,10 @@ export interface OpenContext extends CallContext {
   readonly connection: ConnectionFieldValues;
   /** Where the tunnel core opened forwards to; present only when the session runs through one. */
   readonly tunnelFarEnd?: TunnelFarEnd;
-  /** The route of the connection's SSH tunnel, its switch, bastion and user length-framed; present when it has one. */
+  /**
+   * The route of the connection's SSH tunnel, its switch, bastion and user length-framed; present only where a host
+   * states it hands it, and never handed by Studio's host, where a package keys nothing on the route.
+   */
   readonly tunnelRoute?: string;
   /**
    * The file a local-file engine opens, as core admitted it: an absolute path, or `:memory:`. The provider opens it and

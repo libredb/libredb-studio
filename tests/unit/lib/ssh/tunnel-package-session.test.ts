@@ -1,0 +1,243 @@
+import "../../../setup";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { EventEmitter } from "events";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+
+/**
+ * A provider package's session on the real tunnel pool (src/lib/ssh/tunnel.ts), opened by the real provider factory
+ * (docs/providers/CONTRACT.md, clause C-109), with `ssh2` and the loopback listener faked as
+ * `tunnel-factory-share.test.ts` fakes them: the package's forward is the pool's, dialled once for every session of
+ * one connection, closed by an open that failed with no other caller on it, and kept until the connection's removal.
+ *
+ * The planted package is written into a scratch providers directory and admitted by Studio's boot admission
+ * (tests/helpers/package-session-fixture.ts), granted the tunnel by its register row; its `open` records the context
+ * it is handed. Every order is set by signals, never by a clock: the fake bastion answers only when a test tells it
+ * to, and the factory's calls into the pool are announced as they happen. No platform behaviour is relied on, and
+ * every secret is generated at run time.
+ */
+
+class MockDuplexStream extends EventEmitter {
+  pipe() {
+    return this;
+  }
+}
+
+class MockSSHClient extends EventEmitter {
+  ended = false;
+
+  /** The bastion answers when the test calls `bastionAnswers`. */
+  connect() {}
+
+  forwardOut(
+    _bindAddr: string,
+    _bindPort: number,
+    _host: string,
+    _port: number,
+    cb: (err: Error | null, stream: unknown) => void,
+  ) {
+    cb(null, new MockDuplexStream());
+  }
+
+  end() {
+    this.ended = true;
+  }
+}
+
+/** Every SSH client the pool asked for, in order. */
+const clients: MockSSHClient[] = [];
+
+mock.module("ssh2", () => ({
+  Client: class {
+    constructor() {
+      const client = new MockSSHClient();
+      clients.push(client);
+      return client;
+    }
+  },
+}));
+
+/** The bastion of the one dial a test made answers, so the pool opens the forward. */
+function bastionAnswers() {
+  expect(clients).toHaveLength(1);
+  clients[0].emit("ready");
+}
+
+let nextLocalPort = 47001;
+
+class MockServer extends EventEmitter {
+  closed = false;
+  readonly port = nextLocalPort++;
+
+  listen(_port: number, _host: string, cb: () => void) {
+    setTimeout(cb, 0);
+  }
+
+  address() {
+    return { address: "127.0.0.1", family: "IPv4", port: this.port };
+  }
+
+  close() {
+    this.closed = true;
+  }
+}
+
+/** Every loopback listener the pool opened, in order. */
+const servers: MockServer[] = [];
+
+const realNet = { ...(await import("net")) } as Record<string, unknown>;
+const createServer = () => {
+  const server = new MockServer();
+  servers.push(server);
+  return server;
+};
+mock.module("net", () => ({ ...realNet, default: { ...(realNet.default as object), createServer }, createServer }));
+
+/**
+ * The real pool, with each call the factory makes for a forward announced once the pool has counted it (as the
+ * dialler, a joiner of the dial under way, or a caller served the pooled forward).
+ */
+const realTunnel = await import("@/lib/ssh/tunnel");
+// Taken before the mock below, which replaces the module's live binding of the same name.
+const realCreateSSHTunnel = realTunnel.createSSHTunnel;
+let asked = 0;
+const askWaiters: { count: number; resolve: () => void }[] = [];
+mock.module("@/lib/ssh/tunnel", () => ({
+  ...realTunnel,
+  createSSHTunnel: (...args: Parameters<typeof realCreateSSHTunnel>) => {
+    const forward = realCreateSSHTunnel(...args);
+    asked += 1;
+    for (const waiter of askWaiters.filter((pending) => pending.count <= asked)) {
+      askWaiters.splice(askWaiters.indexOf(waiter), 1);
+      waiter.resolve();
+    }
+    return forward;
+  },
+}));
+
+/** Resolves once the factory has asked the pool for a forward `count` times in this test. */
+function askedFor(count: number): Promise<void> {
+  if (asked >= count) return Promise.resolve();
+  return new Promise((resolve) => askWaiters.push({ count, resolve }));
+}
+
+const { clearProviderCache, getOrCreateEditorSession, getOrCreateMetadataSession, removeProvider } = await import(
+  "@/lib/db/factory"
+);
+const { forgetServerCatalog } = await import("@/lib/db/server-catalog");
+const { createHostCore } = await import("@/lib/provider-host/core/host-core");
+const { installHostCore } = await import("@/lib/provider-host/instance");
+const { admitSessionPackages, setHooks } = await import("../../../helpers/package-session-fixture");
+const { removeScratch, scratchDirectory } = await import("../../../helpers/provider-artifacts");
+
+/** A package granted the tunnel by its register row. */
+const ENGINE = "acmepkgforward";
+
+const providers = scratchDirectory("studio-tunnel-package-session-");
+let engine: EngineRecord;
+/** The contexts the package's opens were handed, and the error the next open fails with, when a case sets one. */
+const contexts: OpenContext[] = [];
+let failure: Error | null = null;
+
+beforeAll(async () => {
+  const engines = await admitSessionPackages(providers, [{ name: "acme-pkg-forward", engine: ENGINE }], {
+    [ENGINE]: { sshTunnel: null },
+  });
+  engine = engines.get(ENGINE) as EngineRecord;
+  installHostCore(createHostCore(), "test");
+  setHooks(ENGINE, {
+    open: (ctx: unknown) => {
+      contexts.push(ctx as OpenContext);
+      if (failure !== null) return Promise.reject(failure);
+      return Promise.resolve({ handle: { session: randomUUID() } });
+    },
+    close: () => Promise.resolve(),
+  });
+});
+afterAll(async () => {
+  await clearProviderCache();
+  forgetServerCatalog();
+  removeScratch(providers);
+});
+
+let connectionId = "";
+
+afterEach(async () => {
+  await removeProvider(connectionId);
+  clients.length = 0;
+  servers.length = 0;
+  contexts.length = 0;
+  asked = 0;
+  askWaiters.length = 0;
+  failure = null;
+});
+
+/** The connection under test, at `db.internal:5432` through `bastion.example.com`, with generated secrets. */
+function record(): EngineConnection {
+  return {
+    id: connectionId,
+    name: "package forward",
+    type: ENGINE,
+    host: "db.internal",
+    port: 5432,
+    password: randomUUID(),
+    sshTunnel: {
+      enabled: true,
+      host: "bastion.example.com",
+      port: 22,
+      username: "studio",
+      authMethod: "password",
+      password: randomUUID(),
+    },
+  } as unknown as EngineConnection;
+}
+
+const ADMIN = Object.freeze({ allowExternalFileAccess: true });
+
+describe("a package session's forward", () => {
+  test("a package session's forward is the pool's: dialled once, closed by a failed open and by the session's removal", async () => {
+    connectionId = `package-forward-${randomUUID()}`;
+    const connection = record();
+
+    // The editor's session dials one SSH client and one forward; the metadata session's concurrent open joins it.
+    const editor = getOrCreateEditorSession(connection, engine, ADMIN);
+    await askedFor(1);
+    const metadata = getOrCreateMetadataSession(connection, engine, ADMIN);
+    await askedFor(2);
+    bastionAnswers();
+    const [editorEntry, metadataEntry] = await Promise.all([editor, metadata]);
+    expect(editorEntry).not.toBe(metadataEntry);
+    expect(clients).toHaveLength(1);
+    expect(servers).toHaveLength(1);
+    const [forward] = servers;
+    // Each open is handed the forward's local end and the address it reaches.
+    expect(contexts.map((ctx) => [ctx.connection.host, ctx.connection.port, ctx.tunnelFarEnd])).toEqual([
+      ["127.0.0.1", forward?.port, { host: "db.internal", port: 5432 }],
+      ["127.0.0.1", forward?.port, { host: "db.internal", port: 5432 }],
+    ]);
+
+    // A session that opened keeps the forward until the connection's removal closes it.
+    expect(forward?.closed).toBe(false);
+    await removeProvider(connectionId);
+    expect(forward?.closed).toBe(true);
+    expect(clients[0]?.ended).toBe(true);
+  });
+
+  test("an open the package fails, with no other caller on the forward, closes it", async () => {
+    connectionId = `package-forward-${randomUUID()}`;
+    failure = new Error(randomUUID());
+
+    const failed = getOrCreateEditorSession(record(), engine, ADMIN).then(
+      () => "opened",
+      () => "failed",
+    );
+    await askedFor(1);
+    bastionAnswers();
+    expect(await failed).toBe("failed");
+    expect(contexts).toHaveLength(1);
+    expect(servers).toHaveLength(1);
+    expect(servers[0]?.closed).toBe(true);
+    expect(clients[0]?.ended).toBe(true);
+  });
+});

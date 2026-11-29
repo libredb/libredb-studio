@@ -2,7 +2,7 @@ import {
   findOpenSingleWriterProvider,
   isSingleWriterFileOpen,
   openEngineOnce,
-  withOneShotTunnel,
+  withEngineOneShotTunnel,
 } from "@/lib/db/factory";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
 import { contextOn } from "@/lib/api/editor-query";
@@ -21,12 +21,7 @@ import {
   withheldProviderError,
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
-import {
-  type EngineConnection,
-  type EngineRecord,
-  legacyConnection,
-  legacyProviderType,
-} from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
 import type { DatabaseProvider, EditorExecutionContext } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -148,8 +143,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  * The whole test, the tunnel, the open, the connect, the test-only checks, the health read and the close of a
  * package's session, answers within its engine's connect budget from `now` (`packageConnectBudget`,
  * src/lib/provider-host/open-context.ts; clause C-56). Every step that differs between engines reads the record:
- * - the SSH tunnel, where the record offers one (`offers.sshTunnel`): the test runs inside a one-shot tunnel scope
- *   (`withOneShotTunnel` in src/lib/db/factory.ts), else on the connection itself;
+ * - the SSH tunnel, where the record offers one (`offers.sshTunnel`), a legacy engine's or a granted package
+ *   engine's: the test runs inside a one-shot tunnel scope (`withEngineOneShotTunnel` in src/lib/db/factory.ts), else
+ *   on the connection itself;
  * - the borrow of a handle already holding the connection's file, where the record grants a single-writer file
  *   (`grants.singleWriterFile`);
  * - the open, through the factory's one-shot open of any record (`openEngineOnce`), which runs the one ordered open
@@ -389,12 +385,10 @@ export async function testConnection(
       }
     }
   };
-  // Through the tunnel, never around it (#457), where the record offers one: `withOneShotTunnel` owns the tunnel's
-  // whole lifetime because nothing here is cached, so no eviction would ever close a pooled one - and every failed
-  // test click would strand it.
-  const tested = engine.offers.sshTunnel
-    ? withOneShotTunnel(legacyConnection(engine, connection), test)
-    : test(connection);
+  // Through the tunnel, never around it (#457), where the record offers one, a legacy engine's or a granted package
+  // engine's: `withEngineOneShotTunnel` owns the tunnel's whole lifetime because nothing here is cached, so no eviction
+  // would ever close a pooled one - and every failed test click would strand it.
+  const tested = engine.offers.sshTunnel ? withEngineOneShotTunnel(connection, engine, scrub, test) : test(connection);
   // The tunnel's own open is inside the deadline too: the answer does not wait for a tunnel still opening.
   return await within(tested);
 }

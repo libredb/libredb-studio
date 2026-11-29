@@ -31,6 +31,7 @@ import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 const OPEN_SOURCE = readFileSync(
@@ -773,7 +774,7 @@ describe("the sessions of a provider package's engine", () => {
         }),
         main,
         ADMIN,
-        "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.",
+        UNGRANTED_SSH_TUNNEL_SENTENCE,
       ],
       [
         connectionOf(MAIN, { clientCertificatePath: "/etc/x.pem" }),

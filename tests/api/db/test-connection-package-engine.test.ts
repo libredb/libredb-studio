@@ -6,7 +6,9 @@
  * session opens through the package, its health is read and it is closed; a package's own words reach the client only
  * where its register row grants them, and then through core's scrub, and a failure is logged by its author, the package's as the package's and Studio's as Studio's; a refused package's
  * engine answers `PROVIDER_UNAVAILABLE` naming the code. A legacy engine's connection runs the same test, told apart
- * only by its record's offers. The factory's other entry points are stood in for and never reached.
+ * only by its record's offers. The factory's other entry points are stood in for and never reached. The SSH tunnel
+ * module is stood in for, recording each dial and close, so a granted package engine's test is seen to run through its
+ * one-shot tunnel and close it after its session.
  *
  * The packages are in-memory records whose functions call the hooks a case sets, composed against a register of their
  * own (tests/helpers/package-catalog.ts `packageRow`) that grants two of them a row. The deadline case runs on an engine
@@ -16,7 +18,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { type CallRefusal, callRefusalSentence, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import {
+  type CallRefusal,
+  callRefusalSentence,
+  type OpenContext,
+  type ProviderImpl,
+} from "@libredb/provider-sdk/calls";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { logger } from "@/lib/logger";
 import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
@@ -38,6 +45,7 @@ import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -49,8 +57,33 @@ mock.module("@/lib/auth", () => ({
   readSession: mock(async () => ({ kind: "authenticated", session: await mockGetSession() })),
 }));
 
+/** Every dial of the stood-in tunnel module, and every close of a tunnel or a package's session, in order. */
+const tunnelEvents: string[] = [];
+/** The far end and options of each dial. */
+const tunnelDials: { host: string; port: number; options: unknown }[] = [];
+const TUNNEL_LOCAL_PORT = 54_321;
+mock.module("@/lib/ssh/tunnel", () => ({
+  createSSHTunnel: async (_id: string, _tunnel: unknown, host: string, port: number, options?: unknown) => {
+    tunnelDials.push({ host, port, options });
+    tunnelEvents.push("dial");
+    return {
+      localHost: "127.0.0.1",
+      localPort: TUNNEL_LOCAL_PORT,
+      remoteHost: host,
+      remotePort: port,
+      close: async () => {
+        tunnelEvents.push("tunnel close");
+      },
+    };
+  },
+  closeSSHTunnel: async () => undefined,
+  releaseUnopenedTunnel: async () => undefined,
+  tunnelProviderOpened: () => undefined,
+  getTunnelInfo: () => undefined,
+}));
+
 /** The factory's real one-shot open and one-shot tunnel scope, taken before the factory is stood in for. */
-const { openEngineOnce, withOneShotTunnel } = await import("@/lib/db/factory");
+const { openEngineOnce, withEngineOneShotTunnel } = await import("@/lib/db/factory");
 
 /** Every call into the factory's legacy entry points, by name: none may happen for a package engine. */
 const factoryCalls: string[] = [];
@@ -58,16 +91,16 @@ const recorded = (name: string) => async (): Promise<never> => {
   factoryCalls.push(name);
   throw new Error(`the factory's ${name} was reached`);
 };
-/** The type of each connection the one-shot tunnel scope was entered for. */
+/** The engine id of each record the one-shot tunnel scope was entered for. */
 const tunnelled: string[] = [];
 /** The id of each engine record the one-shot open opened. */
 const opens: string[] = [];
 /** A case's stand-in for the one-shot open, which every case leaves the real one. */
 let openOverride: typeof openEngineOnce | undefined;
 mock.module("@/lib/db/factory", () => ({
-  withOneShotTunnel: (...args: Parameters<typeof withOneShotTunnel>) => {
-    tunnelled.push(args[0].type);
-    return withOneShotTunnel(...args);
+  withEngineOneShotTunnel: (...args: Parameters<typeof withEngineOneShotTunnel>) => {
+    tunnelled.push(args[1].id);
+    return withEngineOneShotTunnel(...args);
   },
   createDatabaseProvider: recorded("createDatabaseProvider"),
   findOpenSingleWriterProvider: () => {
@@ -145,15 +178,17 @@ beforeAll(() => {
   const words = admittedFor("acme-words", admittedManifest("acmetestwords"));
   const reach = admittedFor("acme-reach", admittedManifest("acmetestreach", readOnlyClaims));
   const unreached = admittedFor("acme-unreached", admittedManifest("acmetestunreached", readOnlyClaims));
+  const tunnel = admittedFor("acme-tunnel", admittedManifest("acmetesttunnel"));
   const register = parseGrantRegister(
     [
       packageRow(words, "acmetestwords", { ownWords: "scrubbed" }),
       packageRow(reach, "acmetestreach", { writeReach: "none" }),
+      packageRow(tunnel, "acmetesttunnel", { sshTunnel: null }),
     ],
     LEGACY_ENGINE_IDS,
   );
   const composed = composeServerCatalog(
-    [tested, brief, words, reach, unreached].map(withHookImpl),
+    [tested, brief, words, reach, unreached, tunnel].map(withHookImpl),
     [{ name: "acme-gone", version: "1.0.0", engines: ["acmetestgone"], code: "PROVIDER_LOAD_FAILED" }],
     register,
   );
@@ -171,6 +206,8 @@ afterAll(forgetServerCatalog);
 beforeEach(() => {
   factoryCalls.length = 0;
   tunnelled.length = 0;
+  tunnelEvents.length = 0;
+  tunnelDials.length = 0;
   opens.length = 0;
   openOverride = undefined;
   seen.length = 0;
@@ -506,7 +543,7 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       ],
       [
         { sshTunnel: { enabled: true, host: "b", port: 22, username: "u", authMethod: "password" } },
-        "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.",
+        UNGRANTED_SSH_TUNNEL_SENTENCE,
       ],
     ];
     for (const [fields, sentence] of cases) {
@@ -518,6 +555,61 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
     expect([status, body.code]).toEqual([400, "CONFIG_ERROR"]);
     expect(body.error).toStartWith("Connections of this engine require an administrator");
     expect(seen).toEqual([]);
+  });
+
+  test("Test Connection opens a granted package engine through its tunnel and closes it", async () => {
+    const tunnelOn = () => ({
+      enabled: true,
+      host: "bastion.example",
+      port: 22,
+      username: "jump",
+      authMethod: "password",
+      password: randomUUID(),
+    });
+    const contexts: OpenContext[] = [];
+    hooks = {
+      open: (ctx: unknown) => {
+        contexts.push(ctx as OpenContext);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      health: () => Promise.resolve(HEALTH),
+      close: () => {
+        tunnelEvents.push("session close");
+        return Promise.resolve();
+      },
+    };
+    const tunnelled = { type: "acmetesttunnel", host: "db.local", port: 7001, sshTunnel: tunnelOn() };
+
+    // One unshared tunnel is dialled, the open is handed its local end and the far end, health is read, and the
+    // session closes before the tunnel does.
+    const { status, body } = await routeAnswer(tunnelled);
+    expect(status).toBe(200);
+    expect([body.success, body.message]).toEqual([true, "Connection successful"]);
+    expect(tunnelDials).toEqual([{ host: "db.local", port: 7001, options: { shared: false } }]);
+    const [ctx] = contexts;
+    expect([ctx?.connection.host, ctx?.connection.port]).toEqual(["127.0.0.1", TUNNEL_LOCAL_PORT]);
+    expect(ctx?.tunnelFarEnd).toEqual({ host: "db.local", port: 7001 });
+    expect(seen).toEqual(["open", "health", "close"]);
+    expect(tunnelEvents).toEqual(["dial", "session close", "tunnel close"]);
+
+    // A failed open still closes the tunnel.
+    tunnelEvents.length = 0;
+    hooks = { ...hooks, open: () => Promise.reject(new Error(randomUUID())) };
+    const failed = await routeAnswer(tunnelled);
+    expect(failed.body.success).not.toBe(true);
+    expect(tunnelEvents).toEqual(["dial", "tunnel close"]);
+
+    // An engine its grant takes no tunnel for is refused by the grant's sentence, not-sent, with no dial.
+    tunnelEvents.length = 0;
+    const refused = await routeAnswer({ ...VALID, sshTunnel: tunnelOn() });
+    expect([refused.status, refused.body.code, refused.body.error, refused.body.outcome]).toEqual([
+      400,
+      "CONFIG_ERROR",
+      UNGRANTED_SSH_TUNNEL_SENTENCE,
+      "not-sent",
+    ]);
+    expect(tunnelEvents).toEqual([]);
+    expect(factoryCalls).toEqual([]);
   });
 
   test("Test Connection answers PROVIDER_UNAVAILABLE naming the refusal code for a refused package's engine", async () => {
