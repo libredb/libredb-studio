@@ -1257,46 +1257,97 @@ describe("the set rules", () => {
   });
 
   test("a dialect's request templates are part of its row: a package stating Studio's is admitted, and one stating others or none is refused as query-dialect", () => {
-    // The dialect is read from Studio's catalog at run time: the one whose row states request templates.
-    const [dialect, row] = Object.entries(BUNDLED_QUERY_DIALECTS).find(([, entry]) => entry.generators !== null) as [
-      keyof typeof BUNDLED_QUERY_DIALECTS,
-      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
-    ];
-    const templates = row.generators as NonNullable<typeof row.generators>;
-    const { monacoId } = BUNDLED_DIALECT_EDITORS[dialect];
-    const facts = BUNDLED_EDITOR_LANGUAGES[monacoId as keyof typeof BUNDLED_EDITOR_LANGUAGES];
-    const stating = (generators: unknown) => (engine: EditableEngine) => {
-      (engine.editor as Record<string, unknown>).dialect = {
-        name: dialect,
-        offersColumnProfiling: row.offersColumnProfiling,
-        offersCodeGeneration: row.offersCodeGeneration,
-        offersCountQuery: row.offersCountQuery,
-        offersSqlExport: row.offersSqlExport,
-        historyMask: row.historyMask,
-        generators,
+    // Studio's row is read on a bundled name: a package stating it is admitted, and one adding templates it lacks is
+    // refused. On a name of the packages' own the rows are read against each other: other templates or none are refused.
+    type MonacoId = keyof typeof BUNDLED_EDITOR_LANGUAGES;
+    const stating =
+      (name: string, offers: Record<string, unknown>, monacoId: MonacoId, generators: unknown) =>
+      (engine: EditableEngine) => {
+        const facts = BUNDLED_EDITOR_LANGUAGES[monacoId];
+        (engine.editor as Record<string, unknown>).dialect = { name, ...offers, generators };
+        (engine.editor as Record<string, unknown>).language = {
+          queryLanguage: "json",
+          monacoId,
+          accent: facts.accent,
+          console: facts.console,
+        };
       };
-      (engine.editor as Record<string, unknown>).language = {
-        queryLanguage: "json",
-        monacoId,
-        accent: facts.accent,
-        console: facts.console,
-      };
+    const templates = {
+      table: {
+        objectMember: "acmename",
+        members: [
+          { name: "acmefrom", value: "latest" },
+          { name: "acmelimit", value: 50 },
+        ],
+      },
+      select: {
+        objectMember: "acmename",
+        members: [
+          { name: "acmefrom", value: "earliest" },
+          { name: "acmelimit", value: 50 },
+        ],
+      },
     };
     const [first, ...rest] = templates.select.members;
     const changed = {
       ...templates,
       select: { ...templates.select, members: [{ ...first, value: `${String(first?.value)}x` }, ...rest] },
     };
-    const studioRow = admittedFor("acme-template-a", admittedManifest("acmetemplatea", stating(templates)));
-    const otherRow = admittedFor("acme-template-b", admittedManifest("acmetemplateb", stating(changed)));
-    const noRow = admittedFor("acme-template-c", admittedManifest("acmetemplatec", stating(null)));
 
-    expect(templates.select.members.length).toBeGreaterThan(0);
-    expect(named([studioRow, otherRow, noRow])).toEqual([
-      "acme-template-b 1.0.0 query-dialect",
-      "acme-template-c 1.0.0 query-dialect",
-    ]);
+    // A bundled dialect, read from Studio's catalog at run time: the first whose row states no request templates.
+    const [bundled, row] = Object.entries(BUNDLED_QUERY_DIALECTS).find(([, entry]) => entry.generators === null) as [
+      keyof typeof BUNDLED_QUERY_DIALECTS,
+      (typeof BUNDLED_QUERY_DIALECTS)[keyof typeof BUNDLED_QUERY_DIALECTS],
+    ];
+    const bundledOffers = {
+      offersColumnProfiling: row.offersColumnProfiling,
+      offersCodeGeneration: row.offersCodeGeneration,
+      offersCountQuery: row.offersCountQuery,
+      offersSqlExport: row.offersSqlExport,
+      historyMask: row.historyMask,
+    };
+    const bundledEditor = BUNDLED_DIALECT_EDITORS[bundled].monacoId as MonacoId;
+    const studioRow = admittedFor(
+      "acme-template-a",
+      admittedManifest("acmetemplatea", stating(bundled, bundledOffers, bundledEditor, null)),
+    );
+    const addsTemplates = admittedFor(
+      "acme-template-b",
+      admittedManifest("acmetemplateb", stating(bundled, bundledOffers, bundledEditor, templates)),
+    );
+    expect(named([studioRow, addsTemplates])).toEqual(["acme-template-b 1.0.0 query-dialect"]);
     expect(named([studioRow])).toEqual([]);
+
+    // A dialect of the packages' own naming, rendered in the editor Studio's catalog renders the json tab type in.
+    const own = `x${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+    const ownOffers = {
+      offersColumnProfiling: false,
+      offersCodeGeneration: false,
+      offersCountQuery: false,
+      offersSqlExport: true,
+      historyMask: null,
+    };
+    const ownEditor = BUNDLED_DIALECT_EDITORS[QUERY_LANGUAGE_TAB_TYPES.json as keyof typeof BUNDLED_DIALECT_EDITORS]
+      .monacoId as MonacoId;
+    const ownOf = (name: string, generators: unknown) =>
+      admittedFor(
+        `acme-template-${name}`,
+        admittedManifest(`acmetemplate${name}`, stating(own, ownOffers, ownEditor, generators)),
+      );
+    const ownA = ownOf("c", templates);
+    const ownB = ownOf("d", templates);
+    const ownOther = ownOf("e", changed);
+    const ownNone = ownOf("f", null);
+    expect(templates.select.members.length).toBeGreaterThan(0);
+    expect(named([ownA, ownB])).toEqual([]);
+    expect(named([ownA, ownOther])).toEqual([
+      "acme-template-c 1.0.0 query-dialect",
+      "acme-template-e 1.0.0 query-dialect",
+    ]);
+    expect(named([ownA, ownNone])).toEqual([
+      "acme-template-c 1.0.0 query-dialect",
+      "acme-template-f 1.0.0 query-dialect",
+    ]);
   });
 
   test("a package's dialect named as a bundled one with another row, or its tab type in another editor, is a catalog conflict", () => {

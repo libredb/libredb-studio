@@ -8,6 +8,7 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
 import type { ColumnSchema } from "@/lib/types";
 import { generatorEngine } from "../../helpers/generator-engine";
+import { plantedEditorEngine } from "../../helpers/planted-editor-engine";
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -28,12 +29,19 @@ const COLUMNS: ColumnSchema[] = [{ name: "id", type: "int", nullable: false, isP
 
 describe("an address with no segments", () => {
   test("is refused before any dialect spells it, by both generators, for every dialect", () => {
-    for (const dialect of ["libredb", "redis", "kafka", "etcd"] as const) {
-      const caps = makeCaps({ queryDialect: dialect });
-      expect(() => generateTableQuery([], generatorEngine(dialect), caps, COLUMNS)).toThrow(
+    // The bundled dialects, and the planted editor engine's own dialect, whose row writes through request templates.
+    const planted = plantedEditorEngine();
+    const engines = [
+      ...(["libredb", "redis", "etcd"] as const).map(
+        (dialect) => [generatorEngine(dialect), makeCaps({ queryDialect: dialect })] as const,
+      ),
+      [planted.engine, planted.capabilities] as const,
+    ];
+    for (const [engine, caps] of engines) {
+      expect(() => generateTableQuery([], engine, caps, COLUMNS)).toThrow(
         "Cannot generate a query: the object address has no segments.",
       );
-      expect(() => generateSelectQuery([], COLUMNS, generatorEngine(dialect), caps)).toThrow(
+      expect(() => generateSelectQuery([], COLUMNS, engine, caps)).toThrow(
         "Cannot generate a query: the object address has no segments.",
       );
     }

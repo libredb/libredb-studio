@@ -1,6 +1,7 @@
 import "../../setup-dom";
 import "../../helpers/mock-navigation";
 
+import { randomUUID } from "node:crypto";
 import React from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
@@ -79,15 +80,15 @@ import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import type { DialectOffers } from "@/lib/db/types";
 import { SQL_GENERATORS_REFUSED_SENTENCE } from "@/lib/db/query-generators";
 import type { DetailedObject } from "@/lib/db/detailed-object";
-import { KafkaProvider } from "@/lib/db/providers/stream/kafka/index";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import type { ProviderMetadata } from "@/hooks/use-provider-metadata";
 import { SYNTHETIC_ENTITY_CAPABILITIES } from "../../fixtures/maintenance-entity-operations";
 
 /**
  * `TableItem` with the dialect row its engine's catalog entry states, unless a case passes one: Studio's bundled row of
- * the dialect the capabilities name, or none. Every fixture here describes a bundled engine, whose entry states exactly
- * that row, so the 59 renders below read as the shell renders them.
+ * the dialect the capabilities name, or none. Every fixture here but the planted dialect engine describes a bundled
+ * engine, whose entry states exactly that row, so the renders below read as the shell renders them; the planted one's
+ * cases hand it its own row.
  */
 function TableItem(
   props: Omit<React.ComponentProps<typeof RenderedTableItem>, "dialect"> & { dialect?: DialectOffers | null },
@@ -152,17 +153,44 @@ const libredbCaps = caps({
   maintenanceOperations: [],
 });
 /**
- * Kafka's own declaration (#1088), read from the provider rather than written here: JSON in a
- * dialect of its own, a topic kind that takes no row writes, no grid row edit and no maintenance.
+ * A planted JSON engine in a dialect of its own, its name generated at run time so no dialect row of Studio's holds it:
+ * an object kind with columns and a JSON source that takes no row writes, no grid row edit, no test data and no
+ * maintenance. Its dialect row is `PLANTED_TEMPLATED_ROW`, handed to each render.
  */
-const kafkaCaps: Caps = new KafkaProvider({
-  id: "kafka-table-item",
-  name: "Kafka",
-  type: "kafka",
-  host: "localhost",
-  port: 9092,
-  createdAt: new Date(0),
-}).getCapabilities();
+const plantedDialectCaps = caps({
+  queryLanguage: "json",
+  queryDialect: `x${randomUUID().replaceAll("-", "").slice(0, 24)}` as never,
+  supportsInlineRowEdit: false,
+  supportsTestDataGeneration: false,
+  tablesAreDerivedGroupings: false,
+  supportsMaintenance: false,
+  maintenanceOperations: [],
+  objectKinds: [
+    {
+      id: "acmeobject",
+      role: "relation",
+      label: "Object",
+      labelPlural: "Objects",
+      hasColumns: true,
+      hasSource: true,
+      sourceLanguage: "json",
+    },
+  ],
+});
+/**
+ * The planted engine's dialect row: request templates write its tree click and Generate Query, and it withholds column
+ * profiling, code generation and the count, while offering SQL export.
+ */
+const PLANTED_TEMPLATED_ROW: DialectOffers = {
+  offersColumnProfiling: false,
+  offersCodeGeneration: false,
+  offersCountQuery: false,
+  offersSqlExport: true,
+  generators: {
+    table: { objectMember: "acmename", members: [{ name: "acmefrom", value: "latest" }] },
+    select: { objectMember: "acmename", members: [{ name: "acmefrom", value: "earliest" }] },
+  },
+};
 /**
  * etcd's own declaration (#1089), read from the provider: a command line in a dialect of its own, a
  * key-prefix group that is a derived grouping, no kind that takes row writes and no grid row edit.
@@ -413,14 +441,16 @@ describe("TableItem", () => {
     },
   );
 
-  test.each([
-    undefined,
-    redisCaps,
-    libredbCaps,
-    caps({ queryLanguage: "promql" }),
-    caps({ queryLanguage: "influxql" }),
-    kafkaCaps,
-  ])("withholds count for unresolved or unsupported capabilities (%#)", (capabilities) => {
+  // Each entry names its row, `undefined` for the one the wrapper looks up: an entry shorter than the callback's
+  // parameter list would make bun hand the callback a done function in its place.
+  test.each<[Caps | undefined, DialectOffers | undefined]>([
+    [undefined, undefined],
+    [redisCaps, undefined],
+    [libredbCaps, undefined],
+    [caps({ queryLanguage: "promql" }), undefined],
+    [caps({ queryLanguage: "influxql" }), undefined],
+    [plantedDialectCaps, PLANTED_TEMPLATED_ROW],
+  ])("withholds count for unresolved or unsupported capabilities (%#)", (capabilities, row) => {
     const { queryAllByText } = render(
       <TableItem
         table={largeTable}
@@ -428,6 +458,7 @@ describe("TableItem", () => {
         onToggle={mock(() => {})}
         isAdmin={false}
         capabilities={capabilities}
+        dialect={row}
         onGenerateCount={mock(() => {})}
       />,
     );
@@ -1194,7 +1225,7 @@ describe("TableItem", () => {
     const metricObject: DetailedObject = { name: "up", kind: "metric", path: ["up"], columns: [], indexes: [] };
 
     /** One non-admin row's dropdown, scoped to its own render so two renders in one test cannot collide. */
-    const menuOf = (table: DetailedObject, capabilities?: Caps): HTMLElement => {
+    const menuOf = (table: DetailedObject, capabilities?: Caps, dialect?: DialectOffers | null): HTMLElement => {
       const { container } = render(
         <TableItem
           table={table}
@@ -1202,6 +1233,7 @@ describe("TableItem", () => {
           onToggle={mock(() => {})}
           isAdmin={false}
           capabilities={capabilities}
+          dialect={dialect}
         />,
       );
       return within(container).getByTestId("dropdown");
@@ -1300,9 +1332,9 @@ describe("TableItem", () => {
       ]);
     });
 
-    test("a Kafka topic is offered none of the three, and no rule is drawn for them (#1088)", () => {
-      const topic: DetailedObject = { name: "orders", kind: "topic", path: ["orders"], columns: [], indexes: [] };
-      const menu = menuOf(topic, kafkaCaps);
+    test("an object of a JSON engine whose dialect row withholds profiling and code generation is offered none of the three, and no rule is drawn for them", () => {
+      const object: DetailedObject = { name: "orders", kind: "acmeobject", path: ["orders"], columns: [], indexes: [] };
+      const menu = menuOf(object, plantedDialectCaps, PLANTED_TEMPLATED_ROW);
       expect(offered(menu)).toEqual([]);
       expect(menu.querySelectorAll("hr")).toHaveLength(0);
       // The actions that name the row are still there, so an empty list is the gate and not a menu
@@ -1311,8 +1343,8 @@ describe("TableItem", () => {
       expect(within(menu).queryByText("Copy Name")).not.toBeNull();
       // The control, in the one field under test: the same declaration with the dialect removed is
       // MongoDB's JSON, which is profiled and generates code. Generate Test Data stays withheld there
-      // too, because the topic kind declares no row writes and the engine no generator.
-      const jsonMenu = menuOf(topic, { ...kafkaCaps, queryDialect: undefined });
+      // too, because the object kind declares no row writes and the engine no generator.
+      const jsonMenu = menuOf(object, { ...plantedDialectCaps, queryDialect: undefined }, null);
       expect(offered(jsonMenu)).toEqual(["Profile Table", "Generate Code"]);
       expect(jsonMenu.querySelectorAll("hr")).toHaveLength(1);
     });

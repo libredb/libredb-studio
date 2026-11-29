@@ -2834,15 +2834,17 @@ describe("useTabManager reuses an object's unedited data tab", () => {
 /**
  * A declared row action (Describe, Logs) opens a NEW tab and runs, every time: never the path-keyed
  * focus `handleTableClick` keeps, so Logs after Describe on one pod runs, and a second Describe reads
- * again. The generator is injected, because no dialect shipped beside the hook writes a row action yet.
+ * again. The generator is injected, because no dialect shipped beside the hook writes a row action yet. The connection
+ * is the planted editor engine's, served by its catalog, whose tabs open under its own dialect's tab type.
  */
 describe("runRowAction", () => {
+  const planted = plantedEditorEngine();
   const rowActionMetadata: ProviderMetadata = {
     ...defaultMetadata,
     capabilities: {
       ...defaultMetadata.capabilities,
       queryLanguage: "json",
-      queryDialect: "kafka",
+      queryDialect: planted.engine.client.editor.queryDialect as never,
       rowActions: [
         { id: "describe", label: "Describe", kinds: ["pods"] },
         { id: "logs", label: "Logs", kinds: ["pods"] },
@@ -2860,13 +2862,18 @@ describe("runRowAction", () => {
     generateRowAction: typeof generateRowActionQuery,
     metadata: ProviderMetadata | null = rowActionMetadata,
   ) {
-    return renderHook(() =>
-      useTabManager({
-        activeConnection: makeConnection({ readOnly: true, type: "kafka" }),
-        metadata,
-        schema: [],
-        generateRowAction,
-      }),
+    return renderHook(
+      () =>
+        useTabManager({
+          activeConnection: makeConnection({
+            readOnly: true,
+            type: planted.engine.id as DatabaseConnection["type"],
+          }),
+          metadata,
+          schema: [],
+          generateRowAction,
+        }),
+      { catalog: planted.catalog },
     );
   }
 
@@ -2881,11 +2888,20 @@ describe("runRowAction", () => {
     act(() => result.current.runRowAction(webPod, "describe", executeFn));
 
     const tab = result.current.tabs[1];
-    expect(tab).toMatchObject({ name: "Describe: pod/web-1", query: "describe pod/web-1", type: "kafka" });
+    expect(tab).toMatchObject({
+      name: "Describe: pod/web-1",
+      query: "describe pod/web-1",
+      type: planted.engine.client.editor.tabType,
+    });
     expect(result.current.activeTabId).toBe(tab.id);
-    const engine = bundledClientCatalog().engines.find(({ id }) => id === "kafka");
     expect(written).toEqual([
-      [["shop", "pod/web-1"], "describe", engine, rowActionMetadata.capabilities, { kind: "pods", readOnly: true }],
+      [
+        ["shop", "pod/web-1"],
+        "describe",
+        planted.engine,
+        rowActionMetadata.capabilities,
+        { kind: "pods", readOnly: true },
+      ],
     ]);
     await waitFor(() =>
       expect(executeFn).toHaveBeenCalledWith("describe pod/web-1", tab.id, false, { limit: PREVIEW_PAGE_SIZE }),
@@ -2980,7 +2996,11 @@ describe("runRowAction", () => {
       act(() => result.current.activateRowAction(webPod, "logs", executeFn));
 
       const tab = result.current.tabs[1];
-      expect(tab).toMatchObject({ name: "Logs: pod/web-1", query: "logs pod/web-1", type: "kafka" });
+      expect(tab).toMatchObject({
+        name: "Logs: pod/web-1",
+        query: "logs pod/web-1",
+        type: planted.engine.client.editor.tabType,
+      });
       expect(tab.origin).toEqual({
         path: ["shop", "pod/web-1"],
         connectionId: "conn-1",

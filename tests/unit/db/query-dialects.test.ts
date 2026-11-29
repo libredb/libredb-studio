@@ -309,18 +309,7 @@ describe("QUERY_DIALECTS", () => {
 
 describe("registeredDialect and dialectSpec", () => {
   test("a declared, registered dialect is found, with its record", () => {
-    for (const dialect of [
-      "libredb",
-      "redis",
-      "kafka",
-      "etcd",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "oxia",
-      "s3",
-      "firestore",
-    ] as const) {
+    for (const dialect of Object.keys(QUERY_DIALECTS) as (keyof typeof QUERY_DIALECTS)[]) {
       const caps = makeCaps({ queryDialect: dialect });
       expect(registeredDialect(caps)).toBe(dialect);
       expect(dialectSpec(caps)).toBe(QUERY_DIALECTS[dialect]);
