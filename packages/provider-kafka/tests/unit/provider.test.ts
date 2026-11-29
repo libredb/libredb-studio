@@ -448,6 +448,46 @@ describe("open", () => {
   );
 
   test.each(FAILURES)(
+    "an open whose forced read meets %s and whose close then fails throws both failures, the read's first",
+    async (_label, make) => {
+      const failure = make();
+      const closeFailure = new Error("the socket close failed");
+      const { provider, built } = providerOver({
+        metadata: async () => {
+          throw failure;
+        },
+        close: async () => {
+          throw closeFailure;
+        },
+      });
+      let thrown: unknown;
+      try {
+        await provider.open(openContext());
+      } catch (error) {
+        thrown = error;
+      }
+      expect(built[0].calls).toEqual([
+        ["metadata", [[]]],
+        ["close", []],
+      ]);
+      if (failureDecision(failure) === undefined) {
+        // A failure the table does not answer surfaces as itself, so both are thrown together, the read's as the cause.
+        expect(thrown).toBeInstanceOf(AggregateError);
+        const aggregate = thrown as AggregateError;
+        expect(aggregate.message).toBe("The Kafka open failed, and closing its client failed too");
+        expect(aggregate.errors).toEqual([failure, closeFailure]);
+        expect(aggregate.errors[0]).toBe(failure);
+        expect(aggregate.errors[1]).toBe(closeFailure);
+        expect(aggregate.cause).toBe(failure);
+      } else {
+        // A refusal the table answers is its kind's error, and the close's failure is its cause.
+        expect(await outcomeOf(() => Promise.reject(thrown), undefined)).toEqual(tableAnswer(failure));
+        expect((thrown as Error).cause).toBe(closeFailure);
+      }
+    },
+  );
+
+  test.each(FAILURES)(
     "an open whose client factory meets %s answers the table's error, with nothing to close, and asks the factory once",
     async (_label, make) => {
       const failure = make();
