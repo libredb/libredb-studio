@@ -52,6 +52,9 @@ let metadataEntry: CachedSession;
 const openedReadOnly: { connection: EngineConnection; engine: EngineRecord; context: unknown; rest: unknown[] }[] = [];
 let readOnlyEntry: CachedSession;
 mock.module("@/lib/db/factory", () => ({
+  getOrCreateReadOnlyMetadataSession: async () => {
+    throw new Error("getOrCreateReadOnlyMetadataSession is not read by this suite");
+  },
   getOrCreateReadOnlyStatementSession: async (
     connection: EngineConnection,
     engine: EngineRecord,

@@ -1,13 +1,14 @@
 /**
  * An agent run on an engine an admitted provider package serves, driven from its ledger by the composition root
  * (`driveAgentRunOutcome` in src/lib/agent/runtime.ts): the drive resolves the run's connection through the served
- * resolve under the run's persisted actor, grounds a plan-mode run through the package's metadata session, refuses by
- * name before its first model turn an agent-mode run whose workflow sends statements where availability closes it or
- * where its record now grants another language than the run was recorded in, and a run recorded with a database its
- * engine offers no catalog session for, grounds and sends the statements of an agent-mode run in the package's own
- * declared language through the package's read-only statement session, a failure of its statement repairable as a
- * legacy engine's, and reads the operations workflow's granted readings on the package's metadata session, a reading's
- * failure answered by the engine's record and logged once.
+ * resolve under the run's persisted actor, grounds a plan-mode run on the package's read-only metadata session, reading
+ * what the package answers under the read-only policy that sends no statement, refuses by name before its first model
+ * turn an agent-mode run whose workflow sends statements where availability closes it or where its record now grants
+ * another language than the run was recorded in, and a run recorded with a database its engine offers no catalog
+ * session for, grounds and sends the statements of an agent-mode run in the package's own declared language through the
+ * package's read-only statement session, a failure of its statement repairable as a legacy engine's, and reads the
+ * operations workflow's granted readings on the package's read-only metadata session, a reading's failure answered by
+ * the engine's record and logged once.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each function calling the hook a case sets; the ledger is a local world in
@@ -246,6 +247,7 @@ afterEach(async () => {
   restoreAgentModel();
   connection = null;
   model = null;
+  policies.length = 0;
   for (const recorder of [resolved, createAgentModel, inspected, built, recorded, acquired]) recorder.mockClear();
 });
 
@@ -256,22 +258,31 @@ afterAll(async () => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
-/** The answer a tree hook gives each action: two collections in one folder. */
-function treeAnswer(request: TreeRequest): unknown {
+/** Whether the default `open` of `hooksFor` answered `handle` under `policy.readOnly`. */
+function openedReadOnly(handle: unknown): boolean {
+  return (handle as { readOnly?: boolean }).readOnly === true;
+}
+
+/**
+ * The answer a tree hook gives each action: two collections in one folder, or only `orders` on a handle opened under
+ * `policy.readOnly`, as a package that answers agent and MCP reads less than the editor's.
+ */
+function treeAnswer(request: TreeRequest, readOnly: boolean): unknown {
+  const names = readOnly ? ["orders"] : ["orders", "users"];
   switch (request.action) {
     case "containers":
       return { containers: [{ path: ["main"], name: "main", level: 0, isSessionDefault: true }] };
     case "count":
-      return { counts: { collection: { count: 2 } } };
+      return { counts: { collection: { count: names.length } } };
     case "list":
       return {
-        objects: ["orders", "users"].map((name) => ({ path: [...request.container, name], name, kind: "collection" })),
+        objects: names.map((name) => ({ path: [...request.container, name], name, kind: "collection" })),
       };
     case "describe":
       return { detail: { path: request.path, columns: [], indexes: [], foreignKeys: [] } };
     case "describeMany":
       return {
-        details: ["orders", "users"].map((name) => ({
+        details: names.map((name) => ({
           path: [...request.container, name],
           columns: [{ name: "id", type: "int", nullable: false, isPrimary: true }],
           indexes: [],
@@ -281,13 +292,20 @@ function treeAnswer(request: TreeRequest): unknown {
   }
 }
 
+/** The policy of each open of a package in the current case, in order; emptied after each case. */
+const policies: OpenContext["policy"][] = [];
+/** The health reading's row as the model is told it, on a read-only handle and on the editor's. */
+const HEALTH_READ_ONLY = '{"activeConnections":3,';
+const HEALTH_EDITOR = '{"activeConnections":7,';
+
 /** The names of the package's functions a case's hooks were called by, in order. */
 type Seen = string[];
 
 /**
- * Hooks for `engine`'s package: `open`'s answer or a fresh handle per open, handed the open's context, the
- * two-collection tree, `health`, and `execute`'s answer, handed the request and the call's context, where a case sets
- * one.
+ * Hooks for `engine`'s package: `open`'s answer or a fresh handle per open, handed the open's context, the tree, which
+ * withholds one of its two collections from a handle opened under `policy.readOnly`, `health`, which answers three
+ * active connections on such a handle and seven otherwise, and `execute`'s answer, handed the request and the call's
+ * context, where a case sets one. A case's own `open` answers a handle the tree and health read as the editor's.
  */
 function hooksFor(
   engine: string,
@@ -301,7 +319,11 @@ function hooksFor(
   setHooks(engine, {
     open: (ctx: unknown) => {
       seen.push("open");
-      return (options.open ?? (() => Promise.resolve({ handle: { session: randomUUID() } })))(ctx as OpenContext);
+      const opened = (ctx as OpenContext).policy.readOnly;
+      policies.push((ctx as OpenContext).policy);
+      return (options.open ?? (() => Promise.resolve({ handle: { session: randomUUID(), readOnly: opened } })))(
+        ctx as OpenContext,
+      );
     },
     execute: (_handle: unknown, request: unknown, ctx: unknown) => {
       seen.push("execute");
@@ -309,17 +331,17 @@ function hooksFor(
       return options.execute(request as ExecuteRequest, ctx as CallContext);
     },
     close: () => Promise.resolve(),
-    tree: (_handle: unknown, request: unknown) => {
+    tree: (handle: unknown, request: unknown) => {
       seen.push("tree");
-      return Promise.resolve(treeAnswer(request as TreeRequest));
+      return Promise.resolve(treeAnswer(request as TreeRequest, openedReadOnly(handle)));
     },
-    health: () => {
+    health: (handle: unknown) => {
       seen.push("health");
       return (
         options.health ??
         (() =>
           Promise.resolve({
-            activeConnections: 3,
+            activeConnections: openedReadOnly(handle) ? 3 : 7,
             databaseSize: "1 MB",
             cacheHitRatio: "99%",
             slowQueries: [],
@@ -413,7 +435,7 @@ function linesOf(spy: { readonly mock: { readonly calls: readonly unknown[][] } 
 }
 
 describe("an agent run's drive on a provider package's engine", () => {
-  test("a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds through its package's metadata session", async () => {
+  test("a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds on its package's read-only metadata session, reading what the package answers there", async () => {
     const seen = hooksFor(READS);
     const on = connectionOf(READS);
     const run = await drive(on, "planning", "investigation", [answersProse("No plan."), answersProse("No plan.")]);
@@ -423,11 +445,13 @@ describe("an agent run's drive on a provider package's engine", () => {
     // Resolved once, through the served resolve, under the run's persisted actor.
     expect(resolved).toHaveBeenCalledTimes(1);
     expect(resolved).toHaveBeenCalledWith({ connectionId: on.id }, { role: "user", username: "sess_1" });
-    expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
-      tableCount: 2,
-      snapshot: { readVia: "provider-inventory" },
-    });
+    // The walk reads what the package answers under the read-only policy that sends no statement: one collection.
+    const captured = run.events.find((event) => event.kind === "context-captured");
+    expect(captured).toMatchObject({ tableCount: 1, snapshot: { readVia: "provider-inventory" } });
+    expect(JSON.stringify(captured)).toContain("orders");
+    expect(JSON.stringify(captured)).not.toContain("users");
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(acquired).not.toHaveBeenCalled();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
   });
@@ -534,11 +558,13 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     // The first model turn's system prompt states the declared investigation objective.
     expect(JSON.stringify(run.turns[0]?.body)).toContain(objective);
+    // It grounds on the read-only metadata session, where the package withholds one collection.
     expect(run.events.find((event) => event.kind === "context-captured")).toMatchObject({
-      tableCount: 2,
+      tableCount: 1,
       snapshot: { readVia: "provider-inventory" },
     });
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(inspected).not.toHaveBeenCalled();
     expect(built).not.toHaveBeenCalled();
     expect(recorded).not.toHaveBeenCalled();
@@ -669,7 +695,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(acquired).not.toHaveBeenCalled();
   });
 
-  test("the operations workflow reads a package engine's granted readings through its package, and refuses every other by name", async () => {
+  test("the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name", async () => {
     const seen = hooksFor(READS);
     const run = await drive(connectionOf(READS), "agent", "operations", [
       callsTool("inspect_operations", { kind: "health" }, "call_health"),
@@ -696,8 +722,14 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(transcriptOf(run.turns)).toContain(
       `"sessions" is not a reading the ${servedEngineRecord(READS).displayName} connection offers agent mode; it offers health.`,
     );
-    // One metadata session, opened once through the package, for the walk and the reading alike; no legacy acquisition.
+    // The reading carries what the package answers under the read-only policy: three connections, not the editor's
+    // seven.
+    expect(transcriptOf(run.turns)).toContain(HEALTH_READ_ONLY);
+    expect(transcriptOf(run.turns)).not.toContain(HEALTH_EDITOR);
+    // One read-only metadata session, opened once through the package, for the walk and the reading alike; no legacy
+    // acquisition.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(acquired).not.toHaveBeenCalled();
   });
 

@@ -2886,6 +2886,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-66": {
     tests: {
+      "tests/isolated/factory-package-read-only-session.test.ts": [
+        "a package's read-only metadata session opens through its package under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, and leaves with a removal and the caches' close",
+      ],
+      "tests/isolated/agent-package-engine-drive.test.ts": [
+        "a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds on its package's read-only metadata session, reading what the package answers there",
+        "the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name",
+      ],
+      "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
+        "inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there",
+      ],
       "tests/api/db/monitoring-package-engine.test.ts": [
         "monitoring, health, pool statistics, maintenance and its preview answer a package engine through its package, each refused by the session's offer where it offers none",
       ],
@@ -3099,7 +3109,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's read-only statement session whose open withdrew readOnly from its honours is closed and refused by name, and never cached",
       ],
       "tests/unit/lib/provider-host/open-context.test.ts": [
-        "the policy is a read-only statement session's exactly where the caller's execution context asks for both readOnly and sendsStatements",
+        "the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements",
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "a package engine offers a read-only statement session exactly where its package's console execute honours readOnly",
@@ -3535,7 +3545,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "both open checks open a package engine's connection through its package",
       ],
       "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
-        "inspect_schema reads a package engine's tables through its package's metadata session",
+        "inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there",
       ],
       "tests/integration/mcp/unavailable-seed.test.ts": [
         "list_connections lists it with the exposure refusal",
@@ -3556,8 +3566,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a run on a package engine granted its own declared language opens its investigation in agent mode where its package honours readOnly, persisting the language",
       ],
       "tests/isolated/agent-package-engine-drive.test.ts": [
-        "a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds through its package's metadata session",
-        "the operations workflow reads a package engine's granted readings through its package, and refuses every other by name",
+        "a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds on its package's read-only metadata session, reading what the package answers there",
+        "the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name",
         "an agent-mode run in a package's own declared language is driven from its ledger, grounds and sends its statements through the package's read-only statement session",
       ],
     },
@@ -3587,7 +3597,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the environment reader answers a declared name from the process and refuses any other by name, never reading it",
         "the pool is core's default for a shared session and the owner's share for an owned one",
         "the pool is the metadata session's smaller pool when the open asks for it, shared and owned",
-        "the policy is a read-only statement session's exactly where the caller's execution context asks for both readOnly and sendsStatements",
+        "the policy is read-only where the caller's execution context asks for readOnly, and a read-only statement session's exactly where it asks for both readOnly and sendsStatements",
         "the open context carries the seed's id exactly where the connection is the operator's seed of that id",
       ],
       "tests/integration/seed/seed-pipeline.test.ts": [

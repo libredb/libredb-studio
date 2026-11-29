@@ -1,22 +1,24 @@
 /**
  * inspect_schema on an engine an admitted provider package serves (docs/providers/CONTRACT.md, clauses C-66, C-107,
  * C-109 and C-112): where the engine's register row offers it to MCP, the tool reads the engine's tables through the
- * real host core and tree facade on the record's metadata session, opened once per key through the package's own
- * `open` in the provider factory's real metadata cache, never under an execution profile; a database named on the call
- * is refused before any open; a failure of the package's open or of its tree read is answered by the record's grant of
- * its own words and logged once; a failure Studio raised after the open is answered as Studio's own; and a stopped wait
- * releases the call at its deadline while the package's open runs on.
+ * real host core and tree facade on the record's read-only metadata session, opened once per key through the package's
+ * own `open` under the read-only policy that sends no statement in the provider factory's real profiled cache, never
+ * under an execution profile, and reads what the package answers under that policy; a connection that configures an
+ * agent credential is refused by name before the package opens; a database named on the call is refused before any
+ * open; a failure of the package's open or of its tree read is answered by the record's grant of its own words and
+ * logged once; a failure Studio raised after the open is answered as Studio's own; and a stopped wait releases the call
+ * at its deadline while the package's open runs on.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. The connection is handed to the
  * tool in memory, through a context whose visible list the case sets (`PlantedContext`); the open checks, Vault, the
- * scrub and the metadata session are the real ones. Paths are built with `path.join` by the fixture, no file mode, link
- * or line ending is read, and no case awaits a timer before it asserts on a promise: a held open signals the case when
- * the open reaches it, and the case releases it by its own call.
+ * scrub and the read-only metadata session are the real ones. Paths are built with `path.join` by the fixture, no file
+ * mode, link or line ending is read, and no case awaits a timer before it asserts on a promise: a held open signals the
+ * case when the open reaches it, and the case releases it by its own call.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { TreeRequest } from "@libredb/provider-sdk/calls";
+import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearProviderCache, getExecutionProfileCacheStats, getProviderCacheStats } from "@/lib/db/factory";
@@ -141,8 +143,8 @@ class PlantedContext extends McpConnectionContext {
   }
 }
 
-/** A listed connection of `engine` with its own id and a generated secret. */
-function listedOf(engine: string): ManagedConnection {
+/** A listed connection of `engine` with its own id, a generated secret and `fields`. */
+function listedOf(engine: string, fields: Record<string, unknown> = {}): ManagedConnection {
   const id = `seed:${randomUUID()}`;
   return {
     id,
@@ -155,6 +157,7 @@ function listedOf(engine: string): ManagedConnection {
     roles: ["*"],
     seedId: id.slice("seed:".length),
     mcp: true,
+    ...fields,
   } as unknown as ManagedConnection;
 }
 
@@ -178,8 +181,11 @@ interface Seen {
   readonly calls: { name: string; args: unknown[] }[];
 }
 
-/** The answer a tree hook gives each action unless a case gives its own. */
-function answerOf(request: TreeRequest): unknown {
+/**
+ * The answer a tree hook gives each action unless a case gives its own: one item, and on a handle not opened under
+ * `policy.readOnly` (`readOnly` false) a second the package answers only the editor.
+ */
+function answerOf(request: TreeRequest, readOnly = true): unknown {
   switch (request.action) {
     case "containers":
       return {
@@ -189,9 +195,15 @@ function answerOf(request: TreeRequest): unknown {
         ],
       };
     case "count":
-      return { counts: { item: { count: 1 } } };
+      return { counts: { item: { count: readOnly ? 1 : 2 } } };
     case "list":
-      return { objects: [{ path: [...request.container, "thing"], name: "thing", kind: "item" }] };
+      return {
+        objects: (readOnly ? ["thing"] : ["thing", "editoronly"]).map((name) => ({
+          path: [...request.container, name],
+          name,
+          kind: "item",
+        })),
+      };
     case "describe":
       return {
         detail: {
@@ -206,7 +218,10 @@ function answerOf(request: TreeRequest): unknown {
   }
 }
 
-/** Hooks for `engine`'s package that open a fresh handle, close, and answer each tree request with `tree`. */
+/**
+ * Hooks for `engine`'s package that open a fresh handle carrying the open's `policy.readOnly`, close, and answer each
+ * tree request with `tree`, or with `answerOf` for that handle.
+ */
 function hooksFor(
   engine: string,
   options: { open?: () => Promise<unknown>; tree?: (request: TreeRequest) => Promise<unknown> } = {},
@@ -219,10 +234,18 @@ function hooksFor(
       return answer(...args);
     };
   setHooks(engine, {
-    open: push("open", options.open ?? (() => Promise.resolve({ handle: { session: randomUUID() } }))),
+    open: push(
+      "open",
+      options.open ??
+        ((ctx) =>
+          Promise.resolve({ handle: { session: randomUUID(), readOnly: (ctx as OpenContext).policy.readOnly } })),
+    ),
     close: push("close", () => Promise.resolve()),
-    tree: push("tree", (_handle, request) =>
-      (options.tree ?? ((asked: TreeRequest) => Promise.resolve(answerOf(asked))))(request as TreeRequest),
+    tree: push("tree", (handle, request) =>
+      (
+        options.tree ??
+        ((asked: TreeRequest) => Promise.resolve(answerOf(asked, (handle as { readOnly?: boolean }).readOnly === true)))
+      )(request as TreeRequest),
     ),
   });
   return seen;
@@ -237,7 +260,7 @@ function authorOf(engine: string, pkg: string): string {
 }
 
 describe("inspect_schema on a provider package's engine", () => {
-  test("inspect_schema reads a package engine's tables through its package's metadata session", async () => {
+  test("inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there", async () => {
     const seen = hooksFor(TREE);
     const listed = listedOf(TREE);
     const result = await inspect(listed, {
@@ -270,10 +293,15 @@ describe("inspect_schema on a provider package's engine", () => {
         },
       ],
     });
-    // One open, through the package, on the metadata session: no editor entry, no execution profile.
+    // One open, through the package, under the read-only policy that sends no statement, on the read-only metadata
+    // session in the profiled cache: no editor entry, no metadata session, no execution profile acquired.
     expect(names(seen).filter((name) => name === "open")).toEqual(["open"]);
+    const policies = seen.calls
+      .filter(({ name }) => name === "open")
+      .map(({ args }) => (args[0] as OpenContext).policy);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(getProviderCacheStats().connections).not.toContain(listed.id);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [listed.id] });
     // The next call reads the cached session.
     expect((await inspect(listed)).isError).toBeUndefined();
     expect(names(seen).filter((name) => name === "open")).toEqual(["open"]);
@@ -299,6 +327,29 @@ describe("inspect_schema on a provider package's engine", () => {
       } finally {
         warn.mockRestore();
       }
+    }
+  });
+
+  test("inspect_schema on a package engine whose connection names an agent credential is refused by name before its package opens", async () => {
+    for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
+      const seen = hooksFor(TREE);
+      const listed = listedOf(TREE, credential);
+      const result = await inspect(listed);
+      expect(result).toEqual({
+        content: [
+          {
+            type: "text",
+            text: `Connection "${listed.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
+          },
+        ],
+        structuredContent: {
+          error: { kind: "studio-profile-refusal", code: "AGENT_CREDENTIAL_NOT_TAKEN", outcome: "not-sent" },
+        },
+        isError: true,
+      });
+      if ("agentPassword" in credential) expect(JSON.stringify(result)).not.toContain(credential.agentPassword);
+      expect(names(seen)).toEqual([]);
+      expect(getExecutionProfileCacheStats().size).toBe(0);
     }
   });
 

@@ -6,6 +6,7 @@ import {
   findCachedEditorEntry,
   getOrCreateEditorSession,
   getOrCreateMetadataSession,
+  getOrCreateReadOnlyMetadataSession,
   getOrCreateReadOnlyStatementSession,
 } from "@/lib/db/factory";
 import { type DeclaredFacet, FacetNotOfferedError, markNotSent } from "@/lib/db/errors";
@@ -142,8 +143,7 @@ export async function editorConsoleTarget(
  * (`entryTreeTarget` in ./session-target): a legacy provider's bridged session, or a provider package's session with
  * its declared environment, the connection's own statement timeout and each read counted on the entry. The six tree
  * routes read the object tree on it (`handleObjectRequest` in ./object-route), so a tree read never waits for the
- * editor's statements, except on a connection that serves one session, and MCP's `inspect_schema` reads a provider
- * package's engine on it (`metadataTarget` in src/lib/mcp/context.ts). `wait` is an MCP call's own wait for the open,
+ * editor's statements, except on a connection that serves one session. `wait` is a caller's own wait for the open,
  * handed to the factory as it is; the routes hand none.
  */
 export async function metadataTreeTarget(
@@ -186,6 +186,32 @@ export async function readOnlyStatementSession(
     ),
     tree: entryTreeTarget(entry, connection),
   };
+}
+
+/**
+ * The read-only metadata session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
+ * clauses C-66 and C-109): the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
+ * through the package under the read-only policy that sends no statement and the session's editor posture as
+ * `editorProvider` opens the editor's provider, with the same owner, refused by name before any open where the factory
+ * opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
+ * (`entryMonitoringTarget`) of that one entry, so agent mode's grounding walk and its curated readings, and MCP's
+ * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
+ * never on the editor's except on a connection that serves one session. `wait` is a caller's own wait for the open,
+ * handed to the factory as it is.
+ */
+export async function readOnlyMetadataSession(
+  session: { role: string; idpSubject?: string },
+  connection: EngineConnection,
+  engine: EngineRecord,
+  wait?: OpenWait,
+): Promise<{ readonly tree: TreeTarget; readonly monitoring: MonitoringTarget }> {
+  const entry = await getOrCreateReadOnlyMetadataSession(
+    connection,
+    engine,
+    editorExecutionContext(session, connection),
+    wait,
+  );
+  return { tree: entryTreeTarget(entry, connection), monitoring: entryMonitoringTarget(entry, connection) };
 }
 
 /**

@@ -67,6 +67,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "getOrCreateEditorSession",
     "getOrCreateMetadataSession",
     "getOrCreateReadOnlyStatementSession",
+    "getOrCreateReadOnlyMetadataSession",
     "openEngineOnce",
   ],
   "src/lib/provider-host/open-engine.ts": ["openEngine"],
@@ -82,6 +83,7 @@ const GATED_MODULES: Readonly<Record<string, readonly string[]>> = {
     "editorMaintenanceOpening",
     "metadataMaintenanceOpening",
     "readOnlyStatementSession",
+    "readOnlyMetadataSession",
     "cachedEditorConsoleTarget",
   ],
   "src/lib/api/object-route.ts": ["handleObjectRequest"],
@@ -260,11 +262,15 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
-      "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, the maintenance route helper listed under metadataMaintenanceOpening here and the agent runtime through resolveServedConnection, and MCP's metadataTarget from its own getManagedConnections list",
+      "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
   },
   getOrCreateReadOnlyStatementSession: {
     "src/lib/api/editor-provider.ts":
       "readOnlyStatementSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive and MCP's statementTarget, both listed under readOnlyStatementSession here",
+  },
+  getOrCreateReadOnlyMetadataSession: {
+    "src/lib/api/editor-provider.ts":
+      "readOnlyMetadataSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive and MCP's metadataTarget, both listed under readOnlyMetadataSession here",
   },
   acquireExecutionProfileProvider: {
     "src/app/api/agent/runs/[runId]/handover/route.ts":
@@ -302,7 +308,6 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
     "src/app/api/admin/fleet-health/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/health/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/monitoring/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
   },
   editorMonitoringTarget: {
     "src/app/api/db/pool-stats/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
@@ -321,9 +326,11 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   metadataTreeTarget: {
     "src/lib/api/object-route.ts":
       "handleObjectRequest opens the tree routes' metadata session only after resolving the request's connection through resolveServedConnection",
+  },
+  readOnlyMetadataSession: {
+    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
     "src/lib/mcp/context.ts":
       "metadataTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
-    "src/lib/agent/runtime.ts": AGENT_RUNTIME,
   },
   readOnlyStatementSession: {
     "src/lib/agent/runtime.ts": AGENT_RUNTIME,
@@ -1324,7 +1331,7 @@ describe("the census reads every import form", () => {
     expect(staleCallers(without)).toEqual([
       'REVIEWED_CALLERS.getManagedConnections lists "src/lib/mcp/context.ts", which imports getManagedConnections no more: remove that entry',
       'REVIEWED_CALLERS.acquireExecutionProfileProvider lists "src/lib/mcp/context.ts", which imports acquireExecutionProfileProvider no more: remove that entry',
-      'REVIEWED_CALLERS.metadataTreeTarget lists "src/lib/mcp/context.ts", which imports metadataTreeTarget no more: remove that entry',
+      'REVIEWED_CALLERS.readOnlyMetadataSession lists "src/lib/mcp/context.ts", which imports readOnlyMetadataSession no more: remove that entry',
       'REVIEWED_CALLERS.readOnlyStatementSession lists "src/lib/mcp/context.ts", which imports readOnlyStatementSession no more: remove that entry',
     ]);
     const LOADER = "src/lib/seed/kubernetes-discovery-loader.ts";

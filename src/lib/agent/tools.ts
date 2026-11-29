@@ -355,13 +355,13 @@ export type AgentProviderAcquirer = (
 ) => Promise<DatabaseProvider>;
 
 /**
- * The sessions of a run's engine a tool opens through the engine's record rather than the acquirer: the record's
- * metadata session, as a tree target (`metadataTreeTarget` in src/lib/api/editor-provider.ts), which the grounding walk
- * of a run that sends no statement reads a provider package's engine on, and as a monitoring target
- * (`metadataMonitoringTarget`), which the curated readings read it on; and the package's read-only statement session
- * (`readOnlyStatementSession`), its statements target and its tree target on one entry, which the grounding walk of a
- * statement-sending run and its statements open. The drive builds all three for every record; only a package engine's
- * walk, readings and statements call them.
+ * The sessions of a run's engine a tool opens through the engine's record rather than the acquirer: the package's
+ * read-only metadata session (`readOnlyMetadataSession` in src/lib/api/editor-provider.ts), opened under the read-only
+ * policy that sends no statement, as a tree target, which the grounding walk of a run that sends no statement reads a
+ * provider package's engine on, and as a monitoring target, which the curated readings read it on, both of one entry;
+ * and the package's read-only statement session (`readOnlyStatementSession`), its statements target and its tree target
+ * on one entry, which the grounding walk of a statement-sending run and its statements open. The drive builds all three
+ * for every record; only a package engine's walk, readings and statements call them.
  */
 export interface AgentEngineSessions {
   metadataTree(): Promise<TreeTarget>;
@@ -3000,12 +3000,14 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * (docs/providers/CONTRACT.md, clause C-109), which would read as a login the seed did not name for the agent. A
  * statement-sending run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
- * or operations run on its metadata session (`context.sessions.metadataTree()`), the same session the tree routes and
- * MCP's `inspect_schema` read. A failed open is answered by the record (`answers`): Studio's refusal as raised, so the
- * drive ends a statement-sending run before its first model turn, and the package's own failure as a not-sent error
- * of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture is unavailable and the plan run goes on as on a legacy engine it could
- * not reach. The target records every value the session's tree function raises in `raised`, named by the read that
- * raised it, so the walk answers only those as the package's.
+ * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
+ * `inspect_schema` reads, opened under the read-only policy that sends no statement, never the tree routes' except on a
+ * connection that serves one session (clause C-66). A failed open is answered by the record (`answers`): Studio's
+ * refusal as raised, so the drive ends a statement-sending run before its first model turn, and the package's own
+ * failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`, logged once, so the capture
+ * is unavailable and the plan run goes on as on a legacy engine it could not reach. The target records every value the
+ * session's tree function raises in `raised`, named by the read that raised it, so the walk answers only those as the
+ * package's.
  */
 async function groundingTreeTarget(
   context: AgentToolContext,
@@ -4111,11 +4113,12 @@ async function runCuratedRead(
  * A record that offers execution profiles: the provider the run's acquirer opens under the operations profile, read
  * through the legacy bridge (`providerMonitoringTarget`), its target built after the call is granted, as before.
  *
- * Any other record, a provider package's engine: its metadata session, opened through the record
- * (`context.sessions.monitoring()`), the session the monitoring and health routes read, after the host core's boot
- * order is read and a connection that names an agent credential is refused by name (`refusePackageAgentCredential`),
- * so no package open precedes either. A failed open is answered by the record (`answers`), so the reading is refused
- * before its call is sent.
+ * Any other record, a provider package's engine: its read-only metadata session, opened through the record under the
+ * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
+ * health routes read except on a connection that serves one session (clause C-66), after the host core's boot order is
+ * read and a connection that names an agent credential is refused by name (`refusePackageAgentCredential`), so no
+ * package open precedes either. A failed open is answered by the record (`answers`), so the reading is refused before
+ * its call is sent.
  */
 async function curatedReadingSession(
   context: AgentToolContext,

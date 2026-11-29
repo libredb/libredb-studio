@@ -167,6 +167,9 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateReadOnlyStatementSession: mock(async () => {
     throw new Error("getOrCreateReadOnlyStatementSession is not read by this route");
   }),
+  getOrCreateReadOnlyMetadataSession: mock(async () => {
+    throw new Error("getOrCreateReadOnlyMetadataSession is not read by this route");
+  }),
 }));
 
 // ─── Query events (docs/GOVERNANCE.md#query-events) ─────────────────────────

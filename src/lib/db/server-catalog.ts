@@ -104,14 +104,14 @@
  * (src/lib/mcp/availability.ts), which `list_connections` and every MCP tool answer before any open, reads
  * `servedEngineRefusal`'s message and then the record's grants, and the open checks of MCP's connection context
  * (src/lib/mcp/context.ts) read the record through `servedEngineRecord`; MCP's `inspect_schema` reads a provider
- * package's engine on the record's metadata session (`metadataTreeTarget`), and the statement tool of the language its
- * row grants sends its statements on the record's read-only statement session where it offers `readOnlyStatements`
- * (`readOnlyStatementSession`). The object edit and key scan requests, the
+ * package's engine on the record's read-only metadata session (`readOnlyMetadataSession`), and the statement tool of
+ * the language its row grants sends its statements on the record's read-only statement session where it offers
+ * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests, the
  * column profile and the statement analysis resolve through `resolveServedConnection` too and refuse a package's engine
  * by the record's offer (`objectEdit`, `keyScan`, `columnProfile`, `connectionDeclarations`) or its statement grammar.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
- * too: a run grounds and takes its curated readings on the record's metadata session (`metadataTreeTarget`,
- * `metadataMonitoringTarget`), and a run whose workflow sends statements is served through the record's read-only
+ * too: a run grounds and takes its curated readings on the record's read-only metadata session
+ * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
  * statement session where it offers `readOnlyStatements`, and refused by availability otherwise.
  *
  * The published `DatabaseType`, `isDatabaseType`, `typeIdRefusal` and `assertDatabaseType` (./type-id) are unchanged.

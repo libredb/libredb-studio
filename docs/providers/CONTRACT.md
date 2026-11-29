@@ -1071,7 +1071,7 @@ No provider package under packages/ implements `objects.tree` yet, and no kit ca
 ### C-66 (normative): The metadata session and the host's session capacity class
 
 The host classes each connection's session capacity, one or several, from Studio's own records and the connection, never from a manifest or a provider, and the class decides only which session a tree read, a monitoring panel read, a health read or a kill runs on.
-On a connection of class several, those reads run on a metadata session of the connection's own: an open like the editor's, of the same connection through the same checks, with a smaller `pool` and no role, opened once per key (C-44), torn down with the caches (C-45), and opening nothing until a read asks.
+On a connection of class several, those reads run on a metadata session of the connection's own: an open like the editor's, of the same connection through the same checks, with a smaller `pool` and no role, opened once per key (C-44), torn down with the caches (C-45), and opening nothing until a read asks; such a read that agent mode or MCP makes without sending a statement runs instead on a session opened under a policy with `readOnly` and not `sendsStatements`, which takes no read-only execute (C-78), so a package may answer it less than it answers the editor.
 On a server-level connection a read inside one of its databases runs on the catalog session the metadata session opens for that database, and on a connection of class one every such read runs on the editor's session.
 
 ### C-67 (normative): The maintenance facets

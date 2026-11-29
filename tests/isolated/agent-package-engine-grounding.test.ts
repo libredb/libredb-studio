@@ -1,14 +1,15 @@
 /**
  * An agent run's grounding on an engine an admitted provider package serves: the run's context is built as the drive
- * builds it (`agentEngineDeclarations` for its engine facts, `sessions.metadataTree` over the real `metadataTreeTarget`
- * for its tree), and the grounding walk reads the package's objects through the host core's tree facade on the
- * record's metadata session, opened once through the package's own `open` in the provider factory's real metadata
- * cache. The run's acquirer, which opens a legacy provider only, fails the case if called. A sentence the package wrote
- * reaches the run only as its record grants the package its words; a failure of its open or of its tree read is answered
- * by the record and logged once; a Studio error is Studio's own; an agent credential is refused by name before the
- * package opens; and a statement-sending run grounds on its read-only statement session
- * (`sessions.readOnlyStatements` over the real `readOnlyStatementSession`), whose opener refuses by name, before the
- * package opens, a package that takes no read-only execute.
+ * builds it (`agentEngineDeclarations` for its engine facts, `sessions.metadataTree` over the real
+ * `readOnlyMetadataSession` for its tree), and the grounding walk reads the package's objects through the host core's
+ * tree facade on the record's read-only metadata session, opened once through the package's own `open` under the
+ * read-only policy that sends no statement in the provider factory's real profiled cache. The run's acquirer, which
+ * opens a legacy provider only, fails the case if called. A sentence the package wrote reaches the run only as its
+ * record grants the package its words; a failure of its open or of its tree read is answered by the record and logged
+ * once; a Studio error is Studio's own; an agent credential is refused by name before the package opens; and a
+ * statement-sending run grounds on its read-only statement session (`sessions.readOnlyStatements` over the real
+ * `readOnlyStatementSession`), whose opener refuses by name, before the package opens, a package that takes no
+ * read-only execute.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each function calling the hook a case sets; the ledger is a local world in
@@ -20,7 +21,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { TreeRequest } from "@libredb/provider-sdk/calls";
+import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import { persistedRunFacts } from "@/lib/agent/agent-manifest";
@@ -33,7 +34,7 @@ import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import { AgentRunService } from "@/lib/agent/run-service";
 import { AgentRunStore } from "@/lib/agent/run-store";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType } from "@/lib/agent/types";
-import { metadataMonitoringTarget, metadataTreeTarget, readOnlyStatementSession } from "@/lib/api/editor-provider";
+import { readOnlyMetadataSession, readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { StudioProfileRefusal } from "@/lib/db/errors";
 import { clearProviderCache } from "@/lib/db/factory";
 import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
@@ -120,6 +121,7 @@ beforeAll(async () => {
 afterEach(async () => {
   forgetHeldSnapshots();
   await clearProviderCache();
+  policies.length = 0;
 });
 
 afterAll(async () => {
@@ -158,6 +160,9 @@ function answerOf(request: TreeRequest): unknown {
 /** The names of the package's functions a case's hooks were called by, in order. */
 type Seen = string[];
 
+/** The policy of each open of a package in the current case, in order; emptied after each case. */
+const policies: OpenContext["policy"][] = [];
+
 /** Hooks for `engine`'s package that open a fresh handle, close, and answer each tree request with `tree`. */
 function hooksFor(
   engine: string,
@@ -167,6 +172,7 @@ function hooksFor(
   setHooks(engine, {
     open: (...args: unknown[]) => {
       seen.push("open");
+      policies.push((args[0] as OpenContext).policy);
       return (options.open ?? (() => Promise.resolve({ handle: { session: randomUUID() } })))(...(args as []));
     },
     close: () => Promise.resolve(),
@@ -247,8 +253,8 @@ async function openRun(
     deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS[workflowType].runDeadlineMs, () => 10_000),
     repairs: new AgentRepairLedger(),
     sessions: {
-      metadataTree: () => metadataTreeTarget({ role: "user" }, connection, engine),
-      monitoring: () => metadataMonitoringTarget({ role: "user" }, connection, engine, undefined),
+      metadataTree: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).tree,
+      monitoring: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).monitoring,
       readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, engine),
     },
     acquireProvider,
@@ -280,7 +286,7 @@ function linesOf(spy: { readonly mock: { readonly calls: readonly unknown[][] } 
 }
 
 describe("an agent run's grounding on a provider package's engine", () => {
-  test("a plan-mode run on a package engine grounds through its package's metadata session and answers", async () => {
+  test("a plan-mode run on a package engine grounds through its package's read-only metadata session and answers", async () => {
     const seen = hooksFor(TREE);
     const closing = "Read the orders collection.\n\n```sql\nSELECT * FROM main.orders\n```";
     const run = await planRun(connectionOf(TREE), closing);
@@ -298,8 +304,9 @@ describe("an agent run's grounding on a provider package's engine", () => {
         ],
       },
     });
-    // One open, through the package, on the metadata session; the acquirer is never asked.
+    // One open, through the package, on the read-only metadata session; the acquirer is never asked.
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(run.acquireProvider).not.toHaveBeenCalled();
     // The run's prose names the rows by the package's own noun.
     expect(promptText(run.turns[0] as never)).toContain("2 collection(s)");

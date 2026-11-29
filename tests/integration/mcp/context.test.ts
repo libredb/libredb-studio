@@ -869,9 +869,9 @@ describe("a connection of an engine a provider package serves or a refused packa
 });
 
 // An admitted package's engine whose register row grants it MCP exposure: both open checks read its grants from its
-// record, and the context opens its metadata session through its package, the package's own `open`, once per key. A
-// package's open receives no agent credential and no read roots (C-109), so a record that requires either is refused
-// by name before any open, whatever the connection carries.
+// record, and the context opens its read-only metadata session through its package, the package's own `open`, once per
+// key. A package's open receives no agent credential and no read roots (C-109), so a record that requires either is
+// refused by name before any open, whatever the connection carries.
 describe("a connection of an engine an admitted provider package serves", () => {
   const OPEN = "acmemcpctxopen";
   const CRED = "acmemcpctxcred";
