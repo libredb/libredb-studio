@@ -163,4 +163,36 @@ describe("the published library's admission", () => {
     expect(serverCatalogInstalled()).toBe(true);
     expect(serverEngine("acmeraced").kind).toBe("served");
   });
+
+  test("a bundled engine's first open admits the library's packages when the enabled set names an engine only they serve", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-listed", engine: "acmelisted" };
+    const providers = path.join(scratch, "listed");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    writeLock(providers, [lockEntryOf(providers, fixture)]);
+    const library = libraryAdmission(providers);
+    const before = admitted().length;
+
+    // The enabled set naming only bundled engines admits nothing on a bundled open.
+    await withEnabledProviders("duckdb", () =>
+      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+    );
+    expect(admitted()).toHaveLength(before);
+    expect(serverCatalogInstalled()).toBe(false);
+
+    // Naming the package's engine, the bundled open admits first, so the set is read against the catalog that knows it.
+    const duckdb = await withEnabledProviders("duckdb,acmelisted", () =>
+      library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
+    );
+    expect(duckdb.getCapabilities()).toBeDefined();
+    expect(admitted().map(({ name }) => name)).toContain("@acme/provider-listed");
+    expect(admitted()).toHaveLength(before + 1);
+    expect(serverCatalogInstalled()).toBe(true);
+    expect(
+      await withEnabledProviders("duckdb,acmelisted", () =>
+        rejection(() => library.createDatabaseProvider(connection("acmelisted"))),
+      ),
+    ).toBeInstanceOf(PackageEngineUnsupportedError);
+  });
 });
