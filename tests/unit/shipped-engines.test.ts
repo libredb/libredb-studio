@@ -153,5 +153,15 @@ describe("the list refuses by name", () => {
     const rows = JSON.parse(readFileSync(registerFile, "utf8")) as { engine: string }[];
     writeFileSync(registerFile, JSON.stringify(rows.filter(({ engine }) => engine !== legacyId)));
     expect(() => shippedEngines(unregistered)).toThrow(`${legacyId} is a legacy engine with no row in`);
+
+    // A register row with no grants member.
+    const grantless = plantedRoot([]);
+    const grantlessFile = path.join(grantless, "packages", "grant-register", "src", "register.json");
+    const grantlessRows = JSON.parse(readFileSync(grantlessFile, "utf8")) as { engine: string; grants?: unknown }[];
+    writeFileSync(
+      grantlessFile,
+      JSON.stringify(grantlessRows.map((row) => (row.engine === legacyId ? { ...row, grants: undefined } : row))),
+    );
+    expect(() => shippedEngines(grantless)).toThrow(`${legacyId} has a register row with no grants member in`);
   });
 });
