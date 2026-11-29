@@ -61,10 +61,10 @@ describe("the manifest", () => {
     expect(text).toContain(`export function ${proof.symbol}(`);
   });
 
-  test("the calls offer the source, the key scan, the overview panel and the read-only execute, and no tree, transaction, maintenance or pool statistics", () => {
+  test("the calls offer the source, the key scan, the overview panel and the read-only execute on the read-only statement session alone, and no tree, transaction, maintenance or pool statistics", () => {
     expect(manifest.calls).toEqual({
       console: {
-        execute: { honours: ["readOnly"] },
+        execute: { honours: ["readOnly"], sessions: ["readOnly"] },
         cancel: "not-offered",
         endScope: "not-offered",
         transaction: "not-offered",

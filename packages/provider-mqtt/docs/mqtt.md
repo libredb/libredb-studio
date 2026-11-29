@@ -86,12 +86,13 @@ The manifest's `calls` state what the package offers:
 - `objects.keyScan`, the Keys panel's walk, under the object model's `keyScan` shape: a decimal cursor, a prefix pattern on `/`, and no total.
 - `objects.source`, a topic's last message.
 - `monitoring.panel`, for the overview panel, the one the manifest's `facets.monitoring` offers.
-- `console.execute`, which honours the `readOnly` request field alone, for the agent's reads.
+- `console.execute`, which honours the `readOnly` request field alone and serves the read-only statement session alone, for the agent's reads.
 - `health`.
 
 No object tree is offered: the object model's one kind, `topic`, is enumerated by the key browser, and a broker publishes no listing and no count.
 No cancel, end of scope, transaction, maintenance or pool statistics are offered.
-A statement sent to an editor session is refused with the sentence that MQTT has no query language and no command that lists topics.
+A statement sent to the editor is refused by Studio before any open, since the execute serves the read-only statement session alone.
+Should a host still send one to an editor session, the package refuses it with the sentence that MQTT has no query language and no command that lists topics.
 The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the package states no provider labels, so the Keys panel's placeholder and entity names are Studio's defaults.
 
 ### The Keys panel

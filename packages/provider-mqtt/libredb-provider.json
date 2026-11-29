@@ -8,6 +8,9 @@
       "execute": {
         "honours": [
           "readOnly"
+        ],
+        "sessions": [
+          "readOnly"
         ]
       },
       "cancel": "not-offered",
