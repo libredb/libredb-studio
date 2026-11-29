@@ -69,6 +69,7 @@ The declaration build resolves a package through TypeScript `paths` that map eac
 Every `exports` entry is therefore one path string; a conditional-exports object is refused by name, because no single source file stands for it.
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
+A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball
