@@ -188,6 +188,7 @@ function verifiedFromWalk(written: Written, overrides: Partial<VerifiedPackage> 
     entryFile: path.join(written.directory, "dist", "index.mjs"),
     files: walked.files,
     imports: [],
+    grants: [],
     ...overrides,
   };
 }

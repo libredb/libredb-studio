@@ -286,7 +286,7 @@ describe("the lock command", () => {
     expect(fs.readFileSync(lock, "utf8")).toBe(first);
 
     const expected = {
-      lockVersion: 1,
+      lockVersion: 2,
       entries: [
         { ...lockEntryOf(providers, BAR) },
         { ...lockEntryOf(providers, FOO), engines: ["acmefooa", "acmefoob"] },
@@ -298,7 +298,7 @@ describe("the lock command", () => {
     const empty = freshProviders();
     expect(runCommand("--dir", empty).exitCode).toBe(0);
     expect(fs.readFileSync(path.join(empty, LOCK_FILE_NAME), "utf8")).toBe(
-      '{\n  "lockVersion": 1,\n  "entries": []\n}\n',
+      '{\n  "lockVersion": 2,\n  "entries": []\n}\n',
     );
   });
 

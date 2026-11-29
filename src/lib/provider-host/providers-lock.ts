@@ -48,7 +48,13 @@ import {
   type PackageRefusal,
   sharedEngineRefusal,
 } from "./provider-refusals";
-import { checkProvidersLock, LOCK_BYTE_CAP, LOCK_FILE_NAME, type LockEntry } from "./providers-lock-format";
+import {
+  checkProvidersLock,
+  LOCK_BYTE_CAP,
+  LOCK_FILE_NAME,
+  type LockEntry,
+  type LockGrant,
+} from "./providers-lock-format";
 
 /** A package that passed its lock: what the admission's later steps read. */
 export interface VerifiedPackage {
@@ -67,6 +73,11 @@ export interface VerifiedPackage {
   readonly files: readonly ArtifactFile[];
   /** The import record its lock entry gives, which the digest covers, frozen. */
   readonly imports: LockEntry["imports"];
+  /**
+   * The grants its lock entry gives, for its own name, version and digest, deep-frozen, in the lock's order; empty
+   * when the entry holds none. The digest does not cover them.
+   */
+  readonly grants: readonly LockGrant[];
 }
 
 /** A package its lock refused. */
@@ -90,6 +101,9 @@ export type ProvidersLockRead =
       readonly lockFile: string;
       readonly packages: readonly (VerifiedPackage | RefusedPackage)[];
     };
+
+/** The grants of an entry that holds none. */
+const NO_GRANTS: readonly LockGrant[] = Object.freeze([]);
 
 /** The codes that mean "nothing at this path", ENOTDIR for a path below a file included. */
 const NO_ENTRY: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
@@ -177,6 +191,7 @@ function readPackage(providers: string, entry: LockEntry): VerifiedPackage | Ref
     entryFile: path.join(resolved.directory, ...entry.entry.split("/")),
     files: walked.files,
     imports: entry.imports,
+    grants: entry.grants ?? NO_GRANTS,
   });
 }
 

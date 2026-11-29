@@ -31,8 +31,9 @@
  * `require` read without a call, `process.getBuiltinModule` and code built at run time by `new Function` or `eval`. The
  * command records and judges C-114; Studio's admission judges the record (src/lib/provider-host/admission.ts and
  * src/lib/provider-host/provider-closure.ts) and does not repeat C-114, since the lock's digest pins every file the
- * command judged. The command runs the same under Node.js and Bun: it imports acorn and Node.js built-ins, and `main`
- * is exported for a caller that runs it under Node.js.
+ * command judged. The command runs the same under Node.js and Bun: it imports acorn, Node.js built-ins and, through the
+ * lock's format, the grant register's reader and schema (`@libredb/grant-register/parse`), and `main` is exported for a
+ * caller that runs it under Node.js.
  *
  * The digest and the identity are computed by the artifact functions Studio's own lock read uses
  * (src/lib/provider-host/provider-artifact.ts), so a lock this command writes is read unchanged, and a later edit to a

@@ -8,6 +8,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./parse": "./src/parse.ts",
     "./register.schema.json": "./src/register.schema.json"
   },
   "devDependencies": {
