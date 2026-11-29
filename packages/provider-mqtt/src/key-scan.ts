@@ -15,43 +15,10 @@
  * the decimal spelling, a non-empty prefix pattern where one is sent and a count from 1 to `maxCount`, and it refuses a
  * level page or a page naming a database by its own sentence. So a page here reads the request as it is handed.
  */
+import type { KeyScanAnswer, KeyScanRequest } from "@libredb/provider-sdk/calls";
+import type { KeyScanShape } from "@libredb/provider-sdk/manifest";
 import { MQTT_KEY_SCAN_DEFAULT_COUNT, MQTT_KEY_SCAN_MAX_COUNT, MQTT_TOPIC_SEPARATOR } from "./constants";
 import type { MqttEndReason, MqttTopicRow } from "./session";
-
-/**
- * The walk's shape, as the manifest's object model states it under `keyScan`.
- *
- * Written here, with the member names of the provider SDK's key scan shape, until the SDK carries the type.
- */
-export interface KeyScanShape {
-  readonly defaultCount: number;
-  readonly maxCount: number;
-  readonly separator: string;
-  readonly cursor: "decimal";
-  readonly pattern: "prefix";
-  readonly totalScope: "none";
-}
-
-/** One page's request, as Studio sends it once it holds the request to the shape. */
-export interface KeyScanRequest {
-  readonly cursor: string;
-  readonly pattern?: string;
-  readonly count: number;
-}
-
-/** One page's answer, with the member names of Studio's key page, so a checked answer is that page. */
-export interface KeyScanAnswer {
-  readonly keys: readonly string[];
-  readonly cursor: string;
-  readonly types: Readonly<Record<string, string>>;
-  readonly total: number;
-  readonly skipped?: { readonly count: number; readonly reason: string };
-  readonly readOutcome?: {
-    readonly scope: "incomplete" | "unknown";
-    readonly endReason: string;
-    readonly provenLoss?: readonly string[];
-  };
-}
 
 /**
  * `/` as the separator, a prefix pattern, no count and no resumable cursor.
