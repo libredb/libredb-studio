@@ -391,7 +391,16 @@ export async function decryptState(token: string): Promise<OIDCState> {
  * validated as an authority; a malformed value must degrade to the next
  * source, not poison every redirect and URL built from the origin (#2270).
  */
-export function getPublicOrigin(request: Request): string {
+export function getPublicOrigin(request: Request, purpose?: "oidc-sign-in"): string {
+  const configured = purpose === "oidc-sign-in" && process.env.OIDC_PUBLIC_URL;
+  if (configured) {
+    const url = URL.parse(configured);
+    if (!url || !/^https?:\/\/[^/?#@\\\s]+\/?$/i.test(configured)) {
+      throw new AuthConfigError("OIDC_PUBLIC_URL must be an absolute HTTP(S) origin without credentials, path, query or fragment");
+    }
+    return url.origin;
+  }
+
   const requestUrl = new URL(request.url);
   const trusted = readTrustProxyHeaders();
 

@@ -32,7 +32,7 @@ function auditFailure(reason: AuditReason, ip: string): void {
 }
 
 export async function GET(request: Request) {
-  const origin = getPublicOrigin(request);
+  let origin: string | undefined;
   const ip = clientAddress(request);
 
   // Set once discovery has answered, so the catch below can tell a failure on the way to the
@@ -40,6 +40,7 @@ export async function GET(request: Request) {
   // is still built in exactly one place.
   let discovered = false;
   try {
+    origin = getPublicOrigin(request, "oidc-sign-in");
     const cookieStore = await cookies();
     const marker = await studioCookie(ACCESS_REVIEW_RETRY_COOKIE, getBasePath() || "/");
 
@@ -88,6 +89,6 @@ export async function GET(request: Request) {
     // advice.
     const errorCode = error instanceof AuthConfigError ? "oidc_config" : discovered ? "oidc_failed" : "oidc_discovery";
     auditFailure(errorCode, ip);
-    return NextResponse.redirect(`${origin}${withBasePath("/login")}?error=${errorCode}`);
+    return NextResponse.redirect(`${origin ?? getPublicOrigin(request)}${withBasePath("/login")}?error=${errorCode}`);
   }
 }

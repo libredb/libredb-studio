@@ -417,6 +417,7 @@ No Studio code is specific to Rancher: it is the ordinary OIDC mode with the val
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `NEXT_PUBLIC_AUTH_PROVIDER` | No | `local` | Auth mode: `local`, `oidc` or `openshift` ([OPENSHIFT.md](OPENSHIFT.md)); any other value stops the server at boot |
+| `OIDC_PUBLIC_URL` | No | Request origin | Browser-facing HTTP(S) origin for sign-in, e.g. `https://studio.example.com:8443`. Exclude credentials, base path, query and fragment. Studio adds the configured base path to the callback. See [Reverse proxy setup](REVERSE_PROXY.md). |
 | `OIDC_ISSUER` | When `oidc` | — | Issuer URL (must be `https://` and serve `/.well-known/openid-configuration`) |
 | `OIDC_CLIENT_ID` | When `oidc` | — | OAuth client ID |
 | `OIDC_CLIENT_SECRET` | When `oidc` | — | OAuth client secret |
