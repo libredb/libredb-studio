@@ -39,6 +39,7 @@
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import {
   Mcp,
+  mosquittoTimedRead,
   mosquittoTool,
   must,
   Outcomes,
@@ -86,7 +87,22 @@ const client = (name: string, ...args: string[]) =>
     env.LIBREDB_LIVE_MQTT_PASSWORD,
     ...args,
   );
-const retainedSet = () => sortedLines(client("mosquitto_sub", "-t", `${RUN}/#`, "-v", "--retained-only", "-W", "2"));
+const retainedSet = () =>
+  sortedLines(
+    mosquittoTimedRead(
+      env.LIBREDB_LIVE_MQTT_CONTAINER,
+      "-u",
+      env.LIBREDB_LIVE_MQTT_USER,
+      "-P",
+      env.LIBREDB_LIVE_MQTT_PASSWORD,
+      "-t",
+      `${RUN}/#`,
+      "-v",
+      "--retained-only",
+      "-W",
+      "2",
+    ),
+  );
 
 /** Every answer of this run, searched for a leak at its end. */
 const answers: string[] = [];

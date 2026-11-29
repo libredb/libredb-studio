@@ -43,6 +43,7 @@
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import {
   answered,
+  mosquittoTimedRead,
   mosquittoTool,
   must,
   Outcomes,
@@ -99,7 +100,19 @@ const clear = (topic: string) => client("mosquitto_pub", "-r", "-t", topic, "-n"
 
 /** The run's retained set: every retained topic under the run's prefix and its payload, one line each, sorted. */
 function retainedSet(): string[] {
-  const answer = client("mosquitto_sub", "-t", `${RUN}/#`, "-v", "--retained-only", "-W", "2");
+  const answer = mosquittoTimedRead(
+    env.LIBREDB_LIVE_MQTT_CONTAINER,
+    "-u",
+    env.LIBREDB_LIVE_MQTT_USER,
+    "-P",
+    env.LIBREDB_LIVE_MQTT_PASSWORD,
+    "-t",
+    `${RUN}/#`,
+    "-v",
+    "--retained-only",
+    "-W",
+    "2",
+  );
   return sortedLines(answer);
 }
 
@@ -216,9 +229,13 @@ async function main(): Promise<void> {
 
     await check("a refresh reads the broker again and lists a topic retained after the first page", async () => {
       retain(LATE_TOPIC, "RUN");
+      // Clearing the prefix changes the pattern served last, so this page narrows the read held and reads nothing; only
+      // a first page with the pattern served last is a refresh, as the panel's refresh sends it.
+      const widened = await page(studio);
+      must(!widened.keys.includes(LATE_TOPIC), `the widened page read the broker: ${JSON.stringify(widened.keys)}`);
       const refreshed = await page(studio);
       must(refreshed.keys.includes(LATE_TOPIC), `the refreshed page listed ${JSON.stringify(refreshed.keys)}`);
-      return `${refreshed.keys.length} topics`;
+      return `${widened.keys.length} topics held, ${refreshed.keys.length} after the refresh`;
     });
 
     await check("a topic's Source tab carries its payload", async () => {

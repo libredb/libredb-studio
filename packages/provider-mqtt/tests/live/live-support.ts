@@ -21,7 +21,7 @@
  * Each check prints `PASS <title>: <detail>` or `FAIL <title>: <verbatim error>`, and the run exits non-zero once any
  * check failed. No value of an environment variable is printed.
  */
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 
 const MIB = 1024 * 1024;
 /** How long one HTTP request to Studio may take before the check fails it. */
@@ -257,14 +257,55 @@ export class Mcp {
 // The broker's own tools
 // ============================================================================
 
-/** Runs a program to its end and answers its standard output; a failure names its exit and its standard error. */
-function sh(command: string, args: readonly string[]): string {
-  return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * MIB, stdio: ["ignore", "pipe", "pipe"] });
+/**
+ * The exit status libmosquitto's clients end with when their `-W` timeout ends a run: `MOSQ_ERR_TIMEOUT` of
+ * mosquitto.h's `mosq_err_t`.
+ */
+export const MOSQUITTO_TIMED_OUT = 27;
+
+/** What a tool's run left: its exit status, its two outputs, and the reason it did not start, if it did not. */
+interface ToolRun {
+  readonly status: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly error: Error | undefined;
 }
 
-/** One of Mosquitto's client tools inside `container`, such as `mosquitto_pub` or `mosquitto_sub`. */
+/**
+ * A tool's standard output when its run ended with one of the `ended` exit statuses. Any other end fails, naming the
+ * tool, its exit and its standard error, and never its arguments, since a broker client carries the user's password
+ * on its command line.
+ */
+export function toolOutput(name: string, run: ToolRun, ended: readonly number[]): string {
+  if (run.error !== undefined) throw new Error(`${name} did not run: ${run.error.message}`);
+  if (run.status === null || !ended.includes(run.status)) {
+    throw new Error(`${name} exited ${run.status ?? "on a signal"}: ${run.stderr.trim()}`);
+  }
+  return run.stdout;
+}
+
+/** Runs one of Mosquitto's client tools inside `container` to its end. */
+function runTool(container: string, name: string, args: readonly string[]): ToolRun {
+  const run = spawnSync("docker", ["exec", container, name, ...args], {
+    encoding: "utf8",
+    maxBuffer: 64 * MIB,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  return { status: run.status, stdout: run.stdout ?? "", stderr: run.stderr ?? "", error: run.error };
+}
+
+/** One of Mosquitto's client tools inside `container`, such as `mosquitto_pub`, which must exit zero. */
 export function mosquittoTool(container: string, name: string, ...args: string[]): string {
-  return sh("docker", ["exec", container, name, ...args]);
+  return toolOutput(name, runTool(container, name, args), [0]);
+}
+
+/**
+ * A `mosquitto_sub` read inside `container` that its `-W` timeout ends, such as a read of the retained set: with
+ * `--retained-only` the tool exits only on the first message without the retained flag, which a quiet branch never
+ * sends, so the timeout is how the read ends and what it printed until then is the answer.
+ */
+export function mosquittoTimedRead(container: string, ...args: string[]): string {
+  return toolOutput("mosquitto_sub", runTool(container, "mosquitto_sub", args), [0, MOSQUITTO_TIMED_OUT]);
 }
 
 /** The lines of a tool's output, blank lines dropped, sorted. */

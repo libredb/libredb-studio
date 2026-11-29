@@ -5,7 +5,7 @@
  * compares, are held here.
  */
 import { describe, expect, test } from "bun:test";
-import { mcpMessage, requireEnvironment, samePanels } from "../live/live-support";
+import { MOSQUITTO_TIMED_OUT, mcpMessage, requireEnvironment, samePanels, toolOutput } from "../live/live-support";
 
 describe("the live checks' environment", () => {
   test("a live check refuses to start without each environment variable it needs, naming every missing one, before any request", () => {
@@ -59,5 +59,40 @@ describe("the served panels", () => {
     expect(samePanels({ overview: "offered", storage: "not-offered", tables: "not-offered" }, manifest)).toBe(false);
     expect(samePanels({ overview: "offered", storage: "offered" }, manifest)).toBe(false);
     expect(samePanels({ ...manifest, indexes: "not-offered" }, manifest)).toBe(false);
+  });
+});
+
+describe("a broker tool's answer", () => {
+  const ran = (status: number | null, stdout: string, stderr = "") => ({ status, stdout, stderr, error: undefined });
+
+  test("a tool that exits zero answers its standard output", () => {
+    expect(toolOutput("mosquitto_pub", ran(0, "done\n"), [0])).toBe("done\n");
+  });
+
+  test("a timed read whose timeout ends it answers what it printed, since a retained-only read exits on no other signal", () => {
+    // mosquitto_sub --retained-only exits only on the first message without the retained flag, which a quiet branch never
+    // sends, so its -W timeout ends the read, with libmosquitto's MOSQ_ERR_TIMEOUT as its exit status.
+    expect(
+      toolOutput("mosquitto_sub", ran(MOSQUITTO_TIMED_OUT, "a/b RUN\n", "Timed out\n"), [0, MOSQUITTO_TIMED_OUT]),
+    ).toBe("a/b RUN\n");
+  });
+
+  test("any other exit fails by the tool's name, its exit and its standard error, and never names its arguments", () => {
+    const secret = crypto.randomUUID();
+    const failure = (() => {
+      try {
+        toolOutput("mosquitto_pub", ran(MOSQUITTO_TIMED_OUT, "", `Timed out ${secret.length}\n`), [0]);
+        return undefined;
+      } catch (error) {
+        return error as Error;
+      }
+    })();
+    expect(failure?.message).toBe("mosquitto_pub exited 27: Timed out 36");
+    expect(() => toolOutput("mosquitto_sub", ran(5, "", "Connection error: Not authorized\n"), [0, 27])).toThrow(
+      "mosquitto_sub exited 5: Connection error: Not authorized",
+    );
+    // A tool that could not start at all fails with the reason it did not start.
+    const missing = { status: null, stdout: "", stderr: "", error: new Error("spawn docker ENOENT") };
+    expect(() => toolOutput("mosquitto_sub", missing, [0])).toThrow("mosquitto_sub did not run: spawn docker ENOENT");
   });
 });
