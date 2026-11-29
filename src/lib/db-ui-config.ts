@@ -197,7 +197,7 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // leave both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
   spark: branded(CONNECTION_FORM.spark, SparkIcon, "text-hue-taupe"),
   // A generic bucket drawn for Studio, never a vendor's logo.
-  // `hue-green` is Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
+  // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in
   // tests/unit/theme-accent-contrast.test.ts with this entry.
   s3: branded(CONNECTION_FORM.s3, S3Icon, "text-hue-green-alt"),

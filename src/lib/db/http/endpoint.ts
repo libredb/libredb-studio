@@ -78,8 +78,8 @@ function ipv6Literal(host: string): string | null {
 
 /**
  * The host in URL form, or a refusal.
- * Exported for the open check's host step (`assertOpenable` in ../open-check), and for the Kafka bootstrap address,
- * which is a TCP host and port rather than a URL.
+ * Exported for the open check's host step (`assertOpenable` in ../open-check), and for the providers whose address is
+ * a host and port rather than a URL.
  */
 export function validateHost(host: unknown): string {
   if (typeof host !== "string") throw new DatabaseConfigError(INVALID_HOST);
@@ -97,8 +97,8 @@ export function validateHost(host: unknown): string {
 
 /**
  * An integer port from 1 to 65535, from a number or a string of digits alone.
- * Exported for the open check's port step (`assertOpenable` in ../open-check), and for the Kafka bootstrap address,
- * which is a TCP host and port rather than a URL.
+ * Exported for the open check's port step (`assertOpenable` in ../open-check), and for the providers whose address is
+ * a host and port rather than a URL.
  */
 export function validatePort(port: unknown): number {
   const value = typeof port === "string" && PORT_DIGITS.test(port) ? Number(port) : port;
