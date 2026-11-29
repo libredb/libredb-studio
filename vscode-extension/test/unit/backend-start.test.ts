@@ -382,6 +382,7 @@ describe("the child entry", () => {
       "endScopeCall",
       "executeCall",
       "healthCall",
+      "keyScanCall",
       "maintenancePreviewCall",
       "maintenanceRunCall",
       "panelCall",

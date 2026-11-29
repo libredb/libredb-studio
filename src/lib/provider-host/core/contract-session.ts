@@ -20,9 +20,10 @@
  *    refusals (clause C-10).
  * 6. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
- *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree` or `objects.source` states the
- *    object model the engine's admitted declaration states, by reference, which the host core holds every tree and
- *    source call to (clauses M-89 and C-115); one that offers neither states none, since nothing reads it. A read-only
+ *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source` or
+ *    `objects.keyScan` states the object model the engine's admitted declaration states, by reference, which the host
+ *    core holds every tree, source and key scan call to (clauses M-89, C-115 and C-117); one that offers none of them
+ *    states none, since nothing reads it. A read-only
  *    statement session states the metadata-only operations the declaration states, by reference, which the host core
  *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
  *    states none.
@@ -52,6 +53,7 @@ import {
   checkMaintenanceFacet,
   checkMonitoringFacet,
   checkObjectsFacet,
+  OBJECTS_FACETS,
   checkRefinement,
   cleanupContext,
   type EngineMaintenance,
@@ -185,8 +187,8 @@ function narrowed(
 /**
  * The session over `handle` of `impl`, with `calls`, `maintenance` and `panels` as narrowed for it: each member present
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
- * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree` or
- * `objects.source`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
+ * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree`,
+ * `objects.source` or `objects.keyScan`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
  * statement session.
  */
 function bindSession(
@@ -217,13 +219,16 @@ function bindSession(
     ...(offered(checkConsoleFacet(calls, "transaction")) && {
       transaction: (request, ctx) => consoleImpl.transaction?.(handle, request, ctx),
     }),
-    ...((offered(checkObjectsFacet(calls, "tree")) || offered(checkObjectsFacet(calls, "source"))) &&
+    ...(OBJECTS_FACETS.some((facet) => offered(checkObjectsFacet(calls, facet))) &&
       objectModel !== undefined && { objectModel }),
     ...(offered(checkObjectsFacet(calls, "tree")) && {
       tree: (request, ctx) => objects?.tree?.(handle, request, ctx),
     }),
     ...(offered(checkObjectsFacet(calls, "source")) && {
       source: (request, ctx) => objects?.source?.(handle, request, ctx),
+    }),
+    ...(offered(checkObjectsFacet(calls, "keyScan")) && {
+      keyScan: (request, ctx) => objects?.keyScan?.(handle, request, ctx),
     }),
     ...(offered(checkMaintenanceFacet(calls, "run")) && {
       run: (request, ctx) => maintenanceImpl?.run?.(handle, request, ctx),

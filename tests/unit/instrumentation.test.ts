@@ -487,6 +487,7 @@ describe("instrumentation register()", () => {
       "endScopeCall",
       "executeCall",
       "healthCall",
+      "keyScanCall",
       "maintenancePreviewCall",
       "maintenanceRunCall",
       "panelCall",
