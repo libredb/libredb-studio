@@ -213,6 +213,14 @@ describe("the manifest schema", () => {
     ).toEqual([["too-many", `${at}/table/members`, undefined]]);
   });
 
+  test("the engine declaration's optional members are the object model and the members added after M-8's amendment", () => {
+    const declaration = (SCHEMA as { $defs: { engineDeclaration: { properties: object; required: string[] } } }).$defs
+      .engineDeclaration;
+    const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
+
+    expect(optional.sort()).toEqual(["grants", "objects"]);
+  });
+
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {
     const defs = (SCHEMA as { $defs: Record<string, Record<string, unknown>> }).$defs;
     const names = ["explainFormat", "queryDialect", "queryLanguage", "monacoLanguageId", "formatterLanguage"];

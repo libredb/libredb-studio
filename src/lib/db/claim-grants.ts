@@ -253,7 +253,8 @@ export function legacyGrantRows(
 /**
  * The grant register Studio reads, once, when this module loads, with `SHIPPED_DATABASE_TYPES`, the legacy adapter's
  * served set: its `LEGACY_ENGINE_IDS` is defined as it. It holds legacy rows only: boot admission
- * (src/lib/provider-host/boot.ts) adds each verified package's lock grants to it as package rows and hands that
+ * (src/lib/provider-host/boot.ts) adds each operator package's lock grants and each bundled package's manifest
+ * grants to it as package rows and hands that
  * register to the server catalog's composer, which looks up each admitted package engine's row in it, so no other
  * module of Studio's source loads the register.
  */

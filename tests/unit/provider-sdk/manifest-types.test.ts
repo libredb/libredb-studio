@@ -157,6 +157,15 @@ describe("rendering", () => {
     expect(rendered).toContain(`export type Quote = '"' | "\`" | "it's" | "a\\"b'c" | '"\\\\"' | null;\n`);
   });
 
+  test("an object literal renders as the formatter writes it: a bare key where it is an identifier, members separated by semicolons", () => {
+    const values = [{ kind: "none" }, { kind: "sql", nameQuote: '"' }, { kind: "sql", nameQuote: null }, { "a-b": 1 }];
+    const rendered = renderManifestTypes(schema({}, { form: { enum: values } }));
+
+    expect(rendered).toContain(
+      `export type Form = { kind: "none" } | { kind: "sql"; nameQuote: '"' } | { kind: "sql"; nameQuote: null } | { "a-b": 1 };\n`,
+    );
+  });
+
   test("a union longer than a line renders one member per line", () => {
     const members = Array.from({ length: 12 }, (_, index) => `member-number-${index}`);
     const rendered = renderManifestTypes(schema({}, { kind: { type: "string", enum: members } }));

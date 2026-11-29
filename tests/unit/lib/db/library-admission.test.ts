@@ -227,15 +227,22 @@ describe("the published library's admission", () => {
     }
   });
 
-  test("a bundled package's lock grant is its engine's grant in the library", async () => {
+  test("a bundled package's manifest grant is its engine's grant in the library", async () => {
     forgetServerCatalog();
-    const pkg: SessionPackage = { name: "@acme/provider-granted", engine: "acmegranted" };
+    const pkg: SessionPackage = {
+      name: "@acme/provider-granted",
+      engine: "acmegranted",
+      edit: (engine) => {
+        const { grants } = packageRow({ name: "@acme/provider-granted", version: "1.0.0", digest: "" }, "acmegranted", {
+          agentExecution: true,
+        });
+        (engine as Record<string, unknown>).grants = { grants };
+      },
+    };
     const providers = path.join(scratch, "granted");
     const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
     writeArtifact(providers, fixture);
-    const entry = lockEntryOf(providers, fixture);
-    const { grants } = packageRow(entry, pkg.engine, { agentExecution: true });
-    writeLock(providers, [{ ...entry, grants: [{ engine: pkg.engine, grants }] }]);
+    writeLock(providers, [lockEntryOf(providers, fixture)]);
     await libraryAdmission(providers).admitBundledProviders();
     const answer = serverEngine("acmegranted");
     if (answer.kind !== "served") throw new Error(`acmegranted answered ${answer.kind}`);

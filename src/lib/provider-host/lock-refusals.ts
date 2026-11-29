@@ -50,6 +50,7 @@ export const LOCK_FILE_RULES = [
   "lock-unreadable",
   "lock-over-cap",
   "lock-not-json",
+  "bundled-lock-grant",
 ] as const;
 
 /** Why the artifact module refuses a package, by rule. */
@@ -83,6 +84,8 @@ const LOCK_SENTENCES: Readonly<Record<LockRule, string>> = {
   "lock-unreadable": "the lock could not be read",
   "lock-over-cap": "the lock is over its byte limit",
   "lock-not-json": "the lock is not UTF-8 JSON without a byte order mark",
+  "bundled-lock-grant":
+    "the lock of Studio's bundled providers directory carries no grant, since a bundled package's grants are its manifest's",
   "unknown-key": "the key is not in the lock's format",
   "missing-key": "the key is missing",
   "wrong-type": "the value is not of its type",

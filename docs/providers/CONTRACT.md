@@ -80,6 +80,7 @@ An engine id is the schema's `engineId`, and a manifest declares each of its eng
 ### M-8 (normative): Every engine fact is required
 
 Every fact of an engine declaration is a required key in the schema's engine declaration, written as `null`, `false` or an empty list where the engine has none, except the object model, which M-89 requires only where the package offers `objects.tree` or the declaration names an object kind; only the connection defaults have optional keys.
+A member a contract change adds after this sentence may be optional, and an absent member is read as the value the contract fixed before the member existed, for a claim its restrictive value; a member that exists before it stays required.
 
 ### M-9 (normative): Connection fields are the contract's vocabulary, and so are their classes
 
@@ -323,8 +324,8 @@ Each claim has a restrictive value, the answer under which the gates that read i
 
 ### M-54 (normative): How a host grants a claim
 
-A host reads each claim as the more restrictive of the manifest's request and Studio's grant, which for an admitted package's engine is its lock entry's grant (M-84), or the claim's restrictive value (M-53) where no row exists.
-So a restrictive request is read as made, a looser one only as far as a grant allows, a declared claim alone never loosens a gate, a request outside its claim's vocabulary is refused by name, and a package carries no grant of its own in this contract.
+A host reads each claim as the more restrictive of the manifest's request and Studio's grant, which for an admitted package's engine is the grant M-84 names, or the claim's restrictive value (M-53) where no row exists.
+So a restrictive request is read as made, a looser one only as far as a grant allows, a declared claim alone never loosens a gate, a request outside its claim's vocabulary is refused by name, and a package outside Studio's bundled providers directory carries no grant of its own.
 The claim's form decides what "more restrictive" means:
 
 - a write reach request is capped at the grant, and read as `open` where no grant exists;
@@ -445,9 +446,12 @@ Any other such reading is refused as `agent-reading-panel-not-offered` at the re
 
 ### M-84 (normative): The register
 
-A grant to an admitted package's engine is the `grants` member of the package's entry in the lock of the providers directory that holds it, keyed by the entry's name, version and digest (C-93), so a new version or digest of a package carries no grant until its lock entry is written again; the other clauses call an engine's grant in that member its register row, which grants claims as M-54 reads them and may also grant the engine its own words through core's scrub (C-112), never by default.
-Studio's bundled providers directory carries the grants LibreDB reviewed; an operator's lock carries the grant its operator wrote, which Studio names at boot claim by claim.
-No manifest member or admission step writes a grant, and a package with no grant runs with every loosening claim at its restrictive value (M-53).
+A grant to an admitted package's engine, which the other clauses call its register row, grants claims as M-54 reads them and may also grant the engine its own words through core's scrub (C-112), never by default, and comes from one place, decided by the directory the package was admitted from:
+
+- for a package of Studio's bundled providers directory, which LibreDB builds from its own repository, the engine's `grants` member in the package's manifest, reviewed with the manifest's change, its SQL text and statement language claims holding only for the grammar and the language data whose digests it states (M-54, M-87); that directory's lock carries no grant, and its entry that holds one is refused as `PROVIDER_LOCK_INVALID`;
+- for a package of the operator's providers directory, the `grants` member of its lock entry, keyed by the entry's name, version and digest (C-93), so a new version or digest carries no grant until its entry is written again, written by the operator and named at boot claim by claim; that package's manifest `grants` is not read.
+
+A package with no grant runs with every loosening claim at its restrictive value (M-53).
 
 ### M-85 (normative): An engine's statement language is data of its declaration
 
@@ -1275,7 +1279,7 @@ A part the engine cannot read is answered as unavailable with the engine's sente
 ### C-116 (normative): The signed-in browser and the VS Code extension's Add Connection are served each admitted package's engine as declared data
 
 Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model and its statement language's confirmation part, and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
-It never serves a package's name, version, digest or code, a register row, a claim request, a grammar or SQL text, or a language's MCP or request parts or any agent text but those words.
+It never serves a package's name, version, digest or code, a register row, a manifest's `grants` included, a claim request, a grammar or SQL text, or a language's MCP or request parts or any agent text but those words.
 Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 
 ## Not yet in this contract

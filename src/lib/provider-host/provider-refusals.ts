@@ -21,7 +21,7 @@ import { LOCK_FILE_RULES, LOCK_SHAPE_RULES } from "./lock-refusals";
 
 /**
  * The rules across the whole set of admitted packages, Studio's bundled catalog and the grant register boot reads,
- * Studio's with the packages' lock grants (`catalogConflicts` in src/lib/db/server-catalog-compose.ts, and
+ * Studio's with the packages' grants (`catalogConflicts` in src/lib/db/server-catalog-compose.ts, and
  * `moduleMcpToolConflicts` there for the module languages' MCP statement tools boot's caller hands), each the rule of
  * a `PROVIDER_CATALOG_CONFLICT` refusal. Kept here with the other closed rule lists, so a module that refuses a package
  * reaches no record of the server's engine catalog.

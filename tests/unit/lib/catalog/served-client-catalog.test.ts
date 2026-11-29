@@ -8,7 +8,7 @@
  * catalog it installs.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
@@ -34,6 +34,7 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
+import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import {
@@ -241,6 +242,26 @@ describe("served client catalog", () => {
       ]);
     }
     expect(bundled.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
+  });
+
+  test("a package manifest's grants reach no client: its served entry carries only Studio's client grants", () => {
+    const marker = randomUUID();
+    const manifest = admittedManifest("acmecatgranted", (engine) => {
+      const { grants } = packageRow({ name: "acme-cat-granted", version: "1.0.0", digest: "" }, "acmecatgranted", {
+        agentExecution: true,
+      });
+      (engine as Record<string, unknown>).grants = { grants, reasons: { agentExecution: marker } };
+    });
+    const pkg = admittedFor("acme-cat-granted", manifest);
+    const register = STUDIO_GRANT_REGISTER.withPackageRows(manifestGrantRows(pkg, manifest));
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const { catalog } = servedClientCatalog();
+    const entry = catalog.engines.find(({ id }) => id === "acmecatgranted");
+    // Vacuity: the manifest's grant reached the record the client catalog is composed from.
+    expect(entry?.grants.agentExecution).toBe(true);
+    expect(Object.keys(entry?.grants ?? {}).sort()).toEqual(CLIENT_GRANT_KEYS);
+    const text = JSON.stringify(catalog);
+    expect([text.includes(marker), text.includes('"reasons"')]).toEqual([false, false]);
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {

@@ -10,7 +10,7 @@
  *   `bootAdmission` over the directory as a bundled one, with no operator directory and no module MCP tools, since the
  *   published package holds no agent module and the library's build already held the listed packages to the MCP set
  *   rule; throws `LibraryProvidersLockError` for a lock refused as a whole; and composes the catalog with
- *   `composeServerCatalog` and the register the admission answers, which holds the lock's grants. Only then, in one
+ *   `composeServerCatalog` and the register the admission answers, which holds each package's manifest grants. Only then, in one
  *   synchronous step, it begins the catalog's boot (`beginServerCatalogBoot`, which throws when a catalog is installed
  *   already, by another composition of the process, or a boot has begun or ended unfinished) and installs the catalog.
  *   So no reader of the process ever sees the library's boot pending, and a refused admission leaves the boot's state

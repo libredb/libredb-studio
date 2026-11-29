@@ -175,9 +175,10 @@ export function withAgentRail(
 
 /**
  * The published server catalog: the bundled engines, then each package `distribution/bundled-providers.json` lists,
- * admitted from its committed manifest under the name, version and digest of its reviewed grant row, and composed
- * against Studio's register with those rows added, as boot admission adds the bundled lock's grants. Only data is read:
- * the manifests, the reviewed grants and the register, never the package's code.
+ * admitted from its committed manifest under the name, version and digest of its grant row
+ * (`publishedPackageRegisterRows`, read from the manifest's own grants), and composed against Studio's register with
+ * those rows added, as boot admission adds a bundled package's manifest grants. Only data is read: the manifests and
+ * the register, never the package's code.
  *
  * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
  */
@@ -191,7 +192,7 @@ export function publishedServerCatalog(): ServerCatalog {
     const verdict = VALIDATOR.validate(raw);
     if (!verdict.admitted) throw new Error(`${directory}'s manifest is refused: ${JSON.stringify(verdict.refusals)}`);
     const row = rows.find(({ engine }) => engine === verdict.manifest.engines[0]?.id);
-    if (row === undefined) throw new Error(`${directory} has no reviewed grant row`);
+    if (row === undefined) throw new Error(`${directory} has no grant row`);
     return admittedFor(row.package.name, verdict.manifest, {
       version: row.package.version,
       digest: row.package.digest,

@@ -6,7 +6,8 @@
  *
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
  * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of `register`, which boot
- * reads as Studio's grant register with the admitted packages' lock grants, at once, and answers every admitted
+ * reads as Studio's grant register with the admitted packages' grants (an operator package's lock grants, a bundled
+ * package's manifest grants), at once, and answers every admitted
  * claimant of each rule, so the answer is the same for every order of the packages:
  * - `engine-id`: an engine id the legacy adapter serves (`LEGACY_ENGINES`) or the bundled catalog states as a fence
  *   alias, or another admitted package serves;
@@ -55,8 +56,8 @@
  * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
  * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The
- * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each verified
- * package's lock grants as its package rows; a test may hand it a register of its own. It maps each engine a
+ * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
+ * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
  * id is transposed into each engine's own frozen record and the engines are kept in Maps, so no engine-keyed plain
  * object is read by a client's value.

@@ -23,8 +23,8 @@
  *   empty ES module, a file whose text is `export {};` followed by nothing but whitespace, which tsc emits for every
  *   module that declares only types, so it equals every other such file whatever package it is in;
  * - its name, as UTF-8 bytes, is searched in every payload file, across the boundaries of the chunks it is read in, and
- *   a file that holds it fails wherever it holds it. Studio's code names no provider package: a package's grants
- *   travel in the lock of the providers directory that ships it, never in Studio's register.
+ *   a file that holds it fails wherever it holds it. Studio's code names no provider package: a package's grants are
+ *   its own manifest's or its operator's lock entry's, never in Studio's register.
  *
  * The scanned files are every regular file under the standalone's `.next` and `node_modules`, the tree it walks. The
  * standalone must hold both directories, each refused by name when missing.

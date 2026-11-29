@@ -29,8 +29,7 @@ import {
   writeArtifact,
   writeLock,
 } from "../../helpers/provider-artifacts";
-import { BUNDLED_LIST, PROVIDER_GRANTS } from "../../../scripts/bundled-providers";
-import { packProviders } from "../../../scripts/providers-pack";
+import { BUNDLED_LIST } from "../../../scripts/bundled-providers";
 import {
   LIBRARY_COMMONJS_FILES,
   PACKAGE_ENGINES_MODULE,
@@ -56,14 +55,9 @@ function fresh(label: string): string {
   return directory;
 }
 
-/**
- * A planted root holding `files`, its node_modules a link to the repository's install when `link`; its real path. Its
- * reviewed grants file is an empty list unless `files` holds one.
- */
+/** A planted root holding `files`, its node_modules a link to the repository's install when `link`; its real path. */
 function root(files: Readonly<Record<string, string>>, link = true): string {
-  const planted = fs.realpathSync.native(
-    plantedRoot({ copy: [], workspaces: true, files: { [PROVIDER_GRANTS]: "[]\n", ...files }, linkNodeModules: link }),
-  );
+  const planted = fs.realpathSync.native(plantedRoot({ copy: [], workspaces: true, files, linkNodeModules: link }));
   roots.push(planted);
   return planted;
 }
@@ -183,26 +177,21 @@ describe("the library's stage step", () => {
     expect(await stagedEngines(empty)).toEqual([]);
   }, 120_000);
 
-  test("the staged engines carry the grants of the bundled lock", async () => {
-    const pkg: SessionPackage = { name: "@acme/provider-stagedgrant", engine: "acmestagedgrant" };
+  test("the staged engines carry the grants of each bundled package's manifest", async () => {
+    const pkg: SessionPackage = {
+      name: "@acme/provider-stagedgrant",
+      engine: "acmestagedgrant",
+      edit: (engine) => {
+        const key = { name: "@acme/provider-stagedgrant", version: "1.0.0", digest: "" };
+        const { grants } = packageRow(key, "acmestagedgrant", { agentExecution: true });
+        (engine as Record<string, unknown>).grants = { grants };
+      },
+    };
+    // The planted root holds no grants file: the grant is the manifest's, keyed by nothing committed.
     const planted = root({
       ...sessionPackage("provider-stagedgrant", pkg),
       [BUNDLED_LIST]: list(["packages/provider-stagedgrant"]),
     });
-    // The reviewed row keys the package's pack, as a reviewer keys it from the key command's answer.
-    const packed = packProviders({
-      repositoryRoot: planted,
-      out: fresh("digest-out"),
-      packageDirectories: [path.join(planted, "packages", "provider-stagedgrant")],
-      temporaryRoot: fresh("digest-temporary"),
-      environment: process.env,
-    });
-    const [artifact] = packed.packed;
-    if (artifact === undefined) throw new Error(packed.refusals.join("\n"));
-    const row = packageRow({ name: pkg.name, version: "1.0.0", digest: artifact.digest }, pkg.engine, {
-      agentExecution: true,
-    });
-    fs.writeFileSync(path.join(planted, ...PROVIDER_GRANTS.split("/")), `${JSON.stringify([row], null, 2)}\n`);
 
     const { answer } = await captured(() => stageLibraryProviders(options(planted)));
     expect(answer.refusals).toEqual([]);
