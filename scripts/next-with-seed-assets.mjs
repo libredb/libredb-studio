@@ -30,6 +30,21 @@
  * load its own .env files first (.env, .env.local and the one for its NODE_ENV, development when unset), so that a
  * value from one of them arrives as the caller's.
  *
+ * Every run also writes Studio's bundled providers directory and names it to the Next.js CLI with
+ * LIBREDB_BUNDLED_PROVIDERS_DIR, so a checkout's server admits the packages distribution/bundled-providers.json lists,
+ * as a payload's does (docs/DISTRIBUTION.md, "Bundled providers directory"). The variable is Studio's own, never a
+ * caller's: one set in the caller's environment, or in a .env file Next.js loads for the command, stops this launcher
+ * with exit code 1 before anything is written, the refusal naming the environment or each file that sets it. Then the
+ * launcher makes a directory of its own for this run under the system's temporary directory
+ * (`libredb-studio-bundled-providers-<random>`), since several servers of one checkout start at once under Playwright,
+ * and runs `bun scripts/bundled-providers.ts --out <it>` with the caller's environment: Bun is found on PATH, with no
+ * shell (bun.exe on Windows), since the pack step runs each package's build with Bun, so `bun dev` and `bun start`
+ * need Bun on PATH. The step's output is shown only when it fails: a step that cannot start or exits other than 0 has
+ * its output printed on standard error with one sentence naming it, its directory removed and this launcher exits with
+ * 1 before the Next.js CLI runs. Once the CLI exits, the directory is removed before this launcher exits; a removal
+ * that fails is one sentence naming the directory, exit 1. A signal that ends this launcher before the CLI exists,
+ * while the step runs included, leaves the directory behind in the temporary directory.
+ *
  * Every argument is passed to the Next.js CLI unchanged. The CLI is the `next` binary named by the `bin` field of the
  * checkout's own node_modules/next/package.json, run with this Node.js, so no shell, no PATH lookup and no package
  * lookup is involved on any OS. @next/env is loaded by path from the first place that holds it, in the order next's
@@ -55,9 +70,10 @@
  *
  * Tested by tests/unit/next-with-seed-assets.test.ts, which spawns it.
  */
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { MANUAL_SIGNAL_HANDLING_VARIABLE, manualSignalHandlingEnv, seedAssetsEnv } from "../bin/lib/launcher-utils.mjs";
@@ -66,6 +82,10 @@ const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
 const NODE_MODULES = path.join(CHECKOUT, "node_modules");
 const NEXT_MANIFEST = path.join(NODE_MODULES, "next", "package.json");
 const FORWARDED_SIGNALS = ["SIGINT", "SIGTERM"];
+const BUNDLED_VARIABLE = "LIBREDB_BUNDLED_PROVIDERS_DIR";
+const BUNDLED_STEP = path.join(CHECKOUT, "scripts", "bundled-providers.ts");
+const BUNDLED_RULE =
+  "and it is Studio's own: in a checkout of Studio this launcher sets it to the bundled providers directory it writes";
 
 /** The Next.js CLI this checkout installs; throws when next is not installed or declares no `next` binary. */
 function nextCli() {
@@ -111,17 +131,19 @@ try {
 const callerEnv = { ...process.env };
 // Read from process.env, which is case-insensitive on Windows, before the loader below writes the .env files into it.
 const callerManualSignalHandling = process.env[MANUAL_SIGNAL_HANDLING_VARIABLE];
+const callerBundled = process.env[BUNDLED_VARIABLE];
 const command = process.argv[2];
 const silent = { info() {}, error() {} };
 const { combinedEnv, loadedEnvFiles } = loadEnvConfig(process.cwd(), command === "dev", silent);
 const start = command === "start";
-if (start && callerManualSignalHandling === undefined && combinedEnv[MANUAL_SIGNAL_HANDLING_VARIABLE] !== undefined) {
-  // Windows compares environment names without letter case, as process.env does there.
+/** The .env files the loader loaded that set `variable`; Windows compares environment names without letter case. */
+function settersOf(variable) {
   const sameName =
-    process.platform === "win32"
-      ? (name) => name.toUpperCase() === MANUAL_SIGNAL_HANDLING_VARIABLE
-      : (name) => name === MANUAL_SIGNAL_HANDLING_VARIABLE;
-  const setters = loadedEnvFiles.filter((file) => Object.keys(file.env).some(sameName)).map((file) => file.path);
+    process.platform === "win32" ? (name) => name.toUpperCase() === variable : (name) => name === variable;
+  return loadedEnvFiles.filter((file) => Object.keys(file.env).some(sameName)).map((file) => file.path);
+}
+if (start && callerManualSignalHandling === undefined && combinedEnv[MANUAL_SIGNAL_HANDLING_VARIABLE] !== undefined) {
+  const setters = settersOf(MANUAL_SIGNAL_HANDLING_VARIABLE);
   console.error(
     `${MANUAL_SIGNAL_HANDLING_VARIABLE} is set in a .env file Next.js loads for start (${setters.join(", ")}), ` +
       "where it is not honoured: set it in the environment bun start runs in, or remove it from the file " +
@@ -129,10 +151,51 @@ if (start && callerManualSignalHandling === undefined && combinedEnv[MANUAL_SIGN
   );
   process.exit(1);
 }
+if (callerBundled !== undefined) {
+  console.error(
+    `${BUNDLED_VARIABLE} is set in the environment this launcher runs in, ${BUNDLED_RULE}, so unset it ` +
+      "(docs/DISTRIBUTION.md#bundled-providers-directory).",
+  );
+  process.exit(1);
+}
+if (combinedEnv[BUNDLED_VARIABLE] !== undefined) {
+  console.error(
+    `${BUNDLED_VARIABLE} is set in a .env file Next.js loads (${settersOf(BUNDLED_VARIABLE).join(", ")}), ` +
+      `${BUNDLED_RULE}, so remove it from the file (docs/DISTRIBUTION.md#bundled-providers-directory).`,
+  );
+  process.exit(1);
+}
+
+const bundled = mkdtempSync(path.join(os.tmpdir(), "libredb-studio-bundled-providers-"));
+/** Removes this run's bundled providers directory; a removal that fails stops this launcher with exit 1. */
+function removeBundled() {
+  try {
+    rmSync(bundled, { recursive: true, force: true });
+  } catch (error) {
+    console.error(
+      `Could not remove the bundled providers directory ${bundled}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exit(1);
+  }
+}
+const step = spawnSync("bun", [BUNDLED_STEP, "--out", bundled], { env: callerEnv, stdio: ["ignore", "pipe", "pipe"] });
+if (step.error !== undefined || step.status !== 0) {
+  if (step.stdout?.length) process.stderr.write(step.stdout);
+  if (step.stderr?.length) process.stderr.write(step.stderr);
+  console.error(
+    step.error !== undefined
+      ? `Could not run the bundled providers step (bun scripts/bundled-providers.ts): ${step.error.message}; bun dev and bun start need Bun on PATH.`
+      : `The bundled providers step (bun scripts/bundled-providers.ts) exited with ${step.status ?? step.signal}, so no server is started.`,
+  );
+  removeBundled();
+  process.exit(1);
+}
+
 const env = {
   ...callerEnv,
   ...seedAssetsEnv(CHECKOUT, combinedEnv.SEED_ASSETS_DIR),
   ...(start ? manualSignalHandlingEnv(process.versions, callerManualSignalHandling) : {}),
+  [BUNDLED_VARIABLE]: bundled,
 };
 // Installed before the spawn, so no signal falls between the server existing and its forwarding; the listener cannot
 // run before `child` is set, since Node.js and Bun run it only from the event loop, after this synchronous step.
@@ -141,10 +204,12 @@ for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
 const child = spawn(process.execPath, [cli, ...process.argv.slice(2)], { env, stdio: "inherit" });
 child.on("error", (error) => {
   console.error(`Could not start the Next.js CLI: ${error.message}`);
+  removeBundled();
   process.exit(1);
 });
 // Node.js reports exactly one of the two.
 child.on("exit", (code, signal) => {
+  removeBundled();
   if (signal === null) process.exit(code);
   // End with the same signal, so whatever started this process sees what ended the Next.js CLI; with the forwarding
   // listeners gone, the signal takes its default action.
