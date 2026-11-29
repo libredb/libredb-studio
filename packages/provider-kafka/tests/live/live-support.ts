@@ -404,9 +404,28 @@ export interface ServedEngineFacts {
  * manifest's. A legacy-served Kafka is not refused, so the same check runs against a Studio that serves Kafka from its
  * own code, for a comparison; the detail says what was compared.
  */
+/**
+ * Whether the served panels equal the manifest's: the same members with the same values. The catalog answers them in
+ * its own member order, which is not the manifest's, so the order is not compared.
+ */
+export function samePanels(
+  served: Readonly<Record<string, unknown>>,
+  manifest: Readonly<Record<string, string>>,
+): boolean {
+  const servedKeys = Object.keys(served).sort();
+  const manifestKeys = Object.keys(manifest).sort();
+  return (
+    JSON.stringify(servedKeys) === JSON.stringify(manifestKeys) &&
+    manifestKeys.every((key) => served[key] === manifest[key])
+  );
+}
+
 export async function servedEngine(studio: Studio, manifest: ServedEngineFacts): Promise<string> {
   const catalog = answered<{
-    engines: { id: string; client: { objectModel: { objectKinds: { id: string }[] } | null; monitoring: object } }[];
+    engines: {
+      id: string;
+      client: { objectModel: { objectKinds: { id: string }[] } | null; monitoring: Record<string, unknown> };
+    }[];
   }>("GET /api/engines", await studio.get("/api/engines"));
   const engine = catalog.engines.find((entry) => entry.id === "kafka");
   must(
@@ -419,7 +438,7 @@ export async function servedEngine(studio: Studio, manifest: ServedEngineFacts):
     `served object kinds [${kinds.join(", ")}], the manifest's [${manifest.objectKinds.join(", ")}]`,
   );
   must(
-    JSON.stringify(engine.client.monitoring) === JSON.stringify(manifest.monitoring),
+    samePanels(engine.client.monitoring, manifest.monitoring),
     `served monitoring ${JSON.stringify(engine.client.monitoring)}, the manifest's ${JSON.stringify(manifest.monitoring)}`,
   );
   return `object kinds ${kinds.join(", ")} and panels ${JSON.stringify(manifest.monitoring)} match the manifest`;

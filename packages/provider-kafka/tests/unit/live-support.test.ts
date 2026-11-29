@@ -1,10 +1,11 @@
 /**
  * The pure parts of the live checks' support module (tests/live/live-support.ts): how a check reads its environment,
- * and how it reads an MCP answer. The checks themselves run by hand against a built Studio and a live broker, so these
- * two rules, which decide whether a run starts and what it compares, are held here.
+ * how it reads an MCP answer, and how it compares the served panels with the manifest's. The checks themselves run by
+ * hand against a built Studio and a live broker, so these rules, which decide whether a run starts and what it
+ * compares, are held here.
  */
 import { describe, expect, test } from "bun:test";
-import { mcpMessage, requireEnvironment } from "../live/live-support";
+import { mcpMessage, requireEnvironment, samePanels } from "../live/live-support";
 
 describe("the live checks' environment", () => {
   test("a live check refuses to start without each environment variable it needs, naming every missing one, before any request", () => {
@@ -48,5 +49,15 @@ describe("an MCP answer", () => {
       `${route} answered a data line that is not a JSON object`,
     );
     expect(() => mcpMessage(route, 401, '{"error":"unauthorized"}')).toThrow(`${route} answered 401`);
+  });
+});
+
+describe("the served panels", () => {
+  test("the served panels match the manifest's whatever the order of their members, and a value or member that differs does not", () => {
+    const manifest = { overview: "offered", storage: "offered", tables: "not-offered" };
+    expect(samePanels({ tables: "not-offered", overview: "offered", storage: "offered" }, manifest)).toBe(true);
+    expect(samePanels({ overview: "offered", storage: "not-offered", tables: "not-offered" }, manifest)).toBe(false);
+    expect(samePanels({ overview: "offered", storage: "offered" }, manifest)).toBe(false);
+    expect(samePanels({ ...manifest, indexes: "not-offered" }, manifest)).toBe(false);
   });
 });
