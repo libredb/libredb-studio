@@ -1801,10 +1801,13 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
 
 /**
  * The refusal `getOrCreateReadOnlyStatementSession` throws for every connection of `engine` by its record alone, with
- * its sentence and code, or null where its record keeps none of them: an engine read only beneath the read roots a seed
- * declares (`grants.readRootsRequired`), then an engine whose connections serve one session (`grants.servesOneSession`).
- * Read by the opener and by MCP's served set (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an
- * engine whose session it could never open. Pure: it reads the record and throws nothing.
+ * its sentence and code, or null where its record keeps none: an engine read only beneath the read roots a seed
+ * declares (`grants.readRootsRequired`). An engine whose connections serve one session (`grants.servesOneSession`) is
+ * refused nothing here: that class names the session its tree, monitoring and health reads run on (C-66), and its
+ * read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
+ * one-session engine's own provider beside the editor's (C-118). Read by the opener and by MCP's served set
+ * (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an engine whose session it could never open.
+ * Pure: it reads the record and throws nothing.
  */
 export function readOnlyStatementRecordRefusal(
   engine: EngineRecord,
@@ -1812,12 +1815,6 @@ export function readOnlyStatementRecordRefusal(
   if (engine.grants.readRootsRequired) {
     return {
       sentence: `${engine.displayName} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
-      code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
-    };
-  }
-  if (engine.grants.servesOneSession !== null) {
-    return {
-      sentence: `${engine.displayName} serves one session per connection, which the editor holds, so Studio opens no second, read-only statement session on it.`,
       code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
     };
   }
@@ -1847,18 +1844,19 @@ export function readOnlyStatementRecordRefusal(
  * 3. an engine whose record does not grant agent execution (`assertStatementsReviewed`), `PROFILE_ENGINE_NOT_REVIEWED`;
  * 4. an engine read only beneath the read roots a seed declares (`grants.readRootsRequired`), since a package's open
  *    receives no read roots (C-109), `PROFILE_UNSUPPORTED_BY_PROVIDER` (`readOnlyStatementRecordRefusal`);
- * 5. an engine whose connections serve one session (`grants.servesOneSession`), which the editor holds, so no second
- *    session opens beside it, `PROFILE_UNSUPPORTED_BY_PROVIDER` (`readOnlyStatementRecordRefusal`);
- * 6. a connection that configures an agent credential, which a package's open does not receive (C-109),
+ * 5. a connection that configures an agent credential, which a package's open does not receive (C-109),
  *    `AGENT_CREDENTIAL_NOT_TAKEN`.
  *
- * A seventh refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
+ * An engine whose connections serve one session (`grants.servesOneSession`) gets one here as any other engine does,
+ * beside the editor's session, since that class names only the session its tree, monitoring and health reads run on (C-66).
+ *
+ * A sixth refusal comes after the open and before the cache: a session whose open's refinement withdrew `readOnly`
  * from the request fields execute honours, which the record's offer, composed from the manifest, cannot show, is closed
  * under the teardown's deadlines and refused, `PROFILE_UNSUPPORTED_BY_PROVIDER`, marked not-sent; nothing is cached, so
  * the next call opens again and is refused again (`openCachedSession`).
  *
  * @throws {Error} A host defect, for a record that offers a legacy provider.
- * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the seventh included.
+ * @throws {StudioProfileRefusal} Not-sent, for each refusal above, the sixth included.
  * @throws As `getOrCreateEditorSession` throws for a provider package's record.
  */
 export async function getOrCreateReadOnlyStatementSession(
@@ -1911,8 +1909,8 @@ export async function getOrCreateReadOnlyStatementSession(
  * `getOrCreateEditorSession` takes it. On a connection that serves one session (`sessionCapacity`) it answers the
  * editor's session, as `getOrCreateMetadataSession` does there (C-66).
  *
- * It gates no statement review, read roots or one-session refusal, since the session is sent no statement, as the
- * execution-profile acquisition gates none for a profile that sends none. Each connection it cannot open one for is
+ * It gates no statement review or read roots, since the session is sent no statement, as the execution-profile
+ * acquisition gates none for a profile that sends none. Each connection it cannot open one for is
  * refused by name before any cache read or open, every refusal marked not-sent, in this order:
  * 1. a record that offers a legacy provider, a host defect: a legacy record's agent and MCP reads go through the
  *    execution-profile acquisition (`acquireExecutionProfileProvider`);

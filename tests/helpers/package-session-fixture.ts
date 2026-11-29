@@ -41,6 +41,8 @@ export interface SessionPackage {
   readonly offered?: readonly string[];
   /** The execute request fields it honours; none when left out. */
   readonly honours?: readonly string[];
+  /** The statement sessions its execute serves, written into the manifest only where a case states them. */
+  readonly sessions?: readonly string[];
   /** Edits the engine declaration before the manifest is written. */
   readonly edit?: (engine: EditableEngine) => void;
   /** The environment variables its manifest declares. */
@@ -65,7 +67,12 @@ function manifestOf(pkg: SessionPackage): Record<string, unknown> {
   const manifest = rawManifest(pkg.engine);
   const offered = new Set(pkg.offered ?? []);
   const calls: Record<string, Record<string, unknown>> = {
-    console: { execute: { honours: [...(pkg.honours ?? [])] } },
+    console: {
+      execute: {
+        honours: [...(pkg.honours ?? [])],
+        ...(pkg.sessions === undefined ? {} : { sessions: [...pkg.sessions] }),
+      },
+    },
   };
   for (const [group, names] of Object.entries(FACETS)) {
     calls[group] ??= {};

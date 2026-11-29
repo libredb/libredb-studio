@@ -359,10 +359,6 @@ describe("a provider package's read-only statement session", () => {
       "PROFILE_UNSUPPORTED_BY_PROVIDER",
       `${label(ROOTS)} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
     ]);
-    expect(profileRefusal(await refusalOf(ONE))).toEqual([
-      "PROFILE_UNSUPPORTED_BY_PROVIDER",
-      `${label(ONE)} serves one session per connection, which the editor holds, so Studio opens no second, read-only statement session on it.`,
-    ]);
     for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
       const error = await refusalOf(MAIN, { id: "conn-agent", ...credential });
       expect(profileRefusal(error)).toEqual([
@@ -383,20 +379,45 @@ describe("a provider package's read-only statement session", () => {
     expect(profileRefusal(await refusalOf(UNREVIEWED_ROOTS))[0]).toBe("PROFILE_ENGINE_NOT_REVIEWED");
   });
 
+  test("a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own", async () => {
+    await clearProviderCache();
+    // Capacity class one names the session its tree, monitoring and health reads run on (clause C-66); the read-only
+    // statement session opens beside it, as the execution-profile acquisition opens a legacy one-session engine's own
+    // provider beside the editor's (clause C-118).
+    const hooks = record(ONE);
+    const connection = connectionOf(ONE);
+    const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
+    const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN);
+    expect(statements).not.toBe(editor);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    expect(openContexts(hooks)[1]?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
+    if (statements.opened.form !== "session") throw new Error("not a session");
+    expect(statements.opened.session.readOnlyStatements).toBe(true);
+    // Once per key, in the profiled cache; the editor's entry stays cached beside it.
+    expect(await getOrCreateReadOnlyStatementSession(connection, engineOf(ONE), ADMIN)).toBe(statements);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [connection.id] });
+    expect(getProviderCacheStats()).toEqual({ size: 1, connections: [connection.id] });
+    expect(await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
+    // The metadata reads of a one-session connection still run on the editor's session (clause C-66).
+    expect(await getOrCreateMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
+    expect(await getOrCreateReadOnlyMetadataSession(connection, engineOf(ONE), ADMIN)).toBe(editor);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    await clearProviderCache();
+  });
+
   test("readOnlyStatementRecordRefusal answers the opener's record refusals by its sentences, and null where the opener opens a session", async () => {
-    // The opener's record gates that hold for every connection of a record, read alone: the read roots, then one
-    // session, each in the opener's own sentence and code, and nothing for a record the opener opens a session on.
+    // The opener's record gate that holds for every connection of a record, read alone: the read roots, in the
+    // opener's own sentence and code, and nothing for a record the opener opens a session on, a one-session one
+    // included (clause C-118).
     expect(readOnlyStatementRecordRefusal(engineOf(MAIN))).toBeNull();
+    expect(readOnlyStatementRecordRefusal(engineOf(ONE))).toBeNull();
     expect(readOnlyStatementRecordRefusal(engineOf(ROOTS))).toEqual({
       sentence: `${engineOf(ROOTS).displayName} reads only beneath the read roots a seed declares, and a provider package's open receives no read roots, so Studio opens no read-only statement session on it.`,
       code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
     });
-    expect(readOnlyStatementRecordRefusal(engineOf(ONE))).toEqual({
-      sentence: `${engineOf(ONE).displayName} serves one session per connection, which the editor holds, so Studio opens no second, read-only statement session on it.`,
-      code: "PROFILE_UNSUPPORTED_BY_PROVIDER",
-    });
-    // The opener throws each one, in the same words, before its package opens.
-    for (const id of [ROOTS, ONE]) {
+    // The opener throws it, in the same words, before its package opens.
+    for (const id of [ROOTS]) {
       const hooks = record(id);
       const error = await rejection(getOrCreateReadOnlyStatementSession(connectionOf(id), engineOf(id), ADMIN));
       expect(error).toBeInstanceOf(StudioProfileRefusal);

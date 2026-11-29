@@ -6,8 +6,9 @@
  * first; a session that does not offer the cancel answers the route's one refusal for every engine, calling nothing; a
  * package's open failure, its cancel's failure and a malformed cancel answer answer the one answer, logged once; and a
  * disconnect closes every cache entry the record's key names, and no other; a script of the multi-query route runs
- * each unit on the package's session and ends its scope through the package's `console.endScope`; under governance
- * each user's cancel and disconnect reach only that user's own session.
+ * each unit on the package's session and ends its scope through the package's `console.endScope`; an engine whose
+ * execute serves only the read-only statement session is refused every transaction action and script before any open;
+ * under governance each user's cancel and disconnect reach only that user's own session.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked.
@@ -80,6 +81,13 @@ const BOUNDED_SQL = "acmerestboundedsql";
  */
 const SCRIPTED = "acmerestscripted";
 const NOTEXT = "acmerestnotext";
+/**
+ * Packages whose execute honours readOnly and serves only the read-only statement session: one whose engine states SQL
+ * text and offers the transaction, and one whose engine states none, the shape of an engine read through agent mode
+ * and MCP only.
+ */
+const READ_ONLY_SQL = "acmerestrosql";
+const READ_ONLY_NOSQL = "acmerestronosql";
 const providers = scratchDirectory("studio-package-engine-rest-");
 
 /** A tree with one container level and one kind of objects with columns: names no engine of Studio's. */
@@ -167,6 +175,26 @@ beforeAll(async () => {
             ...ACME_LANGUAGE_DATA,
             confirmation: { ...ACME_LANGUAGE_DATA.confirmation, maxTextBytes: null },
           });
+          const members = engine as Record<string, unknown>;
+          members.sqlText = null;
+          members.sqlWriting = null;
+          members.migrationDdl = null;
+        },
+      },
+      {
+        name: "acme-rest-ro-sql",
+        engine: READ_ONLY_SQL,
+        offered: ["console.transaction"],
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+      },
+      {
+        name: "acme-rest-ro-nosql",
+        engine: READ_ONLY_NOSQL,
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+        edit: (engine) => {
+          withStatementLanguageData(engine);
           const members = engine as Record<string, unknown>;
           members.sqlText = null;
           members.sqlWriting = null;
@@ -283,6 +311,10 @@ function hooksFor(
 
 /** The names of the calls `seen` recorded. */
 const names = (seen: Seen) => seen.calls.map(({ name }) => name);
+
+/** The refusal of an editor statement on an engine whose execute serves only the read-only statement session. */
+const EDITOR_STATEMENT_REFUSAL =
+  "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.";
 
 /** The calls `seen` recorded of `name`. */
 const callsNamed = (seen: Seen, name: string) => seen.calls.filter((call) => call.name === name);
@@ -711,6 +743,25 @@ describe("the transaction route on a provider package's engine", () => {
     });
   });
 
+  test("the transaction route refuses every action on an engine whose execute serves only the read-only session, by name, not-sent, before any open", async () => {
+    const seen = hooksFor(READ_ONLY_SQL);
+    const connection = connectionOf(READ_ONLY_SQL);
+    for (const action of ["begin", "query", "commit", "rollback", "status"]) {
+      expect([action, await post("transaction", { connection, action, sql: "SELECT 1" })]).toEqual([
+        action,
+        {
+          status: 400,
+          body: expect.objectContaining({
+            error: EDITOR_STATEMENT_REFUSAL,
+            code: "FACET_NOT_OFFERED",
+            outcome: "not-sent",
+          }),
+        },
+      ]);
+    }
+    expect(names(seen)).toEqual([]);
+  });
+
   test("the transaction route holds a package engine's query action to its record's console text bound after the facet check, 413 before any call on its session", async () => {
     const connection = connectionOf(NOSQL);
     const seen = hooksFor(NOSQL);
@@ -900,6 +951,21 @@ describe("the multi-query route on a provider package's engine", () => {
 
     // Nothing opened, and no answer was 501.
     expect([names(notext), names(bounded), names(boundedSql), names(rest)]).toEqual([[], [], [], []]);
+  });
+
+  test("the multi-query route refuses a script on an engine whose execute serves only the read-only session, by name, not-sent, before any open", async () => {
+    const sql = hooksFor(READ_ONLY_SQL);
+    const nosql = hooksFor(READ_ONLY_NOSQL);
+    expect(await post("multi-query", { connection: connectionOf(READ_ONLY_SQL), sql: "SELECT 1; SELECT 2" })).toEqual(
+      notOffered(EDITOR_STATEMENT_REFUSAL),
+    );
+    // An engine stating no SQL text is refused by that first, as every such engine is.
+    expect(await post("multi-query", { connection: connectionOf(READ_ONLY_NOSQL), sql: "a; b" })).toEqual(
+      notOffered(
+        "This connection's engine states no SQL text, so Studio has no script to split into statements and ran nothing.",
+      ),
+    );
+    expect([names(sql), names(nosql)]).toEqual([[], []]);
   });
 
   test("the multi-query route answers a package's open failure as not-sent, a unit's failure by its grant inside the script's answer, logged once, and a malformed end of scope answer as the package's defect", async () => {

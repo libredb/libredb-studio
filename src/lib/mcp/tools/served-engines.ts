@@ -24,7 +24,7 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  *   accepted-forms row of a legacy engine; only where its package takes a read-only execute
  *   (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens;
  *   only where the opener refuses none of its connections by its record (`readOnlyStatementRecordRefusal` in
- *   src/lib/db/factory.ts: read roots, one session); and only where its record requires no agent credential, since
+ *   src/lib/db/factory.ts: read roots); and only where its record requires no agent credential, since
  *   MCP's open refuses every connection of such a package record (`assertAgentCredentialWhereRequired` in ../context).
  *   So no statement tool lists an engine it could only refuse for every connection.
  *

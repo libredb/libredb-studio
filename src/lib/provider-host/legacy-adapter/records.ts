@@ -95,6 +95,7 @@ export const LEGACY_OFFERS: EngineOffers = Object.freeze({
   keyScan: true,
   connectionDeclarations: true,
   readOnlyStatements: true,
+  editorStatements: true,
 });
 
 /** A legacy record's relatives: none, since a bundled engine's are Studio's rows until it moves into its package. */

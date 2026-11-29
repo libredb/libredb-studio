@@ -257,6 +257,7 @@ describe("the legacy adapter's records", () => {
       keyScan: true,
       connectionDeclarations: true,
       readOnlyStatements: true,
+      editorStatements: true,
     });
     const version = (JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }).version;
     expect([LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION]).toEqual(["@libredb/studio", version]);

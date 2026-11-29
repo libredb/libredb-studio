@@ -304,6 +304,15 @@ export interface EngineOffers {
    */
   readonly readOnlyStatements: boolean;
   /**
+   * An editor statement (docs/providers/CONTRACT.md, clauses C-118 and C-107): the query, the multi-statement script and
+   * every transaction action on the connection's editor session. Every legacy record offers it; a provider package's
+   * record offers it exactly where its manifest's console execute serves the editor's session, which an execute that
+   * states no statement sessions does (`calls.console.execute.sessions`). An engine whose record does not offer it is
+   * refused each editor statement by name before any open (`assertEditorFieldsOffered` in
+   * src/lib/api/editor-provider.ts), while agent mode and MCP read it through its read-only statement session.
+   */
+  readonly editorStatements: boolean;
+  /**
    * A provider built without connecting that answers its per-connection facts (`readProviderDeclarations` in
    * ./factory): fleet health reads whether a connection resumes billed compute from it before it reads the
    * connection's health. A package's engine states no per-connection fact (M-63), so its rows are health-checked.

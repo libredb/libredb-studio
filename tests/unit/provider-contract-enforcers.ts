@@ -89,6 +89,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the statement language data's optional members are the members a declared language adds after M-8's amendment",
       ],
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an execute may state the statement sessions it serves, listing readOnly exactly where it honours readOnly, and leaving it out serves both",
         "an engine's grants member is optional, and where present it is the register's grants form",
       ],
     },
@@ -2964,9 +2965,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-66": {
     tests: {
       "tests/isolated/factory-package-read-only-session.test.ts": [
+        "a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own",
         "a package's read-only metadata session opens through its package under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, and leaves with a removal and the caches' close",
       ],
       "tests/isolated/agent-package-engine-drive.test.ts": [
+        "an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own",
         "a plan-mode run on a package engine is driven from its ledger through the served resolve, and grounds on its package's read-only metadata session, reading what the package answers there",
         "the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name",
       ],
@@ -3576,13 +3579,22 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   },
   "C-107": {
     tests: {
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine offers the editor statement exactly where its execute serves the editor's session",
+      ],
+      "tests/unit/lib/api/editor-provider.test.ts": [
+        "refuses an editor statement on a record that offers none, before every field, by name and not-sent",
+      ],
       "tests/api/db/keys-scan-package-engine.test.ts": [
         "a package engine that offers the key scan is walked, and one that does not is refused before any open",
       ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
+        "a one-session package engine whose execute serves only the read-only statement session answers its language's tool through a read-only statement session beside its editor's",
         "a package engine's statement is served by its language's tool through its read-only statement session",
       ],
       "tests/api/db/rest-package-engine.test.ts": [
+        "the transaction route refuses every action on an engine whose execute serves only the read-only session, by name, not-sent, before any open",
+        "the multi-query route refuses a script on an engine whose execute serves only the read-only session, by name, not-sent, before any open",
         "cancel runs on a package engine's session through the console's cancel",
         "a transaction runs on a package engine's session through the console's transaction calls",
         "a script inside a package engine's transaction runs each unit through the host core's execute",
@@ -3653,6 +3665,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine's seed whose package was refused at boot is listed unavailable and refused as PROVIDER_UNAVAILABLE",
       ],
       "tests/api/db/query-package-engine.test.ts": [
+        "an engine whose execute serves only the read-only session refuses an editor statement before any open",
         "a query on an admitted engine answers the package's rows through the host core",
         "the query route runs one gate and one run for a legacy and a package engine, told apart only by the record's offers",
         "a refused package's engine and an unknown type answer as the server catalog answers them",
@@ -4056,6 +4069,42 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/keyScanShape", "/$defs/objectsCalls/properties/keyScan", "/$defs/objectModel/properties/keyScan"],
+  },
+  "C-118": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an execute may state the statement sessions it serves, listing readOnly exactly where it honours readOnly, and leaving it out serves both",
+      ],
+      "packages/provider-sdk/tests/calls/refinement.test.ts": [
+        "a session's calls carry the statement sessions the manifest states, which no refinement names",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine offers the editor statement exactly where its execute serves the editor's session",
+      ],
+      "tests/isolated/factory-package-read-only-session.test.ts": [
+        "a one-session package engine's read-only statement session opens through its package beside its editor's session, as a legacy engine's agent profile opens its own",
+      ],
+      "tests/unit/mcp/served-engines.test.ts": [
+        "a package engine whose row grants one session is served by its language's tool, as every legacy one-session engine granted the same claims is",
+      ],
+      "tests/integration/mcp/run-statement-package-engine.test.ts": [
+        "a one-session package engine whose execute serves only the read-only statement session answers its language's tool through a read-only statement session beside its editor's",
+      ],
+      "tests/isolated/agent-package-engine-drive.test.ts": [
+        "an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own",
+      ],
+      "tests/unit/lib/api/editor-provider.test.ts": [
+        "refuses an editor statement on a record that offers none, before every field, by name and not-sent",
+      ],
+      "tests/api/db/query-package-engine.test.ts": [
+        "an engine whose execute serves only the read-only session refuses an editor statement before any open",
+      ],
+      "tests/api/db/rest-package-engine.test.ts": [
+        "the transaction route refuses every action on an engine whose execute serves only the read-only session, by name, not-sent, before any open",
+        "the multi-query route refuses a script on an engine whose execute serves only the read-only session, by name, not-sent, before any open",
+      ],
+    },
+    schema: ["/$defs/executeCall/properties/sessions", "/$defs/executeSession"],
   },
   "C-116": {
     tests: {

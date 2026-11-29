@@ -1079,7 +1079,7 @@ No provider package under packages/ implements `objects.tree` yet, and no kit ca
 
 The host classes each connection's session capacity, one or several, from Studio's own records and the connection, never from a manifest or a provider, and the class decides only which session a tree read, a monitoring panel read, a health read or a kill runs on.
 On a connection of class several, those reads run on a metadata session of the connection's own: an open like the editor's, of the same connection through the same checks, with a smaller `pool` and no role, opened once per key (C-44), torn down with the caches (C-45), and opening nothing until a read asks; such a read that agent mode or MCP makes without sending a statement runs instead on a session opened under a policy with `readOnly` and not `sendsStatements`, which takes no read-only execute (C-78), so a package may answer it less than it answers the editor.
-On a server-level connection a read inside one of its databases runs on the catalog session the metadata session opens for that database, and on a connection of class one every such read runs on the editor's session.
+On a server-level connection a read inside one of its databases runs on the catalog session the metadata session opens for that database, and on a connection of class one every such read but those of a read-only statement session (C-118) runs on the editor's session.
 
 ### C-67 (normative): The maintenance facets
 
@@ -1238,7 +1238,7 @@ The set rules over every admitted package, engine id, fence alias, query dialect
 ### C-107 (normative): A connection of an engine no admitted package serves names why
 
 A connection of an engine only refused packages name in the lock, a package whose directory is missing among them, is refused as `PROVIDER_UNAVAILABLE`, 503, naming every refusal code and never the package, before any cache, tunnel or build.
-An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read, which answers from its record without opening one; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit, column profile and statement analysis requests, a query, a transaction or a multi-statement script naming a request field its record does not offer, and a multi-statement script of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
+An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read, which answers from its record without opening one; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit, column profile and statement analysis requests, a query, a transaction or a multi-statement script of an engine whose execute does not serve the editor's statements (C-118) or naming a request field its record does not offer, and a multi-statement script of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
 `PROVIDER_UNAVAILABLE` and `PACKAGE_ENGINE_UNSUPPORTED` are core's error kinds, `provider-unavailable` and `package-engine-unsupported` (E-1).
 
 ### C-109 (normative): A package's open receives only the context core builds
@@ -1290,6 +1290,12 @@ Text a declaration states reaches the browser as declared, and words a package a
 `objects.keyScan` pages a walk of an engine's key space under the shape its object model states (`objects.keyScan`), answering keys, a short descriptor of each, a cursor and, where the engine can say so, a skipped count with its reason and what it cannot establish about the walk's completeness.
 Core calls it only with a cursor in the declared spelling, a pattern every answered key begins with and a count from 1 to the declared `maxCount`, and checks each page with `checkKeyScanAnswer` before it is answered.
 A package that offers it states a shape for every engine, and an engine whose package does not offer it states none; it may be offered without `objects.tree`, and the Keys panel is then the engine's whole sidebar.
+
+### C-118 (normative): The statement sessions an execute serves
+
+Execute serves the editor's statements and, where `honours` lists `readOnly`, the read-only statement session (C-78), or only the sessions `calls.console.execute.sessions` lists, which lists `readOnly` exactly where `honours` does.
+An engine whose execute does not serve the editor's statements is refused each of them before any open, and agent mode and MCP read it through its read-only statement session.
+That session opens beside the editor's on a connection of either session capacity class (C-66), and an agent run that sends statements reads its tree on it.
 
 ## Not yet in this contract
 

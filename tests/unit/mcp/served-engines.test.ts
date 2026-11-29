@@ -405,7 +405,6 @@ describe("mcpStatementEngines", () => {
     const variants: ReadonlyArray<readonly [string, Parameters<typeof mcpPackageLanguageCatalog>[0]]> = [
       ["a package that takes no read-only execute", { ...plant, honours: [] }],
       ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
-      ["a row granting one session", { ...plant, row: { servesOneSession: "One session per connection." } }],
       // Its connection takes an agent credential in the form its row grants (the row's null reads as pair), so its
       // record stays exposable.
       [
@@ -443,5 +442,39 @@ describe("mcpStatementEngines", () => {
         expect([label, mcpStatementToolFor(plant.id as DatabaseType)]).toEqual([label, null]);
       });
     }
+  });
+
+  test("a package engine whose row grants one session is served by its language's tool, as every legacy one-session engine granted the same claims is", async () => {
+    // The legacy answer, read engine-neutrally: every legacy record whose connections serve one session is served by
+    // its language's tool wherever its four MCP grants let it through, since its statements go through a provider of
+    // their own, beside the editor's.
+    const oneSession = [...servedEngines().values()].filter((engine) => engine.grants.servesOneSession !== null);
+    const granted = oneSession.filter(
+      (engine) =>
+        engine.grants.agentExecution &&
+        engine.grants.exposable &&
+        engine.grants.statementRead &&
+        engine.grants.statementLanguage !== null,
+    );
+    // Vacuity: some legacy one-session engine is granted every claim.
+    expect(granted.length).toBeGreaterThan(0);
+    for (const engine of granted) {
+      const language = engine.grants.statementLanguage as AgentStatementLanguageId;
+      expect([engine.id, servedIds(language).includes(engine.id)]).toEqual([engine.id, true]);
+    }
+
+    // A package engine granted the same claims and one session is served alike, through its read-only statement
+    // session, which opens beside its editor's.
+    const data = acmereadData("acmemcponeql", "run_acmemcpone_read");
+    const plant = { id: "acmemcpone", data, row: { servesOneSession: "One session per connection." } } as const;
+    const language = data.name as AgentStatementLanguageId;
+    await withCatalog(mcpPackageLanguageCatalog(plant), () => {
+      const engine = servedEngines().get(plant.id);
+      expect(engine?.grants.servesOneSession).toBe("One session per connection.");
+      expect(servedIds(language)).toEqual([plant.id]);
+      expect(typesOf(mcpStatementSurface().arms[language])).toEqual([plant.id]);
+      expect<string | null | undefined>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool);
+    });
+    expect(serverCatalogInstalled()).toBe(false);
   });
 });

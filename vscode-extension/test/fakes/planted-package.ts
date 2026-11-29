@@ -3,7 +3,8 @@
 // package.json, its manifest and an entry that imports nothing, beside the lock Studio's own serializer writes, its
 // digest computed by Studio's own walk. The manifest is the SDK's minimal manifest, read by path and never copied, with
 // its engine id, display name, commit keyword and object model changed, offering the object tree and nothing else beyond
-// the execute call, and `console.cancel` too where the package says so. The entry answers by itself, with no hook a test
+// the execute call, and `console.cancel` too where the package says so; where it states the statement sessions its
+// execute serves, its execute honours `readOnly` and states them. The entry answers by itself, with no hook a test
 // sets, so a forked child admits it as the unit leg's process does: every open answers a handle, every statement
 // `PLANTED_ROWS` under `PLANTED_COLUMNS`, every tree request one container and one object of the one kind its model
 // states, and every cancel that the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
@@ -37,6 +38,11 @@ export interface PlantedPackage {
   readonly commitKeyword: string;
   /** Whether the package offers `console.cancel`; absent, it does not. */
   readonly offersCancel?: boolean;
+  /**
+   * The statement sessions its execute serves, written with `honours: ["readOnly"]` only where set; absent, the
+   * manifest's execute is the minimal manifest's.
+   */
+  readonly sessions?: readonly string[];
 }
 
 /** The planted package's version. */
@@ -115,6 +121,12 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   (manifest.compatibility[0] as Record<string, unknown>).engine = pkg.engine;
   (manifest.calls.objects as Record<string, unknown>).tree = "offered";
   if (pkg.offersCancel === true) (manifest.calls.console as Record<string, unknown>).cancel = "offered";
+  if (pkg.sessions !== undefined) {
+    (manifest.calls.console as Record<string, unknown>).execute = {
+      honours: ["readOnly"],
+      sessions: [...pkg.sessions],
+    };
+  }
   // An engine declares a monitoring panel only where the package offers `monitoring.panel`, which a planted one does not.
   (manifest.calls.monitoring as Record<string, unknown>).panel = "not-offered";
   const panels = (engine.facets as Record<string, Record<string, unknown>>).monitoring as Record<string, unknown>;

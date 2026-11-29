@@ -250,19 +250,41 @@ function fieldNotOffered(engine: EngineRecord, field: EditorField): FacetNotOffe
 }
 
 /**
- * Refuses the first request field of an editor statement that `engine`'s record does not offer, by name, before the
- * confirmation gate and any open: a plan (`explain`), whose statement is built by the connected provider's strategy,
+ * The not-sent refusal of an editor statement on an engine whose record does not offer one, facet `console`, operation
+ * `editorStatement`: its package's execute serves only the read-only statement session (clause C-118). Only a provider
+ * package's record can withhold the offer, every legacy record offering it, so the refusal names no legacy provider.
+ */
+function editorStatementNotOffered(): FacetNotOfferedError {
+  const error = new FacetNotOfferedError(
+    "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.",
+    undefined,
+    "console",
+    "editorStatement",
+  );
+  markNotSent(error);
+  return error;
+}
+
+/**
+ * Refuses an editor statement on an engine whose record does not offer one (`offers.editorStatements`), its package's
+ * execute serving only the read-only statement session (clause C-118), first, before any field is read; then the first
+ * request field of an editor statement that `engine`'s record does not offer, by name; each before the confirmation
+ * gate and any open. The fields are a plan (`explain`), whose statement is built by the connected provider's strategy,
  * keyed by a legacy plan format; a key-space `database`, read from a legacy provider's declarations; a server-level
  * `catalog`, a legacy catalog session, in `assertCatalogOffered`'s sentence; and an unbounded page
  * (`options.unlimited`), since the provider contract always pumps a bounded one (docs/providers/CONTRACT.md, clause
- * C-16). Each is `FacetNotOfferedError` of facet `console`, its operation the field's name, outcome not-sent. The
- * query, multi-query and transaction routes read it after every malformed field's 400: the caller reads `explain` and
- * `database`, and a `catalog` is read here first where the record does not offer catalogs, so a malformed one answers
- * its 400 before any field is refused; where the record offers them it is not read here, and keeps its answer where the
- * route reads it. A legacy record offers all four, so it is refused nothing.
+ * C-16). Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
+ * outcome not-sent. The query, multi-query and transaction routes read it after every malformed field's 400: the
+ * caller reads `explain` and `database`, and a `catalog` is read here first where the record does not offer catalogs,
+ * so a malformed one answers its 400 before any field is refused; where the record offers them it is not read here,
+ * and keeps its answer where the route reads it. A legacy record offers the editor statement and all four fields, so it
+ * is refused nothing. Every editor execute path reads it, the query, multi-query and transaction routes and the VS Code
+ * backend's query run, so each refuses an engine whose record offers no editor statement alike (clause C-107).
  *
- * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record does not offer catalogs.
- * @throws {FacetNotOfferedError} Not-sent, for the first field set that the record does not offer.
+ * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements and no
+ *   catalogs.
+ * @throws {FacetNotOfferedError} Not-sent, for an editor statement the record does not offer, then for the first field
+ *   set that the record does not offer.
  */
 export function assertEditorFieldsOffered(
   engine: EngineRecord,
@@ -274,6 +296,7 @@ export function assertEditorFieldsOffered(
   },
 ): void {
   const { offers } = engine;
+  if (!offers.editorStatements) throw editorStatementNotOffered();
   const catalog = offers.catalog ? undefined : requestCatalog(request.body);
   if (request.explain && !offers.explain) throw fieldNotOffered(engine, "explain");
   if (request.database !== undefined && !offers.database) throw fieldNotOffered(engine, "database");
