@@ -87,9 +87,11 @@ interface AgentLanguageMcpFacetBase {
    */
   readonly leastTimeout?: { readonly ms: number; readonly why: string };
   /**
-   * True where every warning the provider gives on this language's answers is Studio's own sentence, naming no stored
-   * value, and one an answer must carry (a read's window and why it cannot be complete), so the warnings reach the
-   * client as the answer's `notes`. Absent, a warning stays off the answer, and the description says what it would.
+   * True where the warnings the provider gives on this language's answers are ones an answer must carry (a read's window
+   * and why it cannot be complete), so they reach the client as the answer's `notes`: on a module language's engines
+   * each is Studio's own sentence, naming no stored value; on a provider package's engine each is the package's words
+   * through core's scrub only where its register row grants them (C-112), and otherwise Studio's one sentence naming
+   * their count. Absent, a warning stays off the answer, and the description says what it would.
    */
   readonly answersWarnings?: true;
   /**

@@ -4758,7 +4758,7 @@ describe("rules the schema cannot state", () => {
     }
 
     // No member names a function or a member Studio fixes: a stray one is refused, never read.
-    for (const stray of ["answersWarnings", "leastTimeout", "describe", "paging"]) {
+    for (const stray of ["describe", "paging", "takesDatabase", "strictInput"]) {
       expect(refusalsFor(mcpManifest((m) => (m[stray] = "describeTool")))).toEqual([
         refusal("unknown-key", MCP_PART, stray),
       ]);
@@ -4825,15 +4825,17 @@ describe("rules the schema cannot state", () => {
         expect(Object.isFrozen(fills)).toBe(true);
       }
     }
-    // The table names every text of the schema, and no other.
+    // The table names every text of the schema, and no other: a group's members that are texts, never a member that
+    // is no text (a plan deliverable) or a group of texts of its own (the plan posture, filled with no value).
     const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
     const groups = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
     expect(Object.keys(groups)).toEqual(Object.keys(AGENT_TEXT_FILLS));
     for (const [group, { $ref }] of Object.entries(groups)) {
       const definition = definitions[$ref.slice("#/$defs/".length)];
-      expect(Object.keys(definition.properties)).toEqual(
-        Object.keys(AGENT_TEXT_FILLS[group as keyof typeof AGENT_TEXT_FILLS]),
-      );
+      const texts = Object.entries(definition.properties as Record<string, { $ref?: string }>)
+        .filter(([, member]) => member.$ref === "#/$defs/agentText")
+        .map(([name]) => name);
+      expect(texts).toEqual(Object.keys(AGENT_TEXT_FILLS[group as keyof typeof AGENT_TEXT_FILLS]));
     }
 
     // Every fill a text takes is admitted in it.
@@ -5215,6 +5217,132 @@ describe("rules the schema cannot state", () => {
     expect(
       refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.characters[0] = { from: "z", to: "a" }))),
     ).toEqual([refusal("request-name-range-reversed", `${NAME}/characters/0`)]);
+  });
+
+  test("the MCP tool's least timeout is bounded, and a contained text is one to eight code points", () => {
+    const LEAST = `${MCP_PART}/leastTimeout`;
+    const least = (ms: unknown, why: unknown = "Each read waits for its window to close.") =>
+      mcpManifest((m) => (m.leastTimeout = { ms, why }));
+    // Above the shared least of 500, and at most the 10,000 a call that names no timeout runs under.
+    for (const ms of [501, 5000, 10000]) expect(refusalsFor(least(ms))).toEqual([]);
+    for (const ms of [500, 10001]) expect(refusalsFor(least(ms))).toEqual([refusal("out-of-range", `${LEAST}/ms`)]);
+    expect(refusalsFor(least(5000.5))).toEqual([refusal("wrong-type", `${LEAST}/ms`)]);
+    // The reason is a text filled with no value.
+    expect(refusalsFor(least(5000, ["Each read waits ", { fill: "seconds" }, " s."]))).toEqual([
+      refusal("agent-text-fill-unknown", `${LEAST}/why/1/fill`),
+    ]);
+
+    const NAME = `${REQUEST}/reads/1/checks/0/rule`;
+    /** The offsets read's topic rule, its first refused group listing `contains`, changed by `change`. */
+    const containing = (contains: unknown, change: (rule: Json) => void = () => {}) =>
+      requestManifest((r) => {
+        const rule = r.reads[1].checks[0].rule;
+        rule.refused[0] = { names: [], prefixes: [], contains, refusal: requestRefusal("internal") };
+        change(rule);
+      });
+    expect(refusalsFor(containing(["-", "__", "abcdefgh"]))).toEqual([]);
+    expect(refusalsFor(containing([]))).toEqual([]);
+    // Eight code points are eight, however many UTF-16 code units they take.
+    const astral = "\u{1F600}".repeat(8);
+    expect(
+      refusalsFor(containing([astral], (rule) => rule.characters.push({ from: "\u{1F600}", to: "\u{1F600}" }))),
+    ).toEqual([]);
+    // An empty text, nine code points or a text listed twice: a rule is one of three kinds, so a name rule the schema
+    // refuses has no kind it fits, refused at the rule's pointer.
+    for (const unlike of [[""], ["abcdefghi"], ["a", "a"], Array.from({ length: 17 }, (_, index) => `a${index}`)]) {
+      expect(refusalsFor(containing(unlike))).toEqual([refusal("no-variant", NAME)]);
+    }
+    // A contained text no admitted name could hold refuses nothing, so it is refused at its pointer: a code point
+    // outside every range, a lone surrogate, or more code points than the longest name.
+    for (const [contains, index] of [
+      [["a", "+"], 1],
+      [["\ud800"], 0],
+      [["\u{1F600}"], 0],
+    ] as const) {
+      expect(refusalsFor(containing(contains))).toEqual([
+        refusal("request-name-refused-unreachable", `${NAME}/refused/0/contains/${index}`),
+      ]);
+    }
+    // A rule of names of at most two code points, whose one refused group lists the contained text alone.
+    const shortNames = (rule: Json) => {
+      rule.maxLength = 2;
+      rule.refused.length = 1;
+    };
+    expect(refusalsFor(containing(["abc"], shortNames))).toEqual([
+      refusal("request-name-refused-unreachable", `${NAME}/refused/0/contains/0`),
+    ]);
+    expect(refusalsFor(containing(["ab"], shortNames))).toEqual([]);
+  });
+
+  test("each member a declared language adds after M-8's amendment may be absent, and where present is checked", () => {
+    const PLAN = `${TEXT}/posture/plan`;
+    const plan = () => ({
+      qualifier: "plans only",
+      title: "Plan mode reads nothing",
+      body: "A plan is written from what the run was told, and nothing is read.",
+    });
+    // Each member absent is admitted, as the fixture states none of them, and each at either value it reads as.
+    for (const admitted of [
+      agentManifest(),
+      mcpManifest((m) => (m.leastTimeout = null)),
+      mcpManifest((m) => (m.leastTimeout = { ms: 5000, why: ["Each read waits for its window", "."] })),
+      mcpManifest((m) => (m.answersWarnings = true)),
+      mcpManifest((m) => (m.answersWarnings = false)),
+      mcpManifest((m) => (m.withholdsDatabase = true)),
+      mcpManifest((m) => (m.withholdsDatabase = false)),
+      textManifest((t) => (t.investigation.planDeliverable = "prose")),
+      textManifest((t) => (t.investigation.planDeliverable = "inherits")),
+      textManifest((t) => (t.posture.plan = plan())),
+      textManifest((t) => (t.posture.plan = null)),
+      textManifest((t) => (t.posture.plan = { ...plan(), body: ["A plan is ", "written."] })),
+      requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = ["_"])),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+
+    // Where present, each is checked at its pointer.
+    expect(refusalsFor(mcpManifest((m) => (m.leastTimeout = 5000)))).toEqual([
+      refusal("wrong-type", `${MCP_PART}/leastTimeout`),
+    ]);
+    expect(refusalsFor(mcpManifest((m) => (m.leastTimeout = { ms: 5000 })))).toEqual([
+      refusal("missing-key", `${MCP_PART}/leastTimeout`, "why"),
+    ]);
+    expect(refusalsFor(mcpManifest((m) => (m.leastTimeout = { ms: 5000, why: "w", grace: 1 })))).toEqual([
+      refusal("unknown-key", `${MCP_PART}/leastTimeout`, "grace"),
+    ]);
+    expect(refusalsFor(mcpManifest((m) => (m.answersWarnings = "yes")))).toEqual([
+      refusal("wrong-type", `${MCP_PART}/answersWarnings`),
+    ]);
+    expect(refusalsFor(mcpManifest((m) => (m.withholdsDatabase = 1)))).toEqual([
+      refusal("wrong-type", `${MCP_PART}/withholdsDatabase`),
+    ]);
+    expect(refusalsFor(textManifest((t) => (t.investigation.planDeliverable = "verse")))).toEqual([
+      refusal("value-not-allowed", `${TEXT}/investigation/planDeliverable`),
+    ]);
+    expect(refusalsFor(textManifest((t) => (t.posture.plan = "plans only")))).toEqual([refusal("wrong-type", PLAN)]);
+    expect(refusalsFor(textManifest((t) => (t.posture.plan = { qualifier: "q", title: "t" })))).toEqual([
+      refusal("missing-key", PLAN, "body"),
+    ]);
+    expect(refusalsFor(textManifest((t) => (t.posture.plan = { ...plan(), handover: "h" })))).toEqual([
+      refusal("unknown-key", PLAN, "handover"),
+    ]);
+    // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits.
+    expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = "_")))).toEqual([
+      refusal("no-variant", `${REQUEST}/reads/1/checks/0/rule`),
+    ]);
+    // A plan posture's texts are filled with no value: the reads arm's rows and seconds are not theirs.
+    expect(
+      refusalsFor(
+        textManifest(
+          (t) =>
+            (t.posture.plan = { ...plan(), qualifier: ["plans, ", { fill: "rows" }], title: [{ fill: "seconds" }] }),
+        ),
+      ),
+    ).toEqual([
+      refusal("agent-text-fill-unknown", `${PLAN}/qualifier/1/fill`),
+      refusal("agent-text-fill-unknown", `${PLAN}/title/0/fill`),
+    ]);
   });
 
   test("the rules run only on a manifest the schema admits", () => {

@@ -23,8 +23,8 @@
  *    `src/lib/catalog/client-catalog.ts`, which reads each engine's grants from its catalog entry and refuses a type
  *    the catalog does not serve by name), the agent manifest, the module languages' client facets
  *    (`languageClientPack` in `languages/client.ts`, where each module language's reads, widened and hand-over words
- *    live; a language declared as data has its reads words in the engine's catalog entry, `agentRail`, which the
- *    server composes with `agentRailOf` below), the engines' client
+ *    live; a language declared as data has its reads words, and its plan words where it states them, in the engine's
+ *    catalog entry, `agentRail`, which the server composes with `agentRailOf` below), the engines' client
  *    facets (`languages/engines/client.ts`), `getDBConfig` and the policy constants. A provider module here would drag `oracledb`/`mssql` toward a bundle
  *    that must not have them, which is the rule the review record's docblock in `src/lib/db/claim-grants.ts` records.
  *  - **Every engine name and every number is DERIVED.** Not one is typed as a literal, and
@@ -173,11 +173,17 @@ export function autoExecuteTerms(workflowType: AgentRunWorkflowType, language: A
 
 /**
  * How the rail reads an engine's granted statement language: a module language, whose words are Studio's code
- * (`languageClientPack`), or a language declared as data, whose reads words its engine's catalog entry carries.
+ * (`languageClientPack`), or a language declared as data, whose reads words its engine's catalog entry carries, with
+ * its plan posture's words where the language states them.
  */
 export type RailLanguage =
   | { readonly module: AgentModuleLanguageId }
-  | { readonly module: null; readonly id: string; readonly reads: AgentPostureCopy };
+  | {
+      readonly module: null;
+      readonly id: string;
+      readonly reads: AgentPostureCopy;
+      readonly plan?: AgentPostureCopy;
+    };
 
 /** Whether `language` names a module language, the languages whose client facets the browser holds. */
 function isModuleLanguage(language: string): language is AgentModuleLanguageId {
@@ -200,7 +206,8 @@ export function railLanguageOf(engine: ClientEngine): RailLanguage | null {
       `${engine.id} is granted the statement language ${JSON.stringify(granted)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
     );
   }
-  return { module: null, id: granted, reads: engine.agentRail.reads };
+  const { reads, plan } = engine.agentRail;
+  return plan === undefined ? { module: null, id: granted, reads } : { module: null, id: granted, reads, plan };
 }
 
 /**
@@ -233,12 +240,14 @@ export function handoverLanguageOf(
  * The agent rail's words `engine` is served for its granted statement language, composed from the registry `packs`
  * that granted it (the server's `servedClientPacks()`, as the server's client catalog hands it): null where the
  * engine is granted no language or a module language, whose words the browser holds as Studio's code; for a declared
- * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, frozen.
+ * language, the reads arm's words of its facet filled with `STATEMENT_BOUNDS`, and its plan arm's words where its facet
+ * has one (the language's data states a plan posture), frozen. A language that states none carries no `plan` member,
+ * so its entry is the one it was before a language could state one.
  *
  * @throws {Error} `agentLanguageOfGrant`'s, naming the engine and the language, where `packs` holds no facet for the
  *   granted language.
- * @throws {Error} Naming the language, where its facet offers words the catalog entry does not carry (a plan or a
- *   widened arm, or a variant that hands an answer over): a host defect, since Studio composes no such declared facet.
+ * @throws {Error} Naming the language, where its facet offers words the catalog entry does not carry (a widened arm,
+ *   or a variant that hands an answer over): a host defect, since Studio composes no such declared facet.
  */
 export function agentRailOf(
   engine: { readonly id: string; readonly grants: Pick<EngineGrants, "statementLanguage"> },
@@ -248,7 +257,6 @@ export function agentRailOf(
   if (language === null || isModuleLanguage(language)) return null;
   const pack = packs[language];
   const offered = [
-    pack.posture.plan === undefined ? [] : ["a plan arm"],
     pack.posture.widened === undefined ? [] : ["a widened arm"],
     Object.values(pack.variants).some((variant) => variant?.canAutoExecute === true) ? ["a hand-over"] : [],
   ].flat();
@@ -258,8 +266,12 @@ export function agentRailOf(
     );
   }
   const reads = pack.posture.reads(STATEMENT_BOUNDS);
+  const plan = pack.posture.plan?.();
   return Object.freeze({
     reads: Object.freeze({ qualifier: reads.qualifier, title: reads.title, body: reads.body }),
+    ...(plan === undefined
+      ? {}
+      : { plan: Object.freeze({ qualifier: plan.qualifier, title: plan.title, body: plan.body }) }),
   });
 }
 
@@ -274,12 +286,16 @@ function sharedPlanCopy(): AgentPostureCopy {
 
 /**
  * Plan mode, on every engine, with or without the hand-over ticked: the shared words, or the language's own where the
- * shared ones are not true of it (its pack's `posture.plan`, Modbus's among them). Safe either way, because plan mode
- * never executes what it drafts.
+ * shared ones are not true of it (a module language's pack's `posture.plan`, Modbus's among them, or the plan words a
+ * declared language's catalog entry carries). Safe either way, because plan mode never executes what it drafts.
  */
 function planPosture(language: RailLanguage | null): AgentPosture {
   const own =
-    language === null || language.module === null ? undefined : languageClientPack(language.module).posture.plan?.();
+    language === null
+      ? undefined
+      : language.module === null
+        ? language.plan
+        : languageClientPack(language.module).posture.plan?.();
   return rendered("safe", "Executes nothing it drafts", own ?? sharedPlanCopy());
 }
 
@@ -472,7 +488,8 @@ function readsPosture(language: RailLanguage): AgentPosture {
  *
  * Each arm decides its tone and its headline here; a language pack supplies the words of the plan,
  * reads and widened arms and nothing that ranks them: a module language's from Studio's code, a language declared as
- * data's reads words from the engine's catalog entry (`railLanguageOf`), composed by the server.
+ * data's reads words, and its plan words where it states them, from the engine's catalog entry (`railLanguageOf`),
+ * composed by the server.
  *
  * Whether the engine executes is its grants' answer, read from its entry in `catalog`, the page's engine catalog:
  * `statementLanguage` and then `agentExecution`, in the order the start route refuses from them

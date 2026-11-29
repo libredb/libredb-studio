@@ -18,8 +18,9 @@
  * key it writes, the value rule answers. An enumeration admits a string among its values. An integer admits a JSON
  * number holding an integer within its range, so a JSON null is a wrong type and never the default, which no answer
  * applies. A name admits a well-formed string of `minLength` to `maxLength` code points, each within one of its
- * character ranges, and then answers the first refused group that lists the name or a prefix it opens with. Keys are
- * read as own properties only, so `__proto__` or `constructor` is a key like any other and no prototype is read.
+ * character ranges, and then answers the first refused group that lists the name, a prefix it opens with or a text it
+ * contains anywhere. Keys are read as own properties only, so `__proto__` or `constructor` is a key like any other and
+ * no prototype is read.
  *
  * A refusal's message is the declared sentence and nothing else, so no byte of the request is ever quoted back. The
  * admission never throws on any text: the bound comes first, and `JSON.parse` of a text within the largest bound a
@@ -90,8 +91,12 @@ function ruleRefusal(rule: AgentRequestRule, value: unknown): AgentRequestRefusa
     if (length > rule.maxLength || !within) return rule.refusal;
   }
   if (length < rule.minLength) return rule.refusal;
+  // An absent contains list reads as none, here and nowhere else.
   const refused = rule.refused.find(
-    ({ names, prefixes }) => names.includes(value) || prefixes.some((prefix) => value.startsWith(prefix)),
+    ({ names, prefixes, contains = [] }) =>
+      names.includes(value) ||
+      prefixes.some((prefix) => value.startsWith(prefix)) ||
+      contains.some((text) => value.includes(text)),
   );
   return refused === undefined ? null : refused.refusal;
 }

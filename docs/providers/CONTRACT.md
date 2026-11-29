@@ -456,7 +456,7 @@ A package with no grant runs with every loosening claim at its restrictive value
 ### M-85 (normative): An engine's statement language is data of its declaration
 
 An engine that speaks a statement language of its own, not SQL, states that language as data in its declaration, and states null there where it speaks SQL or no statement language.
-The data names the language and states its confirmation part (M-86) and its agent part, or null where agent mode sends the language no statement: the request form agent mode admits, the text agent mode shows and the MCP statement tool the language is served as, null where it has none; every member required as M-8 says, with the manifest schema as its vocabulary.
+The data names the language and states its confirmation part (M-86) and its agent part, or null where agent mode sends the language no statement: the request form agent mode admits; the text agent mode shows, which states whether a plan is prose or the shared plan and the plan posture's words, or null where the shared plan posture holds; and the MCP statement tool the language is served as, null where it has none, which states the least timeout a call takes with the reason a smaller one is refused, or null where the shared least holds, whether the language's answers carry the provider's warnings, and whether a connection's database setting is a stored value that list_connections leaves out; every member required as M-8 says, with the manifest schema as its vocabulary.
 A text is a string or a list of parts, a part naming a value Studio fills only where the schema lists that value for the text, and it reaches the model and the user only as the register row grants the language (M-87).
 
 ### M-86 (normative): The confirmation part of a statement language
@@ -475,6 +475,7 @@ For an engine that states no SQL text, whose register row reviews no grammar, th
 
 A package engine's statements are sent in agent mode and on MCP only in the statement language its register row grants (M-87), and only through a read-only statement session (C-78), which Studio opens only where its package lists `readOnly` in `honours` and its open keeps it there.
 On MCP a package engine is served by the statement tool its own statement language data states (M-85), never by `run_read_query`.
+A package engine's warnings reach its MCP statement tool's answer only where its statement language data states that the answers carry them, in the package's own words only where its register row grants them through core's scrub (C-112), and otherwise as Studio's sentence naming their count.
 
 ### M-89 (normative): An engine's object model is data of its declaration
 

@@ -86,6 +86,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/schema.test.ts": [
         "the engine declaration's optional members are the object model and the members added after M-8's amendment",
+        "the statement language data's optional members are the members a declared language adds after M-8's amendment",
       ],
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "an engine's grants member is optional, and where present it is the register's grants form",
@@ -1265,6 +1266,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a declared text naming a value Studio does not fill into it is refused by name at the fill's pointer",
         "an agent text holds no control character and no character that makes text read other than it is written",
         "an agent part on an engine whose agent mode sends no statement is refused at the agent part",
+        "the MCP tool's least timeout is bounded, and a contained text is one to eight code points",
+        "each member a declared language adds after M-8's amendment may be absent, and where present is checked",
+      ],
+      "packages/provider-sdk/tests/manifest/declared-request-form.test.ts": [
+        "a refused group refuses a name containing one of its texts anywhere, after its names and prefixes",
       ],
       "tests/unit/lib/agent/declared-language-admission.test.ts": [
         "a data-declared language's statement is admitted or refused by its declared request form, with its declared sentence and code, and never quoted",
@@ -1273,6 +1279,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a data-declared language's client, server and MCP facets are composed from its data, with no module of its own",
         "a declared text naming a placeholder Studio does not fill is refused by name",
         "a declared MCP tool whose name a module language's tool or another declared language's tool holds is refused by name when the registries are composed",
+        "a declared language's plan may be prose with its own plan posture",
+        "a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet",
+      ],
+      "tests/unit/lib/agent/posture.test.ts": [
+        "plan mode on an engine granted a declared language shows the plan posture its catalog entry carries",
       ],
       "tests/unit/lib/agent/declared-language-drive.test.ts": [
         "a crafted data-declared language on a legacy engine is fenced on the MCP path with its declared sentence and offered as its statement tool",
@@ -1290,6 +1301,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "/$defs/agentText",
       "/$defs/agentMcpTool",
       "/$defs/agentMcpText",
+      "/$defs/agentMcpLeastTimeout",
+      "/$defs/agentTextPlanPosture",
+      "/$defs/agentRequestRefusedNames",
     ],
   },
   "M-86": {
@@ -1351,9 +1365,11 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/mcp/served-engines.test.ts": ["a package engine granted exposure by its row is served"],
       "tests/unit/mcp/statement-arms.test.ts": [
         "a package language granted by its row composes its arm with no composer change",
+        "a declared MCP tool's least timeout refuses a smaller timeout_ms before anything is acquired, and its withheld database is left out of list_connections",
       ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package engine's statement is served by its language's tool through its read-only statement session",
+        "a declared language's warnings reach notes only under an own-words grant",
       ],
       "tests/unit/mcp/execution-fence.test.ts": [
         "a package engine whose row reviews no grammar is fenced under the default grammar and its query events keep none of its statement text",

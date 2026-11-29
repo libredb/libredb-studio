@@ -19,7 +19,7 @@ import {
 import type { z } from "zod";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { type AgentDeclaredLanguageId } from "@/lib/agent/agent-manifest";
+import { type AgentDeclaredLanguageId, planDeliverableOf } from "@/lib/agent/agent-manifest";
 import {
   composeDeclaredClientPack,
   type DeclaredAgentLanguage,
@@ -29,6 +29,7 @@ import { composeDeclaredMcpFacet, declaredMcpFacets } from "@/lib/agent/language
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
 import { agentLanguageMcpFacets, type AgentLanguageMcpFacet } from "@/lib/agent/languages/mcp";
 import { RABBITREAD_MCP_FACET } from "@/lib/agent/languages/rabbitread/mcp";
+import { servedClientPacks } from "@/lib/agent/languages/server";
 import { canonicalText, OPERATIONS_TOOL_RULE } from "@/lib/agent/languages/shared";
 import { OPERATIONS_VARIANT } from "@/lib/agent/workflow-tool-sets";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
@@ -221,6 +222,86 @@ describe("the composer of a data-declared language", () => {
       if (moduleFacet?.fence !== "language-admission") continue;
       const copy = AGENT_LANGUAGE_COPY[language as keyof typeof AGENT_LANGUAGE_COPY];
       expect({ language, reached: moduleFacet.words.reached }).toEqual({ language, reached: copy.reached });
+    }
+  });
+
+  test("a declared language's plan may be prose with its own plan posture", async () => {
+    const data = acmereadData();
+    const agent = data.agent as NonNullable<typeof data.agent>;
+    const { text } = agent;
+    const plan = {
+      qualifier: `plans only ${randomUUID()}`,
+      title: [`Plan mode ${randomUUID()}`, " reads nothing"],
+      body: `A plan is prose ${randomUUID()}.`,
+    };
+    const stated: AgentLanguageText = {
+      ...text,
+      investigation: { ...text.investigation, planDeliverable: "prose" },
+      posture: { ...text.posture, plan },
+    };
+    const client = composeDeclaredClientPack(stated);
+    expect(client.variants.investigation?.planDeliverable).toEqual({ kind: "prose" });
+    expect(Object.isFrozen(client.variants.investigation?.planDeliverable)).toBe(true);
+    expect(client.posture.plan?.()).toEqual({
+      qualifier: plan.qualifier,
+      title: written(plan.title, {}),
+      body: plan.body,
+    });
+    // Every other member is the one the language composes with neither stated.
+    const today = composeDeclaredClientPack(text);
+    expect(client.copy).toEqual(today.copy);
+    expect<unknown>({ ...client.variants.investigation, planDeliverable: "inherits" }).toEqual(
+      today.variants.investigation,
+    );
+    expect(client.posture.reads(BOUNDS)).toEqual(today.posture.reads(BOUNDS));
+    expect(client.posture.handoverTerms(BOUNDS)).toBe(today.posture.handoverTerms(BOUNDS));
+
+    // Each absent, or at the value it reads as, composes today's facet: the shared plan and no plan arm.
+    for (const unstated of [
+      text,
+      {
+        ...text,
+        investigation: { ...text.investigation, planDeliverable: "inherits" },
+        posture: { ...text.posture, plan: null },
+      },
+    ] as const satisfies readonly AgentLanguageText[]) {
+      const composed = composeDeclaredClientPack(unstated);
+      expect(composed.variants.investigation?.planDeliverable).toBe("inherits");
+      expect("plan" in composed.posture).toBe(false);
+    }
+
+    // The served registry reads the declared deliverable: a plan of the language's investigation is prose.
+    const served = { ...data, agent: { ...agent, text: stated } };
+    await withCatalog(mcpPackageLanguageCatalog({ id: "acmeplanprose", data: served }), () => {
+      expect(planDeliverableOf(data.name as AgentDeclaredLanguageId, "investigation", servedClientPacks())).toEqual({
+        kind: "prose",
+      });
+    });
+  });
+
+  test("a declared MCP tool states its least timeout, whether its answers carry warnings and whether it withholds the database setting, and each member absent or at its fixed value composes today's facet", () => {
+    const agent = acmereadData().agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
+    const mcp = agent.mcp as NonNullable<typeof agent.mcp>;
+    const why = `Each read waits for its window ${randomUUID()}`;
+    const stated = composeDeclaredMcpFacet({
+      ...agent,
+      mcp: { ...mcp, leastTimeout: { ms: 5000, why: [why, "."] }, answersWarnings: true, withholdsDatabase: true },
+    });
+    expect(stated?.leastTimeout).toEqual({ ms: 5000, why: `${why}.` });
+    expect(stated?.answersWarnings).toBe(true);
+    expect(stated?.withholdsDatabase).toBe(true);
+
+    // Absent, or at the value an absent member reads as, each composes no member at all, as today.
+    const today = servedShape(composeDeclaredMcpFacet(agent) as AgentLanguageMcpFacet);
+    for (const fixed of [
+      mcp,
+      { ...mcp, leastTimeout: null, answersWarnings: false, withholdsDatabase: false },
+    ] as const satisfies readonly NonNullable<typeof agent.mcp>[]) {
+      const facet = composeDeclaredMcpFacet({ ...agent, mcp: fixed }) as AgentLanguageMcpFacet;
+      for (const member of ["leastTimeout", "answersWarnings", "withholdsDatabase"]) {
+        expect({ member, stated: member in facet }).toEqual({ member, stated: false });
+      }
+      expect(servedShape(facet)).toEqual(today);
     }
   });
 

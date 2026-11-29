@@ -853,6 +853,16 @@ describe("the agent rail's words of a language declared as data", () => {
     const rail = agentRailOf(declared, packs);
     expect(rail).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS) });
     expect([Object.isFrozen(rail), Object.isFrozen(rail?.reads)]).toEqual([true, true]);
+    // A language that states no plan posture carries none, so its entry is the one it was before a language could.
+    expect(rail !== null && "plan" in rail).toBe(false);
+    // One that states one carries it beside its reads words, frozen.
+    const plan = markedWords();
+    const planned = agentRailOf(declared, {
+      ...packs,
+      [language]: { ...packs[language], posture: { ...packs[language].posture, plan: () => plan } },
+    });
+    expect(planned).toEqual({ reads: packs[language].posture.reads(STATEMENT_BUDGETS), plan });
+    expect(Object.isFrozen(planned?.plan)).toBe(true);
     for (const record of LEGACY_ENGINES.values()) {
       const granted = record.grants.statementLanguage;
       if (granted !== null && !Object.hasOwn(MODULE_CLIENT_PACKS, granted)) continue;
@@ -860,13 +870,12 @@ describe("the agent rail's words of a language declared as data", () => {
     }
   });
 
-  test("agentRailOf refuses a declared facet that offers a plan, widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
+  test("agentRailOf refuses a declared facet that offers widened words or a hand-over the catalog does not carry, and a grant its registry holds no facet for, by name", () => {
     const { record, granted, packs } = plantedGrant();
     const pack = packs[granted];
     const copy = { qualifier: "q", title: "t", body: "b" };
     const changed = (facet: AgentLanguageClientPack) => ({ ...packs, [granted]: facet });
     const cases: [AgentLanguageClientPack, string][] = [
-      [{ ...pack, posture: { ...pack.posture, plan: () => copy } }, "a plan arm"],
       [{ ...pack, posture: { ...pack.posture, widened: () => copy } }, "a widened arm"],
       [
         {
@@ -929,6 +938,30 @@ describe("the agent rail's words of a language declared as data", () => {
     }
     // An engine granted no language reads none.
     expect(railLanguageOf(CATALOG.engines.find(({ id }) => id === "spark") as never)).toBeNull();
+  });
+
+  test("plan mode on an engine granted a declared language shows the plan posture its catalog entry carries", () => {
+    const language = marked("acmelang");
+    const words = markedWords();
+    const plan = markedWords();
+    const catalog = withAgentRail(CATALOG, "mongodb", language, { reads: words, plan });
+    const base = { catalog, engine: "mongodb" as const, engineLabel: "MongoDB" };
+    for (const handover of [false, true]) {
+      expect(agentPosture({ ...base, mode: "planning", handover })).toEqual({
+        tone: "safe",
+        headline: "Executes nothing it drafts",
+        ...plan,
+      });
+      // Agent mode reads its reads words still.
+      expect(agentPosture({ ...base, mode: "agent", handover })).toEqual({
+        tone: "reads",
+        headline: "Reads only",
+        ...words,
+      });
+    }
+    const entry = catalog.engines.find(({ id }) => id === "mongodb");
+    if (entry === undefined) throw new Error("the catalog serves no mongodb");
+    expect(railLanguageOf(entry)).toEqual({ module: null, id: language, reads: words, plan });
   });
 
   test("an entry granted a language that is no module language and carries no rail words is refused by name", () => {

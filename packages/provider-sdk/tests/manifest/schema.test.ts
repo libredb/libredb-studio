@@ -221,6 +221,46 @@ describe("the manifest schema", () => {
     expect(optional.sort()).toEqual(["grants", "objects"]);
   });
 
+  test("the statement language data's optional members are the members a declared language adds after M-8's amendment", () => {
+    const defs = (SCHEMA as { $defs: Record<string, unknown> }).$defs;
+    const seen = new Set<string>();
+    const optional: string[] = [];
+    const walk = (node: unknown, owner: string | null): void => {
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item, owner);
+        return;
+      }
+      if (node === null || typeof node !== "object") return;
+      const object = node as Record<string, unknown>;
+      if (typeof object.$ref === "string") {
+        const name = object.$ref.slice("#/$defs/".length);
+        if (!seen.has(name)) {
+          seen.add(name);
+          walk(defs[name], name);
+        }
+      }
+      if (owner !== null && object.properties !== undefined && typeof object.properties === "object") {
+        const required = Array.isArray(object.required) ? (object.required as string[]) : [];
+        for (const member of Object.keys(object.properties as object)) {
+          if (!required.includes(member)) optional.push(`${owner}.${member}`);
+        }
+      }
+      for (const [key, value] of Object.entries(object)) {
+        if (key !== "$ref") walk(value, owner);
+      }
+    };
+    walk({ $ref: "#/$defs/statementLanguageData" }, null);
+
+    expect(optional.sort()).toEqual([
+      "agentMcpTool.answersWarnings",
+      "agentMcpTool.leastTimeout",
+      "agentMcpTool.withholdsDatabase",
+      "agentRequestRefusedNames.contains",
+      "agentTextInvestigation.planDeliverable",
+      "agentTextPosture.plan",
+    ]);
+  });
+
   test("the manifest schema names no engine id: every editor name is a form, and no enum value is an engine id", () => {
     const defs = (SCHEMA as { $defs: Record<string, Record<string, unknown>> }).$defs;
     const names = ["explainFormat", "queryDialect", "queryLanguage", "monacoLanguageId", "formatterLanguage"];

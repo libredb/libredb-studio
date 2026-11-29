@@ -61,13 +61,15 @@ export type ClientEngineGrants = Pick<
 /**
  * The agent rail's words for an engine granted a statement language declared as data: the reads arm's qualifier, title
  * and body, composed by the server from the language's declared text and filled with the per-statement bounds agent
- * mode runs under (`agentRailOf` in src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser
- * module sends it anywhere. The members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts),
- * written out rather than imported, since the published package's declarations reach this module and may reach no
- * agent module (tests/unit/agent-package-boundary.test.ts).
+ * mode runs under, and the plan posture's, present exactly where the language's data states one (`agentRailOf` in
+ * src/lib/agent/posture.ts). Display text: the safety strip draws it, and no browser module sends it anywhere. The
+ * members are the posture copy's (`AgentPostureCopy` in src/lib/agent/languages/pack.ts), written out rather than
+ * imported, since the published package's declarations reach this module and may reach no agent module
+ * (tests/unit/agent-package-boundary.test.ts).
  */
 export interface ClientAgentRail {
   readonly reads: { readonly qualifier: string; readonly title: string; readonly body: string };
+  readonly plan?: { readonly qualifier: string; readonly title: string; readonly body: string };
 }
 
 /**
