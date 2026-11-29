@@ -970,7 +970,7 @@ const seedConfigSchema = (literalValues: boolean) =>
     // order, so no consumer of `connections` meets an entry it cannot open.
     .transform(({ connections, ...config }) => ({
       ...config,
-      connections: connections.filter(isSeedConnection),
+      connections: connections.filter((entry): entry is SeedFileConnection => isSeedConnection(entry)),
       unavailable: connections.filter((entry): entry is UnavailableSeedEntry => !isSeedConnection(entry)),
     }));
 
