@@ -55,25 +55,37 @@ function tunnelled(type: DatabaseType = "postgres", tunnel: Record<string, unkno
   } as DatabaseConnection;
 }
 
-/** `decideTunnel`'s answer for `connection`, read with its engine's legacy record, as the factory reads it. */
-function decide(connection: DatabaseConnection): ReturnType<typeof decideWithRecord> {
-  return decideWithRecord(connection, LEGACY_ENGINES.get(connection.type) as EngineRecord);
+/**
+ * `decideTunnel`'s answer for `connection`, read with `record`, by default its engine's legacy record, as the factory
+ * reads it.
+ */
+function decide(
+  connection: DatabaseConnection,
+  record = LEGACY_ENGINES.get(connection.type) as EngineRecord,
+): ReturnType<typeof decideWithRecord> {
+  return decideWithRecord(connection, record);
 }
 
 /** `decideTunnel`'s answer as one word, `none` or `open`. */
-function decideTunnel(connection: DatabaseConnection): "none" | "open" {
-  return decide(connection).open ? "open" : "none";
+function decideTunnel(connection: DatabaseConnection, record?: EngineRecord): "none" | "open" {
+  return decide(connection, record).open ? "open" : "none";
 }
 
-/** The `DatabaseConfigError` `decideTunnel` refuses `connection` with. */
-function refusalOf(connection: DatabaseConnection): DatabaseConfigError {
+/** The `DatabaseConfigError` `decideTunnel` refuses `connection` with, read with `record` when one is named. */
+function refusalOf(connection: DatabaseConnection, record?: EngineRecord): DatabaseConfigError {
   try {
-    decideTunnel(connection);
+    decideTunnel(connection, record);
   } catch (error) {
     expect(error).toBeInstanceOf(DatabaseConfigError);
     return error as DatabaseConfigError;
   }
   throw new Error("decideTunnel answered instead of refusing");
+}
+
+/** postgres's legacy record with its tunnel grant replaced by `sentence`, frozen: a crafted record whose row refuses. */
+function refusing(sentence: string | null): EngineRecord {
+  const record = LEGACY_ENGINES.get("postgres") as EngineRecord;
+  return Object.freeze({ ...record, grants: Object.freeze({ ...record.grants, sshTunnel: sentence }) });
 }
 
 describe("decideTunnel, the one decision core takes about a record's SSH tunnel (FND-2 slice 5)", () => {
@@ -193,11 +205,12 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
   });
 
   test("a malformed tunnel is refused before the engine's row, and the row before an unopenable record", () => {
-    expect(refusalOf(tunnelled("kafka", { enabled: "yes" })).message).toBe(
+    const sentence = `acme tunnel refusal ${crypto.randomUUID()}`;
+    expect(refusalOf(tunnelled("postgres", { enabled: "yes" }), refusing(sentence)).message).toBe(
       "The connection's sshTunnel.enabled must be true or false; nothing was sent.",
     );
-    expect(refusalOf({ ...tunnelled("kafka"), host: undefined, port: undefined }).message).toBe(
-      "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
+    expect(refusalOf({ ...tunnelled("postgres"), host: undefined, port: undefined }, refusing(sentence)).message).toBe(
+      sentence,
     );
   });
 
@@ -247,19 +260,22 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
 
   test("no refusal quotes a value", () => {
     const marker = () => `marker-${crypto.randomUUID()}`;
-    const cases: DatabaseConnection[] = [
-      tunnelled("postgres", { enabled: marker() }),
-      tunnelled("postgres", { port: marker(), host: marker(), username: marker(), password: marker() }),
-      tunnelled("postgres", { authMethod: marker(), privateKey: marker(), passphrase: marker() }),
-      { ...tunnelled("postgres", { host: marker(), username: marker() }), port: undefined },
-      tunnelled("kafka", { host: marker(), username: marker(), password: marker() }),
+    const cases: [DatabaseConnection, EngineRecord?][] = [
+      [tunnelled("postgres", { enabled: marker() })],
+      [tunnelled("postgres", { port: marker(), host: marker(), username: marker(), password: marker() })],
+      [tunnelled("postgres", { authMethod: marker(), privateKey: marker(), passphrase: marker() })],
+      [{ ...tunnelled("postgres", { host: marker(), username: marker() }), port: undefined }],
+      [
+        tunnelled("postgres", { host: marker(), username: marker(), password: marker() }),
+        refusing(`acme tunnel refusal ${crypto.randomUUID()}`),
+      ],
     ];
-    for (const connection of cases) {
+    for (const [connection, record] of cases) {
       const values = Object.values(connection.sshTunnel as unknown as Record<string, unknown>).filter(
         (value): value is string => typeof value === "string" && value.startsWith("marker-"),
       );
       expect(values.length).toBeGreaterThan(0);
-      const message = refusalOf(connection).message;
+      const message = refusalOf(connection, record).message;
       for (const value of values) expect(message).not.toContain(value);
     }
   });
