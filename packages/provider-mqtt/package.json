@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:read-only": "bun tests/live/mqtt-read-only.ts",
+    "live:mcp-read": "bun tests/live/mqtt-mcp-read.ts"
   },
   "dependencies": {
     "mqtt-packet": "9.0.2"
