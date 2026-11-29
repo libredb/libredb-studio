@@ -1,4 +1,5 @@
 import { defineConfig } from "tsup";
+import fs from "fs";
 import path from "path";
 import ts from "typescript";
 import { workspacePackageNames, workspacePackageSourcePaths } from "./scripts/workspace-packages.mjs";
@@ -30,6 +31,15 @@ const DECLARATION_PATHS = {
   ...ROOT_TSCONFIG.config.compilerOptions.paths,
   ...workspacePackageSourcePaths(__dirname),
 };
+
+/**
+ * The data module the library's stage step writes before tsup runs (`bun scripts/library-providers.ts stage`): the
+ * engines of the provider packages the build carries, composed at build time (src/workspace/library-package-engines.ts).
+ */
+const LIBRARY_PACKAGE_ENGINES_MODULE = path.join(__dirname, ".lib-build", "library-package-engines.mjs");
+
+/** The directory of the library's admission, whose anchor file `./library-providers-directory.cjs` stays external. */
+const PROVIDER_HOST_DIRECTORY = path.join(__dirname, "src", "lib", "provider-host");
 
 export default defineConfig({
   entry: {
@@ -139,6 +149,37 @@ export default defineConfig({
     "apache-arrow",
   ],
   esbuildPlugins: [
+    {
+      // The library build's own inputs, resolved before the `@/` alias:
+      // - `@/workspace/library-package-engines` is the module the stage step wrote, so the browser catalog carries the
+      //   packages' engines as data (src/workspace/library-catalog.ts); a missing module fails the build by name;
+      // - `@libredb/provider-loader` and the anchor `./library-providers-directory.cjs` stay external, as the files the
+      //   place step copies to the root of dist (`LIBRARY_COMMONJS_FILES` in scripts/library-providers.ts), where every
+      //   chunk sits: each chunk of either format loads the one copy, so a process holds one loader registry, as the
+      //   server does, and the anchor's `__dirname` names dist itself.
+      name: "library-build-inputs",
+      setup(build) {
+        build.onResolve({ filter: /^@\/workspace\/library-package-engines$/ }, () => {
+          if (fs.existsSync(LIBRARY_PACKAGE_ENGINES_MODULE)) return { path: LIBRARY_PACKAGE_ENGINES_MODULE };
+          return {
+            errors: [
+              {
+                text: `${LIBRARY_PACKAGE_ENGINES_MODULE} is missing: run \`bun scripts/library-providers.ts stage\` before tsup, as \`bun run build:lib\` does`,
+              },
+            ],
+          };
+        });
+        build.onResolve({ filter: /^@libredb\/provider-loader$/ }, () => ({
+          path: "./provider-loader.cjs",
+          external: true,
+        }));
+        build.onResolve({ filter: /^\.\/library-providers-directory\.cjs$/ }, (args) =>
+          args.resolveDir === PROVIDER_HOST_DIRECTORY
+            ? { path: "./library-providers-directory.cjs", external: true }
+            : undefined,
+        );
+      },
+    },
     {
       name: "resolve-at-alias",
       setup(build) {

@@ -34,13 +34,15 @@ const eslintConfig = defineConfig([
   // scripts/copy-monaco.mjs (issue #247) — 16 MB of minified vendor JS that
   // exhausts ESLint's heap, and it only appears once something has built;
   // vscode-extension/{dist,out,dist-vsix,.vscode-test,coverage}/ are the extension's
-  // bundles, e2e bundles, packages, downloaded VS Code builds and coverage.
+  // bundles, e2e bundles, packages, downloaded VS Code builds and coverage;
+  // .lib-build/ is the library build's staging directory (scripts/library-providers.ts).
   globalIgnores([
     ".next/**",
     "public/monaco/**",
     "out/**",
     "build/**",
     "dist/**",
+    ".lib-build/**",
     "snap-payload/**",
     "desktop/src-tauri/payload/**",
     "desktop/src-tauri/target/**",

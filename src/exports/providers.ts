@@ -4,12 +4,14 @@
 // does not open a connection's SSH tunnel (only the caching entry points do), so an
 // embedder that builds a provider and connects it needs the scope to reach a tunnelled
 // database at all. See its doc comment in ../lib/db/factory and issue #457.
+// `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the factory's
+// own behind the library's admission of the provider packages its build carries, and
+// `admitBundledProviders` admits them on an explicit call (../lib/provider-host/library-admission).
 export {
+  admitBundledProviders,
   createDatabaseProvider,
   getOrCreateProvider,
-  removeProvider,
-  clearProviderCache,
-  getProviderCacheStats,
   withOneShotTunnel,
-} from "../lib/db/factory";
+} from "../lib/provider-host/library-admission";
+export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";

@@ -212,8 +212,11 @@ own file for that reason:
 import "@libredb/studio/styles.css"; // required once, before any studio component renders
 ```
 
-`build:lib` is `tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs`, and the order is load-bearing: tsup runs with
-`clean: true`, so anything staged into `dist/` before it is wiped. The copy and the lock command's module ("The lock command module (`lib:lock`)") have to come after.
+`build:lib` is `bun scripts/library-providers.ts stage && tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place`, and the order is load-bearing: tsup runs with
+`clean: true`, so anything staged into `dist/` before it is wiped. The copy, the lock command's module ("The lock command module (`lib:lock`)") and the place step have to come after.
+The stage step packs, locks and admits the provider packages `distribution/bundled-providers.json` lists into `.lib-build/`, a git-ignored staging directory at the repository's root, and writes their engines as the data module the library's catalog reads at build time (`library-build-inputs` in `tsup.config.ts`); it stops the build by name when the server's boot admission would refuse a listed package.
+The place step copies the staged providers directory to `dist/providers/`, and the provider loader and the anchor naming that directory to `dist/provider-loader.cjs` and `dist/library-providers-directory.cjs`, which the library's chunks load as external files; the providers entry admits that directory under Node when it first opens one of the packages' engines (`src/lib/provider-host/library-admission.ts`).
+`lib:closure` fails when a client entry's closure loads any of those files, or lacks the display name of an engine the shipped lock names.
 
 `dist/styles.css` is the line `@import "@xyflow/react/dist/style.css";`, the ER diagram's base styles, followed by `src/styles/theme.css` unchanged.
 The published JavaScript imports no stylesheet: `tsup.config.ts` puts `/\.css$/` in `noExternal` and loads it with esbuild's `empty` loader (`loader: { ".css": "empty" }`), because Node cannot load a `.css` import, and before this a host's `import("@libredb/studio")` or `require("@libredb/studio")` under Node failed on the SchemaDiagram chunk's import of that sheet.
@@ -229,15 +232,16 @@ attw resolves the declared types and `lib:closure` reads the built text, and bot
 
 1. It packs the repository with `bun pm pack` (as `attw` does), extracts the tarball to `<os.tmpdir()>/lib-load-<random>/node_modules/@libredb/studio/`, and fails by name when `dist/index.mjs`, `dist/index.js`, `dist/providers.mjs` or `dist/providers.js` is not in it.
 2. It applies the two workspace rules below to the packed `package.json`.
-3. It reads every module specifier of every `.js`, `.mjs`, `.d.ts` and `.d.mts` file of the packed `dist/` with the TypeScript parser, so SQL or fixture text inside a string is never taken for an import, and fails naming the file and the specifier unless the specifier is relative, a `dependencies` or `peerDependencies` name of the packed manifest (subpath dropped), a Node builtin (`module.isBuiltin`, so `node:sqlite` passes and a stripped `sqlite` fails), or a Bun runtime module (`bun:`, today only `bun:sqlite`).
-   A computed `import()` or `require()` fails too, naming the file, because what it loads cannot be checked; there is none today.
+3. It reads every module specifier of every `.js`, `.mjs`, `.cjs`, `.d.ts` and `.d.mts` file of the packed `dist/`, the bundled providers directory `dist/providers/` included, with the TypeScript parser, so SQL or fixture text inside a string is never taken for an import, and fails naming the file and the specifier unless the specifier is relative, a `dependencies` or `peerDependencies` name of the packed manifest (subpath dropped), a Node builtin (`module.isBuiltin`, so `node:sqlite` passes and a stripped `sqlite` fails), or a Bun runtime module (`bun:`, today only `bun:sqlite`).
+   A computed `import()` or `require()` fails too, naming the file, because what it loads cannot be checked, but for the one `COMPUTED_IMPORT_ALLOWANCES` allows by file with its reason: the provider loader's import of a package's entry, `dist/provider-loader.cjs`, which imports only a package whose lock entry the admission verified.
    A relative specifier of a JavaScript file is left to the load in step 4, but nothing loads a declaration file, so a relative specifier of a `.d.ts` or `.d.mts` file must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that file in the dist; any other fails naming the file and the specifier.
 4. It links only the declared names into the temporary `node_modules`, each to the repository's install, and a child `node` (`scripts/load-lib-closure.mjs`) loads every module of the `index` and `providers` closures once, ESM by `import()` and CJS by `require`, dynamic imports included, reporting each failing module with its error code and the first line of its message.
+5. For each format, a child `node` (`scripts/load-lib-admission.mjs`) loads the providers entry and awaits its `admitBundledProviders()`, and the check fails by name unless the packages admitted are exactly the entries of the packed lock `dist/providers/providers.lock.json`, by name, version and engines, and none is refused.
 
 The load is isolated so that only a declared package can resolve.
 The check refuses a temporary root that has an ancestor directory holding `node_modules`, and refuses when `<node prefix>/lib/node` exists.
 The child runs without `NODE_PATH` and `NODE_OPTIONS`, with `HOME` and `USERPROFILE` set to an empty directory, because Node's CommonJS loader also searches `$HOME/.node_modules` and `$HOME/.node_libraries`.
-The child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named rather than waited on.
+Each child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named rather than waited on.
 The temporary root is always removed.
 
 The workspace rules: the packed manifest names no workspace package under `dependencies`, `peerDependencies` or `optionalDependencies`, since a consumer cannot install an unpublished package (`devDependencies` may name one); and every `dependencies` and `peerDependencies` name of a workspace package is a root `dependencies` or `peerDependencies` name, since tsup computes its externals from the root manifest alone and would otherwise inline the package's driver silently.
@@ -889,6 +893,7 @@ Measured on Next.js 16.4.6 with Node 26.13.1 (2026-11-25), with the loader liste
 As a workspace package, which bun links into `node_modules`, Turbopack followed the link, bundled one copy of the loader into instrumentation and another into the route, and replaced its `import()` with a stub that throws "Cannot find module": two registries and no load.
 As a `file:` dependency, which bun installs as a real directory, Next.js left it to Node's `require`, traced it into the standalone `node_modules`, kept it through the payload prune, and gave instrumentation and a route one module, in the standalone server and in `next dev`.
 So the root `package.json` declares `"@libredb/provider-loader": "file:./src/lib/provider-loader"` in `devDependencies`, `next.config.ts` lists the name in `serverExternalPackages`, and Studio reaches the loader only by that name.
+The published library cannot depend on the unpublished loader, so its build resolves the name to `./provider-loader.cjs`, a copy of `index.cjs` the place step writes at the root of `dist/`, kept external so each chunk of either format loads the one copy and a process holds one registry ("The token stylesheet is part of the published surface", `build:lib`).
 
 ### Editing it
 

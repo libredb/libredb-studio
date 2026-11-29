@@ -223,8 +223,13 @@ describe("the lock command's module", () => {
 
   test("build:lib writes the lock module after tsup and the theme copy", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(REPOSITORY_ROOT, "package.json"), "utf8"));
-    expect(manifest.scripts["build:lib"]).toBe(
-      "tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs",
-    );
+    // The library's stage step runs before tsup, and its place step last (scripts/library-providers.ts).
+    expect(manifest.scripts["build:lib"].split(" && ")).toEqual([
+      "bun scripts/library-providers.ts stage",
+      "tsup",
+      "node scripts/copy-theme.mjs",
+      "node scripts/build-lock-module.mjs",
+      "bun scripts/library-providers.ts place",
+    ]);
   });
 });

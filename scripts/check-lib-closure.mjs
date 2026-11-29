@@ -15,13 +15,22 @@
  * - the closure of `dist/workspace.js` and of `dist/workspace.mjs` holds neither the `ConnectionModal` nor the
  *   `useConnectionForm` module, so `StudioWorkspace`, which mounts no connection dialog, shows none;
  * - the same closures hold the `clientCatalogOf` function and load no `node:crypto`, so `StudioWorkspace` composes the
- *   engine catalog it serves when the bundle loads (src/workspace/library-catalog.ts) in the browser it runs in;
+ *   legacy engines of the catalog it serves when the bundle loads (src/workspace/library-catalog.ts) in the browser it
+ *   runs in;
  * - the closure of `dist/components.js` and of `dist/components.mjs` holds the `clientCatalogOf` function and loads no
  *   `node:crypto`, so the published `ConnectionModal` (src/workspace/library-components.tsx) composes the same catalog
  *   for the dialog's readers in the browser it runs in;
  * - the eager closure of `dist/components.js` and of `dist/components.mjs`, its static requires and imports alone,
  *   holds neither the kubeconfig importer nor a load of the `yaml` package, while the whole closure, dynamic imports
- *   included, holds the importer: the dialog's import loads both only when it opens.
+ *   included, holds the importer: the dialog's import loads both only when it opens;
+ * - no closure of the four entries loads a file of the bundled providers directory `dist/providers/`, the provider
+ *   loader `dist/provider-loader.cjs` or the anchor naming that directory `dist/library-providers-directory.cjs`, which
+ *   the place step copies into dist (scripts/library-providers.ts) for the server entry alone, so no package code, no
+ *   driver a package bundles and no loader reaches a browser;
+ * - each closure of the four entries holds the display name of every engine of every package the shipped lock
+ *   `dist/providers/providers.lock.json` names, read from the package's packed `libredb-provider.json`, so the
+ *   library's catalog lists the packages its build carries as data composed at build time
+ *   (src/workspace/library-catalog.ts). A missing lock is one failure, and no engine is looked for then.
  *
  * Run after `bun run build:lib`: `bun run lib:closure`.
  */
@@ -61,6 +70,66 @@ const KUBECONFIG_IMPORTER = /\bfunction importKubeconfig\(/;
 /** A static load of the `yaml` package, which only the kubeconfig importer needs in the components entry. */
 const YAML_PACKAGE = /(?:\brequire\(|\bfrom\s*|\bimport\s*)(["'])yaml\1/;
 
+/** The bundled providers directory the place step copies into dist, and its lock, relative to dist. */
+const PROVIDERS_DIRECTORY = "providers";
+const PROVIDERS_LOCK = `${PROVIDERS_DIRECTORY}/providers.lock.json`;
+
+/** The library's CommonJS files the place step copies to the root of dist, which only the server entry loads. */
+const SERVER_ONLY_FILES = ["provider-loader.cjs", "library-providers-directory.cjs"];
+
+/**
+ * Every engine of every package the shipped lock names, with the display name its packed manifest declares; null when
+ * the lock is missing.
+ * @param {string} distDir
+ * @returns {{ id: string, displayName: string, pkg: string }[] | null}
+ */
+function bundledEngines(distDir) {
+  const lockFile = path.join(distDir, ...PROVIDERS_LOCK.split("/"));
+  if (!fs.existsSync(lockFile)) return null;
+  const { entries } = JSON.parse(fs.readFileSync(lockFile, "utf8"));
+  return entries.flatMap(({ name, version, engines }) => {
+    const manifestFile = path.join(distDir, PROVIDERS_DIRECTORY, ...name.split("/"), version, "libredb-provider.json");
+    const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+    return manifest.engines
+      .filter(({ id }) => engines.includes(id))
+      .map(({ id, displayName }) => ({ id, displayName, pkg: `${name} ${version}` }));
+  });
+}
+
+/**
+ * The failures of one entry's closure against the server-only files and the bundled packages' engines.
+ * @param {string} distDir
+ * @param {string} entry
+ * @param {string} closure
+ * @param {{ id: string, displayName: string, pkg: string }[] | null} engines
+ * @returns {string[]}
+ */
+function packageFailures(distDir, entry, closure, engines) {
+  const failures = [];
+  const files = moduleClosure(distDir, entry);
+  for (const file of files) {
+    const what = SERVER_ONLY_FILES.includes(file)
+      ? file
+      : file.startsWith(`${PROVIDERS_DIRECTORY}/`)
+        ? `${file} of the bundled providers directory`
+        : null;
+    if (what !== null) {
+      failures.push(
+        `dist/${entry}: its ${closure} closure loads ${what}, which only the server entry may load: no package code, package driver or loader reaches a browser.`,
+      );
+    }
+  }
+  const text = files.map((file) => fs.readFileSync(path.join(distDir, file), "utf8")).join("\n");
+  for (const { id, displayName, pkg } of engines ?? []) {
+    if (!text.includes(JSON.stringify(displayName))) {
+      failures.push(
+        `dist/${entry}: its ${closure} closure does not hold the engine ${id} of the bundled package ${pkg}, by its display name ${JSON.stringify(displayName)}, so the library's catalog would not list it.`,
+      );
+    }
+  }
+  return failures;
+}
+
 /**
  * Every dist file the entry requires or imports, directly or through another, the entry included, sorted.
  * @param {string} distDir
@@ -93,6 +162,12 @@ function closureText(distDir, entry, specifier = RELATIVE_SPECIFIER) {
  */
 export function checkLibClosure(distDir) {
   const failures = [];
+  const engines = bundledEngines(distDir);
+  if (engines === null) {
+    failures.push(
+      `dist/${PROVIDERS_LOCK}: the bundled providers directory's lock is missing, so no bundled package's engine can be looked for.`,
+    );
+  }
   for (const pair of ENTRY_PAIRS) {
     const components = closureText(distDir, pair.components);
     if (!components.includes(CREDENTIAL_WARNING_FRAME)) {
@@ -136,6 +211,7 @@ export function checkLibClosure(distDir) {
         `dist/${pair.components}: its ${pair.closure} closure loads node:crypto, which the browser the library runs in does not have.`,
       );
     }
+    failures.push(...packageFailures(distDir, pair.components, pair.closure, engines));
     const workspace = closureText(distDir, pair.workspace);
     if (CONNECTION_MODAL.test(workspace)) {
       failures.push(`dist/${pair.workspace}: its ${pair.closure} closure holds the ConnectionModal module.`);
@@ -153,6 +229,7 @@ export function checkLibClosure(distDir) {
         `dist/${pair.workspace}: its ${pair.closure} closure loads node:crypto, which the browser the library runs in does not have.`,
       );
     }
+    failures.push(...packageFailures(distDir, pair.workspace, pair.closure, engines));
   }
   return failures;
 }
@@ -164,7 +241,7 @@ function main(argv) {
   for (const failure of failures) console.error(failure);
   if (failures.length === 0) {
     console.log(
-      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto.",
+      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto; both carry every bundled package's engine and load no package code and no loader.",
     );
   }
   process.exit(failures.length === 0 ? 0 : 1);

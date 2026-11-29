@@ -3,8 +3,9 @@
  * engine a connection's `type` names and what serves it. One record shape for every engine, `EngineRecord`, in one Map:
  * the legacy adapter's records of the engines Studio still serves through its own legacy providers
  * (src/lib/provider-host/legacy-adapter/records.ts), beside the records of the engines the provider packages boot
- * admitted, composed once at boot by `composeServerCatalog` (./server-catalog-compose, which only the boot imports) and
- * installed here, read through `serverEngine` and `servedEngineRecord`.
+ * admitted, composed once at boot by `composeServerCatalog` (./server-catalog-compose, which only the boot, the
+ * published library's admission and its build's stage step call) and installed here, read through `serverEngine` and
+ * `servedEngineRecord`.
  *
  * `serverEngine(type)` answers, in this order:
  * - `served`, for an engine the catalog's Map holds a record of, legacy or package alike, told apart by no kind: what
@@ -130,9 +131,10 @@
  * id.
  *
  * With nothing installed, the accessor answers from the legacy adapter's records alone. That is the documented state of
- * every process that runs no boot admission: the published library and a test that installs nothing. The VS Code
- * backend child runs one over Studio's bundled providers directory before it serves. It is not a fallback for a failed
- * boot: a boot whose admission cannot compose a catalog exits before it serves (src/lib/provider-host/boot.ts).
+ * every process that runs no boot admission: the published library until its admission of the packages its build
+ * carries (src/lib/provider-host/library-admission.ts), and a test that installs nothing. The VS Code backend child
+ * runs one over Studio's bundled providers directory before it serves. It is not a fallback for a failed boot: a boot
+ * whose admission cannot compose a catalog exits before it serves (src/lib/provider-host/boot.ts).
  *
  * A boot that has begun and not yet installed its catalog is a state of its own (`beginServerCatalogBoot`,
  * `serverCatalogBooting`), held under a second registered symbol beside the catalog: boot admission begins it before it

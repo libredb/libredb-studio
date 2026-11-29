@@ -14,16 +14,22 @@
  *    `optionalDependencies`, since a consumer cannot install an unpublished package; and every `dependencies` and
  *    `peerDependencies` name of a workspace package is a root `dependencies` or `peerDependencies` name, since the
  *    library build bundles the package and computes its externals from the root manifest alone.
- * 3. Every bare specifier of every `.js`, `.mjs`, `.d.ts` and `.d.mts` file of the packed `dist/` is a declared
- *    `dependencies` or `peerDependencies` name, a Node builtin (`module.isBuiltin`), or a Bun runtime module
- *    (`bun:`), read with the TypeScript parser so text inside a string is never taken for an import. A computed
- *    `import()` or `require()` fails too, because what it loads cannot be checked. A declaration file's relative
+ * 3. Every bare specifier of every `.js`, `.mjs`, `.cjs`, `.d.ts` and `.d.mts` file of the packed `dist/` is a
+ *    declared `dependencies` or `peerDependencies` name, a Node builtin (`module.isBuiltin`), or a Bun runtime module
+ *    (`bun:`), read with the TypeScript parser so text inside a string is never taken for an import; the bundled
+ *    providers directory `dist/providers/` is scanned too. A computed `import()` or `require()` fails too, because
+ *    what it loads cannot be checked, but for the ones `COMPUTED_IMPORT_ALLOWANCES` allows a file by its dist path,
+ *    each with its reason. A declaration file's relative
  *    specifier must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or
  *    `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that declaration file in the dist, because no load
  *    reads a declaration and a dangling one would otherwise pass.
  * 4. Only the declared names are linked into the temporary `node_modules`, each to the repository's install, and a
  *    child `node` (scripts/load-lib-closure.mjs) loads every module of the `index` and `providers` closures, ESM by
  *    `import()` and CJS by `require`, dynamic imports included.
+ * 5. For each format, a child `node` (scripts/load-lib-admission.mjs) loads the providers entry and awaits its
+ *    `admitBundledProviders()`, the library's admission of its bundled providers directory under Node
+ *    (src/lib/provider-host/library-admission.ts); it fails unless the packages admitted are exactly the entries the
+ *    packed lock `dist/providers/providers.lock.json` names, by name, version and engines, and none is refused.
  *
  * The load is isolated so that only what the package declares can resolve:
  *
@@ -33,7 +39,7 @@
  *   because Node's CommonJS loader also searches `$HOME/.node_modules` and `$HOME/.node_libraries` (Node docs,
  *   "Loading from the global folders");
  * - the check refuses when `<node prefix>/lib/node`, the third global folder, exists;
- * - the child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named, not waited on.
+ * - each child has a 1 GB heap and a 120 s timeout, so a module whose top-level code hangs is named, not waited on.
  *
  * It prints one failure per line and a summary line, exits 1 on any failure, and always removes its temporary root.
  */
@@ -50,12 +56,34 @@ import { providerPackageDirectories, workspacePackageManifests } from "./workspa
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
 
 /** The dist files whose specifiers are read: the JavaScript and the declaration files a consumer installs. */
-const SCANNED = /\.(?:m?js|d\.m?ts)$/;
+const SCANNED = /\.(?:[cm]?js|d\.m?ts)$/;
+
+/**
+ * The computed `import()` and `require()` calls a dist file may hold, by its POSIX path relative to the dist, each with
+ * how many and why. Any other computed call, in such a file beyond its count or in any other file, fails.
+ */
+const COMPUTED_IMPORT_ALLOWANCES = {
+  "provider-loader.cjs": {
+    count: 1,
+    reason:
+      "the provider loader imports a package's entry by its file URL, and only a package whose lock entry the admission verified",
+  },
+};
 
 /** A declaration file, and the JavaScript extension its relative specifiers carry: `.js` from `.d.ts`, `.mjs` from `.d.mts`. */
 const DECLARATION = /\.d\.(m?)ts$/;
 
 const LOAD_LIB_CLOSURE = fileURLToPath(new URL("./load-lib-closure.mjs", import.meta.url));
+const LOAD_LIB_ADMISSION = fileURLToPath(new URL("./load-lib-admission.mjs", import.meta.url));
+
+/** The bundled providers directory's lock in the packed dist, which the place step copies there. */
+const PROVIDERS_LOCK = ["providers", "providers.lock.json"];
+
+/** The providers entry of each format, which the admission step loads. */
+const ADMISSION_ENTRIES = [
+  { format: "esm", entry: "providers.mjs" },
+  { format: "cjs", entry: "providers.js" },
+];
 
 /** The manifest fields a consumer's install reads. */
 const PUBLISHED_DEPENDENCY_FIELDS = ["dependencies", "peerDependencies", "optionalDependencies"];
@@ -165,9 +193,11 @@ export function undeclaredSpecifiers(distDir, manifest) {
         `dist/${file} imports "${specifier}", which is not a dependencies or peerDependencies name of the packed package.json, a Node builtin or a Bun runtime module.`,
       );
     }
-    if (computed > 0) {
+    const allowance = Object.hasOwn(COMPUTED_IMPORT_ALLOWANCES, file) ? COMPUTED_IMPORT_ALLOWANCES[file] : undefined;
+    if (computed > (allowance?.count ?? 0)) {
+      const allowed = allowance === undefined ? "" : `; it is allowed ${allowance.count} (${allowance.reason})`;
       failures.push(
-        `dist/${file} has ${computed} computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.`,
+        `dist/${file} has ${computed} computed import() or require() whose specifier is not a literal, so what it loads cannot be checked${allowed}.`,
       );
     }
   }
@@ -346,6 +376,65 @@ export function loadFailures(packageDir, entries, { env, timeoutMs = 120_000 }) 
   return { modules: Number(summary[1]), failures: lines.slice(0, -1) };
 }
 
+/**
+ * The packages of `entries` as the admission step compares them: name, version and sorted engines, sorted by name.
+ * @param {readonly { name: string, version: string, engines: readonly string[] }[]} entries
+ */
+function comparablePackages(entries) {
+  return entries
+    .map(({ name, version, engines }) => ({ name, version, engines: [...engines].sort() }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
+/**
+ * Runs the library's admission of its packed bundled providers directory in a child `node` per format
+ * (scripts/load-lib-admission.mjs) with a 1 GB heap, and answers how many packages the packed lock names and one
+ * sentence per failure: a child that does not exit 0 with its summary, a summary whose admitted packages are not the
+ * lock's entries, or one that refused any package.
+ * @param {string} packageDir
+ * @param {{ env: Record<string, string | undefined>, timeoutMs?: number }} options
+ * @returns {{ packages: number, failures: string[] }}
+ */
+export function admissionFailures(packageDir, { env, timeoutMs = 120_000 }) {
+  const lock = JSON.parse(fs.readFileSync(path.join(packageDir, "dist", ...PROVIDERS_LOCK), "utf8"));
+  const expected = comparablePackages(lock.entries);
+  const failures = [];
+  for (const { format, entry } of ADMISSION_ENTRIES) {
+    const label = `the ${format} admission of the packed library (dist/${entry})`;
+    const result = spawnSync("node", ["--max-old-space-size=1024", LOAD_LIB_ADMISSION, packageDir, format], {
+      cwd: packageDir,
+      env,
+      encoding: "utf8",
+      timeout: timeoutMs,
+    });
+    if (result.error?.code === "ETIMEDOUT") {
+      failures.push(`${label} did not finish within ${timeoutMs / 1000} s.`);
+      continue;
+    }
+    if (result.error) throw result.error;
+    const summaryLine = result.stdout
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith(ADMISSION_PREFIX))
+      .at(-1);
+    if (result.status !== 0 || summaryLine === undefined) {
+      failures.push(`${label} exited ${result.status ?? result.signal}: ${`${result.stdout}${result.stderr}`.trim()}`);
+      continue;
+    }
+    const summary = JSON.parse(summaryLine.slice(ADMISSION_PREFIX.length));
+    const admitted = comparablePackages(summary.admitted);
+    if (JSON.stringify(admitted) !== JSON.stringify(expected)) {
+      failures.push(
+        `${label} admitted ${JSON.stringify(admitted)}, and the packed lock names ${JSON.stringify(expected)}.`,
+      );
+    }
+    if (summary.refused.length > 0) failures.push(`${label} refused ${JSON.stringify(summary.refused)}.`);
+  }
+  return { packages: failures.length === 0 ? expected.length : 0, failures };
+}
+
+/** The prefix of the admission child's summary line, which it prints after any log line of the admission. */
+const ADMISSION_PREFIX = "admission: ";
+
 /** Node's third global folder, `<prefix>/lib/node`, where `<prefix>` is computed as Node's module loader does. */
 function nodePrefixLibrary() {
   const prefix =
@@ -385,9 +474,11 @@ function check(root, temp) {
   linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));
   const load = loadFailures(packageDir, ENTRIES, { env: childEnvironment(process.env, home) });
   failures.push(...load.failures);
+  const admission = admissionFailures(packageDir, { env: childEnvironment(process.env, home) });
+  failures.push(...admission.failures);
   if (failures.length === 0) {
     console.log(
-      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules of ${ENTRIES.join(", ")} loaded under Node ${process.version}`,
+      `lib:load: ${manifest.name}@${manifest.version} packed, ${scan.files} dist files scanned, ${load.modules} modules of ${ENTRIES.join(", ")} loaded and the ${admission.packages} bundled provider packages admitted, ESM and CJS, under Node ${process.version}`,
     );
   }
   return failures;

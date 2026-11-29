@@ -2,11 +2,12 @@
  * The client catalog of a set of engine records: what the browser reads of each served engine and of each engine only
  * refused packages name (`ClientCatalog` in ./client-catalog). Pure, with type imports only, so it loads nothing: the
  * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
- * library composes the catalog it serves with it from the records its bundle carries when the bundle loads
- * (src/workspace/library-catalog.ts). Each caller hands it the browser's confirmation gate's held-grammar test
- * (`gateHoldsGrammar` in src/lib/sql/dangerous-query.ts), which would load the grammar table here, and the composer of
- * an engine's agent rail words over the caller's registry of client facets (`agentRailOf` in src/lib/agent/posture.ts),
- * which would load the language facets here.
+ * library composes the catalog it serves with it from the legacy records its bundle carries when the bundle loads
+ * (src/workspace/library-catalog.ts) and from its packages' records at build time (scripts/library-providers.ts). Each
+ * caller hands it the browser's confirmation gate's held-grammar test (`gateHoldsGrammar` in
+ * src/lib/sql/dangerous-query.ts), which would load the grammar table here, and the composer of an engine's agent rail
+ * words over the caller's registry of client facets (`agentRailOf` in src/lib/agent/posture.ts), which would load the
+ * language facets here.
  */
 import type {
   ClientAgentRail,

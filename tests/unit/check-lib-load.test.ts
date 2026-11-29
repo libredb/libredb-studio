@@ -22,6 +22,7 @@ import path from "node:path";
 import ts from "typescript";
 import { parse } from "yaml";
 import {
+  admissionFailures,
   ancestorNodeModules,
   childEnvironment,
   linkDeclaredDependencies,
@@ -206,6 +207,31 @@ describe("undeclaredSpecifiers", () => {
 
     expect(undeclaredSpecifiers(dist, manifest).failures).toEqual([
       expect.stringContaining('dist/providers.d.ts imports "./index.js", which names no declaration file of the dist'),
+    ]);
+  });
+
+  test("a .cjs file of the dist is scanned, and a computed import is allowed in the provider loader's file alone", () => {
+    const loader = "const load = (url) => import(url);\nmodule.exports = { load };\n";
+    expect(
+      undeclaredSpecifiers(
+        distWith({ "provider-loader.cjs": loader, "anchor.cjs": 'require("node:path");\n' }),
+        manifest,
+      ),
+    ).toEqual({ files: 2, failures: [] });
+    expect(
+      undeclaredSpecifiers(
+        distWith({
+          "provider-loader.cjs": `${loader}const again = (url) => import(url);\n`,
+          "other.cjs": 'require("@libredb/planted");\nconst load = (url) => import(url);\n',
+          "providers/@acme/provider-listed/1.0.0/provider-loader.cjs": loader,
+        }),
+        manifest,
+      ).failures,
+    ).toEqual([
+      'dist/other.cjs imports "@libredb/planted", which is not a dependencies or peerDependencies name of the packed package.json, a Node builtin or a Bun runtime module.',
+      "dist/other.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
+      "dist/provider-loader.cjs has 2 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked; it is allowed 1 (the provider loader imports a package's entry by its file URL, and only a package whose lock entry the admission verified).",
+      "dist/providers/@acme/provider-listed/1.0.0/provider-loader.cjs has 1 computed import() or require() whose specifier is not a literal, so what it loads cannot be checked.",
     ]);
   });
 
@@ -480,6 +506,54 @@ describe("loadFailures", () => {
     expect(loadFailures(packageDir, ["index.mjs"], { env, timeoutMs: 3_000 }).failures).toEqual([
       expect.stringContaining("did not finish within 3 s"),
     ]);
+  });
+});
+
+describe("admissionFailures", () => {
+  /** A consumer-shaped install whose providers entry answers `summary` in each format, and whose lock names `entries`. */
+  function plantedLibrary(
+    entries: readonly { name: string; version: string; engines: string[] }[],
+    summary: { esm: string; cjs: string },
+  ): { packageDir: string; env: Record<string, string | undefined> } {
+    const root = scratch("lib-load-admission-");
+    expect(ancestorNodeModules(root, existsSync)).toBeNull();
+    const packageDir = path.join(root, "node_modules", "planted-lib");
+    write(packageDir, {
+      "package.json": '{"name":"planted-lib","version":"0.0.0"}',
+      "dist/providers/providers.lock.json": `${JSON.stringify({ lockVersion: 1, entries })}\n`,
+      "dist/providers.mjs": `console.log("a log line the admission prints");\nexport const admitBundledProviders = async () => (${summary.esm});\n`,
+      "dist/providers.js": `exports.admitBundledProviders = async () => (${summary.cjs});\n`,
+    });
+    mkdirSync(path.join(root, "home"));
+    return { packageDir, env: childEnvironment(process.env, path.join(root, "home")) };
+  }
+
+  const LISTED = { name: "@acme/provider-listed", version: "1.0.0", engines: ["acmelisted"] };
+
+  test("the admission step fails by name when the packed library admits other than its lock's packages", () => {
+    const matching = JSON.stringify({ admitted: [LISTED], refused: [] });
+    const clean = plantedLibrary([LISTED], { esm: matching, cjs: matching });
+    expect(admissionFailures(clean.packageDir, { env: clean.env, timeoutMs: 60_000 })).toEqual({
+      packages: 1,
+      failures: [],
+    });
+
+    const refused = JSON.stringify({
+      admitted: [],
+      refused: [{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_DIGEST_MISMATCH" }],
+    });
+    const throwing = '(() => { throw new Error("planted lock refusal"); })()';
+    const { packageDir, env } = plantedLibrary([LISTED], { esm: refused, cjs: throwing });
+    expect(admissionFailures(packageDir, { env, timeoutMs: 60_000 })).toEqual({
+      packages: 0,
+      failures: [
+        `the esm admission of the packed library (dist/providers.mjs) admitted [], and the packed lock names ${JSON.stringify([LISTED])}.`,
+        `the esm admission of the packed library (dist/providers.mjs) refused ${JSON.stringify([{ name: LISTED.name, version: LISTED.version, code: "PROVIDER_DIGEST_MISMATCH" }])}.`,
+        expect.stringMatching(
+          /^the cjs admission of the packed library \(dist\/providers\.js\) exited 1: [\s\S]*Error: planted lock refusal/,
+        ),
+      ],
+    });
   });
 });
 

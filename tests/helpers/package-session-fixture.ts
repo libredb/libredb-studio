@@ -130,6 +130,18 @@ function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string
 }
 
 /**
+ * The two files of `pkg`'s artifact this fixture writes, by path relative to the artifact: its manifest after its edit
+ * and its entry (`FIXTURE_ENTRY`), for a test that builds the artifact another way, such as a planted package's build.
+ */
+export function sessionPackageFiles(pkg: SessionPackage): Readonly<Record<string, string>> {
+  const manifest = manifestOf(pkg);
+  return {
+    [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
+    [FIXTURE_ENTRY]: entryOf(pkg, manifest),
+  };
+}
+
+/**
  * Writes `packages` into the providers directory `providers`, locks them, admits them through boot admission and
  * installs the server catalog they compose; answers each package's engine as the catalog holds it. `rows` grants an
  * engine a register row (`packageRow`), keyed by its written lock entry's name, version and digest; the catalog is
@@ -143,15 +155,11 @@ export async function admitSessionPackages(
   rows: Readonly<Record<string, Partial<RegisterGrants>>> = {},
 ): Promise<Map<string, EngineRecord>> {
   const entries = packages.map((pkg) => {
-    const manifest = manifestOf(pkg);
     const fixture = {
       name: pkg.name,
       version: "1.0.0",
       engines: [pkg.engine],
-      files: {
-        [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
-        [FIXTURE_ENTRY]: entryOf(pkg, manifest),
-      },
+      files: sessionPackageFiles(pkg),
     };
     writeArtifact(providers, fixture);
     return lockEntryOf(providers, fixture);
