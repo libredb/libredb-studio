@@ -66,11 +66,27 @@ const METADATA = "acmemcprunmeta";
 const CODE_DATA = acmereadData("acmemcprunql", "run_acmemcprun_read");
 const WORDS_DATA = acmereadData("acmemcprunwordsql", "run_acmemcprunwords_read");
 const METADATA_DATA = acmereadData("acmemcprunmetaql", "run_acmemcprunmeta_read");
+/** A code-only package and an own-words one, each with a language whose data states that its answers carry warnings. */
+const WARN_CODE = "acmemcpwarn";
+const WARN_WORDS = "acmemcpwarnwords";
+const WARN_CODE_DATA = answeringWarnings(acmereadData("acmemcpwarnql", "run_acmemcpwarn_read"));
+const WARN_WORDS_DATA = answeringWarnings(acmereadData("acmemcpwarnwordsql", "run_acmemcpwarnwords_read"));
 const PACKAGES = {
   [CODE]: "acme-mcp-run",
   [WORDS]: "acme-mcp-run-words",
   [METADATA]: "acme-mcp-run-meta",
+  [WARN_CODE]: "acme-mcp-warn",
+  [WARN_WORDS]: "acme-mcp-warn-words",
 } as const;
+
+/** `data` with its MCP statement tool stating that its answers carry the provider's warnings. */
+function answeringWarnings(data: ReturnType<typeof acmereadData>): ReturnType<typeof acmereadData> {
+  const agent = data.agent as NonNullable<typeof data.agent>;
+  return {
+    ...data,
+    agent: { ...agent, mcp: { ...(agent.mcp as NonNullable<typeof agent.mcp>), answersWarnings: true } },
+  };
+}
 /** The row's grants beside the language's: an admin's full file access read with no refusal. */
 const OPEN = { deniedFileAccessRefusal: null } as const;
 const providers = scratchDirectory("studio-mcp-run-package-");
@@ -94,6 +110,18 @@ beforeAll(async () => {
           };
         },
       },
+      {
+        name: PACKAGES[WARN_CODE],
+        engine: WARN_CODE,
+        honours: ["readOnly"],
+        edit: withMcpPackageLanguage(WARN_CODE_DATA),
+      },
+      {
+        name: PACKAGES[WARN_WORDS],
+        engine: WARN_WORDS,
+        honours: ["readOnly"],
+        edit: withMcpPackageLanguage(WARN_WORDS_DATA),
+      },
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -103,6 +131,12 @@ beforeAll(async () => {
         ownWords: "scrubbed",
       },
       [METADATA]: { ...OPEN, ...mcpPackageLanguageRow(METADATA_DATA.name, languageDataSha256(METADATA_DATA)) },
+      [WARN_CODE]: { ...OPEN, ...mcpPackageLanguageRow(WARN_CODE_DATA.name, languageDataSha256(WARN_CODE_DATA)) },
+      [WARN_WORDS]: {
+        ...OPEN,
+        ...mcpPackageLanguageRow(WARN_WORDS_DATA.name, languageDataSha256(WARN_WORDS_DATA)),
+        ownWords: "scrubbed",
+      },
     },
   );
 });
@@ -150,7 +184,14 @@ function listedOf(engine: string, fields: Record<string, unknown> = {}): Managed
 
 /** The tool of `engine`'s language, as its arm states it. */
 function armOf(engine: string): McpStatementArm {
-  const data = { [CODE]: CODE_DATA, [WORDS]: WORDS_DATA, [METADATA]: METADATA_DATA }[engine] ?? WORDS_DATA;
+  const data =
+    {
+      [CODE]: CODE_DATA,
+      [WORDS]: WORDS_DATA,
+      [METADATA]: METADATA_DATA,
+      [WARN_CODE]: WARN_CODE_DATA,
+      [WARN_WORDS]: WARN_WORDS_DATA,
+    }[engine] ?? WORDS_DATA;
   return mcpStatementArm(data.agent?.mcp?.tool as McpStatementTool);
 }
 
@@ -288,6 +329,43 @@ describe("a provider package's engine on its own language's MCP statement tool",
     // The next call sends on the cached session: no second open.
     expect((await call(CODE, listed, '{"read":"topics"}')).isError).toBeUndefined();
     expect(seen.calls).toEqual(["open", "execute", "execute"]);
+  });
+
+  test("a declared language's warnings reach notes only under an own-words grant", async () => {
+    const marker = randomUUID();
+    const notesOf = async (engine: string) => {
+      const listed = listedOf(engine);
+      const password = (listed as unknown as { password: string }).password;
+      hooksFor(engine, {
+        execute: () =>
+          Promise.resolve({
+            ...(answerOf(["orders"]) as Record<string, unknown>),
+            warnings: [{ message: `The window closed ${marker}.` }, { message: `Sent as ${password} ${marker}.` }],
+          }),
+      });
+      const result = await call(engine, listed, '{"read":"topics"}');
+      expect(result.isError).toBeUndefined();
+      // Whatever reaches the answer, the connection's secret never does.
+      expect(JSON.stringify(result)).not.toContain(password);
+      return { result, structured: result.structuredContent as Record<string, unknown> };
+    };
+
+    // Stated, under an own-words grant: the package's words, through core's scrub of the connection, which withholds a
+    // warning holding its credential whole.
+    const words = await notesOf(WARN_WORDS);
+    expect(words.structured.notes).toEqual([`The window closed ${marker}.`, PROVIDER_TEXT_WITHHELD]);
+    // Stated, under a code-only grant: Studio's sentence naming their count, and no word of the package's.
+    const code = await notesOf(WARN_CODE);
+    expect(code.structured.notes).toEqual([
+      "The provider package returned 2 warnings; the server's log holds their words.",
+    ]);
+    expect(JSON.stringify(code.result)).not.toContain(marker);
+    // Not stated, under either grant: no notes, as before the language could state it.
+    for (const engine of [CODE, WORDS]) {
+      const unstated = await notesOf(engine);
+      expect({ engine, notes: Object.hasOwn(unstated.structured, "notes") }).toEqual({ engine, notes: false });
+      expect(JSON.stringify(unstated.result)).not.toContain(marker);
+    }
   });
 
   test("a request its declared form refuses is answered before any open", async () => {

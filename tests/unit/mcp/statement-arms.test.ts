@@ -5,6 +5,7 @@
  * from the arms.
  */
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -34,7 +35,11 @@ import type { McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_UNTRUSTED_NOTICE } from "@/lib/mcp/output";
 import { mcpToolInputSchemas, type McpToolName } from "@/lib/mcp/tools";
 import { listedConnectionSchema, registerListConnections } from "@/lib/mcp/tools/list-connections";
-import { classifyReadQueryFailure, MCP_STATEMENT_LIMITS } from "@/lib/mcp/tools/read-query-limits";
+import {
+  classifyReadQueryFailure,
+  MCP_STATEMENT_LIMITS,
+  MCP_TIMEOUT_BOUNDS_MS,
+} from "@/lib/mcp/tools/read-query-limits";
 import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import { registerStatementTools } from "@/lib/mcp/tools/run-statement";
 import { mcpStatementEngines } from "@/lib/mcp/tools/served-engines";
@@ -58,6 +63,8 @@ import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
 
 const statementRead = legacyRegisterTable("statementRead");
+/** The SDK's manifest schema, from this file's directory. */
+const SDK_SCHEMA = "../../../packages/provider-sdk/src/manifest/manifest.schema.json";
 const statementLanguage = legacyStatementLanguageTable();
 
 /**
@@ -1895,5 +1902,71 @@ describe("a provider package's own language", () => {
     });
     // Forgotten: the bundled set, which declares no such language.
     expect(mcpStatementSurface().arms[language]).toBeUndefined();
+  });
+
+  test("a declared MCP tool's least timeout refuses a smaller timeout_ms before anything is acquired, and its withheld database is left out of list_connections", async () => {
+    const data = acmereadData("acmeleastql", "run_acmeleast_read");
+    const mcp = data.agent?.mcp;
+    if (mcp === null || mcp === undefined) throw new Error("the crafted language states an MCP tool");
+    const why = `Each read waits for its window ${randomUUID()}`;
+    const declared = {
+      ...data,
+      agent: {
+        ...data.agent,
+        mcp: { ...mcp, leastTimeout: { ms: 5000, why: [why, "."] }, withholdsDatabase: true },
+      },
+    } as typeof data;
+    const language = data.name as AgentStatementLanguageId;
+    const id = "acmeleast";
+    await withCatalog(mcpPackageLanguageCatalog({ id, data: declared }), async () => {
+      const arm = mcpStatementSurface().arms[language];
+      if (arm === null || arm === undefined) throw new Error("the installed catalog composes the language's arm");
+      const call = { connection_id: "c", [arm.argument]: '{"read":"topics"}' };
+      // The schema refuses a smaller timeout in the declared words, so the call is refused before a connection is read.
+      expect(
+        arm.inputSchema.safeParse({ ...call, timeout_ms: 4999 }).error?.issues.map((issue) => issue.message),
+      ).toEqual([`timeout_ms must be at least 5000 for run_acmeleast_read: ${why}.`]);
+      expect(arm.inputSchema.safeParse({ ...call, timeout_ms: 5000 }).success).toBe(true);
+      // A call that names no timeout runs under the default, which the SDK's ceiling keeps at or above the least.
+      expect(arm.inputSchema.parse(call).timeout_ms).toBe(10000);
+      expect(mcpWithholdsDatabase(id as DatabaseType)).toBe(true);
+
+      let handler: ((args: unknown, ctx: unknown) => Promise<{ structuredContent?: unknown }>) | undefined;
+      const registerTool = (_name: string, _config: unknown, callback: typeof handler) => {
+        handler = callback;
+      };
+      const record = {
+        id: `seed:${id}`,
+        name: "Acme Store",
+        type: id,
+        database: `filter-${randomUUID()}`,
+        createdAt: new Date(),
+        managed: true,
+        // The planted package's engine opens host files, which an admin reaches only on a seed limited to admins.
+        roles: ["admin"],
+        seedId: id,
+      };
+      const context = {
+        caller: { username: "alice", role: "admin" },
+        visibleConnections: async () => [record],
+      } as unknown as McpConnectionContext;
+      registerListConnections({ registerTool } as unknown as McpServer, context);
+      if (handler === undefined) throw new Error("list_connections was not registered");
+      const result = await handler(
+        { environment: "all", offset: 0 },
+        { mcpReq: { signal: new AbortController().signal } },
+      );
+      const [listed] = (result.structuredContent as { connections: Record<string, unknown>[] }).connections;
+      expect(listed?.read_tool).toBe("run_acmeleast_read");
+      expect(listed !== undefined && Object.hasOwn(listed, "database")).toBe(false);
+      expect(JSON.stringify(result)).not.toContain(record.database);
+    });
+    // The SDK bounds a declared least above the shared least and at most the default a call that names no timeout
+    // takes, so that call is never below it.
+    const least = JSON.parse(readFileSync(join(import.meta.dir, SDK_SCHEMA), "utf8")).$defs.agentMcpLeastTimeout;
+    expect(least.properties.ms.minimum).toBe(MCP_TIMEOUT_BOUNDS_MS.min + 1);
+    expect(least.properties.ms.maximum).toBe(
+      RUN_READ_QUERY_ARM.inputSchema.parse({ connection_id: "c", sql: "x" }).timeout_ms,
+    );
   });
 });

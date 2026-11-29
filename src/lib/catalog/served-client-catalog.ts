@@ -9,7 +9,8 @@
  *   and its declared relatives as its record holds them (`EngineRecord.relatives`, declared data);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
- *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, composed by
+ *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan
+ *   arm where the language states one, composed by
  *   `agentRailOf` (src/lib/agent/posture.ts) over the server's registry of client facets,
  *   `clientPacksOf(composeDeclaredLanguages(servedLanguageData()))`, the very registry object `servedClientPacks()`
  *   answers (both are memoized per list), without loading the server packs; every other engine carries null. It never

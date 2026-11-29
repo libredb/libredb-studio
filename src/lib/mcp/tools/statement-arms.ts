@@ -96,8 +96,11 @@ export interface McpStatementArm {
    */
   readonly holdsNoTables: boolean;
   /**
-   * True where the provider's warnings on this arm's answers are Studio's own sentences an answer must carry, so they
-   * reach the client as `notes`; the language's facet declares it, and every other arm's answers carry no warning.
+   * True where the provider's warnings on this arm's answers are ones an answer must carry, so they reach the client as
+   * `notes`: Studio's own sentences on a module language's engines, and on a package engine its own words through
+   * core's scrub where its row grants them, else Studio's sentence naming their count. The language's facet declares
+   * it, a module's in its code and a language declared as data in its data, and every other arm's answers carry no
+   * warning.
    */
   readonly answersWarnings: boolean;
   /**

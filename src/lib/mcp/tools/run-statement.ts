@@ -144,8 +144,9 @@ import {
  * Studio's words through the scrub, with no notice naming the package (`studioFailure`). A failure that settled at or
  * after the call's deadline is the timeout, a package's open failure among them.
  *
- * A result's warnings stay off the answer, except on an arm whose facet says they are Studio's own sentences an answer
- * must carry: there they are its `notes`, in the order the provider gave them.
+ * A result's warnings stay off the answer, except on an arm whose facet says an answer must carry them: there they are
+ * its `notes`, in the order the result holds them, which on a package's engine are its own words through core's scrub
+ * only where its row grants them, and otherwise Studio's one sentence naming their count.
  */
 
 /** What the core reads from a call's parsed arguments; the statement itself is under the arm's own key. */
