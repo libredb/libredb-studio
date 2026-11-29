@@ -58,6 +58,7 @@ import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/d
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
 import { LITERAL_SEED_FILE, type WithLiteralSeedFile } from "@/lib/types";
+import { recordSocketEgressRefusal } from "./socket-egress-refusals";
 
 /** What `packageOpenContext` builds an open context from. */
 export interface PackageOpenRequest {
@@ -97,9 +98,11 @@ export function packageEnvironment(manifest: ProviderManifest): EnvReader {
  * service holds and nothing else; it reads no setting itself. `lookup(host)` throws core's refusal for a literal the
  * rule refuses, before any socket exists, and otherwise answers the lookup the socket dials through, which checks every
  * DNS answer and hands the checked address to the socket. Every refusal is core's `DatabaseConfigError` with core's
- * sentence, marked not-sent where it is raised, both the one `lookup` throws and the one the lookup hands the socket's
- * callback, so a package call that rejects with it is answered as core's own refusal (`packageFailureAnswer` in
- * src/lib/api/package-errors.ts). A resolver's own error, such as `ENOTFOUND`, is no `DatabaseError` and passes as it is.
+ * sentence, marked not-sent and recorded where it is raised (`recordSocketEgressRefusal` in ./socket-egress-refusals),
+ * both the one `lookup` throws and the one the lookup hands the socket's callback, so a package call that rejects with
+ * it is answered as core's own refusal from that record, in the sentence and code core raised it with, whatever the
+ * object holds by then (`studioFailureAnswer` in src/lib/api/package-errors.ts). A resolver's own error, such as
+ * `ENOTFOUND`, is no `DatabaseError` and passes as it is.
  */
 function packageSocketEgress(decision: EgressDecision): SocketEgress {
   return Object.freeze({
@@ -109,6 +112,7 @@ function packageSocketEgress(decision: EgressDecision): SocketEgress {
         lookup = socketEgress(host, { refusesLinkLocal: true }, decision);
       } catch (error) {
         markNotSent(error);
+        if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
         throw error;
       }
       if (lookup === undefined) {
@@ -118,6 +122,7 @@ function packageSocketEgress(decision: EgressDecision): SocketEgress {
       return (hostname, options, callback) => {
         checked(hostname, options, (error, ...answer) => {
           if (error !== null) markNotSent(error);
+          if (error instanceof DatabaseConfigError) recordSocketEgressRefusal(error);
           (callback as (...args: unknown[]) => void)(error, ...answer);
         });
       };

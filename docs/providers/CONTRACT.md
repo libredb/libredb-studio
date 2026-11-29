@@ -804,7 +804,7 @@ A present `params` key is sent whatever its length, and an offset is sent when i
 
 `freezeContext` freezes a context in place at every depth except its `signal`, `env` and `socketEgress`, which stay as the host passed them, and `freezeData` freezes a request in place at every depth except its typed arrays and dates.
 Both walk every own key, symbols included, and refuse by JSON Pointer, freezing nothing, an object outside the value codec's domain, a function, an invalid Date, an accessor property, whose getter is never called, and a symbol-keyed property.
-The socket egress service is the host's: a refusal it raises is core's own, with core's sentence and kind, outcome not-sent, and a call that rejects with it is answered as core's refusal, never as the package's words.
+The socket egress service is the host's: a refusal it raises is core's own, with core's sentence and kind, outcome not-sent, and a call that rejects with it is answered as core's refusal in the sentence core raised it with, whatever the package or its driver changed on the object, never as the package's words.
 
 ### C-12 (normative): The host freezes on every call, in every environment
 

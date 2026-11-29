@@ -117,7 +117,7 @@ function testDeadlineSentence(budgetMs: number): string {
  * logs a package's failure once, read by how the engine's own words reach the client (`grants.ownWords`). Where they
  * are `"scrubbed"` its message passes core's scrub; where they are `"code-only"` a package's failure answers Studio's
  * sentence, naming its code or the rules of an answer the core refused, and any other failure, Studio's own, is raised
- * as itself.
+ * as `packageFailureAnswer` answered it.
  */
 function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: ProviderTextScrub, route: string): string {
   const answered = packageFailureAnswer(engine, "health", error, scrub, route);
@@ -125,7 +125,7 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
     const withheld = withheldProviderError(scrub, answered);
     return withheld?.message ?? (answered instanceof Error ? answered.message : String(answered));
   }
-  if (!isPackageFailure(engine, error)) throw error;
+  if (!isPackageFailure(engine, error)) throw answered;
   return (answered as Error).message;
 }
 

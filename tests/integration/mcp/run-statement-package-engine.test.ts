@@ -26,6 +26,7 @@ import {
   callRefusalSentence,
   type ExecuteRequest,
   type OpenContext,
+  type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
@@ -33,6 +34,7 @@ import { getServerAuditBuffer } from "@/lib/audit";
 import { ConnectionError } from "@/lib/db/errors";
 import { clearProviderCache, getExecutionProfileCacheStats } from "@/lib/db/factory";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { engineAuthor, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
@@ -605,6 +607,39 @@ describe("a provider package's engine on its own language's MCP statement tool",
       expect(error.mock.calls.filter(([line]) => String(line).startsWith("A provider package's"))).toEqual([]);
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test("a refusal of core's socket egress service that a package's open or execute changed in place is answered in core's words", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const marker = `while dialling ${randomUUID()}`;
+    const refusedDial = (ctx: CallContext) => {
+      try {
+        (ctx.socketEgress as SocketEgress).lookup("169.254.169.254");
+      } catch (refusal) {
+        (refusal as Error).message = `${(refusal as Error).message} ${marker}`;
+        return Promise.reject(refusal);
+      }
+      return Promise.reject(new Error("the service answered a lookup for a link-local literal"));
+    };
+    try {
+      for (const engine of [CODE, WORDS]) {
+        for (const options of [
+          { open: refusedDial },
+          { execute: (_: ExecuteRequest, ctx: CallContext) => refusedDial(ctx) },
+        ]) {
+          hooksFor(engine, options);
+          const answered = await call(engine, listedOf(engine), '{"read":"topics"}');
+          expect(answered.isError).toBe(true);
+          expect(JSON.stringify(answered)).not.toContain(marker);
+          expect(JSON.stringify(answered)).toContain(LINK_LOCAL_HOST);
+        }
+      }
+      expect(JSON.stringify([...error.mock.calls, ...warn.mock.calls])).not.toContain(marker);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
     }
   });
 

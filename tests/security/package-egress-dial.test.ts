@@ -118,9 +118,10 @@ interface Dial {
  * Hooks of `engine`'s package whose open dials `ctx.connection`'s host and port through the egress service of its
  * context, as a conforming package does: `net.connect` with the service's lookup for the host, rejecting with the
  * socket's error, or with the service's own refusal where it throws for a literal before any socket exists. Each open's
- * dial is pushed to `dials`.
+ * dial is pushed to `dials`. With `decorate`, the open first changes the error it rejects with in place, as a driver
+ * that adds its own words to a socket error's message and sets its own code does.
  */
-function dialHooks(engine: string, dials: Dial[]): void {
+function dialHooks(engine: string, dials: Dial[], decorate?: (error: Error & { code?: unknown }) => void): void {
   setHooks(engine, {
     open: (...args: unknown[]) => {
       const ctx = args[0] as OpenContext;
@@ -129,6 +130,7 @@ function dialHooks(engine: string, dials: Dial[]): void {
       dials.push(dial);
       return new Promise((resolve, reject) => {
         const fail = (error: unknown) => {
+          decorate?.(error as Error);
           dial.failure = error;
           reject(error);
         };
@@ -288,6 +290,66 @@ describe("a provider package dials its sockets through core's egress service (N4
       expect(error.mock.calls.filter(([line]) => line === "A provider package's open failed")).toEqual([]);
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test("a refusal of the egress service the package changed in place reaches the client and the log in core's words, never in the package's", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const marker = `while dialling ${randomUUID()}`;
+    const decorate = (failure: Error & { code?: unknown }) => {
+      failure.message = `${failure.message} ${marker}`;
+      failure.code = "ECONNRESET";
+    };
+    try {
+      // The refusal the service's lookup throws for a literal, and the one its lookup hands the socket for a name.
+      for (const { flag, host, sentence } of [
+        { flag: undefined, host: "169.254.169.254", sentence: LINK_LOCAL_HOST },
+        { flag: "true", host: "localhost", sentence: BLOCKED_HOST },
+      ]) {
+        for (const engine of [DIAL_CODE_ONLY, DIAL_GRANTED]) {
+          setEgressFlag(flag);
+          const dials: Dial[] = [];
+          dialHooks(engine, dials, decorate);
+          const answer = await testConnection(engine, host, 9);
+          expect(String(dials[0]?.failure)).toContain(marker);
+          expect([engine, host, answer.status, answer.body.code, answer.body.outcome, answer.body.error]).toEqual([
+            engine,
+            host,
+            400,
+            "CONFIG_ERROR",
+            "not-sent",
+            sentence,
+          ]);
+          expect(JSON.stringify(answer.body)).not.toContain(marker);
+        }
+      }
+
+      // A health read that rejects with a refusal the service raised, changed in place.
+      setEgressFlag(undefined);
+      for (const engine of [DIAL_CODE_ONLY, DIAL_GRANTED]) {
+        setHooks(engine, {
+          open: () => Promise.resolve({ handle: {} }),
+          close: () => Promise.resolve(),
+          health: (...args: unknown[]) => {
+            try {
+              ((args[1] as OpenContext).socketEgress as SocketEgress).lookup("169.254.169.254");
+            } catch (refusal) {
+              decorate(refusal as Error);
+              return Promise.reject(refusal);
+            }
+            return Promise.reject(new Error("the service answered a lookup for a link-local literal"));
+          },
+          execute: () => Promise.reject(new Error("no execute was planned")),
+        });
+        const answer = await testConnection(engine, "localhost", 9);
+        expect(JSON.stringify(answer.body)).not.toContain(marker);
+        expect(JSON.stringify(answer.body)).toContain(LINK_LOCAL_HOST);
+      }
+      expect(JSON.stringify([...error.mock.calls, ...warn.mock.calls])).not.toContain(marker);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
     }
   });
 });

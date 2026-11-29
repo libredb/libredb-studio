@@ -51,7 +51,7 @@ const READ_ONLY_STATEMENT = join("src", "lib", "db", "operations", "read-only-st
 const LEGACY_BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 /**
  * The one core place that constructs a provider's class on a package's behalf: the answer of a kind a provider package
- * raised as data (docs/providers/CONTRACT.md, clause E-9), since a package cannot construct Studio's classes.
+ * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
  */
 const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
 
@@ -748,6 +748,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
   [`${providerHost("boot.ts")}: logLateSettle: logger.error(settle.cause)`]: PACKAGE_IMPORT_FAILURE,
   [`${providerHost("boot.ts")}: withManifestGrants: error.message`]:
     "the grant register's refusal of a bundled manifest's grant, Studio's lines naming each rule and pointer and no value, read before any connection exists",
+  [`${providerHost("socket-egress-refusals.ts")}: recordSocketEgressRefusal: refusal.message`]:
+    "core's own egress refusal sentence, read when core's socket egress service raises it, before any package holds the object",
 };
 
 /**

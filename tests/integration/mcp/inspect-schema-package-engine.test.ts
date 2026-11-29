@@ -18,7 +18,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
+import type { OpenContext, SocketEgress, TreeRequest } from "@libredb/provider-sdk/calls";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearProviderCache, getExecutionProfileCacheStats, getProviderCacheStats } from "@/lib/db/factory";
@@ -26,6 +26,7 @@ import { PACKAGE_SENTENCE_WITHHELD, PROVIDER_TEXT_WITHHELD } from "@/lib/db/oper
 import { forgetServerCatalog, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext, type MCP_CONNECTIONS_UNREADABLE } from "@/lib/mcp/context";
+import { LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import { databaseContentNotice, MCP_ENGINE_ERROR_PREFIX } from "@/lib/mcp/output";
 import { InspectSchemaInputSchema, inspectSchema } from "@/lib/mcp/tools/inspect-schema";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -451,6 +452,36 @@ describe("inspect_schema on a provider package's engine", () => {
       error.mockRestore();
     }
     expect(names(seen)).toEqual(["open"]);
+  });
+
+  test("a refusal of core's socket egress service that a package's open changed in place is answered in core's words", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const marker = `while dialling ${randomUUID()}`;
+    try {
+      for (const engine of [TREE, WORDS]) {
+        hooksFor(engine, {
+          open: (...args: unknown[]) => {
+            try {
+              ((args[0] as OpenContext).socketEgress as SocketEgress).lookup("169.254.169.254");
+            } catch (refusal) {
+              (refusal as Error).message = `${(refusal as Error).message} ${marker}`;
+              return Promise.reject(refusal);
+            }
+            return Promise.reject(new Error("the service answered a lookup for a link-local literal"));
+          },
+        });
+        // oxlint-disable-next-line no-await-in-loop -- each engine's hooks are set before its own call, one at a time.
+        const result = await inspect(listedOf(engine));
+        expect(result.isError).toBe(true);
+        expect(JSON.stringify(result)).not.toContain(marker);
+        expect(JSON.stringify(result)).toContain(LINK_LOCAL_HOST);
+      }
+      expect(JSON.stringify([...error.mock.calls, ...warn.mock.calls])).not.toContain(marker);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+    }
   });
 
   test("a tree read error the package raised stays the package's, even in words Studio could have written", async () => {

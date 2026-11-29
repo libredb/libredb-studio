@@ -2,7 +2,7 @@ import type { PageBound } from "@libredb/provider-sdk/calls";
 import { encodeValue, ValueCodecError, type WireValue } from "@libredb/provider-sdk/values";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, packageFailureAnswer, studioFailureAnswer } from "@/lib/api/package-errors";
 import { type ReadOnlyPageAnswer, runReadOnlyPage } from "@/lib/api/read-only-execute";
 import { providerReadOnlyTarget, type ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import {
@@ -482,8 +482,9 @@ async function callDatabase(
 /**
  * A failed open of a provider package's read-only statement session: one that settled at or after the deadline, and
  * any failure that is not the package's, the opener's refusals among them, as a failed acquisition is, so the first is
- * the timeout and the second Studio's own; a failure the package's open raised before the deadline answered by its
- * record (`packageFailureAnswer`, which logs it once) and given the notice its row grants (`packageWordsAnswer`).
+ * the timeout and the second Studio's own, as `studioFailureAnswer` answers it; a failure the package's open raised
+ * before the deadline answered by its record (`packageFailureAnswer`, which logs it once) and given the notice its row
+ * grants (`packageWordsAnswer`).
  */
 function sessionOpenFailure(
   call: StatementCall,
@@ -493,7 +494,13 @@ function sessionOpenFailure(
   scrub: ProviderTextScrub,
 ): Answer {
   if (failed.settledAt >= deadline || !isPackageFailure(call.engine, failed.error))
-    return acquisitionFailure(call, { ...failed, packageAnswered: false }, deadline, record, scrub);
+    return acquisitionFailure(
+      call,
+      { ...failed, error: studioFailureAnswer(failed.error), packageAnswered: false },
+      deadline,
+      record,
+      scrub,
+    );
   const answered = packageFailureAnswer(call.engine, "open", failed.error, scrub, MCP_ROUTE);
   return [packageWordsAnswer(call.engine, answered, scrub, call.author), "mcp_execution_failed"];
 }

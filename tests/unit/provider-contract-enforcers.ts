@@ -2178,6 +2178,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/security/package-egress-dial.test.ts": [
         "a refusal of the egress service reaches the client as core's configuration error, not-sent, in core's sentence, whatever the package's grant",
+        "a refusal of the egress service the package changed in place reaches the client and the log in core's words, never in the package's",
       ],
     },
   },
