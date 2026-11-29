@@ -1,5 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { declaredLanguageReadDescriptor } from "@/lib/db/operations/declared-language-read";
 import { acmereadText } from "../../../helpers/declared-agent-language";
@@ -21,6 +23,9 @@ import {
   sqlQueryReadDescriptor,
   sqlTableProfileDescriptor,
 } from "@/lib/db/operations/descriptors";
+
+/** Studio's statement language modules, one directory each beside the engine overlays' directory. */
+const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
 
 /**
  * Statement language data named `acmeread` whose agent part admits `{"read": "topics"}` alone, by a generated sentence,
@@ -88,41 +93,28 @@ const canonicalDescriptors = [
 describe("canonical operation registry", () => {
   test("registers exactly the canonical descriptors: no write, DDL, or admin operation exists", () => {
     // Every id below is a read, each for the reason its docblock states; the exact-array equality is the one place a
-    // descriptor, a write, DDL or admin one included, can be added without somebody noticing.
+    // descriptor, a write, DDL or admin one included, can be added without somebody noticing. The statement reads are
+    // one per statement language module Studio holds, a directory under src/lib/agent/languages/, read from the tree.
     const registry = createCanonicalOperationRegistry();
-    expect(registry.registeredIds()).toEqual([
-      "cluster.usage.read",
-      "cluster.workloads.read",
-      "cypher.query.read",
-      "db.operations.read",
-      "db.schema.read",
-      "etcdctl.query.read",
-      "fsquery.query.read",
-      "influxql.query.read",
-      "kubectl.query.read",
-      "libredbkv.query.read",
-      "milvusrpc.query.read",
-      "modbusread.query.read",
-      "mongo.plan.estimate",
-      "mongo.query.read",
-      "mongo.schema.read",
-      "mongo.table.profile",
-      "mtconnectread.query.read",
-      "netconfrpc.query.read",
-      "opcuaread.query.read",
-      "oxiacli.query.read",
-      "promql.query.read",
-      "qdrantapi.query.read",
-      "rabbitread.query.read",
-      "rediscli.query.read",
-      "s3api.query.read",
-      "snmpget.query.read",
-      "sql.explain.analyze",
-      "sql.explain.estimate",
-      "sql.query.read",
-      "sql.table.profile",
-      "weaviateapi.query.read",
-    ]);
+    const languageReads = readdirSync(LANGUAGES, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines")
+      .map(({ name }) => `${name}.query.read`);
+    expect(languageReads.length).toBeGreaterThan(0);
+    expect([...registry.registeredIds()].sort()).toEqual(
+      [
+        "cluster.usage.read",
+        "cluster.workloads.read",
+        "db.operations.read",
+        "db.schema.read",
+        "mongo.plan.estimate",
+        "mongo.schema.read",
+        "mongo.table.profile",
+        "sql.explain.analyze",
+        "sql.explain.estimate",
+        "sql.table.profile",
+        ...languageReads,
+      ].sort(),
+    );
   });
 
   test("the provider schema read is R0 metadata, and takes no input at all", () => {

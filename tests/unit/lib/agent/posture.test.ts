@@ -43,6 +43,7 @@ import {
   registryOf,
 } from "../../../helpers/bundled-agent-registry";
 import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { randomUUID } from "node:crypto";
 
@@ -809,9 +810,18 @@ describe("what a language pack supplies to the posture", () => {
       .map((entry) => entry.name);
     // Every language has a pack module but one a declaration states as data, which has no module of its own.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // A census pin: no bundled language is stated as data since MQTT moved into its provider package, whose manifest
-    // states its language.
-    expect([...dataDeclared]).toEqual([]);
+    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
+    // manifest states with an agent part.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...dataDeclared].sort()).toEqual(
+      stated
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ name }) => name)
+        .sort(),
+    );
     expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");

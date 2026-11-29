@@ -15,37 +15,12 @@ import {
 } from "@/lib/db/migration-ddl";
 import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
 import { NO_CONNECTION_MIGRATION_DDL } from "@/lib/db/migration-ddl/no-connection";
-import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
-const REFUSED: DatabaseType[] = [
-  "mongodb",
-  "redis",
-  "libredb",
-  "couchbase",
-  "druid",
-  "elasticsearch",
-  "opensearch",
-  "prometheus",
-  "etcd",
-  "neo4j",
-  "milvus",
-  "qdrant",
-  "weaviate",
-  "influxdb",
-  "influxdb3",
-  "oxia",
-  "s3",
-  "kubernetes",
-  "firestore",
-  "rabbitmq",
-  "opcua",
-  "mtconnect",
-  "modbus",
-  "netconf",
-  "snmp",
-];
+/** The shipped engines whose declaration or manifest refuses table DDL, read from the committed JSON. */
+const REFUSING = shippedEngines().filter(({ declaration }) => declaration.migrationDdl?.tableDdl === "refused");
 
 const ids = Object.keys(MIGRATION_DDL) as BundledEngineId[];
 
@@ -71,9 +46,14 @@ describe("migration DDL registry census", () => {
     expect(Object.isFrozen(MIGRATION_DDL)).toBe(true);
   });
 
-  test("the refused ids are the REFUSED list, the engines that print no table DDL", () => {
+  test("the refused ids are the legacy engines whose declaration refuses table DDL", () => {
+    // Vacuity over every shipped engine: some refuse table DDL, and not every one.
+    expect(REFUSING.length).toBeGreaterThan(0);
+    expect(REFUSING.length).toBeLessThan(shippedEngines().length);
     expect<readonly string[]>(ids.filter((id) => MIGRATION_DDL[id].tableDdl === "refused").sort()).toEqual(
-      [...REFUSED].sort(),
+      REFUSING.filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
     );
   });
 

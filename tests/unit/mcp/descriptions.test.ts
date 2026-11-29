@@ -34,6 +34,7 @@ import {
   legacyRegisterTable,
   legacyStatementLanguageTable,
 } from "../../helpers/legacy-register";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const agentExecution = legacyRegisterEngines("agentExecution");
 const exposable = legacyRegisterTable("exposable");
@@ -142,9 +143,16 @@ describe("the tool descriptions", () => {
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    // A census pin: no bundled declaration states an MCP tool since MQTT moved into its provider package, whose tool
-    // admission reads against the same rule; the loop holds the rule for each one that does.
-    expect(stating.map(({ id }) => id)).toEqual([]);
+    // The committed declarations stating an MCP tool are the legacy part of the shipped engines whose declaration or
+    // manifest states one, a package's tool admitted against the same rule; the loop holds the rule for each of them.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect(stating.map(({ id }) => id).sort()).toEqual(
+      shippedStating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
       const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;

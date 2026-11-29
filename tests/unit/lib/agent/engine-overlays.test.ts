@@ -1,93 +1,38 @@
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { describe, expect, test } from "bun:test";
 import { parseGrantRegister } from "@libredb/grant-register";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { composeEstimatingExplain } from "@/lib/agent/composed-sql";
 import { engineClientPack, engineFamily, enginesSupporting } from "@/lib/agent/languages/engines/client";
 import { agentEnginePack } from "@/lib/agent/languages/engines/index";
 import { engineServerDialect, engineServerOverlay, runServerPack } from "@/lib/agent/languages/engines/server";
 import { agentLanguagePack } from "@/lib/agent/languages/index";
-import * as INFLUXQL_CLIENT_OVERLAYS from "@/lib/agent/languages/influxql/engines/client";
-import * as INFLUXDB from "@/lib/agent/languages/influxql/engines/influxdb";
 import { INFLUXQL_PACK } from "@/lib/agent/languages/influxql/index";
-import * as WEAVIATEAPI_CLIENT_OVERLAYS from "@/lib/agent/languages/weaviateapi/engines/client";
-import * as WEAVIATE from "@/lib/agent/languages/weaviateapi/engines/weaviate";
 import { WEAVIATEAPI_PACK } from "@/lib/agent/languages/weaviateapi/index";
-import * as QDRANTAPI_CLIENT_OVERLAYS from "@/lib/agent/languages/qdrantapi/engines/client";
-import * as QDRANT from "@/lib/agent/languages/qdrantapi/engines/qdrant";
 import { QDRANTAPI_PACK } from "@/lib/agent/languages/qdrantapi/index";
-import * as CYPHER_CLIENT_OVERLAYS from "@/lib/agent/languages/cypher/engines/client";
-import * as NEO4J from "@/lib/agent/languages/cypher/engines/neo4j";
 import { CYPHER_PACK } from "@/lib/agent/languages/cypher/index";
-import * as MILVUSRPC_CLIENT_OVERLAYS from "@/lib/agent/languages/milvusrpc/engines/client";
-import * as MILVUS from "@/lib/agent/languages/milvusrpc/engines/milvus";
 import { MILVUSRPC_PACK } from "@/lib/agent/languages/milvusrpc/index";
-import * as REDISCLI_CLIENT_OVERLAYS from "@/lib/agent/languages/rediscli/engines/client";
-import * as REDIS from "@/lib/agent/languages/rediscli/engines/redis";
 import { REDISCLI_PACK } from "@/lib/agent/languages/rediscli/index";
-import * as ETCDCTL_CLIENT_OVERLAYS from "@/lib/agent/languages/etcdctl/engines/client";
-import * as ETCD from "@/lib/agent/languages/etcdctl/engines/etcd";
 import { ETCDCTL_PACK } from "@/lib/agent/languages/etcdctl/index";
-import * as OXIACLI_CLIENT_OVERLAYS from "@/lib/agent/languages/oxiacli/engines/client";
-import * as OXIA from "@/lib/agent/languages/oxiacli/engines/oxia";
 import { OXIACLI_PACK } from "@/lib/agent/languages/oxiacli/index";
-import * as RABBITREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/rabbitread/engines/client";
-import * as RABBITMQ from "@/lib/agent/languages/rabbitread/engines/rabbitmq";
 import { RABBITREAD_PACK } from "@/lib/agent/languages/rabbitread/index";
-import * as S3API_CLIENT_OVERLAYS from "@/lib/agent/languages/s3api/engines/client";
-import * as S3 from "@/lib/agent/languages/s3api/engines/s3";
 import { S3API_PACK } from "@/lib/agent/languages/s3api/index";
-import * as FSQUERY_CLIENT_OVERLAYS from "@/lib/agent/languages/fsquery/engines/client";
-import * as FIRESTORE from "@/lib/agent/languages/fsquery/engines/firestore";
 import { FSQUERY_PACK } from "@/lib/agent/languages/fsquery/index";
-import * as SNMPGET_CLIENT_OVERLAYS from "@/lib/agent/languages/snmpget/engines/client";
-import * as SNMP from "@/lib/agent/languages/snmpget/engines/snmp";
 import { SNMPGET_PACK } from "@/lib/agent/languages/snmpget/index";
-import * as NETCONFRPC_CLIENT_OVERLAYS from "@/lib/agent/languages/netconfrpc/engines/client";
-import * as NETCONF from "@/lib/agent/languages/netconfrpc/engines/netconf";
 import { NETCONFRPC_PACK } from "@/lib/agent/languages/netconfrpc/index";
-import * as MODBUSREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/modbusread/engines/client";
-import * as MODBUS from "@/lib/agent/languages/modbusread/engines/modbus";
 import { MODBUSREAD_PACK } from "@/lib/agent/languages/modbusread/index";
-import * as PROMQL_CLIENT_OVERLAYS from "@/lib/agent/languages/promql/engines/client";
-import * as PROMETHEUS from "@/lib/agent/languages/promql/engines/prometheus";
 import { PROMQL_PACK } from "@/lib/agent/languages/promql/index";
-import * as OPCUAREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/opcuaread/engines/client";
-import * as OPCUA from "@/lib/agent/languages/opcuaread/engines/opcua";
 import { OPCUAREAD_PACK } from "@/lib/agent/languages/opcuaread/index";
-import * as MTCONNECTREAD_CLIENT_OVERLAYS from "@/lib/agent/languages/mtconnectread/engines/client";
-import * as MTCONNECT from "@/lib/agent/languages/mtconnectread/engines/mtconnect";
 import { MTCONNECTREAD_PACK } from "@/lib/agent/languages/mtconnectread/index";
-import * as KUBECTL_CLIENT_OVERLAYS from "@/lib/agent/languages/kubectl/engines/client";
-import * as KUBERNETES from "@/lib/agent/languages/kubectl/engines/kubernetes";
-import * as LIBREDBKV_CLIENT_OVERLAYS from "@/lib/agent/languages/libredbkv/engines/client";
-import * as LIBREDB from "@/lib/agent/languages/libredbkv/engines/libredb";
 import { KUBECTL_PACK } from "@/lib/agent/languages/kubectl/index";
 import { LIBREDBKV_PACK } from "@/lib/agent/languages/libredbkv/index";
-import * as MONGO_CLIENT_OVERLAYS from "@/lib/agent/languages/mongo/engines/client";
-import * as MONGODB from "@/lib/agent/languages/mongo/engines/mongodb";
 import { MONGO_PACK } from "@/lib/agent/languages/mongo/index";
 import { defineOverlay, dialectOnly, ENGINE_OVERRIDABLE_SERVER_MEMBERS } from "@/lib/agent/languages/overlay";
 import type { AgentEngineClientDialect, AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import { languageServerPack } from "@/lib/agent/languages/server";
-import * as CASSANDRA from "@/lib/agent/languages/sql/engines/cassandra";
-import * as CLICKHOUSE from "@/lib/agent/languages/sql/engines/clickhouse";
-import * as COUCHBASE from "@/lib/agent/languages/sql/engines/couchbase";
-import * as DRUID from "@/lib/agent/languages/sql/engines/druid";
-import * as TRINO from "@/lib/agent/languages/sql/engines/trino";
-import * as ELASTICSEARCH from "@/lib/agent/languages/sql/engines/elasticsearch";
-import * as INFLUXDB3 from "@/lib/agent/languages/sql/engines/influxdb3";
-import * as LIBSQL from "@/lib/agent/languages/sql/engines/libsql";
-import * as SQL_CLIENT_OVERLAYS from "@/lib/agent/languages/sql/engines/client";
-import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
-import * as MSSQL from "@/lib/agent/languages/sql/engines/mssql";
-import * as MYSQL from "@/lib/agent/languages/sql/engines/mysql";
-import * as DB2 from "@/lib/agent/languages/sql/engines/db2";
-import * as OPENSEARCH from "@/lib/agent/languages/sql/engines/opensearch";
-import * as ORACLE from "@/lib/agent/languages/sql/engines/oracle";
 import * as POSTGRES from "@/lib/agent/languages/sql/engines/postgres";
-import * as SQLITE from "@/lib/agent/languages/sql/engines/sqlite";
 import { SQL_PACK } from "@/lib/agent/languages/sql/index";
 import { ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { createDatabaseProvider, executionContextFor } from "@/lib/db/factory";
@@ -108,6 +53,7 @@ import {
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import {
   BUNDLED_CLIENT_PACKS,
   DECLARED_AGENT_LANGUAGES,
@@ -142,65 +88,32 @@ const CLIENT_DIALECT_MEMBERS: readonly (keyof AgentEngineClientDialect)[] = [
   "catalogCapture",
 ];
 
-const ENGINE_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-  "sql/engines/postgres": POSTGRES,
-  "sql/engines/sqlite": SQLITE,
-  "sql/engines/duckdb": DUCKDB,
-  "sql/engines/mssql": MSSQL,
-  "sql/engines/mysql": MYSQL,
-  "sql/engines/clickhouse": CLICKHOUSE,
-  "sql/engines/libsql": LIBSQL,
-  "sql/engines/influxdb3": INFLUXDB3,
-  "sql/engines/elasticsearch": ELASTICSEARCH,
-  "sql/engines/opensearch": OPENSEARCH,
-  "sql/engines/oracle": ORACLE,
-  "sql/engines/db2": DB2,
-  "sql/engines/cassandra": CASSANDRA,
-  "sql/engines/couchbase": COUCHBASE,
-  "sql/engines/druid": DRUID,
-  "sql/engines/trino": TRINO,
-  "sql/engines/client": SQL_CLIENT_OVERLAYS,
-  "mongo/engines/mongodb": MONGODB,
-  "mongo/engines/client": MONGO_CLIENT_OVERLAYS,
-  "kubectl/engines/kubernetes": KUBERNETES,
-  "kubectl/engines/client": KUBECTL_CLIENT_OVERLAYS,
-  "libredbkv/engines/libredb": LIBREDB,
-  "libredbkv/engines/client": LIBREDBKV_CLIENT_OVERLAYS,
-  "influxql/engines/influxdb": INFLUXDB,
-  "influxql/engines/client": INFLUXQL_CLIENT_OVERLAYS,
-  "weaviateapi/engines/weaviate": WEAVIATE,
-  "weaviateapi/engines/client": WEAVIATEAPI_CLIENT_OVERLAYS,
-  "qdrantapi/engines/qdrant": QDRANT,
-  "qdrantapi/engines/client": QDRANTAPI_CLIENT_OVERLAYS,
-  "cypher/engines/neo4j": NEO4J,
-  "cypher/engines/client": CYPHER_CLIENT_OVERLAYS,
-  "milvusrpc/engines/milvus": MILVUS,
-  "milvusrpc/engines/client": MILVUSRPC_CLIENT_OVERLAYS,
-  "rediscli/engines/redis": REDIS,
-  "rediscli/engines/client": REDISCLI_CLIENT_OVERLAYS,
-  "etcdctl/engines/etcd": ETCD,
-  "etcdctl/engines/client": ETCDCTL_CLIENT_OVERLAYS,
-  "oxiacli/engines/oxia": OXIA,
-  "oxiacli/engines/client": OXIACLI_CLIENT_OVERLAYS,
-  "rabbitread/engines/rabbitmq": RABBITMQ,
-  "rabbitread/engines/client": RABBITREAD_CLIENT_OVERLAYS,
-  "s3api/engines/s3": S3,
-  "s3api/engines/client": S3API_CLIENT_OVERLAYS,
-  "fsquery/engines/firestore": FIRESTORE,
-  "fsquery/engines/client": FSQUERY_CLIENT_OVERLAYS,
-  "snmpget/engines/snmp": SNMP,
-  "snmpget/engines/client": SNMPGET_CLIENT_OVERLAYS,
-  "netconfrpc/engines/netconf": NETCONF,
-  "netconfrpc/engines/client": NETCONFRPC_CLIENT_OVERLAYS,
-  "modbusread/engines/modbus": MODBUS,
-  "modbusread/engines/client": MODBUSREAD_CLIENT_OVERLAYS,
-  "promql/engines/prometheus": PROMETHEUS,
-  "promql/engines/client": PROMQL_CLIENT_OVERLAYS,
-  "opcuaread/engines/opcua": OPCUA,
-  "opcuaread/engines/client": OPCUAREAD_CLIENT_OVERLAYS,
-  "mtconnectread/engines/mtconnect": MTCONNECT,
-  "mtconnectread/engines/client": MTCONNECTREAD_CLIENT_OVERLAYS,
-};
+/** Studio's statement language modules, each with its engine overlay modules under its `engines/` directory. */
+const LANGUAGES = path.resolve(import.meta.dir, "../../../../src/lib/agent/languages");
+
+/** An overlay module's source exports a server or client overlay by name; a helper beside it (a DDL reader) does not. */
+const EXPORTS_AN_OVERLAY = /^export const \w+_(SERVER|CLIENT)_OVERLAY\b/m;
+
+/**
+ * Every engine overlay module the tree holds, keyed `<language>/engines/<module>`: each module under
+ * src/lib/agent/languages/<language>/engines/ whose source exports an overlay, read from the directory and imported
+ * when this file loads, so a module that leaves the tree with its engine leaves this map with it.
+ */
+const ENGINE_MODULES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.fromEntries(
+  await Promise.all(
+    readdirSync(LANGUAGES, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(path.join(LANGUAGES, entry.name, "engines")))
+      .flatMap(({ name: language }) =>
+        readdirSync(path.join(LANGUAGES, language, "engines"))
+          .filter((file) => file.endsWith(".ts"))
+          .filter((file) =>
+            EXPORTS_AN_OVERLAY.test(readFileSync(path.join(LANGUAGES, language, "engines", file), "utf8")),
+          )
+          .map((file) => `${language}/engines/${file.slice(0, -".ts".length)}`),
+      )
+      .map(async (module) => [module, await import(pathToFileURL(path.join(LANGUAGES, `${module}.ts`)).href)] as const),
+  ),
+);
 
 /** Every overlay an engine module exports, named `<module>#<export>`. */
 const exportedOverlays = (): readonly (readonly [string, object])[] =>
@@ -215,62 +128,16 @@ const without = (facet: object, key: string): Record<string, unknown> =>
 
 describe("the engine registry", () => {
   test("holds the engines that speak a statement language, in catalog order", () => {
-    expect(ENGINES).toEqual([
-      "cassandra",
-      "clickhouse",
-      "couchbase",
-      "db2",
-      "druid",
-      "duckdb",
-      "elasticsearch",
-      "etcd",
-      "firestore",
-      "influxdb",
-      "influxdb3",
-      "kubernetes",
-      "libredb",
-      "libsql",
-      "milvus",
-      "modbus",
-      "mongodb",
-      "mssql",
-      "mtconnect",
-      "mysql",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "opensearch",
-      "oracle",
-      "oxia",
-      "postgres",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "sqlite",
-      "trino",
-      "weaviate",
-    ]);
-    expect(SQL_ENGINES).toEqual([
-      "cassandra",
-      "clickhouse",
-      "couchbase",
-      "db2",
-      "druid",
-      "duckdb",
-      "elasticsearch",
-      "influxdb3",
-      "libsql",
-      "mssql",
-      "mysql",
-      "opensearch",
-      "oracle",
-      "postgres",
-      "sqlite",
-      "trino",
-    ]);
+    // Vacuity over every shipped engine's grants: some speak a language and some none, and some speak SQL.
+    const speaking = shippedEngines().filter(({ grants }) => grants.statementLanguage !== null);
+    expect(speaking.length).toBeGreaterThan(0);
+    expect(speaking.length).toBeLessThan(shippedEngines().length);
+    expect(speaking.filter(({ grants }) => grants.statementLanguage === "sql").length).toBeGreaterThan(0);
+    const legacy = speaking.filter(({ layout }) => layout === "legacy");
+    expect<readonly string[]>(ENGINES).toEqual(legacy.map(({ id }) => id));
+    expect<readonly string[]>(SQL_ENGINES).toEqual(
+      legacy.filter(({ grants }) => grants.statementLanguage === "sql").map(({ id }) => id),
+    );
   });
 
   test.each(ALL_TYPES)("%s has a client pack exactly when it speaks a language, over that language's facet", (type) => {
@@ -307,7 +174,10 @@ describe("the engine registry", () => {
 
   test("every engine module's server overlay holds a dialect and overridable members, its client one a dialect alone (ruling 2)", () => {
     const exported = exportedOverlays();
-    expect(exported).toHaveLength(72);
+    // Each engine's module exports its server overlay and its language's client module its client overlay.
+    const engineModules = Object.keys(ENGINE_MODULES).filter((module) => !module.endsWith("/client"));
+    expect(engineModules.length).toBeGreaterThan(0);
+    expect(exported).toHaveLength(2 * engineModules.length);
     // The one other export is the PostgreSQL retry's rewrite, which its tests call directly.
     expect(
       Object.entries(ENGINE_MODULES)
@@ -369,9 +239,13 @@ describe("the engine packs", () => {
     const declaredEngines = ENGINES.filter((type) =>
       DECLARED_AGENT_LANGUAGES.some(({ id }) => id === statementLanguage[type]),
     );
-    // A census pin: no shipped engine is granted a language declared as data since MQTT moved into its provider
-    // package; the loop holds the rule for each one that is.
-    expect(declaredEngines).toEqual([]);
+    // The engines whose declaration or manifest states its language as data, over every shipped engine: the legacy ones
+    // granted such a language are exactly the union's legacy part, and the loop holds the rule for each of them.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(declaredEngines).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     for (const type of declaredEngines) {
       const declared = shippedDeclaredLanguage(statementLanguage[type] as string);
       expect(existsSync(path.join(import.meta.dir, "../../../../src/lib/agent/languages", declared))).toBe(false);

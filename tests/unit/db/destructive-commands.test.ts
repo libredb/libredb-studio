@@ -50,6 +50,7 @@ import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../helpers/out
 import { installStandInVocabulary, STAND_IN_TYPE } from "../../helpers/stand-in-vocabulary";
 import { statementLanguageFamilyDirectory } from "../../helpers/statement-language-family";
 import { legacyStatementLanguageTable } from "../../helpers/legacy-register";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -381,26 +382,14 @@ describe("a code row's named operations (rowNamesAsked)", () => {
 describe("a code row deciding alone (rowDecidesAlone)", () => {
   // The rows the gate reads without its SQL keyword test in front. MongoDB and Redis keep that
   // test as a backstop; a type with no row is read by the SQL half entirely.
-  test("is true for prometheus, etcd, neo4j, milvus, qdrant, weaviate, influxdb, oxia, s3, kubernetes, firestore, rabbitmq, opcua, mtconnect and modbus and for no other type", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "snmp",
-      "weaviate",
-    ]);
+  test("is true exactly for the legacy engines whose register row grants decidesAlone", () => {
+    // Vacuity over every shipped engine's grants: some rows decide alone, and not every one.
+    const granted = shippedEngines().filter(({ grants }) => grants.decidesAlone);
+    expect(granted.length).toBeGreaterThan(0);
+    expect(granted.length).toBeLessThan(shippedEngines().length);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => rowDecides(type))).toEqual(
+      granted.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
   });
 
   test("is false with no type at all", () => {
@@ -475,28 +464,18 @@ function rowsNotFromARowModule(source: ts.SourceFile): string[] {
 }
 
 describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
-  test("carries a row for exactly the nineteen types whose text is not SQL and whose language is a module of Studio's", () => {
-    expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mongodb",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "weaviate",
-    ]);
+  test("carries a row for exactly the legacy types whose text is not SQL and whose language is a module of Studio's", () => {
+    // A language is a module of Studio's where the declaration states no statement language data.
+    const moduleLanguage = shippedEngines().filter(
+      ({ declaration }) => declaration.sqlText?.readsSqlText !== true && declaration.statementLanguageData === null,
+    );
+    expect(moduleLanguage.length).toBeGreaterThan(0);
+    expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
+      moduleLanguage
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
   });
 
   test("names no Neo4j operation, because the provider sends no write to name", () => {
@@ -511,9 +490,13 @@ describe("NON_SQL_DESTRUCTIVE_VOCABULARY", () => {
     const notSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type));
     expect(SHIPPED_DATABASE_TYPES.filter((type) => typeStatementLanguageRow(type) !== null)).toEqual(notSql);
     // The code table holds the rest: a type whose declaration states its language as data has its row compiled from
-    // it, and none here. No bundled declaration states one since MQTT moved into its provider package.
+    // it, and none here. The legacy types stating one are the union's legacy part of the engines that state one.
     const declared = notSql.filter((type) => BUNDLED_STATEMENT_LANGUAGE_DATA[type] !== null);
-    expect(declared).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(declared).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     expect(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).sort()).toEqual(
       notSql.filter((type) => !declared.includes(type)).sort(),
     );
@@ -651,24 +634,16 @@ describe("vocabularySendsToModel", () => {
 
   // What the dialog did for every engine before the field existed, but for etcd, whose row keeps its statements,
   // values included, on this deployment (#1089 E10).
-  test("keeps etcd's, Milvus's, Qdrant's, Weaviate's, InfluxDB's, Oxia's, S3's, Kubernetes's, Firestore's, RabbitMQ's, OPC UA's, MTConnect's, Modbus's and SNMP's statements from the AI analysis, and no other shipped type's", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual([
-      "etcd",
-      "firestore",
-      "influxdb",
-      "kubernetes",
-      "milvus",
-      "modbus",
-      "mtconnect",
-      "netconf",
-      "opcua",
-      "oxia",
-      "qdrant",
-      "rabbitmq",
-      "s3",
-      "snmp",
-      "weaviate",
-    ]);
+  test("keeps a shipped type's statements from the AI analysis exactly where its row declares safetyAnalysis: false", () => {
+    const keeping = Object.entries(NON_SQL_DESTRUCTIVE_VOCABULARY)
+      .filter(([, row]) => row?.safetyAnalysis === false)
+      .map(([type]) => type);
+    // Vacuity: some rows keep their statements, and not every row does.
+    expect(keeping.length).toBeGreaterThan(0);
+    expect(keeping.length).toBeLessThan(Object.keys(NON_SQL_DESTRUCTIVE_VOCABULARY).length);
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !vocabularySendsToModel(type))).toEqual(
+      SHIPPED_DATABASE_TYPES.filter((type) => keeping.includes(type)),
+    );
   });
 
   test("sends with no type at all", () => {

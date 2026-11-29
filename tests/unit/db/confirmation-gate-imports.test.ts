@@ -24,6 +24,7 @@ import { ACME_LANGUAGE_DATA } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { providerTriad } from "../../helpers/provider-layout";
 import { valueImportClosure } from "../../helpers/value-import-closure";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.join(import.meta.dir, "..", "..", "..");
 
@@ -121,10 +122,21 @@ function declaredLanguageModules(closure: readonly string[], declared: readonly 
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
     const declared = declaredLanguages();
-    // No committed declaration states its language as data since MQTT moved into its provider package; every such
-    // language is a provider package's, so the walk below holds that the gate imports no module of any package's.
+    // Every language a shipped engine's declaration or manifest states as data, the committed declarations' exactly the
+    // legacy engines' part of them; the walk below holds that the gate imports no module of any of them.
     expect(declared.length).toBeGreaterThan(0);
-    expect(declared.filter(({ packageDirectory }) => packageDirectory === undefined)).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(
+      declared
+        .filter(({ packageDirectory }) => packageDirectory === undefined)
+        .map(({ engine }) => engine)
+        .sort(),
+    ).toEqual(
+      stating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 

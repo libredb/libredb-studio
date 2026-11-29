@@ -16,6 +16,7 @@ import type { DatabaseType } from "@/lib/types";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 import { REPOSITORY_ROOT } from "../../helpers/planted-package";
 import { providerTriad, providerTriadViolations } from "../../helpers/provider-layout";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * The engine ids every provider package of the repository declares in its manifest, in directory order. Each is read
@@ -93,9 +94,13 @@ test("a type-id whose statement language is declared as data has no agent leg fi
       readFileSync(path.join(REPOSITORY_ROOT, "src", "lib", "db", "engine-declarations", `${type}.json`), "utf8"),
     ).statementLanguageData;
 
-  // A census pin: no bundled declaration states its language as data, since every engine that does is served from its
-  // provider package, whose manifest states it.
-  expect(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual([]);
+  // The bundled declarations stating their language as data are the legacy part of the shipped engines whose
+  // declaration or manifest states it.
+  const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+  expect(stating.length).toBeGreaterThan(0);
+  expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(
+    stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+  );
   // Redis's rediscli is still a module of Studio's: its overlay and its language's client overlays stay.
   expect(declared("redis")).toBeNull();
   const redis = providerTriad(REPOSITORY_ROOT, "redis").agent;

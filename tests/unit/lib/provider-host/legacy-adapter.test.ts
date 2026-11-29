@@ -39,6 +39,7 @@ import {
 import { LEGACY_ENGINES, LEGACY_OFFERS } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
 import { legacyAgentCredentialTable, legacyRegisterTable } from "../../../helpers/legacy-register";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const DECLARATIONS = path.join(ROOT, "src/lib/db/engine-declarations");
@@ -171,7 +172,7 @@ function unfrozen(value: unknown, at = "$"): string[] {
 
 describe("the legacy adapter's records", () => {
   test("each legacy record's catalog entry, connection tables and field rules equal the package projection of its committed declaration", () => {
-    expect(declarations).toHaveLength(40);
+    expect(declarations).toHaveLength(legacyEngineIds().length);
     for (const declaration of declarations) {
       const { id } = declaration;
       const engine = legacyRecord(id);

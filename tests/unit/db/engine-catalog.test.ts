@@ -106,6 +106,7 @@ import {
   projectSqlText,
   projectSqlWriting,
   projectStatementLanguageData,
+  QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { typeIdRow } from "@/lib/db/type-id";
 import { type BundledTabType, DIALECT_EDITORS, type DialectEditor } from "@/lib/editor/dialect-editors";
@@ -117,6 +118,7 @@ import {
   rawManifest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const SCRIPT = path.join(ROOT, "scripts/generate-engine-catalog.ts");
@@ -1452,13 +1454,29 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     expect(committed).toBe(renderQueryEditorFacts(facts));
     expect<unknown>(BUNDLED_QUERY_DIALECTS).toEqual(facts.queryDialects);
     expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toEqual(Object.keys(facts.queryDialects));
-    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(16);
+    // Each count is the distinct editor members the legacy declarations state, read from their JSON.
+    const editors = shippedEngines()
+      .filter(({ layout }) => layout === "legacy")
+      .map(({ declaration }) => declaration.editor);
+    const distinct = (values: readonly string[]): number => new Set(values).size;
+    const dialects = distinct(editors.flatMap(({ dialect }) => (dialect === null ? [] : [dialect.name])));
+    expect(dialects).toBeGreaterThan(0);
+    expect(Object.keys(BUNDLED_QUERY_DIALECTS)).toHaveLength(dialects);
     expect<unknown>(BUNDLED_DIALECT_EDITORS).toEqual(facts.dialectEditors);
     expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toEqual(Object.keys(facts.dialectEditors));
-    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(21);
+    expect(Object.keys(BUNDLED_DIALECT_EDITORS)).toHaveLength(
+      distinct(
+        editors.map(
+          ({ dialect, language }) =>
+            dialect?.name ?? QUERY_LANGUAGE_TAB_TYPES[language.queryLanguage as keyof typeof QUERY_LANGUAGE_TAB_TYPES],
+        ),
+      ),
+    );
     expect<unknown>(BUNDLED_EDITOR_LANGUAGES).toEqual(facts.editorLanguages);
     expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toEqual(Object.keys(facts.editorLanguages));
-    expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toHaveLength(16);
+    expect(Object.keys(BUNDLED_EDITOR_LANGUAGES)).toHaveLength(
+      distinct(editors.map(({ language }) => language.monacoId)),
+    );
     expect(committed).toContain("bun run engines:generate");
     expect([...committed.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual([
       "BUNDLED_QUERY_DIALECTS",
@@ -1656,9 +1674,13 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     // A record total over the type ids, null for every engine that states none.
     expect(Object.keys(BUNDLED_STATEMENT_LANGUAGE_DATA)).toEqual([...SHIPPED_DATABASE_TYPES]);
     const stating = Object.entries(BUNDLED_STATEMENT_LANGUAGE_DATA).filter(([, entry]) => entry !== null);
-    // A census pin: no bundled declaration states statement language data, since every engine that does is served from
-    // its provider package, whose manifest states it; the rows below hold each declaration that states it.
-    expect(stating.map(([id]) => id)).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the
+    // projection holds exactly the legacy ones, and the rows below hold each declaration that states it.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect(stating.map(([id]) => id)).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     // Each row is its declaration's member as the file states it, in its own member order.
     for (const [id, entry] of stating) {
       const stated = JSON.parse(readFileSync(path.join(DIRECTORY, `${id}.json`), "utf8")).statementLanguageData;

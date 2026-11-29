@@ -4,6 +4,7 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import type { EditableEngine } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
 
 /** A declaration edit that names the engine `displayName`, and places it `location` when one is given. */
@@ -76,8 +77,12 @@ describe("inPickerOrder", () => {
     expect(ordered[0]?.client.displayName).toBe("Apache Cassandra");
     expect(ordered.at(-1)?.id).toBe("libredb");
     const locations = ordered.map((engine) => engine.client.location);
-    expect(locations.filter((location) => location === "external")).toHaveLength(39);
-    expect(locations.slice(39)).toEqual(["embedded"]);
+    const legacyExternal = shippedEngines().filter(
+      ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
+    ).length;
+    expect(legacyExternal).toBeGreaterThan(0);
+    expect(locations.filter((location) => location === "external")).toHaveLength(legacyExternal);
+    expect(locations.slice(legacyExternal)).toEqual(["embedded"]);
   });
 
   test("the order loads nothing", () => {

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
+import path from "node:path";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentModuleLanguageId,
@@ -33,6 +35,7 @@ import { LANGUAGE_READING_REFUSAL_TEXT } from "@/lib/agent/languages/refusals";
 import { LANGUAGE_GOAL_RULES } from "@/lib/agent/languages/verifiers";
 import { READING_REFUSAL_TEXT, UNAVAILABLE_TEXT } from "@/lib/agent/tool-contracts";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { AGENT_TOOL_DEFINITIONS, type AgentToolUnavailableCode, agentToolDefinition } from "@/lib/agent/tools";
 import { OPERATIONS_VARIANT, READ_CLASS_TOOLS } from "@/lib/agent/workflow-tool-sets";
 import type { AgentArtifactReference, AgentReadingDenyCode, AgentRunEvent } from "@/lib/agent/types";
@@ -153,6 +156,18 @@ const MODULE_LANGUAGE_IDS: Readonly<Record<AgentModuleLanguageId, true>> = {
   opcuaread: true,
   mtconnectread: true,
 };
+
+describe("the module language ids", () => {
+  test("are the statement language modules the tree holds, one directory each under src/lib/agent/languages/", () => {
+    const modules = readdirSync(path.resolve(import.meta.dir, "../../../../src/lib/agent/languages"), {
+      withFileTypes: true,
+    })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines")
+      .map(({ name }) => name);
+    expect(modules.length).toBeGreaterThan(0);
+    expect(Object.keys(MODULE_LANGUAGE_IDS).sort()).toEqual(modules.sort());
+  });
+});
 
 /** Every language id: the module languages, then each language a shipped declaration states as data. */
 const LANGUAGE_IDS: Readonly<Record<string, true>> = {
@@ -282,29 +297,7 @@ describe("the language packs", () => {
   );
 
   test("the arms projection holds every language, in the order the packs are declared", () => {
-    expect(Object.keys(languageToolArms())).toEqual([
-      "sql",
-      "kubectl",
-      "mongo",
-      "libredbkv",
-      "influxql",
-      "weaviateapi",
-      "qdrantapi",
-      "cypher",
-      "milvusrpc",
-      "rediscli",
-      "etcdctl",
-      "oxiacli",
-      "rabbitread",
-      "s3api",
-      "fsquery",
-      "snmpget",
-      "netconfrpc",
-      "modbusread",
-      "promql",
-      "opcuaread",
-      "mtconnectread",
-    ]);
+    expect(Object.keys(languageToolArms())).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     expect(Object.isFrozen(languageToolArms())).toBe(true);
   });
 
@@ -442,29 +435,7 @@ describe("the prompt tables the packs hold", () => {
   });
 
   test("the workflow rules projection holds each pack's own frozen record, in the order the packs are declared", () => {
-    expect(Object.keys(workflowToolRules())).toEqual([
-      "sql",
-      "kubectl",
-      "mongo",
-      "libredbkv",
-      "influxql",
-      "weaviateapi",
-      "qdrantapi",
-      "cypher",
-      "milvusrpc",
-      "rediscli",
-      "etcdctl",
-      "oxiacli",
-      "rabbitread",
-      "s3api",
-      "fsquery",
-      "snmpget",
-      "netconfrpc",
-      "modbusread",
-      "promql",
-      "opcuaread",
-      "mtconnectread",
-    ]);
+    expect(Object.keys(workflowToolRules())).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     expect(Object.isFrozen(workflowToolRules())).toBe(true);
     for (const id of ids) {
       expect(workflowToolRules()[id]).toBe(languageServerPack(id).workflowToolRules);
@@ -558,29 +529,7 @@ describe("the client packs", () => {
   test("each projection is frozen and keyed by every language, in the order the packs are declared", () => {
     for (const projection of [AGENT_LANGUAGE_COPY, AGENT_PLAN_ESTIMATE_OPERATION, AGENT_WORKFLOW_VARIANTS]) {
       expect(Object.isFrozen(projection)).toBe(true);
-      expect(Object.keys(projection)).toEqual([
-        "sql",
-        "kubectl",
-        "mongo",
-        "libredbkv",
-        "influxql",
-        "weaviateapi",
-        "qdrantapi",
-        "cypher",
-        "milvusrpc",
-        "rediscli",
-        "etcdctl",
-        "oxiacli",
-        "rabbitread",
-        "s3api",
-        "fsquery",
-        "snmpget",
-        "netconfrpc",
-        "modbusread",
-        "promql",
-        "opcuaread",
-        "mtconnectread",
-      ]);
+      expect(Object.keys(projection)).toEqual(Object.keys(MODULE_LANGUAGE_IDS));
     }
   });
 
@@ -632,9 +581,13 @@ describe("the client packs", () => {
       const data = BUNDLED_STATEMENT_LANGUAGE_DATA[type];
       return data?.agent ? [{ type, name: data.name }] : [];
     });
-    // A census pin: no bundled declaration states agent data since MQTT moved into its provider package; the loop holds
-    // the rule for each one that does.
-    expect(declaring).toEqual([]);
+    // The engines whose declaration or manifest states agent data for its language, over every shipped engine: the
+    // legacy ones are exactly the union's legacy part, and the loop holds the rule for each of them.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
+    expect(stating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(declaring.map(({ type }) => type)).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     for (const { type, name } of declaring) {
       expect({ type, granted: grantedAgentStatementLanguage(legacyAgentEngine(type), BUNDLED_CLIENT_PACKS) }).toEqual({
         type,

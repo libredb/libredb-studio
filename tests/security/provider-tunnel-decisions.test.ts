@@ -52,6 +52,7 @@ import { legacyRegisterTable } from "../helpers/legacy-register";
 import { withEgressFlag } from "../helpers/egress-flag";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import { shippedEngines } from "../helpers/shipped-engines";
 
 /** Every call the factory made into the stood-in tunnel pool, and every close of a package's session, in order. */
 const events: string[] = [];
@@ -93,18 +94,10 @@ const NOT_OPENED =
 const FAR_END_WITHOUT_TUNNEL =
   "A tunnel's far end was handed over for a connection whose SSH tunnel is not on, so no provider was built.";
 
-const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "rabbitmq",
-  "bigquery",
-  "snowflake",
-  "firestore",
-  "snmp",
-  "cassandra",
-  "couchbase",
-  "sqlite",
-  "duckdb",
-  "libredb",
-];
+/** The legacy engines whose declaration offers no SSH tunnel, read from the committed JSON. */
+const REFUSED_ENGINES: readonly DatabaseType[] = shippedEngines()
+  .filter(({ layout, declaration }) => layout === "legacy" && !declaration.connection.sshTunnel.offered)
+  .map(({ id }) => id as DatabaseType);
 
 let listener: Server;
 let listenerPort = 0;
@@ -194,7 +187,7 @@ describe("no provider dials past an SSH tunnel it was not given (FND-2 slice 5)"
     expect((await buildRefusal(absent)).message).toBe(FAR_END_WITHOUT_TUNNEL);
   });
 
-  test("the census refuses the engines the row refuses, written out here", () => {
+  test("the census refuses the engines the row refuses, the legacy declarations that offer no tunnel", () => {
     expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null).sort()).toEqual(
       [...REFUSED_ENGINES].sort(),
     );

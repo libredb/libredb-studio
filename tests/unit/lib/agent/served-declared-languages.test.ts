@@ -65,6 +65,7 @@ import {
   DECLARED_AGENT_LANGUAGES,
   languageClientPack,
 } from "../../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const ACME = "acmeread" as AgentDeclaredLanguageId;
@@ -223,9 +224,15 @@ describe("the server's declared language registries", () => {
       expect(Object.keys(languageToolArms())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
       expect(Object.keys(agentLanguageMcpFacets())).toEqual(Object.keys(AGENT_LANGUAGE_COPY));
     };
-    // A census pin: no bundled agent language is stated as data since MQTT moved into its provider package; the census
-    // holds the rule for each one that is.
-    expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual([]);
+    // The bundled agent languages stated as data are the legacy part of the languages every shipped engine's declaration
+    // or manifest states with an agent part; the census holds the rule for each of them.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
+      stated.filter(({ layout }) => layout === "legacy").map(({ name }) => name),
+    );
     census();
     installServerCatalog(composeServerCatalog([], [], STUDIO_GRANT_REGISTER));
     census();

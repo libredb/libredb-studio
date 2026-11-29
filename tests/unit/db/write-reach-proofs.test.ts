@@ -8,6 +8,7 @@ import type { WriteProof } from "@/lib/db/types";
 import { WRITE_PATHS } from "@/lib/db/write-reach";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * Every gate and proof a provider's `writeReach` names is a real export, so renaming or deleting the symbol breaks
@@ -49,8 +50,17 @@ const NAMED = await namedProofs();
 
 describe("every write-reach gate and proof names a real export", () => {
   test("the census found a proof or a gate on every non-open engine", () => {
-    // Sixteen editor proofs, etcd's three gates, and Milvus's route-table proof and maintenance gate.
-    expect(NAMED).toHaveLength(21);
+    // The providers name exactly the gates and proofs the legacy declarations' write paths state, read from their JSON.
+    const declared = shippedEngines()
+      .filter(({ layout }) => layout === "legacy")
+      .flatMap(({ declaration }) =>
+        WRITE_PATHS.filter((path) => {
+          const evidence = declaration.safeguards.writePaths[path];
+          return evidence.reach === "gated" || (evidence.reach === "absent" && evidence.proof !== null);
+        }),
+      );
+    expect(declared.length).toBeGreaterThan(0);
+    expect(NAMED).toHaveLength(declared.length);
   });
 
   test.each(NAMED.map((entry) => [`${entry.type} ${entry.path}`, entry] as const))(

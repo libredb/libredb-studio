@@ -111,6 +111,7 @@ import {
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -456,10 +457,10 @@ describe("the accessor", () => {
 });
 
 describe("one engine record for every engine", () => {
-  test("with nothing installed, serverEngine answers a served record for each of the 40 declared ids, each with the legacy identity @libredb/studio at the root package.json's version", () => {
+  test("with nothing installed, serverEngine answers a served record for each declared id, each with the legacy identity @libredb/studio at the root package.json's version", () => {
     expect(serverCatalogInstalled()).toBe(false);
     const ids = declaredIds();
-    expect(ids).toHaveLength(40);
+    expect(ids).toHaveLength(legacyEngineIds().length);
     const version = rootVersion();
     for (const id of ids) {
       const engine = servedRecord(id);
@@ -519,14 +520,17 @@ describe("one engine record for every engine", () => {
   });
 
   test("every record carries the statement language data its declaration states, by reference: a legacy engine's projected data, a package's admitted data, null where none is stated", () => {
-    let stating = 0;
+    // The engines whose declaration or manifest states statement language data, over every shipped engine.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    const legacyStating: string[] = [];
     for (const [id, engine] of LEGACY_ENGINES) {
       const projected = typeIdRow(BUNDLED_STATEMENT_LANGUAGE_DATA, id);
       expect([id, engine.statementLanguageData === projected]).toEqual([id, true]);
-      if (projected !== null) stating += 1;
+      if (projected !== null) legacyStating.push(id);
     }
-    // No legacy engine states data since MQTT moved into its provider package.
-    expect(stating).toBe(0);
+    // The legacy records state data exactly where the shipped list's legacy declarations do.
+    expect(legacyStating).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
 
     const declaring = admittedManifest("acmedatarecord", (engine) => withStatementLanguageData(engine));
     const silent = admittedManifest("acmenodatarecord");
@@ -1780,9 +1784,15 @@ describe("the set rules", () => {
     const bundledTools = [...LEGACY_ENGINES.values()].flatMap(
       (record) => record.statementLanguageData?.agent?.mcp?.tool ?? [],
     );
-    // A census pin: no bundled declaration states a language as data since MQTT moved into its provider package; the
-    // loop holds the rule for each one that does.
-    expect(bundledTools).toEqual([]);
+    // The MCP tools every shipped engine's declared language states, over the union, so the pin does not change when an
+    // engine moves; the legacy records state exactly the legacy declarations' tools, and the loop holds the rule for
+    // each of them.
+    const shippedTools = shippedEngines().flatMap(({ layout, declaration }) => {
+      const tool = declaration.statementLanguageData?.agent?.mcp?.tool;
+      return tool === undefined ? [] : [{ layout, tool }];
+    });
+    expect(shippedTools.length).toBeGreaterThan(0);
+    expect(bundledTools).toEqual(shippedTools.filter(({ layout }) => layout === "legacy").map(({ tool }) => tool));
     for (const bundled of bundledTools) {
       const claimant = languagePackage("acme-bundled", "acmebundled", acmereadData(generatedLanguage(), bundled));
       expect(named([claimant.pkg, quiet.pkg], registerOf([claimant.row, quiet.row])), bundled).toEqual([

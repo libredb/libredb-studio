@@ -29,6 +29,7 @@ import { grammarFromFacts } from "@/lib/db/sql-grammar";
 import type { GrammarFacts, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import { ACME_LANGUAGE_DATA, admittedManifest } from "../../helpers/package-catalog";
 import { READER_ENROLLMENTS } from "../../helpers/declared-language-census";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The engine whose reading the gate is handed, by its id: no engine Studio ships, so no type is ever read for it. */
 const ENGINE = "acmerow";
@@ -250,9 +251,13 @@ describe("a statement language row's readers", () => {
         readFileSync(path.resolve(import.meta.dir, `../../../src/lib/db/engine-declarations/${type}.json`), "utf8"),
       ).statementLanguageData as StatementLanguageData;
     const stating = SHIPPED_DATABASE_TYPES.filter((type) => declaredData(type) !== null);
-    // A census pin: no legacy engine's declaration states statement language data since MQTT moved into its provider
-    // package; the loop holds the rule for each one that does.
-    expect(stating).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the legacy
+    // declarations read here state exactly the union's legacy part, and the loop holds the rule for each of them.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(stating).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
 
     let ran = 0;
     for (const type of stating) {

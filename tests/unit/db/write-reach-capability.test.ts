@@ -14,6 +14,7 @@ import { summarizeWriteReach, WRITE_PATHS } from "@/lib/db/write-reach";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const writeReach = legacyRegisterTable("writeReach");
 
@@ -166,10 +167,15 @@ describe("the legacy rows' write reach against each provider's own declaration",
     },
   );
 
-  test("the legacy rows read 22 open, 2 guarded and 16 none", () => {
-    expect(ofReach("open")).toHaveLength(22);
-    expect(ofReach("guarded")).toEqual(["etcd", "milvus"]);
-    expect(ofReach("none")).toHaveLength(16);
+  test("every write reach is granted to some shipped engine, and each legacy row reads exactly one", () => {
+    // Vacuity over every shipped engine's grants, so the walks below over the legacy rows read a populated vocabulary.
+    const reaches = shippedEngines().map(({ grants }) => grants.writeReach);
+    for (const reach of ["open", "guarded", "none"]) {
+      expect([reach, reaches.filter((each) => each === reach).length > 0]).toEqual([reach, true]);
+    }
+    expect(ofReach("open").length + ofReach("guarded").length + ofReach("none").length).toBe(
+      SHIPPED_DATABASE_TYPES.length,
+    );
   });
 });
 

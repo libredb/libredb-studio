@@ -20,7 +20,7 @@
  * `bun run chart:bump` actually produces — CI catches it, and this is the local guard.
  */
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { operatorCopyViolations } from "../../scripts/sync-chart-version.mjs";
 import { namedList } from "@/lib/agent/engine-support";
@@ -36,6 +36,8 @@ import { AGENT_PRINCIPAL_STATEMENTS } from "@/lib/db/providers/sql/oracle/agent-
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
+import { providerDirectoryFiles } from "../helpers/provider-directory-map";
+import { providerTriad } from "../helpers/provider-layout";
 import { publishedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { publishedExternalEngines, publishedPackageAgentLanguages } from "../helpers/published-engines";
@@ -427,49 +429,31 @@ describe("the chart says the zero-config durable backend is single-instance", ()
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order: the list. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
 
+/** A provider module that defines the `queryReadOnly` method, read from its source. */
+const DEFINES_QUERY_READ_ONLY = /^\s+(public\s+)?(override\s+)?(async\s+)?queryReadOnly\s*\(/m;
+
 /**
- * The provider file that implements each listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
- * paragraph. Keyed by the list, and a test holds its keys to it, so an engine granted agent execution
- * fails until its provider is named here and linked there.
+ * The provider files that implement a listed engine's `queryReadOnly`, which `docs/AGENT.md` links in its engine
+ * paragraph, read from the tree: the files of the engine's provider code (`providerTriad`), a directory's files narrowed
+ * to the engine's own and the shared ones where two type-ids share it (`providerDirectoryFiles`), that define the method.
  */
-const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = {
-  postgres: "src/lib/db/providers/sql/postgres.ts",
-  sqlite: "src/lib/db/providers/sql/sqlite.ts",
-  duckdb: "src/lib/db/providers/sql/duckdb/index.ts",
-  mssql: "src/lib/db/providers/sql/mssql.ts",
-  mysql: "src/lib/db/providers/sql/mysql.ts",
-  kubernetes: "src/lib/db/providers/platform/kubernetes/index.ts",
-  mongodb: "src/lib/db/providers/document/mongodb/index.ts",
-  clickhouse: "src/lib/db/providers/sql/clickhouse/index.ts",
-  libsql: "src/lib/db/providers/sql/libsql/index.ts",
-  influxdb3: "src/lib/db/providers/timeseries/influxdb/sql-provider.ts",
-  elasticsearch: "src/lib/db/providers/sql/search/index.ts",
-  opensearch: "src/lib/db/providers/sql/search/index.ts",
-  oracle: "src/lib/db/providers/sql/oracle/index.ts",
-  db2: "src/lib/db/providers/sql/db2/index.ts",
-  cassandra: "src/lib/db/providers/sql/cassandra/index.ts",
-  couchbase: "src/lib/db/providers/document/couchbase/index.ts",
-  druid: "src/lib/db/providers/sql/druid/index.ts",
-  libredb: "src/lib/db/providers/embedded/libredb.ts",
-  influxdb: "src/lib/db/providers/timeseries/influxdb/influxql-provider.ts",
-  weaviate: "src/lib/db/providers/vector/weaviate/index.ts",
-  qdrant: "src/lib/db/providers/vector/qdrant/index.ts",
-  neo4j: "src/lib/db/providers/graph/neo4j/index.ts",
-  milvus: "src/lib/db/providers/vector/milvus/index.ts",
-  redis: "src/lib/db/providers/keyvalue/redis.ts",
-  etcd: "src/lib/db/providers/keyvalue/etcd/index.ts",
-  oxia: "src/lib/db/providers/keyvalue/oxia/index.ts",
-  rabbitmq: "src/lib/db/providers/stream/rabbitmq/index.ts",
-  s3: "src/lib/db/providers/objectstore/s3/index.ts",
-  firestore: "src/lib/db/providers/document/firestore/index.ts",
-  snmp: "src/lib/db/providers/network/snmp/index.ts",
-  netconf: "src/lib/db/providers/network/netconf/index.ts",
-  modbus: "src/lib/db/providers/industrial/modbus/index.ts",
-  prometheus: "src/lib/db/providers/timeseries/prometheus/index.ts",
-  opcua: "src/lib/db/providers/industrial/opcua/index.ts",
-  mtconnect: "src/lib/db/providers/industrial/mtconnect/index.ts",
-  trino: "src/lib/db/providers/sql/trino/index.ts",
-};
+function readOnlyProviderFiles(type: DatabaseType): string[] {
+  const code = providerTriad(ROOT, type).code;
+  const files = statSync(code).isFile()
+    ? [code]
+    : (providerDirectoryFiles(code, type) ??
+      readdirSync(code)
+        .filter((name) => name.endsWith(".ts"))
+        .map((name) => path.join(code, name)));
+  return files
+    .filter((file) => DEFINES_QUERY_READ_ONLY.test(readFileSync(file, "utf8")))
+    .map((file) => path.relative(ROOT, file).split(path.sep).join("/"));
+}
+
+/** The one read-only provider file of each listed engine, keyed by the list. */
+const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = Object.fromEntries(
+  AGENT_EXECUTION.map((type) => [type, readOnlyProviderFiles(type).join(", ")]),
+);
 
 /**
  * The copy that names the engines agent mode executes on: the READMEs and their translations, the agent pages, and the
@@ -599,8 +583,9 @@ describe("every agent-mode engine sentence is the one engine list (#246)", () =>
     expect(prose("src/lib/db/factory.ts")).toContain(`implement that: ${list} (`);
   });
 
-  test("each engine on the list has its read-only provider file, and the map has no other key", () => {
-    expect(Object.keys(READ_ONLY_PROVIDER_FILES).sort()).toEqual([...AGENT_EXECUTION].sort());
+  test("each engine on the list has exactly one read-only provider file", () => {
+    expect(AGENT_EXECUTION.length).toBeGreaterThan(0);
+    for (const type of AGENT_EXECUTION) expect([type, readOnlyProviderFiles(type).length]).toEqual([type, 1]);
     for (const file of Object.values(READ_ONLY_PROVIDER_FILES)) expect(existsSync(path.join(ROOT, file))).toBe(true);
   });
 

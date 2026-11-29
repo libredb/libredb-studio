@@ -45,6 +45,7 @@ import {
   withFieldRules,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /** The top-level members of an engine's client facts. */
 const CLIENT_KEYS = [
@@ -248,11 +249,14 @@ describe("client engine facts", () => {
     expect(clients.some(({ editor }) => editor.explainFormat !== null)).toBe(true);
     expect(clients.some(({ editor }) => editor.fenceAliases.length > 0)).toBe(true);
     expect(clients.some(({ editor }) => editor.executionUi.consentDeadline !== null)).toBe(true);
-    // No legacy record states a language confirmation since MQTT moved into its provider package; a package record's
-    // confirmation part is read in the test after this one.
+    // A legacy record states a language confirmation exactly where its declaration states statement language data: the
+    // legacy part of the shipped engines that state it. A package record's confirmation part is read in the test after
+    // this one.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(stating.length).toBeGreaterThan(0);
     expect(
       [...LEGACY_ENGINES].filter(([, { client }]) => client.languageConfirmation !== null).map(([id]) => id),
-    ).toEqual([]);
+    ).toEqual(stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id));
     expect(clients.some(({ connection }) => connection.credentialWarnings.length > 0)).toBe(true);
     const offered = clients.map(({ monitoring }) => Object.values(monitoring).filter((state) => state === "offered"));
     const panelCount = Object.keys(clients[0].monitoring).length;
@@ -364,9 +368,15 @@ describe("client engine facts", () => {
       declared === null ? [] : sentencesOf(declared.agent),
     );
     const sentences = [...planted, ...bundled];
-    // Vacuity: the planted language states agent sentences. No bundled language is stated as data since MQTT moved
-    // into its provider package, so the bundled half reads none, and holds any one that comes.
-    expect(bundled).toEqual([]);
+    // Vacuity: the planted language states agent sentences, and so do the shipped engines' declarations and manifests;
+    // the bundled projection holds exactly the legacy engines' part of them.
+    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null
+        ? []
+        : sentencesOf(declaration.statementLanguageData.agent).map((sentence) => ({ layout, sentence })),
+    );
+    expect(shipped.length).toBeGreaterThan(0);
+    expect(bundled).toEqual(shipped.filter(({ layout }) => layout === "legacy").map(({ sentence }) => sentence));
     expect(planted.length).toBeGreaterThan(0);
     expect(catalog.engines.size).toBe(LEGACY_ENGINES.size + 3);
     for (const [id, { client }] of catalog.engines) {

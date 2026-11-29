@@ -27,6 +27,7 @@ import { MYSQL_GENERATOR_QUOTE } from "@/lib/db/providers/sql/mysql-generators";
 import { ORACLE_GENERATOR_QUOTE, ORACLE_GENERATOR_SELECT_LIST } from "@/lib/db/providers/sql/oracle-generators";
 
 import { bundledGeneratorCatalog } from "../../helpers/generator-engine";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const DISPATCHER = "src/lib/query-generators.ts";
@@ -132,9 +133,15 @@ describe("the generator registry", () => {
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
     // One module per dialect row Studio writes with its own functions and per language row, and the five SQL engines'
     // generator function modules.
-    // No committed dialect row states request templates since Kafka's, the one that did, moved into its provider
-    // package; the count below holds the rule for the next one.
-    expect(templated).toBe(0);
+    // The dialect rows stating request templates are the legacy part of the dialects every shipped engine's declaration
+    // or manifest states templates for; the count below holds the rule for each of them.
+    const stating = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.editor.dialect?.generators ? [{ layout, dialect: declaration.editor.dialect.name }] : [],
+    );
+    expect(stating.length).toBeGreaterThan(0);
+    expect(templated).toBe(
+      new Set(stating.filter(({ layout }) => layout === "legacy").map(({ dialect }) => dialect)).size,
+    );
     expect(rows.length).toBe(
       Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 5,
     );

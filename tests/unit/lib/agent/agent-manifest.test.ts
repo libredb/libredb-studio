@@ -50,6 +50,13 @@ import {
   openWorkflows,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+const WITHOUT_READINGS = shippedEngines()
+  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
+  .map(({ id }) => id as BundledEngineId);
 
 /** The engines whose legacy row of the grant register grants agent execution, in catalog order. */
 const AGENT_EXECUTION = legacyRegisterEngines("agentExecution");
@@ -478,8 +485,12 @@ describe("workflowAvailability", () => {
     }
   });
 
-  test("agent mode opens no operations workflow on OPC UA and MTConnect, and plan mode opens all five there", () => {
-    for (const type of ["opcua", "mtconnect"] as const) {
+  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
+    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
+  });
+
+  test("agent mode opens no operations workflow on an engine whose grant states no agent reading, and plan mode opens all five there", () => {
+    for (const type of WITHOUT_READINGS) {
       expect(openWorkflows("agent", legacyAgentEngine(type))).not.toContain("operations");
       expect([...openWorkflows("planning", legacyAgentEngine(type))]).toEqual([...WORKFLOWS]);
     }
@@ -652,8 +663,6 @@ describe("workflowAvailability", () => {
 
   const AGENT_READINGS_SENTENCE =
     "Agent mode takes no operational reading on this engine: it offers agent mode none of the session, slow-query, table, index, storage or health readings, so the operations workflow's reading tool could only refuse. Plan mode drafts here.";
-  const WITHOUT_READINGS = ["opcua", "mtconnect"] as const;
-
   test.each(WITHOUT_READINGS)(
     "operations does not open in agent mode on %s, which offers agent mode no reading",
     (type) => {

@@ -33,6 +33,13 @@ import {
   withStatementLanguageData,
 } from "../helpers/package-catalog";
 import { openWorkflows } from "../helpers/bundled-agent-registry";
+import { shippedEngines } from "../helpers/shipped-engines";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+const WITHOUT_READINGS = shippedEngines()
+  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
+  .map(({ id }) => id as BundledEngineId);
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -150,6 +157,10 @@ describe("classifying an objective into a workflow", () => {
     expect(createAgentModel).toHaveBeenCalledWith({ fetch: injected });
   });
 
+  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
+    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
+  });
+
   /**
    * The prompt is this module's only real logic — everything else is a string match —
    * and `generateText` is mocked, so nothing else in this file can tell a prompt that
@@ -260,26 +271,23 @@ describe("classifying an objective into a workflow", () => {
 
   /**
    * F2: the route hands the classifier the workflows a run on the connection opens in its mode, so an objective is
-   * never classified into a workflow Start then refuses. In agent mode OPC UA and MTConnect offer
-   * agent mode no operations reading, so the operations workflow does not open there.
+   * never classified into a workflow Start then refuses. In agent mode the legacy engines whose register row grants no
+   * agent reading offer agent mode no operations reading, so the operations workflow does not open there.
    */
-  test.each(["opcua", "mtconnect"] as const)(
-    "an agent-mode objective on %s is never classified as operations",
-    async (type) => {
-      replies("operations");
+  test.each([...WITHOUT_READINGS])("an agent-mode objective on %s is never classified as operations", async (type) => {
+    replies("operations");
 
-      const classification = await classifyAgentWorkflow("why is the broker slow right now", {
-        statementLanguage: statementLanguage[type] ?? undefined,
-        workflows: openWorkflows("agent", legacyAgentEngine(type)),
-      });
+    const classification = await classifyAgentWorkflow("why is the broker slow right now", {
+      statementLanguage: statementLanguage[type] ?? undefined,
+      workflows: openWorkflows("agent", legacyAgentEngine(type)),
+    });
 
-      expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
-      expect(lastCall?.system).not.toContain("\noperations:");
-      expect(lastCall?.system).toContain("\ninvestigation:");
-    },
-  );
+    expect(classification).toEqual({ workflowType: "investigation", outcome: "unclassified" });
+    expect(lastCall?.system).not.toContain("\noperations:");
+    expect(lastCall?.system).toContain("\ninvestigation:");
+  });
 
-  test.each(["opcua", "mtconnect"] as const)(
+  test.each([...WITHOUT_READINGS])(
     "a plan-mode objective on %s may still be classified as operations",
     async (type) => {
       replies("operations");

@@ -969,29 +969,13 @@ function absorbedFindings(files: readonly string[], planted: Planted = {}): stri
 }
 
 describe("the agent core names no language a pack owns", () => {
-  test("the pack ids come from the manifest", () => {
-    expect(PACK_IDS).toEqual([
-      "kubectl",
-      "mongo",
-      "libredbkv",
-      "influxql",
-      "weaviateapi",
-      "qdrantapi",
-      "cypher",
-      "milvusrpc",
-      "rediscli",
-      "etcdctl",
-      "oxiacli",
-      "rabbitread",
-      "s3api",
-      "fsquery",
-      "snmpget",
-      "netconfrpc",
-      "modbusread",
-      "promql",
-      "opcuaread",
-      "mtconnectread",
-    ]);
+  test("the pack ids come from the manifest, one per statement language module the tree holds but SQL's", () => {
+    // A statement language module is a directory under src/lib/agent/languages/; engines/ holds the engine tables.
+    const modules = readdirSync(join(ROOT, LANGUAGES), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== "engines" && entry.name !== "sql")
+      .map(({ name }) => name);
+    expect(modules.length).toBeGreaterThan(0);
+    expect([...PACK_IDS].sort()).toEqual(modules.sort());
   });
 
   test("the real core sources yield exactly the allowlisted findings", () => {
@@ -1040,7 +1024,15 @@ describe("every engine overlay is declared satisfies its overlay type", () => {
     const exported = sourcesUnder(LANGUAGES)
       .filter((file) => new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file))
       .flatMap((file) => Array.from(read(file).matchAll(/^export const (\w+_(SERVER|CLIENT)_OVERLAY)\b/gm)));
-    expect(exported).toHaveLength(72);
+    // Each engine's module exports its server overlay and its language's client module its client overlay.
+    const engineModules = sourcesUnder(LANGUAGES).filter(
+      (file) =>
+        new RegExp(`^${LANGUAGES}/[^/]+/engines/`).test(file) &&
+        !file.endsWith("/client.ts") &&
+        /^export const \w+_SERVER_OVERLAY\b/m.test(read(file)),
+    );
+    expect(engineModules.length).toBeGreaterThan(0);
+    expect(exported).toHaveLength(2 * engineModules.length);
   });
 
   test("an overlay that drops its satisfies fails R6", () => {

@@ -9,6 +9,7 @@ import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated"
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { publishedEngineIds, publishedPackageEngineDeclarations } from "../../helpers/published-engines";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -35,15 +36,17 @@ describe("CONNECTION_FORM_URI_MODE against the connection form (Spec A section 7
     expect(CONNECTION_FORM_URI_MODE[type]).toBe(DB_UI_CONFIG[type].showConnectionStringToggle);
   });
 
-  test("offers a URI mode for libsql, clickhouse, mongodb and couchbase only", () => {
-    // Vacuity, by name: a record that answered false everywhere would pass the census above against a form
-    // that also offered nothing.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_FORM_URI_MODE[type])).toEqual([
-      "clickhouse",
-      "couchbase",
-      "libsql",
-      "mongodb",
-    ]);
+  test("offers a URI mode exactly where the legacy declaration states dialogOffersUri", () => {
+    // Vacuity over every shipped engine: a record that answered false everywhere would pass the census above against a
+    // form that also offered nothing.
+    const offering = shippedEngines().filter(
+      ({ declaration }) => declaration.connection.connectionString.dialogOffersUri,
+    );
+    expect(offering.length).toBeGreaterThan(0);
+    expect(offering.length).toBeLessThan(shippedEngines().length);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_FORM_URI_MODE[type])).toEqual(
+      offering.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
   });
 });
 
@@ -151,51 +154,18 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     expect(typeof provider.getCapabilities().supportsConnectionString).toBe("boolean");
   });
 
-  test("accepts a connection string on nine engines and refuses it on every other shipped engine", () => {
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type])).toEqual([
-      "clickhouse",
-      "couchbase",
-      "db2",
-      "libsql",
-      "mongodb",
-      "mysql",
-      "oracle",
-      "postgres",
-      "sqlite",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type])).toEqual([
-      "bigquery",
-      "cassandra",
-      "databend",
-      "druid",
-      "duckdb",
-      "elasticsearch",
-      "etcd",
-      "firestore",
-      "influxdb",
-      "influxdb3",
-      "kubernetes",
-      "libredb",
-      "milvus",
-      "modbus",
-      "mssql",
-      "mtconnect",
-      "neo4j",
-      "netconf",
-      "opcua",
-      "opensearch",
-      "oxia",
-      "prometheus",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "snowflake",
-      "spark",
-      "trino",
-      "weaviate",
-    ]);
+  test("accepts a connection string exactly where the legacy declaration states it accepted, and refuses it on every other shipped engine", () => {
+    // Vacuity over every shipped engine: some accept a connection string, and not every one.
+    const accepting = shippedEngines().filter(({ declaration }) => declaration.connection.connectionString.accepted);
+    expect(accepting.length).toBeGreaterThan(0);
+    expect(accepting.length).toBeLessThan(shippedEngines().length);
+    const legacyAccepting = accepting.filter(({ layout }) => layout === "legacy").map(({ id }) => id);
+    expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => CONNECTION_STRING_ACCEPTED[type])).toEqual(
+      legacyAccepting,
+    );
+    expect(SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type])).toEqual(
+      SHIPPED_DATABASE_TYPES.filter((type) => !legacyAccepting.includes(type)),
+    );
   });
 
   test("every type whose form offers a URI mode also has a provider that reads the string", () => {

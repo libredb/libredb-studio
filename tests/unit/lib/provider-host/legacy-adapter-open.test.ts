@@ -1,6 +1,6 @@
 /**
  * The legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts): the one core module that constructs a
- * legacy provider class, each of the 40 with the arguments it was constructed with before it moved here.
+ * legacy provider class, each legacy class with the arguments it was constructed with before it moved here.
  *
  * The open module is read with the TypeScript parser into its cases, each with the modules it imports and the names it
  * takes from them; every such module is replaced by a module of recording classes (and, for the OPC UA library, a
@@ -17,6 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { censusConnection } from "../../../helpers/census-connection";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
 import { isCorePath, isProviderPath, isSourcePath, resolveSpecifier, SCANNED_ROOTS } from "../db/provider-imports/scan";
 
@@ -142,10 +143,10 @@ afterEach(() => {
 });
 
 describe("the legacy adapter's open", () => {
-  test("the open module constructs each of the 40 legacy classes with today's arguments, and no other core module constructs one", async () => {
+  test("the open module constructs each legacy class with today's arguments, and no other core module constructs one", async () => {
     expect(CASES.map((entry) => entry.id).sort()).toEqual([...LEGACY_ENGINE_IDS].sort());
     expect(new Set(CASES.map((entry) => entry.id)).size).toBe(CASES.length);
-    expect(new Set(CLASS_OF.values()).size).toBe(40);
+    expect(new Set(CLASS_OF.values()).size).toBe(legacyEngineIds().length);
 
     for (const [id, engine] of LEGACY_ENGINES) {
       for (const owner of [undefined, "owner-a"]) {
@@ -203,7 +204,7 @@ describe("the legacy adapter's open", () => {
     );
     expect(resolved.filter((resolution) => resolution.kind !== "file" || !isProviderPath(resolution.path))).toEqual([]);
 
-    // No other core module constructs one of the 40 classes.
+    // No other core module constructs one of the legacy classes.
     const names = [...CLASS_OF.values()];
     const named = new RegExp(`\\bnew (${names.join("|")})\\b`);
     const listed = tracked.filter(
