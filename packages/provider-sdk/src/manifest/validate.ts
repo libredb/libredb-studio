@@ -991,11 +991,11 @@ function requestRuleRefusals(check: AgentRequestKeyCheck, at: string): SchemaRef
 }
 
 /**
- * The refused names and prefixes of a name rule whose ranges and length hold a name, at pointers under `at`, the rule's
- * pointer, that no name the rule admits could hold: a refused name that is not well-formed, holds a code point outside
- * every range, or whose length in code points is outside the rule's length range; and a refused prefix that is not
- * well-formed, holds a code point outside every range, or is longer than the longest name. Such an entry never refuses
- * anything, so a form that lists one reads as refusing what it never refuses.
+ * The refused names, prefixes and contained texts of a name rule whose ranges and length hold a name, at pointers under
+ * `at`, the rule's pointer, that no name the rule admits could hold: a refused name that is not well-formed, holds a
+ * code point outside every range, or whose length in code points is outside the rule's length range; and a refused
+ * prefix or contained text that is not well-formed, holds a code point outside every range, or is longer than the
+ * longest name. Such an entry never refuses anything, so a form that lists one reads as refusing what it never refuses.
  */
 function refusedNameRefusals(
   rule: Extract<AgentRequestKeyCheck["rule"], { kind: "name" }>,
@@ -1010,7 +1010,7 @@ function refusedNameRefusals(
       );
     });
   const refusals: SchemaRefusal[] = [];
-  rule.refused.forEach(({ names, prefixes }, group) => {
+  rule.refused.forEach(({ names, prefixes, contains = [] }, group) => {
     names.forEach((name, index) => {
       const length = [...name].length;
       if (!within(name) || length < rule.minLength || length > rule.maxLength) {
@@ -1020,6 +1020,11 @@ function refusedNameRefusals(
     prefixes.forEach((prefix, index) => {
       if (!within(prefix) || [...prefix].length > rule.maxLength) {
         refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/prefixes/${index}`));
+      }
+    });
+    contains.forEach((text, index) => {
+      if (!within(text) || [...text].length > rule.maxLength) {
+        refusals.push(schemaRefusal("request-name-refused-unreachable", `${at}/refused/${group}/contains/${index}`));
       }
     });
   });
@@ -1072,6 +1077,20 @@ export const AGENT_MCP_TEXT_FILLS = Object.freeze({
   readPast: fills("shown"),
   rowOverCap: fills(),
 } as const satisfies { readonly [Name in keyof AgentMcpText]: readonly string[] });
+
+/**
+ * The values Studio fills into the reason of a declared MCP statement tool's least timeout,
+ * `statementLanguageData.agent.mcp.leastTimeout.why`: none. Read by `textFillRefusals` as every agent text's table is;
+ * not exported, since core writes the reason with no value to fill.
+ */
+const AGENT_MCP_LEAST_TIMEOUT_FILLS = Object.freeze({ why: fills() });
+
+/**
+ * The values Studio fills into each text of a declared plan posture, `statementLanguageData.agent.text.posture.plan`:
+ * none. Read by `textFillRefusals` as every agent text's table is; not exported, since core writes each text with no
+ * value to fill.
+ */
+const AGENT_PLAN_POSTURE_FILLS = Object.freeze({ qualifier: fills(), title: fills(), body: fills() });
 
 /**
  * The most UTF-16 code units a declared MCP statement tool's description may take up to the notice Studio closes it
@@ -1291,11 +1310,21 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
     if (requested === null) refusals.push(schemaRefusal("statement-language-agent-unspoken", `${pointer}/agent`));
     refusals.push(...requestFormRefusals(data.agent.request, `${pointer}/agent/request`));
     refusals.push(...agentTextRefusals(data.agent.text, `${pointer}/agent/text`));
+    const plan = data.agent.text.posture.plan;
+    if (plan !== undefined && plan !== null) {
+      refusals.push(...textFillRefusals(plan, AGENT_PLAN_POSTURE_FILLS, `${pointer}/agent/text/posture/plan`));
+    }
     refusals.push(...agentToolTextRefusals(data.agent.text, `${pointer}/agent/text`));
     if (data.agent.mcp !== null) {
       const texts = data.agent.mcp.text as Readonly<Record<keyof AgentMcpText, AgentText>>;
       refusals.push(...textFillRefusals(texts, AGENT_MCP_TEXT_FILLS, `${pointer}/agent/mcp/text`));
       refusals.push(...mcpDescriptionRefusals(texts.description, `${pointer}/agent/mcp/text/description`));
+      const least = data.agent.mcp.leastTimeout;
+      if (least !== undefined && least !== null) {
+        refusals.push(
+          ...textFillRefusals({ why: least.why }, AGENT_MCP_LEAST_TIMEOUT_FILLS, `${pointer}/agent/mcp/leastTimeout`),
+        );
+      }
     }
   }
   return refusals;
@@ -1676,7 +1705,7 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "request-name-length-empty":
       return `The name rule's minimum length at ${at} is above its maximum length, so no name is admitted.`;
     case "request-name-refused-unreachable":
-      return `The refused name or prefix at ${at} is or opens no name the rule admits, so it refuses nothing.`;
+      return `The refused name, prefix or contained text at ${at} is, opens or is held by no name the rule admits, so it refuses nothing.`;
     case "agent-text-fill-unknown":
       return `The fill at ${at} names a value Studio does not fill into that text.`;
     case "agent-tool-not-offered":

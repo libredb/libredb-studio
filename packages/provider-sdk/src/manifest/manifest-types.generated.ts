@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "2556754746856d81cf5f606cf7021d9ead11ea79d5e88b0f9c553c901356503c";
+export const MANIFEST_SCHEMA_SHA256 = "5b5a6f9c97375b7e5a8282a5d71cd89222e0330cc0df0299ca6df8fa5bc87ac5";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -838,11 +838,20 @@ export type StatementLanguageAgent = {
   readonly mcp: AgentMcpTool;
 } | null;
 
-/** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
+/** The MCP statement tool a language is served as, as data only, or null where the language has none. tool: the tool's name, run_, a lower-case word and _read, _query or _command. holdsNoTables: true where the language's engines hold no object inspect_schema lists, so inspect_schema refuses them by name and points to this tool. text: the tool's words. leastTimeout: the least timeout a call takes, with the reason a smaller one is refused, absent read as null, where the shared least holds. answersWarnings: true where the tool's answers carry the provider's warnings, absent read as false, where an answer carries none. withholdsDatabase: true where a connection's database setting is a stored value list_connections leaves out, absent read as false, where list_connections keeps it. Studio fixes the rest of the tool: it takes the request as a non-empty string under statement, takes no database key and no offset, refuses an input key it does not name, and fences the request with the language's request form. */
 export type AgentMcpTool = {
   readonly tool: string;
   readonly holdsNoTables: boolean;
   readonly text: AgentMcpText;
+  readonly leastTimeout?: AgentMcpLeastTimeout;
+  readonly answersWarnings?: boolean;
+  readonly withholdsDatabase?: boolean;
+} | null;
+
+/** The least timeout an MCP statement tool's call takes, or null where the shared least holds: ms, the least in milliseconds, above the shared least of 500 and at most the 10,000 a call that names no timeout runs under, so that call is never below it; why, the reason a smaller timeout is refused, filled with no value. */
+export type AgentMcpLeastTimeout = {
+  readonly ms: number;
+  readonly why: AgentText;
 } | null;
 
 /** The words of a language's MCP statement tool, each a text: title, the tool's title, filled with no value; description, the tool's description up to the notice Studio closes it with, filled with engines, the served engines' names, and limits, the result limits every statement tool shares as one clause with no closing full stop; fewerFields, how a result cut by its size fits more rows, as the opening of a clause, filled with no value; readPast, how to read past the rows a cut result returned, as the end of a sentence that starts To, filled with shown, the number of rows it returned; rowOverCap, the answer when even the first row does not fit the result limit, filled with no value. What a refused request never reached is text.copy.reached. */
@@ -872,21 +881,30 @@ export interface AgentTextCopy {
   readonly defect: AgentText;
 }
 
-/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool; toolRule, the workflow's rules for its tools. */
+/** The investigation workflow's words, each filled with no value: classifierDescription, the question the workflow answers, as the classifier reads it; objective, the run's objective; toolDescription, the description of the run_read_query tool; toolRule, the workflow's rules for its tools. planDeliverable is not a text: prose where the language's plan is prose, inherits where it is the shared plan, absent read as inherits. */
 export interface AgentTextInvestigation {
   readonly classifierDescription: AgentText;
   readonly objective: AgentText;
   readonly toolDescription: AgentText;
   readonly toolRule: AgentText;
+  readonly planDeliverable?: "inherits" | "prose";
 }
 
-/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. */
+/** What the safety strip says of an agent-mode run, each filled with rows, the most rows a read answers, and seconds, the most seconds a read runs: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text; handover, what the editor hand-over consents to. plan: the plan posture's words, absent read as null, where the shared plan posture holds. */
 export interface AgentTextPosture {
   readonly qualifier: AgentText;
   readonly title: AgentText;
   readonly body: AgentText;
   readonly handover: AgentText;
+  readonly plan?: AgentTextPlanPosture;
 }
+
+/** What the safety strip says of a plan-mode run, or null where the shared plan posture holds, each filled with no value: qualifier, the words beside the pill; title, the popover's heading; body, the popover's text. */
+export type AgentTextPlanPosture = {
+  readonly qualifier: AgentText;
+  readonly title: AgentText;
+  readonly body: AgentText;
+} | null;
 
 /** What a run is told of what it holds: omissionAdvice, how to read what the inventory left out, filled with no value; ungrounded, what a run with no inventory is told after the reason, filled with noun, what the inventory calls one of its objects. */
 export interface AgentTextGrounding {
@@ -994,7 +1012,7 @@ export interface AgentRequestInteger {
   readonly refusal: AgentRequestRefusal;
 }
 
-/** A value that is a well-formed string of minLength to maxLength code points, each within one of the character ranges, else the refusal, so a lone surrogate is refused whatever the ranges; then each refused group in order answers its refusal for a name it lists or a name opening with a prefix it lists. Ranges and a length, never a pattern, so reading a name takes time linear in its length. */
+/** A value that is a well-formed string of minLength to maxLength code points, each within one of the character ranges, else the refusal, so a lone surrogate is refused whatever the ranges; then each refused group in order answers its refusal for a name it lists, a name opening with a prefix it lists, or a name containing a text it lists, anywhere. Ranges and a length, never a pattern, so reading a name takes time linear in its length. */
 export interface AgentRequestName {
   readonly kind: "name";
   readonly characters: readonly AgentRequestCharacterRange[];
@@ -1010,10 +1028,11 @@ export interface AgentRequestCharacterRange {
   readonly to: string;
 }
 
-/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; refusal, the answer to either. */
+/** Names a name rule refuses although its characters and length admit them: names, the exact names; prefixes, the openings; contains, texts of one to eight code points a name holds anywhere, read after names and prefixes, absent read as none; refusal, the answer to any of them. */
 export interface AgentRequestRefusedNames {
   readonly names: readonly string[];
   readonly prefixes: readonly string[];
+  readonly contains?: readonly string[];
   readonly refusal: AgentRequestRefusal;
 }
 
