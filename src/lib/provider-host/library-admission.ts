@@ -18,13 +18,19 @@
  *   An install that throws after the boot began ends it unfinished and is thrown on, as the server's boot does. The
  *   first call's promise answers every later call, a rejection included.
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
- *   (src/lib/db/factory.ts), each called after the admission when no catalog is installed and the connection's type
- *   names no engine the bundled records serve. An open of a bundled engine never admits, so a host that opens only
- *   bundled engines imports no package; it waits for an admission already in flight to settle, whatever its outcome,
- *   so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
+ *   (src/lib/db/factory.ts). Each first reserves the directory against connection paths, as the server reserves its
+ *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
+ *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no
+ *   catalog is installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
+ *   since only the catalog the admission installs knows a package's engine. Any other open of a bundled engine never
+ *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
+ *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
  *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
  *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
- *   engine.
+ *   engine, and a host opens its session with `openSession` instead.
+ *
+ * The library's session opener, `openSession` (./library-sessions), is a fourth open the instance guards: it runs the
+ * same guard (`admitFor`) before it opens a session of any served engine, a package's included.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
  * which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -39,6 +45,7 @@
  * unavailable when opened.
  */
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { enabledProvidersListed } from "@/lib/db/enabled-providers";
 import {
   createDatabaseProvider as factoryCreateDatabaseProvider,
   getOrCreateProvider as factoryGetOrCreateProvider,
@@ -63,6 +70,7 @@ import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "./boot";
 import { libraryProvidersDirectory } from "./library-providers-directory.cjs";
 import type { LockRefusal } from "./provider-refusals";
+import { reserveBundledProvidersDirectory } from "./providers-dir";
 
 /** The bundled providers directory's lock, refused as a whole: the library's build wrote it, so the install is broken. */
 export class LibraryProvidersLockError extends Error {
@@ -93,6 +101,11 @@ export interface LibraryAdmissionSummary {
  */
 export interface LibraryAdmission {
   readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
+  /**
+   * The guard every open of the providers entry runs first, `openSession` (./library-sessions) included: it reserves
+   * the directory, then admits or waits as the module's docblock states for an open of `type`.
+   */
+  readonly admitFor: (type: unknown) => Promise<void>;
   readonly createDatabaseProvider: (
     connection: DatabaseConnection,
     options?: ProviderOptions,
@@ -145,13 +158,17 @@ export function libraryAdmission(directory: string): LibraryAdmission {
     return admission;
   };
   /**
-   * Admits before an open of `type` when no catalog is installed and the bundled records serve no engine of it; before
-   * an open of a bundled engine, waits for an admission in flight to settle, its outcome answered by the package opens
-   * and the explicit call, not this one.
+   * Reserves `directory` against connection paths (`reserveBundledProvidersDirectory`), then admits before an open of
+   * `type` when no catalog is installed and the bundled records serve no engine of it, or
+   * `LIBREDB_ENABLED_PROVIDERS` lists an id they serve no engine of (`enabledProvidersListed`), whose open then answers
+   * the admission's rejection; before any other open of a bundled engine, waits for an admission in flight to settle,
+   * its outcome answered by the package opens and the explicit call, not this one.
    */
   const admitFor = async (type: unknown): Promise<void> => {
+    reserveBundledProvidersDirectory(directory);
     if (serverCatalogInstalled()) return;
-    if (serverEngine(type).kind !== "served") {
+    const listed = enabledProvidersListed() ?? [];
+    if (serverEngine(type).kind !== "served" || listed.some((id) => serverEngine(id).kind !== "served")) {
       await admitBundledProviders();
       return;
     }
@@ -159,6 +176,7 @@ export function libraryAdmission(directory: string): LibraryAdmission {
   };
   return Object.freeze({
     admitBundledProviders,
+    admitFor,
     createDatabaseProvider: async (
       connection: DatabaseConnection,
       options?: ProviderOptions,
@@ -186,8 +204,11 @@ export function libraryAdmission(directory: string): LibraryAdmission {
   });
 }
 
-/** The published library's admission over its bundled providers directory, the one the providers entry exports. */
-const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
+/**
+ * The published library's admission over its bundled providers directory, the one the providers entry exports and the
+ * library's session opener guards its opens with (./library-sessions).
+ */
+export const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
 
 /**
  * Admits the published library's bundled providers directory once and answers what it admitted and refused; the first

@@ -4,8 +4,9 @@
  * A composition root creates the core (`createHostCore`, src/lib/provider-host/core/host-core.ts) and installs it once
  * when its process starts: `register()` in src/instrumentation.ts for the server, the VS Code backend child's entry
  * (vscode-extension/src/backend/main.ts) for its child, the host page benchmark's child entry for each case, and a test
- * that runs the editor query in its own setup. The caller facade (src/lib/api/editor-query.ts) reads it at the start of
- * every call. Next.js loads instrumentation and every route handler as separate module instances, so the slot is a
+ * that runs the editor query in its own setup. The published library's session opener
+ * (src/lib/provider-host/library-sessions.ts) installs it on its first `openSession`, never at import. The caller
+ * facade (src/lib/api/editor-query.ts) reads it at the start of every call. Next.js loads instrumentation and every route handler as separate module instances, so the slot is a
  * global under `Symbol.for`, which every bundle of the process resolves to one key, as src/lib/db/owner-removal.ts
  * keeps its registry.
  *
@@ -20,9 +21,9 @@
  * `next dev` and the standalone server (Next.js 16.4.6), and a dev server reloads neither instrumentation nor the core
  * when either is edited, so a change under src/lib/provider-host/core needs a restart of the dev server.
  *
- * The module imports only the core's types, so the calling bundle holds no copy of the core's calls. No module the
- * library entries (src/exports) reach imports it, so an embedder of the npm package composes nothing: the factory never
- * reads the slot.
+ * The module imports only the core's types, so the calling bundle holds no copy of the core's calls. The library
+ * entries (src/exports) reach it only through the library's session opener and the caller facades it reads through, so
+ * an embedder of the npm package that never opens a session installs none; the factory never reads the slot.
  */
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 
@@ -31,9 +32,10 @@ export const HOST_CORE_KEY = Symbol.for("libredb-studio.provider-host-core");
 
 /**
  * The composition roots that install the host core: the server's `register()` (src/instrumentation.ts), the VS Code
- * backend child's entry, the host page benchmark's case child, and a test's own setup or child process.
+ * backend child's entry, the host page benchmark's case child, the published library's session opener, and a test's own
+ * setup or child process.
  */
-export type HostCoreRoot = "server" | "vscode-backend" | "benchmark-case" | "test";
+export type HostCoreRoot = "server" | "vscode-backend" | "benchmark-case" | "library" | "test";
 
 /** The installed core and the composition root that installed it. */
 type InstalledHostCore = Readonly<{ root: HostCoreRoot; core: HostCore }>;

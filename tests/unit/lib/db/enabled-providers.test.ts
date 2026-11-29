@@ -39,6 +39,7 @@ const { createDatabaseProvider, getOrCreateProvider, acquireExecutionProfileProv
 const {
   EnabledProvidersBootUnfinishedError,
   EnabledProvidersOrderError,
+  enabledProvidersListed,
   enabledProviderTypes,
   forgetEnabledProviders,
   readEnabledProviders,
@@ -111,6 +112,27 @@ describe("readEnabledProviders, the one reading enabledProviderTypes and the SQL
     expect(read.kind === "refused" ? read.error.message : "").toMatch(/LIBREDB_ENABLED_PROVIDERS names "postgresql"/);
     process.env.LIBREDB_ENABLED_PROVIDERS = " , ,";
     expect(readEnabledProviders().kind).toBe("refused");
+  });
+});
+
+describe("enabledProvidersListed, the variable's ids before any catalog reads them", () => {
+  test("the listed ids are the variable's entries trimmed, once each, in order, and null when it is unset or blank", () => {
+    expect(enabledProvidersListed()).toBeNull();
+    process.env.LIBREDB_ENABLED_PROVIDERS = "  \t ";
+    expect(enabledProvidersListed()).toBeNull();
+    // An id no engine serves is listed as written: the reader checks nothing against a catalog.
+    process.env.LIBREDB_ENABLED_PROVIDERS = " postgres , ,acmenamed,postgres,, libredb ";
+    expect(enabledProvidersListed()).toEqual(["postgres", "acmenamed", "libredb"]);
+    process.env.LIBREDB_ENABLED_PROVIDERS = " , ,";
+    expect(enabledProvidersListed()).toEqual([]);
+    // The in-process set is not the variable's.
+    delete process.env.LIBREDB_ENABLED_PROVIDERS;
+    setEnabledProviders(["postgres"]);
+    try {
+      expect(enabledProvidersListed()).toBeNull();
+    } finally {
+      forgetEnabledProviders();
+    }
   });
 });
 

@@ -3502,6 +3502,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a library bundled providers lock refused as a whole is thrown by name, and leaves no boot begun or unfinished",
         "a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot",
       ],
+      "tests/unit/lib/provider-host/library-sessions.test.ts": [
+        "a library host opens a bundled package engine's session and lists its objects through the library's host core",
+      ],
     },
   },
   "C-107": {
