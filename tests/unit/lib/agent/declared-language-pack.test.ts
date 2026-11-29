@@ -39,6 +39,7 @@ import { shippedStatementLanguages } from "../../../helpers/declared-language-ce
 import { AGENT_LANGUAGE_COPY, DECLARED_AGENT_LANGUAGES } from "../../../helpers/bundled-agent-registry";
 import { mcpPackageLanguageCatalog } from "../../../helpers/agent-package-catalog";
 import { withCatalog } from "../../../helpers/package-catalog";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const BOUNDS = Object.freeze({ maxResultRows: 7, statementTimeoutMs: 2500 });
 const NOUN = Object.freeze({ singular: "topic", plural: "topics" });
@@ -540,8 +541,15 @@ describe("the composer of a data-declared language", () => {
         .filter(({ source }) => source === "declaration")
         .map(({ data }) => data),
     );
-    // A census pin: no committed declaration states a language as data since MQTT moved into its provider package.
-    expect(projected.map(({ name }) => name)).toEqual([]);
+    // The languages every shipped engine's declaration or manifest states as data: the projection holds exactly the
+    // legacy engines' part of them.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect(projected.map(({ name }) => name)).toEqual(
+      stated.filter(({ layout }) => layout === "legacy").map(({ name }) => name),
+    );
     // The bundled registry composes exactly the projection's languages that state an agent part, in its order.
     expect<readonly string[]>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id)).toEqual(
       projected.filter((data) => data.agent !== null).map(({ name }) => name),

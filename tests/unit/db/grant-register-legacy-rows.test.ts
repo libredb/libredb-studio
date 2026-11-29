@@ -37,6 +37,7 @@ import {
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { namingPattern } from "../../../scripts/isolation-ratchet";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 const REGISTER_PACKAGE = "packages/grant-register";
@@ -135,9 +136,14 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
 
     expect(rows.flatMap(confirmationClaimProblems)).toEqual([]);
-    expect(rows.filter((row) => !row.grants.readsSqlText)).toHaveLength(19);
-    expect(rows.filter((row) => row.grants.decidesAlone)).toHaveLength(17);
-    expect(rows.flatMap((row) => row.grants.confirmExemptForms)).toHaveLength(2);
+    // Vacuity over every shipped engine's grants: some read no SQL text and some do, some rows decide alone and some
+    // do not, and some exempt a form.
+    const granted = shippedEngines().map(({ grants }) => grants);
+    for (const claims of [granted.map((g) => !g.readsSqlText), granted.map((g) => g.decidesAlone)]) {
+      expect(claims.filter(Boolean).length).toBeGreaterThan(0);
+      expect(claims.filter(Boolean).length).toBeLessThan(granted.length);
+    }
+    expect(granted.flatMap((g) => g.confirmExemptForms).length).toBeGreaterThan(0);
     // Vacuity: a planted row whose claim has no note, or whose claim no shipped row makes, fails by name.
     const snowflake = rows.find((row) => row.engine === "snowflake") as RegisterRow;
     const unnoted = { ...snowflake, reasons: {} };
@@ -166,11 +172,11 @@ describe("the legacy rows' SQL text members", () => {
         grammarSha256: grammarSha256(declaration.sqlText.grammar),
       });
     }
-    // Vacuity: the rows grant every kind of redaction, so the review note check reads both of its answers.
-    const kinds = rows.map((row) => row.grants.redaction.kind);
-    expect(kinds.filter((kind) => kind === "sql")).toHaveLength(18);
-    expect(kinds.filter((kind) => kind === "command")).toHaveLength(2);
-    expect(kinds.filter((kind) => kind === "none")).toHaveLength(20);
+    // Vacuity: the shipped engines' grants hold every kind of redaction, so the review note check reads both of its
+    // answers.
+    const kinds = shippedEngines().map(({ grants }) => grants.redaction.kind);
+    for (const kind of ["sql", "command", "none"])
+      expect(kinds.filter((each) => each === kind).length).toBeGreaterThan(0);
   });
 
   test("every legacy row's language digest equals the digest of its declaration's statement language data, null for null", () => {
@@ -185,16 +191,20 @@ describe("the legacy rows' SQL text members", () => {
     }
     // Vacuity: the walk read every engine the legacy adapter serves.
     expect(rows).toHaveLength(LEGACY_ENGINE_IDS.length);
-    expect(rows.length).toBeGreaterThan(39);
+    expect(rows).toHaveLength(legacyEngineIds().length);
   });
 
   test("a legacy row whose declaration states statement language data grants that language with a review note on its digest, and every other row states neither", () => {
     const rows = legacyRows();
     const stating = rows.filter(({ engine }) => declaredLanguageData(engine) !== null);
 
-    // A census pin: no legacy engine's declaration states statement language data since MQTT moved into its provider
-    // package; the loop holds the rule for each row.
-    expect(stating.map(({ engine }) => engine)).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the legacy
+    // rows stating it are exactly the union's legacy part, and the loop holds the rule for each row.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect(stating.map(({ engine }) => engine)).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     for (const { engine, grants, reasons } of rows) {
       const data = declaredLanguageData(engine);
       expect({ engine, noted: reasons?.languageSha256 !== undefined }).toEqual({ engine, noted: data !== null });

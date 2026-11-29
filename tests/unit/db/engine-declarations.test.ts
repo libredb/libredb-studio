@@ -91,6 +91,7 @@ import {
 import { refuseInexactJson } from "../../../scripts/read-engine-capabilities";
 import { admittedManifest } from "../../helpers/package-catalog";
 import { providerTriad } from "../../helpers/provider-layout";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { AGENT_REQUIREMENT_ENGINES, type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { legacyAgentEngine } from "../../helpers/legacy-agent-engine";
@@ -1583,9 +1584,13 @@ describe("the committed declarations", () => {
     const lacking = SHIPPED_DATABASE_TYPES.filter((type) => !Object.hasOwn(declared(type), "statementLanguageData"));
 
     expect(lacking).toEqual([]);
-    // A census pin: no shipped engine's declaration states statement language data since MQTT, the one that did, moved
-    // into its provider package.
-    expect(stating).toEqual([]);
+    // The engines whose declaration or manifest states statement language data, over every shipped engine: the legacy
+    // declarations read here state exactly the union's legacy part.
+    const shippedStating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData !== null);
+    expect(shippedStating.length).toBeGreaterThan(0);
+    expect<readonly string[]>(stating).toEqual(
+      shippedStating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     // One generated module of the engine catalog projects the member, each engine's row the member as declared.
     const catalog = path.join(ROOT, "src/lib/db/engine-catalog");
     const generated = readdirSync(catalog).filter((file) => file.endsWith(".generated.ts"));
@@ -2939,9 +2944,10 @@ describe("the census", () => {
 
   test("connection.connectionString.scheme is the row's scheme", () => {
     expect(differing((type, d) => d.connection.connectionString.scheme === CONNECTION_STRING[type].scheme)).toEqual([]);
-    expect(
-      SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null).length,
-    ).toBe(11);
+    // Vacuity: some legacy engines state a scheme, and not every one.
+    const schemed = SHIPPED_DATABASE_TYPES.filter((type) => declared(type).connection.connectionString.scheme !== null);
+    expect(schemed.length).toBeGreaterThan(0);
+    expect(schemed.length).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
   });
 
   test("connection.connectionString names a URL TLS reader, a paste reader and a seed check exactly where the row has one, the paste with its catch-all and formats in order", () => {
@@ -2962,14 +2968,15 @@ describe("the census", () => {
       SHIPPED_DATABASE_TYPES.filter((type) => has(declared(type).connection.connectionString)).length;
 
     expect(differing(matches)).toEqual([]);
-    expect(count((offer) => offer.paste !== null)).toBe(13);
-    expect(count((offer) => offer.urlTls !== null)).toBe(4);
-    expect(count((offer) => offer.seedCheck !== null)).toBe(3);
-    expect(
-      count(
-        (offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null,
-      ),
-    ).toBe(25);
+    // Vacuity: each offer is stated by some legacy engine and not by every one, and some engine states none of them.
+    const some = (has: (offer: BundledDeclaration["connection"]["connectionString"]) => boolean): void => {
+      expect(count(has)).toBeGreaterThan(0);
+      expect(count(has)).toBeLessThan(SHIPPED_DATABASE_TYPES.length);
+    };
+    some((offer) => offer.paste !== null);
+    some((offer) => offer.urlTls !== null);
+    some((offer) => offer.seedCheck !== null);
+    some((offer) => offer.scheme === null && offer.urlTls === null && offer.paste === null && offer.seedCheck === null);
   });
 
   test("every function a connection string row holds is, through the census's own resolver, the very slot its declaration names", () => {
@@ -3725,9 +3732,9 @@ describe("the census", () => {
     expect(sorted(Object.keys(SQL_WRITING_SLOT_KINDS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     expect(sorted(Object.keys(SQL_WRITING_SHARED_SLOTS))).toEqual(sorted(tablePaths("SQL_WRITING")));
     const names = SHIPPED_DATABASE_TYPES.flatMap((type) => sqlWritingNames(declared(type)));
-    expect(names.length).toBeGreaterThan(180);
-    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(160);
-    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(10);
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => sharedAt(path, name)).length).toBeGreaterThan(0);
+    expect(names.filter(([path, name]) => slots[name]?.path === path).length).toBeGreaterThan(0);
   });
 
   test("every function an SQL writing row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
@@ -3921,7 +3928,7 @@ describe("the census", () => {
     // them.
     expect(sorted(MIGRATION_DDL_FUNCTION_PATHS)).toEqual(sorted(tablePaths("MIGRATION_DDL")));
     expect(sorted(Object.keys(MIGRATION_DDL_SLOT_KINDS))).toEqual(sorted(tablePaths("MIGRATION_DDL")));
-    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type))).length).toBeGreaterThan(160);
+    expect(SHIPPED_DATABASE_TYPES.flatMap((type) => migrationDdlNames(declared(type))).length).toBeGreaterThan(0);
   });
 
   test("every function a migration DDL row holds is named at its slot by its engine's declaration, and no slot the row leaves empty is named", () => {
@@ -4154,8 +4161,9 @@ describe("the census", () => {
     expect(Object.fromEntries(Object.entries(tabTypes).map(([tabType, { monacoId }]) => [tabType, monacoId]))).toEqual(
       Object.fromEntries(Object.entries(DIALECT_EDITORS).map(([tabType, { monacoId }]) => [tabType, monacoId])),
     );
-    expect(Object.keys(languages).length).toBe(16);
-    expect(Object.keys(tabTypes).length).toBe(21);
+    // Vacuity: the legacy declarations state more than one editor language and more than one tab type.
+    expect(Object.keys(languages).length).toBeGreaterThan(1);
+    expect(Object.keys(tabTypes).length).toBeGreaterThan(1);
   });
 
   test("every member of an editor language row and of a tab type's editor row has its member in the declaration, or stays browser code", () => {

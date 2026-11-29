@@ -20,6 +20,7 @@ import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { DECLARED_AGENT_LANGUAGES } from "../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 pinMcpTestEnvironment();
 
@@ -113,8 +114,18 @@ describe("the string literals of MCP's own sources and statement facets", () => 
     // A language an engine's declaration states as data has no facet module: its texts are data, which the served
     // texts above read as MCP serves them.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    // A census pin: no bundled language is stated as data since MQTT moved into its provider package.
-    expect([...dataDeclared]).toEqual([]);
+    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
+    // manifest states with an agent part.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData?.agent ? [{ layout, name: declaration.statementLanguageData.name }] : [],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...dataDeclared].sort()).toEqual(
+      stated
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ name }) => name)
+        .sort(),
+    );
     const declared = Object.entries(agentLanguageMcpFacets())
       .filter(([language, facet]) => facet !== null && !dataDeclared.has(language))
       .map(([language]) => `src/lib/agent/languages/${language}/mcp.ts`);

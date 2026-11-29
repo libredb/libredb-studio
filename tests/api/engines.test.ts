@@ -31,6 +31,7 @@ import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-c
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { committedDeclarations, MARKER, sentencesOf, stringsOf } from "../helpers/client-facts-census";
+import { shippedEngines } from "../helpers/shipped-engines";
 import { AGENT_PACKAGE_ENGINES, agentPackageCatalog } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
 import {
@@ -353,17 +354,30 @@ describe("GET /api/engines", () => {
 
     // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's,
     // but the parts of its posture's qualifier, title and body, which the agent rail draws.
-    const bundled = committedDeclarations().flatMap((declaration) => {
-      const declared = declaration.statementLanguageData;
-      if (declared === null) return [];
+    const unpostured = (declared: NonNullable<StatementLanguageData>): string[] => {
       const posture = new Set(stringsOf(postureTextsOf(declared)));
       return sentencesOf(declared.agent).filter((sentence) => !posture.has(sentence));
+    };
+    const bundled = committedDeclarations().flatMap((declaration) => {
+      const declared = declaration.statementLanguageData;
+      return declared === null ? [] : unpostured(declared);
     });
     const plantedPosture = new Set(stringsOf(postureTextsOf(data)));
     const planted = stringsOf(data.agent).filter((sentence) => MARKER.test(sentence) && !plantedPosture.has(sentence));
-    // Vacuity: the census reads at least one planted sentence. No committed declaration states a language as data
-    // since MQTT moved into its provider package, so the bundled half reads none, and holds any one that comes.
-    expect(bundled).toEqual([]);
+    // Vacuity: the census reads at least one planted sentence, and the shipped engines' declarations and manifests state
+    // such sentences; the committed declarations read here state exactly the legacy engines' part of them.
+    const shipped = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null
+        ? []
+        : unpostured(declaration.statementLanguageData).map((sentence) => ({ layout, sentence })),
+    );
+    expect(shipped.length).toBeGreaterThan(0);
+    expect([...bundled].sort()).toEqual(
+      shipped
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ sentence }) => sentence)
+        .sort(),
+    );
     expect(planted.length).toBeGreaterThan(0);
     const found = [...bundled, ...planted].filter((sentence) => text.includes(JSON.stringify(sentence).slice(1, -1)));
     expect(found).toEqual([]);
@@ -377,10 +391,17 @@ describe("GET /api/engines", () => {
     const seconds = String(bounds.statementTimeoutMs / 1000);
 
     // Nothing installed: every bundled engine granted a language declared as data carries its words, every other null.
-    // None is granted one since MQTT moved into its provider package.
+    // Those are the legacy part of the shipped engines whose declaration or manifest states agent data.
     const bundled = (await catalogOf(await get())).catalog;
     const worded = bundled.engines.filter((engine) => engine.agentRail !== null).map(({ id }) => id);
-    expect(worded).toEqual([]);
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
+    expect(stating.length).toBeGreaterThan(0);
+    expect([...worded].sort()).toEqual(
+      stating
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ id }) => id)
+        .sort(),
+    );
     for (const engine of bundled.engines) {
       expect([engine.id, engine.agentRail]).toEqual([engine.id, expectedRail(engine) as never]);
     }

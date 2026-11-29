@@ -16,21 +16,14 @@ import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
 import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
-const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "rabbitmq",
-  "bigquery",
-  "snowflake",
-  "firestore",
-  "snmp",
-  "cassandra",
-  "couchbase",
-  "sqlite",
-  "duckdb",
-  "libredb",
-];
+/** The legacy engines whose declaration offers no SSH tunnel, read from the committed JSON. */
+const REFUSED_ENGINES: readonly DatabaseType[] = shippedEngines()
+  .filter(({ layout, declaration }) => layout === "legacy" && !declaration.connection.sshTunnel.offered)
+  .map(({ id }) => id as DatabaseType);
 
 const UNOPENABLE =
   "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.";
@@ -227,7 +220,11 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     },
   );
 
-  test("the row refuses rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
+  test("the row refuses exactly the legacy engines whose declaration offers no tunnel", () => {
+    // Vacuity over every shipped engine: some declarations offer no tunnel, and not every one.
+    const refusing = shippedEngines().filter(({ declaration }) => !declaration.connection.sshTunnel.offered);
+    expect(refusing.length).toBeGreaterThan(0);
+    expect(refusing.length).toBeLessThan(shippedEngines().length);
     const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
     expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });

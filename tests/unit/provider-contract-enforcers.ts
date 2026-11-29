@@ -2991,7 +2991,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine's metadata session leaves with a removal, the idle sweep and the cache close, and is kept while a read runs",
       ],
       "tests/unit/db/session-capacity.test.ts": [
-        "every shipped engine's session capacity is one exactly where Studio's record names a reason",
+        "the one-session engines are those whose declaration or manifest grant states servesOneSession, over every shipped engine",
         "an in-memory database serves one session on every engine that opens a local file",
         "a name the file admission reads as a file is a file, whatever it spells",
         "the class and the file admission read one in-memory name",

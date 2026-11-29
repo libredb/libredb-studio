@@ -31,6 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -266,7 +267,7 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/provider-host/legacy-adapter/open.ts",
     declaration: "openLegacyEngine",
-    count: 40,
+    count: legacyEngineIds().length,
     reason: "the legacy adapter's composition root, which maps each legacy type id to its provider class",
   },
   {

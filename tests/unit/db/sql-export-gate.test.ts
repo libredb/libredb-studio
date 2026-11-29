@@ -10,6 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import { QUERY_DIALECTS } from "@/lib/db/query-dialects";
 import { type DialectOffers, offersSqlExport } from "@/lib/db/types";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const ROW: DialectOffers = {
   offersColumnProfiling: false,
@@ -25,8 +26,13 @@ describe("offersSqlExport", () => {
   });
 
   test("offers them to every shipped dialect whose record offers them", () => {
-    for (const dialect of ["libredb", "redis", "etcd"] as const) {
-      expect(offersSqlExport(QUERY_DIALECTS[dialect]), dialect).toBe(true);
+    // The dialects whose legacy declaration's row offers the SQL formats, read from the JSON.
+    const offering = shippedEngines().flatMap(({ layout, declaration: { editor } }) =>
+      layout === "legacy" && editor.dialect?.offersSqlExport ? [editor.dialect.name] : [],
+    );
+    expect(offering.length).toBeGreaterThan(0);
+    for (const dialect of offering) {
+      expect(offersSqlExport(QUERY_DIALECTS[dialect as keyof typeof QUERY_DIALECTS]), dialect).toBe(true);
     }
   });
 

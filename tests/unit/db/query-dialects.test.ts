@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type DialectSpec, dialectSpec, QUERY_DIALECTS, registeredDialect } from "@/lib/db/query-dialects";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
   return {
@@ -23,25 +24,12 @@ function hostDeclaring(dialect: string): ProviderCapabilities {
 }
 
 describe("QUERY_DIALECTS", () => {
-  test("holds one record per member of the queryDialect union, and nothing else", () => {
-    expect(Object.keys(QUERY_DIALECTS).sort()).toEqual([
-      "etcd",
-      "firestore",
-      "kubectl",
-      "libredb",
-      "milvus",
-      "modbus",
-      "mtconnect",
-      "netconf",
-      "opcua",
-      "oxia",
-      "qdrant",
-      "rabbitmq",
-      "redis",
-      "s3",
-      "snmp",
-      "weaviate",
-    ]);
+  test("holds one record per dialect a legacy declaration states, and nothing else", () => {
+    const stated = shippedEngines()
+      .filter(({ layout }) => layout === "legacy")
+      .flatMap(({ declaration }) => (declaration.editor.dialect === null ? [] : [declaration.editor.dialect.name]));
+    expect(stated.length).toBeGreaterThan(0);
+    expect(Object.keys(QUERY_DIALECTS).sort()).toEqual([...new Set(stated)].sort());
   });
 
   test("each record holds the answers the per-dialect arms gave before the registry", () => {

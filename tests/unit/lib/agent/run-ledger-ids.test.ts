@@ -32,6 +32,13 @@ import {
   DECLARED_AGENT_LANGUAGES,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../../helpers/shipped-engines";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
+const WITHOUT_READINGS = shippedEngines()
+  .filter(({ layout, grants }) => layout === "legacy" && grants.agentReadings.length === 0)
+  .map(({ id }) => id as BundledEngineId);
 
 /**
  * A run header persists three ids this build resolves (FND-1): the statement language the run is written in, the
@@ -402,7 +409,11 @@ describe("runHeaderRefusal", () => {
     },
   );
 
-  test.each(["opcua", "mtconnect"])(
+  test("some shipped engine's grant states no agent reading, so the cases over the legacy ones read a populated set", () => {
+    expect(shippedEngines().filter(({ grants }) => grants.agentReadings.length === 0).length).toBeGreaterThan(0);
+  });
+
+  test.each([...WITHOUT_READINGS])(
     "an agent-mode operations header on an engine that offers no reading is refused by name (%s)",
     (engine) => {
       expect(runHeaderRefusal({ ...AGENT, workflowType: "operations", engine })).toEqual({

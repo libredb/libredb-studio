@@ -86,6 +86,7 @@ import {
 } from "../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
 import { plantedClientCatalog, withClientConnection, withGrants } from "../../helpers/planted-client-catalog";
@@ -104,48 +105,18 @@ function recordOf(type: DatabaseType): EngineRecord {
   return LEGACY_ENGINES.get(type) as EngineRecord;
 }
 
-const ALL_TYPES: BundledEngineId[] = [
-  "postgres",
-  "mysql",
-  "sqlite",
-  "mongodb",
-  "redis",
-  "oracle",
-  "db2",
-  "mssql",
-  "libredb",
-  "couchbase",
-  "clickhouse",
-  "druid",
-  "elasticsearch",
-  "opensearch",
-  "trino",
-  "cassandra",
-  "libsql",
-  "duckdb",
-  "prometheus",
-  "etcd",
-  "neo4j",
-  "milvus",
-  "qdrant",
-  "weaviate",
-  "influxdb",
-  "influxdb3",
-  "oxia",
-  "databend",
-  "bigquery",
-  "snowflake",
-  "spark",
-  "s3",
-  "kubernetes",
-  "firestore",
-  "rabbitmq",
-  "opcua",
-  "mtconnect",
-  "modbus",
-  "netconf",
-  "snmp",
-];
+const ALL_TYPES: readonly BundledEngineId[] = legacyEngineIds();
+
+/** The legacy declarations, read from their JSON, for the lists below that each name the engines stating a member. */
+const LEGACY_DECLARATIONS = shippedEngines().filter(({ layout }) => layout === "legacy");
+
+/** The legacy engines whose declaration's connection member satisfies `holds`, in id order, with a vacuity guard. */
+function legacyStating(holds: (connection: EngineDeclaration["connection"]) => boolean): string[] {
+  const stating = LEGACY_DECLARATIONS.filter(({ declaration }) => holds(declaration.connection)).map(({ id }) => id);
+  expect(stating.length).toBeGreaterThan(0);
+  expect(stating.length).toBeLessThan(LEGACY_DECLARATIONS.length);
+  return stating.sort();
+}
 
 describe("db-ui-config", () => {
   describe("getDBConfig", () => {
@@ -458,9 +429,15 @@ describe("db-ui-config", () => {
           declared: takesConnectionField(type, "saslMechanism"),
         });
       }
-      // No bundled engine takes the field since Kafka, the one that did, moved into its provider package; an engine that
-      // declares it is drawn above.
-      expect(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual([]);
+      // The bundled engines taking the field are the legacy part of the shipped engines whose declaration or manifest
+      // takes it; an engine that declares it is drawn above.
+      const taking = shippedEngines().filter(({ declaration }) =>
+        (declaration.connection.fields as readonly string[]).includes("saslMechanism"),
+      );
+      expect(taking.length).toBeGreaterThan(0);
+      expect<readonly string[]>(ALL_TYPES.filter((type) => takesConnectionField(type, "saslMechanism"))).toEqual(
+        taking.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+      );
     });
 
     test("every provider carries a distinct colour class", () => {
@@ -1037,52 +1014,22 @@ describe("declared connection-field copy (#1085)", () => {
     // The consent box draws the type's own sentence, with no fallback, so a type that takes the field and declares no
     // hint would draw an empty paragraph under the box (InfluxDB spec R4).
     const taking = ALL_TYPES.filter((type) => takesConnectionField(type, "allowInsecureAuth"));
-    expect(taking).toEqual(["db2", "influxdb", "influxdb3", "oxia", "databend", "s3", "rabbitmq", "snmp"]);
+    expect<readonly string[]>([...taking].sort()).toEqual(
+      legacyStating(({ fields }) => fields.includes("allowInsecureAuth")),
+    );
     for (const type of taking) {
       const hint = connectionFieldHint(getDBConfig(type), "allowInsecureAuth");
       expect({ type, hint: typeof hint, empty: hint?.length === 0 }).toEqual({ type, hint: "string", empty: false });
     }
   });
 
-  test("only libsql, mongodb, oracle, db2, mssql, couchbase, trino, cassandra, prometheus, etcd, neo4j, milvus, qdrant, weaviate, the two InfluxDB types, oxia, databend, bigquery, snowflake, spark, s3, kubernetes, firestore, rabbitmq, opcua, mtconnect and modbus declare field copy, so every other engine draws every label and hint it drew before", () => {
+  test("only the engines whose declaration states dialog labels or hints declare field copy, so every other engine draws every label and hint it drew before", () => {
     const declared = Object.entries(DB_UI_CONFIG)
       .filter(([, config]) => config.fieldLabels !== undefined || config.fieldHints !== undefined)
       .map(([type]) => type);
-    expect(declared).toEqual([
-      "libsql",
-      // The labels and hints the dialog chose by type id until these entries declared them (engine contract, row 8).
-      "mongodb",
-      "oracle",
-      "db2",
-      "mssql",
-      "couchbase",
-      "trino",
-      "cassandra",
-      "prometheus",
-      "etcd",
-      "neo4j",
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "influxdb3",
-      "oxia",
-      "databend",
-      "bigquery",
-      "snowflake",
-      "spark",
-      "s3",
-      "kubernetes",
-      "firestore",
-      "rabbitmq",
-      // OPC UA relabels Host as the endpoint URL and adds its own two boxes, each with a hint (#1677).
-      "opcua",
-      "mtconnect",
-      // Modbus names and explains its register map: the engine answers no discovery request, so the
-      // document is the only thing that can name a point and the box has to say so (#1723).
-      "modbus",
-      "snmp",
-    ]);
+    expect([...declared].sort()).toEqual(
+      legacyStating(({ dialog }) => dialog.labels.length > 0 || dialog.hints.length > 0),
+    );
     // The control that the walk saw the whole table rather than nothing.
     expect(Object.keys(DB_UI_CONFIG).sort()).toEqual([...ALL_TYPES].sort());
     for (const type of ALL_TYPES.filter((candidate) => !declared.includes(candidate))) {
@@ -1646,19 +1593,10 @@ describe("db-showcase", () => {
 });
 
 describe("Host box addresses and credential warnings", () => {
-  test("only milvus, qdrant, weaviate, the two InfluxDB types, databend, s3, kubernetes, rabbitmq and mtconnect declare hostAcceptsUri, so every other Host box takes a host alone", () => {
-    expect(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0)).toEqual([
-      "milvus",
-      "qdrant",
-      "weaviate",
-      "influxdb",
-      "influxdb3",
-      "databend",
-      "s3",
-      "kubernetes",
-      "rabbitmq",
-      "mtconnect",
-    ]);
+  test("only the engines whose declaration names Host URI schemes declare hostAcceptsUri, so every other Host box takes a host alone", () => {
+    expect<readonly string[]>(ALL_TYPES.filter((type) => hostUriSchemes(getDBConfig(type)).length > 0).sort()).toEqual(
+      legacyStating(({ hostUriSchemes: schemes }) => schemes.length > 0),
+    );
   });
 
   test("hostUriSchemes reads a form's declaration, and only that form's", () => {
@@ -2001,12 +1939,12 @@ describe("the Snowflake entry", () => {
     expect(connectionFieldPlaceholder(snowflake, "host", "localhost")).toBe("myorg-myaccount");
   });
 
-  test("only snowflake and opcua take a host without a port, so every other host row keeps its Port box", () => {
-    // Two engines, for two reasons of their own: a Snowflake account host has no port to type, and
-    // OPC UA's Endpoint URL carries its port inside the address, so a second box would ask twice.
-    expect(
-      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")),
-    ).toEqual(["snowflake", "opcua"]);
+  test("only the engines whose declaration takes a host and no port take a host without a port, so every other host row keeps its Port box", () => {
+    // A Snowflake account host has no port to type, and OPC UA's Endpoint URL carries its port inside the address, so
+    // a second box would ask twice: each declaration states it in its fields.
+    expect<readonly string[]>(
+      ALL_TYPES.filter((type) => takesConnectionField(type, "host") && !takesConnectionField(type, "port")).sort(),
+    ).toEqual(legacyStating(({ fields }) => fields.includes("host") && !fields.includes("port")));
   });
 
   test("only snowflake declares a derived host hint, so every other Host box keeps its static hint", () => {

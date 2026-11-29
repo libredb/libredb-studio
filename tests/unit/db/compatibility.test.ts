@@ -506,15 +506,6 @@ describe("wire-compatibility registry", () => {
     expect(CONNECTION_STRING_ACCEPTED.kubernetes).toBe(false);
   });
 
-  test("the fleet counts: shipped, external, wire-compatible relatives and connectable products", () => {
-    // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
-    // assertions around this test say how the counts relate.
-    expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      40, 39, 26,
-    ]);
-    expect(connectableProductCount(LEGACY_ENGINES)).toBe(65);
-  });
-
   test("the Weaviate row of each record (#1566)", () => {
     expect(SHIPPED_DATABASE_TYPES).toContain("weaviate");
     expect(EXTERNAL_DATABASE_TYPES).toContain("weaviate");

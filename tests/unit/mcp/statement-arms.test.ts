@@ -61,6 +61,7 @@ import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
+import { shippedEngines } from "../../helpers/shipped-engines";
 
 const statementRead = legacyRegisterTable("statementRead");
 /** The SDK's manifest schema, from this file's directory. */
@@ -185,13 +186,11 @@ describe("the statement arms", () => {
         ]);
       }
     }
-    // A census pin: no module language states its own least timeout since Sparkplug B's sparkplugread became data of
-    // its provider package; declared-language-pack holds a declared language's.
-    expect<readonly string[]>(
-      ARMS.filter((arm) => (agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet).leastTimeout).map(
-        (arm) => arm.tool,
-      ),
-    ).toEqual([]);
+    // Vacuity over every shipped engine: some language states its own least timeout, so both branches above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
+    expect(
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.leastTimeout).length,
+    ).toBeGreaterThan(0);
   });
 
   test("carries the provider's warnings as notes only where its facet says they are Studio's own sentences", () => {
@@ -211,9 +210,12 @@ describe("the statement arms", () => {
       const facet = agentLanguageMcpFacets()[arm.language] as AgentLanguageMcpFacet;
       expect(arm.withholdsDatabase).toBe(facet.withholdsDatabase === true);
     }
-    // A census pin: no module language withholds the database setting since Sparkplug B's sparkplugread became data of
-    // its provider package; declared-language-pack holds a declared language's.
-    expect<readonly string[]>(ARMS.filter((arm) => arm.withholdsDatabase).map((arm) => arm.tool)).toEqual([]);
+    // Vacuity over every shipped engine: some language withholds the database setting, so both answers above are the
+    // product's; a module language's is read in the loop, and declared-language-pack holds a declared language's.
+    expect(
+      shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent?.mcp?.withholdsDatabase)
+        .length,
+    ).toBeGreaterThan(0);
     expect(mcpWithholdsDatabase("postgres")).toBe(false);
     // Spark's record grants it no statement language, so no reviewed facet says what its database setting is.
     expect(mcpWithholdsDatabase("spark")).toBe(true);
@@ -241,8 +243,18 @@ describe("the statement arms", () => {
     const declared = new Set(
       [...LEGACY_ENGINES.values()].flatMap((record) => record.statementLanguageData?.name ?? []),
     );
-    // A census pin: no bundled language is stated as data since MQTT moved into its provider package.
-    expect([...declared]).toEqual([]);
+    // The bundled languages stated as data are the legacy part of the languages every shipped engine's declaration or
+    // manifest states as data.
+    const stated = shippedEngines().flatMap(({ layout, declaration }) =>
+      declaration.statementLanguageData === null ? [] : [{ layout, name: declaration.statementLanguageData.name }],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...declared].sort()).toEqual(
+      stated
+        .filter(({ layout }) => layout === "legacy")
+        .map(({ name }) => name)
+        .sort(),
+    );
     const composed = Object.entries(agentLanguageMcpFacets()).flatMap(([language, facet]) =>
       facet === null || declared.has(language) ? [] : [facet.tool],
     );

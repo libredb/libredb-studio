@@ -59,6 +59,7 @@ import {
 } from "../../helpers/legacy-register";
 import { admittedFor, admittedManifest, packageRow, withLoosestClaims } from "../../helpers/package-catalog";
 import { type Input, moduleOf, valueInputs } from "../../helpers/value-inputs";
+import { shippedEngines } from "../../helpers/shipped-engines";
 import {
   claim,
   ENGINE_TABLE_INVENTORY,
@@ -458,6 +459,12 @@ function schemaHostPathFields(): readonly string[] {
   return schema.$defs.hostPathField.enum;
 }
 
+/** Vacuity over the shipped engines: `holds` is true for some engine and false for some other. */
+function expectSomeNotAll(holds: readonly boolean[]): void {
+  expect(holds.filter(Boolean).length).toBeGreaterThan(0);
+  expect(holds.filter(Boolean).length).toBeLessThan(holds.length);
+}
+
 describe("Studio's grant of each connection claim", () => {
   test("for every shipped engine, each granted connection claim is its record's row, at each gate that reads it", () => {
     const differing = (granted: Readonly<Record<string, unknown>>, record: Readonly<Record<string, unknown>>) =>
@@ -478,23 +485,14 @@ describe("Studio's grant of each connection claim", () => {
       form: "pair",
       supersededBy: ["apiKeyId", "apiKeySecret"],
     });
-    // Vacuity: each record holds rows that differ from its claim's restrictive value.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).opensLocalFile)).toEqual([
-      "duckdb",
-      "libredb",
-      "sqlite",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).hostPathFields.length > 0)).toEqual([
-      "opcua",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtCatalogChoice)).toEqual([
-      "postgres",
-    ]);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).sshTunnel === null).length).toBe(30);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).agentCredential === null).length).toBe(10);
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => legacyEngineGrants(type).serverLevelAtAdmission)).toEqual([
-      "postgres",
-    ]);
+    // Vacuity over every shipped engine's grants: each claim holds rows that differ from its restrictive value, and
+    // none holds it everywhere.
+    const granted = shippedEngines().map(({ grants }) => grants);
+    expectSomeNotAll(granted.map((g) => g.opensLocalFile));
+    expectSomeNotAll(granted.map((g) => g.hostPathFields.length > 0));
+    expectSomeNotAll(granted.map((g) => g.serverLevelWithoutDatabase));
+    expectSomeNotAll(granted.map((g) => g.sshTunnel === null));
+    expectSomeNotAll(granted.map((g) => g.agentCredential === null));
     expect(legacyGrantTable("exposable")).toEqual(legacyRegisterTable("exposable"));
   });
 
@@ -738,21 +736,16 @@ describe("Studio's grant of each agent mode claim", () => {
       SHIPPED_DATABASE_TYPES.filter((type) => grantedLanguages[type] !== legacyStatementLanguageTable()[type]),
     ).toEqual([]);
     expect(grantedLanguages).toEqual(legacyStatementLanguageTable());
-    // Vacuity: the record holds languages and nulls.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedLanguages[type] === null)).toEqual([
-      "bigquery",
-      "databend",
-      "snowflake",
-      "spark",
-    ]);
+    // Vacuity over every shipped engine's grants: the rows hold languages and nulls.
+    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.statementLanguage === null));
     expect(grantedLanguages.mongodb).toBe("mongo");
     expect(
       SHIPPED_DATABASE_TYPES.filter(
         (type) => JSON.stringify(grantedReadings[type]) !== JSON.stringify(legacyRegisterTable("agentReadings")[type]),
       ),
     ).toEqual([]);
-    // Vacuity: the legacy rows hold full, partial and empty readings.
-    expect(SHIPPED_DATABASE_TYPES.filter((type) => grantedReadings[type].length === 0)).toEqual(["mtconnect", "opcua"]);
+    // Vacuity: the shipped engines' rows hold empty readings and the legacy rows full and partial ones.
+    expectSomeNotAll(shippedEngines().map(({ grants }) => grants.agentReadings.length === 0));
     expect(
       SHIPPED_DATABASE_TYPES.some((type) => {
         const readings = grantedReadings[type];

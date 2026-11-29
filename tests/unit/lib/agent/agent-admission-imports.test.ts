@@ -17,6 +17,7 @@ import path from "node:path";
 import { shippedLanguageData } from "../../../helpers/declared-language-census";
 import { ACME_LANGUAGE_DATA } from "../../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../../helpers/planted-package";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 import { valueImportClosure } from "../../../helpers/value-import-closure";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
@@ -78,8 +79,13 @@ describe("the agent admission's imports", () => {
     // Each language a committed declaration states as data is read from that data alone: no agent module of it is left
     // in the tree.
     const shipped = shippedLanguageData().map((data) => data.name);
-    // A census pin: the languages the shipped declarations state as data, a set that leaves with their engines.
-    expect(shipped).toEqual(["kafkaread", "mqttread", "sparkplugread"]);
+    // The languages every shipped engine's declaration or manifest states as data, over the union, so the answer does not
+    // change when an engine moves.
+    const stated = shippedEngines().flatMap(({ declaration }) =>
+      declaration.statementLanguageData === null ? [] : [declaration.statementLanguageData.name],
+    );
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...shipped].sort()).toEqual([...new Set(stated)].sort());
     for (const name of shipped) {
       expect(subdirectories("src/lib/agent/languages")).not.toContain(name);
       expect(languages).toContain(name);

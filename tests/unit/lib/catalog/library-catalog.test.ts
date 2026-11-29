@@ -34,6 +34,7 @@ import {
   writeLock,
 } from "../../../helpers/provider-artifacts";
 import { valueImportsOf } from "../../../helpers/value-import-closure";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
 
@@ -59,9 +60,13 @@ describe("library catalog", () => {
   test("the library composes the bundled catalog", () => {
     forgetServerCatalog();
     const served = servedClientCatalog().catalog;
-    // No legacy engine carries rail words since MQTT, the one granted a language declared as data, moved into its
-    // provider package; the library carries none, its packages' engines included.
-    expect(served.engines.filter(({ agentRail }) => agentRail !== null).map(({ id }) => id)).toEqual([]);
+    // A legacy engine carries rail words exactly where its declaration states a language with an agent part as data:
+    // the legacy part of the shipped engines that state one. The library carries none, its packages' engines included.
+    const stating = shippedEngines().filter(({ declaration }) => declaration.statementLanguageData?.agent);
+    expect(stating.length).toBeGreaterThan(0);
+    expect(served.engines.filter(({ agentRail }) => agentRail !== null).map(({ id }) => id)).toEqual(
+      stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
+    );
     expect(LIBRARY_CATALOG.engines.every(({ agentRail }) => agentRail === null)).toBe(true);
     const withoutRail = { ...served, engines: served.engines.map((engine) => ({ ...engine, agentRail: null })) };
     expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));
