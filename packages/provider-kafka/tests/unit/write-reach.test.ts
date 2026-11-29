@@ -18,10 +18,11 @@
  *    are built. The check is a parse of the direct calls on the adapter's named library objects, so it sees such a
  *    call in a branch the run above never drives, and the same check runs over sample sources that plant a write in
  *    such a branch; an alias or a cast of a library object is refused by the seam guard (seam-guard.test.ts).
- * 4. The live run: tests/fixtures/kafka/4.3.1/write-reach/write-reach.json, written by tests/live/kafka-write-reach.ts
- *    through its run.sh against a fresh Apache Kafka 4.3.1, records the topic list, every partition's end offset and
- *    every group's committed offsets unchanged across every provider surface, every request the library sent, read at
- *    Connection.prototype.send, and a control write by the script that moved them.
+ * 4. The live run: tests/fixtures/kafka/4.3.1/write-reach/write-reach.json, written by Studio's legacy recorder
+ *    tests/live/kafka-write-reach.ts against the fresh Apache Kafka 4.3.1 its run.sh starts, records the topic list,
+ *    every partition's end offset and every group's committed offsets unchanged across every provider surface, every
+ *    request the library sent, read at Connection.prototype.send, and a control write by the script that moved them.
+ *    The recorder was not ported with the package, so the capture is frozen evidence this file replays.
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

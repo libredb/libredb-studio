@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Re-records boundary.json in this directory on a fresh digest-pinned Apache Kafka 4.3.1 broker:
+# Starts the digest-pinned Apache Kafka 4.3.1 broker that boundary.json in this directory was recorded on, waits until
+# it answers, and removes it:
 #
 #   tests/fixtures/kafka/4.3.1/agent-boundary/run.sh
 #
@@ -10,6 +11,10 @@
 # the reader through a third SCRAM-over-TLS listener, advertised at an address inside the container. The certificates are made here for the
 # run in a temporary directory and the reader's password by the probe; neither is written to a capture. The container
 # and the directory are removed when the run ends.
+#
+# The recorder that wrote boundary.json, Studio's legacy tests/live/kafka-agent-boundary.ts, left with Kafka's legacy
+# provider and was not ported, so boundary.json is frozen evidence and this script records nothing; it keeps the
+# broker's shape the capture was taken on.
 set -euo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 image="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
@@ -57,6 +62,3 @@ until docker exec "$name" /opt/kafka/bin/kafka-topics.sh --bootstrap-server loca
   if [ "$SECONDS" -ge "$end" ]; then echo "The broker was not ready within 180 s." >&2; exit 1; fi
   sleep 2
 done
-KAFKA_AGENT_FLAVOR=kafka KAFKA_AGENT_CONTAINER="$name" KAFKA_AGENT_IMAGE="$image" KAFKA_AGENT_OUT="$dir" \
-  KAFKA_AGENT_SASL_PORT="$sasl_port" KAFKA_AGENT_PLAIN_PORT="$plain_port" KAFKA_AGENT_CA="$certs/ca.pem" \
-  bun "$dir/../../../../live/kafka-agent-boundary.ts"

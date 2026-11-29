@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Re-records boundary.json in this directory on a fresh digest-pinned Apache Kafka 4.3.1 broker:
+# Starts the digest-pinned Apache Kafka 4.3.1 broker that boundary.json in this directory was recorded on, waits until
+# it answers, and removes it:
 #
 #   tests/fixtures/kafka/4.3.1/mcp-boundary/run.sh
 #
 # One combined KRaft node named <KAFKA_PREFIX>4.3.1 (default prefix libredb-mcp-kafka-), with the kafka-auth fixture's
 # shape (database-compose.yml): SCRAM-SHA-512 over TLS on 127.0.0.1:KAFKA_MCP_SASL_PORT (default 29096) with
 # StandardAuthorizer, and a plaintext listener on 127.0.0.1:KAFKA_MCP_PLAIN_PORT (default 29097) whose ANONYMOUS
-# principal is a super user, with automatic topic creation on. tests/live/kafka-mcp-boundary.ts drives MCP's
-# run_kafka_read against it. The certificates are made here for the run in a temporary directory and the two SCRAM
-# users' passwords by the probe; neither is written to a capture. The container and the directory are removed when the
-# run ends.
+# principal is a super user, with automatic topic creation on. The certificates are made here for the run in a
+# temporary directory. The container and the directory are removed when the run ends.
+#
+# The recorder that wrote boundary.json, Studio's legacy tests/live/kafka-mcp-boundary.ts, drove MCP's run_kafka_read
+# against this broker with two SCRAM users it made; it left with Kafka's legacy provider and was not ported, so
+# boundary.json is frozen evidence and this script records nothing. The package's tests/live/kafka-mcp-read.ts checks
+# the agent's path through MCP against the compose broker instead.
 set -euo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 image="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
@@ -56,6 +60,3 @@ until docker exec "$name" /opt/kafka/bin/kafka-topics.sh --bootstrap-server loca
   if [ "$SECONDS" -ge "$end" ]; then echo "The broker was not ready within 180 s." >&2; exit 1; fi
   sleep 2
 done
-KAFKA_MCP_CONTAINER="$name" KAFKA_MCP_IMAGE="$image" KAFKA_MCP_OUT="$dir" \
-  KAFKA_MCP_SASL_PORT="$sasl_port" KAFKA_MCP_PLAIN_PORT="$plain_port" KAFKA_MCP_CA="$certs/ca.pem" \
-  bun "$dir/../../../../live/kafka-mcp-boundary.ts"

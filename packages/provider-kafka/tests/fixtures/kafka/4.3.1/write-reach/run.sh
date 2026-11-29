@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Measures Kafka's write reach into write-reach.json beside this script (tests/live/kafka-write-reach.ts), on a fresh
-# digest-pinned Apache Kafka 4.3.1 broker that would take any write Studio sent:
+# Starts the digest-pinned Apache Kafka 4.3.1 broker that write-reach.json beside this script was measured on, one that
+# would take any write Studio sent, waits until it answers, and removes it:
 #
 #   tests/fixtures/kafka/4.3.1/write-reach/run.sh
 #
@@ -11,6 +11,10 @@
 # client follows the advertised address, so the port must be known before the broker starts. The broker's own tools
 # read and write through a second listener inside the container. Run it under the team's docker lock; it touches only
 # the container it names, which is removed when the run ends.
+#
+# The recorder that wrote write-reach.json, Studio's legacy tests/live/kafka-write-reach.ts, left with Kafka's legacy
+# provider and was not ported, so write-reach.json is frozen evidence that tests/unit/write-reach.test.ts replays, and
+# this script records nothing; it keeps the broker's shape and the image the capture was taken on.
 set -euo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 image="apache/kafka:4.3.1@sha256:77e3df9054047a88b520d0cc46e16696d3b22022e1d580aeccd2632df6532837"
@@ -38,5 +42,3 @@ until docker exec "$name" /opt/kafka/bin/kafka-topics.sh --bootstrap-server loca
   if [ "$SECONDS" -ge "$end" ]; then echo "The broker was not ready within 180 s." >&2; exit 1; fi
   sleep 2
 done
-KAFKA_WRITE_REACH_CONTAINER="$name" KAFKA_WRITE_REACH_IMAGE="$image" KAFKA_WRITE_REACH_OUT="$dir" \
-  KAFKA_WRITE_REACH_PORT="$port" bun "$dir/../../../../live/kafka-write-reach.ts"
