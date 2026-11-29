@@ -244,6 +244,7 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(direct).toEqual([]);
   });
 
+  // The launcher packs the repository's own list: 1.15 s idle, past 5,000 ms on CI (runs 46315514848, 46293183962).
   test("the launcher runs the Next.js CLI this checkout installs", () => {
     const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, "node_modules", "next", "package.json"), "utf8"));
     const proc = Bun.spawnSync([node(), path.join(ROOT, LAUNCHER), "--version"], {
@@ -255,7 +256,7 @@ describe("bun dev and bun start run Next.js through scripts/next-with-seed-asset
     expect(proc.stderr.toString()).toBe("");
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout.toString().trim()).toBe(`Next.js v${version}`);
-  });
+  }, 60_000);
 });
 
 describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Next.js CLI", () => {

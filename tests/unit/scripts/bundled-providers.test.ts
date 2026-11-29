@@ -222,6 +222,7 @@ describe("the bundled step", () => {
     expect(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8")).not.toContain('"grants"');
   });
 
+  // main() packs the repository's own list: 1.05 s idle, 7,331 ms on CI (run 46315514848), about 2 s more per package.
   test("an empty list writes an empty lock and packs nothing", () => {
     const planted = root({
       ...plantedPackage("provider-planted", "@acme/provider-planted", WRITING_BUILD),
@@ -269,7 +270,7 @@ describe("the bundled step", () => {
       const refused = captured(() => main(argv));
       expect([argv, refused.answer, refused.errors]).toEqual([argv, 2, [USAGE]]);
     }
-  });
+  }, 60_000);
 
   test("a package the pack refuses leaves no lock", () => {
     const planted = root({
