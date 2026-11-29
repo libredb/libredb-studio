@@ -1,10 +1,11 @@
 /**
- * The published engine set (D4): the engines every channel ships and the storefront copy counts. It is the engine
- * catalog's external engines, projected from the bundled engine declarations (`EXTERNAL_DATABASE_TYPES`, named by
- * their `DB_UI_CONFIG` label), plus every external engine of the packages `distribution/bundled-providers.json` lists
- * (`bundledProviderPackages` in scripts/bundled-providers.ts), named by its manifest's `displayName`, since every
- * channel bundles those packages too. `EXTERNAL_DATABASE_TYPES` keeps its meaning, the bundled declarations alone, so
- * an engine that moves from a declaration into a listed package changes no published count.
+ * The published engine set (D4): the engines every channel ships and the storefront copy counts. It is the legacy
+ * engines of the one shipped list (tests/helpers/shipped-engines.ts, the repository's own committed declarations),
+ * the external ones named by their `DB_UI_CONFIG` label, plus every external engine of the packages
+ * `distribution/bundled-providers.json` lists (`bundledProviderPackages` in scripts/bundled-providers.ts), named by its
+ * manifest's `displayName`, since every channel bundles those packages too. A `root` argument plants the list and its
+ * packages only; the legacy half is always the repository's. An engine that moves from a declaration into a listed
+ * package changes no published count.
  *
  * Read by the tests that hold a published numeral or a published engine list. A listed package that serves an engine
  * id Studio's bundled catalog serves, a list the reader refuses and a manifest that does not state each engine's id,
@@ -16,10 +17,12 @@ import path from "node:path";
 import type { RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
-import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
+import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { isDatabaseType } from "@/lib/db/type-id";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
+import { legacyEngineIds, shippedEngines } from "./shipped-engines";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
 
@@ -53,12 +56,15 @@ function packageEngines(root: string, directory: string): PublishedEngine[] {
     });
 }
 
-/** The published external engines: the bundled declarations', then each listed package's, in the list's order. */
+/** The published external engines: the legacy engines', then each listed package's, in the list's order. */
 export function publishedExternalEngines(root: string = REPOSITORY_ROOT): readonly PublishedEngine[] {
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
+  const legacyExternal = shippedEngines().filter(
+    ({ layout, declaration }) => layout === "legacy" && declaration.location === "external",
+  );
   return [
-    ...EXTERNAL_DATABASE_TYPES.map((type) => ({ type, name: DB_UI_CONFIG[type].label })),
+    ...legacyExternal.map(({ id }) => ({ type: id, name: DB_UI_CONFIG[id as BundledEngineId].label })),
     ...listed.packages.flatMap((directory) => packageEngines(root, directory)),
   ];
 }
@@ -136,9 +142,9 @@ export function publishedPackageEngineDeclarations(
   });
 }
 
-/** Every published engine id: the bundled declarations' (`SHIPPED_DATABASE_TYPES`), then each listed package's. */
+/** Every published engine id: the legacy engines' (`legacyEngineIds`), then each listed package's. */
 export function publishedEngineIds(root: string = REPOSITORY_ROOT): readonly string[] {
-  return [...SHIPPED_DATABASE_TYPES, ...publishedPackageEngineDeclarations(root).map(({ id }) => id)];
+  return [...legacyEngineIds(), ...publishedPackageEngineDeclarations(root).map(({ id }) => id)];
 }
 
 /**
