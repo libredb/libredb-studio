@@ -1072,7 +1072,7 @@ describe("a connection whose last run was refused for the connection itself", ()
     expect(posture.body).toStartWith(refusal);
   });
 
-  test.each(["mqtt", "sparkplug", "opcua", "mtconnect"] as const)(
+  test.each(["sparkplug", "opcua", "mtconnect"] as const)(
     "the refused arm on an engine without a reading does not say the operations workflow runs (%s)",
     (engine) => {
       const posture = agentPosture({
@@ -1234,16 +1234,26 @@ describe("core decides the tone and the headline from the arm and the review rec
   });
 
   test("the not-reviewed arm on an engine that offers no reading names only plan mode as the way forward", () => {
-    const unreviewed = withGrants(CATALOG, "mqtt", { agentExecution: false });
-    expect(CATALOG.engines.find((engine) => engine.id === "mqtt")?.grants.agentReadings).toEqual([]);
+    // A served package engine granted a statement language without agent execution, and no reading.
+    const unreviewed = withGrants(plantedClientCatalog(["acmestoreone"]).client, "acmestoreone", {
+      statementLanguage: "sql",
+      agentExecution: false,
+      agentReadings: [],
+    });
     expect(
-      agentPosture({ catalog: unreviewed, mode: "agent", engine: "mqtt", engineLabel: "MQTT", handover: false }),
+      agentPosture({
+        catalog: unreviewed,
+        mode: "agent",
+        engine: "acmestoreone" as DatabaseType,
+        engineLabel: "Acme Store",
+        handover: false,
+      }),
     ).toEqual({
       tone: "blocked",
-      headline: "Cannot execute on MQTT",
+      headline: "Cannot execute on Acme Store",
       qualifier: "plan mode drafts here",
-      title: "Studio has not reviewed agent mode's read-only statement path on MQTT",
-      body: manifest.notReviewedSentence("MQTT", false),
+      title: "Studio has not reviewed agent mode's read-only statement path on Acme Store",
+      body: manifest.notReviewedSentence("Acme Store", false),
     });
   });
 
