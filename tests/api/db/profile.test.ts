@@ -1589,7 +1589,7 @@ describe("POST /api/db/profile on the host core", () => {
             ? Promise.resolve({
                 kind: "refused" as const,
                 called: true,
-                refusals: [{ rule: "row-over-page" as const, pointer: "/rows/0", limit: 33554432, size: 40000000 }],
+                refusals: [{ rule: "row-over-page" as const, pointer: "/rows/0", limit: 33554432 }],
               })
             : real.executeCall(session, request, ctx, limits, ports),
       }),
@@ -1603,7 +1603,7 @@ describe("POST /api/db/profile on the host core", () => {
       nullCount: 1,
       distinctCount: 3,
       warnings: [
-        "Min/max: A row of the result is 40000000 bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
+        "Min/max: A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
       ],
     });
   });

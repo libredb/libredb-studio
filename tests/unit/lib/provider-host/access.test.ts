@@ -92,15 +92,15 @@ describe("the accessor", () => {
   });
 
   test("a row no page can hold is answered as StudioByteBudgetRefusal, outcome unknown", () => {
-    const error = refusalError(
-      refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 33554432, size: 40000000 }], true),
-      { caller: callerOf(), deadlineSentence },
-    );
+    const error = refusalError(refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 33554432 }], true), {
+      caller: callerOf(),
+      deadlineSentence,
+    });
 
     expect(error).toBeInstanceOf(StudioByteBudgetRefusal);
     expect(error.name).toBe("QueryError");
     expect(error.message).toBe(
-      "A row of the result is 40000000 bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
+      "A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
     );
     expect(errorKind(error)).toBe("studio-byte-budget-refusal");
     expect(errorOutcome(error)).toBe("unknown");
@@ -202,7 +202,7 @@ describe("the accessor", () => {
 
     for (const rule of others) {
       // A field the rows of a refusing session do not read: only offset and params are answered by name.
-      const other: CallRefusal = { rule, pointer: "/x", name: "readOnly", limit: 1, size: 2 };
+      const other: CallRefusal = { rule, pointer: "/x", name: "readOnly", limit: 1 };
       for (const refusals of [
         [level, other],
         [other, kind],
@@ -294,7 +294,7 @@ describe("the accessor", () => {
 
     for (const rule of others) {
       // A field the rows of a refusing session do not read: only offset and params are answered by name.
-      const refusal: CallRefusal = { rule, pointer: "/x", name: "readOnly", limit: 1, size: 2 };
+      const refusal: CallRefusal = { rule, pointer: "/x", name: "readOnly", limit: 1 };
       const error = refusalError(refused([refusal, refusal], false), view);
       expect(error).not.toBeInstanceOf(DatabaseError);
       expect(error.name).toBe("Error");
@@ -342,12 +342,12 @@ describe("the accessor", () => {
     expect([passedStart, timedStart].map(errorOutcome)).toEqual(["not-sent", "not-sent"]);
 
     const overPage = budgetRefusalError(
-      refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 33554432, size: 40000000 }], true),
+      refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 33554432 }], true),
       still,
     );
     expect(overPage).toBeInstanceOf(StudioByteBudgetRefusal);
     expect(overPage.message).toBe(
-      "A row of the result is 40000000 bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
+      "A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
     );
     expect(errorOutcome(overPage)).toBe("unknown");
     const missing: CallRefusal = { rule: "request-read-only-missing", pointer: "/readOnly" };
@@ -363,7 +363,7 @@ describe("the accessor", () => {
     const built = [
       refusalError(refused([SIGNAL], false, reason), view),
       refusalError(refused([DEADLINE], false), view),
-      refusalError(refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 1, size: 2 }], true), view),
+      refusalError(refused([{ rule: "row-over-page", pointer: "/rows/0", limit: 1 }], true), view),
       stopError(reason, view),
       stopError(new Error(randomUUID()), view),
     ];

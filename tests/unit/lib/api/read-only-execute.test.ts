@@ -450,7 +450,7 @@ describe("runReadOnlyExecute", () => {
 
     expect(refused).toBeInstanceOf(StudioByteBudgetRefusal);
     expect((refused as Error).message).toMatch(
-      /^A row of the result is \d+ bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it\.$/,
+      /^A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it\.$/,
     );
     expect(errorOutcome(refused)).toBe("unknown");
   });

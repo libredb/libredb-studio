@@ -1078,7 +1078,7 @@ describe("runEditorQuery on the host core", () => {
 
     expect(caught).toBeInstanceOf(StudioByteBudgetRefusal);
     expect((caught as Error).message).toBe(
-      `A row of the result is ${33 * MIB + 4} bytes, over the 33554432 bytes one page of a result may hold, so Studio answers no page of it.`,
+      "A row of the result is larger than the 33554432 bytes one page of a result may hold, so Studio answers no page of it.",
     );
     expect(errorKind(caught)).toBe("studio-byte-budget-refusal");
     expect(databaseErrorBody(caught)?.body).toMatchObject({ code: "QUERY_ERROR", statusCode: 400 });
