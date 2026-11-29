@@ -54,8 +54,9 @@
  * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
  * takes each its relatives, the compatibility entries for it whose product is not its display name
  * (`declaredRelatives`), and gives each the
- * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
- * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The
+ * package's source, its digest and the session its declaration states, and the offers of an engine served through the
+ * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
+ * `readOnly`, an SSH tunnel exactly where its composed grant takes one, `PACKAGE_OFFERS` otherwise). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -97,8 +98,8 @@ import type {
 } from "./server-catalog";
 
 /**
- * What an engine an admitted package serves offers where its package takes no read-only execute: nothing beyond the
- * provider contract's own calls.
+ * What an engine an admitted package serves offers where its package takes no read-only execute and its composed grant
+ * takes no SSH tunnel: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -120,13 +121,27 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
 /** What an engine offers whose package's console execute honours `readOnly`: a read-only statement session too. */
 const READ_ONLY_PACKAGE_OFFERS: EngineOffers = Object.freeze({ ...PACKAGE_OFFERS, readOnlyStatements: true });
 
+/** `PACKAGE_OFFERS` with an SSH tunnel, which core opens for the engine (docs/providers/CONTRACT.md, clause C-109). */
+const TUNNELLED_PACKAGE_OFFERS: EngineOffers = Object.freeze({ ...PACKAGE_OFFERS, sshTunnel: true });
+
+/** `READ_ONLY_PACKAGE_OFFERS` with an SSH tunnel. */
+const TUNNELLED_READ_ONLY_PACKAGE_OFFERS: EngineOffers = Object.freeze({
+  ...READ_ONLY_PACKAGE_OFFERS,
+  sshTunnel: true,
+});
+
 /**
- * The offers of every engine of a package whose calls are `calls`: `READ_ONLY_PACKAGE_OFFERS` where its console execute
- * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), `PACKAGE_OFFERS` otherwise, so every engine of a package
- * shares one frozen offers object.
+ * The offers of an engine of a package whose calls are `calls`: a read-only statement session where its console execute
+ * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), and an SSH tunnel where `tunnelGranted`, the engine's
+ * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
+ * offers a tunnel exactly where its grant takes it, whatever the grant's source. Each answer is one of four frozen
+ * objects, so the engines of a package with the same tunnel grant share one offers object.
  */
-function packageOffers(calls: Calls): EngineOffers {
-  return calls.console.execute.honours.includes("readOnly") ? READ_ONLY_PACKAGE_OFFERS : PACKAGE_OFFERS;
+function packageOffers(calls: Calls, tunnelGranted: boolean): EngineOffers {
+  if (calls.console.execute.honours.includes("readOnly")) {
+    return tunnelGranted ? TUNNELLED_READ_ONLY_PACKAGE_OFFERS : READ_ONLY_PACKAGE_OFFERS;
+  }
+  return tunnelGranted ? TUNNELLED_PACKAGE_OFFERS : PACKAGE_OFFERS;
 }
 
 /** An admitted package as boot hands it to the composer. */
@@ -493,6 +508,8 @@ export function composeServerCatalog(
     const { pkg, engine } = claim;
     const { id } = engine;
     const fields = tables.fields[id];
+    // Read once: the record's grants, and its tunnel offer, which follows the tunnel grant.
+    const grants = packageEngineGrants(claim, register);
     engines.set(
       id,
       Object.freeze({
@@ -536,7 +553,7 @@ export function composeServerCatalog(
           dialogOffersUri: tables.dialogOffersUri[id],
         }),
         fieldRules: packageFieldRules(id, forms[id], fields),
-        grants: packageEngineGrants(claim, register),
+        grants,
         // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
         // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
         // clause S-8). An engine that states no SQL text has none (clause S-3).
@@ -555,7 +572,7 @@ export function composeServerCatalog(
         maintenance: engine.facets.maintenance,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
-        offers: packageOffers(pkg.manifest.calls),
+        offers: packageOffers(pkg.manifest.calls, grants.sshTunnel === null),
       }) as EngineRecord,
     );
   }

@@ -709,6 +709,51 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  test("a package engine offers an SSH tunnel exactly where its declaration offers one and its composed grant takes it", () => {
+    const rowSentence = `This engine takes no tunnel here: ${randomUUID()}.`;
+    const declarationSentence = `This engine refuses a tunnel: ${randomUUID()}.`;
+    const refusing = (engine: EditableEngine) => {
+      (engine.connection as Record<string, unknown>).sshTunnel = { offered: false, refusal: declarationSentence };
+    };
+    const granted = admittedFor("acme-tunnel-granted", admittedManifest("acmetunnelgranted"));
+    const ungranted = admittedFor("acme-tunnel-ungranted", admittedManifest("acmetunnelungranted"));
+    const rowRefused = admittedFor("acme-tunnel-row", admittedManifest("acmetunnelrow"));
+    const declared = admittedFor("acme-tunnel-declared", admittedManifest("acmetunneldeclared", refusing));
+    const readOnly = admittedFor(
+      "acme-tunnel-ro",
+      admittedManifest("acmetunnelro", () => undefined, ["readOnly"]),
+    );
+    installServerCatalog(
+      composeServerCatalog(
+        [granted, ungranted, rowRefused, declared, readOnly],
+        [],
+        STUDIO_GRANT_REGISTER.withPackageRows([
+          packageRow(granted, "acmetunnelgranted", { sshTunnel: null }),
+          packageRow(rowRefused, "acmetunnelrow", { sshTunnel: rowSentence }),
+          packageRow(declared, "acmetunneldeclared", { sshTunnel: null }),
+          packageRow(readOnly, "acmetunnelro", { sshTunnel: null }),
+        ]),
+      ),
+    );
+    const tunnel = (id: string) => {
+      const engine = servedRecord(id);
+      return [engine.offers.sshTunnel, engine.grants.sshTunnel];
+    };
+    expect(tunnel("acmetunnelgranted")).toEqual([true, null]);
+    expect(tunnel("acmetunnelungranted")).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
+    expect(tunnel("acmetunnelrow")).toEqual([false, rowSentence]);
+    // The declaration's refusal stands under a row that would grant the tunnel.
+    expect(tunnel("acmetunneldeclared")).toEqual([false, declarationSentence]);
+    expect(tunnel("acmetunnelro")).toEqual([true, null]);
+    // The tunnel is the only offer the grant changes, and a read-only execute keeps its read-only statement session.
+    const others = (id: string) => ({ ...servedRecord(id).offers, sshTunnel: false });
+    for (const id of ["acmetunnelgranted", "acmetunnelrow", "acmetunneldeclared"]) {
+      expect(others(id)).toEqual(servedRecord("acmetunnelungranted").offers);
+    }
+    expect(servedRecord("acmetunnelro").offers.readOnlyStatements).toBe(true);
+    expect(others("acmetunnelro")).toEqual({ ...servedRecord("acmetunnelungranted").offers, readOnlyStatements: true });
+  });
+
   test("a package engine's record holds its manifest's relatives, the entries whose product is not its display name, and a legacy record holds none", () => {
     const raw = rawManifest("acmerelone");
     (raw.engines as Record<string, unknown>[]).push({ ...structuredClone(raw.engines[0]), id: "acmereltwo" });

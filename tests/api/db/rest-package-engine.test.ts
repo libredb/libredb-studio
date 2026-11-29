@@ -31,6 +31,7 @@ import { parseResponseJSON } from "../../helpers/mock-next";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { ACME_LANGUAGE_DATA, withStatementLanguageData } from "../../helpers/package-catalog";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { admittedConnection, grantedSnapshot, WRITE_CREDENTIAL } from "../../helpers/governance/granted-snapshot";
 
 /** The session every request is read as: an admin, or a governed user a governance case sets. */
@@ -1147,7 +1148,7 @@ describe("the record readers on a provider package's engine", () => {
     const cases: [Record<string, unknown>, string][] = [
       [
         { sshTunnel: { enabled: true, host: "b", port: 22, username: "u", authMethod: "password" } },
-        "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.",
+        UNGRANTED_SSH_TUNNEL_SENTENCE,
       ],
       [
         { readOnly: true },

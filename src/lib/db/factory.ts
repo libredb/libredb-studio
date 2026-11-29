@@ -77,7 +77,7 @@ import {
 } from "./server-catalog";
 import {
   assertClaimsGranted,
-  assertOpenable,
+  assertOpenableBeforeTunnel,
   assertOwnerPoolHonoured,
   assertProviderEnabled,
   assertReadOnlyHonoured,
@@ -1635,8 +1635,9 @@ export function findCachedEditorEntry(connectionId: string, frame: string): Cach
  *
  * A record that offers a legacy provider opens through `getOrCreateProvider`'s body, whose checks, key and refusals
  * are that entry point's own (its type is read by name first, FND-1), with no provider options. A provider package's
- * record is checked first (`assertOpenable` in ./open-check), keyed by its package's name and the frame `frameCacheKey`
- * answers, and opened through the package's own `open` within the engine's connect budget (`openPackageEntry`).
+ * record is checked first (`assertOpenableBeforeTunnel` in ./open-check), keyed by its package's name and the frame
+ * `frameCacheKey` answers, and opened through the package's own `open` within the engine's connect budget
+ * (`openPackageEntry`).
  *
  * @throws {DatabaseConfigError} Not-sent, for a package's connection with no id or one a check refuses.
  * @throws {StudioTimeoutRefusal} Not-sent, when the engine's connect budget ended the open.
@@ -1918,8 +1919,9 @@ export async function getOrCreateReadOnlyMetadataSession(
 
 /**
  * The session of a provider package's record that `place` caches, the cache's entry: the cached one, else the open in
- * flight under its key or a new one (`openCachedSession`). The record is checked first (`assertOpenable` in
- * ./open-check) and keyed by its package's name and the frame `frameCacheKey` answers, which is the entry's frame.
+ * flight under its key or a new one (`openCachedSession`). The record is checked first (`assertOpenableBeforeTunnel` in
+ * ./open-check, which takes a tunnel that is on and not yet opened) and keyed by its package's name and the frame
+ * `frameCacheKey` answers, which is the entry's frame and frames the tunnel's route as a legacy key does.
  */
 async function openPackageEntry(
   connection: EngineConnection,
@@ -1929,7 +1931,7 @@ async function openPackageEntry(
   place: PackagePlace,
 ): Promise<CachedSession> {
   if (!connection.id) throw refused("Connection ID is required");
-  assertOpenable(engine, connection, execution, "connect");
+  assertOpenableBeforeTunnel(engine, connection, execution);
   const owner = engine.grants.singleWriterFile ? undefined : execution.owner;
   const frame = await frameCacheKey(connection, {
     readsPosture: engine.grants.readsFileAccessPosture,

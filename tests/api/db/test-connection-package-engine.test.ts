@@ -38,6 +38,7 @@ import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
+import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const mockGetSession = mock(async () => ({ role: "admin", username: "admin" }));
 
@@ -506,7 +507,7 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       ],
       [
         { sshTunnel: { enabled: true, host: "b", port: 22, username: "u", authMethod: "password" } },
-        "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.",
+        UNGRANTED_SSH_TUNNEL_SENTENCE,
       ],
     ];
     for (const [fields, sentence] of cases) {

@@ -20,6 +20,7 @@ import { errorOutcome } from "@/lib/db/error-record";
 import {
   assertClaimsGranted,
   assertOpenable,
+  assertOpenableBeforeTunnel,
   assertOwnerPoolHonoured,
   assertProviderEnabled,
   assertReadOnlyHonoured,
@@ -30,12 +31,12 @@ import {
   forgetServerCatalog,
   installServerCatalog,
 } from "@/lib/db/server-catalog";
-import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { STUDIO_GRANT_REGISTER, UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import * as typeId from "@/lib/db/type-id";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { TUNNEL_FAR_END } from "@/lib/types";
-import { admittedFor, admittedManifest } from "../../../helpers/package-catalog";
+import { admittedFor, admittedManifest, type EditableEngine, packageRow } from "../../../helpers/package-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -149,8 +150,6 @@ class NotPlain {
   readonly id = "not-plain";
 }
 
-const NO_TUNNEL =
-  "This LibreDB Studio opens no SSH tunnel for an engine of a provider package, so it does not open this connection. Turn the tunnel off.";
 const NOT_OPENED =
   "This connection's SSH tunnel is on and no tunnel was opened for it, so no provider was built and nothing was sent: build the provider inside withOneShotTunnel, or get it from getOrCreateProvider, which open the tunnel first.";
 const TUNNEL_TEXT = "The connection's sshTunnel.host and sshTunnel.username must be text; nothing was sent.";
@@ -293,7 +292,7 @@ describe("the one ordered open check", () => {
     }
   });
 
-  test("a tunnel that is on is refused for a record that offers no tunnel with NO_TUNNEL's sentence, and opened by core for one that offers it", () => {
+  test("a tunnel that is on is refused for a record that offers no tunnel with its grant's sentence, and opened by core for one that offers it", () => {
     const on = (engine: EngineRecord, fields: Record<string | symbol, unknown> = {}) =>
       connectionOf(engine, { host: "db.internal", port: 5432, sshTunnel: tunnelOn(), ...fields });
     const farEnd = { [TUNNEL_FAR_END]: { remoteHost: "db.internal", remotePort: 5432 } };
@@ -309,9 +308,10 @@ describe("the one ordered open check", () => {
       refusal(LEGACY, "The connection's sshTunnel.enabled must be true or false; nothing was sent."),
     );
 
-    // A record that offers none: a tunnel that is on is refused with NO_TUNNEL, one that is off must frame its route.
-    expect(openRefusal(PACKAGE, on(PACKAGE))).toEqual(refusal(PACKAGE, NO_TUNNEL));
-    expect(openRefusal(PACKAGE, on(PACKAGE, farEnd))).toEqual(refusal(PACKAGE, NO_TUNNEL));
+    // A record that offers none: a tunnel that is on is refused with its grant's sentence, one that is off must frame
+    // its route.
+    expect(openRefusal(PACKAGE, on(PACKAGE))).toEqual(refusal(PACKAGE, UNGRANTED_SSH_TUNNEL_SENTENCE));
+    expect(openRefusal(PACKAGE, on(PACKAGE, farEnd))).toEqual(refusal(PACKAGE, UNGRANTED_SSH_TUNNEL_SENTENCE));
     expect(openRefusal(PACKAGE, connectionOf(PACKAGE, { sshTunnel: { enabled: false } }))).toEqual(
       refusal(PACKAGE, TUNNEL_TEXT),
     );
@@ -320,12 +320,74 @@ describe("the one ordered open check", () => {
     ).not.toThrow();
 
     // The crafted cross cases: the offer decides, never the source. A package record offering a tunnel, with a grant
-    // that takes one, is decided by core as a legacy one is.
+    // that takes one, is decided by core as a legacy one is; a legacy record offering none is refused with its
+    // grant's sentence.
     const tunnelledPackage = granted(offering(PACKAGE, { sshTunnel: true }), { sshTunnel: null });
     expect(openRefusal(tunnelledPackage, on(PACKAGE))).toEqual(refusal(PACKAGE, NOT_OPENED));
     expect(() => assertOpenable(tunnelledPackage, on(PACKAGE, farEnd), {}, "connect")).not.toThrow();
-    const untunnelledLegacy = offering(LEGACY, { sshTunnel: false });
-    expect(openRefusal(untunnelledLegacy, on(LEGACY, farEnd))).toEqual(refusal(LEGACY, NO_TUNNEL));
+    const sentence = `This engine takes no tunnel: ${randomUUID()}.`;
+    const untunnelledLegacy = granted(offering(LEGACY, { sshTunnel: false }), { sshTunnel: sentence });
+    expect(openRefusal(untunnelledLegacy, on(LEGACY, farEnd))).toEqual(refusal(LEGACY, sentence));
+  });
+
+  test("a package engine whose declaration offers a tunnel and whose grant leaves it offered is not refused for a tunnel that is on", () => {
+    const declarationSentence = `This engine refuses a tunnel: ${randomUUID()}.`;
+    const refusing = (engine: EditableEngine) => {
+      (engine.connection as Record<string, unknown>).sshTunnel = { offered: false, refusal: declarationSentence };
+    };
+    const grantedPkg = admittedFor("acme-tunnel-granted", admittedManifest("acmetunnelgranted"));
+    const ungrantedPkg = admittedFor("acme-tunnel-ungranted", admittedManifest("acmetunnelungranted"));
+    const declaredPkg = admittedFor("acme-tunnel-declared", admittedManifest("acmetunneldeclared", refusing));
+    const catalog = composeServerCatalog(
+      [grantedPkg, ungrantedPkg, declaredPkg],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(grantedPkg, "acmetunnelgranted", { sshTunnel: null }),
+        packageRow(declaredPkg, "acmetunneldeclared", { sshTunnel: null }),
+      ]),
+    );
+    const record = (id: string) => catalog.engines.get(id) as EngineRecord;
+    const GRANTED = record("acmetunnelgranted");
+    const UNGRANTED = record("acmetunnelungranted");
+    const DECLARED = record("acmetunneldeclared");
+    const on = (engine: EngineRecord, fields: Record<string | symbol, unknown> = {}) =>
+      connectionOf(engine, { host: "db.internal", port: 5432, sshTunnel: tunnelOn(), ...fields });
+    const farEnd = { [TUNNEL_FAR_END]: { host: "db.internal", port: 5432 } };
+    const beforeTunnel = (engine: EngineRecord, connection: EngineConnection) =>
+      answerOf(thrownBy(() => assertOpenableBeforeTunnel(engine, connection, {})));
+
+    // Granted: the check before the tunnel takes a tunnel that is on and not yet opened; the open's own check requires
+    // it opened, and a read of declarations never does.
+    expect(() => assertOpenableBeforeTunnel(GRANTED, on(GRANTED), {})).not.toThrow();
+    expect(openRefusal(GRANTED, on(GRANTED))).toEqual(refusal(GRANTED, NOT_OPENED));
+    expect(() => assertOpenable(GRANTED, on(GRANTED, farEnd), {}, "connect")).not.toThrow();
+    expect(() => assertOpenable(GRANTED, on(GRANTED), {}, "declarations")).not.toThrow();
+
+    // Ungranted and declaration-refused: the grant's sentence, by every form of the check, naming no engine (`refusal`
+    // answers no provider for a package record).
+    for (const [engine, sentence] of [
+      [UNGRANTED, UNGRANTED_SSH_TUNNEL_SENTENCE],
+      [DECLARED, declarationSentence],
+    ] as const) {
+      expect(beforeTunnel(engine, on(engine))).toEqual(refusal(engine, sentence));
+      expect(openRefusal(engine, on(engine))).toEqual(refusal(engine, sentence));
+      expect(openRefusal(engine, on(engine), {}, "declarations")).toEqual(refusal(engine, sentence));
+    }
+
+    // Granted, and refused by core's decision before any tunnel: a malformed field, nothing to forward to.
+    expect(beforeTunnel(GRANTED, on(GRANTED, { sshTunnel: { ...tunnelOn(), port: 0 } }))).toEqual(
+      refusal(GRANTED, "The connection's sshTunnel.port must be a whole number from 1 to 65535; nothing was sent."),
+    );
+    expect(beforeTunnel(GRANTED, connectionOf(GRANTED, { port: 5432, sshTunnel: tunnelOn() }))).toEqual(
+      refusal(
+        GRANTED,
+        "This connection's SSH tunnel is on, but the connection names no Host and Port for the tunnel to forward to, so no tunnel was opened and nothing was sent. Fill in Host and Port, or turn the tunnel off.",
+      ),
+    );
+    // A tunnel that is off with a host that is not text: the text sentence, as before.
+    expect(beforeTunnel(UNGRANTED, connectionOf(UNGRANTED, { sshTunnel: { enabled: false, host: 7 } }))).toEqual(
+      refusal(UNGRANTED, TUNNEL_TEXT),
+    );
   });
 
   test("a check never reads typeIdRow", () => {
