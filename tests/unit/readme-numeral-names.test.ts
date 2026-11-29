@@ -28,7 +28,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DB_UI_CONFIG, getDBConfig } from "@/lib/db-ui-config";
+import { getDBConfig } from "@/lib/db-ui-config";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
 import { publishedExternalEngines } from "../helpers/published-engines";
