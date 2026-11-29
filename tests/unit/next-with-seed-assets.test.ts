@@ -273,6 +273,8 @@ describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Ne
       expect(stepRuns(root)).toEqual([["--out", bundled]]);
       expect(reported.bundledLock).toBe(true);
       expect(fs.existsSync(bundled)).toBe(false);
+      // The step's output file beside it is removed once the step ends.
+      expect(fs.existsSync(`${bundled}.log`)).toBe(false);
     }
   });
 
@@ -290,6 +292,51 @@ describe("scripts/next-with-seed-assets.mjs on a checkout fixture with a stub Ne
     const [[flag, out] = []] = stepRuns(root);
     expect(flag).toBe("--out");
     expect(fs.existsSync(out as string)).toBe(false);
+    expect(fs.existsSync(`${out}.log`)).toBe(false);
+  });
+
+  test("a bundled step that prints more than 1 MiB is read whole: a passing one starts the server, a failing one is named by its exit", () => {
+    // 2 MiB on standard output, over the 1 MiB a spawnSync pipe holds by default, then the step's own last line.
+    const loud = (exit: string) => `
+import { writeFileSync } from "node:fs";
+import path from "node:path";
+process.stdout.write("x".repeat(2 * 1024 * 1024) + "\\n");
+console.error("stub step last line");
+${exit}
+`;
+    const passing = checkout({
+      bundledStep: loud(
+        `writeFileSync(path.join(process.argv[3], "providers.lock.json"), '{ "lockVersion": 1, "entries": [] }\\\\n');`,
+      ),
+    });
+    expect(report(run(passing, ["dev"])).bundledLock).toBe(true);
+
+    const failing = checkout({ bundledStep: loud("process.exit(3);") });
+    const result = run(failing, ["dev"]);
+    expect([result.exitCode, result.stdout]).toEqual([1, ""]);
+    expect(result.stderr).toContain("stub step last line");
+    expect(result.stderr).toContain(
+      "The bundled providers step (bun scripts/bundled-providers.ts) exited with 3, so no server is started",
+    );
+    expect(result.stderr).not.toContain("Bun on PATH");
+  });
+
+  test("a launcher that finds no bun on PATH says so, and starts no server", () => {
+    const root = checkout();
+    // PATH is an empty directory, so no bun is found on any platform; the launcher itself runs with an absolute node.
+    // Windows spells the variable Path, and environment names there are compared without letter case.
+    const env = Object.fromEntries(Object.entries(envWith()).filter(([key]) => key.toUpperCase() !== "PATH"));
+    const proc = Bun.spawnSync([node(), path.join(root, LAUNCHER), "dev"], {
+      cwd: tempDir,
+      env: { ...env, PATH: fs.mkdtempSync(path.join(tempDir, "no-bun-")) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect([proc.exitCode, proc.stdout.toString()]).toEqual([1, ""]);
+    expect(proc.stderr.toString()).toContain(
+      "Could not find bun on PATH to run the bundled providers step (bun scripts/bundled-providers.ts): bun dev and bun start need Bun on PATH.",
+    );
+    expect(stepRuns(root)).toEqual([]);
   });
 
   test("a LIBREDB_BUNDLED_PROVIDERS_DIR the caller or a .env file sets stops the launcher by name", () => {

@@ -39,11 +39,16 @@
  * (`libredb-studio-bundled-providers-<random>`), since several servers of one checkout start at once under Playwright,
  * and runs `bun scripts/bundled-providers.ts --out <it>` with the caller's environment: Bun is found on PATH, with no
  * shell (bun.exe on Windows), since the pack step runs each package's build with Bun, so `bun dev` and `bun start`
- * need Bun on PATH. The step's output is shown only when it fails: a step that cannot start or exits other than 0 has
- * its output printed on standard error with one sentence naming it, its directory removed and this launcher exits with
- * 1 before the Next.js CLI runs. Once the CLI exits, the directory is removed before this launcher exits; a removal
- * that fails is one sentence naming the directory, exit 1. A signal that ends this launcher before the CLI exists,
- * while the step runs included, leaves the directory behind in the temporary directory.
+ * need Bun on PATH. The step's standard output and standard error go to one file beside the directory,
+ * `<directory>.log`, so the step may print any amount, and that file is removed once the step ends; a file already
+ * there, or one that cannot be written, read or removed, is one sentence naming it, exit 1. The step's output is shown
+ * only when it fails: a step that cannot start or exits other than 0 has its output printed on standard error with one
+ * sentence of its own (no bun found on PATH, any other error starting it, or the exit code or signal it ended with),
+ * its directory removed and this launcher exits with 1 before the Next.js CLI runs. Once the CLI exits, the directory
+ * is removed before this launcher exits; a removal that fails is one sentence naming the directory, exit 1. A signal
+ * that ends this launcher before the CLI exists, while the step runs included, leaves the directory and its output file
+ * behind in the temporary directory, and so does a launcher killed by SIGKILL at any point, as Playwright stops the
+ * servers it started: such leftovers are `libredb-studio-bundled-providers-*` entries under the OS temporary directory.
  *
  * Every argument is passed to the Next.js CLI unchanged. The CLI is the `next` binary named by the `bin` field of the
  * checkout's own node_modules/next/package.json, run with this Node.js, so no shell, no PATH lookup and no package
@@ -71,7 +76,7 @@
  * Tested by tests/unit/next-with-seed-assets.test.ts, which spawns it.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -178,14 +183,38 @@ function removeBundled() {
     process.exit(1);
   }
 }
-const step = spawnSync("bun", [BUNDLED_STEP, "--out", bundled], { env: callerEnv, stdio: ["ignore", "pipe", "pipe"] });
-if (step.error !== undefined || step.status !== 0) {
-  if (step.stdout?.length) process.stderr.write(step.stdout);
-  if (step.stderr?.length) process.stderr.write(step.stderr);
+// The step's output goes to a file beside the directory, never to a pipe, so its size has no cap; "wx" refuses a file
+// already there.
+const stepOutput = `${bundled}.log`;
+let step;
+let printed;
+try {
+  const output = openSync(stepOutput, "wx");
+  try {
+    step = spawnSync("bun", [BUNDLED_STEP, "--out", bundled], { env: callerEnv, stdio: ["ignore", output, output] });
+  } finally {
+    closeSync(output);
+  }
+  printed = readFileSync(stepOutput);
+  rmSync(stepOutput);
+} catch (error) {
   console.error(
-    step.error !== undefined
-      ? `Could not run the bundled providers step (bun scripts/bundled-providers.ts): ${step.error.message}; bun dev and bun start need Bun on PATH.`
-      : `The bundled providers step (bun scripts/bundled-providers.ts) exited with ${step.status ?? step.signal}, so no server is started.`,
+    `The bundled providers step's output file ${stepOutput} could not be written, read or removed: ${error instanceof Error ? error.message : String(error)}`,
+  );
+  removeBundled();
+  process.exit(1);
+}
+if (step.error !== undefined || step.status !== 0) {
+  // Awaited: a write to a pipe may still be pending when process.exit runs, which would cut the output short.
+  await new Promise((resolve, reject) => {
+    process.stderr.write(printed, (error) => (error ? reject(error) : resolve()));
+  });
+  console.error(
+    step.error?.code === "ENOENT"
+      ? "Could not find bun on PATH to run the bundled providers step (bun scripts/bundled-providers.ts): bun dev and bun start need Bun on PATH."
+      : step.error !== undefined
+        ? `Could not run the bundled providers step (bun scripts/bundled-providers.ts): ${step.error.message}.`
+        : `The bundled providers step (bun scripts/bundled-providers.ts) exited with ${step.status ?? step.signal}, so no server is started.`,
   );
   removeBundled();
   process.exit(1);
