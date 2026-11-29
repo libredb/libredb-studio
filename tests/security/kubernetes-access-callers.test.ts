@@ -120,6 +120,10 @@ const AGENT_RUNTIME =
 const LIBRARY_ENTRY_POINT =
   "the published library's entry point of the same name calls it for the connection an embedder hands it, after the library's admission of its bundled providers, with no Studio session, listing or review; nothing in the app imports it";
 
+/** The published library's session opener: it opens the metadata session of a connection an embedder hands it. */
+const LIBRARY_SESSION_OPENER =
+  "the published library's openSession opens the metadata session of the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
+
 /** Every file that imports a gated function, under that function, with the reason it may. */
 const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   getSeedListing: {
@@ -272,6 +276,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
       "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
+    "src/lib/provider-host/library-sessions.ts": LIBRARY_SESSION_OPENER,
   },
   getOrCreateReadOnlyStatementSession: {
     "src/lib/api/editor-provider.ts":

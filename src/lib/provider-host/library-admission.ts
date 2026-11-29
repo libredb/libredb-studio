@@ -27,7 +27,10 @@
  *   so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
  *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
  *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
- *   engine.
+ *   engine, and a host opens its session with `openSession` instead.
+ *
+ * The library's session opener, `openSession` (./library-sessions), is a fourth open the instance guards: it runs the
+ * same guard (`admitFor`) before it opens a session of any served engine, a package's included.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
  * which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -98,6 +101,11 @@ export interface LibraryAdmissionSummary {
  */
 export interface LibraryAdmission {
   readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
+  /**
+   * The guard every open of the providers entry runs first, `openSession` (./library-sessions) included: it reserves
+   * the directory, then admits or waits as the module's docblock states for an open of `type`.
+   */
+  readonly admitFor: (type: unknown) => Promise<void>;
   readonly createDatabaseProvider: (
     connection: DatabaseConnection,
     options?: ProviderOptions,
@@ -168,6 +176,7 @@ export function libraryAdmission(directory: string): LibraryAdmission {
   };
   return Object.freeze({
     admitBundledProviders,
+    admitFor,
     createDatabaseProvider: async (
       connection: DatabaseConnection,
       options?: ProviderOptions,
@@ -195,8 +204,11 @@ export function libraryAdmission(directory: string): LibraryAdmission {
   });
 }
 
-/** The published library's admission over its bundled providers directory, the one the providers entry exports. */
-const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
+/**
+ * The published library's admission over its bundled providers directory, the one the providers entry exports and the
+ * library's session opener guards its opens with (./library-sessions).
+ */
+export const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
 
 /**
  * Admits the published library's bundled providers directory once and answers what it admitted and refused; the first

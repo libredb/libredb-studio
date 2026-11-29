@@ -16,5 +16,12 @@ export {
   type LibraryAdmissionSummary,
   withOneShotTunnel,
 } from "../lib/provider-host/library-admission";
+// `openSession` opens a session of any engine the library serves, a provider package's included, and reads its object
+// tree through the host core the library installs on its first call (../lib/provider-host/library-sessions).
+export {
+  type LibrarySession,
+  LibrarySessionClosedError,
+  openSession,
+} from "../lib/provider-host/library-sessions";
 export { removeProvider, clearProviderCache, getProviderCacheStats } from "../lib/db/factory";
 export { createLLMProvider, getDefaultProvider, resetDefaultProvider } from "../lib/llm/factory";
