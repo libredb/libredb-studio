@@ -115,11 +115,14 @@
       "openedBy": "#2737",
       "foundIn": null,
       "legacy": "docs/providers/kafka.md@6db7f11c0 and src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 as link targets.",
-      "now": "Both targets are deleted; Studio's docs still link docs/providers/kafka.md (AGENT, DATABASE_PROVIDERS, FEATURES, MCP, SECURITY and docs/providers/README.md) and the deleted index.ts (AGENT, FEATURES).",
+      "now": "Both targets are deleted; Studio's docs link packages/provider-kafka/docs/kafka.md and packages/provider-kafka/src/provider.ts in their place.",
       "closingItem": "m9-07 (#2782)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
     },
     {
       "id": "mqtt/labels",
@@ -199,11 +202,14 @@
       "openedBy": "#2768",
       "foundIn": "#2777",
       "legacy": "docs/providers/mqtt.md@73be42bd4 as link target.",
-      "now": "The target is deleted; Studio's docs still link docs/providers/mqtt.md (AGENT, DATABASE_PROVIDERS, MCP, SEED_CONNECTIONS and docs/providers/README.md).",
+      "now": "The target is deleted; Studio's docs link packages/provider-mqtt/docs/mqtt.md in its place.",
       "closingItem": "m9-07 (#2782)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
     },
     {
       "id": "sparkplug/labels",
@@ -325,11 +331,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "docs/providers/sparkplug.md@b588b3b17 as link target.",
-      "now": "The target is deleted; Studio's docs still link docs/providers/sparkplug.md (AGENT, DATABASE_PROVIDERS, MCP and docs/providers/README.md).",
+      "now": "The target is deleted; Studio's docs link packages/provider-sparkplug/docs/sparkplug.md in its place.",
       "closingItem": "m9-07 (#2782)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2782",
+      "heldBy": {
+        "file": "tests/unit/doc-links.test.ts",
+        "test": "every relative link in the tracked Markdown resolves to a tracked file, outside the frozen per-engine docs"
+      }
     },
     {
       "id": "sparkplug/agentUngroundedGuidance",

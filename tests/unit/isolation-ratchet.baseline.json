@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 23,
+    "parity.openGaps": 20,
     "legacyForks.offersLegacyProvider": 17,
     "legacyForks.legacyProviderType": 49,
     "legacyForks.legacyConnection": 17,
@@ -75,13 +75,11 @@
     "nonEnginePackages.engineIdsNamed": [],
     "parity.openGapIds": [
       "kafka/agentStatementSentence",
-      "kafka/docLinks",
       "kafka/icon",
       "kafka/labels",
       "kafka/libraryStatements",
       "kafka/showcase",
       "kafka/vscodeIcon",
-      "mqtt/docLinks",
       "mqtt/icon",
       "mqtt/labels",
       "mqtt/libraryStatements",
@@ -89,7 +87,6 @@
       "mqtt/vscodeIcon",
       "sparkplug/agentStatementSentence",
       "sparkplug/agentUngroundedGuidance",
-      "sparkplug/docLinks",
       "sparkplug/icon",
       "sparkplug/labels",
       "sparkplug/libraryStatements",
@@ -98,6 +95,10 @@
       "sparkplug/treeClickRequest",
       "sparkplug/vscodeIcon"
     ],
-    "parity.closedGapIds": []
+    "parity.closedGapIds": [
+      "kafka/docLinks",
+      "mqtt/docLinks",
+      "sparkplug/docLinks"
+    ]
   }
 }

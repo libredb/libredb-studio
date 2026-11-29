@@ -8,8 +8,8 @@
  * The parity ledger `tests/unit/isolation-parity-ledger.json` (#2777) is read through the same tree: the planted cases
  * plant a ledger beside a planted provider package, and the working tree's ledger is validated and counted by
  * `parity.openGaps`.
- * The legacy-or-package fork report (#2671) is a report, compared in no direction, whose four counts the baseline
- * records under `reports`, so a change that adds or removes a fork regenerates the baseline and its diff shows the move.
+ * The legacy-or-package forks (#2671) are four gate counters under `legacyForks.*` that only fall, held to the baseline
+ * like every other gate counter.
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
