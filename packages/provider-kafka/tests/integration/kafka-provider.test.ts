@@ -28,7 +28,7 @@ import {
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
-import type { KafkaReadClient } from "../../src/client";
+import { KafkaError, type KafkaReadClient } from "../../src/client";
 import { createPlatformaticClient } from "../../src/platformatic-client";
 import { kafkaProviderImpl } from "../../src/provider";
 import { KAFKA_CELL_LIMIT } from "../../src/read";
@@ -313,6 +313,32 @@ describe("open and close", () => {
       record: { kind: "timeout" },
     });
     expect(created).toEqual([]);
+  });
+
+  test("a client factory's Kafka failure answers its kind, and any other failure of it surfaces as itself", async () => {
+    const refusal = new KafkaError("invalid-config", "The client options were refused");
+    const defect = new TypeError("a defect of the factory's own");
+    let asked = 0;
+    const failing = (failure: Error) =>
+      serve(
+        defineProvider(
+          manifest,
+          kafkaProviderImpl(async () => {
+            asked++;
+            throw failure;
+          }),
+        ),
+      );
+    expect(await rejectionOf(failing(refusal).open(openContext()))).toEqual({
+      message: "The client options were refused",
+      record: { kind: "config" },
+    });
+    expect(
+      await failing(defect)
+        .open(openContext())
+        .catch((thrown: unknown) => thrown),
+    ).toBe(defect);
+    expect(asked).toBe(2);
   });
 
   test("an open whose forced read fails closes the client it built and fails with the broker's failure", async () => {

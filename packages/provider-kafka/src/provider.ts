@@ -8,11 +8,11 @@
  * and the error table in `errors.ts`. What stays here is the session's lifecycle and which read each call makes.
  *
  * `open` checks the connection's own rules (SASL without TLS, a credential SASL cannot carry) before any client
- * exists, builds one client, and proves a broker answers the protocol at the address with one forced read of the
- * brokers, stopped when the open's signal aborts; a client built for an open that fails is closed before the failure
- * is thrown, and a close that fails too is the failure's `cause`, never thrown over it. The client's connect and
- * request timeouts are the time the open has left. The egress decision is not read: a broker's address is the
- * operator's, as it always was for Kafka.
+ * exists, builds one client (a Kafka failure of the factory answers its kind, as every call's does), and proves a
+ * broker answers the protocol at the address with one forced read of the brokers, stopped when the open's signal
+ * aborts; a client built for an open that fails is closed before the failure is thrown, and a close that fails too is
+ * the failure's `cause`, never thrown over it. The client's connect and request timeouts are the time the open has
+ * left. The egress decision is not read: a broker's address is the operator's, as it always was for Kafka.
  *
  * A session opened under a read-only policy is an agent-mode session, whether it is sent statements or not. Its open
  * answers a refinement that offers no source and no panel, so neither is ever called on it, and every read it makes
@@ -246,7 +246,13 @@ async function open(createClient: KafkaClientFactory, ctx: OpenContext): Promise
   } catch (error) {
     throw toThrown(error);
   }
-  const client = await createClient(options);
+  let client: KafkaReadClient;
+  try {
+    client = await createClient(options);
+  } catch (error) {
+    // Nothing was built, so nothing is closed: a Kafka failure answers its kind, anything else surfaces as itself.
+    throw toThrown(error);
+  }
   try {
     // One forced read of the brokers proves a broker answers the protocol at this address, with this credential,
     // while the user is still looking at the connection form.
