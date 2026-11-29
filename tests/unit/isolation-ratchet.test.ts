@@ -117,6 +117,8 @@ const LEDGER = PARITY_LEDGER_FILE;
 /** The test file a closed planted row is held by, and the title it holds. */
 const HELD_FILE = "tests/unit/alpha-labels.test.ts";
 const HELD_TITLE = "alpha draws its labels";
+/** A test file under a provider package's own tests, which may hold a closed row too. */
+const PACKAGE_HELD_FILE = "packages/provider-alpha/tests/labels.test.ts";
 const PARITY_SURFACES = {
   labels: "The words drawn for the engine's objects and actions.",
   icon: "The icon drawn beside the engine's name.",
@@ -1414,7 +1416,7 @@ describe("the parity ledger", () => {
     ]);
   });
 
-  test("a ledger row is refused by name for a duplicate id, an id that is not its engine and surface, a found row with no foundIn, a closed row with no closedBy or no heldBy, a heldBy file the tree does not hold, or a legacy answer that names no path at a commit", () => {
+  test("a ledger row is refused by name for a duplicate id, an id that is not its engine and surface, a found row with no foundIn, a closed row with no closedBy or no heldBy, a heldBy file the tree does not hold or that is not test code, or a legacy answer that names no path at a commit", () => {
     const measured = measureLedger(
       [
         gapRow("labels"),
@@ -1429,8 +1431,27 @@ describe("the parity ledger", () => {
         gapRow("icon", { id: "alpha/icon6", legacy: "the alpha row of src/lib/alpha-ui.ts" }),
         gapRow("icon", { id: "alpha/icon7", state: "parked", openedBy: "2737" }),
         gapRow("icon", { id: "alpha/icon8", closedBy: "#13", heldBy: { file: HELD_FILE, test: HELD_TITLE } }),
+        // The ledger holds its own heldBy titles as quoted literals, and any source file holds string literals, so
+        // neither may hold a row: only test code under a test root may.
+        closedRow("icon", { id: "alpha/icon9", heldBy: { file: LEDGER, test: HELD_TITLE } }),
+        closedRow("icon", { id: "alpha/icon10", heldBy: { file: "src/lib/alpha-ui.ts", test: HELD_TITLE } }),
+        closedRow("icon", {
+          id: "alpha/icon11",
+          heldBy: { file: "packages/provider-alpha/src/labels.ts", test: HELD_TITLE },
+        }),
+        closedRow("icon", {
+          id: "alpha/icon12",
+          heldBy: { file: "tests/fixtures/alpha-labels.json", test: HELD_TITLE },
+        }),
+        closedRow("labels", { id: "alpha/labels", heldBy: { file: PACKAGE_HELD_FILE, test: HELD_TITLE } }),
       ],
       [answerRow("codeGeneration"), answerRow("codeGeneration", { why: "" }), answerRow("port", { engine: "beta" })],
+      {
+        "src/lib/alpha-ui.ts": `export const title = "${HELD_TITLE}";\n`,
+        "packages/provider-alpha/src/labels.ts": `export const title = "${HELD_TITLE}";\n`,
+        "tests/fixtures/alpha-labels.json": `["${HELD_TITLE}"]\n`,
+        [PACKAGE_HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
+      },
     );
 
     expect(measured.parity.refusals).toEqual([
@@ -1455,6 +1476,15 @@ describe("the parity ledger", () => {
       `${LEDGER}: gap alpha/icon8 is not its engine and surface, alpha/icon`,
       `${LEDGER}: gap alpha/icon8 is open and has a closedBy`,
       `${LEDGER}: gap alpha/icon8 is open and has a heldBy`,
+      `${LEDGER}: gap alpha/icon9 is not its engine and surface, alpha/icon`,
+      `${LEDGER}: gap alpha/icon9 is held by ${LEDGER}, which is no test code file`,
+      `${LEDGER}: gap alpha/icon10 is not its engine and surface, alpha/icon`,
+      `${LEDGER}: gap alpha/icon10 is held by src/lib/alpha-ui.ts, which is no test code file`,
+      `${LEDGER}: gap alpha/icon11 is not its engine and surface, alpha/icon`,
+      `${LEDGER}: gap alpha/icon11 is held by packages/provider-alpha/src/labels.ts, which is no test code file`,
+      `${LEDGER}: gap alpha/icon12 is not its engine and surface, alpha/icon`,
+      `${LEDGER}: gap alpha/icon12 is held by tests/fixtures/alpha-labels.json, which is no test code file`,
+      `${LEDGER}: gap alpha/labels is listed twice`,
       `${LEDGER}: answer change alpha/codeGeneration is listed twice`,
       `${LEDGER}: answer change alpha/codeGeneration has an empty why`,
       `${LEDGER}: answer change alpha/port names the engine beta, which no provider package of the tree serves`,

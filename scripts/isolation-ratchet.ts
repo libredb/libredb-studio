@@ -88,10 +88,11 @@
  *   its id is not `<engine>/<surface>` or repeats an earlier row's; its kind is neither `switch` nor `found`, a found
  *   row has no `foundIn` or a switch row has one; its state is neither `open` nor `closed`; its `openedBy`, or a set
  *   `closedBy`, is not `#<number>`; its `closingItem` is empty; an open row has a `closedBy` or a `heldBy`; a closed
- *   row has no `closedBy` or no `heldBy`, or its `heldBy.file` is not in the tree or does not hold `heldBy.test` as a
- *   whole quoted literal (`"title"`, `'title'` or a backtick pair), so a `test.each` title with a placeholder cannot
- *   hold a row, and a deleted test is caught on every run; its `legacy` names no `<path>@<sha>`; an answer change has
- *   an empty member. A ledger with a refused row fails the working tree test, `--write` and `--parity`.
+ *   row has no `closedBy` or no `heldBy`, or its `heldBy.file` is not test code under a test root or a package's
+ *   `tests/` (so neither the ledger nor a source file holding the title as a string can hold a row), is not in the
+ *   tree, or does not hold `heldBy.test` as a whole quoted literal (`"title"`, `'title'` or a backtick pair), so a
+ *   `test.each` title with a placeholder cannot hold a row, and a deleted test is caught on every run; its `legacy`
+ *   names no `<path>@<sha>`; an answer change has an empty member. A ledger with a refused row fails the working tree test, `--write` and `--parity`.
  *   The rule, also the ledger's own `//`: a switch opens no gap on a user-visible surface unless its closing item is in
  *   the same milestone and named in the row; a gap found on an engine already moved enters as kind `found` with
  *   `foundIn`, in a pull request that adds ledger rows and nothing else, its baseline regenerated upward there; closing
@@ -582,6 +583,7 @@ const LEGACY_PROVIDERS = "src/lib/db/providers/";
 const DECLARATION = /^src\/lib\/db\/engine-declarations\/([^/]+)\.json$/;
 const PACKAGE = /^packages\/provider-([^/]+)\//;
 const PACKAGE_DIRECTORY = /^packages\/([^/]+)\//;
+const PACKAGE_TESTS = /^packages\/[^/]+\/tests\//;
 const AGENT_LANGUAGE_DIR_FILE = /^src\/lib\/agent\/languages\/[^/]+\/./;
 const LANGUAGES = "src/lib/languages/";
 const LANGUAGE_ADMISSION = /^src\/lib\/db\/operations\/[^/]+-admission\.ts$/;
@@ -898,6 +900,14 @@ function readLedger(text: string): Ledger {
   return { surfaces: surfaces as Record<string, string>, gaps, answerChanges };
 }
 
+/**
+ * Whether `file` may hold a closed gap: test code (`TEST_CODE_FILE`) under `TEST_ROOTS` or a package's own
+ * `packages/<directory>/tests/`. Any other file, the ledger itself included, holds quoted strings that are no test.
+ */
+function isHeldByTestCode(file: string): boolean {
+  return TEST_CODE_FILE.test(file) && (under(TEST_ROOTS, file) || PACKAGE_TESTS.test(file));
+}
+
 /** Every refused row of a ledger of the right shape, in row order, gaps first, each message naming its row. */
 function ledgerRefusals(
   ledger: Ledger,
@@ -940,6 +950,8 @@ function ledgerRefusals(
       if (gap.closedBy === null) refuse("is closed with no closedBy");
       if (gap.heldBy === null) {
         refuse("is closed with no heldBy");
+      } else if (!isHeldByTestCode(gap.heldBy.file)) {
+        refuse(`is held by ${gap.heldBy.file}, which is no test code file`);
       } else if (!files.has(gap.heldBy.file)) {
         refuse(`is held by ${gap.heldBy.file}, which the tree does not hold`);
       } else {
