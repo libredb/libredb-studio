@@ -79,8 +79,8 @@ const WARN_WORDS = "acmemcpwarnwords";
 const WARN_CODE_DATA = answeringWarnings(acmereadData("acmemcpwarnql", "run_acmemcpwarn_read"));
 const WARN_WORDS_DATA = answeringWarnings(acmereadData("acmemcpwarnwordsql", "run_acmemcpwarnwords_read"));
 /**
- * A package whose row grants one session per connection, its execute honouring readOnly: the shape of a one-session
- * engine whose statements are read through agent mode and MCP only.
+ * A package whose row grants one session per connection, its execute honouring readOnly and serving only the read-only
+ * statement session: the shape of a one-session engine whose statements are read through agent mode and MCP only.
  */
 const ONE = "acmemcpone";
 const ONE_DATA = acmereadData("acmemcponeql", "run_acmemcpone_read");
@@ -136,7 +136,13 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: withMcpPackageLanguage(WARN_WORDS_DATA),
       },
-      { name: PACKAGES[ONE], engine: ONE, honours: ["readOnly"], edit: withMcpPackageLanguage(ONE_DATA) },
+      {
+        name: PACKAGES[ONE],
+        engine: ONE,
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+        edit: withMcpPackageLanguage(ONE_DATA),
+      },
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -356,8 +362,8 @@ describe("a provider package's engine on its own language's MCP statement tool",
     const seen = hooksFor(ONE);
     const listed = listedOf(ONE);
     const arm = armOf(ONE);
-    // The tool lists the engine: its record's one session refuses it nothing (clause C-78).
-    expect(arm.types).toEqual([ONE]);
+    // The tool lists the engine: its record's one session refuses it nothing (clause C-118).
+    expect<readonly string[]>(arm.types).toEqual([ONE]);
     // The editor's session of the connection is open first, as the editor's own tree read opens it (clause C-66).
     const editor = await getOrCreateEditorSession(listed as unknown as EngineConnection, servedEngineRecord(ONE), {
       allowExternalFileAccess: true,

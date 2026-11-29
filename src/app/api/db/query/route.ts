@@ -207,8 +207,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(objectRouteErrorBody(error), { status: error.status });
     }
 
-    // A field the engine's record does not offer is refused by name, 400 not-sent, after every malformed field's 400
-    // and before the gate, so nothing is classified, opened or run for it (`assertEditorFieldsOffered`).
+    // An editor statement or a field the engine's record does not offer is refused by name, 400 not-sent, after every
+    // malformed field's 400 and before the gate, so nothing is classified, opened or run for it
+    // (`assertEditorFieldsOffered`).
     assertEditorFieldsOffered(engine, {
       body,
       explain: explain.explain !== undefined,

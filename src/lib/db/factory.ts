@@ -1805,7 +1805,7 @@ function notSentRefusal(sentence: string, code: ExecutionProfileDenyCode): Studi
  * declares (`grants.readRootsRequired`). An engine whose connections serve one session (`grants.servesOneSession`) is
  * refused nothing here: that class names the session its tree, monitoring and health reads run on (C-66), and its
  * read-only statement session opens beside the editor's, as the execution-profile acquisition opens a legacy
- * one-session engine's own provider beside the editor's (C-78). Read by the opener and by MCP's served set
+ * one-session engine's own provider beside the editor's (C-118). Read by the opener and by MCP's served set
  * (src/lib/mcp/tools/served-engines.ts), so a statement tool never names an engine whose session it could never open.
  * Pure: it reads the record and throws nothing.
  */

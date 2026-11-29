@@ -156,7 +156,8 @@ const TREE_MODEL: ObjectModel = {
  * digest of its data and agent execution, its package honouring `readOnly` and its row reading no read roots, so the
  * factory opens its read-only statement session; one declaring the same language whose row grants none, so Studio
  * has not reviewed its statement path; and one declaring the same language under another name, granted as the first
- * one's is, whose row also grants one session per connection.
+ * one's is, whose row also grants one session per connection and whose execute serves only the read-only statement
+ * session.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -223,6 +224,7 @@ beforeAll(async () => {
         engine: ONE,
         offered: ["objects.tree"],
         honours: ["readOnly"],
+        sessions: ["readOnly"],
         edit: withModelAndLanguageOf(ONE_DATA),
       },
       {
@@ -737,7 +739,7 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(run.thrown).toBeUndefined();
     expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
     expect(run.outcome?.kind).toBe("finished");
-    // A second open, under the read-only statement policy, beside the editor's (clause C-78).
+    // A second open, under the read-only statement policy, beside the editor's (clause C-118).
     expect(seen.filter((call) => call === "open")).toEqual(["open", "open"]);
     expect(policies).toEqual([
       expect.objectContaining({ readOnly: false, sendsStatements: false }),

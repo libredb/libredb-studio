@@ -647,7 +647,8 @@ export function createHandlers(
       if (refused !== null) {
         throw refused.status === 413 ? refusal(413, "TEXT_TOO_LARGE", refused.error) : invalidParams(refused.error);
       }
-      // A catalog the record does not offer, as the query route refuses it: not-sent, before the gate and any open.
+      // An editor statement or a catalog the record does not offer, as the query route refuses it: not-sent, before the
+      // gate and any open.
       await answeringFor(record.connection, async () =>
         assertEditorFieldsOffered(engine, {
           body: { catalog },

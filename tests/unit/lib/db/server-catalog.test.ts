@@ -140,6 +140,7 @@ const OFFER_KEYS = [
   "columnProfile",
   "connectionDeclarations",
   "database",
+  "editorStatements",
   "executionProfiles",
   "explain",
   "hostFiles",
@@ -808,6 +809,48 @@ describe("one engine record for every engine", () => {
     expect({ ...servedRecord("acmewalkro").offers, keyScan: false }).toEqual(servedRecord("acmenowalkro").offers);
     expect(Object.isFrozen(servedRecord("acmewalk").offers)).toBe(true);
     // Every legacy record offers it, as before: its walk is its provider's.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine offers the editor statement exactly where its execute serves the editor's session", () => {
+    /** A package of the engine `id` whose execute honours `honours` and states `sessions` where one is given, admitted. */
+    const packageOf = (name: string, id: string, honours: readonly string[], sessions?: readonly string[]) => {
+      const raw = rawManifest(id);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: [...honours],
+        ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          packageOf("acme-es-unstated", "acmesunstated", ["readOnly"]),
+          packageOf("acme-es-editor", "acmeseditor", [], ["editor"]),
+          packageOf("acme-es-both", "acmesboth", ["readOnly"], ["editor", "readOnly"]),
+          packageOf("acme-es-ro", "acmesro", ["readOnly"], ["readOnly"]),
+          packageOf("acme-es-none", "acmesnone", []),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.editorStatements;
+    expect(["acmesunstated", "acmeseditor", "acmesboth", "acmesro", "acmesnone"].map(offered)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    // The member is the only offer the statement sessions change, and each record's offers are frozen.
+    expect({ ...servedRecord("acmesro").offers, editorStatements: true }).toEqual(servedRecord("acmesunstated").offers);
+    expect(servedRecord("acmesboth").offers).toBe(servedRecord("acmesunstated").offers);
+    expect(servedRecord("acmeseditor").offers).toBe(servedRecord("acmesnone").offers);
+    expect(Object.isFrozen(servedRecord("acmesro").offers)).toBe(true);
+    // Every legacy record offers it: the editor runs its statements through its provider.
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 

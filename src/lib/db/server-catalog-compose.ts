@@ -99,8 +99,8 @@ import type {
 } from "./server-catalog";
 
 /**
- * What an engine an admitted package serves offers where its package takes no read-only execute and offers no key scan,
- * and its composed grant takes no SSH tunnel: nothing beyond the provider contract's own calls.
+ * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
+ * runs no editor statement, and its composed grant takes no SSH tunnel: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -117,20 +117,24 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   keyScan: false,
   connectionDeclarations: false,
   readOnlyStatements: false,
+  editorStatements: false,
 });
 
 /**
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
- * grant takes an SSH tunnel and whether its package offers `objects.keyScan`: `PACKAGE_OFFERS` with a read-only statement
- * session, an SSH tunnel and the key scan where each holds, each frozen once.
+ * grant takes an SSH tunnel, whether its package offers `objects.keyScan` and whether its console execute serves the
+ * editor's session: `PACKAGE_OFFERS` with a read-only statement session, an SSH tunnel, the key scan and the editor
+ * statement where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
     [false, true].flatMap((sshTunnel) =>
-      [false, true].map((keyScan): [string, EngineOffers] => [
-        `${readOnlyStatements}/${sshTunnel}/${keyScan}`,
-        Object.freeze({ ...PACKAGE_OFFERS, readOnlyStatements, sshTunnel, keyScan }),
-      ]),
+      [false, true].flatMap((keyScan) =>
+        [false, true].map((editorStatements): [string, EngineOffers] => [
+          `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}`,
+          Object.freeze({ ...PACKAGE_OFFERS, readOnlyStatements, sshTunnel, keyScan, editorStatements }),
+        ]),
+      ),
     ),
   ),
 );
@@ -140,13 +144,17 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
  * honours `readOnly` (docs/providers/CONTRACT.md, clause C-78), an SSH tunnel where `tunnelGranted`, the engine's
  * composed grant taking one (`grants.sshTunnel` null, which holds only where its declaration offers one), so a record
  * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
- * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none. Each
- * answer is one of eight frozen objects, so the engines with the same facets share one offers object.
+ * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, and the
+ * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
+ * serving it (clause C-118). Each answer is one of sixteen frozen objects, so the engines with the same facets share one
+ * offers object.
  */
 function packageOffers(calls: Calls, tunnelGranted: boolean): EngineOffers {
-  const readOnly = calls.console.execute.honours.includes("readOnly");
+  const { honours, sessions } = calls.console.execute;
+  const readOnly = honours.includes("readOnly");
   const keyScan = calls.objects.keyScan === "offered";
-  const offers = PACKAGE_OFFERS_BY_FACET.get(`${readOnly}/${tunnelGranted}/${keyScan}`);
+  const editorStatements = sessions === undefined || sessions.includes("editor");
+  const offers = PACKAGE_OFFERS_BY_FACET.get(`${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}`);
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
 }

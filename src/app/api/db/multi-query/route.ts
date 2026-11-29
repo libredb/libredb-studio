@@ -355,8 +355,8 @@ export async function POST(req: NextRequest) {
     // states the console text bound, and the confirmation gate below reads the statement under its reading.
     //
     // An engine whose record states no SQL text has no grammar to split a script under, so it is refused by name before
-    // anything is split or opened (`scriptGrammar`); then a request field the record does not offer, a catalog or an
-    // unbounded page (`assertEditorFieldsOffered`), refused by name the same way. Both come before the console text
+    // anything is split or opened (`scriptGrammar`); then an editor statement or a request field the record does not
+    // offer, a catalog or an unbounded page (`assertEditorFieldsOffered`), refused by name the same way. Both come before the console text
     // bound below, so they hold for an engine whose record also states one (docs/providers/CONTRACT.md, clause C-107);
     // every legacy record states a grammar and offers every field, so neither refuses a legacy engine.
     const grammar = scriptGrammar(engine);

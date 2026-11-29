@@ -2955,6 +2955,14 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     offersCancel: true,
   };
+  // A third package, whose execute serves only the read-only statement session, for the editor statement's refusal.
+  const readOnlyOnly = {
+    name: "acme-handlers-readonly",
+    engine: "acmehandlersreadonly",
+    displayName: "Acme Handlers Read Only",
+    commitKeyword: "SETTLE",
+    sessions: ["readOnly"],
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -2963,7 +2971,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3101,6 +3109,25 @@ describe("a provider package's engine", () => {
         assert.equal(
           error.message,
           "This connection's engine offers no catalog session in this LibreDB Studio, so Studio opened nothing.",
+        );
+        assert.equal((error.data as BackendErrorData).outcome, "not-sent");
+        return true;
+      },
+    );
+    assert.equal(editorOpens.length, opensBefore);
+  });
+
+  it("query/run refuses an engine whose execute serves only the read-only session, before any open", async () => {
+    const handlers = realHandlers();
+    await handlers.openConnection({ connection: plantedWire("p-readonly", readOnlyOnly.engine), posture: POSTURE });
+    const opensBefore = editorOpens.length;
+    await assert.rejects(
+      handlers.runQuery({ connectionId: "p-readonly", queryId: "q-3", statement: "SELECT 1" }, idle),
+      (error) => {
+        assert.ok(error instanceof ResponseError, `expected a ResponseError, got ${String(error)}`);
+        assert.equal(
+          error.message,
+          "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.",
         );
         assert.equal((error.data as BackendErrorData).outcome, "not-sent");
         return true;

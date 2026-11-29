@@ -6,7 +6,8 @@
  * about, and the statement of one whose grammar its row reviewed is read under that grammar with the claims that loosen
  * the gate its row grants; the session opens once per key through the package; the run answers the
  * package's rows keyed by column name; a request field the package does not honour, and one the engine's record does
- * not offer, is refused before any call; a caller that leaves sends the package's cancel; a package's own
+ * not offer, is refused before any call, as is every statement of an engine whose execute serves only the read-only
+ * statement session; a caller that leaves sends the package's cancel; a package's own
  * words reach the client only where its register row grants them, and then through core's scrub; and each run records one editor event naming its engine by its id, whose record decides
  * what the event keeps of its text.
  *
@@ -130,11 +131,36 @@ const NOSQL = "acmeqnosql";
 const DECIDES = "acmeqdecides";
 const CHANGED = "acmeqchanged";
 const SCOPED = "acmeqscoped";
+const READ_ONLY_ONLY = "acmeqreadonly";
+const READ_ONLY_BOTH = "acmeqreadboth";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
 
 /** A package whose register row reviews the grammar it declares and grants no claim that loosens the gate. */
 const REVIEWED_PACKAGE: SessionPackage = { name: "acme-q-reviewed", engine: REVIEWED };
+/**
+ * A package whose engine states no SQL text and its own statement language data, and whose execute honours readOnly and
+ * serves only the read-only statement session: the shape of an engine read through agent mode and MCP only.
+ */
+const READ_ONLY_ONLY_PACKAGE: SessionPackage = {
+  name: "acme-q-readonly",
+  engine: READ_ONLY_ONLY,
+  honours: ["readOnly"],
+  sessions: ["readOnly"],
+  edit: (engine) => {
+    withStatementLanguageData(engine);
+    const members = engine as Record<string, unknown>;
+    members.sqlText = null;
+    members.sqlWriting = null;
+    members.migrationDdl = null;
+  },
+};
+/** A package like REVIEWED_PACKAGE whose execute honours readOnly and states no statement sessions, so serves both. */
+const READ_ONLY_BOTH_PACKAGE: SessionPackage = {
+  name: "acme-q-readboth",
+  engine: READ_ONLY_BOTH,
+  honours: ["readOnly"],
+};
 const EXEMPT_FORM = ["ALTER", "SESSION", "SET"];
 /**
  * A package declaring two claims that would loosen the gate, both granted by its register row for its grammar, and the
@@ -195,10 +221,13 @@ beforeAll(async () => {
       NOSQL_PACKAGE,
       DECIDES_PACKAGE,
       CHANGED_PACKAGE,
+      READ_ONLY_ONLY_PACKAGE,
+      READ_ONLY_BOTH_PACKAGE,
     ],
     {
       [WORDS]: { ownWords: "scrubbed" },
       [REVIEWED]: { grammarSha256: declaredGrammarSha256(REVIEWED_PACKAGE) },
+      [READ_ONLY_BOTH]: { grammarSha256: declaredGrammarSha256(READ_ONLY_BOTH_PACKAGE) },
       [LOOSE]: {
         grammarSha256: declaredGrammarSha256(LOOSE_PACKAGE),
         languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
@@ -688,6 +717,31 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(names(seen)).toEqual([]);
   });
 
+  test("an engine whose execute serves only the read-only session refuses an editor statement before any open", async () => {
+    const seen = hooksFor(READ_ONLY_ONLY);
+    for (const list of [opens, gates, runs]) list.length = 0;
+    const connection = connectionOf(READ_ONLY_ONLY);
+    for (const fields of [{}, { options: { limit: 5 } }, { explain: { mode: "estimate" } }]) {
+      const { status, body } = await post({ connection, sql: '{"read":"topics"}', ...fields });
+      expect([status, body.code, body.outcome, body.error]).toEqual([
+        400,
+        "FACET_NOT_OFFERED",
+        "not-sent",
+        "This connection's engine runs no editor statement in this LibreDB Studio: its provider package's execute serves only the read-only statement session agent mode and MCP read through, so Studio opened nothing.",
+      ]);
+    }
+    // Nothing opened, and the confirmation gate was never asked.
+    expect(names(seen)).toEqual([]);
+    expect([opens, gates, runs]).toEqual([[], [], []]);
+
+    // The same honours with no statement sessions stated serve the editor's session as before: the query runs.
+    const both = hooksFor(READ_ONLY_BOTH);
+    const served = await post({ connection: connectionOf(READ_ONLY_BOTH), sql: "SELECT 1", options: { limit: 5 } });
+    expect([served.status, served.body.rowCount]).toEqual([200, 2]);
+    expect(names(both)).toEqual(["open", "execute"]);
+    expect([opens, gates, runs]).toEqual([[READ_ONLY_BOTH], [READ_ONLY_BOTH], ["session"]]);
+  });
+
   test("a field the record does not offer is refused by name, 400 not-sent, after the malformed-field 400s", async () => {
     const seen = hooksFor(MAIN);
     const connection = connectionOf(MAIN);
@@ -744,7 +798,8 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect((await post({ connection, sql: over })).status).toBe(200);
     expect(names(seen)).toEqual(["open", "execute"]);
 
-    // A legacy engine's record offers all four, so none is refused by name: each answers as the engine answers it.
+    // A legacy engine's record offers the editor statement and all four fields, so none is refused by name: each answers
+    // as the engine answers it.
     const sqlite = { id: `conn-${randomUUID()}`, name: "Local", type: "sqlite", database: ":memory:" };
     const legacy = async (fields: Record<string, unknown>) => answer(fields, sqlite);
     expect(await legacy({ options: { unlimited: true } })).toMatchObject({

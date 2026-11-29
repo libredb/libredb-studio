@@ -383,7 +383,7 @@ describe("a provider package's read-only statement session", () => {
     await clearProviderCache();
     // Capacity class one names the session its tree, monitoring and health reads run on (clause C-66); the read-only
     // statement session opens beside it, as the execution-profile acquisition opens a legacy one-session engine's own
-    // provider beside the editor's (clause C-78).
+    // provider beside the editor's (clause C-118).
     const hooks = record(ONE);
     const connection = connectionOf(ONE);
     const editor = await getOrCreateEditorSession(connection, engineOf(ONE), ADMIN);
@@ -409,7 +409,7 @@ describe("a provider package's read-only statement session", () => {
   test("readOnlyStatementRecordRefusal answers the opener's record refusals by its sentences, and null where the opener opens a session", async () => {
     // The opener's record gate that holds for every connection of a record, read alone: the read roots, in the
     // opener's own sentence and code, and nothing for a record the opener opens a session on, a one-session one
-    // included (clause C-78).
+    // included (clause C-118).
     expect(readOnlyStatementRecordRefusal(engineOf(MAIN))).toBeNull();
     expect(readOnlyStatementRecordRefusal(engineOf(ONE))).toBeNull();
     expect(readOnlyStatementRecordRefusal(engineOf(ROOTS))).toEqual({
