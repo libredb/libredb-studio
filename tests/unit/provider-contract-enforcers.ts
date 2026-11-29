@@ -86,6 +86,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/schema.test.ts": [
         "the engine declaration's optional members are the object model and the members added after M-8's amendment",
+        "the statement language data's optional members are the members a declared language adds after M-8's amendment",
       ],
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "an engine's grants member is optional, and where present it is the register's grants form",
