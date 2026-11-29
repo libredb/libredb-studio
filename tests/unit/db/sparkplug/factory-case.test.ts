@@ -4,6 +4,7 @@ import { summarizeWriteReach } from "@/lib/db/write-reach";
 import { CENSUS_CONNECTION } from "@/../tests/helpers/census-connection";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { SparkplugProvider } from "@/lib/db/providers/industrial/sparkplug/index";
+import type { ReadOnlyStatementBudget } from "@/lib/db/types";
 
 /*
  * THE ONE LINE OF THE REGISTRATION THAT NOTHING WOULD MISS.
@@ -33,5 +34,23 @@ describe("the factory can actually build this provider", () => {
     const capabilities = provider.getCapabilities();
     expect(capabilities.queryLanguage).toBe("json");
     expect(summarizeWriteReach(capabilities.writeReach)).toBe("none");
+  });
+
+  test("the execution context rides along to sparkplug: queryReadOnly answers only under the agent profile", async () => {
+    const budget: ReadOnlyStatementBudget = {
+      statementTimeoutMs: 5_000,
+      maxResultRows: 100,
+      maxResultBytes: 64 * 1024,
+    };
+    const conn = { ...CENSUS_CONNECTION.sparkplug, host: "127.0.0.1", port: 1883 };
+    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
+    const editor = await createDatabaseProvider(conn);
+    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
+    // Neither is connected, so only the context tells the two apart: the editor's refusal comes before the connection
+    // check, and the profiled handle meets the connection check.
+    await expect(editor.queryReadOnly('{"read": "window"}', budget)).rejects.toThrow(
+      "Read-only execution requires a provider opened under the agent read-only profile",
+    );
+    await expect(profiled.queryReadOnly('{"read": "window"}', budget)).rejects.toThrow("Provider is not connected");
   });
 });
