@@ -165,6 +165,18 @@ describe("the explanation claim names only engines that return a plan", () => {
   }
 });
 
+describe("no listing says the agent runs in a read-only session", () => {
+  for (const [name, path] of Object.entries(LISTINGS)) {
+    test(`${name} does not put SQL Server in a read-only session`, () => {
+      // True of PostgreSQL, SQLite and DuckDB, false of SQL Server, which has no read-only
+      // transaction and no session-level read-only switch (docs/providers/mssql.md). The
+      // gate in CATALOG_LISTING.md bans the phrase by name; "never writes" is the
+      // engine-independent sentence to use.
+      expect(submittedCopy(path)).not.toMatch(/read-only session/i);
+    });
+  }
+});
+
 /**
  * The copy the boundary ban reads: every listing, and the Azure offer's HTML description, which is submitted beside
  * its listing fields and which once said the database itself enforced the boundary twice in one sentence.
