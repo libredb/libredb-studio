@@ -317,7 +317,10 @@ describe("GET /api/engines", () => {
     // Exact key sets.
     expect(Object.keys(body).sort()).toEqual(["engines", "unavailable"]);
     for (const engine of body.engines) {
-      expect([engine.id, Object.keys(engine).sort()]).toEqual([engine.id, ["agentRail", "client", "grants", "id"]]);
+      expect([engine.id, Object.keys(engine).sort()]).toEqual([
+        engine.id,
+        ["agentRail", "client", "grants", "id", "relatives"],
+      ]);
       expect([engine.id, Object.keys(engine.grants).sort()]).toEqual([engine.id, CLIENT_GRANT_KEYS]);
     }
     for (const entry of body.unavailable) expect(Object.keys(entry).sort()).toEqual(["codes", "id"]);

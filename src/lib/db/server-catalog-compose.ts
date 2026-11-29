@@ -49,7 +49,8 @@
  * grammar's explain claim under either value, composes its client facts from its declaration with the client facts
  * projection (`projectClientFacts`), whose composer (`clientFactsOf`) composes a legacy record's too, composes its SQL
  * writing from the shared SQL writing functions its declaration names (`composeSharedSqlWriting` in ./sql-writing),
- * and gives each the
+ * takes each its relatives, the compatibility entries for it whose product is not its display name
+ * (`declaredRelatives`), and gives each the
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the provider contract (`packageOffers`: a read-only
  * statement session exactly where its package's console execute honours `readOnly`, `PACKAGE_OFFERS` otherwise). The boot
  * hands it Studio's register, `STUDIO_GRANT_REGISTER`; a test may hand it a register of its own. It maps each engine a
@@ -82,7 +83,14 @@ import {
   BUNDLED_EDITOR_LANGUAGES,
   BUNDLED_QUERY_DIALECTS,
 } from "./engine-catalog/query-editor.generated";
-import type { EngineId, EngineOffers, EngineRecord, ServerCatalog, ServingPackage } from "./server-catalog";
+import type {
+  DeclaredRelative,
+  EngineId,
+  EngineOffers,
+  EngineRecord,
+  ServerCatalog,
+  ServingPackage,
+} from "./server-catalog";
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute: nothing beyond the
@@ -140,6 +148,26 @@ export interface CatalogConflict {
 interface Claim {
   readonly pkg: AdmittedForCatalog;
   readonly engine: EngineDeclaration;
+}
+
+/**
+ * The relatives `manifest` declares for `engine` (docs/providers/CONTRACT.md, clause M-14): each compatibility entry for
+ * the engine whose product is not the engine's display name, in manifest order, frozen. An entry naming the engine's
+ * own product is its own claim, never a relative; one whose product differs is a compatible product, whatever its
+ * versions, since the contract makes that the rule.
+ */
+function declaredRelatives(manifest: ProviderManifest, engine: EngineDeclaration): readonly DeclaredRelative[] {
+  return Object.freeze(
+    manifest.compatibility
+      .filter((entry) => entry.engine === engine.id && entry.product !== engine.displayName)
+      .map((entry) =>
+        Object.freeze({
+          product: entry.product,
+          tested: Object.freeze(entry.tested.map(({ version }) => version)),
+          notes: Object.freeze([...(entry.notes ?? [])]),
+        }),
+      ),
+  );
 }
 
 /** Each engine declaration of `admitted`, with its package. */
@@ -485,6 +513,7 @@ export function composeServerCatalog(
         // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
         maintenance: engine.facets.maintenance,
         client: clientFacts[id],
+        relatives: declaredRelatives(pkg.manifest, engine),
         offers: packageOffers(pkg.manifest.calls),
       }) as EngineRecord,
     );

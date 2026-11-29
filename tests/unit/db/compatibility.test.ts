@@ -9,7 +9,7 @@
  * enforcement mechanism for that rule, moved out of a policy sentence and into CI.
  */
 import { describe, test, expect } from "bun:test";
-import { legacyEngineGrants } from "@/lib/db/claim-grants";
+import { legacyEngineGrants, STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import {
   WIRE_COMPATIBLE_ENGINES,
   compatibleEnginesFor,
@@ -32,6 +32,9 @@ import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
 import { publishedEngineIds } from "../../helpers/published-engines";
+import { admittedFor, admittedManifest, withDeclaredRelative } from "../../helpers/package-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -536,7 +539,7 @@ describe("wire-compatibility registry", () => {
     expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
       42, 41, 27,
     ]);
-    expect(connectableProductCount()).toBe(68);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(68);
   });
 
   test("the Weaviate row of each record (#1566)", () => {
@@ -599,13 +602,27 @@ describe("wire-compatibility registry", () => {
     }
   });
 
-  test("connectableProductCount is the external engines plus the verified relatives", () => {
+  test("connectableProductCount counts the served external engines, the bundled relatives and each served engine's declared relatives", () => {
     // Not the shipped drivers plus the relatives, which is what this function counted
     // before and what made it disagree with the number README.md publishes: the embedded
     // provider is a driver we ship and not a product anyone connects to, so counting it
     // here overstated the claim by one.
-    expect(connectableProductCount()).toBe(EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length);
-    expect(connectableProductCount()).toBe(SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1);
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length,
+    );
+    expect(connectableProductCount(LEGACY_ENGINES)).toBe(
+      SHIPPED_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length - 1,
+    );
+    // A package's external engine counts once, and each relative its manifest declares once more.
+    const pkg = admittedFor(
+      "acme-compat-count",
+      admittedManifest("acmecompatcount", undefined, [], (manifest) =>
+        withDeclaredRelative(manifest, "acmecompatcount", { product: "Acme Counted Relative", tested: ["1.0"] }),
+      ),
+    );
+    expect(pkg.manifest.engines[0]?.location).toBe("external");
+    const composed = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER);
+    expect(connectableProductCount(composed.engines)).toBe(connectableProductCount(LEGACY_ENGINES) + 2);
   });
 
   test("a query-only engine always carries a caveat saying so", () => {

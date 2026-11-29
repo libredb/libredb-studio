@@ -18,7 +18,13 @@ import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { admittedFor, admittedManifest, type EditableEngine, VALIDATOR } from "./package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  type EditableManifest,
+  VALIDATOR,
+} from "./package-catalog";
 import { publishedPackageRegisterRows } from "./published-engines";
 import { bundledProviderPackages } from "../../scripts/bundled-providers";
 
@@ -37,12 +43,14 @@ export interface PlantedClientCatalog {
  * The bundled engines, then one admitted package per id of `served`, each serving that engine; and one refused package
  * per id of `unavailable`, each naming that engine and refused with `PLANTED_REFUSAL_CODE`. `edits` holds, by served
  * id, the edit applied to that engine's minimal manifest before it is admitted (`admittedManifest`), so its entry is
- * still composed from its declaration.
+ * still composed from its declaration; `manifestEdits` holds, by served id, the edit applied to that package's whole
+ * manifest, such as a declared relative (`withDeclaredRelative`).
  */
 export function plantedClientCatalog(
   served: readonly string[],
   unavailable: readonly string[] = [],
   edits: Readonly<Record<string, (engine: EditableEngine) => void>> = {},
+  manifestEdits: Readonly<Record<string, (manifest: EditableManifest) => void>> = {},
 ): PlantedClientCatalog {
   const refused = unavailable.map(
     (id): RefusedForCatalog => ({
@@ -54,7 +62,15 @@ export function plantedClientCatalog(
   );
   const server = composeServerCatalog(
     served.map((id) =>
-      admittedFor(`acme-served-${id}`, admittedManifest(id, Object.hasOwn(edits, id) ? edits[id] : undefined)),
+      admittedFor(
+        `acme-served-${id}`,
+        admittedManifest(
+          id,
+          Object.hasOwn(edits, id) ? edits[id] : undefined,
+          [],
+          Object.hasOwn(manifestEdits, id) ? manifestEdits[id] : undefined,
+        ),
+      ),
     ),
     refused,
     STUDIO_GRANT_REGISTER,

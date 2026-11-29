@@ -5,7 +5,8 @@
  * - `servedClientCatalog` answers the client catalog `GET /api/engines` serves (src/app/api/engines/route.ts): every
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
- *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog);
+ *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog),
+ *   and its declared relatives as its record holds them (`EngineRecord.relatives`, declared data);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
  *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, composed by
@@ -22,8 +23,9 @@
  *   module instance of the process, and a process that installs another package set answers another tag.
  * - `loginCatalogFacts` answers what the public login page draws (`LoginCatalogFacts`): the count of served engines
  *   whose location is external, the count on which Studio grants agent execution, both read from the served records,
- *   and the wire-compatible products' names, from `WIRE_COMPATIBLE_ENGINES` (src/lib/db/compatibility.ts), which no
- *   record holds yet.
+ *   and the wire-compatible products' names: the bundled rows of `WIRE_COMPATIBLE_ENGINES`
+ *   (src/lib/db/compatibility.ts), which no record holds, then each served record's declared relatives in catalog
+ *   order.
  *
  * Each is composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
@@ -132,8 +134,8 @@ export function servedClientCatalog(): ServedClientCatalog {
 
 /**
  * The login page's engine facts of the served records, composed once per installed catalog: the external engines and
- * the engines Studio grants agent execution on, counted, and `WIRE_COMPATIBLE_ENGINES`' names until the records hold the
- * wire-compatible products.
+ * the engines Studio grants agent execution on, counted, and the wire-compatible products' names, the bundled rows of
+ * `WIRE_COMPATIBLE_ENGINES` and then each served record's declared relatives in catalog order.
  *
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {ClientCatalogBootUnfinishedError} After a boot that ended by an error before it installed the catalog.
@@ -144,7 +146,10 @@ export function loginCatalogFacts(): LoginCatalogFacts {
     return Object.freeze({
       databaseEngines: records.filter(({ client }) => client.location === "external").length,
       agentExecutionEngines: records.filter(({ grants }) => grants.agentExecution).length,
-      wireCompatibleNames: Object.freeze(WIRE_COMPATIBLE_ENGINES.map(({ name }) => name)),
+      wireCompatibleNames: Object.freeze([
+        ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+        ...records.flatMap(({ relatives }) => relatives.map(({ product }) => product)),
+      ]),
     });
   });
 }

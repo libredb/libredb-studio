@@ -105,6 +105,7 @@ import {
   withFieldRules,
   withLegacyProviderOffers,
   withLoosestClaims,
+  withDeclaredRelative,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
@@ -125,6 +126,7 @@ const RECORD_KEYS = [
   "id",
   "maintenance",
   "offers",
+  "relatives",
   "source",
   "sqlWriting",
   "statementGrammar",
@@ -705,6 +707,38 @@ describe("one engine record for every engine", () => {
     );
     // Every legacy record offers it: its statements go through the execution-profile acquisition.
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  test("a package engine's record holds its manifest's relatives, the entries whose product is not its display name, and a legacy record holds none", () => {
+    const raw = rawManifest("acmerelone");
+    (raw.engines as Record<string, unknown>[]).push({ ...structuredClone(raw.engines[0]), id: "acmereltwo" });
+    (raw.compatibility as Record<string, unknown>[]).push({
+      ...structuredClone((raw.compatibility as Record<string, unknown>[])[0]),
+      engine: "acmereltwo",
+    });
+    const notes = [`a note ${randomUUID()}`, `another note ${randomUUID()}`];
+    withDeclaredRelative(raw, "acmerelone", { product: "Acme Relative A", tested: ["1.0", "1.1"], notes });
+    withDeclaredRelative(raw, "acmerelone", { product: "Acme Relative B", tested: ["2.0"] });
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the manifest is refused: ${JSON.stringify(verdict.refusals)}`);
+    installServerCatalog(composeServerCatalog([admittedFor("acme-rel", verdict.manifest)], [], STUDIO_GRANT_REGISTER));
+
+    const relatives = servedRecord("acmerelone").relatives;
+    expect(relatives).toEqual([
+      { product: "Acme Relative A", tested: ["1.0", "1.1"], notes },
+      { product: "Acme Relative B", tested: ["2.0"], notes: [] },
+    ]);
+    expect(Object.isFrozen(relatives)).toBe(true);
+    for (const relative of relatives) {
+      expect(Object.isFrozen(relative)).toBe(true);
+      expect(Object.isFrozen(relative.tested)).toBe(true);
+      expect(Object.isFrozen(relative.notes)).toBe(true);
+    }
+    expect(servedRecord("acmereltwo").relatives).toEqual([]);
+    for (const id of SHIPPED_DATABASE_TYPES) {
+      expect([id, servedRecord(id).relatives]).toEqual([id, []]);
+      expect(Object.isFrozen(servedRecord(id).relatives)).toBe(true);
+    }
   });
 
   test("the composed catalog holds every legacy record by identity, then the admitted engines", () => {

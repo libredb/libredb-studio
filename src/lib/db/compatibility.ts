@@ -610,6 +610,16 @@ export function compatibleEnginesFor(type: string): readonly WireCompatibleEngin
 }
 
 /**
+ * What `connectableProductCount` reads of a served engine record (`EngineRecord` in ./server-catalog): its location and
+ * its declared relatives. Stated here rather than imported, so this module's type graph stays off the server catalog's,
+ * which every module reading the connection form would otherwise typecheck (tests/unit/lib/db/connection-form.test.ts).
+ */
+interface CountedRecord {
+  readonly client: { readonly location: string };
+  readonly relatives: readonly unknown[];
+}
+
+/**
  * The counting rule for #424's claim discipline: a published count is the external
  * engines plus the relatives an actual probe verified, and nothing else.
  *
@@ -623,12 +633,22 @@ export function compatibleEnginesFor(type: string): readonly WireCompatibleEngin
  * The name now says the set. A product is countable here when a user can point the
  * app at it, so the embedded store is out of both halves of the sum.
  *
+ * It counts the served records `engines` hands it: each one whose location is external,
+ * then Studio's bundled relatives (`WIRE_COMPATIBLE_ENGINES`), then every relative a
+ * served record's package declares (`EngineRecord.relatives`), so a relative counts
+ * exactly once whichever side states it.
+ *
  * Still no runtime consumer: README.md and the docs table are markdown and quote the
  * number as prose, and the login hero prints the two halves separately - the external
  * count in the proof row, the relatives count in the relatives line - rather than their
  * sum. This exists
  * so the arithmetic has one definition, and the unit test pins it.
  */
-export function connectableProductCount(): number {
-  return EXTERNAL_DATABASE_TYPES.length + WIRE_COMPATIBLE_ENGINES.length;
+export function connectableProductCount(engines: ReadonlyMap<string, CountedRecord>): number {
+  const records = [...engines.values()];
+  return (
+    records.filter(({ client }) => client.location === "external").length +
+    WIRE_COMPATIBLE_ENGINES.length +
+    records.reduce((count, { relatives }) => count + relatives.length, 0)
+  );
 }
