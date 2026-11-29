@@ -181,6 +181,17 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-sparkplug": {
+      "name": "@libredb/provider-sparkplug",
+      "version": "0.1.0",
+      "dependencies": {
+        "mqtt-packet": "9.0.2",
+      },
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
   },
   "trustedDependencies": [
     "esbuild",
@@ -558,6 +569,8 @@
     "@libredb/provider-mqtt": ["@libredb/provider-mqtt@workspace:packages/provider-mqtt"],
 
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
+
+    "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@workspace:packages/provider-sparkplug"],
 
     "@loaderkit/resolve": ["@loaderkit/resolve@1.0.6", "", { "dependencies": { "@braidai/lang": "^1.0.0" } }, "sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg=="],
 
