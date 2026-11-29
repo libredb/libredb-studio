@@ -12,6 +12,7 @@
  * The reading rules, per line (lines split on `\r?\n`, so a CRLF checkout reads the same links):
  * - a link is an inline link or image `[text](target ...)` or `![alt](target ...)`, an angle-bracket target
  *   `(<target>)`, a reference definition `[label]: target`, or an HTML `href="..."` or `src="..."` attribute;
+ *   an image nested in a link's text, as in a linked badge `[![alt](image)](target)`, is read besides the link;
  * - lines inside a fenced code block are not read: the fence opens with three or more backticks or tildes at any
  *   indentation (list items nest fences past three spaces, so indentation cannot mean code) and closes with the same
  *   character, at least as long, with nothing after it; a backtick opener whose info string holds a backtick is not a
@@ -44,7 +45,8 @@ interface Link {
 
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const CODE_SPAN = /(`+)(?:.*?[^`])?\1(?!`)/g;
-const INLINE = /!?\[(?:[^[\]]|\[[^\]]*\])*\]\(\s*(<[^>]*>|[^)\s]+)/g;
+const INLINE = /!?\[((?:[^[\]]|\[[^\]]*\])*)\]\(\s*(<[^>]*>|[^)\s]+)/g;
+const NESTED_IMAGE = /!\[[^\]]*\]\(\s*(<[^>]*>|[^)\s]+)/g;
 const REFERENCE = /^\s{0,3}\[[^\]]+\]:\s*(<[^>]*>|\S+)/g;
 const HTML = /\b(?:href|src)\s*=\s*["']([^"']*)["']/g;
 const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -72,11 +74,14 @@ function readLinks(file: string, text: string): Link[] {
       continue;
     }
     const scanned = content.replace(CODE_SPAN, (span) => " ".repeat(span.length));
-    for (const pattern of [INLINE, REFERENCE, HTML]) {
-      for (const match of scanned.matchAll(pattern)) {
-        const raw = match[1];
-        links.push({ line, target: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw });
-      }
+    const push = (raw: string) =>
+      links.push({ line, target: raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw });
+    for (const match of scanned.matchAll(INLINE)) {
+      push(match[2]);
+      for (const nested of match[1].matchAll(NESTED_IMAGE)) push(nested[1]);
+    }
+    for (const pattern of [REFERENCE, HTML]) {
+      for (const match of scanned.matchAll(pattern)) push(match[1]);
     }
   }
   if (fence !== null) throw new Error(`${file}: the code fence opened on line ${fence.line} is never closed`);
@@ -199,6 +204,13 @@ describe("the link reader finds each link form and nothing else", () => {
     ["inside an inline code span", "write `[x](gone.md)` for a link"],
   ])("finds no link %s", (_name, text) => {
     expect(readLinks("x.md", text)).toEqual([]);
+  });
+
+  test("finds an image nested in a link's text as well as the link", () => {
+    expect(readLinks("x.md", "[![badge](img/gone.svg)](https://example.com)")).toEqual([
+      { line: 1, target: "https://example.com" },
+      { line: 1, target: "img/gone.svg" },
+    ]);
   });
 
   test("reads the line after a closed fence, and a backtick line whose info string holds a backtick opens no fence", () => {
