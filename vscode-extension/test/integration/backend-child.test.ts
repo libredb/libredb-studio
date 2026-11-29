@@ -8,8 +8,6 @@ import { type CancellationToken, CancellationTokenSource, ErrorCodes, ResponseEr
 import { connectBudgetFor } from "@/lib/db/connect-budget";
 import { withheldErrorMessage } from "@/lib/db/operations/provider-text";
 import type { Container, DatabaseObject, KindCount, ObjectDetail } from "@/lib/db/types";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { channelEnabledEngines } from "../../src/backend/channel";
 import {
   type BackendErrorData,
   type CancelResult,
@@ -27,6 +25,7 @@ import { STABLE_RUNTIME } from "../vscode-floor";
 import { type EngineService, psql, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture, engineFixture } from "./engines";
 import { type BackendRuntime, backendRuntime, forkBackend } from "./runtime";
+import { shippedEnabledEngines } from "./shipped-engines";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 const POSTURE = { allowExternalFileAccess: false };
@@ -192,7 +191,7 @@ describe("the backend child against PostgreSQL, SQL Server, MySQL and MongoDB", 
     const answer = await freshChild().initialize();
     console.log(`initialize answered ${JSON.stringify(answer)}`);
     assert.equal(answer.protocolVersion, 3);
-    assert.deepEqual(answer.enabledProviders, channelEnabledEngines(LEGACY_ENGINES));
+    assert.deepEqual(answer.enabledProviders, shippedEnabledEngines());
     if (runtime.name === "node") {
       assert.equal(answer.runtime.electron, null);
       assert.equal(answer.runtime.node, process.versions.node);

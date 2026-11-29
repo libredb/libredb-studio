@@ -8,8 +8,6 @@ import { setTimeout as delay } from "node:timers/promises";
 import { ResponseError } from "vscode-jsonrpc/node";
 import { inPickerOrder } from "@/lib/catalog/engine-order";
 import type { ConnectionField } from "@/lib/db/connection-fields";
-import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { channelEnabledEngines } from "../../src/backend/channel";
 import {
   AddConnectionFlow,
   BACK_TO_REVIEW,
@@ -35,6 +33,7 @@ import { TEST_PASSWORD } from "../fakes/credentials";
 import { type EngineService, type RunningEngine, START_DEADLINE_MS, startEngine, stopEngine } from "./containers";
 import { ENGINES, type EngineFixture } from "./engines";
 import { type BackendRuntime, backendRuntime, forkBackend } from "./runtime";
+import { shippedEngines, shippedEnabledEngines } from "./shipped-engines";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
 /** The posture the flow's test sends in a trusted window; no v0 engine reads it. */
@@ -232,8 +231,8 @@ describe("the add-connection flow on the built child against PostgreSQL, SQL Ser
     const listed = await session.connection.sendRequest<EngineCatalog>(METHODS.listEngines, {});
     assert.deepEqual(
       listed.engines.map((engine) => [engine.type, engine.label]),
-      inPickerOrder(LEGACY_ENGINES.values())
-        .filter((record) => channelEnabledEngines(LEGACY_ENGINES).includes(record.id))
+      inPickerOrder(shippedEngines())
+        .filter((record) => shippedEnabledEngines().includes(record.id))
         .map((record) => [record.id, record.client.displayName]),
     );
     assert.deepEqual(listed, catalog);
