@@ -596,11 +596,15 @@ describe("boot admission of the bundled and the operator's providers directories
     ]);
   });
 
-  test("a package engine offers an SSH tunnel exactly where its composed grant takes it, from a bundled lock entry or an operator's", async () => {
+  test("a package engine offers an SSH tunnel exactly where its composed grant takes it, from a bundled manifest or an operator's lock entry", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();
-    const [shipped] = writePackages(bundled, [{ grants: { sshTunnel: null } }]) as [Written];
-    const [granted, plain] = writePackages(operator, [{ grants: { sshTunnel: null } }, {}]) as [Written, Written];
+    const [shipped] = writePackages(bundled, [{ manifestGrants: { sshTunnel: null } }]) as [Written];
+    const [granted, unread, plain] = writePackages(operator, [
+      { grants: { sshTunnel: null } },
+      { manifestGrants: { sshTunnel: null } },
+      {},
+    ]) as [Written, Written, Written];
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
     process.env.LIBREDB_PROVIDERS_DIR = operator;
     const logs = spyLogs();
@@ -616,7 +620,8 @@ describe("boot admission of the bundled and the operator's providers directories
     };
     expect(tunnel(shipped)).toEqual([true, null]);
     expect(tunnel(granted)).toEqual([true, null]);
-    // A package no lock grants keeps the refusal.
+    // An operator package's manifest grant is not read, so it keeps the refusal a package no lock grants keeps.
+    expect(tunnel(unread)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
     expect(tunnel(plain)).toEqual([false, UNGRANTED_SSH_TUNNEL_SENTENCE]);
   });
 
