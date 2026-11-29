@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { publishedEngineIds, publishedPackageEngineDeclarations } from "../../helpers/published-engines";
 
 /**
  * The two connection-string records of Spec A section 7, each held equal to its source of truth.
@@ -172,7 +174,6 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
       "firestore",
       "influxdb",
       "influxdb3",
-      "kafka",
       "kubernetes",
       "libredb",
       "milvus",
@@ -217,7 +218,16 @@ describe("docs/SEED_CONNECTIONS.md names the types CONNECTION_STRING_ACCEPTED an
   });
 
   test("the refusing types, with their count, in registry order", () => {
-    const refusing = SHIPPED_DATABASE_TYPES.filter((type) => !CONNECTION_STRING_ACCEPTED[type]);
+    // Every published type: a listed package's engine accepts a string exactly where its manifest says so.
+    const packaged = new Map(
+      publishedPackageEngineDeclarations().map((engine) => [
+        engine.id,
+        (engine.connection as { connectionString: { accepted: boolean } }).connectionString.accepted,
+      ]),
+    );
+    const accepted = (type: string) =>
+      packaged.has(type) ? packaged.get(type) : CONNECTION_STRING_ACCEPTED[type as BundledEngineId];
+    const refusing = [...publishedEngineIds()].sort().filter((type) => !accepted(type));
     expect(doc).toContain(`The ${refusing.length} that refuse it are ${list(refusing)}.`);
   });
 });

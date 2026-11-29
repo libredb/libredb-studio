@@ -27,7 +27,6 @@ describe("QUERY_DIALECTS", () => {
     expect(Object.keys(QUERY_DIALECTS).sort()).toEqual([
       "etcd",
       "firestore",
-      "kafka",
       "kubectl",
       "libredb",
       "milvus",
@@ -67,31 +66,6 @@ describe("QUERY_DIALECTS", () => {
         offersSqlExport: true,
         historyMask: null,
         generators: null,
-      },
-      kafka: {
-        tabType: "kafka",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: {
-          table: {
-            objectMember: "topic",
-            members: [
-              { name: "from", value: "latest" },
-              { name: "limit", value: 50 },
-            ],
-          },
-          select: {
-            objectMember: "topic",
-            members: [
-              { name: "partition", value: 0 },
-              { name: "from", value: "earliest" },
-              { name: "limit", value: 50 },
-            ],
-          },
-        },
       },
       etcd: {
         tabType: "etcd",
@@ -274,7 +248,7 @@ describe("QUERY_DIALECTS", () => {
     // `offersSqlExport`, and bun strips types, so no runtime expect on it could fail. What a declining record does
     // to the menus is pinned by the export gate's own tests.
     const declining: DialectSpec = {
-      tabType: "kafka",
+      tabType: "rabbitmq",
       offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,

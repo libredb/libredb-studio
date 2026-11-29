@@ -2104,13 +2104,6 @@ describe("ConnectionModal", () => {
         { ...CREDENTIALS_ONLY, user: "User", password: "Password or token" },
         { password: "Leave User empty to send this as a bearer token." },
       ],
-      [
-        "kafka",
-        "kafka",
-        {},
-        { ...CREDENTIALS_ONLY, saslMechanism: "SASL mechanism" },
-        { saslMechanism: "PLAIN and SCRAM require TLS" },
-      ],
       ["etcd", "etcd", {}, CREDENTIALS_ONLY, MOCK_FIELD_COPY.etcd.fieldHints ?? {}],
       [
         "milvus",
@@ -2285,13 +2278,6 @@ describe("ConnectionModal", () => {
         {},
         labelsFor("host", "port", "user", "password", "apiKeyId", "apiKeySecret"),
         ["host", "port", "user", "password", "apiKeyId", "apiKeySecret"],
-      ],
-      [
-        "kafka",
-        "kafka",
-        {},
-        labelsFor("host", "port", "user", "password", "saslMechanism"),
-        ["host", "port", "user", "password", "saslMechanism"],
       ],
       ["etcd", "etcd", {}, labelsFor("host", "port", "user", "password"), ["host", "port", "user", "password"]],
       [

@@ -50,7 +50,6 @@ describe("the rabbitmq dialect's records", () => {
     expect(resolveTabType(RABBITMQ)).toBe("rabbitmq");
     expect(editorLanguageForTabType("rabbitmq")).toBe("json");
     expect(DIALECT_EDITORS.rabbitmq.monacoId).toBe("json");
-    expect(DIALECT_EDITORS.kafka.monacoId).toBe("json");
     expect(formatterForLanguage(DIALECT_EDITORS.rabbitmq.monacoId)?.('{"limit":1}')).toBe('{\n  "limit": 1\n}');
   });
 

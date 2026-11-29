@@ -15,11 +15,11 @@ import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
+import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
 const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "kafka",
   "rabbitmq",
   "bigquery",
   "snowflake",
@@ -227,15 +227,13 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     },
   );
 
-  test("the row refuses kafka, rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
+  test("the row refuses rabbitmq, bigquery, snowflake, firestore, snmp, cassandra, couchbase, sqlite, duckdb and libredb", () => {
     const refused = SHIPPED_DATABASE_TYPES.filter((type) => sshTunnel[type] !== null);
     expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });
 
   test("each refused engine's sentence is written out here as users read it", () => {
     expect(sshTunnel).toMatchObject({
-      kafka:
-        "Kafka does not run through an SSH tunnel: the tunnel forwards one address, and a Kafka client reads from every broker the cluster advertises, at the address the broker advertises. Connect to the brokers directly.",
       rabbitmq:
         "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
       cassandra:
@@ -289,7 +287,7 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect(JSON.stringify(connection)).toBe(before);
   });
 
-  test("docs/providers/README.md names exactly the engines the row refuses", () => {
+  test("docs/providers/README.md names exactly the engines the row refuses, and each listed package's engine whose manifest offers no tunnel", () => {
     const readme = readFileSync(join(import.meta.dir, "../../../../docs/providers/README.md"), "utf8");
     const lead = "Studio refuses a connection whose SSH tunnel is on, before it dials anything, for each engine below";
     const start = readme.indexOf(lead);
@@ -299,6 +297,10 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     const listed = [...readme.slice(start, end).matchAll(/^- ((?:`[a-z0-9]+`(?:, )?)+):/gm)].flatMap((match) =>
       [...match[1].matchAll(/`([a-z0-9]+)`/g)].map((id) => id[1]),
     );
-    expect([...listed].sort()).toEqual([...REFUSED_ENGINES].sort());
+    // A listed package's engine is shipped beside the bundled ones, so the page names it where its manifest offers none.
+    const packaged = publishedPackageEngineDeclarations()
+      .filter((engine) => !(engine.connection as { sshTunnel: { offered: boolean } }).sshTunnel.offered)
+      .map(({ id }) => id);
+    expect([...listed].sort()).toEqual([...REFUSED_ENGINES, ...packaged].sort());
   });
 });

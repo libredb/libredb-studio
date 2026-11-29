@@ -59,11 +59,15 @@
  *   directly under `packages/`, such as its README, is no directory and is passed over.
  * - Lines of a file: the number of newlines, plus one when the text is non-empty and does not end with one.
  * - Exceptions: `EXCEPTIONS`, a closed list of reviewed lines that name an id but carry no engine knowledge, each with
- *   its file, its ids, the exact trimmed text of the line and the reason. Only two kinds exist: a `STORAGE_PROVIDER`
- *   value (`postgres`, `sqlite`) in a file under `src/lib/storage/`, and the product name `libredb` where it is not the
- *   engine. An entry removes only its ids, only from lines of its file whose trimmed text equals its text, and only
- *   from the hand-written core naming counters; any other id on that line still counts. An entry that matches no line
- *   naming each of its ids is stale and fails. Lines are matched by text, not by number, so an entry never goes stale
+ *   its file, its ids, the exact trimmed text of the line and the reason. The kinds are: a `STORAGE_PROVIDER` value
+ *   (`postgres`, `sqlite`) in a file under `src/lib/storage/`; the product name `libredb` where it is not the engine;
+ *   a member of a published library union kept until the one release (`PUBLISHED_UNION`), in `src/lib/types.ts` or
+ *   `src/lib/db/types.ts`; and a wire-compatible relative's row naming the driver it rides on (`WIRE_RELATIVE`), in
+ *   `src/lib/db/compatibility.ts`. An entry of the last two kinds excepts only the ids of engines a provider package of
+ *   the tree serves and no engine declaration states; one naming any other id excepts nothing and is stale. An entry
+ *   removes only its ids, only from lines of its file whose trimmed text equals its text, and only from the
+ *   hand-written core naming counters; any other id on that line still counts. An entry that matches no line naming
+ *   each of its ids is stale and fails. Lines are matched by text, not by number, so an entry never goes stale
  *   silently when the file around it moves.
  *
  * Gate counters, in the baseline (all only fall, except engines in packages, which only rises):
@@ -90,6 +94,8 @@
  * - `grantRegister.legacyRows`: the grant register's legacy rows. A legacy row is deleted as its engine moves into a
  *   package, and the legacy adapter's deletion leaves none, so the counter reaches 0. A package row counts toward no
  *   gate counter.
+ * - `legacyForks.offersLegacyProvider`, `.legacyProviderType`, `.legacyConnection`, `.providerForm`: the
+ *   legacy-or-package forks of hand-written core source, defined below.
  * The baseline also lists the ids behind three id counters, `coreHandwritten.engineIdsNamed`, `enginesInPackages.ids`
  * and `nonEnginePackages.engineIdsNamed`: an id named in core or in a non-engine package that the baseline does not
  * list is refused even when the count is unchanged, and a packaged id that is gone is refused.
@@ -118,15 +124,15 @@
  * An id is a path segment when it is bounded on each side by the path's start or end or by one of `/`, `_`, `.` or `-`,
  * matched case-sensitively.
  *
- * The legacy-or-package fork report (#2671), `LEGACY_FORKS`: the lines of hand-written core source (the files the
- * naming gates count) that branch on whether a record is served by a legacy provider or by a package. Each counter is
- * the number of lines holding its pattern anywhere, comments and string contents included, matched case-sensitively:
+ * The legacy-or-package forks (#2671), `LEGACY_FORKS`: the lines of hand-written core source (the files the naming
+ * gates count) that branch on whether a record is served by a legacy provider or by a package. Each counter is the
+ * number of lines holding its pattern anywhere, comments and string contents included, matched case-sensitively:
  * `legacyForks.offersLegacyProvider` (`offers.legacyProvider`), `legacyForks.legacyProviderType` (`legacyProviderType(`),
- * `legacyForks.legacyConnection` (`legacyConnection(`) and `legacyForks.providerForm` (`form === "provider"`). A line
- * counts once toward a counter however often it holds the pattern, and once toward each counter whose pattern it holds.
- * Each counter's files, with the lines each holds, are printed as `report legacyForks.<name>.files`. These four are the
- * only report counters the baseline records, under `reports`: the working tree test holds the baseline exact, so a
- * change that adds or removes a fork regenerates it, and `--write` takes the new value whichever way it moved.
+ * `legacyForks.legacyConnection` (`legacyConnection(`) and `legacyForks.providerForm` (`form === "provider"`,
+ * `form !== "provider"`, `form === "session"` or `form !== "session"`, every spelling of one fork). A line counts once
+ * toward a counter however often it holds the pattern, and once toward each counter whose pattern it holds. The four
+ * are gate counters that only fall, since the legacy adapter's deletion leaves none; each counter's files, with the
+ * lines each holds, are printed as `report legacyForks.<name>.files`.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -170,9 +176,13 @@ export const GATE_COUNTERS: readonly GateCounter[] = [
   { name: "engineKeyedTypePositions", direction: "falls" },
   { name: "nonEnginePackages.linesNamingAnEngine", direction: "falls" },
   { name: "grantRegister.legacyRows", direction: "falls" },
+  { name: "legacyForks.offersLegacyProvider", direction: "falls" },
+  { name: "legacyForks.legacyProviderType", direction: "falls" },
+  { name: "legacyForks.legacyConnection", direction: "falls" },
+  { name: "legacyForks.providerForm", direction: "falls" },
 ];
 
-/** The report counters, printed and compared in no direction; the baseline records only the fork counters among them. */
+/** The report counters, printed and compared in no direction; the baseline records none of them. */
 export const REPORT_COUNTERS = [
   "engineIds",
   "coreGenerated.files",
@@ -190,21 +200,17 @@ export const REPORT_COUNTERS = [
   "grantRegister.lines",
   "grantRegister.bytes",
   "grantRegister.reviewNotes",
-  "legacyForks.offersLegacyProvider",
-  "legacyForks.legacyProviderType",
-  "legacyForks.legacyConnection",
-  "legacyForks.providerForm",
 ] as const;
 
 type ReportCounter = (typeof REPORT_COUNTERS)[number];
 
-/** The legacy-or-package fork counters, each with its pattern, in the order of `REPORT_COUNTERS` and of the baseline. */
+/** The legacy-or-package fork gate counters, each with its pattern, in the order of `GATE_COUNTERS`. */
 const LEGACY_FORKS = [
   { name: "legacyForks.offersLegacyProvider", pattern: /offers\.legacyProvider/ },
   { name: "legacyForks.legacyProviderType", pattern: /legacyProviderType\(/ },
   { name: "legacyForks.legacyConnection", pattern: /legacyConnection\(/ },
-  { name: "legacyForks.providerForm", pattern: /form === "provider"/ },
-] as const satisfies readonly { readonly name: ReportCounter; readonly pattern: RegExp }[];
+  { name: "legacyForks.providerForm", pattern: /form [!=]== "(?:provider|session)"/ },
+] as const;
 
 type LegacyForkCounter = (typeof LEGACY_FORKS)[number]["name"];
 
@@ -227,11 +233,10 @@ const ID_LISTS = [
 
 type IdList = (typeof ID_LISTS)[number];
 
-/** What the baseline file holds: every gate counter, the id lists, sorted, and the fork report counters. */
+/** What the baseline file holds: every gate counter and the id lists, sorted. */
 export interface Baseline {
   readonly counters: Readonly<Record<string, number>>;
   readonly ids: Readonly<Record<IdList, readonly string[]>>;
-  readonly reports: Readonly<Record<LegacyForkCounter, number>>;
 }
 
 /**
@@ -314,6 +319,10 @@ const MCP_SERVER = "the name of Studio's MCP server in a client configuration sn
 const SOCIAL_HANDLE = "the product's social media handle, not the engine";
 const VSCODE_SECTION = "the VS Code extension's configuration section, not the engine";
 const VSCODE_VIEW = "the VS Code extension's view container id, not the engine";
+/** The reason of a published library union's member, an exception kind of its own (see `EXCEPTIONS`). */
+export const PUBLISHED_UNION = "a member of a published library union kept until the one release (Q3)";
+/** The reason of a wire-compatible relative's row, an exception kind of its own (see `EXCEPTIONS`). */
+export const WIRE_RELATIVE = "a wire-compatible relative's row naming the driver it rides on, removed by m6-12 (D5)";
 
 export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/storage/factory.ts", ids: ["sqlite"], line: 'case "sqlite": {', reason: STORAGE_VALUE },
@@ -499,6 +508,21 @@ export const EXCEPTIONS: readonly Exception[] = [
     line: 'export const VIEW_CONTAINER = "libredb";',
     reason: VSCODE_VIEW,
   },
+  { file: "src/lib/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
+  { file: "src/lib/db/types.ts", ids: ["kafka"], line: '| "kafka"', reason: PUBLISHED_UNION },
+  {
+    file: "src/lib/db/compatibility.ts",
+    ids: ["kafka"],
+    line: "* Redpanda, the first relative of the `kafka` driver, from a tenth on 2026-09-25.",
+    reason: WIRE_RELATIVE,
+  },
+  {
+    file: "src/lib/db/compatibility.ts",
+    ids: ["kafka"],
+    line: "// The first relative of the `kafka` driver: it answers the Kafka protocol, so the provider serves",
+    reason: WIRE_RELATIVE,
+  },
+  { file: "src/lib/db/compatibility.ts", ids: ["kafka"], line: 'via: "kafka",', reason: WIRE_RELATIVE },
 ];
 
 const CODE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -786,8 +810,20 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
   const inPath = (file: string) =>
     [...engineIds].some((id) => new RegExp(`(^|[/_.-])${escapeRegExp(id)}([/_.-]|$)`).test(file));
 
+  // An exception of a packaged engine's kind excepts only the ids of engines a provider package of the tree serves and
+  // no engine declaration states; one naming any other id is stale and excepts nothing.
+  const declared = new Set(declarations.map((file) => DECLARATION.exec(file)?.[1] as string));
+  const applied = lists.exceptions.filter((entry) => {
+    if (entry.reason !== PUBLISHED_UNION && entry.reason !== WIRE_RELATIVE) return true;
+    const unpackaged = entry.ids.filter((id) => !packaged.has(id) || declared.has(id));
+    if (unpackaged.length === 0) return true;
+    stale.push(
+      `EXCEPTIONS: ${entry.file} excepts ${unpackaged.join(", ")} as ${entry.reason === PUBLISHED_UNION ? "a published union member" : "a wire-compatible relative's row"}, which only the id of an engine a provider package serves and no declaration states may be`,
+    );
+    return false;
+  });
   const used = new Set<Exception>();
-  const naming = scanNaming(tree, handwritten, pattern, lists.exceptions, used);
+  const naming = scanNaming(tree, handwritten, pattern, applied, used);
   const nonEngineFiles = files.filter((file) =>
     lists.nonEnginePackages.some(
       ({ directory }) => file.startsWith(`packages/${directory}/`) && !file.startsWith(`packages/${directory}/tests/`),
@@ -820,7 +856,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       (directory) =>
         `packages/${directory}/ is neither an engine package (provider-<id>), a NON_ENGINE_PACKAGES entry nor the grant register, so no counter counts it`,
     );
-  for (const entry of lists.exceptions) {
+  for (const entry of applied) {
     if (!used.has(entry)) {
       stale.push(
         `EXCEPTIONS: ${entry.file} names ${entry.ids.join(", ")} on no line that reads exactly: ${entry.line}`,
@@ -859,6 +895,7 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
     engineKeyedTypePositions: keyed,
     "nonEnginePackages.linesNamingAnEngine": nonEngineNaming.lines,
     "grantRegister.legacyRows": registerRows.filter((row) => row.legacy).length,
+    ...forkCounts,
   };
   return {
     baseline: {
@@ -868,7 +905,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
         "enginesInPackages.ids": [...packaged].sort(),
         "nonEnginePackages.engineIdsNamed": [...nonEngineNaming.ids].sort(),
       },
-      reports: forkCounts,
     },
     report: {
       engineIds: engineIds.size,
@@ -887,7 +923,6 @@ export function measure(tree: Tree, lists: MeasureLists): Measurement {
       "grantRegister.lines": totalLines(tree, registerFiles),
       "grantRegister.bytes": registerFiles.reduce((sum, file) => sum + Buffer.byteLength(tree.read(file), "utf8"), 0),
       "grantRegister.reviewNotes": registerRows.reduce((sum, row) => sum + row.reviewNotes, 0),
-      ...forkCounts,
     },
     reportIds: { "grantRegister.engineIdsNamed": [...registerNaming.ids].sort() },
     lineGateFiles: { "coreGenerated.lines": generated, "statementLanguages.lines": statementLanguageModules },
@@ -964,22 +999,18 @@ function namedIdFindings(baseline: Baseline, current: Baseline, list: IdList, pl
   return findings;
 }
 
-/**
- * The baseline file's text: a header, every gate counter, every id list and every fork report counter in a fixed
- * order, and a final newline.
- */
+/** The baseline file's text: a header, every gate counter and every id list in a fixed order, and a final newline. */
 export function renderBaseline(baseline: Baseline): string {
   const counters = Object.fromEntries(GATE_COUNTERS.map(({ name }) => [name, baseline.counters[name]]));
   const ids = Object.fromEntries(ID_LISTS.map((name) => [name, baseline.ids[name]]));
-  const reports = Object.fromEntries(LEGACY_FORKS.map(({ name }) => [name, baseline.reports[name]]));
-  return `${JSON.stringify({ "//": HEADER, counters, ids, reports }, null, 2)}\n`;
+  return `${JSON.stringify({ "//": HEADER, counters, ids }, null, 2)}\n`;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Reads the baseline file's text, refusing by name a missing, unknown or malformed counter, id list or report. */
+/** Reads the baseline file's text, refusing by name a missing, unknown or malformed counter or id list. */
 export function parseBaseline(text: string): Baseline {
   const refuse = (problem: string): never => {
     throw new Error(`${BASELINE_FILE}: ${problem}${PARSE_SUFFIX}`);
@@ -1011,20 +1042,7 @@ export function parseBaseline(text: string): Baseline {
     }
     ids[name] = list as string[];
   }
-  if (!isObject(value.reports)) refuse("the file's reports is not an object");
-  const recorded = value.reports as Record<string, unknown>;
-  const forkNames: readonly string[] = LEGACY_FORKS.map(({ name }) => name);
-  for (const name of Object.keys(recorded)) {
-    if (!forkNames.includes(name)) refuse(`report ${name} is not a recorded report counter`);
-  }
-  const reports = {} as Record<LegacyForkCounter, number>;
-  for (const { name } of LEGACY_FORKS) {
-    const count = recorded[name];
-    if (count === undefined) refuse(`report ${name} is missing`);
-    if (!Number.isInteger(count) || (count as number) < 0) refuse(`report ${name} is not a non-negative integer`);
-    reports[name] = count as number;
-  }
-  return { counters, ids, reports };
+  return { counters, ids };
 }
 
 /** What the command line touches, so a test drives it in process. */

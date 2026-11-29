@@ -21,7 +21,7 @@ A database provider can live as a workspace package named for its type-id, `pack
 It holds the three legs of the provider triad: its code under `src/`, its doc as `docs/<type-id>.md`, and its integration test as `tests/integration/<type-id>-provider.test.ts`.
 A type-id lives in exactly one layout, so the change that moves a provider here deletes its legacy code under `src/lib/db/providers/`, its `docs/providers/<type-id>.md` and its `tests/integration/db/<type-id>-provider.test.ts`.
 A package serves only the type-id its directory names, until the provider manifest can declare several, so a doc or an integration test for another type-id in any package is refused.
-The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one.
+The agent leg has no place in a package yet, so a type-id whose granted statement language is non-null stays in the legacy layout until the change that moves it gives its package one, unless its manifest states that language as data (`statementLanguageData`), whose overlay is the manifest's own and which keeps no agent leg file in core.
 `tests/unit/db/provider-triad.test.ts` holds these rules for every shipped type-id, and `tests/helpers/provider-layout.ts` is how a test finds a provider's files in either layout.
 A provider package's manifest is `packages/provider-<type-id>/libredb-provider.json`, the artifact's own name and place.
 Its `package.json` has a `build` script, `node <file>` for a JavaScript module the package holds outside `src/` and `tests/`, that takes `--outdir <absolute directory>` and writes the manifest's `runtime.entry` and every other file the artifact needs there.
@@ -69,6 +69,7 @@ The declaration build resolves a package through TypeScript `paths` that map eac
 Every `exports` entry is therefore one path string; a conditional-exports object is refused by name, because no single source file stands for it.
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
+A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball

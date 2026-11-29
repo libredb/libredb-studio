@@ -38,6 +38,7 @@ import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
 import { generatedDigest, packageRow, rawManifest, withStatementLanguageData } from "../../helpers/package-catalog";
 import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
+import { bundledProviderPackages } from "../../../scripts/bundled-providers";
 import { packageKeys } from "../../../scripts/providers-key";
 import { type PackedPackage, packProviders } from "../../../scripts/providers-pack";
 import { providerPackageDirectories, workspacePackageManifests } from "../../../scripts/workspace-packages.mjs";
@@ -315,14 +316,37 @@ describe("the in-repo register row census", () => {
     () => {
       const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, scratch);
       expect(answered.problems).toEqual([]);
-      // The census holds exactly the register's package rows that name a provider package of this repository. On
-      // today's tree that is none: the register holds legacy rows only and packages/ no provider package.
+      // The census holds exactly the register's package rows that name a provider package of this repository.
       const inRepo = inRepoPackages(REPOSITORY_ROOT);
       expect(answered.held).toEqual(
         STUDIO_GRANT_REGISTER.packageRows()
           .filter((row) => inRepo.has(row.package.name))
           .map(rowLabel),
       );
+    },
+    CENSUS_TIMEOUT_MS,
+  );
+
+  test(
+    "every bundled provider package has a register row for each engine it declares, at its version, carrying the digests the key command prints for its pack",
+    () => {
+      const listed = bundledProviderPackages(REPOSITORY_ROOT);
+      if (!listed.ok) throw new Error(listed.refusal);
+      const expected = listed.packages.flatMap((directory) => {
+        const absolute = path.join(REPOSITORY_ROOT, ...directory.split("/"));
+        const { name, version } = JSON.parse(fs.readFileSync(path.join(absolute, "package.json"), "utf8")) as {
+          readonly name: string;
+          readonly version: string;
+        };
+        const manifest = JSON.parse(fs.readFileSync(path.join(absolute, MANIFEST_FILE_NAME), "utf8")) as {
+          readonly engines: readonly { readonly id: string }[];
+        };
+        return manifest.engines.map((engine) => `${name} ${version} ${engine.id}`);
+      });
+      const answered = registerPackageRowCensus(REPOSITORY_ROOT, STUDIO_GRANT_REGISTER, fresh("bundled"));
+      // Each listed package's rows are among those the census held equal to the key command's answer for its pack.
+      expect(answered.problems).toEqual([]);
+      expect(expected.filter((label) => !answered.held.includes(label))).toEqual([]);
     },
     CENSUS_TIMEOUT_MS,
   );

@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { Database } from "bun:sqlite";
 import * as generators from "@/lib/query-generators";
 import * as formatting from "@/lib/db/utils/pool-manager";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { offersCountQuery, type ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { bundledGeneratorCatalog, generatorEngine } from "../../helpers/generator-engine";
 
 function caps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabilities {
@@ -50,7 +51,7 @@ describe("compact row counts (#702)", () => {
  * a derived grouping with nothing to count. A Record, so a new member of the union is a compile
  * error rather than an engine this census skips.
  */
-const EXPECTED_COUNT: Readonly<Record<DatabaseType, string | null>> = Object.freeze({
+const EXPECTED_COUNT: Readonly<Record<BundledEngineId, string | null>> = Object.freeze({
   postgres: 'SELECT COUNT(*) AS row_count\nFROM c0."Order""Items";',
   mysql: 'SELECT COUNT(*) AS row_count\nFROM c0.`Order"Items`;',
   sqlite: 'SELECT COUNT(*) AS row_count\nFROM "Order""Items";',
@@ -75,8 +76,6 @@ const EXPECTED_COUNT: Readonly<Record<DatabaseType, string | null>> = Object.fre
   redis: null,
   libredb: null,
   prometheus: null,
-  // A read request is JSON of its own dialect (#1088), and its grammar has no count to write.
-  kafka: null,
   // An etcdctl command line (#1089): the dialect is declared and a key-prefix group is a derived grouping,
   // either of which withholds the action (`offersCountQuery`).
   etcd: null,
@@ -124,7 +123,7 @@ const EXPECTED_COUNT: Readonly<Record<DatabaseType, string | null>> = Object.fre
 });
 
 async function censusCapabilities(type: DatabaseType): Promise<ProviderCapabilities> {
-  return (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+  return (await createDatabaseProvider(censusConnection(type))).getCapabilities();
 }
 
 function censusPath(capabilities: ProviderCapabilities): string[] {
@@ -132,7 +131,7 @@ function censusPath(capabilities: ProviderCapabilities): string[] {
 }
 
 describe("editable count queries (#702)", () => {
-  test.each(Object.keys(EXPECTED_COUNT) as DatabaseType[])(
+  test.each(Object.keys(EXPECTED_COUNT) as BundledEngineId[])(
     "%s writes the count its own capabilities call for, with no result limit",
     async (type) => {
       const capabilities = await censusCapabilities(type);

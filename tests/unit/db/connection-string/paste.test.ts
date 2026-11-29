@@ -118,8 +118,8 @@ describe("the paste order", () => {
   });
 
   test("a listed row that reads no paste is refused by name", () => {
-    expect(() => pasteRows(["kafka"], CONNECTION_STRING)).toThrow(
-      "the paste order lists kafka, whose row reads no paste",
+    expect(() => pasteRows(["rabbitmq"], CONNECTION_STRING)).toThrow(
+      "the paste order lists rabbitmq, whose row reads no paste",
     );
   });
 

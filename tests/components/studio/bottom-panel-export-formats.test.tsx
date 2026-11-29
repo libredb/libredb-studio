@@ -122,7 +122,6 @@ const PROBED: readonly (readonly [string, Partial<ProviderCapabilities>])[] = [
   ["mongodb", { queryLanguage: "json" }],
   ["redis", { queryLanguage: "json", queryDialect: "redis" }],
   ["libredb", { queryLanguage: "json", queryDialect: "libredb" }],
-  ["kafka", { queryLanguage: "json", queryDialect: "kafka" }],
   ["etcd", { queryLanguage: "json", queryDialect: "etcd" }],
   ["prometheus", { queryLanguage: "promql" }],
   ["influxdb", { queryLanguage: "influxql" }],

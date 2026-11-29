@@ -9,7 +9,7 @@ import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table"
 import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
 import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 
 /**
  * Every provider's `createTable` declaration, and every declared grammar against its own invariants (#1822).
@@ -45,7 +45,7 @@ describe("createTable census (#1822)", () => {
     // on one busy core, which the census test below paid inside its 5000 ms default (D377). It sits in this describe
     // so a failed build stops only the test that reads it.
     beforeAll(async () => {
-      providers = await Promise.all(ALL_TYPES.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])));
+      providers = await Promise.all(ALL_TYPES.map((type) => createDatabaseProvider(censusConnection(type))));
     }, 60_000);
 
     test("exactly the eight ids with a measured grammar declare one", () => {
@@ -55,7 +55,7 @@ describe("createTable census (#1822)", () => {
   });
 
   test.each(DECLARING_TYPES)("%s returns its own module's constant, the same object", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     expect(provider.getCapabilities().createTable).toBe(DECLARED[type] as CreateTableSpec);
   });
 

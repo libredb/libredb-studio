@@ -3,7 +3,7 @@ import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { ConnectionField } from "@/lib/db/connection-fields";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "./census-connection";
+import { censusConnection } from "./census-connection";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
@@ -179,7 +179,7 @@ const BASE_OVERRIDES: Partial<Record<DatabaseType, Partial<Record<ConnectionFiel
  * built on a refused base would then be refused for the base's field and not its own.
  */
 export function fieldRuleBase(type: DatabaseType): DatabaseConnection {
-  const base = { ...CENSUS_CONNECTION[type], ...BASE_OVERRIDES[type] } as DatabaseConnection;
+  const base = { ...censusConnection(type), ...BASE_OVERRIDES[type] } as DatabaseConnection;
   const refusal = connectionFieldRefusal(typeIdRow(CONNECTION_FORM, type), base);
   if (refusal !== undefined) throw new Error(`${type}'s base connection is refused by its own field rules: ${refusal}`);
   return base;

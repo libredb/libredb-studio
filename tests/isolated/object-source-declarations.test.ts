@@ -21,7 +21,7 @@
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
  *    typed here, so a new engine is censused the day it lands rather than being silently
  *    omitted. `CENSUS_CONNECTION` (`tests/helpers/census-connection.ts`, shared with the edit
- *    census) is a `Record<DatabaseType, ...>`, so a new member of the union is a COMPILE error
+ *    census) is a `Record<BundledEngineId, ...>`, so a new bundled engine is a COMPILE error
  *    rather than a missing row.
  * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
  *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
@@ -66,6 +66,7 @@
  * directory or an entry in a runner script, is where the requirement is written down.
  */
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { TreeRowModel } from "@/components/object-tree/flatten";
 import { rowActions, type TreeRowActionHandlers } from "@/components/object-tree/row-actions";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -77,7 +78,7 @@ import { keyScanShape } from "@/lib/db/types";
 import { mcpToolInputSchemas } from "@/lib/mcp/tools";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { generatorEngine } from "../helpers/generator-engine";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
@@ -97,7 +98,7 @@ const exposable = legacyRegisterTable("exposable");
  * registers, so Oracle, SQL Server and Cassandra render under `sql`. That fact is guarded, from
  * the installed bundle rather than from this comment, in `tests/isolated/monaco-language-ids.test.ts`.
  */
-const SOURCE_DECLARATIONS: Readonly<Record<DatabaseType, readonly string[]>> = Object.freeze({
+const SOURCE_DECLARATIONS: Readonly<Record<BundledEngineId, readonly string[]>> = Object.freeze({
   postgres: ["view/pgsql", "materialized_view/pgsql", "function/pgsql", "procedure/pgsql", "trigger/pgsql"],
   // The MySQL branch only. MariaDB's two extra kinds are asserted separately, because an
   // unconnected provider cannot show them.
@@ -142,7 +143,6 @@ const SOURCE_DECLARATIONS: Readonly<Record<DatabaseType, readonly string[]>> = O
   ],
   // Every kind has a source, JSON the provider serialises from the broker's own answers, under the
   // `rendered` origin (#1088 4.4).
-  kafka: ["topic/json", "consumer_group/json", "broker/json"],
   // Every kind but the key-prefix group has a source, JSON under the declared language (#1089 4.4): a key's
   // value and metadata, and a member's, a lease's, a user's and a role's answer, serialised by the provider.
   etcd: ["key/json", "member/json", "lease/json", "user/json", "role/json"],
@@ -248,7 +248,7 @@ const SOURCE_DECLARATIONS: Readonly<Record<DatabaseType, readonly string[]>> = O
 });
 
 /** The census population: every external engine plus the embedded store. */
-const CENSUS_TYPES: readonly DatabaseType[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
+const CENSUS_TYPES: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 /** The committed expectation, flattened to the `<type-id>/<kind id>/<sourceLanguage>` triples. */
 const UNCONNECTED_SOURCE_KINDS: readonly string[] = CENSUS_TYPES.flatMap((type) =>
@@ -305,12 +305,12 @@ const MARIADB_FLAVOUR = "mariadb";
  * census by name, which is the correct outcome: a type-id that cannot be built cannot be
  * censused, and pretending otherwise is how a provider goes missing from a count.
  */
-type CensusRow = { readonly type: DatabaseType; readonly kind: ObjectKindSpec };
+type CensusRow = { readonly type: BundledEngineId; readonly kind: ObjectKindSpec };
 
 async function censusKinds(): Promise<readonly CensusRow[]> {
   const rows: CensusRow[] = [];
   for (const type of CENSUS_TYPES) {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
   }
   return rows;
@@ -359,8 +359,9 @@ describe("the fleet census of object source declarations", () => {
     // `hasSource` moves between the two halves, so both halves must be pinned or the total alone
     // would still be satisfied. Neither half may be edited to match a build: if this fails, the
     // DECLARATION is wrong or the design's table is, and the repair is one of those two.
-    expect(UNCONNECTED_SOURCE_KINDS).toHaveLength(147);
-    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(147);
+    // 144 since Kafka's three source-bearing kinds moved with Kafka into its provider package.
+    expect(UNCONNECTED_SOURCE_KINDS).toHaveLength(144);
+    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(144);
     // neo4j added four kinds, none source-bearing, db2 five source-bearing kinds and four others, milvus and
     // qdrant one source-bearing kind each, influxdb and influxdb3 one kind each, neither source-bearing, oxia
     // two source-bearing kinds, databend four source-bearing kinds, bigquery three kinds, snowflake nine source-bearing
@@ -371,7 +372,7 @@ describe("the fleet census of object source declarations", () => {
     // object is a value at a numbered place, with no text behind it to show), netconf two kinds,
     // BOTH source-bearing, sparkplug two kinds, BOTH source-bearing, and weaviate one kind, source-bearing (#1566).
     expect(rows.filter((row) => row.kind.hasSource !== true)).toHaveLength(48);
-    expect(rows).toHaveLength(195);
+    expect(rows).toHaveLength(192);
   });
 
   test("the MariaDB branch declares two more, which an unconnected provider cannot show", async () => {
@@ -400,7 +401,8 @@ describe("the fleet census of object source declarations", () => {
     // 126 on a MariaDB connection against 124 unconnected: the design states both numbers because
     // criterion 2's evidence method reads an unconnected provider and would otherwise
     // structurally exclude the two riskiest declarations in the phase. 142 since MTConnect's `asset`
-    expect(UNCONNECTED_SOURCE_KINDS.length + MARIADB_EXTRA_SOURCE_KINDS.length).toBe(149);
+    // 146 since Kafka's three left with Kafka for its provider package.
+    expect(UNCONNECTED_SOURCE_KINDS.length + MARIADB_EXTRA_SOURCE_KINDS.length).toBe(146);
   });
 
   /*
@@ -429,7 +431,7 @@ describe("the fleet census of object source declarations", () => {
     const abstainers: string[] = [];
     const mismatches: string[] = [];
     for (const type of CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const sourceKinds = declaredKinds(provider.getCapabilities()).filter((kind) => kind.hasSource === true);
       // `typeof` on the built provider and not `"readObjectSource" in provider`: the property is
       // optional on the interface, so an `in` test walks the prototype chain and would answer
@@ -488,8 +490,9 @@ describe("the fleet census of object source declarations", () => {
     }
     // 181 unconnected kinds plus the MariaDB branch's eight, and the kinds each new provider
     // brought: MTConnect's three (#1722), NETCONF's and Modbus's, SNMP's two (#1721) and
-    // Sparkplug B's two (#1720), and Weaviate's one (#1566).
-    expect(rows).toHaveLength(203);
+    // Sparkplug B's two (#1720), and Weaviate's one (#1566), less Kafka's three, which left with Kafka for its
+    // provider package.
+    expect(rows).toHaveLength(200);
 
     const halfDeclared = rows
       .filter((row) => row.kind.sourceLanguage !== undefined && row.kind.hasSource !== true)
@@ -547,7 +550,7 @@ const KEY_BROWSER_KINDS: readonly string[] = Object.freeze([
 test("no key-browser kind is named as a relation kind", async () => {
   const named: string[] = [];
   for (const type of CENSUS_TYPES) {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
     const browsed = declaredKinds(capabilities)
       .filter((kind) => kind.enumeratedBy !== undefined)
       .map((kind) => kind.id);
@@ -657,7 +660,7 @@ describe("the key-browser declaration", () => {
     ).toEqual([...KEY_BROWSER_KINDS]);
     const breaches: string[] = [];
     for (const type of CENSUS_TYPES) {
-      const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+      const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
       breaches.push(...keyBrowserBreaches(type, capabilities));
     }
     expect(breaches).toEqual([]);
@@ -715,7 +718,7 @@ describe("the key-browser declaration", () => {
       const fleet = await Promise.all(
         CENSUS_TYPES.map(async (type) => ({
           type,
-          capabilities: (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities(),
+          capabilities: (await createDatabaseProvider(censusConnection(type))).getCapabilities(),
         })),
       );
       const declaring: readonly string[] = fleet
@@ -879,7 +882,7 @@ describe("the withheld-names declaration", () => {
     const declaring: string[] = [];
     const breaches: string[] = [];
     for (const type of CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const capabilities = provider.getCapabilities();
       for (const kind of declaredKinds(capabilities)) {
         if (kind.machineNames === "withheld") declaring.push(`${type}/${kind.id}`);
@@ -1047,7 +1050,7 @@ describe("the rows a person saw carrying no menu trigger", () => {
 
     const drivenNegatives: string[] = [];
     for (const entry of ZERO_ACTION_ROWS) {
-      const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[entry.type])).getCapabilities();
+      const capabilities = (await createDatabaseProvider(censusConnection(entry.type))).getCapabilities();
       // An undeclared kind draws no folder and no row, so an empty menu for one is not the
       // negative the brief asks for. Both names are resolved against the declaration first.
       if (findKind(capabilities, entry.kind) === undefined) {

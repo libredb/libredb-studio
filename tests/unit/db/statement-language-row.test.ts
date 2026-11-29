@@ -250,8 +250,9 @@ describe("a statement language row's readers", () => {
         readFileSync(path.resolve(import.meta.dir, `../../../src/lib/db/engine-declarations/${type}.json`), "utf8"),
       ).statementLanguageData as StatementLanguageData;
     const stating = SHIPPED_DATABASE_TYPES.filter((type) => declaredData(type) !== null);
-    // A census pin: the legacy engines whose declaration states statement language data, a set that leaves with them.
-    expect(stating).toEqual(["kafka"]);
+    // A census pin: no legacy engine's declaration states statement language data since Kafka, the one that did, moved
+    // into its provider package; the loop holds the rule for the next one.
+    expect(stating).toEqual([]);
 
     let ran = 0;
     for (const type of stating) {
@@ -338,7 +339,7 @@ describe("a statement language row's readers", () => {
         expect([type, text, verdict.decision]).toEqual([type, text, "confirm"]);
       }
     }
-    // Vacuity: some row decided alone on a read of its language, so the run half reads a verdict.
-    expect(ran).toBeGreaterThan(0);
+    // Vacuity: some row decided alone on a read of its language, so the run half reads a verdict, wherever a row exists.
+    expect(ran > 0).toBe(stating.length > 0);
   });
 });

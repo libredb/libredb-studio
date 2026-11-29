@@ -18,6 +18,7 @@ import { namedLabels } from "../helpers/repo-text-scope";
 import { mcpStatementToolFor, servingStatementArms } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../helpers/legacy-register";
+import { publishedPackageEngineDeclarations, publishedPackageRegisterRows } from "../helpers/published-engines";
 
 const exposable = legacyRegisterTable("exposable");
 
@@ -27,8 +28,28 @@ const MCP_DOC = read("docs/MCP.md");
 /** The label of engine `type`, an arm's engine id read as the published type, which every legacy engine's id is. */
 const labelOf = (type: string): string => getDBConfig(type as DatabaseType).label;
 
-/** The labels of every engine a statement tool this build registers serves: the set each per-engine list must cover. */
-const servedLabels = (): string[] => [...new Set(servingStatementArms().flatMap((arm) => arm.types))].map(labelOf);
+/**
+ * The display names of the listed provider packages' engines a statement tool serves once Studio admits the package:
+ * the register row grants exposure, a statement read and a statement language, and the manifest's language states an
+ * MCP tool.
+ */
+const publishedPackageServedLabels = (): string[] =>
+  publishedPackageRegisterRows()
+    .filter(({ grants }) => grants.exposable && grants.statementRead && grants.statementLanguage !== null)
+    .flatMap(({ engine }) => {
+      const declaration = publishedPackageEngineDeclarations().find(({ id }) => id === engine);
+      const data = declaration?.statementLanguageData as { agent: { mcp: unknown } | null } | null;
+      return data?.agent?.mcp ? [declaration?.displayName as string] : [];
+    });
+
+/**
+ * The labels of every engine a statement tool serves, a bundled engine's tool this build registers and a listed
+ * package's: the set each per-engine list must cover.
+ */
+const servedLabels = (): string[] => [
+  ...[...new Set(servingStatementArms().flatMap((arm) => arm.types))].map(labelOf),
+  ...publishedPackageServedLabels(),
+];
 
 /** The engine lines under "Read-only is the database's own enforcement", one bullet per engine, label first. */
 const boundaryBullets = (): string[] => {
@@ -830,7 +851,10 @@ describe("docs/MCP.md in MCP's own words", () => {
 describe("the per-engine lines that stay per engine", () => {
   // The same whole-label matcher the guards use reads each first cell, so a row names one engine and no other.
   test("each boundary bullet and cancel row names exactly one engine, the one it starts with", () => {
-    const labels = SHIPPED_DATABASE_TYPES.map(labelOf);
+    const labels = [
+      ...SHIPPED_DATABASE_TYPES.map(labelOf),
+      ...publishedPackageEngineDeclarations().map((engine) => engine.displayName as string),
+    ];
     for (const label of boundaryLabels()) expect(namedLabels(label, labels)).toEqual([label]);
     for (const label of cancelLabels()) expect(namedLabels(label, labels)).toEqual([label]);
   });

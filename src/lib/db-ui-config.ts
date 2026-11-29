@@ -24,7 +24,6 @@ import {
   LibSQLIcon,
   DuckDBIcon,
   PrometheusIcon,
-  KafkaIcon,
   EtcdIcon,
   Db2Icon,
   Neo4jIcon,
@@ -145,10 +144,6 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // declared identity hue no engine here carries, and the distinct-colour assertion in
   // tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
   prometheus: branded(CONNECTION_FORM.prometheus, PrometheusIcon, "text-hue-fuchsia"),
-  // Kafka's own mark is black, which is no identity hue at all. `hue-green` is a declared base
-  // identity hue no engine here carries (purple, the other free one, is VisualExplain's AI accent),
-  // and the distinct-colour assertion in tests/unit/lib/db-ui-config.test.ts rules a duplicate out.
-  kafka: branded(CONNECTION_FORM.kafka, KafkaIcon, "text-hue-green"),
   // etcd's own mark is a mid blue (#419EDA). `hue-blue` is PostgreSQL's; its `-alt` step is a
   // second identity only if it clears the separation test, which is why `blue` joined
   // IDENTITY_ALTS in tests/unit/theme-accent-contrast.test.ts with this entry (KE9).
@@ -202,7 +197,7 @@ export const DB_UI_CONFIG: Readonly<Record<BundledEngineId, DatabaseUIConfig>> =
   // leave both closest pairs where they were (tests/unit/theme-accent-contrast.test.ts).
   spark: branded(CONNECTION_FORM.spark, SparkIcon, "text-hue-taupe"),
   // A generic bucket drawn for Studio, never a vendor's logo.
-  // `hue-green` is Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
+  // `hue-green` was Kafka's; of the hues with no identity `-alt` (amber, pink, green, cyan), `green-alt` left the light
   // set's minimum where it was within 0.0006 and the dark one unchanged, which is why `green` joined IDENTITY_ALTS in
   // tests/unit/theme-accent-contrast.test.ts with this entry.
   s3: branded(CONNECTION_FORM.s3, S3Icon, "text-hue-green-alt"),

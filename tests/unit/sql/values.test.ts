@@ -114,9 +114,6 @@ describe("quoteLiteral", () => {
     // Prometheus writes PromQL, and no SQL statement is ever built for it either, so the same
     // portable claim holds for it (#1085).
     expect(quoteLiteral("a\\b", "prometheus")).toBe("'a\\b'");
-    // A Kafka read request is JSON of its own dialect (#1088), and no SQL statement is built for
-    // it either.
-    expect(quoteLiteral("a\\b", "kafka")).toBe("'a\\b'");
     // Nor for an etcdctl command (#1089).
     expect(quoteLiteral("a\\b", "etcd")).toBe("'a\\b'");
     // Nor for a Milvus request (vector-family spec 5.4): its body is JSON, and no SQL statement is built for it.
@@ -125,7 +122,6 @@ describe("quoteLiteral", () => {
     expect(quoteLiteral("a\\b", "qdrant")).toBe("'a\\b'");
     // Nor for an `oxia client` command (SB2-4.3): the command table's own quoting writes every word.
     expect(quoteLiteral("a\\b", "oxia")).toBe("'a\\b'");
-    expect(quoteLiteral("O'Brien", "kafka")).toBe("'O''Brien'");
   });
 
   test("escapes with a backslash for InfluxQL and doubles the quote for InfluxDB 3's SQL", () => {
@@ -214,8 +210,6 @@ describe("positionalPlaceholder", () => {
     expect(positionalPlaceholder("libredb", 1)).toBeNull();
     // PromQL binds nothing at all (#1085 5.1), so there is no placeholder to emit.
     expect(positionalPlaceholder("prometheus", 1)).toBeNull();
-    // Nor does a Kafka read request: the provider refuses bound params outright (#1088 5.1).
-    expect(positionalPlaceholder("kafka", 1)).toBeNull();
     // Nor an etcdctl command: the provider refuses bound params outright (#1089 5.4).
     expect(positionalPlaceholder("etcd", 1)).toBeNull();
     // Nor a Milvus request: its values are typed into the JSON body, and the provider binds nothing.

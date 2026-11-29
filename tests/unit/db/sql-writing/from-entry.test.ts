@@ -13,11 +13,11 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { SqlWritingEntry } from "@/lib/db/engine-catalog/projection";
 import { SQL_WRITING, sqlWritingOf } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
-import type { DatabaseType } from "@/lib/types";
 import { bundledGeneratorCatalog, generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -61,7 +61,7 @@ describe("an engine's SQL writing from its catalog entry", () => {
     const { engines } = bundledGeneratorCatalog();
     expect(engines.map(({ id }) => id).sort()).toEqual(Object.keys(SQL_WRITING).sort());
     for (const engine of engines) {
-      expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as DatabaseType], engine.id);
+      expectSameRow(sqlWritingOf(engine), SQL_WRITING[engine.id as BundledEngineId], engine.id);
     }
     // Vacuity: the census reads every kind of function member, and a changed name composes a different row.
     const paths = new Set(engines.flatMap((engine) => functionsOf(sqlWritingOf(engine)).map(([at]) => at)));

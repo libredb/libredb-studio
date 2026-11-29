@@ -15,8 +15,32 @@ import {
 } from "@/lib/seed/connection-filter";
 import { KUBERNETES_REVIEWED_ROLE } from "@/lib/seed/roles";
 import type { SeedConnection, SeedDefaults, UnavailableSeedEntry } from "@/lib/seed/types";
-import { withEngineRecord } from "../../helpers/package-catalog";
+import { admittedFor, admittedManifest, withEngineRecord, withSaslMechanismField } from "../../helpers/package-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+
+/** A planted package engine whose manifest declares core's SASL mechanism field. */
+const SASL_ENGINE = "acmefiltersasl";
+
+/** `read` answered while a catalog serving {@link SASL_ENGINE} is installed, which is forgotten after. */
+function withSaslEngine<T>(read: () => T): T {
+  installServerCatalog(
+    composeServerCatalog(
+      [
+        admittedFor(
+          "acme-filtersasl",
+          admittedManifest(SASL_ENGINE, (engine) => withSaslMechanismField(engine)),
+        ),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    ),
+  );
+  try {
+    return read();
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 const baseConn: SeedConnection = {
   id: "test",
@@ -171,21 +195,23 @@ describe("filterByRoles: engine-specific fields", () => {
     expect(managed.schema).toBe("default");
   });
 
-  it("carries a Kafka connection's SASL mechanism through to the managed connection", () => {
+  it("carries the SASL mechanism of a connection whose engine declares the field through to the managed connection", () => {
     // Dropped here, a seeded SCRAM connection would list with its user and password and no
     // mechanism, which the provider refuses as a credential with no mechanism to send it by.
-    const [managed] = filterByRoles(
-      [
-        {
-          ...baseConn,
-          type: "kafka",
-          port: 9092,
-          user: "reader",
-          password: "reader-password",
-          saslMechanism: "SCRAM-SHA-512",
-        },
-      ],
-      ["user"],
+    const [managed] = withSaslEngine(() =>
+      filterByRoles(
+        [
+          {
+            ...baseConn,
+            type: SASL_ENGINE as never,
+            port: 9092,
+            user: "reader",
+            password: randomUUID(),
+            saslMechanism: "SCRAM-SHA-512",
+          },
+        ],
+        ["user"],
+      ),
     );
 
     expect(managed.saslMechanism).toBe("SCRAM-SHA-512");
@@ -287,7 +313,9 @@ describe("filterByRoles: engine-specific fields", () => {
   });
 
   it("leaves the mechanism absent on a seeded connection that names none", () => {
-    const [managed] = filterByRoles([{ ...baseConn, type: "kafka", port: 9092 }], ["user"]);
+    const [managed] = withSaslEngine(() =>
+      filterByRoles([{ ...baseConn, type: SASL_ENGINE as never, port: 9092 }], ["user"]),
+    );
 
     expect(managed.saslMechanism).toBeUndefined();
   });

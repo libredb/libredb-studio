@@ -30,7 +30,6 @@ import { RUN_READ_QUERY_DESCRIPTION, RUN_READ_QUERY_ENGINES, RUN_READ_QUERY_TYPE
 import { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { handlerServe, legacyPost, readJsonRpc } from "../../helpers/mcp-harness";
 import { servedEngineSeeds } from "../../helpers/mcp-served-seeds";
-import { shippedDeclaredMcpTool } from "../../helpers/shipped-declared-language";
 import {
   legacyRegisterEngines,
   legacyRegisterTable,
@@ -55,7 +54,6 @@ const RUN_SNMP_READ_ARM = mcpStatementArm("run_snmp_read");
 const RUN_OPCUA_READ_ARM = mcpStatementArm("run_opcua_read");
 const RUN_ETCD_READ_ARM = mcpStatementArm("run_etcd_read");
 const RUN_RABBITMQ_READ_ARM = mcpStatementArm("run_rabbitmq_read");
-const RUN_KAFKA_READ_ARM = mcpStatementArm(shippedDeclaredMcpTool("kafkaread"));
 const RUN_REDIS_READ_ARM = mcpStatementArm("run_redis_read");
 
 afterEach(async () => {
@@ -147,7 +145,9 @@ describe("the tool descriptions", () => {
       .filter((file) => file.endsWith(".json"))
       .map((file) => JSON.parse(readFileSync(path.join(directory, file), "utf8")) as EngineDeclaration)
       .filter((engine) => engine.statementLanguageData?.agent?.mcp);
-    expect(stating.length).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states an MCP tool since Kafka, the one engine that did, moved into its
+    // provider package, whose tool admission reads against the same rule; the loop holds the rule for the next one.
+    expect(stating).toEqual([]);
     for (const engine of stating) {
       expect(validator.validateEngine(engine), engine.id).toEqual({ admitted: true, engine });
       const tool = engine.statementLanguageData?.agent?.mcp?.tool as McpStatementTool;
@@ -283,13 +283,6 @@ describe("the tool descriptions", () => {
     expect(RUN_ETCD_READ_ARM.description).toContain("Runs on etcd; other engines refuse it.");
     expect(RUN_ETCD_READ_ARM.description).toContain("names, counts and sizes only");
     expect(RUN_ETCD_READ_ARM.description).toContain("this tool takes no offset");
-  });
-
-  test("run_kafka_read names Apache Kafka, the one engine its handler gates on, says what it never reads, and pages with after", () => {
-    expect(RUN_KAFKA_READ_ARM.description).toContain("Runs on Apache Kafka; other engines refuse it.");
-    expect(RUN_KAFKA_READ_ARM.description).toContain("no record's key, value, headers or timestamp is ever fetched");
-    expect(RUN_KAFKA_READ_ARM.description).toContain("this tool takes no offset");
-    expect(RUN_KAFKA_READ_ARM.description).toContain('page inside the request with "limit" and "after"');
   });
 
   test("run_rabbitmq_read names RabbitMQ, the one engine its handler gates on, and says what it withholds", () => {

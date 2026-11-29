@@ -6,14 +6,19 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { WRITE_PATHS } from "@/lib/db/write-reach";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import {
+  publishedEngineIds,
+  publishedPackageEngineDeclarations,
+  publishedPackageRegisterRows,
+} from "../../helpers/published-engines";
 
 const writeReach = legacyRegisterTable("writeReach");
 
 /**
- * `docs/DATABASE_PROVIDERS.md` carries one table under `## Write reach`, one row per shipped type-id,
- * `| <engine> | \`<type-id>\` | <value> | <paths> |`, and the row agrees with the write reach of the engine's legacy row
- * in the grant register: the same value, and every gate and proof symbol the provider declares named where the reach
- * is not open.
+ * `docs/DATABASE_PROVIDERS.md` carries one table under `## Write reach`, one row per published type-id,
+ * `| <engine> | \`<type-id>\` | <value> | <paths> |`, and the row agrees with the write reach of the engine's row in the
+ * grant register, its legacy row or a listed package's row: the same value, and every gate and proof symbol the
+ * provider declares named where the reach is not open, a package's as its manifest states them.
  */
 const PROVIDERS_DOC = join(import.meta.dir, "..", "..", "..", "docs", "DATABASE_PROVIDERS.md");
 const TABLE_ROW = /^\| [^|]+ \| `([a-z0-9]+)` \| (none|guarded|open) \| (.+) \|$/;
@@ -40,10 +45,31 @@ describe("the Write reach table in docs/DATABASE_PROVIDERS.md", () => {
     expect(headings.indexOf("## Write reach")).toBe(headings.indexOf("## Supported Databases") + 1);
   });
 
-  test("has one row per shipped type-id, and no other", () => {
+  test("has one row per published type-id, and no other", () => {
     const ids = tableRows().map((row) => row[1]);
-    expect(ids.toSorted()).toEqual([...SHIPPED_DATABASE_TYPES].toSorted());
+    expect(ids.toSorted()).toEqual([...publishedEngineIds()].toSorted());
   });
+
+  test.each(publishedPackageRegisterRows().map((row) => [row.engine, row] as const))(
+    "%s: a listed package's engine row carries its register row's value and names every proof its manifest states",
+    (type, registerRow) => {
+      const row = tableRows().find((match) => match[1] === type);
+      expect(row?.[2]).toBe(registerRow.grants.writeReach);
+      const declaration = publishedPackageEngineDeclarations().find(({ id }) => id === type);
+      if (declaration === undefined) throw new Error(`no listed package's manifest declares ${type}`);
+      const writePaths = (declaration.safeguards as { writePaths: Record<string, unknown> }).writePaths;
+      for (const path of WRITE_PATHS) {
+        const reach = writePaths[path] as {
+          reach: string;
+          gate?: { symbol: string };
+          proof?: { symbol: string } | null;
+        };
+        // A path with no proof states null, which names nothing.
+        const named = reach.reach === "gated" ? reach.gate : reach.reach === "absent" ? reach.proof : undefined;
+        if (named !== undefined && named !== null) expect(row?.[3] ?? "").toContain(`\`${named.symbol}\``);
+      }
+    },
+  );
 
   test.each([...SHIPPED_DATABASE_TYPES])("%s: its value is the legacy row's", (type) => {
     const row = tableRows().find((match) => match[1] === type);

@@ -37,7 +37,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { BUNDLED_CLIENT_PACKS } from "../../../helpers/bundled-agent-registry";
@@ -97,7 +97,7 @@ async function driveFirstTurn(
   engine: DatabaseType,
 ): Promise<Record<string, unknown>> {
   forgetHeldSnapshots();
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const declared = await createDatabaseProvider(connection);
   const capabilities = declared.getCapabilities();
   const labels = declared.getLabels();

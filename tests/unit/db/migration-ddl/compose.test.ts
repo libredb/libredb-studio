@@ -142,20 +142,20 @@ describe("Studio's migration DDL, composed from the declarations", () => {
   });
 
   test("a refused declaration composes to its refusal line, no wrapper and its reasons, naming no function", () => {
-    const kafka = BUNDLED_MIGRATION_DDL.kafka;
-    if (kafka.tableDdl !== "refused") throw new Error("kafka's migration DDL writes table DDL");
-    expect(MIGRATION_DDL.kafka).toEqual({
+    const etcd = BUNDLED_MIGRATION_DDL.etcd;
+    if (etcd.tableDdl !== "refused") throw new Error("etcd's migration DDL writes table DDL");
+    expect(MIGRATION_DDL.etcd).toEqual({
       tableDdl: "refused",
-      refusal: kafka.refusal,
+      refusal: etcd.refusal,
       transactionWrapper: null,
-      reasons: [...kafka.reasons],
+      reasons: [...etcd.reasons],
     });
-    expect(Object.keys(MIGRATION_DDL.kafka)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
+    expect(Object.keys(MIGRATION_DDL.etcd)).toEqual(["tableDdl", "refusal", "transactionWrapper", "reasons"]);
     // A refused entry composes with no function table at all: it names no function.
     const empty = Object.fromEntries(
       Object.keys(MIGRATION_DDL_FUNCTIONS).map((kind) => [kind, {}]),
     ) as unknown as MigrationDdlFunctions;
-    expect(composeMigrationDdl("kafka", kafka, empty)).toEqual(MIGRATION_DDL.kafka);
+    expect(composeMigrationDdl("etcd", etcd, empty)).toEqual(MIGRATION_DDL.etcd);
     // A written entry does not.
     expect(() => composeMigrationDdl("postgres", writtenEntry("postgres"), empty)).toThrow(
       'postgres names the function "createTablePrimaryKey", which Studio holds no function for.',
@@ -230,9 +230,9 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       ),
     ).toThrow('cassandra names the function "createTablePrimaryKey", which Studio holds no function for.');
     // A refused engine holds no function at any slot.
-    const kafka = BUNDLED_MIGRATION_DDL.kafka;
-    expect(() => composeMigrationDdl("kafka", { ...mysql, reasons: kafka.reasons }, MIGRATION_DDL_FUNCTIONS)).toThrow(
-      'kafka names the function "createTablePrimaryKey", which Studio holds no function for.',
+    const etcd = BUNDLED_MIGRATION_DDL.etcd;
+    expect(() => composeMigrationDdl("etcd", { ...mysql, reasons: etcd.reasons }, MIGRATION_DDL_FUNCTIONS)).toThrow(
+      'etcd names the function "createTablePrimaryKey", which Studio holds no function for.',
     );
   });
 

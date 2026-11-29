@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { SQL_WRITING, sqlWritingFor } from "@/lib/db/sql-writing";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 
 /**
  * The document insert of the SQL writing contract: the request an engine whose console text is a JSON request takes
@@ -39,7 +39,7 @@ describe("insertDocuments", () => {
     // The generator refuses such an engine without the row, so no engine may offer the action and leave it out.
     const missing: DatabaseType[] = [];
     for (const type of Object.keys(CENSUS_CONNECTION) as DatabaseType[]) {
-      const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+      const capabilities = (await createDatabaseProvider(censusConnection(type))).getCapabilities();
       if (capabilities.queryLanguage !== "json" || capabilities.supportsTestDataGeneration !== true) continue;
       if (sqlWritingFor(type).insertDocuments === undefined) missing.push(type);
     }

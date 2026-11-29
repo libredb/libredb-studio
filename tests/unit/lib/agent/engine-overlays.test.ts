@@ -237,7 +237,6 @@ describe("the engine registry", () => {
       "firestore",
       "influxdb",
       "influxdb3",
-      "kafka",
       "kubernetes",
       "libredb",
       "libsql",
@@ -382,8 +381,9 @@ describe("the engine packs", () => {
     const declaredEngines = ENGINES.filter((type) =>
       DECLARED_AGENT_LANGUAGES.some(({ id }) => id === statementLanguage[type]),
     );
-    // A census pin: the shipped engines granted a language declared as data, a set that leaves with them.
-    expect(declaredEngines).toEqual(["kafka"]);
+    // A census pin: no shipped engine is granted a language declared as data since Kafka, the one that was, moved into
+    // its provider package.
+    expect(declaredEngines).toEqual([]);
     for (const type of declaredEngines) {
       const declared = shippedDeclaredLanguage(statementLanguage[type] as string);
       expect(existsSync(path.join(import.meta.dir, "../../../../src/lib/agent/languages", declared))).toBe(false);
@@ -545,7 +545,6 @@ describe("engineServerDialect", () => {
       "etcd",
       "oxia",
       "rabbitmq",
-      "kafka",
       "s3",
       "firestore",
       "snmp",
@@ -788,7 +787,6 @@ describe("the client dialect", () => {
       "etcd",
       "oxia",
       "rabbitmq",
-      "kafka",
       "s3",
       "firestore",
       "snmp",

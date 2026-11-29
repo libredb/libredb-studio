@@ -32,8 +32,9 @@ describe("library catalog", () => {
   test("the library composes the bundled catalog", () => {
     forgetServerCatalog();
     const served = servedClientCatalog().catalog;
-    // Vacuity: the route serves at least one engine its rail words, which the library carries none of.
-    expect(served.engines.some(({ agentRail }) => agentRail !== null)).toBe(true);
+    // No bundled engine carries rail words since Kafka, the one engine granted a language declared as data, moved into
+    // its provider package, which the library does not bundle yet; the library carries none either.
+    expect(served.engines.some(({ agentRail }) => agentRail !== null)).toBe(false);
     expect(LIBRARY_CATALOG.engines.every(({ agentRail }) => agentRail === null)).toBe(true);
     const withoutRail = { ...served, engines: served.engines.map((engine) => ({ ...engine, agentRail: null })) };
     expect(canonicalJsonText(LIBRARY_CATALOG, "library catalog")).toBe(canonicalJsonText(withoutRail, "served"));

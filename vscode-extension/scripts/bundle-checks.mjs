@@ -17,16 +17,11 @@ export const CHILD_EXTERNALS = [
 ];
 
 /**
- * Imports the child resolves to another entry of the same package (esbuild's alias). @platformatic/wasm-utils, which
- * the Kafka driver imports, reads its native.wasm through new URL(..., import.meta.url), and a CJS bundle has no
- * import.meta.url; its ./bundled entry carries the same module inline.
- */
-export const CHILD_ALIASES = { "@platformatic/wasm-utils": "@platformatic/wasm-utils/bundled" };
-
-/**
- * The child is CJS, where esbuild leaves import.meta empty, so a driver's createRequire(import.meta.url) throws at load
- * (the Kafka driver's schema registry module does). The injected module and the define give import.meta.url and
- * filename the child's own file, and the override turns any import.meta still left empty into a build error.
+ * The child is CJS, where esbuild leaves import.meta empty, so a bundled module that reads it, such as a
+ * createRequire(import.meta.url), throws at load: node-opcua-crypto's source_nodejs/read.js and open's index.js read
+ * import.meta.url, and node-opcua-debug's make_loggers.js reads import.meta.filename. The injected module and the
+ * define give import.meta.url and filename the child's own file, and the override turns any import.meta still left
+ * empty into a build error.
  */
 export const CHILD_IMPORT_META = {
   inject: ["scripts/child-import-meta.mjs"],
@@ -212,10 +207,6 @@ const CHILD_INPUT_RULES = [
   [(path) => path === "src/lib/query-events/sink.ts", "the child never bundles the query-events sink"],
   [(path) => path.startsWith("src/components/"), "the child never bundles a component"],
   [(path) => path.endsWith(".node"), "the child never bundles a native addon"],
-  [
-    (path) => path.endsWith("node_modules/@platformatic/wasm-utils/dist/index.js"),
-    "the child bundles wasm-utils through CHILD_ALIASES, since this entry reads its .wasm by import.meta.url",
-  ],
 ];
 
 function inputViolations(metafile, workingDir, rules) {

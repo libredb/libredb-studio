@@ -33,7 +33,7 @@ import {
 import { IDLE_TIMEOUT_MS } from "@/lib/db/idle-sweep";
 import { ConnectionError, DatabaseConfigError, StudioProfileRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
-import { type EngineConnection, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineConnection, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
@@ -58,6 +58,8 @@ const ONE = "acmerosone";
 const NEITHER = "acmerosneither";
 /** One that honours readOnly under a row that neither grants agent execution nor waives read roots. */
 const UNREVIEWED_ROOTS = "acmerosunroots";
+/** One that honours readOnly and offers its monitoring panel, under the row MAIN's is. */
+const PANEL = "acmerospanel";
 
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 
@@ -76,6 +78,7 @@ beforeAll(async () => {
       { name: "acme-ros-one", engine: ONE, honours: ["readOnly"] },
       { name: "acme-ros-neither", engine: NEITHER },
       { name: "acme-ros-unroots", engine: UNREVIEWED_ROOTS, honours: ["readOnly"] },
+      { name: "acme-ros-panel", engine: PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
     ],
     {
       [MAIN]: REVIEWED,
@@ -84,6 +87,7 @@ beforeAll(async () => {
       [ROOTS]: { agentExecution: true },
       [ONE]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
       [UNREVIEWED_ROOTS]: {},
+      [PANEL]: REVIEWED,
     },
   );
   installHostCore(createHostCore(), "test");
@@ -508,6 +512,38 @@ describe("a provider package's read-only metadata session", () => {
     await clearProviderCache();
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(names(closing)).toEqual(["open", "close"]);
+  });
+
+  test("a refinement a package answers on its read-only metadata session withdraws the calls it names on that session only, and the editor's metadata session keeps them", async () => {
+    await clearProviderCache();
+    const opens: OpenContext[] = [];
+    // The package withdraws its monitoring panel on the session opened for agent mode's reads alone.
+    setHooks(PANEL, {
+      open: (ctx) => {
+        const context = ctx as OpenContext;
+        opens.push(context);
+        const agentRead = context.policy.readOnly && !context.policy.sendsStatements;
+        return Promise.resolve({
+          handle: { session: randomUUID() },
+          ...(agentRead && { refine: { calls: { monitoring: { panel: "not-offered" } } } }),
+        });
+      },
+      close: () => Promise.resolve(),
+    });
+    const connection = connectionOf(PANEL);
+    const readOnly = await getOrCreateReadOnlyMetadataSession(connection, engineOf(PANEL), ADMIN);
+    const metadata = await getOrCreateMetadataSession(connection, engineOf(PANEL), ADMIN);
+    expect(opens.map(({ policy }) => [policy.readOnly, policy.sendsStatements])).toEqual([
+      [true, false],
+      [false, false],
+    ]);
+    if (readOnly.opened.form !== "session" || metadata.opened.form !== "session") throw new Error("not a session");
+    expect(readOnly.opened.session.calls.monitoring.panel).toBe("not-offered");
+    // The control: the declaration offers the panel, and the editor's metadata session, opened with no refinement,
+    // keeps it.
+    expect(servedPackage(engineOf(PANEL)).session.calls.monitoring.panel).toBe("offered");
+    expect(metadata.opened.session.calls.monitoring.panel).toBe("offered");
+    await clearProviderCache();
   });
 
   test("a one-session package's read-only metadata reads run on its editor session, and a legacy record or a connection naming an agent credential is refused by name before any open", async () => {

@@ -121,8 +121,10 @@ function declaredLanguageModules(closure: readonly string[], declared: readonly 
 describe("the confirmation gate's imports", () => {
   test("the confirmation gate imports no module of a statement language some engine declares as data", () => {
     const declared = declaredLanguages();
-    // A census pin: every engine whose declaration states its language as data, a set that leaves with those engines.
-    expect(declared).toEqual([{ engine: "kafka", name: "kafkaread" }]);
+    // No committed declaration states its language as data any more: every such language is a provider package's, so
+    // the walk below holds that the gate imports no module of any package.
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.filter(({ packageDirectory }) => packageDirectory === undefined)).toEqual([]);
     const closure = gateClosure();
     expect(declaredLanguageModules(closure, declared)).toEqual([]);
 

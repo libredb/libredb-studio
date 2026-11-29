@@ -48,7 +48,7 @@ import {
   EXPECTED_EDITABLE_KINDS,
   EXPECTED_EDIT_ABSTAINERS,
 } from "../helpers/object-edit-expectation";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 
 /**
  * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
@@ -104,7 +104,7 @@ describe("the fleet census of object edit declarations", () => {
   test("exactly five (type-id, kind) pairs declare acceptsSourceEdits", async () => {
     const measured: string[] = [];
     for (const type of EDIT_CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       for (const kind of declaredKinds(provider.getCapabilities())) {
         if (kind.acceptsSourceEdits === true) measured.push(pair(type, kind));
       }
@@ -126,7 +126,7 @@ describe("the fleet census of object edit declarations", () => {
     const declaring: string[] = [];
     const abstaining: string[] = [];
     for (const type of EDIT_CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const editable = declaredKinds(provider.getCapabilities()).filter((kind) => kind.acceptsSourceEdits === true);
       (editable.length > 0 ? declaring : abstaining).push(type);
     }
@@ -146,7 +146,7 @@ describe("the fleet census of object edit declarations", () => {
     const abstainers: string[] = [];
     const mismatches: string[] = [];
     for (const type of EDIT_CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const editable = declaredKinds(provider.getCapabilities()).filter((kind) => kind.acceptsSourceEdits === true);
       // `typeof provider.buildObjectEdit === "function"` and never `"buildObjectEdit" in provider`:
       // an `in` test walks the prototype chain and would answer true for anything the base class
@@ -184,7 +184,7 @@ describe("the fleet census of object edit declarations", () => {
     // does not cover it.
     const rows: { readonly type: DatabaseType; readonly kind: ObjectKindSpec }[] = [];
     for (const type of EDIT_CENSUS_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       for (const kind of declaredKinds(provider.getCapabilities())) rows.push({ type, kind });
     }
     for (const kind of await mariadbKinds()) rows.push({ type: "mysql", kind });

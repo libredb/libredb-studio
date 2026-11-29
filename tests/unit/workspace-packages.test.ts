@@ -6,7 +6,16 @@
  * it would leave its tests unrun and its source unmeasured without a word.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -73,8 +82,10 @@ describe("workspacePackageDirectories", () => {
     expect(() => workspacePackageDirectories(scratch)).toThrow("packages/linked is a symbolic link or junction");
   });
 
-  test("the repository lists its workspace packages: the provider SDK and the grant register", () => {
-    expect(workspacePackageDirectories(repositoryRoot)).toEqual(["packages/grant-register", "packages/provider-sdk"]);
+  test("the repository lists its workspace packages: the provider SDK, the grant register and its provider packages", () => {
+    expect(workspacePackageDirectories(repositoryRoot)).toEqual(
+      ["packages/grant-register", "packages/provider-sdk", ...providerPackageDirectories(repositoryRoot)].sort(),
+    );
   });
 });
 
@@ -91,8 +102,14 @@ describe("providerPackageDirectories", () => {
     expect(providerPackageDirectories(scratch)).toEqual(["packages/provider-alpha", "packages/provider-zeta"]);
   });
 
-  test("the repository holds no provider package yet", () => {
-    expect(providerPackageDirectories(repositoryRoot)).toEqual([]);
+  test("the repository's provider packages are its packages/provider-* directories that state a provider manifest", () => {
+    const stating = readdirSync(path.join(repositoryRoot, "packages"))
+      .filter((name) => name.startsWith("provider-") && name !== "provider-sdk")
+      .filter((name) => existsSync(path.join(repositoryRoot, "packages", name, "libredb-provider.json")))
+      .map((name) => `packages/${name}`)
+      .sort();
+    expect(stating.length).toBeGreaterThan(0);
+    expect(providerPackageDirectories(repositoryRoot)).toEqual(stating);
   });
 });
 
@@ -126,8 +143,15 @@ describe("workspacePackageNames", () => {
     expect(workspacePackageManifests(scratch)).toEqual([{ directory: "packages/planted", manifest }]);
   });
 
-  test("the repository names its workspace packages: the provider SDK and the grant register", () => {
-    expect(workspacePackageNames(repositoryRoot)).toEqual(["@libredb/grant-register", "@libredb/provider-sdk"]);
+  test("the repository names its workspace packages: the provider SDK, the grant register and its provider packages", () => {
+    const providers = providerPackageDirectories(repositoryRoot).map(
+      (directory: string) =>
+        (JSON.parse(readFileSync(path.join(repositoryRoot, directory, "package.json"), "utf8")) as { name: string })
+          .name,
+    );
+    expect(workspacePackageNames(repositoryRoot)).toEqual(
+      ["@libredb/grant-register", "@libredb/provider-sdk", ...providers].sort(),
+    );
   });
 });
 

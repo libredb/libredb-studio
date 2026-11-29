@@ -5,7 +5,12 @@
  * sees, counts the published external engines (tests/helpers/published-engines.ts), the bundled packages' included.
  */
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
-import { publishedConnectableProductCount, publishedExternalEngines } from "../../../helpers/published-engines";
+import {
+  publishedConnectableProductCount,
+  publishedEngineIds,
+  publishedExternalEngines,
+  publishedPackageEngineDeclarations,
+} from "../../../helpers/published-engines";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { EXTERNAL_DATABASE_TYPES, SHIPPED_DATABASE_TYPES, WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import { LINK_LOCAL_NETWORKS } from "@/lib/db/http/egress-policy";
@@ -397,11 +402,12 @@ describe("the repository's documents name S3 and count the engines", () => {
     for (const name of oneShots) expect(sidecars, name).toContain(`\`${name}\``);
   });
 
-  const ids = SHIPPED_DATABASE_TYPES.length;
+  // The published ids: the bundled declarations' and the listed provider packages', which every server channel ships.
+  const ids = publishedEngineIds().length;
   test("CLAUDE.md and DATABASE_PROVIDERS count the ids and draw S3", () => {
     const claude = read("CLAUDE.md");
     expect(claude).toContain(
-      `${word(EXTERNAL_DATABASE_TYPES.length)} external engines, plus the embedded LibreDB store`,
+      `${word(publishedExternalEngines().length)} external engines, plus the embedded LibreDB store`,
     );
     expect(claude).toContain(
       "`oxia`, `milvus`, `qdrant`, `weaviate`, `s3`, `kubernetes`, `rabbitmq`, `libredb`) extend `BaseDatabaseProvider` directly",
@@ -431,15 +437,20 @@ describe("the repository's documents name S3 and count the engines", () => {
     const tabled = new Set(
       [...providers.matchAll(/^\| [^|]+\| `([a-z0-9]+)` \|[^|]*\| \[providers\/[a-z0-9]+\.md\]/gm)].map((m) => m[1]),
     );
-    expect([...SHIPPED_DATABASE_TYPES].filter((type) => !tabled.has(type))).toEqual([]);
-    expect(tabled.size).toBe(SHIPPED_DATABASE_TYPES.length);
+    expect([...publishedEngineIds()].filter((type) => !tabled.has(type))).toEqual([]);
+    expect(tabled.size).toBe(ids);
   });
 
   test("the editor and schema-diff guides name the S3 module, the non-SQL count and the pagination count", () => {
     expect(read("docs/editor/README.md")).toContain(
       "`src/lib/db/providers/keyvalue/oxia/editor-syntax.ts`, `src/lib/db/providers/objectstore/s3/editor-syntax.ts`, `src/lib/db/providers/platform/kubernetes/editor-syntax.ts` |",
     );
-    const nonSql = SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type)).length;
+    // A listed package's engine reads SQL text exactly where its manifest's `sqlText.readsSqlText` says so.
+    const nonSql =
+      SHIPPED_DATABASE_TYPES.filter((type) => !readsSqlText(type)).length +
+      publishedPackageEngineDeclarations().filter(
+        (engine) => !(engine.sqlText as { readsSqlText: boolean }).readsSqlText,
+      ).length;
     const optimization = read("docs/editor/query-optimization.md");
     expect(optimization).toContain(
       `Qdrant, Weaviate, Oxia, S3-compatible object storage, Kubernetes, OPC UA, MTConnect, Modbus, NETCONF, SNMP and Sparkplug B are the ${word(nonSql)} types whose query text is not SQL at all**`,
@@ -493,9 +504,19 @@ describe("the repository's documents name S3 and count the engines", () => {
   });
 
   const provided = ids - 2;
-  const noStatistics = SHIPPED_DATABASE_TYPES.filter(
-    (type) => engineServerDialect(type).statistics === "unsupported",
-  ).length;
+  /**
+   * The engines holding no statistics: a bundled engine whose server dialect says so, and every listed package's engine,
+   * whose manifest states no agent dialect, so Studio reads none for it.
+   *
+   * @throws {Error} Naming the engine, for a listed package's engine whose manifest states an agent dialect.
+   */
+  const noStatistics =
+    SHIPPED_DATABASE_TYPES.filter((type) => engineServerDialect(type).statistics === "unsupported").length +
+    publishedPackageEngineDeclarations().filter((engine) => {
+      const dialect = (engine.agent as { overlay: { dialect: unknown } } | null)?.overlay.dialect ?? null;
+      if (dialect !== null) throw new Error(`${engine.id} states an agent dialect, which this count does not read`);
+      return true;
+    }).length;
   test("AGENT.md counts the type-ids it names by rule", () => {
     const agent = read("docs/AGENT.md");
     const prose = flat(agent);
@@ -673,7 +694,7 @@ describe("the repository's documents name S3 and count the engines", () => {
         .split("\n")
         .find((line) => line.startsWith("| `connections[].type` |"));
       const listed = (row?.match(/`[a-z0-9]+`/g) ?? []).map((cell) => cell.slice(1, -1)).sort();
-      expect(listed, file).toEqual([...SHIPPED_DATABASE_TYPES].sort());
+      expect(listed, file).toEqual([...publishedEngineIds()].sort());
       // The tail stays in registry order, with the two industrial engines and then the device protocol
       // between the platform and the store (#1677, then #1722: an agent reads the machines an address
       // space stands in front of, then #1721: the devices the plant's network is made of).

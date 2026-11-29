@@ -26,7 +26,7 @@ import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
 import type { DatabaseConnection, ProviderExecutionContext } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { FIXTURE_COMMUNITY } from "../fixtures/snmp/identity";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { pathsToObject } from "../helpers/reachable-markers";
@@ -74,7 +74,7 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     "%s built by createDatabaseProvider holds the decision the process took, with DB_HTTP_BLOCK_PRIVATE_HOSTS unset",
     async (type) => {
       setEgressFlag(undefined);
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const decision = egressDecision();
       expect(decision.blocksPrivateHosts).toBe(false);
       expect(pathsToObject(provider, decision)).not.toEqual([]);
@@ -85,7 +85,7 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     "%s built by createDatabaseProvider holds the decision the process took, with DB_HTTP_BLOCK_PRIVATE_HOSTS set to true",
     async (type) => {
       setEgressFlag("true");
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const decision = egressDecision();
       expect(decision.blocksPrivateHosts).toBe(true);
       expect(pathsToObject(provider, decision)).not.toEqual([]);
@@ -102,7 +102,7 @@ describe("a guarded provider is built with the egress decision core took (FND-2 
     "%s built by createDatabaseProvider with a caller's allowing egress holds core's blocking decision, never the caller's",
     async (type) => {
       setEgressFlag("true");
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type], {}, callerContext);
+      const provider = await createDatabaseProvider(censusConnection(type), {}, callerContext);
       const decision = egressDecision();
       expect(decision.blocksPrivateHosts).toBe(true);
       expect(pathsToObject(provider, decision)).not.toEqual([]);

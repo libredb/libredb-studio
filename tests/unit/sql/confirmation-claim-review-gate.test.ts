@@ -131,9 +131,9 @@ describe("a text-not-sql claim its register row does not grant", () => {
 });
 
 describe("a listed claim", () => {
-  test("prometheus and kafka rows are the whole answer", () => {
+  test("prometheus and etcd rows are the whole answer", () => {
     expect(isDangerousQuery("update", "prometheus")).toBe(false);
-    expect(isDangerousQuery("DROP TABLE t", "kafka")).toBe(false);
+    expect(isDangerousQuery("DROP TABLE t", "etcd")).toBe(false);
   });
 
   test("snowflake's session forms stay exempt", () => {

@@ -239,11 +239,6 @@ const nextConfig: NextConfig = {
   // from `.next/server/chunks`. The addon itself is still a file-tracing blind
   // spot; the Dockerfile runner stage and scripts/build-standalone-payload.sh
   // copy the package for that.
-  // `@platformatic/kafka` is pure JavaScript and WebAssembly, but
-  // dist/protocol/crc32c.js loads the optional native addon `@node-rs/crc32`
-  // through createRequire, and bundling it fails the build with "non-ecmascript
-  // placeable asset" on that addon's .node file. External, the library resolves
-  // the addon at runtime and falls back to its WebAssembly crc32c without it.
   // `db2-node` is a napi-rs package: its index.js requires
   // `./db2-node.<triple>.node` and falls back to `require('db2-node-<triple>')`,
   // a package that does not exist. Bundled, the first is a non-ecmascript asset
@@ -274,7 +269,6 @@ const nextConfig: NextConfig = {
     "oracledb",
     "@duckdb/node-api",
     "@duckdb/node-bindings",
-    "@platformatic/kafka",
     "db2-node",
     "node-opcua-client",
     "node-opcua-certificate-manager",

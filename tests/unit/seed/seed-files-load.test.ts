@@ -16,7 +16,6 @@ const FIXTURES = path.join(ROOT, "tests/fixtures/seed-connections");
 /** The fixtures that are refused on purpose, each by what it tests. A fixture that is not YAML or JSON is not here. */
 const REFUSED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "invalid-config.yaml": "a file that breaks the schema's basic rules",
-  "kafka-mechanism-reference.yaml": "a SASL mechanism written as a reference",
   "readonly-defaults.yaml": "readOnly in defaults",
   "readonly-reference.yaml": "readOnly written as a reference",
 };

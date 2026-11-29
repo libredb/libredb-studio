@@ -29,7 +29,7 @@ import type { Container, DatabaseProvider, ProviderCapabilities } from "@/lib/db
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 import type { SparkCaptureName } from "../../../live/spark-evidence-plan";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { resultAnswer } from "../../../helpers/snowflake-answers";
 import { fakeClock, scriptedTransports, testDeps } from "../../../helpers/snowflake-node-transport";
 import { roleAnswer, SUBMIT } from "../../../helpers/snowflake-statements";
@@ -184,7 +184,7 @@ const DROPPED = PROVEN.flatMap(([type, proof]) => {
 
 /** A shipped provider's declarations, read off it unconnected. */
 async function declarations(type: DatabaseType): Promise<ProviderCapabilities> {
-  return (await createDatabaseProvider(CENSUS_CONNECTION[type])).getCapabilities();
+  return (await createDatabaseProvider(censusConnection(type))).getCapabilities();
 }
 
 /**

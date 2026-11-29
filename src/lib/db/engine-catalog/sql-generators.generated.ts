@@ -30,7 +30,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   firestore: null,
   influxdb: null,
   influxdb3: null,
-  kafka: null,
   kubernetes: null,
   libredb: null,
   libsql: null,

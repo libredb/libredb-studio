@@ -23,7 +23,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -43,7 +43,7 @@ describe("the statistics read's composed statements", () => {
 
     for (const type of OPERATIONS_STATISTICS) {
       // oxlint-disable-next-line no-await-in-loop -- one engine at a time, so each recorded call is its own.
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       provider.query = async (...args: unknown[]): Promise<QueryResult> => {
         sent.push({ type, args });
         return { rows: [], fields: [], rowCount: 0, executionTime: 0 };

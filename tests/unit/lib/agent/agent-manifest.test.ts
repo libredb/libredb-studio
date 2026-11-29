@@ -204,7 +204,6 @@ describe("the plan-estimate operation of each language", () => {
       mtconnectread: null,
       mqttread: null,
       sparkplugread: null,
-      kafkaread: null,
     });
     expect(Object.isFrozen(AGENT_PLAN_ESTIMATE_OPERATION)).toBe(true);
   });

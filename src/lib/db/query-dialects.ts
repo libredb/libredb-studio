@@ -77,7 +77,7 @@ export const QUERY_DIALECTS: Readonly<Record<BundledQueryDialect, DialectSpec>> 
  * names its own dialect (docs/providers/CONTRACT.md, clause M-50) and provider-meta answers it as that text; it is
  * looked up as an own key, so a name such as `constructor` finds nothing either.
  * A value that is not a string finds nothing too: nothing checks a host's declaration against the union at run
- * time, and an own-key lookup would coerce `["kafka"]` to `kafka` and throw on an object whose `toString` is not
+ * time, and an own-key lookup would coerce `["a-dialect"]` to `a-dialect` and throw on an object whose `toString` is not
  * callable, where every per-dialect comparison before the registry simply missed.
  */
 export function registeredDialect(

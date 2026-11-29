@@ -40,7 +40,7 @@ import {
 } from "../../helpers/browser-gate-by-type";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { grammarFromFacts } from "@/lib/db/sql-grammar";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { plantedGateCatalog } from "../../helpers/planted-gate-catalog";
 import { admittedManifest } from "../../helpers/package-catalog";
 
@@ -457,7 +457,7 @@ const NAME_MISSING: readonly string[] = ["C14"];
 const capabilitiesOf = new Map<DatabaseType, ProviderCapabilities>();
 beforeAll(async () => {
   const types = [...new Set(ALL_CASES.map((c) => c.type))];
-  const providers = await Promise.all(types.map((type) => createDatabaseProvider(CENSUS_CONNECTION[type])));
+  const providers = await Promise.all(types.map((type) => createDatabaseProvider(censusConnection(type))));
   types.forEach((type, index) => capabilitiesOf.set(type, providers[index].getCapabilities()));
 });
 

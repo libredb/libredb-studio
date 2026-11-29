@@ -29,8 +29,9 @@ import type { DatabaseType } from "@/lib/types";
 import { isQueryFenceTag } from "@/lib/sql/fence-tags";
 import { parse as parseYaml } from "yaml";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { legacyAgentCredentialTable, legacyRegisterEngines, legacyRegisterTable } from "../../helpers/legacy-register";
+import { publishedEngineIds } from "../../helpers/published-engines";
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
 const exposable = legacyRegisterTable("exposable");
@@ -352,8 +353,9 @@ describe("wire-compatibility registry", () => {
     // held data: the counts, the three listings and sources, a read in every `from` form, the four
     // codecs, the transactional topic, the refusals, the three panels, the group listing and each
     // group's lag against rpk's own, the forwarder and IPv6 checks, and the unchanged broker
-    // snapshot. So the tier is full, and the caveats name what reads differently from Kafka.
-    expect(SHIPPED_DATABASE_TYPES).toContain("kafka");
+    // snapshot. So the tier is full, and the caveats name what reads differently from Kafka. Kafka is served by its
+    // provider package, which every server channel bundles, so the relative rides on a published engine.
+    expect(publishedEngineIds()).toContain("kafka");
     const relatives = compatibleEnginesFor("kafka");
     expect(relatives.map((engine) => engine.name)).toEqual(["Redpanda"]);
     const redpanda = relatives[0];
@@ -370,8 +372,9 @@ describe("wire-compatibility registry", () => {
   });
 
   test("every entry names a driver we actually ship", () => {
+    // A bundled engine's driver, or a listed provider package's, which every server channel ships.
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
-      expect<readonly string[]>(SHIPPED_DATABASE_TYPES).toContain(engine.via);
+      expect(publishedEngineIds()).toContain(engine.via);
     }
   });
 
@@ -531,9 +534,9 @@ describe("wire-compatibility registry", () => {
     // The one place these numerals live. A new provider moves them here and nowhere else, and the derived
     // assertions around this test say how the counts relate.
     expect([SHIPPED_DATABASE_TYPES.length, EXTERNAL_DATABASE_TYPES.length, WIRE_COMPATIBLE_ENGINES.length]).toEqual([
-      43, 42, 27,
+      42, 41, 27,
     ]);
-    expect(connectableProductCount()).toBe(69);
+    expect(connectableProductCount()).toBe(68);
   });
 
   test("the Weaviate row of each record (#1566)", () => {
@@ -754,11 +757,11 @@ describe("the legacy rows' host path fields", () => {
  * refusal is about the database is shown by building the same census connection with its database, which must work.
  */
 async function reportsCatalogSessionsWithoutDatabase(type: DatabaseType): Promise<boolean> {
-  const withoutDatabase = { ...CENSUS_CONNECTION[type], database: undefined, connectionString: undefined };
+  const withoutDatabase = { ...censusConnection(type), database: undefined, connectionString: undefined };
   try {
     return (await createDatabaseProvider(withoutDatabase)).getCapabilities().catalogSessions === true;
   } catch {
-    await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    await createDatabaseProvider(censusConnection(type));
     return false;
   }
 }

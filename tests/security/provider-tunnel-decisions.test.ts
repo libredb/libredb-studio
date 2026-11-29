@@ -18,7 +18,7 @@ import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { TUNNEL_FAR_END, type DatabaseType, type SSHTunnelConfig, type WithTunnelFarEnd } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
@@ -29,7 +29,6 @@ const FAR_END_WITHOUT_TUNNEL =
   "A tunnel's far end was handed over for a connection whose SSH tunnel is not on, so no provider was built.";
 
 const REFUSED_ENGINES: readonly DatabaseType[] = [
-  "kafka",
   "rabbitmq",
   "bigquery",
   "snowflake",
@@ -72,13 +71,13 @@ function tunnel(enabled: boolean): SSHTunnelConfig {
 
 /** A record whose tunnel is on and was not opened: `host` and `port` are the database's own, here the listener. */
 function unopened(type: DatabaseType): DatabaseConnection {
-  return { ...CENSUS_CONNECTION[type], host: "127.0.0.1", port: listenerPort, sshTunnel: tunnel(true) };
+  return { ...censusConnection(type), host: "127.0.0.1", port: listenerPort, sshTunnel: tunnel(true) };
 }
 
 /** The record as `tunnelledConnection` hands it on once core opened the tunnel. */
 function opened(type: DatabaseType): DatabaseConnection & WithTunnelFarEnd {
   return {
-    ...CENSUS_CONNECTION[type],
+    ...censusConnection(type),
     host: "127.0.0.1",
     port: listenerPort,
     sshTunnel: tunnel(true),

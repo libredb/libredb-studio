@@ -1239,10 +1239,10 @@ jobs:
       # the Next.js build: scripts/check-build-output.ts fails by file when a
       # file under the payload's .next or node_modules equals a file of a
       # provider package's source or of one of its drivers, or holds the
-      # package's name. It reads the extracted payload and runs none of it.
-      # Every provider package of the repository is compared by itself; the
-      # out-of-tree fixture is named so the check compares a package before
-      # the first one lands in packages/.
+      # package's name outside the grant register row that grants it. It
+      # reads the extracted payload and runs none of it. Every provider
+      # package of the repository is compared by itself; the out-of-tree
+      # fixture is named too, so a package outside packages/ is compared.
       - name: Extract the payload for the build output check
         run: |
           mkdir -p "$RUNNER_TEMP/standalone"

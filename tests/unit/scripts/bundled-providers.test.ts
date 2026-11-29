@@ -19,6 +19,7 @@ import { plantedRoot, removePlantedRoot } from "../../helpers/planted-package";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { BUNDLED_LIST, buildBundledProviders, bundledProviderPackages, main } from "../../../scripts/bundled-providers";
 import * as pack from "../../../scripts/providers-pack";
+import { providerPackageDirectories } from "../../../scripts/workspace-packages.mjs";
 
 const REPOSITORY_ROOT = fs.realpathSync.native(path.resolve(import.meta.dir, "..", "..", ".."));
 const PREFIX = "bundled-providers";
@@ -128,8 +129,14 @@ describe("the bundled list", () => {
       packages: ["packages/provider-planted", "packages/provider-other"],
     });
     expect(bundledProviderPackages(withList(list([])))).toEqual({ ok: true, packages: [] });
-    // The shipped list names no package yet.
-    expect(bundledProviderPackages(REPOSITORY_ROOT)).toEqual({ ok: true, packages: [] });
+    // The shipped list names provider packages of the repository, each once.
+    const shippedList = bundledProviderPackages(REPOSITORY_ROOT);
+    if (!shippedList.ok) throw new Error(shippedList.refusal);
+    expect(shippedList.packages.length).toBeGreaterThan(0);
+    expect(
+      shippedList.packages.filter((directory) => !providerPackageDirectories(REPOSITORY_ROOT).includes(directory)),
+    ).toEqual([]);
+    expect(new Set(shippedList.packages).size).toBe(shippedList.packages.length);
 
     const cases: [string | null, string][] = [
       [null, "the list is missing"],
@@ -204,11 +211,26 @@ describe("the bundled step", () => {
     expect(fs.readdirSync(out)).toEqual([LOCK_FILE_NAME]);
     expect(fs.readFileSync(path.join(out, LOCK_FILE_NAME), "utf8")).toBe(serializeProvidersLock([]));
 
-    // The command over the repository's own list, which names no package yet: an empty lock, exit 0.
+    // The command over the repository's own list: a lock with one entry for each package the list names, in its order,
+    // at its package.json's name and version, exit 0.
     const shipped = fresh("shipped");
     const run = captured(() => main(["--out", shipped]));
     expect([run.answer, run.errors]).toEqual([0, []]);
-    expect(fs.readFileSync(path.join(shipped, LOCK_FILE_NAME), "utf8")).toBe(serializeProvidersLock([]));
+    const listed = bundledProviderPackages(REPOSITORY_ROOT);
+    if (!listed.ok) throw new Error(listed.refusal);
+    const entries = (
+      JSON.parse(fs.readFileSync(path.join(shipped, LOCK_FILE_NAME), "utf8")) as {
+        entries: { name: string; version: string }[];
+      }
+    ).entries.map(({ name, version }) => `${name} ${version}`);
+    expect(entries).toEqual(
+      listed.packages.map((directory) => {
+        const { name, version } = JSON.parse(
+          fs.readFileSync(path.join(REPOSITORY_ROOT, directory, "package.json"), "utf8"),
+        ) as { name: string; version: string };
+        return `${name} ${version}`;
+      }),
+    );
     for (const argv of [
       [],
       ["--out"],

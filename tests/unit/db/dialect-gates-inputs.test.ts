@@ -62,7 +62,7 @@ describe("a dialect declared beside SQL", () => {
         count: false,
       });
     }
-    for (const dialect of ["kafka", "etcd"] as const) {
+    for (const dialect of ["etcd"] as const) {
       expect(gates(makeCaps({ queryLanguage: "sql", queryDialect: dialect }), QUERY_DIALECTS[dialect])).toEqual({
         profile: true,
         code: false,

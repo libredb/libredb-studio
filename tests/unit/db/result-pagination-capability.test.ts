@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { generateTableQuery } from "@/lib/query-generators";
 import type { DatabaseType } from "@/lib/types";
 import type { PreparedQuery } from "@/lib/db/types";
@@ -40,8 +41,6 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
  * - `false` for `mongodb` and `redis`, which pin `offset` to 0 and return the statement
  *   untouched, and for `prometheus` (#1085), declared the same way before its provider
  *   existed: an instant query has no row offset, and the provider bounds series itself.
- * - `false` for `kafka` (#1088), which inherits `BaseDatabaseProvider.prepareQuery` as `libredb`
- *   does below: a read request carries its own limit and no offset can page it.
  * - `false` for `etcd` (#1089), whose own `prepareQuery` pins the command it is given: a command
  *   carries its own `--limit`, and no offset can page it.
  * - `false` for `mqtt` (#1635), whose own `prepareQuery` hands the statement on with `wasLimited: false`: one
@@ -62,10 +61,10 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
  *   differ per dialect and the invariant below does not care which, only that the
  *   statement CHANGED and the provider says it applied the bound.
  *
- * A Record so a new member of `DatabaseType` is a compile error here rather than an
+ * A Record so a new bundled engine (`BundledEngineId`) is a compile error here rather than an
  * engine this census silently skips.
  */
-const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
+const EXPECTED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   postgres: true,
   mysql: true,
   sqlite: true,
@@ -85,7 +84,6 @@ const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
   redis: false,
   libredb: false,
   prometheus: false,
-  kafka: false,
   etcd: false,
   neo4j: false,
   milvus: false,
@@ -127,7 +125,7 @@ const EXPECTED: Readonly<Record<DatabaseType, boolean>> = Object.freeze({
   sparkplug: false,
 });
 
-const TYPES = Object.keys(EXPECTED) as DatabaseType[];
+const TYPES = Object.keys(EXPECTED) as BundledEngineId[];
 
 /**
  * The engines whose `prepareQuery` would page, and which declare `false` all the same, each with its reason. The
@@ -164,7 +162,7 @@ function prepare(
 
 describe("supportsResultPagination (#816)", () => {
   test.each(TYPES)("%s declares the flag explicitly", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     // `typeof` rather than a truthiness check: the UI gates on `=== true`, so an ABSENT
     // flag and a declared `false` render the same and only this assertion can tell them
     // apart. The spec is emphatic that every provider in this repo declares a value.
@@ -172,12 +170,12 @@ describe("supportsResultPagination (#816)", () => {
   });
 
   test.each(TYPES)("%s declares the value its own prepareQuery earns", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     expect(provider.getCapabilities().supportsResultPagination).toBe(EXPECTED[type]);
   });
 
   test.each(TYPES.filter((type) => EXPECTED[type]))("%s applies an offset it was offered", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     const statement = PAGED_STATEMENT[type] ?? STATEMENT;
     const pageOne = prepare(provider, 0, statement);
     const pageTwo = prepare(provider, PAGE_SIZE, statement);
@@ -218,7 +216,7 @@ describe("supportsResultPagination (#816)", () => {
    * reach into one.
    */
   test.each(TYPES)("%s: the statement a tree click generates is bounded at the preview page size", async (type) => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    const provider = await createDatabaseProvider(censusConnection(type));
     const capabilities = provider.getCapabilities();
     const generated = generateTableQuery(
       TREE_CLICK_PATH[type] ?? DEFAULT_TREE_CLICK_PATH,
@@ -237,8 +235,7 @@ describe("supportsResultPagination (#816)", () => {
       // and their previews did not grow; the assertion is that the limiter still does not
       // rewrite them, because a rewrite is what would silently replace their own bound.
       // Prometheus (#1085) joins them with the metric selector its generator writes, which
-      // its own `prepareQuery` hands on untouched as well, and Kafka (#1088) with the read
-      // request its generator writes, `limit` included, which the base `prepareQuery` hands on, and etcd
+      // its own `prepareQuery` hands on untouched as well, and etcd
       // (#1089) with the `get` its generator writes, `--limit` included, which its own `prepareQuery` pins.
       // S3 with the `preview s3://app/orders` its generator writes, which its own `prepareQuery`
       // hands on untouched with `wasLimited: false`: the console bounds a preview itself.
@@ -259,10 +256,10 @@ describe("supportsResultPagination (#816)", () => {
     expect(pageOne.prepared.query).not.toBe(generated);
   });
 
-  test.each(Object.keys(DECLINED) as DatabaseType[])(
+  test.each(Object.keys(DECLINED) as BundledEngineId[])(
     "%s could page, and declares false for its own reason",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       expect(EXPECTED[type]).toBe(false);
       expect(DECLINED[type]?.length).toBeGreaterThan(0);
       const pageTwo = prepare(provider, PAGE_SIZE);
@@ -275,7 +272,7 @@ describe("supportsResultPagination (#816)", () => {
   test.each(TYPES.filter((type) => !EXPECTED[type] && DECLINED[type] === undefined))(
     "%s cannot be asked for page two",
     async (type) => {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+      const provider = await createDatabaseProvider(censusConnection(type));
       const pageTwo = prepare(provider, PAGE_SIZE);
 
       if (pageTwo.threw) {
@@ -285,7 +282,7 @@ describe("supportsResultPagination (#816)", () => {
         return;
       }
 
-      // MongoDB, Redis, LibreDB, Prometheus, Kafka, etcd and Neo4j: no refusal, so the only thing that keeps criterion 3 is the
+      // MongoDB, Redis, LibreDB, Prometheus, etcd and Neo4j: no refusal, so the only thing that keeps criterion 3 is the
       // flag. Pin what they really do, so a provider that starts applying the offset is a
       // failure here rather than a flag left false for an engine that outgrew it.
       expect(pageTwo.prepared.wasLimited).toBe(false);

@@ -1,3 +1,4 @@
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { DatabaseConnection } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
 import { rabbitmqConnection } from "./rabbitmq-connection";
@@ -14,8 +15,8 @@ import { rabbitmqConnection } from "./rabbitmq-connection";
  * the single source both censuses need and takes the import out of a test file.
  *
  * Copying it instead was the alternative and it is the worse one: a second per-type-id
- * `Record<DatabaseType, DatabaseConnection>` goes stale the first time an engine's port moves in
- * only one of them, and the record exists so that a new member of the union is a COMPILE error
+ * `Record<BundledEngineId, DatabaseConnection>` goes stale the first time an engine's port moves in
+ * only one of them, and the record exists so that a new bundled engine is a COMPILE error
  * rather than a missing row. Two records defeat exactly that.
  *
  * `scripts/read-engine-capabilities.ts` reads it too, for `scripts/generate-engine-declarations.ts`, so an engine's
@@ -56,13 +57,14 @@ const unconnected = (type: DatabaseType): DatabaseConnection => ({ ...UNCONNECTE
 const unconnectedWithoutUser = (type: DatabaseType): DatabaseConnection => ({ ...unconnected(type), user: undefined });
 
 /**
- * One connection per shipped type-id, as a Record so the compiler owns exhaustiveness.
+ * One connection per shipped type-id, the bundled catalog's (`BundledEngineId`), as a Record so the compiler owns
+ * exhaustiveness. A provider package's engine has no row: core builds no provider for it.
  *
- * A new member of `DatabaseType` fails to compile here, which is a stronger failure than the
+ * A new bundled engine fails to compile here, which is a stronger failure than the
  * runtime one the driven populations in the censuses also give: a census cannot be extended to a
  * new engine by accident, and it cannot skip one either.
  */
-export const CENSUS_CONNECTION: Readonly<Record<DatabaseType, DatabaseConnection>> = Object.freeze({
+export const CENSUS_CONNECTION: Readonly<Record<BundledEngineId, DatabaseConnection>> = Object.freeze({
   postgres: unconnected("postgres"),
   mysql: unconnected("mysql"),
   sqlite: unconnected("sqlite"),
@@ -84,7 +86,6 @@ export const CENSUS_CONNECTION: Readonly<Record<DatabaseType, DatabaseConnection
   redis: unconnected("redis"),
   couchbase: unconnected("couchbase"),
   prometheus: unconnected("prometheus"),
-  kafka: unconnected("kafka"),
   // No field beyond UNCONNECTED (#1089 3.1): the provider validates nothing in its constructor, so its
   // declarations answer for this connection whatever it holds.
   etcd: unconnected("etcd"),
@@ -134,3 +135,16 @@ export const CENSUS_CONNECTION: Readonly<Record<DatabaseType, DatabaseConnection
   sparkplug: unconnected("sparkplug"),
   libredb: unconnected("libredb"),
 });
+
+/**
+ * The census connection of `type`, for a caller that holds a `DatabaseType`: the published union also keeps the id of
+ * an engine a provider package serves, which has no row here.
+ *
+ * @throws {Error} Naming `type`, where the bundled catalog serves no engine of that id.
+ */
+export function censusConnection(type: DatabaseType): DatabaseConnection {
+  if (!Object.hasOwn(CENSUS_CONNECTION, type)) {
+    throw new Error(`${type} has no census connection: the bundled catalog serves no engine of that id.`);
+  }
+  return CENSUS_CONNECTION[type as BundledEngineId];
+}

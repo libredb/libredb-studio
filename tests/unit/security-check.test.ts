@@ -27,6 +27,7 @@ const DISCOVERED_TESTS = new Set([
   "tests/unit/a.test.tsx",
   "tests/isolated/factory-singleton.test.ts",
   "tests/evals/agent-loop.test.ts",
+  "packages/provider-acme/tests/unit/options.test.ts",
 ]);
 const PLAYWRIGHT_CONFIG = `export default defineConfig({ testDir: "./e2e", projects: [] });`;
 
@@ -143,6 +144,24 @@ describe("isExecuted", () => {
 
   test("an eval test counts too, which the old hardcoded directory list missed", () => {
     expect(isExecuted("tests/evals/agent-loop.test.ts", context).executed).toBe(true);
+  });
+
+  test("a provider package's test the runner collects is run, and one it does not collect is not", () => {
+    // The Verified by column requires a test, and the runner runs every packages/*/tests file (tests/run-tests.ts).
+    const verifying = { ...context, requireTest: true };
+    expect(isExecuted("packages/provider-acme/tests/unit/options.test.ts", verifying)).toEqual({
+      executed: true,
+      reason: "tests/run-tests.ts",
+    });
+    expect(isExecuted("packages/provider-acme/tests/unit/never-written.test.ts", verifying)).toEqual({
+      executed: false,
+      reason: "not collected by tests/run-tests.ts",
+    });
+    // A package's source file is not a test.
+    expect(isExecuted("packages/provider-acme/src/options.ts", verifying)).toEqual({
+      executed: false,
+      reason: "not a test",
+    });
   });
 
   test("an e2e spec is run when playwright's testDir is the e2e directory", () => {

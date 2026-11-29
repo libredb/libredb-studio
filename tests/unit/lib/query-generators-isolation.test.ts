@@ -132,7 +132,9 @@ describe("the generator registry", () => {
     const templated = Object.values(QUERY_DIALECTS).filter((spec) => spec.generators !== null).length;
     // One module per dialect row Studio writes with its own functions and per language row, and the five SQL engines'
     // generator function modules.
-    expect(templated).toBeGreaterThan(0);
+    // No committed dialect row states request templates since Kafka's, the one that did, moved into its provider
+    // package; the count below holds the rule for the next one.
+    expect(templated).toBe(0);
     expect(rows.length).toBe(
       Object.keys(DIALECT_GENERATORS).length - templated + Object.keys(LANGUAGE_GENERATORS).length + 5,
     );

@@ -970,7 +970,7 @@ In a checkout of Studio, `bun run providers:lock -- --dir <absolute directory>` 
 
 Studio's bundled providers directory holds the provider packages a distribution ships, beside their lock, in the layout of an operator's providers directory.
 Each payload `scripts/build-standalone-payload.sh` builds holds it as `providers/`, beside `server.js` and `seed-assets/`.
-Which packages it holds is the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json), a JSON object whose one key, `packages`, names provider packages of the repository by their directory, such as `packages/provider-<name>`; it names no package yet, so every bundled lock is empty.
+Which packages it holds is the list [`distribution/bundled-providers.json`](../distribution/bundled-providers.json), a JSON object whose one key, `packages`, names provider packages of the repository by their directory, such as `packages/provider-<name>`, and the bundled lock holds one entry for each package it names.
 `scripts/bundled-providers.ts --out <absolute directory>` packs the listed packages with the pack step into an empty directory outside the repository and writes its lock with the lock command, so the bundled lock is written as an operator's is.
 The server reads the directory from `LIBREDB_BUNDLED_PROVIDERS_DIR`, which is Studio's own, set by a launcher, and not an operator setting.
 Every launcher sets it to its payload's `providers/` as an absolute path: `bin/studio.js` for npx, `/usr/bin/libredb-studio` of the .deb, .rpm and AUR packages, the Homebrew wrapper, the snap's launcher, `libredb-studio.exe` of the Windows zip that winget, Chocolatey and Scoop install, and the desktop shell that the AppImage, the GUI Debian package and FlatPark run.

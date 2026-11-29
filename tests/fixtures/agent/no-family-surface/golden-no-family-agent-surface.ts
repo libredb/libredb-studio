@@ -41,7 +41,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { answersProse, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
@@ -69,7 +69,7 @@ const clock = (): number => 10_000;
 
 /** The engine's provider, built unconnected, for its declarations alone. */
 async function declarationsOf(engine: DatabaseType) {
-  const declared = await createDatabaseProvider(CENSUS_CONNECTION[engine]);
+  const declared = await createDatabaseProvider(censusConnection(engine));
   const capabilities = declared.getCapabilities();
   const [listed] = capabilities.objectKinds ?? [];
   if (listed === undefined) throw new Error(`${engine} declares no object kind to list`);
@@ -126,7 +126,7 @@ async function surfaceOf(
 ): Promise<SurfaceEntry> {
   const what = `${mode}/${workflowType}/${engine}`;
   forgetHeldSnapshots();
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const { capabilities, labels, listedKind } = await declarationsOf(engine);
   const availability = workflowAvailability(mode, workflowType, legacyAgentEngine(engine));
   if (!availability.open) throw new Error(`${what} does not open`);
@@ -200,7 +200,7 @@ async function surfaceOf(
  * context carries no statement language: a table-stats reading narrowed to a schema the run's scope does not hold.
  */
 async function curatedDenial(engine: DatabaseType) {
-  const connection = CENSUS_CONNECTION[engine];
+  const connection = censusConnection(engine);
   const { capabilities, labels, listedKind } = await declarationsOf(engine);
   const outcome = await inspectOperationsTool(
     {

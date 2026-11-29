@@ -592,28 +592,6 @@ describe("the posture on RabbitMQ", () => {
   });
 });
 
-describe("the posture on Apache Kafka", () => {
-  const posture = agentPosture({
-    catalog: CATALOG,
-    mode: "agent",
-    engine: "kafka",
-    engineLabel: "Apache Kafka",
-    handover: false,
-  });
-
-  test("names exactly what the agent reads: names, counts and offsets, never a record or a broker address", () => {
-    expect(posture.qualifier).toBe(
-      `metadata only, ${STATEMENT_BUDGETS.maxResultRows} rows and ${STATEMENT_BUDGETS.statementTimeoutMs / 1000} s per read, over a client that holds only Metadata and ListOffsets`,
-    );
-    expect(posture.body).toContain(
-      "never a record's key, value, headers or timestamp, a broker's host and port, a config, a log directory or a consumer group",
-    );
-    expect(posture.body).toContain("An offset span is reported as a span, never as a message count.");
-    expect(posture.body).toContain("sent with topic auto-creation off");
-    expect(posture.body).not.toMatch(/message cells|values are shown|reads records/);
-  });
-});
-
 describe("the posture on S3-compatible object storage", () => {
   const posture = agentPosture({
     catalog: CATALOG,
@@ -831,7 +809,9 @@ describe("what a language pack supplies to the posture", () => {
       .map((entry) => entry.name);
     // Every language has a pack module but one a declaration states as data, which has no module of its own.
     const dataDeclared = new Set<string>(DECLARED_AGENT_LANGUAGES.map(({ id }) => id));
-    expect(dataDeclared.size).toBeGreaterThan(0);
+    // A census pin: no bundled declaration states a language as data since Kafka, the one engine that did, moved into
+    // its provider package.
+    expect([...dataDeclared]).toEqual([]);
     expect([...modules].sort()).toEqual(LANGUAGES.filter((language) => !dataDeclared.has(language)).sort());
     for (const language of modules) {
       const source = readFileSync(join(LANGUAGES_DIR, language, "client.ts"), "utf8");

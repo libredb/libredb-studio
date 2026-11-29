@@ -3,8 +3,11 @@ import "../setup-dom";
 import { describe, expect, mock, test } from "bun:test";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { withSaslMechanismField } from "../helpers/package-catalog";
+import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 
 import { useConnectionForm } from "@/hooks/use-connection-form";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import type { ImportedContext } from "@/lib/connection-import";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
@@ -15,15 +18,24 @@ import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
 const MARKER = "import-marker-7f3a";
 
-function renderForm(editConnection: DatabaseConnection | null = null) {
+function renderForm(editConnection: DatabaseConnection | null = null, catalog?: ClientCatalog) {
   const onConnect = mock((_connection: DatabaseConnection) => {});
   const onTestConnection = mock(async (_connection: DatabaseConnection) => ({ success: true }));
-  const view = renderHook(() =>
-    useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
+  const view = renderHook(
+    () => useConnectionForm({ isOpen: true, onClose: () => {}, onConnect, editConnection, onTestConnection }),
+    catalog === undefined ? {} : { catalog },
   );
   // A new connection names no engine until one is chosen (M-91): these start from PostgreSQL's form.
   if (editConnection === null) act(() => view.result.current.setType("postgres"));
   return { ...view, onConnect, onTestConnection };
+}
+
+/** A planted package engine whose manifest declares core's SASL mechanism field. */
+const SASL_ENGINE = "acmeimportsasl";
+
+/** The bundled catalog beside {@link SASL_ENGINE}, as the browser reads it. */
+function saslCatalog(): ClientCatalog {
+  return plantedClientCatalog([SASL_ENGINE], [], { [SASL_ENGINE]: (engine) => withSaslMechanismField(engine) }).client;
 }
 
 function entry(overrides: Partial<ImportedContext> = {}): ImportedContext {
@@ -160,7 +172,6 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     ["mongodb", { connectionString: "mongodb://db.example/app" }, "connectionString", "mongodb://db.example/app"],
     ["oracle", { serviceName: "ORCLPDB1" }, "serviceName", "ORCLPDB1"],
     ["mssql", { instanceName: "SQLEXPRESS" }, "instanceName", "SQLEXPRESS"],
-    ["kafka", { saslMechanism: "SCRAM-SHA-256" }, "saslMechanism", "SCRAM-SHA-256"],
     ["cassandra", { localDataCenter: "dc1" }, "localDataCenter", "dc1"],
     ["mongodb", { authSource: "admin" }, "authSource", "admin"],
     ["elasticsearch", { apiKeyId: "id", apiKeySecret: "secret" }, "apiKeySecret", "secret"],
@@ -173,6 +184,14 @@ describe("useConnectionForm: applyImported fills a new connection", () => {
     act(() => result.current.setType(type as DatabaseType));
     act(() => result.current.applyImported(entry({ fields })));
     expect(result.current[read]).toBe(value);
+    expect(result.current.testResult?.tone).toBe("success");
+  });
+
+  test("an engine that declares the SASL mechanism field takes {saslMechanism}", () => {
+    const { result } = renderForm(null, saslCatalog());
+    act(() => result.current.setType(SASL_ENGINE as DatabaseType));
+    act(() => result.current.applyImported(entry({ fields: { saslMechanism: "SCRAM-SHA-256" } })));
+    expect(result.current.saslMechanism).toBe("SCRAM-SHA-256");
     expect(result.current.testResult?.tone).toBe("success");
   });
 
@@ -362,8 +381,8 @@ describe("useConnectionForm: applyImported refuses an entry and fills nothing", 
   });
 
   test("a choice the type's select does not offer", () => {
-    const { result } = renderForm();
-    act(() => result.current.setType("kafka"));
+    const { result } = renderForm(null, saslCatalog());
+    act(() => result.current.setType(SASL_ENGINE as DatabaseType));
     act(() => result.current.applyImported(entry({ fields: { saslMechanism: "GSSAPI" } })));
     expect(result.current.testResult).toEqual({ tone: "error", message: VALUE });
     expect(result.current.saslMechanism).toBe("");

@@ -17,7 +17,6 @@ export const BUNDLED_CATALOG = Object.freeze({
   firestore: Object.freeze({ location: "external", connectBudgetMs: null }),
   influxdb: Object.freeze({ location: "external", connectBudgetMs: null }),
   influxdb3: Object.freeze({ location: "external", connectBudgetMs: null }),
-  kafka: Object.freeze({ location: "external", connectBudgetMs: null }),
   kubernetes: Object.freeze({ location: "external", connectBudgetMs: null }),
   libredb: Object.freeze({ location: "embedded", connectBudgetMs: null }),
   libsql: Object.freeze({ location: "external", connectBudgetMs: null }),

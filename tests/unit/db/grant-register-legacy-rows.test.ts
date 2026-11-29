@@ -130,8 +130,8 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
 
     expect(rows.flatMap(confirmationClaimProblems)).toEqual([]);
-    expect(rows.filter((row) => !row.grants.readsSqlText)).toHaveLength(22);
-    expect(rows.filter((row) => row.grants.decidesAlone)).toHaveLength(20);
+    expect(rows.filter((row) => !row.grants.readsSqlText)).toHaveLength(21);
+    expect(rows.filter((row) => row.grants.decidesAlone)).toHaveLength(19);
     expect(rows.flatMap((row) => row.grants.confirmExemptForms)).toHaveLength(2);
     // Vacuity: a planted row whose claim has no note, or whose claim no shipped row makes, fails by name.
     const snowflake = rows.find((row) => row.engine === "snowflake") as RegisterRow;
@@ -165,7 +165,7 @@ describe("the legacy rows' SQL text members", () => {
     const kinds = rows.map((row) => row.grants.redaction.kind);
     expect(kinds.filter((kind) => kind === "sql")).toHaveLength(18);
     expect(kinds.filter((kind) => kind === "command")).toHaveLength(2);
-    expect(kinds.filter((kind) => kind === "none")).toHaveLength(23);
+    expect(kinds.filter((kind) => kind === "none")).toHaveLength(22);
   });
 
   test("every legacy row's language digest equals the digest of its declaration's statement language data, null for null", () => {
@@ -187,8 +187,9 @@ describe("the legacy rows' SQL text members", () => {
     const rows = legacyRows();
     const stating = rows.filter(({ engine }) => declaredLanguageData(engine) !== null);
 
-    // A census pin: the legacy engines whose declaration states statement language data, a set that leaves with them.
-    expect(stating.map(({ engine }) => engine)).toEqual(["kafka"]);
+    // A census pin: no legacy engine's declaration states statement language data since Kafka, the one that did, moved
+    // into its provider package.
+    expect(stating.map(({ engine }) => engine)).toEqual([]);
     for (const { engine, grants, reasons } of rows) {
       const data = declaredLanguageData(engine);
       expect({ engine, noted: reasons?.languageSha256 !== undefined }).toEqual({ engine, noted: data !== null });

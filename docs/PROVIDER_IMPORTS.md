@@ -234,7 +234,7 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/destructive-commands.ts` | 5 confirmation vocabulary rows | PR 8 etcdctl, PR 8 fsquery, PR 8 milvusrpc, PR 8 qdrantapi, PR 8 s3api | each row into its statement language's core family module |
 | `src/lib/db/driver-errors/index.ts` | 7 driver error rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
 | `src/lib/db/editor-language/index.ts` | 15 editor language code modules, composed with the accent and console the declarations state | etcd native PR, firestore native PR, influxdb native PR, kubernetes native PR, libredb native PR, milvus native PR, mongodb native PR, mtconnect native PR, neo4j native PR, oxia native PR, prometheus native PR, qdrant native PR, redis native PR, s3 native PR, weaviate native PR | each engine's provider package, which decides where its browser-side code runs (M-32, S-24) |
-| `src/lib/db/engine-facets/index.ts` | 43 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
+| `src/lib/db/engine-facets/index.ts` | 42 engine facets rows | PR 11 policy | manifest rows: the PR 9 schema, collected by the PR 11 projection |
 | `src/lib/db/graph-policy-profiles.ts` | 1 neo4j policy profile | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
 | `src/lib/db/migration-ddl/index.ts` | 14 migration DDL function modules, bound by Studio's migration DDL function table to the names the declarations give | bigquery native PR, cassandra native PR, clickhouse native PR, databend native PR, db2 native PR, duckdb native PR, libsql native PR, mssql native PR, mysql native PR, oracle native PR, snowflake native PR, spark native PR, sqlite native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/db/operations/cypher-admission.ts` | 1 statement reader module | PR 8 cypher | the Cypher family, `src/lib/db/graph/cypher/` |
@@ -261,83 +261,7 @@ The Imports cell starts with the file's module count, and "Removed by" names the
 | `src/lib/db/sql-writing/index.ts` | 13 SQL writing function modules, bound by Studio's SQL writing function table to the names the declarations give | cassandra native PR, clickhouse native PR, databend native PR, duckdb native PR, mongodb native PR, mssql native PR, oracle native PR, postgres native PR, snowflake native PR, spark native PR, trino native PR | each engine's provider package, which decides where its browser-side functions run (M-32) |
 | `src/lib/explain/firestore-explain.ts` | 1 firestore console parser | PR 8 fsquery | the fsquery family, `src/lib/languages/fsquery/` |
 | `src/lib/kubernetes/kubeconfig-import.ts` | 1 kubernetes limits module | kubernetes native PR | moves with the kubernetes provider package as its connection importer |
-| `src/lib/provider-host/legacy-adapter/open.ts` | 42 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
-
-## Kafka's core imports
-
-The table names every symbol Kafka's provider directory `src/lib/db/providers/stream/kafka/` imported from core when #2623 measured it, its home in the contract-form Kafka the provider's move builds, and where the legacy class imports it from now.
-"leaves with the legacy class" means the import belongs to a member of the legacy provider interface, or to a legacy row core reads through an inward pair, and leaves with Kafka's move; any other source is the `@libredb/provider-sdk` subpath the directory imports the symbol from.
-Every symbol the directory imports from `@libredb/provider-sdk` or one of its subpaths has a row as well.
-The Module cell is the core module's path at that measurement, so a moved piece keeps the path of a file that no longer exists.
-`tests/unit/db/kafka/core-imports.test.ts` holds the table to the source in "Kafka's provider imports from core only what leaves with the legacy class".
-
-| Module | Symbol | Kafka's contract-form home | Kafka imports it from |
-|---|---|---|---|
-| `src/lib/db/base-provider.ts` | `BaseDatabaseProvider` | none: a package's provider is the record `defineProvider` makes (C-40) | leaves with the legacy class |
-| `src/lib/db/engine-facets/types.ts` | `EngineFacets` | the declaration's `facets`; the legacy facets row is what core reads through its inward pair | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `AuthenticationError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `ByteBudgetRefusal` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `ConnectionError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `DatabaseConfigError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `QueryError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `RefusedBeforeSendError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `TimeBudgetRefusal` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/errors.ts` | `TimeoutError` | a failure the package raises, answered under C-112; a package can raise no error kind yet | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validateHost` | core's open check, before the open (C-109) | leaves with the legacy class |
-| `src/lib/db/http/endpoint.ts` | `validatePort` | core's open check, before the open (C-109) | leaves with the legacy class |
-| `src/lib/db/object-kinds.ts` | `applySourceBound` | `@libredb/provider-sdk/calls` (C-115) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/object-kinds.ts` | `assertObjectPathShape` | core, before the call (M-89, C-115) | leaves with the legacy class |
-| `src/lib/db/object-kinds.ts` | `callerBoundTruncationReason` | none: a `describeMany` answer's truncation reason is the package's own sentence | leaves with the legacy class |
-| `src/lib/db/object-kinds.ts` | `findKind` | the declaration's object model; core refuses an unstated kind before the call (M-89) | leaves with the legacy class |
-| `src/lib/db/read-only-budget.ts` | `TIME_BUDGET_PREFIX` | none: core holds every read-only answer in Studio's own sentences | leaves with the legacy class |
-| `src/lib/db/read-only-budget.ts` | `assertReadOnlyBudget` | core, before the call | leaves with the legacy class |
-| `src/lib/db/read-only-budget.ts` | `byteBudgetSentence` | none: core holds every read-only answer in Studio's own sentences | leaves with the legacy class |
-| `src/lib/db/read-only-budget.ts` | `measureResultBytes` | `encodedRowBytes` of `@libredb/provider-sdk/calls`, the host's hold deciding | leaves with the legacy class |
-| `src/lib/db/read-only-budget.ts` | `rowBudgetSentence` | none: core holds every read-only answer in Studio's own sentences | leaves with the legacy class |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataOnlyDeclaration` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjection` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/redaction/metadata-only.ts` | `MetadataProjectionError` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/redaction/metadata-only.ts` | `declareMetadataOnly` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/redaction/metadata-only.ts` | `projectMetadata` | `@libredb/provider-sdk/calls` (M-62) | `@libredb/provider-sdk/calls` |
-| `src/lib/db/types.ts` | `ActiveSessionDetails` | `ActiveSessionDetails` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ColumnSchema` | `ColumnSchema` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `Container` | `Container` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ContainerLevels` | the declaration's `objects` model and members (M-89) | leaves with the legacy class |
-| `src/lib/db/types.ts` | `DatabaseConnection` | the open context core builds (C-109) | leaves with the legacy class |
-| `src/lib/db/types.ts` | `DatabaseObject` | `DatabaseObject` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `DatabaseOverview` | `DatabaseOverview` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `HealthInfo` | `HealthInfo` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `IndexStats` | `IndexStats` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `KindCount` | `KindCount` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `MaintenanceResult` | the declaration's `facets.maintenance`, where Kafka offers none | leaves with the legacy class |
-| `src/lib/db/types.ts` | `MaintenanceType` | the declaration's `facets.maintenance`, where Kafka offers none | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ObjectDetail` | `ObjectDetail` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ObjectDetailBatch` | `ObjectDetailBatch` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ObjectKindSpec` | the declaration's `objects` model and members (M-89) | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ObjectSourceDocument` | `ObjectSourceDocument` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ObjectSourcePart` | `ObjectSourcePart` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `PerformanceMetrics` | `PerformanceMetrics` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ProviderCapabilities` | the declaration's `objects` model and members (M-89) | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ProviderExecutionContext` | the open context's policy (`OpenContext.policy`, an `OpenPolicy`), whose `readOnly` and `sendsStatements` Kafka reads | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ProviderLabels` | the declaration's editor and agent members | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ProviderOptions` | the open context core builds (C-109) | leaves with the legacy class |
-| `src/lib/db/types.ts` | `QueryResult` | `ExecuteAnswer` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ReadOnlyStatementBudget` | `ReadBudget` of `@libredb/provider-sdk/calls` for its rows and bytes, and the call context's `deadline` (`CallContext`) for its time | leaves with the legacy class |
-| `src/lib/db/types.ts` | `ReadOnlyStatementMode` | `ReadOnlyMode` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `SlowQueryStats` | `SlowQueryStats` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `StorageStats` | `StorageStats` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/types.ts` | `TableStats` | `TableStats` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/db/utils/json-integers.ts` | `quoteUnsafeIntegers` | `@libredb/provider-sdk/values` | `@libredb/provider-sdk/values` |
-| `src/lib/db/utils/json-repeated-key.ts` | `repeatsAKey` | `@libredb/provider-sdk/values` | `@libredb/provider-sdk/values` |
-| `src/lib/db/utils/pool-manager.ts` | `formatBytes` | `@libredb/provider-sdk/values` | `@libredb/provider-sdk/values` |
-| `src/lib/db/utils/query-limiter.ts` | `DEFAULT_QUERY_LIMIT` | the execute request's page (C-85) and the declaration's agent overlay | leaves with the legacy class |
-| `src/lib/db/write-reach.ts` | `noWritePath` | the declaration's `safeguards.writePaths` | leaves with the legacy class |
-| `src/lib/types.ts` | `ColumnSchema` | `ColumnSchema` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/types.ts` | `DatabaseConnection` | the open context's `connection` (C-109) | leaves with the legacy class |
-| `src/lib/types.ts` | `QueryResult` | `ExecuteAnswer` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/types.ts` | `QueryWarning` | `Warning` of `@libredb/provider-sdk/calls` | leaves with the legacy class |
-| `src/lib/types.ts` | `SSLConfig` | the open context's `tls` (C-109) | leaves with the legacy class |
-| `src/lib/types.ts` | `SSLMode` | the open context's `tls` (C-109) | leaves with the legacy class |
+| `src/lib/provider-host/legacy-adapter/open.ts` | 41 provider entry modules, imported dynamically | PR 12 | providers loaded at runtime by the loader |
 
 ## Slices of PR 8
 

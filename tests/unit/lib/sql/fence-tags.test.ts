@@ -33,7 +33,6 @@ describe("fenceTagEngine", () => {
       "cassandra",
       "duckdb",
       "prometheus",
-      "kafka",
       "etcd",
       "neo4j",
       "milvus",
@@ -66,12 +65,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("rabbitread", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
     expect(isQueryFenceTag("rabbitread", BUNDLED_FENCE_TAGS)).toBe(true);
     expect(fenceTagEngine("rabbitmq", BUNDLED_FENCE_TAGS)).toBe("rabbitmq");
-  });
-
-  test("kafkaread names kafka, the agent's name for the only metadata read language Kafka runs", () => {
-    expect(fenceTagEngine("kafkaread", BUNDLED_FENCE_TAGS)).toBe("kafka");
-    expect(isQueryFenceTag("kafkaread", BUNDLED_FENCE_TAGS)).toBe(true);
-    expect(fenceTagEngine("kafka", BUNDLED_FENCE_TAGS)).toBe("kafka");
   });
 
   test("s3api names s3, the agent's name for the only metadata read command language S3 runs", () => {

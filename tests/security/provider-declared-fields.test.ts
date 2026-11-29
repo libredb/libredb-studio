@@ -37,7 +37,7 @@ import {
   TUNNEL_ROUTE,
   type DatabaseType,
 } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { markersReachableFrom } from "../helpers/reachable-markers";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -250,7 +250,7 @@ const REFUSED_SENTENCES: readonly (readonly [DatabaseType, ConnectionField, stri
 
 /** The census record of `type` with `field` set to `value`, or without it when `value` is undefined. */
 function refusedRecord(type: DatabaseType, field: string, value: unknown): DatabaseConnection {
-  const record: Record<string, unknown> = { ...CENSUS_CONNECTION[type] };
+  const record: Record<string, unknown> = { ...censusConnection(type) };
   delete record[field];
   if (value !== undefined) record[field] = value;
   return record as unknown as DatabaseConnection;
@@ -347,7 +347,7 @@ const BLANKS: readonly (readonly [string, unknown])[] = [
 
 /** The census record of the secret's type, its controlling field set (or removed) and the secret set to `value`. */
 function secretRecord(secret: RequiredSecret, value: unknown, selector: "set" | "absent"): DatabaseConnection {
-  const record: Record<string, unknown> = { ...CENSUS_CONNECTION[secret.type] };
+  const record: Record<string, unknown> = { ...censusConnection(secret.type) };
   if (secret.shownWhen !== undefined) {
     if (selector === "set") record[secret.shownWhen.field] = secret.shownWhen.equals;
     else delete record[secret.shownWhen.field];

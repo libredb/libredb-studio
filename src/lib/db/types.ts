@@ -558,12 +558,7 @@ export function offersColumnProfiling(
  * A dialect refuses it through its row's `offersCodeGeneration: false` (`dialect`, from the engine's catalog entry), and
  * a row that says `true` leaves the answer to the language.
  *
- * The `"kafka"` dialect's row refuses it, for the reason PromQL is (#1088): a topic's
- * columns are the fixed shape of a read result, not a record an application stores, and the models
- * written over them reject the rows a read returns, a `Date` for a timestamp that arrives as an ISO
- * string and a record type for a value that arrives as text, base64 or a Confluent schema label.
- *
- * The `"etcd"` dialect's row refuses it too (#1089, section 3.3): a key-prefix group's columns are
+ * The `"etcd"` dialect's row refuses it (#1089, section 3.3): a key-prefix group's columns are
  * the fixed shape of a `get` row, and a model written over them is not a record an application stores in
  * a key-value store.
  *
@@ -1059,12 +1054,13 @@ export interface ProviderCapabilities {
    * `queryLanguage: "json"` while speaking neither MongoDB JSON nor SQL, and
    * silently got MongoDB commands its own driver rejected (#427).
    *
-   * `"kafka"` is the Kafka provider's (#1088): its editor text is JSON, a read request of this
+   * Kafka's member (#1088) was the first: its editor text is JSON, a read request of that
    * product's own schema, so it declares `"json"` with this dialect rather than a language of its
    * own. A reader keyed on `"json"` alone treats that text as MongoDB, which is the #427 class, so
-   * the member lands with an explicit arm in every reader of either field, or with a test pinning
-   * that the branch it falls into is right for Kafka. Widening this published union breaks a
-   * consumer's exhaustive switch over it, which ships with a release note, as `queryLanguage`'s did.
+   * a member lands with an explicit arm in every reader of either field, or with a test pinning
+   * that the branch it falls into is right for its engine. Widening this published union breaks a
+   * consumer's exhaustive switch over it, which ships with a release note, as `queryLanguage`'s did, so the
+   * member of an engine a provider package now serves stays in it until the one release.
    *
    * `"etcd"` is the etcd provider's (#1089): its editor text is a subset of etcdctl's command line,
    * read by the provider's own parser. It landed the way Kafka's did: an explicit arm in every reader

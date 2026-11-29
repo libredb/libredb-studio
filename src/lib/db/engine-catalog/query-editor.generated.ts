@@ -21,31 +21,6 @@ export const BUNDLED_QUERY_DIALECTS = Object.freeze({
     historyMask: null,
     generators: null,
   }),
-  kafka: Object.freeze({
-    tabType: "kafka",
-    offersColumnProfiling: false,
-    offersCodeGeneration: false,
-    offersCountQuery: false,
-    offersSqlExport: true,
-    historyMask: null,
-    generators: Object.freeze({
-      table: Object.freeze({
-        objectMember: "topic",
-        members: Object.freeze([
-          Object.freeze({ name: "from", value: "latest" }),
-          Object.freeze({ name: "limit", value: 50 }),
-        ] as const),
-      }),
-      select: Object.freeze({
-        objectMember: "topic",
-        members: Object.freeze([
-          Object.freeze({ name: "partition", value: 0 }),
-          Object.freeze({ name: "from", value: "earliest" }),
-          Object.freeze({ name: "limit", value: 50 }),
-        ] as const),
-      }),
-    }),
-  }),
   kubectl: Object.freeze({
     tabType: "kubectl",
     offersColumnProfiling: false,
@@ -207,7 +182,6 @@ export const BUNDLED_DIALECT_EDITORS = Object.freeze({
   etcd: Object.freeze({ monacoId: "etcd" }),
   firestore: Object.freeze({ monacoId: "firestore" }),
   influxql: Object.freeze({ monacoId: "influxql" }),
-  kafka: Object.freeze({ monacoId: "json" }),
   kubectl: Object.freeze({ monacoId: "kubectl" }),
   libredb: Object.freeze({ monacoId: "libredb" }),
   milvus: Object.freeze({ monacoId: "milvus" }),

@@ -36,7 +36,9 @@ import { AGENT_PRINCIPAL_STATEMENTS } from "@/lib/db/providers/sql/oracle/agent-
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import type { DatabaseType } from "@/lib/types";
 import { legacyRegisterEngines } from "../helpers/legacy-register";
-import { publishedExternalEngines } from "../helpers/published-engines";
+import { publishedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { publishedExternalEngines, publishedPackageAgentLanguages } from "../helpers/published-engines";
 import { AGENT_LANGUAGE_COPY, AGENT_WORKFLOW_VARIANTS } from "../helpers/bundled-agent-registry";
 
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -204,10 +206,13 @@ describe("the panel's documentation describes the rail in the words it renders",
     // connection was refused for the connection itself. The engine is labelled the way the guide names one, so the arm
     // that names it renders the guide's own placeholder.
     const label = "`<engine>`";
-    const engines = SHIPPED_DATABASE_TYPES;
+    // Every published engine, read in the published catalog: the bundled engines and the listed packages' engines.
+    const catalog = publishedClientCatalog();
+    // A published engine's id is a member of the published `DatabaseType` union, a packaged engine's included.
+    const engines = catalog.engines.map(({ id }) => id as DatabaseType);
     const postures = [
       agentPosture({
-        catalog: bundledClientCatalog(),
+        catalog,
         mode: "planning",
         engine: null,
         engineLabel: label,
@@ -215,7 +220,7 @@ describe("the panel's documentation describes the rail in the words it renders",
       }),
       ...engines.map((engine) =>
         agentPosture({
-          catalog: bundledClientCatalog(),
+          catalog,
           mode: "planning",
           engine,
           engineLabel: label,
@@ -223,20 +228,18 @@ describe("the panel's documentation describes the rail in the words it renders",
         }),
       ),
       agentPosture({
-        catalog: bundledClientCatalog(),
+        catalog,
         mode: "agent",
         engine: null,
         engineLabel: label,
         handover: false,
       }),
       ...engines.flatMap((engine) =>
-        [false, true].map((handover) =>
-          agentPosture({ catalog: bundledClientCatalog(), mode: "agent", engine, engineLabel: label, handover }),
-        ),
+        [false, true].map((handover) => agentPosture({ catalog, mode: "agent", engine, engineLabel: label, handover })),
       ),
       ...engines.map((engine) =>
         agentPosture({
-          catalog: bundledClientCatalog(),
+          catalog,
           mode: "agent",
           engine,
           engineLabel: label,
@@ -457,7 +460,6 @@ const READ_ONLY_PROVIDER_FILES: Readonly<Record<string, string>> = {
   etcd: "src/lib/db/providers/keyvalue/etcd/index.ts",
   oxia: "src/lib/db/providers/keyvalue/oxia/index.ts",
   rabbitmq: "src/lib/db/providers/stream/rabbitmq/index.ts",
-  kafka: "src/lib/db/providers/stream/kafka/index.ts",
   s3: "src/lib/db/providers/objectstore/s3/index.ts",
   firestore: "src/lib/db/providers/document/firestore/index.ts",
   snmp: "src/lib/db/providers/network/snmp/index.ts",
@@ -566,14 +568,20 @@ const rancherSubmittedCopy = (): string => {
 
 describe("every agent-mode engine sentence is the one engine list (#246)", () => {
   /**
-   * The engines whose legacy rows grant agent execution are the list, and every sentence that names the engines agent mode and
+   * The published engines granted agent execution are the list, a legacy row's grant or a listed provider package's
+   * register row's, read from the published catalog, and every sentence that names the engines agent mode and
    * run_read_query execute on is derived from it. These three said PostgreSQL and SQLite long after
    * DuckDB and SQL Server joined, which no test could see. Every line break is joined away first,
    * with the comment marker that continues it, if any, and the indentation around it, so a
    * sentence may wrap where the file wraps: in a docblock, in a # comment, or in a block comment
    * whose lines carry no marker at all.
    */
-  const list = namedList(AGENT_EXECUTION.map((type) => getDBConfig(type).label));
+  const list = namedList(
+    [...publishedServerCatalog().engines.values()]
+      .filter((engine) => engine.grants.agentExecution)
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+      .map((engine) => engine.displayName),
+  );
   const prose = (relative: string) => read(relative).replace(/\n[ \t]*(?:\*|\/\/|#)?[ \t]*/g, " ");
 
   test("the derived list is today's thirty-nine engines", () => {
@@ -727,7 +735,15 @@ describe("docs/AGENT.md states agent execution on Kubernetes as the code decides
   });
 
   test("the descriptor table holds every registered descriptor, each row as the registry declares it", () => {
-    const registry = createCanonicalOperationRegistry();
+    // The published catalog installed, so the registry composes the read of each listed package's declared language.
+    installServerCatalog(publishedServerCatalog());
+    const registry = (() => {
+      try {
+        return createCanonicalOperationRegistry();
+      } finally {
+        forgetServerCatalog();
+      }
+    })();
     const header = "| Descriptor | Risk class | Access level | Cost | Audit action | Reached by |";
     const table = AGENT_DOC.split(header)[1]?.split(/\n\n/)[0] ?? "";
     const rows = table
@@ -888,7 +904,8 @@ describe("docs/AGENT.md names every language-pack resolver in its Language packs
   // Derived from the record that is total over AgentStatementLanguageId, so a language's first-member change cannot
   // land without moving this sentence.
   test("its opening sentence counts and names every statement language", () => {
-    const ids = Object.keys(AGENT_LANGUAGE_COPY);
+    // The bundled languages, then each one a listed provider package states, which a shipped Studio serves.
+    const ids = [...Object.keys(AGENT_LANGUAGE_COPY), ...publishedPackageAgentLanguages()];
     const COUNT_WORDS = [
       "zero",
       "one",

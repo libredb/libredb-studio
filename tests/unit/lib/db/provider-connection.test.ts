@@ -22,7 +22,7 @@ import {
   type WithTunnelFarEnd,
   type WithTunnelRoute,
 } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 
 const TUNNEL_MARKER_ONE = "not-a-real-tunnel-marker-7f3a";
 const TUNNEL_MARKER_TWO = "not-a-real-tunnel-marker-91c2";
@@ -327,7 +327,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     },
   );
   test("hands a provider only its engine's received fields and core's markers", () => {
-    for (const type of ["postgres", "kafka", "opcua", "sqlite"] as const) {
+    for (const type of ["postgres", "opcua", "sqlite"] as const) {
       const given: Record<string | symbol, unknown> = {
         ...CENSUS_CONNECTION[type],
         agentUser: "agent_ro",
@@ -414,7 +414,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     "the seal framed on the provider's copy equals the one framed on providerConnection of the record, for a %s record with %s, which its engine does not receive",
     async (type: DatabaseType, field) => {
       expect(providerFields(type)).not.toContain(field);
-      const given = { ...CENSUS_CONNECTION[type], [field]: "elsewhere" } as DatabaseConnection;
+      const given = { ...censusConnection(type), [field]: "elsewhere" } as DatabaseConnection;
       const provider = await createDatabaseProvider(given);
       expect(await connectionFingerprint(provider.config)).toBe(await connectionFingerprint(providerConnection(given)));
       // The field is framed by the seal, so a frame of the record itself would differ from the provider's.

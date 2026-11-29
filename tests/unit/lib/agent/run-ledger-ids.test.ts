@@ -16,6 +16,7 @@ import { serverCatalogInstalled } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "../../../helpers/declared-agent-language";
+import { publishedPackageAgentLanguages } from "../../../helpers/published-engines";
 import {
   admittedFor,
   admittedManifest,
@@ -25,8 +26,11 @@ import {
   withLoosestClaims,
   withStatementLanguageData,
 } from "../../../helpers/package-catalog";
-import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
-import { BUNDLED_CLIENT_PACKS, workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import {
+  BUNDLED_CLIENT_PACKS,
+  DECLARED_AGENT_LANGUAGES,
+  workflowAvailability,
+} from "../../../helpers/bundled-agent-registry";
 
 /**
  * A run header persists three ids this build resolves (FND-1): the statement language the run is written in, the
@@ -66,7 +70,7 @@ const LIVE_MODULE_LANGUAGES: Readonly<Record<AgentModuleLanguageId, true>> = {
 /** Every language this build holds: the module languages, then each one a shipped declaration states as data. */
 const LIVE_LANGUAGES: Readonly<Record<string, true>> = {
   ...LIVE_MODULE_LANGUAGES,
-  [shippedDeclaredLanguage("kafkaread")]: true,
+  ...Object.fromEntries(DECLARED_AGENT_LANGUAGES.map(({ id }) => [id, true])),
 };
 
 /** The verifiers a run can still be judged by: every id with a rule. */
@@ -422,7 +426,7 @@ describe("runHeaderRefusal", () => {
 
   test("an agent-mode operations header on an engine that offers a reading is read", () => {
     expect(
-      runHeaderRefusal({ ...AGENT, statementLanguage: "kafkaread", workflowType: "operations", engine: "kafka" }),
+      runHeaderRefusal({ ...AGENT, statementLanguage: "rabbitread", workflowType: "operations", engine: "rabbitmq" }),
     ).toBeNull();
   });
 
@@ -448,8 +452,12 @@ describe("the ids a run header can carry", () => {
   });
 
   test("every persisted statement language is live or retired", () => {
+    // Live is bundled, or stated by a package Studio ships in its bundled providers directory, which the server
+    // composes when it admits the package.
+    const published = publishedPackageAgentLanguages();
     const lost = PERSISTED_STATEMENT_LANGUAGES.filter(
-      (id) => !Object.hasOwn(BUNDLED_CLIENT_PACKS, id) && !RETIRED_STATEMENT_LANGUAGES.has(id),
+      (id) =>
+        !Object.hasOwn(BUNDLED_CLIENT_PACKS, id) && !published.includes(id) && !RETIRED_STATEMENT_LANGUAGES.has(id),
     );
     // A language whose pack is removed keeps its id in RETIRED_STATEMENT_LANGUAGES, so its ledgers are named as retired.
     expect(lost).toEqual([]);
@@ -480,8 +488,12 @@ describe("the ids a run header can carry", () => {
   });
 
   test("every persisted agent-mode pair is still read by the header check", () => {
+    // A pair whose language a bundled package states is read once the server admits that package, so the header check
+    // of this process, which admits none, is asked only of the bundled languages' pairs.
+    const published = publishedPackageAgentLanguages();
     const lost = PERSISTED_AGENT_PAIRS.filter(
       ([language, workflow]) =>
+        !published.includes(language) &&
         runHeaderRefusal({
           mode: "agent",
           ...(language === "sql" ? {} : { statementLanguage: language }),

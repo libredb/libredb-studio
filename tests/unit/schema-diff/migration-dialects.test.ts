@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
@@ -13,7 +14,7 @@ function diff(table: Partial<TableDiff>): SchemaDiff {
 
 // Every canonical id must declare its ADD/DROP grammar; a future provider cannot
 // silently inherit PostgreSQL's statements. Null means there is no table DDL.
-const COLUMN_GRAMMAR: Record<DatabaseType, [string, string] | null> = {
+const COLUMN_GRAMMAR: Record<BundledEngineId, [string, string] | null> = {
   postgres: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
   mysql: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
   mssql: ["ADD [extra] integer;", "DROP COLUMN [old];"],
@@ -36,7 +37,6 @@ const COLUMN_GRAMMAR: Record<DatabaseType, [string, string] | null> = {
   redis: null,
   libredb: null,
   prometheus: null,
-  kafka: null,
   etcd: null,
   neo4j: null,
   milvus: null,

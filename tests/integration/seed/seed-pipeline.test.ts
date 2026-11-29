@@ -13,6 +13,7 @@ import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetPlaintextWarnings } from "@/lib/seed/credential-resolver";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
+import { admittedFor, admittedManifest, withSaslMechanismField } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
@@ -32,8 +33,6 @@ describe("seed pipeline integration", () => {
     delete process.env.TEST_REDIS_PASSWORD;
     delete process.env.SEED_CACHE_TTL_MS;
     delete process.env.GOOD_PASSWORD;
-    delete process.env.TEST_KAFKA_PASSWORD;
-    delete process.env.TEST_KAFKA_MECHANISM;
     delete process.env.TEST_READ_ONLY;
   });
 
@@ -116,32 +115,6 @@ describe("seed pipeline integration", () => {
     expect(redis?.environment).toBe("production");
   });
 
-  it("a seeded Kafka connection's SASL mechanism reaches the listed connection", async () => {
-    // Both halves of the round trip fail silently: zod strips a key the schema does not declare,
-    // and the filter is a hand-written field list. The listed connection is where both show.
-    process.env.SEED_CONFIG_PATH = path.join(FIXTURES, "kafka-config.yaml");
-    process.env.TEST_KAFKA_PASSWORD = "kafka-secret";
-
-    const conns = await getManagedConnections(["admin"]);
-    expect(conns).toHaveLength(1);
-    expect(conns[0].type).toBe("kafka");
-    expect(conns[0].saslMechanism).toBe("SCRAM-SHA-512");
-    // The control: the credential beside it is resolved from the environment as before.
-    expect(conns[0].password).toBe("kafka-secret");
-  });
-
-  it("a seeded mechanism written as an environment reference refuses the file, naming the file and the field", async () => {
-    // A mechanism names no credential and no address, so no reference is resolved in it, and the
-    // file is validated before anything is resolved: the refusal names the field.
-    const file = path.join(FIXTURES, "kafka-mechanism-reference.yaml");
-    process.env.SEED_CONFIG_PATH = file;
-    process.env.TEST_KAFKA_MECHANISM = "SCRAM-SHA-512";
-    process.env.TEST_KAFKA_PASSWORD = "kafka-secret";
-
-    const error = (await getManagedConnections(["admin"]).catch((thrown: unknown) => thrown)) as Error;
-    expect(error.message).toStartWith(`Invalid seed config at ${file}: connections.0.saslMechanism: `);
-  });
-
   it("a seeded read-only mode written as an environment reference refuses the file, naming the file and the field", async () => {
     // The mode names no credential and no address, so no reference is resolved in it (#1089), and the
     // file is validated before anything is resolved: the refusal names the field.
@@ -160,6 +133,103 @@ describe("seed pipeline integration", () => {
     await expect(getManagedConnections(["admin"])).rejects.toThrow(
       `Invalid seed config at ${file}: defaults.readOnly: readOnly is set per connection and never in defaults: add readOnly: true to each seed connection that must refuse writes`,
     );
+  });
+});
+
+/**
+ * Core's SASL mechanism field on a seeded connection whose engine declares it: a planted package engine (neutral ids of
+ * tests/helpers/package-catalog.ts) served by a catalog composed in memory, and a seed file written at run time into a
+ * scratch directory, both forgotten after.
+ */
+describe("the SASL mechanism of a seeded connection whose engine declares the field", () => {
+  const ENGINE = "acmeseedsasl";
+  const variable = `ACME_SASL_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+  const password = randomUUID();
+  const directory = scratchDirectory("studio-seed-pipeline-sasl-");
+
+  /** The seed file holding one connection of {@link ENGINE} with `saslMechanism` as written, its path. */
+  const seedFile = (saslMechanism: string): string => {
+    const file = path.join(directory, `seed-${randomUUID()}.json`);
+    writeFileSync(
+      file,
+      JSON.stringify({
+        version: "1",
+        connections: [
+          {
+            id: "events",
+            name: "Events",
+            type: ENGINE,
+            host: "broker.internal",
+            port: 9092,
+            user: "reader",
+            password: `\${${variable}}`,
+            saslMechanism,
+            ssl: { mode: "verify-full" },
+            roles: ["*"],
+          },
+        ],
+      }),
+    );
+    return file;
+  };
+
+  beforeAll(() => {
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor(
+            "acme-seed-sasl",
+            admittedManifest(ENGINE, (engine) => withSaslMechanismField(engine)),
+          ),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+  });
+
+  beforeEach(() => {
+    process.env[variable] = password;
+    resetCache();
+  });
+
+  afterEach(() => {
+    delete process.env[variable];
+    delete process.env.SEED_CONFIG_PATH;
+  });
+
+  afterAll(() => {
+    forgetServerCatalog();
+    resetCache();
+    removeScratch(directory);
+  });
+
+  it("a seeded connection's SASL mechanism reaches the listed connection", async () => {
+    // Both halves of the round trip fail silently: zod strips a key the schema does not declare,
+    // and the filter is a hand-written field list. The listed connection is where both show.
+    process.env.SEED_CONFIG_PATH = seedFile("SCRAM-SHA-512");
+
+    const conns = await getManagedConnections(["admin"]);
+    expect(conns).toHaveLength(1);
+    expect(conns[0].type).toBe(ENGINE as never);
+    expect(conns[0].saslMechanism).toBe("SCRAM-SHA-512");
+    // The control: the credential beside it is resolved from the environment as before.
+    expect(conns[0].password).toBe(password);
+  });
+
+  it("a seeded mechanism written as an environment reference refuses the file, naming the file and the field", async () => {
+    // A mechanism names no credential and no address, so no reference is resolved in it, and the
+    // file is validated before anything is resolved: the refusal names the field.
+    const mechanismVariable = `ACME_MECHANISM_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+    const file = seedFile(`\${${mechanismVariable}}`);
+    process.env.SEED_CONFIG_PATH = file;
+    process.env[mechanismVariable] = "SCRAM-SHA-512";
+    try {
+      const error = (await getManagedConnections(["admin"]).catch((thrown: unknown) => thrown)) as Error;
+      expect(error.message).toStartWith(`Invalid seed config at ${file}: connections.0.saslMechanism: `);
+    } finally {
+      delete process.env[mechanismVariable];
+    }
   });
 });
 

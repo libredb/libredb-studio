@@ -44,7 +44,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { workspacePackageManifests } from "./workspace-packages.mjs";
+import { providerPackageDirectories, workspacePackageManifests } from "./workspace-packages.mjs";
 
 /** The entries whose closures are loaded: the package root and the providers entry, in both formats. */
 const ENTRIES = ["index.mjs", "index.js", "providers.mjs", "providers.js"];
@@ -176,12 +176,15 @@ export function undeclaredSpecifiers(distDir, manifest) {
 
 /**
  * The failures of the two workspace rules, one sentence each: the packed manifest names no workspace package where a
- * consumer's install reads it, and a workspace package's dependencies are the library's own.
+ * consumer's install reads it, and a workspace package's dependencies are the library's own. The second rule passes
+ * over the provider packages (`providers`): the library build bundles no provider package's source, since nothing
+ * under src/ imports one, and a provider package ships as its own packed artifact with its driver inside.
  * @param {Record<string, Record<string, string> | undefined>} manifest the packed (or root) package.json
  * @param {{ directory: string, manifest: Record<string, any> }[]} packages from workspacePackageManifests
+ * @param {readonly string[]} providers the provider package directories, from providerPackageDirectories
  * @returns {string[]}
  */
-export function workspaceDependencyFailures(manifest, packages) {
+export function workspaceDependencyFailures(manifest, packages, providers) {
   const names = new Set(packages.map((entry) => entry.manifest.name));
   const failures = [];
   for (const field of PUBLISHED_DEPENDENCY_FIELDS) {
@@ -196,7 +199,9 @@ export function workspaceDependencyFailures(manifest, packages) {
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.peerDependencies ?? {}),
   ]);
+  const providerDirectories = new Set(providers);
   for (const { directory, manifest: packageManifest } of packages) {
+    if (providerDirectories.has(directory)) continue;
     const required = [
       ...Object.keys(packageManifest.dependencies ?? {}),
       ...Object.keys(packageManifest.peerDependencies ?? {}),
@@ -370,7 +375,11 @@ function check(root, temp) {
     return missing.map((entry) => `dist/${entry} is not in the packed package, so its closure cannot load.`);
   }
 
-  const failures = workspaceDependencyFailures(manifest, workspacePackageManifests(root));
+  const failures = workspaceDependencyFailures(
+    manifest,
+    workspacePackageManifests(root),
+    providerPackageDirectories(root),
+  );
   const scan = undeclaredSpecifiers(path.join(packageDir, "dist"), manifest);
   failures.push(...scan.failures);
   linkDeclaredDependencies(manifest, path.join(root, "node_modules"), path.join(temp, "node_modules"));

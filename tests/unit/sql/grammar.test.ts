@@ -1,4 +1,5 @@
 import { describe, test, expect } from "bun:test";
+import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
 import {
   type BlockCommentGrammar,
@@ -381,7 +382,7 @@ describe("hashRunIsAmbiguous", () => {
  * compatibility grammar and was silently declared to write SQL, and nothing failed.
  * Deciding is mandatory; deciding "leave it at the default" is a fine decision.
  */
-const GRAMMAR_COVERAGE: Record<DatabaseType, "established" | "default"> = {
+const GRAMMAR_COVERAGE: Record<BundledEngineId, "established" | "default"> = {
   postgres: "established",
   mysql: "established",
   sqlite: "established",
@@ -434,8 +435,6 @@ const GRAMMAR_COVERAGE: Record<DatabaseType, "established" | "default"> = {
   redis: "default",
   // PromQL, not SQL (#1085): no SQL grammar is established for it, and none is read.
   prometheus: "default",
-  // A JSON read request, not SQL (#1088): no SQL grammar is established for it, and none is read.
-  kafka: "default",
   // An etcdctl command, not SQL (#1089): no SQL grammar is established for it, and none is read.
   etcd: "default",
   // Cypher, not SQL: the graph lexer reads it, so no SQL grammar is established for it, and none is read.
@@ -763,7 +762,7 @@ describe("every database type has a recorded grammar decision", () => {
   });
 });
 
-const SQL_TEXT_COVERAGE: Record<DatabaseType, boolean> = {
+const SQL_TEXT_COVERAGE: Record<BundledEngineId, boolean> = {
   postgres: true,
   mysql: true,
   sqlite: true,
@@ -802,9 +801,6 @@ const SQL_TEXT_COVERAGE: Record<DatabaseType, boolean> = {
   // A PromQL expression is not SQL text: its strings escape with a backslash, which a SQL span
   // reader cannot follow (#1085).
   prometheus: false,
-  // A Kafka read request is one JSON object, not SQL text: its strings escape with a backslash,
-  // which a SQL span reader cannot follow either (#1088).
-  kafka: false,
   // An etcdctl command line is not SQL text: `commands.ts` reads its words by the shell's rules and a txn
   // body by etcdctl's, neither of which a SQL span reader follows (#1089).
   etcd: false,

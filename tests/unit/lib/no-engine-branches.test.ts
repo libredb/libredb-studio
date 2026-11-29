@@ -266,7 +266,7 @@ export const REGISTRIES: readonly Listed[] = [
   {
     path: "src/lib/provider-host/legacy-adapter/open.ts",
     declaration: "openLegacyEngine",
-    count: 43,
+    count: 42,
     reason: "the legacy adapter's composition root, which maps each legacy type id to its provider class",
   },
   {
