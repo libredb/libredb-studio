@@ -746,6 +746,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "a refused package's name, the identifier the providers lock and admission record it by (C-96), never an error's name",
   [`${providerHost("boot.ts")}: logRefusal: logger.error(cause)`]: PACKAGE_IMPORT_FAILURE,
   [`${providerHost("boot.ts")}: logLateSettle: logger.error(settle.cause)`]: PACKAGE_IMPORT_FAILURE,
+  [`${providerHost("boot.ts")}: withManifestGrants: error.message`]:
+    "the grant register's refusal of a bundled manifest's grant, Studio's lines naming each rule and pointer and no value, read before any connection exists",
 };
 
 /**
