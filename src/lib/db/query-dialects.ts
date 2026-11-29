@@ -14,9 +14,12 @@ import type { QueryTab } from "@/lib/types";
  * declarations state (docs/providers/CONTRACT.md, clause M-77), and one in the query generators' `DIALECT_GENERATORS`,
  * composed from the row's request templates where it states them (clause M-50) and from Studio's own generator
  * functions otherwise, and each is a `Record` over the dialects or tab types the bundled declarations state, the keys of
- * the generated records, so a bundled dialect does not compile until all three exist. The generated records carry no annotation and keep each value's literal type, so the type of
- * `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them. `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed
- * list with its owner.
+ * the generated records. The first two are the generated records themselves, so a bundled dialect has both by
+ * construction; a bundled dialect whose row states no request templates does not compile until Studio holds its
+ * generator functions, by the `satisfies` on `DIALECT_GENERATOR_FUNCTIONS`. The generated records carry no annotation
+ * and keep each value's literal type, so the type of `QUERY_DIALECTS` and `DIALECT_EDITORS` holds them.
+ * `tests/unit/lib/dialect-reader-allowlist.test.ts` holds every other reader of the two fields to a closed list with
+ * its owner.
  *
  * Pure and browser-safe: the editor and the server routes read it; the row menus, the result export and the query
  * generators read a dialect's row from the engine's catalog entry instead (`DialectOffers` in src/lib/db/types.ts,

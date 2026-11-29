@@ -9,13 +9,13 @@ import { BUNDLED_DIALECT_EDITORS } from "@/lib/db/engine-catalog/query-editor.ge
  * resolves its language from this record without the connection's capabilities. It therefore holds the tab types
  * no dialect declares too (`sql`, `mongodb`, `promql`), beside the dialects' (`src/lib/db/query-dialects.ts`).
  */
-/** A tab type the bundled engine declarations state: a key of the generated query editor module's tab type record. */
-export type BundledTabType = keyof typeof BUNDLED_DIALECT_EDITORS;
-
 export interface DialectEditor {
   /** The Monaco language id a tab of this type renders in, a key of the editor language registry. */
   readonly monacoId: EditorLanguage;
 }
+
+/** A tab type the bundled engine declarations state: a key of the generated query editor module's tab type record. */
+export type BundledTabType = keyof typeof BUNDLED_DIALECT_EDITORS;
 
 /**
  * Every tab type's language, as `editorLanguageForTabType` and `QueryEditor` read it: the Monaco language each engine
@@ -23,8 +23,8 @@ export interface DialectEditor {
  * declarations into the generated query editor module (docs/providers/CONTRACT.md, clause M-77), which holds every
  * declaration of one tab type to one language. Tab types that render in one language share its formatter, since the
  * formatter is the language's. Each engine's reasons for its tab type's language are in its provider document. The
- * generated record carries no annotation and keeps each value's literal type, so this record's type holds it: a tab
- * type with no row, or a Monaco id the editor language registry holds no code for, fails the typecheck here. It is
- * keyed by the tab types the bundled declarations state, the generated record's own keys.
+ * generated record carries no annotation and keeps each value's literal type, so this record's type holds it: a Monaco
+ * id the editor language registry holds no code for fails the typecheck here. It is keyed by the tab types the bundled
+ * declarations state, the generated record's own keys, so every one of them has a row by construction.
  */
 export const DIALECT_EDITORS: Readonly<Record<BundledTabType, DialectEditor>> = BUNDLED_DIALECT_EDITORS;

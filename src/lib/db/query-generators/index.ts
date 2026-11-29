@@ -59,9 +59,9 @@ type TemplateDialect = {
 
 /**
  * Studio's own generator functions for every dialect whose row states no request templates, each declared beside its
- * provider. Typed over exactly those dialects, so a dialect added to the union does not compile until its row states
- * templates or this table holds its functions, and a function row for a dialect whose row states templates does not
- * compile either.
+ * provider. Typed over exactly those dialects, so a dialect a bundled declaration adds does not compile until its row
+ * states templates or this table holds its functions, and a function row for a dialect whose row states templates does
+ * not compile either.
  */
 const DIALECT_GENERATOR_FUNCTIONS = Object.freeze({
   libredb: LIBREDB_GENERATORS,
