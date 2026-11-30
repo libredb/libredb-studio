@@ -621,7 +621,7 @@ then one `listObjects` per container-and-kind pair the count did not answer zero
 bound of 1,000. So the budget charge is a charge for the READING and not a measure of the traffic, and
 an engine with many containers pays for the reading in latency rather than in budget.
 The audit stream carries the one call.
-Every read of the walk is a host core tree call under one deadline, the time this call was granted, which bounds the whole walk ([`docs/providers/CONTRACT.md`](./providers/CONTRACT.md), clause C-80).
+Every read of the walk is a host core tree call under one deadline, the time this call was granted, which bounds the whole walk (the provider contract, clause C-80, parked outside the repository during the provider plugins program).
 
 **IT CARRIES COLUMNS TOO, and the join is gone.** This used to be an identity read with no columns,
 joined afterwards to a second, FLAT reading that had them: the key was every suffix of the object's
@@ -858,7 +858,7 @@ Three consequences worth stating plainly, because each is easy to assume the oth
    because SQLite resolves table names at prepare time). On the other forty-one it is **one**, the
    single `db.schema.read` call, except on SQL Server and libSQL, whose overlays supply `statistics` without a `catalogCapture`.
    SQL Server adds one statistics read and libSQL two, its `sqlite_stat1` availability probe first, each audited as a `db.schema.read` too and sent only after the statement guard admits it as `sql.query.read`'s input contract would; a statement it refuses is audited as an input denial and never sent.
-   An admitted statement is sent through the host core's console execute, on a session that hands the provider's plain `query` the statement exactly as composed, with no page bound appended, under the time its call was granted ([`docs/providers/CONTRACT.md`](./providers/CONTRACT.md), clause C-80), and its rows are held to the run's row budget and to its byte budget by each row's UTF-8 JSON bytes summed.
+   An admitted statement is sent through the host core's console execute, on a session that hands the provider's plain `query` the statement exactly as composed, with no page bound appended, under the time its call was granted (the provider contract, clause C-80, parked outside the repository during the provider plugins program), and its rows are held to the run's row budget and to its byte budget by each row's UTF-8 JSON bytes summed.
    The other thirty-nine hold no statistics this run knows how to read.
    Since #789 an engine that declares object kinds costs **one more**, the
    object-surface reading above; an engine that declares none is charged nothing extra, because a read
