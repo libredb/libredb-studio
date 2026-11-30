@@ -365,8 +365,9 @@ export interface ConnectionFormEntry {
 export type ConnectionForms = Readonly<Record<string, ConnectionFormEntry>>;
 
 /**
- * One engine's connection string: the scheme shown for it, and the names of its URL TLS reader, its paste reader with
- * its catch-all flag and formats, and its seed check, each as the declaration states it, a function as its name.
+ * One engine's connection string: the scheme shown for it, and the names of its URL TLS reader, its paste (a named
+ * reader or a URL form) with its catch-all flag and formats, and its seed check, each as the declaration states it, a
+ * function as its name.
  */
 export interface ConnectionStringEntry {
   readonly scheme: ConnectionStringOffer["scheme"];

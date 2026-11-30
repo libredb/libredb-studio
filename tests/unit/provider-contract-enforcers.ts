@@ -483,6 +483,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/components/ConnectionSignature.test.tsx": [
         "shows one scheme per engine that has one",
+        "every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's shown scheme that its URL form does not list is refused as scheme-outside-url-form",
       ],
     },
     schema: ["/$defs/connectionStringOffer/properties/scheme"],
@@ -491,6 +495,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a paste reader named in another form is one no-variant refusal",
+        "a paste states a reader or a URL form, and a URL form's scheme is one of its formats",
         "a paste with no format is refused as too-few, and one naming a format twice as duplicate",
         "a paste format longer than 128 characters is refused as out-of-range",
         "a paste without its catch-all flag is refused as missing-key",
@@ -517,6 +522,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a catch-all row comes after every row that claims its own spellings",
         "each declared overlap names two rows in the order, the first walked first, and its text is claimed by both",
         "every pasted fixture has one claimant or a declared pair, and the first is the engine it parsed as",
+      ],
+      "tests/unit/db/connection-string/declared-url-form.test.ts": [
+        "a form with three schemes reads each with its own default port and TLS word, and a catch-all form is offered a paste after every other reader",
+        "the served walk over the bundled catalog is the bundled rows, reader for reader, in their order",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "core's paste order walks exactly the engines whose declaration names a paste reader, every catch-all after the rest",
@@ -1556,6 +1565,43 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/agentWalkScope"],
+  },
+  "M-95": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a paste's URL form is one to eight schemes, each a lower-case scheme, a port from 1 to 65535 and a TLS mode or null, with a parameter name or null",
+        "a paste states a reader or a URL form, and a URL form's scheme is one of its formats",
+        "a URL form listing a scheme twice, in one form or in two engines of one manifest, is refused as url-form-scheme-duplicate at the later scheme",
+        "a URL form on an engine that lacks a field it fills is refused as url-form-field-undeclared",
+        "a URL form's TLS mode the engine does not list is refused as url-form-tls-mode-unlisted",
+        "a URL TLS reader beside a URL form is refused as url-tls-with-url-form",
+      ],
+      "tests/unit/db/connection-string/declared-url-form.test.ts": [
+        "a package engine's declared URL form fills the form: the default port, the secret from its query parameter or the URL's password, and the fixed TLS mode",
+        "a form with three schemes reads each with its own default port and TLS word, and a catch-all form is offered a paste after every other reader",
+        "a form reads the user and the path only where it says so, and never decodes a part it does not read",
+        "a declared form claims only its own schemes, and a text that is no URL parses to null",
+        "a package engine whose paste names a reader gets no row",
+      ],
+      "tests/unit/db/connection-string/compose.test.ts": [
+        "a declaration stating a URL form composes Studio's reader over it and binds no function",
+      ],
+      "tests/unit/db/connection-string/paste.test.ts": [
+        "a served engine whose paste states a URL form names its formats, in the picker's order",
+      ],
+      "tests/hooks/use-connection-form.test.ts": [
+        "a paste a package engine's declared form claims is read in the browser and sent nowhere",
+      ],
+      "vscode-extension/test/unit/backend/connection-parse.test.ts": [
+        "reads a package engine's declared URL form, and answers the label of its served entry",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a URL form's scheme a bundled paste reader claims, as its own, as an alias or as the catch-all, refuses the package as paste-scheme",
+        "two packages whose URL forms list one scheme are both refused as paste-scheme, whatever the order",
+        "a URL form listing a scheme no reader claims is kept, and a named reader is not read by the rule",
+      ],
+    },
+    schema: ["/$defs/connectionStringUrlForm"],
   },
   "V-1": {
     tests: {
@@ -3613,6 +3659,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a statement language a package's row does not grant, or SQL, is no catalog conflict",
         "a package whose MCP tool name a module tool, a bundled language or another package holds is refused as PROVIDER_CATALOG_CONFLICT",
         "an MCP tool a package's row does not grant, or a language with no MCP tool, is no catalog conflict",
+        "a URL form's scheme a bundled paste reader claims, as its own, as an alias or as the catch-all, refuses the package as paste-scheme",
         "a package record's grants are its register row for its name, version, digest and engine, and the restrictive value of every claim where no row exists",
       ],
       "tests/unit/lib/db/server-catalog-cross-bundle.test.ts": [
