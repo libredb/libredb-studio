@@ -121,7 +121,10 @@ const AGENT_RUNTIME =
 const LIBRARY_ENTRY_POINT =
   "the published library's entry point of the same name calls it for the connection an embedder hands it, after the library's admission of its bundled providers, with no Studio session, listing or review; nothing in the app imports it";
 
-/** The published library's session-backed provider: it opens the one session of a connection an embedder hands it. */
+/**
+ * The published library's session-backed provider: it opens a session of its own, or the factory's cached session, of
+ * a connection an embedder hands it.
+ */
 const LIBRARY_SESSION_BACKED_PROVIDER =
   "the published library's session-backed provider opens the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
 
@@ -296,6 +299,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
       "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+    "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
   },
   openEngineOnce: {
     "src/lib/api/test-connection.ts":
@@ -312,6 +316,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   findCachedEditorEntry: {
     "src/lib/api/editor-provider.ts":
       "cachedEditorConsoleTarget's lookup of an editor entry editorTarget already opened; it opens nothing",
+    "src/lib/provider-host/session-backed-provider.ts":
+      "the cached provider's lookup of the entry its own acquisition answered, by that entry's connection and frame; it opens nothing",
   },
   editorProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,

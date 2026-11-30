@@ -19,8 +19,8 @@
  *   it unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
  *   rejection included.
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
- *   (src/lib/db/factory.ts), but `createDatabaseProvider` for a package's engine, which answers the session-backed
- *   provider (./session-backed-provider). Each first reserves the directory against connection paths, as the server reserves its
+ *   (src/lib/db/factory.ts), but `createDatabaseProvider` and `getOrCreateProvider` for a package's engine, which answer
+ *   the session-backed providers (./session-backed-provider). Each first reserves the directory against connection paths, as the server reserves its
  *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
  *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no
  *   catalog is installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
@@ -28,12 +28,13 @@
  *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
  *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
  *   is known only to that catalog), never mid-admission. After the admission a package's engine is served:
- *   `createDatabaseProvider` reads the engine's record (`servedEngineRecord`, its refusals marked not-sent as the
- *   factory's build marks them) and answers a record that offers a legacy
- *   provider the factory's own provider, and a package's record the session-backed provider, an object of the same
- *   published shape over a session of its own; `withOneShotTunnel` serves any record; and `getOrCreateProvider`, the
- *   factory's cache, answers a package's engine with `PackageEngineUnsupportedError`, since the factory caches no
- *   provider for it.
+ *   `createDatabaseProvider` and `getOrCreateProvider` read the engine's record (`servedEngineRecord`, its refusals
+ *   marked not-sent as the factory's build marks them) and answer a record that offers a legacy provider the factory's
+ *   own provider, and a package's record a session-backed provider, an object of the same published shape:
+ *   `createDatabaseProvider`'s over a session of its own, `getOrCreateProvider`'s over the factory's cached session of
+ *   the connection (`cachedSessionBackedProvider`), which `removeProvider`, `clearProviderCache`,
+ *   `getProviderCacheStats` and the idle sweep act on as on a legacy engine's cached provider; `withOneShotTunnel`
+ *   serves any record.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
  * which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -57,6 +58,7 @@ import {
 } from "@/lib/db/factory";
 import {
   beginServerCatalogBoot,
+  type EngineRecord,
   endServerCatalogBootUnfinished,
   installServerCatalog,
   offersLegacyProvider,
@@ -77,7 +79,7 @@ import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "./boot";
 import { libraryProvidersDirectory } from "./library-providers-directory.cjs";
 import type { LockRefusal } from "./provider-refusals";
 import { reserveBundledProvidersDirectory } from "./providers-dir";
-import { sessionBackedProvider } from "./session-backed-provider";
+import { cachedSessionBackedProvider, sessionBackedProvider } from "./session-backed-provider";
 
 /** The bundled providers directory's lock, refused as a whole: the library's build wrote it, so the install is broken. */
 export class LibraryProvidersLockError extends Error {
@@ -157,6 +159,16 @@ async function admitAndInstall(directory: string): Promise<LibraryAdmissionSumma
   });
 }
 
+/**
+ * The record of `connection`'s engine when a provider package serves it, or null for a record that offers a legacy
+ * provider, which the factory's own entry points serve. The record is read as the factory reads it: a type that names
+ * no engine, or an unavailable one, is refused by name, not-sent, since nothing was sent.
+ */
+async function packageEngineRecord(connection: DatabaseConnection): Promise<EngineRecord | null> {
+  const engine = await buildPhase(async () => servedEngineRecord(connection.type));
+  return offersLegacyProvider(engine, connection) ? null : engine;
+}
+
 /** The library's admission over the bundled providers directory `directory`; see the module's docblock. */
 export function libraryAdmission(directory: string): LibraryAdmission {
   let admission: Promise<LibraryAdmissionSummary> | undefined;
@@ -190,13 +202,10 @@ export function libraryAdmission(directory: string): LibraryAdmission {
       execution: ProviderExecutionContext = {},
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
-      // The engine's record first, as the factory reads it: a type that names no engine, or an unavailable one, is
-      // refused by name, not-sent, since a build sends nothing. A record that offers a legacy provider is the
-      // factory's own; a package's is session-backed.
-      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
-      if (offersLegacyProvider(engine, connection)) {
-        return await factoryCreateDatabaseProvider(connection, options, execution);
-      }
+      // The engine's record first: a record that offers a legacy provider is the factory's own; a package's is
+      // session-backed.
+      const engine = await packageEngineRecord(connection);
+      if (engine === null) return await factoryCreateDatabaseProvider(connection, options, execution);
       return await sessionBackedProvider(connection, engine, execution);
     },
     getOrCreateProvider: async (
@@ -206,7 +215,11 @@ export function libraryAdmission(directory: string): LibraryAdmission {
       wait?: OpenWait,
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
-      return await factoryGetOrCreateProvider(connection, options, execution, wait);
+      // The engine's record first: a record that offers a legacy provider is the factory's own; a package's is
+      // session-backed over the factory's cached session.
+      const engine = await packageEngineRecord(connection);
+      if (engine === null) return await factoryGetOrCreateProvider(connection, options, execution, wait);
+      return await cachedSessionBackedProvider(connection, engine, execution ?? {}, wait);
     },
     withOneShotTunnel: async <T>(
       connection: DatabaseConnection,
@@ -235,7 +248,10 @@ export const admitBundledProviders = LIBRARY_ADMISSION.admitBundledProviders;
  */
 export const createDatabaseProvider = LIBRARY_ADMISSION.createDatabaseProvider;
 
-/** The provider factory's `getOrCreateProvider`, after the library's admission when the type asks for it. */
+/**
+ * The provider factory's `getOrCreateProvider` for a legacy engine and the cached session-backed provider for a
+ * package's engine, after the library's admission when the type asks for it.
+ */
 export const getOrCreateProvider = LIBRARY_ADMISSION.getOrCreateProvider;
 
 /** The provider factory's `withOneShotTunnel`, after the library's admission when the type asks for it. */
