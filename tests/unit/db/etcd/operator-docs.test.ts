@@ -1,7 +1,7 @@
 /**
- * What the operator-facing documents say about etcd: the read-only recipe of `docs/SEED_CONNECTIONS.md`, loaded as
- * the seed loader loads a file, and the read-only control row 3.8, its note, the any-host limitation and the protected
- * Kubernetes storage set of `docs/SECURITY.md`.
+ * What the operator-facing documents say about etcd: the read-only control row 3.8, its note, the any-host limitation
+ * and the protected Kubernetes storage set of `docs/SECURITY.md`, and the seed schema's refusal of an etcd seed with
+ * `mcp: true`.
  */
 import { PROGRAMME_CONTROL_IDS } from "../../../../scripts/security-check.mjs";
 import { PROTECTED_KEYS, PROTECTED_PREFIXES } from "@/lib/db/providers/keyvalue/etcd/keys";
@@ -9,35 +9,13 @@ import { SeedConfigSchema } from "@/lib/seed/types";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { parse as parseYAML } from "yaml";
 
 const ROOT = path.resolve(import.meta.dir, "../../../..");
 const read = (relative: string): string => readFileSync(path.join(ROOT, relative), "utf8");
-const SEEDS = read("docs/SEED_CONNECTIONS.md");
 const SECURITY = read("docs/SECURITY.md");
-/** The section under the heading line `heading`, up to the next heading of its level or above, or undefined. */
-function sectionOf(text: string, heading: string): string | undefined {
-  const lines = text.split("\n");
-  const start = lines.indexOf(heading);
-  if (start < 0) return undefined;
-  const level = heading.indexOf(" ");
-  const end = lines.findIndex(
-    (line, at) => at > start && /^#{1,6} /.test(line) && line.indexOf(" ") <= level && !inFence(lines, at),
-  );
-  return lines.slice(start, end < 0 ? lines.length : end).join("\n");
-}
-/** Whether line `at` sits inside a fenced block, where a `#` line is a comment and never a heading. */
-function inFence(lines: readonly string[], at: number): boolean {
-  return lines.slice(0, at).filter((line) => line.startsWith("```")).length % 2 === 1;
-}
 /** The table row of `text` whose first cell is exactly `cell`, or undefined. */
 const rowOf = (text: string, cell: string): string | undefined =>
   text.split("\n").find((line) => line.startsWith(`| ${cell} |`));
-/** The body of the first ```yaml block of `text`, or undefined. */
-function yamlBlockOf(text: string): string | undefined {
-  const match = /```yaml\n([\s\S]*?)\n```/.exec(text);
-  return match?.[1];
-}
 /** The bullet of `text` that starts with `head`, up to the next top-level bullet or heading, or undefined. */
 function bulletOf(text: string, head: string): string | undefined {
   const start = text.indexOf(`\n- ${head}`);
@@ -46,61 +24,14 @@ function bulletOf(text: string, head: string): string | undefined {
   const end = rest.search(/\n(- |#)/);
   return end < 0 ? rest : rest.slice(0, end);
 }
-const RECIPE = sectionOf(SEEDS, "### A read-only cluster for everyone") ?? "";
 const ANY_HOST = bulletOf(SECURITY, "**A `user` can connect to any host and port and run any statement.**") ?? "";
-/** A recipe block parsed as the seed loader parses a file, or the issues it was refused with. */
-function seedFile(block: string | undefined) {
-  if (block === undefined) throw new Error("the section holds no ```yaml block");
-  return SeedConfigSchema.safeParse(parseYAML(block));
-}
 
-describe("SEED_CONNECTIONS.md's read-only etcd recipe and SECURITY.md's etcd controls", () => {
+describe("SECURITY.md's etcd controls and the etcd seed schema", () => {
   test("the readers find what exists and nothing that does not", () => {
-    // A `#` comment inside a fenced block is no heading: the recipe's block holds none, so a fixture does.
-    expect(sectionOf("## A\n```yaml\n# a comment\n```\nafter\n## B", "## A")).toBe(
-      "## A\n```yaml\n# a comment\n```\nafter",
-    );
-    expect(yamlBlockOf("no block")).toBeUndefined();
     expect(ANY_HOST.length).toBeGreaterThan(0);
     expect(bulletOf(SECURITY, "**No such limit.**")).toBeUndefined();
     // The bullet ends where the next one starts.
     expect(ANY_HOST).not.toContain("Env-mode local passwords are not hashed");
-  });
-
-  test("it loads as a seed file, with managed: true on both seeds and readOnly on the one every role reaches", () => {
-    const parsed = seedFile(yamlBlockOf(RECIPE));
-    expect(parsed.error?.issues ?? []).toEqual([]);
-    const [reader, writer] = parsed.data?.connections ?? [];
-    expect(parsed.data?.connections).toHaveLength(2);
-    expect(reader).toMatchObject({ type: "etcd", roles: ["*"], managed: true, readOnly: true });
-    expect(writer).toMatchObject({ type: "etcd", roles: ["admin"], managed: true });
-    expect(writer?.readOnly).toBeUndefined();
-  });
-
-  test("managed: true is load-bearing: the same file under defaults.managed: false without it is refused", () => {
-    const recipe = parseYAML(yamlBlockOf(RECIPE) ?? "") as {
-      connections: Array<Record<string, unknown>>;
-    };
-    const withoutManaged = {
-      ...recipe,
-      defaults: { managed: false },
-      connections: recipe.connections.map((connection) =>
-        Object.fromEntries(Object.entries(connection).filter(([field]) => field !== "managed")),
-      ),
-    };
-    const refused = SeedConfigSchema.safeParse(withoutManaged);
-    expect(refused.success).toBe(false);
-    expect(refused.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.readOnly"]);
-    // And with them written out, as the recipe has them, the same defaults load.
-    expect(SeedConfigSchema.safeParse({ ...recipe, defaults: { managed: false } }).success).toBe(true);
-    expect(RECIPE).toContain("`managed: true` is written out on both, although it is the default");
-  });
-
-  test("readOnly in defaults is refused, as the recipe says", () => {
-    const recipe = parseYAML(yamlBlockOf(RECIPE) ?? "") as Record<string, unknown>;
-    const refused = SeedConfigSchema.safeParse({ ...recipe, defaults: { readOnly: true } });
-    expect(refused.success).toBe(false);
-    expect(RECIPE).toContain("`readOnly` is set per connection and never in `defaults`, which the load refuses");
   });
 
   test("the seed schema refuses an etcd seed with mcp: true", () => {

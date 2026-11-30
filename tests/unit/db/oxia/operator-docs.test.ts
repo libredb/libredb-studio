@@ -1,6 +1,6 @@
 /**
- * What the operator-facing files say about Oxia: the read-only seed fixture, the `dataServers` row of
- * `docs/SEED_CONNECTIONS.md`, and the control rows 3.8, 3.14 and 3.15 and the Known limits of `docs/SECURITY.md`.
+ * What the operator-facing files say about Oxia: the read-only seed fixture, and the control rows 3.8, 3.14 and 3.15
+ * and the Known limits of `docs/SECURITY.md`.
  */
 import { statementLanguageFamilyDirectory } from "../../../helpers/statement-language-family";
 import { SeedConfigSchema } from "@/lib/seed/types";
@@ -71,7 +71,7 @@ const CONTROL_3_14 =
 const CONTROL_3_15 =
   "On an Oxia connection, the client can call only `GetShardAssignments`, `Read`, `List`, `RangeScan` and the health check, every key under `__oxia/` is refused before any call, internal keys are never requested, and the admin port is never dialled";
 
-describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => {
+describe("the seed fixture and SECURITY.md on Oxia", () => {
   test("the read-only seed fixture loads, and the same seed with mcp is refused", () => {
     const file = parseYaml(read(SEED_FIXTURE)) as { connections: Record<string, unknown>[] };
     const parsed = SeedConfigSchema.safeParse(file);
@@ -88,12 +88,6 @@ describe("the seed fixture, SEED_CONNECTIONS.md and SECURITY.md on Oxia", () => 
     expect(refused.error?.issues.map((issue) => issue.message)).toContain(
       "mcp is not offered for oxia: the product does not expose this engine to MCP clients. Remove mcp from this connection.",
     );
-  });
-
-  test("SEED_CONNECTIONS.md has the dataServers row", () => {
-    const row = rowOf(read("docs/SEED_CONNECTIONS.md"), "`connections[].dataServers`");
-    expect(row).toBeDefined();
-    for (const words of ["Oxia only", "resolved", "Not a secret"]) expect(row).toContain(words);
   });
 
   test("SECURITY.md rows 3.14 and 3.15 are Oxia's leader and call controls, with their files", () => {

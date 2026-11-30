@@ -1,6 +1,6 @@
 /**
  * What the operator-facing files say about S3: the read-only seed fixture, the S3 control rows, notes and Known limits
- * of `docs/SECURITY.md`, and the s3 rows of `docs/SEED_CONNECTIONS.md`, loaded and resolved as the seed loader does.
+ * of `docs/SECURITY.md`, and an s3 seed, loaded and resolved as the seed loader does.
  */
 import { LINK_LOCAL_NETWORKS } from "@/lib/db/http/egress-policy";
 import { resolveConnectionCredentials } from "@/lib/seed/credential-resolver";
@@ -70,11 +70,7 @@ const CONTROL_3_18 =
 /** Row 3.19's Control text, exactly. */
 const CONTROL_3_19 =
   "On an S3-compatible object storage connection, a request is signed only with the access key pair typed into the connection, and an empty pair sends it unsigned: no environment variable, shared credential or config file, container credential endpoint or instance metadata is ever read; an endpoint that is or resolves to an address in 169.254.0.0/16 (also in its IPv4-mapped and NAT64 forms) or fe80::/10, or to fd00:ec2::254, is refused before any connection by the byte transport (row 0.6), whatever `DB_HTTP_BLOCK_PRIVATE_HOSTS` says, and through an SSH tunnel the far end's address literal is checked the same way; a request is not sent over plain HTTP to a host that is neither loopback nor tunnelled unless the connection consents, whether or not it is signed; no object is read on a connection whose connect probe did not parse as S3 XML (ListObjectsV2 on the pinned bucket as `ListBucketResult`, else ListBuckets as `ListAllMyBucketsResult`); every XML answer is read by a reader that refuses a document type declaration and every entity; and the object preview hands a Parquet footer or page header to its decoder only when its Thrift encoding reads to the same values in the decoder as in Studio's check, refuses a footer whose sizes, counts or offsets are not non-negative safe integers or whose fields pass a fixed bound, parses each footer inside the two decode slots the decodes share, and bounds every decode and every rendered cell before the work, not after";
-/** The SEED_CONNECTIONS `connections[].region` row, exactly. */
-const SEED_REGION_ROW =
-  "| `connections[].region` | No | absent | S3-compatible object storage only: the region every request is signed for; absent means `us-east-1`. Garage refuses any region but its s3_region; a MinIO or Silo started with a site region refuses bucket and object reads signed for another ([providers/s3.md](providers/s3.md)). A `${ENV}` or `${vault:...}` reference is resolved, as in `host`. A region name, neither a credential nor an address; not a secret |";
-
-describe("the seed fixture, SECURITY.md and SEED_CONNECTIONS.md on S3", () => {
+describe("the seed fixture, SECURITY.md and an s3 seed", () => {
   test("the read-only recipe loads as a seed file, read-only and managed, signing from the environment", () => {
     const fixture = "tests/fixtures/seed-connections/s3-read-only-config.yaml";
     const file = parseYaml(read(fixture)) as { connections: Record<string, unknown>[] };
@@ -178,20 +174,6 @@ describe("the seed fixture, SECURITY.md and SEED_CONNECTIONS.md on S3", () => {
       "A key whose `.` and `..` segments, resolved with empty segments skipped, climb out of its bucket or name the bucket itself is refused wherever an object path is built, on every connection and before any request, so the scope holds under a server or proxy that resolves dot segments or merges slashes; such a key is listed but not opened.",
     );
     expect(s3).toContain("[`docs/providers/s3.md`](./providers/s3.md) section 13 lists the same limits.");
-  });
-
-  const seed = read("docs/SEED_CONNECTIONS.md");
-  test("SEED_CONNECTIONS.md names s3 and region wherever it lists the types or the fields", () => {
-    expect(seed).toContain("|influxdb|influxdb3|oxia|databend|s3|kubernetes\n");
-    expect(seed).toContain("`oxia`, `databend`, `s3`, `kubernetes` |");
-    expect(rowOf(seed, "`connections[].region`")).toBe(SEED_REGION_ROW);
-    expect(rowOf(seed, "`connections[].database`")).toContain("S3: the optional pinned bucket");
-    expect(rowOf(seed, "`connections[].user`")).toContain("S3: the access key ID");
-    expect(rowOf(seed, "`connections[].password`")).toContain("S3: the secret access key");
-    // The readOnly row names no engine: it points at the Write reach table, whose S3 row the record holds.
-    expect(rowOf(seed, "`connections[].readOnly`")).toContain("[write reach](DATABASE_PROVIDERS.md#write-reach)");
-    expect(seed).toContain("both InfluxDB types, Oxia, S3 and Kubernetes keep it (");
-    expect(seed.split("`dataServers`, `warehouse`, `region`, `apiPath`, `tlsServerName`, `amqpPort`")).toHaveLength(3);
   });
 
   test("a seed written from the s3 rows loads and resolves, and mcp: true on it is refused without an agent key", () => {

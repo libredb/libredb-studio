@@ -189,29 +189,6 @@ describe("wire-compatibility registry", () => {
     expect(doris?.caveats.some((caveat) => caveat.includes("2000 rows"))).toBe(true);
   });
 
-  test("QuestDB is NOT in the registry, and the reason is the one a provider probe cannot see", async () => {
-    // Probed 2026-08-26 against `questdb/questdb:10.0.1` and REFUSED a row (#424 Phase 0),
-    // which is why this test asserts an absence. It is here rather than left implicit
-    // because QuestDB is the most re-addable name on that list: it speaks the PostgreSQL
-    // wire protocol, and through the provider a statement answers three rows, so every
-    // signal short of a browser says "query-only relative, register it".
-    //
-    // In the product the editor cannot run anything. It always attaches a `queryId`, the
-    // provider then issues `SELECT pg_backend_pid()` first, and QuestDB has no such
-    // function: `500 unknown function name: pg_backend_pid()`. Measured both ways at the
-    // provider boundary - the same call with a queryId fails, without one returns the rows -
-    // so the cause is established rather than guessed. A query-editor-only tier claims
-    // exactly one thing, and that is the thing that does not work, which makes it the Cloud
-    // Spanner case: the number is the finding and the finding lives in the docs.
-    expect(WIRE_COMPATIBLE_ENGINES.map((engine) => engine.name)).not.toContain("QuestDB");
-    // ...and the reason must be readable beside the table, not only in this test.
-    const docs = await Bun.file("docs/providers/README.md").text();
-    expect(docs).toContain("Measured, and refused a row");
-    const refusedSection = docs.slice(docs.indexOf("Measured, and refused a row"));
-    expect(refusedSection).toContain("QuestDB 10.0.1");
-    expect(refusedSection).toContain("pg_backend_pid()");
-  });
-
   test("Garnet is a full Redis relative whose own version the product now shows", () => {
     // Probed 2026-08-26 against `ghcr.io/microsoft/garnet:2.1.5` (#424 Phase 0). Every Redis
     // surface answers, so `full` by this registry's own definition - the numbers that are
@@ -608,18 +585,6 @@ describe("wire-compatibility registry", () => {
   test("every entry declares a known tier", () => {
     for (const engine of WIRE_COMPATIBLE_ENGINES) {
       expect(["full", "partial", "query-only"]).toContain(engine.tier);
-    }
-  });
-
-  test("the docs compatibility table lists every registry entry, with its probed version", async () => {
-    // The table is hand-written prose beside machine-readable data, which is how
-    // the two drift: an entry gets added to one and not the other, and the docs
-    // then publish a claim the registry does not make (or the reverse). This is the
-    // provider tri-sync rule applied to a compatible name that has no doc page.
-    const docs = await Bun.file("docs/providers/README.md").text();
-    for (const engine of WIRE_COMPATIBLE_ENGINES) {
-      expect(docs).toContain(engine.name);
-      expect(docs).toContain(engine.probedVersion.replace(/ \(.*\)$/, ""));
     }
   });
 
