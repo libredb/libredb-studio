@@ -136,11 +136,14 @@
       "openedBy": "#2737",
       "foundIn": "#2818",
       "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 answered Kafka's cached provider.",
-      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "now": "getOrCreateProvider answers Kafka's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
       "closingItem": "LP-G6 PR C (#2818)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
     },
     {
       "id": "kafka/agentCredential",
@@ -283,11 +286,14 @@
       "openedBy": "#2768",
       "foundIn": "#2818",
       "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 answered MQTT's cached provider.",
-      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "now": "getOrCreateProvider answers MQTT's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
       "closingItem": "LP-G6 PR C (#2818)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
     },
     {
       "id": "mqtt/agentCredential",
@@ -481,11 +487,14 @@
       "openedBy": "#2783",
       "foundIn": "#2818",
       "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 answered Sparkplug B's cached provider.",
-      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "now": "getOrCreateProvider answers Sparkplug B's engine a connected session-backed provider of the published shape over the provider factory's cached session of the connection, which removeProvider, clearProviderCache, getProviderCacheStats and the idle sweep act on.",
       "closingItem": "LP-G6 PR C (#2818)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it"
+      }
     },
     {
       "id": "sparkplug/migrationDdl",
@@ -725,6 +734,87 @@
       "legacy": "captureFromProvider in src/lib/agent/context-snapshot.ts@b588b3b17: This server has no inventory to read for a sparkplug connection: the provider declares no object kinds, so there is nothing to list.",
       "now": "This server reads no inventory for a sparkplug connection: the engine withholds its object names from agent mode, so nothing is listed.",
       "why": "The package declares two kinds, so the legacy sentence would be false of it; the words after it are unchanged."
+    },
+    {
+      "id": "kafka/libraryCachedProviderIdentity",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 answered Kafka's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "kafka/libraryCachedProviderDisconnect",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0: disconnect() on Kafka's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "kafka/libraryCachedProviderContext",
+      "engine": "kafka",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 read only the execution context's fields for Kafka, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderIdentity",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 answered MQTT's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderDisconnect",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4: disconnect() on MQTT's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "mqtt/libraryCachedProviderContext",
+      "engine": "mqtt",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 read only the execution context's fields for MQTT, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderIdentity",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 answered Sparkplug B's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderDisconnect",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17: disconnect() on Sparkplug B's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "sparkplug/libraryCachedProviderContext",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 read only the execution context's fields for Sparkplug B, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
     }
   ]
 }
