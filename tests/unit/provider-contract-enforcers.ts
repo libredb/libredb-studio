@@ -4400,7 +4400,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/components/icons/DeclaredIcon.test.tsx": [
         "a declared icon is drawn from its shapes inside Studio's own frame and stroke, equal to a legacy mark of the same shapes",
         "a key the shape form does not name never reaches the markup",
+        "a filled shape that states no stroke is drawn with none",
       ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a shape may state that it is not stroked, only where it is filled",
+      ],
+
       "tests/unit/lib/engine-presentation.test.ts": [
         "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair",
       ],
@@ -4415,9 +4420,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "vscode-extension/test/unit/tree/engine-icons.test.ts": [
         "a bundled package's declared icon is written as its tree logo",
+        "a declared shape that states no stroke is written with none in both themes",
       ],
     },
-    schema: ["/$defs/presentationIcon", "/$defs/iconShape"],
+    schema: ["/$defs/presentationIcon", "/$defs/iconShape", "/$defs/iconStroke"],
   },
   "C-120": {
     tests: {

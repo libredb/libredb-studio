@@ -1351,7 +1351,7 @@ That session opens beside the editor's on a connection of either session capacit
 
 ### C-119 (normative): Studio draws a declared presentation itself
 
-Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke; it never renders text a package wrote as markup.
+Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke, which a filled shape may state it is drawn without; it never renders text a package wrote as markup.
 It serves an engine's declared labels wherever it serves a legacy engine's: the connection's declarations, the VS Code backend and the agent's inventory noun.
 
 ### C-120 (normative): Test Connection shows the cautions an open names

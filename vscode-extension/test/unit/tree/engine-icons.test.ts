@@ -144,6 +144,33 @@ describe("engine-icons", () => {
     assert.equal(icons.label("acmeiconsdrawn"), "Acme Icons Drawn");
   });
 
+  it("a declared shape that states no stroke is written with none in both themes", () => {
+    const dir = extensionRootWith([
+      {
+        name: "acme-icons-dot",
+        engine: "acmeiconsdot",
+        displayName: "Acme Icons Dot",
+        commitKeyword: "COMMIT",
+        presentation: {
+          icon: { shapes: [{ circle: { cx: 19.5, cy: 16, r: 1.2, fill: "currentColor", stroke: "none" } }] },
+        },
+      },
+    ]);
+    writeShippedEngineIcons(dir);
+    const out = join(dir, "media", "engines");
+    for (const [theme, colour] of [
+      ["light", "#424242"],
+      ["dark", "#C5C5C5"],
+    ] as const) {
+      assert.equal(
+        readFileSync(join(out, `acmeiconsdot.${theme}.svg`), "utf8"),
+        `<svg viewBox="0 0 24 24" fill="none" stroke="${colour}" stroke-width="1.5" stroke-linecap="round" ` +
+          `stroke-linejoin="round" width="16" height="16"><circle cx="19.5" cy="16" r="1.2" fill="${colour}" ` +
+          'stroke="none"></circle></svg>',
+      );
+    }
+  });
+
   it("a bundled providers directory the build did not write, or a manifest the validator refuses, is refused by name", () => {
     const missing = freshDir();
     assert.throws(

@@ -95,4 +95,41 @@ describe("DeclaredIcon", () => {
     expect(drawn).toBe(markup(<DeclaredIcon icon={clean} />));
     expect(drawn).not.toContain(marker);
   });
+
+  test("a filled shape that states no stroke is drawn with none", () => {
+    const filled = { fill: "currentColor", stroke: "none" } as const;
+    const unstroked: PresentationIcon = {
+      shapes: [
+        { circle: { cx: 19.5, cy: 16, r: 1.2, ...filled } },
+        { ellipse: { cx: 9, cy: 12, rx: 5, ry: 2, ...filled } },
+        { rect: { x: 17.5, y: 3, width: 4, height: 5.5, rx: 1, ...filled } },
+        { path: { d: "M6 9a9 9 0 0 1 9 9", ...filled } },
+        { polyline: { points: "14 2 14 8 20 8", ...filled } },
+        // A filled shape that states nothing keeps Studio's own stroke.
+        { circle: { cx: 6, cy: 18, r: 1.5, fill: "currentColor" } },
+      ],
+    };
+    expect(markup(<DeclaredIcon icon={unstroked} />)).toBe(
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" ' +
+        'stroke-linejoin="round">' +
+        '<circle cx="19.5" cy="16" r="1.2" fill="currentColor" stroke="none"></circle>' +
+        '<ellipse cx="9" cy="12" rx="5" ry="2" fill="currentColor" stroke="none"></ellipse>' +
+        '<rect x="17.5" y="3" width="4" height="5.5" rx="1" fill="currentColor" stroke="none"></rect>' +
+        '<path d="M6 9a9 9 0 0 1 9 9" fill="currentColor" stroke="none"></path>' +
+        '<polyline points="14 2 14 8 20 8" fill="currentColor" stroke="none"></polyline>' +
+        '<circle cx="6" cy="18" r="1.5" fill="currentColor"></circle></svg>',
+    );
+
+    // A stroke of any other text, planted past the validator, never reaches the markup: the attribute is Studio's own.
+    const marker = randomUUID();
+    for (const stroke of ["currentColor", "red", `url(#${marker})`, ""]) {
+      const planted = {
+        shapes: [{ circle: { cx: 6, cy: 18, r: 1.5, fill: "currentColor", stroke } }],
+      } as unknown as PresentationIcon;
+      expect([stroke, markup(<DeclaredIcon icon={planted} />)]).toEqual([
+        stroke,
+        markup(<DeclaredIcon icon={{ shapes: [{ circle: { cx: 6, cy: 18, r: 1.5, fill: "currentColor" } }] }} />),
+      ]);
+    }
+  });
 });
