@@ -143,7 +143,9 @@ function keyScanCapabilities(tree: boolean): ProviderCapabilities {
   const declared = servedPackage(planted).session.calls;
   const objects = { ...declared.objects, tree: tree ? "offered" : "not-offered", keyScan: "offered" } as const;
   const calls: Calls = { ...declared, objects };
-  return JSON.parse(JSON.stringify(recordCapabilities(planted, KEY_MODEL, calls))) as ProviderCapabilities;
+  return JSON.parse(
+    JSON.stringify(recordCapabilities(planted, KEY_MODEL, { ...servedPackage(planted).session, calls })),
+  ) as ProviderCapabilities;
 }
 
 afterEach(() => {

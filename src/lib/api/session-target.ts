@@ -53,7 +53,6 @@ import {
   type PumpLimits,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MaintenanceSpec } from "@libredb/provider-sdk/manifest";
 import {
   type EditorQueryAnswer,
   type EditorQueryRun,
@@ -73,6 +72,7 @@ import {
   prepareHostPage,
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
+import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -82,8 +82,6 @@ import {
   type DatabaseProvider,
   isTransactionProvider,
   type MaintenanceDeclaration,
-  type MaintenanceOperation,
-  type MaintenanceOperationSpec,
   type ObjectReadOptions,
   type ProviderCapabilities,
   type QueryPrepareOptions,
@@ -156,10 +154,7 @@ export interface TreeTarget extends SessionTarget<ObjectsSession> {
 }
 
 /** The maintenance a session's server accepts, in the form Studio's maintenance checks and its clients read. */
-export type AcceptedMaintenance = Pick<
-  ProviderCapabilities,
-  "supportsMaintenance" | "maintenanceOperations" | "maintenanceOperationSpecs"
->;
+export type AcceptedMaintenance = StudioMaintenance;
 
 /** A session target of the monitoring and health reads (src/lib/api/provider-monitoring.ts). */
 export interface MonitoringTarget extends SessionTarget<MonitoringSession & HealthSession> {
@@ -789,24 +784,6 @@ function packageTarget<Session>(
   };
 }
 
-/**
- * `spec`, one spec of a session's maintenance in the SDK's form, in Studio's form: the card fields `title`,
- * `description`, `confirmation` and `kinds` present only where the spec states them, and `preview` only where it is
- * true, the inverse of the bridge's `declaredSpec` (src/lib/provider-host/legacy-bridge.ts).
- */
-function studioSpec(spec: MaintenanceSpec): MaintenanceOperationSpec {
-  return {
-    label: spec.label,
-    perEntity: spec.perEntity,
-    global: spec.global,
-    ...(spec.title === null ? {} : { title: spec.title }),
-    ...(spec.description === null ? {} : { description: spec.description }),
-    ...(spec.confirmation === null ? {} : { confirmation: spec.confirmation }),
-    ...(spec.preview ? { preview: true as const } : {}),
-    ...(spec.kinds === null ? {} : { kinds: [...spec.kinds] }),
-  };
-}
-
 /** A read of an object facet a raised value is named by: the read of the session's member that raised it. */
 export type ObjectRead = "tree read" | "source read" | "key scan";
 
@@ -849,28 +826,10 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
 }
 
 /**
- * The maintenance `session`, a provider package's, accepts, in Studio's form: its narrowed maintenance where it offers
- * `maintenance.run`, and none where it does not, since no control may be offered for a run its session cannot make.
- */
-function acceptedOf(session: { readonly calls: Calls; readonly maintenance: EngineMaintenance }): AcceptedMaintenance {
-  if (session.calls.maintenance.run !== "offered") {
-    return Object.freeze({ supportsMaintenance: false, maintenanceOperations: [], maintenanceOperationSpecs: {} });
-  }
-  const { maintenance, maintenanceSpecs } = session.maintenance;
-  const specs: Partial<Record<MaintenanceOperation, MaintenanceOperationSpec>> = {};
-  for (const spec of maintenanceSpecs) specs[spec.operation] = studioSpec(spec);
-  return Object.freeze({
-    supportsMaintenance: maintenance.length > 0,
-    maintenanceOperations: [...maintenance],
-    maintenanceOperationSpecs: specs,
-  });
-}
-
-/**
  * The monitoring target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerMonitoringTarget`; a provider package's session with its declared environment, the
  * connection's own statement timeout or Studio's default, the marks of each read on the entry, and the session's
- * narrowed maintenance as the maintenance it accepts (`acceptedOf`).
+ * narrowed maintenance as the maintenance it accepts (`studioMaintenance` in src/lib/db/engine-facets/maintenance.ts).
  */
 export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConnection): MonitoringTarget {
   const { opened } = entry;
@@ -878,7 +837,7 @@ export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConn
   const { session } = opened;
   return {
     ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
-    accepted: () => acceptedOf(session),
+    accepted: () => studioMaintenance(session),
   };
 }
 
@@ -893,8 +852,8 @@ export function raisedByTreeRead(raised: ReadonlyMap<unknown, ObjectRead>, error
 
 /**
  * The maintenance opening of `entry`, an entry (`TargetEntry`) for `connection` holding `opened`, a
- * provider package's session: the maintenance it accepts is the session's narrowed maintenance (`acceptedOf`), and its
- * target is the session with its declared environment, the connection's own statement timeout or Studio's default,
+ * provider package's session: the maintenance it accepts is the session's narrowed maintenance (`studioMaintenance` in
+ * src/lib/db/engine-facets/maintenance.ts), and its target is the session with its declared environment, the connection's own statement timeout or Studio's default,
  * the marks of each call on the entry, the session's narrowed maintenance, and the engine user its open answered. A
  * legacy provider's opening reads the factory's declarations, so it is built where the factory is imported
  * (`editorMaintenanceOpening` in src/lib/api/editor-provider.ts).
@@ -906,7 +865,7 @@ export function packageMaintenanceOpening(
 ): MaintenanceOpening {
   const { session } = opened;
   return {
-    accepted: () => acceptedOf(session),
+    accepted: () => studioMaintenance(session),
     target: async () => ({
       ...packageTarget(entry, session, opened.env, opened.socketEgress, connection),
       maintenance: () => session.maintenance,

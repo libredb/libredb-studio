@@ -167,8 +167,8 @@ export function openAnswerSpanGrammar(engine: EngineRecord): SqlSpanGrammar | nu
  * per-connection declarations (`offers.connectionDeclarations`, the offer POST /api/db/provider-meta reads), the
  * legacy provider `provider()` answers, its capabilities with Studio's masking exemption
  * (`clientCapabilities`), `supportsQueryCancel` read off its surface and its labels; otherwise the record's own,
- * `recordCapabilities` of its declared session model and calls, and the labels its presentation declares, null where it
- * declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119). `provider` is
+ * `recordCapabilities` of its declared session model, calls and maintenance, and the labels its presentation
+ * declares, null where it declares none, as provider-meta answers a package's engine (docs/providers/CONTRACT.md, clause C-119). `provider` is
  * called only in the first case, after the session opener opened that provider, so its call is a hit of the factory's
  * cache.
  */
@@ -178,7 +178,7 @@ async function declarationsOf(
   provider: () => Promise<DatabaseProvider>,
 ): Promise<{ capabilities: ProviderCapabilities & { supportsQueryCancel: boolean }; labels: ProviderLabels | null }> {
   if (!engine.offers.connectionDeclarations) {
-    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls);
+    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
     return {
       capabilities: { ...capabilities, supportsQueryCancel: capabilities.supportsQueryCancel === true },
       labels: engine.presentation?.labels ?? null,

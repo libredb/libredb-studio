@@ -21,8 +21,9 @@ export const dynamic = "force-dynamic";
  * capabilities and labels. Any other, a provider package's engine, answers its record's body instead,
  * `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
  * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record,
- * that model and its session's declared calls: its cancel, transaction and object tree offers as those calls state
- * them, and every other member its record does not state at the value under which its reader offers nothing, with the
+ * that model and its session's declared calls and maintenance: its cancel, transaction and object tree offers and its
+ * maintenance controls as the session states them, Format withheld from an SQL engine whose SQL text the browser is
+ * not served, and every other member its record does not state at the value its absence reads as, with the
  * labels its presentation declares and none where it declares none (docs/providers/CONTRACT.md, clauses C-107 and
  * C-119): a `labels` member only where the record's presentation states labels. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open. The browser reads a package's engine,
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
-        capabilities: recordCapabilities(engine, objectModel, servedPackage(engine).session.calls),
+        capabilities: recordCapabilities(engine, objectModel, servedPackage(engine).session),
         ...(labels === undefined ? {} : { labels }),
       });
     }

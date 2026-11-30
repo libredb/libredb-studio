@@ -21,7 +21,14 @@ import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities, plantedEngineId } from "./generator-engine";
-import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  type EditableManifest,
+  generatedDigest,
+  packageRow,
+} from "./package-catalog";
 
 /**
  * An engine's SQL writing changed, in Studio's shared names, at each slot a browser writer reads, so that it differs
@@ -36,10 +43,14 @@ export function withPlantedSqlWriting(engine: EditableEngine): void {
   writing.placeholder = "placeholderQuestion";
 }
 
-/** How the planted engine is built: whether a register row reviews its grammar, and how its manifest's engine differs. */
+/**
+ * How the planted engine is built: whether a register row reviews its grammar, how its manifest's engine differs, and
+ * how its whole manifest differs (its package's calls among them).
+ */
 export interface PlantedSqlEngineOptions {
   readonly reviewed?: boolean;
   readonly edit?: (engine: EditableEngine) => void;
+  readonly editManifest?: (manifest: EditableManifest) => void;
 }
 
 /** The planted engine: the server's catalog and record of it, the browser's catalog and entry, and its capabilities. */
@@ -52,9 +63,13 @@ export interface PlantedSqlEngine {
 }
 
 /** The planted SQL package engine `options` describe, beside the bundled engines. */
-export function plantedSqlEngine({ reviewed = true, edit }: PlantedSqlEngineOptions = {}): PlantedSqlEngine {
+export function plantedSqlEngine({
+  reviewed = true,
+  edit,
+  editManifest,
+}: PlantedSqlEngineOptions = {}): PlantedSqlEngine {
   const id = plantedEngineId();
-  const manifest = admittedManifest(id, edit);
+  const manifest = admittedManifest(id, edit, [], editManifest);
   const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
     version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
     digest: generatedDigest(),

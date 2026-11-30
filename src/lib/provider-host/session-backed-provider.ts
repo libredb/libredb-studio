@@ -45,8 +45,8 @@
  * through `objectSource`; `scanKeysPage` through `keyScanPage`; `getHealth`, `getMonitoringData` and each panel
  * member through `providerMonitoring`; `runMaintenance` and `previewMaintenance` through `providerMaintenance`.
  * `getCapabilities` answers what `POST /api/db/provider-meta` answers for the record (`recordCapabilities` of its
- * declared model and calls), `getLabels` the record's declared labels, `engineUser` the engine user the open answered,
- * and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
+ * declared model, calls and maintenance), `getLabels` the record's declared labels, `engineUser` the engine user the
+ * open answered, and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
  * per open, so a refused list is logged once, as Test Connection logs it. `prepareQuery` answers what the query route's
  * page writer prepares: on an engine whose record states that Studio writes its pages (`EngineRecord.paging`), the
  * host's writer (`prepareHostPage` in src/lib/db/host-paging.ts), so a host that prepares a page and sends its query
@@ -845,7 +845,7 @@ function providerOver(
         return scrubProviderWarnings(scrub, warnings);
       },
     }),
-    getCapabilities: () => recordCapabilities(engine, declaredSessionModel(engine), calls),
+    getCapabilities: () => recordCapabilities(engine, declaredSessionModel(engine), served.session),
     getLabels: () => {
       const labels = engine.presentation?.labels;
       if (labels === undefined) throw new PackageEngineUnsupportedError(NO_LABELS, engine.id);

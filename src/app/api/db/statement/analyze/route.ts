@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
       // Core's checks of any open, to their declarations step, as provider-meta reads a package's record: a
       // connection core could never open is refused by name before anything is analysed, and no session opens.
       assertOpenable(engine, named, editorExecutionContext(guard.session, named), "declarations");
-      capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls);
+      capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
       connectionName = named.name;
       connectionEnvironment = named.environment;
     }
