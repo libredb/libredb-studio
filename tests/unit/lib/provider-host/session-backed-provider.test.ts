@@ -34,6 +34,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { prepareHostPage } from "@/lib/db/host-paging";
 import { clearProviderCache } from "@/lib/db/factory";
 import {
   declaredSessionModel,
@@ -54,9 +55,20 @@ import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledProviderPackages } from "../../../../scripts/bundled-providers";
-import { admittedFor, plantedPresentation, presenting, VALIDATOR } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  plantedPresentation,
+  presenting,
+  VALIDATOR,
+  withHostPaging,
+} from "../../../helpers/package-catalog";
 import { CELL_BIG_DIGITS, legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
-import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
@@ -131,6 +143,12 @@ const WORDS = "acmesbwords";
 const BARE = "acmesbbare";
 /** A package whose engine takes an SSH tunnel, granted by its register row. */
 const TUNNEL = "acmesbtunnel";
+/** A package whose engine states that Studio writes its pages (clause S-25), its grammar reviewed by its register row. */
+const PAGED_PACKAGE: SessionPackage = {
+  name: "@acme/provider-sb-paged",
+  engine: "acmesbpaged",
+  edit: withHostPaging(),
+};
 const offeringEverything = {
   offered: [
     "console.cancel",
@@ -181,6 +199,7 @@ beforeAll(async () => {
       { name: "@acme/provider-sb-full", engine: FULL, ...offeringEverything },
       { name: "@acme/provider-sb-words", engine: WORDS, ...offeringEverything },
       { name: "@acme/provider-sb-bare", engine: BARE },
+      PAGED_PACKAGE,
       {
         name: "@acme/provider-sb-tunnel",
         engine: TUNNEL,
@@ -193,6 +212,7 @@ beforeAll(async () => {
       [FULL]: { agentExecution: true },
       [WORDS]: { agentExecution: true, ownWords: "scrubbed" },
       [TUNNEL]: { sshTunnel: null },
+      [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE) },
     },
   );
 });
@@ -452,6 +472,37 @@ describe("the published library's session-backed provider", () => {
     await provider.disconnect();
     expect(provider.isConnected()).toBe(false);
     expect(names(seen).filter((name) => name === "open" || name === "close")).toEqual(["open", "close"]);
+  });
+
+  test("a host-paged engine's library provider prepares what Studio's page writer prepares", async () => {
+    const { paging } = servedEngineRecord(PAGED_PACKAGE.engine);
+    if (paging === null) throw new Error("the planted engine states no paging its register row reviewed");
+    const provider = await createDatabaseProvider(connectionOf(PAGED_PACKAGE.engine));
+    expect(provider.getCapabilities().supportsResultPagination).toBe(true);
+    const page = { limit: 500, offset: 500 };
+    const prepared = provider.prepareQuery("SELECT * FROM t", page);
+    expect(prepared).toEqual(prepareHostPage(paging, "SELECT * FROM t", page));
+    expect(prepared.wasLimited).toBe(true);
+    expect(prepared.query).not.toBe("SELECT * FROM t");
+    // Every row, and a statement the writer does not bound, are prepared as the writer prepares them too.
+    expect(provider.prepareQuery("SELECT * FROM t", { unlimited: true })).toEqual(
+      prepareHostPage(paging, "SELECT * FROM t", { unlimited: true }),
+    );
+    expect(provider.prepareQuery("DELETE FROM t")).toEqual(prepareHostPage(paging, "DELETE FROM t"));
+
+    // A host that pages as the published shape pages, prepare then query, sends the page the writer wrote.
+    const seen = hooksFor(PAGED_PACKAGE.engine);
+    await provider.connect();
+    try {
+      await provider.query(prepared.query, undefined, "run-paged");
+      expect(requestOf(seen, "execute")).toEqual({
+        statement: prepared.query,
+        page: { unlimited: true },
+        runId: "run-paged",
+      });
+    } finally {
+      await provider.disconnect();
+    }
   });
 
   test("a member whose call the package does not offer is absent where the published shape makes it optional, and refused as not offered and not-sent where it is required", async () => {
