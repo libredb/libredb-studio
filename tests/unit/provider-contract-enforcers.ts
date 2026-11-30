@@ -1886,7 +1886,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/destructive-commands.test.ts": ["an engine with no granted language is read by Studio's default"],
       "tests/unit/sql/dangerous-query.test.ts": [
-        "a package engine's reading in the browser holds no grammar, and asks about every statement its server reading asks about",
+        "the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served",
       ],
       "tests/unit/db/grant-register-legacy-rows.test.ts": [
         "each legacy row's confirmation claims are the ones its engine's shipped rows make: text-not-SQL exactly where its declaration states readsSqlText false, its declaration's exempt forms, and decides-alone exactly where its statement vocabulary row decides alone, each with a one-sentence review note",

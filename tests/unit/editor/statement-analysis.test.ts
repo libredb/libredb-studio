@@ -645,13 +645,17 @@ describe("runsAsScript", () => {
     expect(runsAsScript("SELECT 1; SELECT 2", "postgres", "json")).toBe(false);
   });
 
-  test("an engine whose grammar the browser does not hold is never cut into a script in the browser", () => {
-    // A package engine states SQL text, and the browser holds none of its grammar, so its whole text goes to the
-    // single-statement route rather than to a split under a grammar it was not declared with.
+  test("an engine whose entry serves no grammar is never cut into a script in the browser, and one whose entry serves its grammar is cut under it", () => {
+    // A package engine states SQL text; where no register row reviewed its grammar its entry serves none, so its whole
+    // text goes to the single-statement route rather than to a split under a grammar it was not declared with.
     const planted = plantedGateCatalog();
     expect(readingOfEngine(planted.entry("sql")).grammar).toBeNull();
     expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sql"), "sql")).toBe(false);
-    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(false);
+    // Where its row reviewed the grammar, the entry serves it, and the text is cut under it.
+    expect(readingOfEngine(planted.entry("sqlReviewed")).grammar).not.toBeNull();
+    expect(entryRunsAsScript("SELECT 1; SELECT 2", planted.entry("sqlReviewed"), "sql")).toBe(true);
+    expect(entryRunsAsScript("SELECT 1", planted.entry("sqlReviewed"), "sql")).toBe(false);
+    expect(entryRunsAsScript("SELECT 'a;b'", planted.entry("sqlReviewed"), "sql")).toBe(false);
   });
 });
 
@@ -729,7 +733,7 @@ describe("confirmationVerdict", () => {
     };
     const postgres = readingOfType("postgres");
     expect(postgres.row).toBeNull();
-    expect(postgres.grammar).toBe(resolveSqlGrammar("postgres"));
+    expect(postgres.grammar).toEqual(resolveSqlGrammar("postgres"));
     expect(postgres.explainReading).toBe("declared");
     const reading: StatementReading = { ...postgres, row: firstWord };
 

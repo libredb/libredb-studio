@@ -611,7 +611,8 @@ describe("one engine record for every engine", () => {
       const byEntry = readingOfEngine(entry);
       expect(Object.keys(byRecord).sort()).toEqual(Object.keys(byEntry).sort());
       expect([id, byEntry.engine, byEntry.explainReading]).toEqual([id, byRecord.engine, byRecord.explainReading]);
-      expect([id, byEntry.grammar === byRecord.grammar]).toEqual([id, true]);
+      // The browser's grammar is composed from the entry's served SQL text, so it equals the record's in content.
+      expect([id, byEntry.grammar]).toEqual([id, byRecord.grammar]);
       for (const member of ["reviewedGrammar", "readsSqlText", "confirmExemptForms", "decidesAlone"] as const) {
         expect([id, member, byEntry.grants[member]]).toEqual([id, member, byRecord.grants[member]]);
       }

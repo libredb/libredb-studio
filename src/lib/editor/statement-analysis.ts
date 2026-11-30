@@ -117,8 +117,9 @@ export const TYPED_NAME_MISSING_REFUSAL =
  * route that strips the `/`.
  *
  * Read from the reading of the engine's catalog entry (`readingOfEngine`), as the web editor reads it;
- * `analyzeStatement` reads the same rule from the reading it is handed. An engine whose grammar the browser does not
- * hold, a package engine's, is never cut into a script in the browser: its whole text goes to `POST /api/db/query`.
+ * `analyzeStatement` reads the same rule from the reading it is handed. An engine whose entry serves no grammar, its
+ * grammar reviewed by no register row, is never cut into a script in the browser: its whole text goes to
+ * `POST /api/db/query`.
  *
  * @throws {Error} `engineStatementLanguageRow`'s host defect.
  */

@@ -12,6 +12,12 @@
  *   its grammar (`grammarSha256` of the declared grammar) and grants that form.
  * - `sqlLoose`: the same SQL text declaring that its text is not SQL, with no register row, so the claim is never
  *   granted.
+ * - `languageSql`: the minimal manifest's SQL text declaring that its text is not SQL, beside a copy of
+ *   `ACME_LANGUAGE_DATA` under a name of its own (`LANGUAGE_SQL_NAME`), whose register row reviews both its grammar and
+ *   that data and grants its language, decides-alone and text-not-SQL: the shape of every engine a package serves today.
+ *
+ * The browser's copy of the catalog serves the declared SQL text of `sqlReviewed` and `languageSql`, whose rows review
+ * their grammars, and none of the others' (docs/providers/CONTRACT.md, clause C-116).
  *
  * Package names, versions and digests carry markers generated at run time; the ids are neutral fixture ids that name no
  * engine, driver or language of Studio's.
@@ -29,6 +35,7 @@ import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
+  ACME_LANGUAGE_DATA,
   admittedManifest,
   declaredLanguageSha256,
   type EditableEngine,
@@ -44,7 +51,11 @@ export const PLANTED_GATE_IDS = Object.freeze({
   sql: "acmegatesql",
   sqlReviewed: "acmegatesqlreviewed",
   sqlLoose: "acmegatesqlloose",
+  languageSql: "acmegatelangsql",
 });
+
+/** The statement language the `languageSql` engine declares and its register row grants. */
+export const LANGUAGE_SQL_NAME = "acmeqlsql";
 
 /** The exempt form the `sqlReviewed` engine declares and its register row grants. */
 export const SQL_REVIEWED_EXEMPT_FORM: readonly string[] = Object.freeze(["ALTER", "SESSION", "SET"]);
@@ -88,7 +99,7 @@ function declaredGrammar(manifest: ProviderManifest): GrammarFacts {
   return sqlText.grammar;
 }
 
-/** The planted catalog: the bundled engines and the five planted ones, each as its role says. */
+/** The planted catalog: the bundled engines and the six planted ones, each as its role says. */
 export function plantedGateCatalog(): PlantedGateCatalog {
   const ids = PLANTED_GATE_IDS;
   const language = marked(languageManifest(ids.language));
@@ -104,6 +115,11 @@ export function plantedGateCatalog(): PlantedGateCatalog {
       (engine.sqlText as Record<string, unknown>).readsSqlText = false;
     }),
   );
+  const languageSqlManifest = admittedManifest(ids.languageSql, (engine) => {
+    (engine.sqlText as Record<string, unknown>).readsSqlText = false;
+    withStatementLanguageData(engine, { ...ACME_LANGUAGE_DATA, name: LANGUAGE_SQL_NAME });
+  });
+  const languageSql = marked(languageSqlManifest);
   const rows: RegisterRow[] = [
     packageRow(language, ids.language, {
       statementLanguage: "acmeql",
@@ -115,9 +131,16 @@ export function plantedGateCatalog(): PlantedGateCatalog {
       grammarSha256: grammarSha256(declaredGrammar(sqlReviewedManifest)),
       confirmExemptForms: Object.freeze([SQL_REVIEWED_EXEMPT_FORM]),
     }),
+    packageRow(languageSql, ids.languageSql, {
+      grammarSha256: grammarSha256(declaredGrammar(languageSqlManifest)),
+      statementLanguage: LANGUAGE_SQL_NAME,
+      languageSha256: declaredLanguageSha256(languageSqlManifest),
+      decidesAlone: true,
+      readsSqlText: false,
+    }),
   ];
   const server = composeServerCatalog(
-    [language, languageNoRow, sql, sqlReviewed, sqlLoose],
+    [language, languageNoRow, sql, sqlReviewed, sqlLoose, languageSql],
     [],
     parseGrantRegister(rows, LEGACY_ENGINE_IDS),
   );

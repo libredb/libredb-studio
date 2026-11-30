@@ -196,7 +196,8 @@ import React from "react";
 import { BottomPanel } from "@/components/studio/BottomPanel";
 import type { BottomPanelMode } from "@/components/studio/BottomPanel";
 import type { SavedChartConfig } from "@/lib/types";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 
 // =============================================================================
 // BottomPanel Tests
@@ -680,10 +681,12 @@ describe("BottomPanel", () => {
       // `resultQuery` and not `query`: the editor buffer is rewritten on every keystroke,
       // and the condition being stated is about the rows on screen (#881's rule).
       const props = pagedProps({ supportsResultPagination: true });
-      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />);
+      const catalog = bundledClientCatalog();
+      render(<BottomPanel {...(props as React.ComponentProps<typeof BottomPanel>)} />, { catalog });
 
       expect(capturedResultsGridProps.resultQuery).toBe("SELECT * FROM orders");
-      expect(capturedResultsGridProps.resultGrammar).toBe(heldSqlText("postgres")!.grammar);
+      // The grammar of the row the rendered catalog's entry composes.
+      expect(capturedResultsGridProps.resultGrammar).toBe(sqlTextOf(servedEngine(catalog, "postgres"))!.grammar);
     });
 
     /**

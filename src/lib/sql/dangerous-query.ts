@@ -14,11 +14,10 @@ import {
   hasConfirmCodeForm,
   operatingForms,
 } from "@/lib/sql/confirm-forms";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readLeadingKeyword } from "@/lib/sql/leading-keyword";
-import type { DatabaseType } from "@/lib/types";
 import {
   type CteListRuns,
   cteListRuns,
@@ -690,77 +689,44 @@ const NO_CONNECTION_GRANTS: GateGrants = Object.freeze({
 const NO_CONNECTION_READING: StatementReading = Object.freeze({
   engine: "",
   row: null,
-  grammar: resolveSqlGrammar(),
+  grammar: NO_CONNECTION_SQL_GRAMMAR.grammar,
   grants: NO_CONNECTION_GRANTS,
   explainReading: "declared",
 });
 
 /**
- * Whether Studio's grammar table holds a grammar for engine `id`, the one test of whether the browser's confirmation
- * gate reads an engine's grammar and granted exempt forms: a bundled engine's id has a row, and a package engine's id
- * names no bundled engine (docs/providers/CONTRACT.md, C-106), so it has none. The gate's reading of a catalog entry
- * (`readingOfEngine`) reads it, and so does the client catalog's composer (`clientCatalogOf` in
- * src/lib/catalog/client-catalog-of.ts), which every caller hands it and which serves the granted exempt forms only
- * where it holds, so the two cannot drift. It is `heldSqlText`'s test, so every browser reader of a served engine's
- * statement text holds a grammar exactly where the gate does. The result export reads it too, reading a statement's
- * table only in a grammar it holds (`exportTableName` in src/lib/export/result-export.ts). A type predicate, since the
- * table is keyed by `DatabaseType`.
- */
-export function gateHoldsGrammar(id: string): id is DatabaseType {
-  return heldSqlText(id) !== null;
-}
-
-/** The grammar Studio's grammar table holds for engine `id`, or null where it holds none (`gateHoldsGrammar`). */
-function heldGrammar(id: string): SqlGrammar | null {
-  return heldSqlText(id)?.grammar ?? null;
-}
-
-/**
  * The reading the browser's confirmation gate reads `engine`'s statements with, `engine` a served engine of the
- * browser's catalog, or the reading of no connection for undefined:
+ * browser's catalog, or the reading of no connection for undefined, each member the entry's own, as the server's
+ * reading of the record (`readingOfRecord`) takes each from the record:
  * - `row`: `engineStatementLanguageRow(engine)`, compiled from the entry's confirmation part or Studio's code row;
- * - `grants.decidesAlone` and `grants.readsSqlText`: the entry's grants, Studio's grants from its register row;
- * - where Studio's grammar table holds a grammar for the engine's id (a bundled engine), that grammar, the entry's
- *   grants of the grammar review and of the exempt forms, and the declared explain reading, as the legacy record holds
- *   them;
- * - otherwise Studio's default reading: no grammar, `reviewedGrammar` false and no exempt form, whatever the entry's
- *   grants say, so the gate asks about every statement unless the entry's grants grant both that its text is not SQL
- *   and that its row decides alone, and explain read `either`. The browser never holds a package engine's grammar, so
- *   it asks wherever the server's verdict asks: the same verdict for an engine whose register row reviewed no grammar,
- *   and about every statement for one whose row reviewed its grammar, where the server reads the grammar.
+ * - `grammar`: the grammar of the row the entry's served SQL text composes (`sqlTextOf`), which it serves only where a
+ *   register row reviewed the grammar its engine declares (docs/providers/CONTRACT.md, clause C-116), and null where it
+ *   serves none;
+ * - `grants`: the entry's four gate grants as served, Studio's grants from the engine's register row, the exempt forms
+ *   among them empty wherever no row reviewed the grammar;
+ * - `explainReading`: the one the entry serves with its SQL text, and `either` where it serves none.
+ * Where no grammar is served, no statement is read under a grammar: the gate asks about every statement unless the
+ * entry's grants grant both that its text is not SQL and that its row decides alone, which is where the server asks
+ * too, since the server reads no grammar a row did not review. An entry whose grants say a row reviewed its grammar
+ * while it serves none is refused by `grantsWithoutGrammarDefect` when a statement is read.
  *
- * @throws {Error} `engineStatementLanguageRow`'s host defect.
+ * @throws {Error} `engineStatementLanguageRow`'s host defect, and `sqlTextOf`'s for a completion reader Studio holds
+ * no function for.
  */
 export function readingOfEngine(engine?: ClientEngine): StatementReading {
   if (engine === undefined) return NO_CONNECTION_READING;
   const { grants } = engine;
-  const row = engineStatementLanguageRow(engine);
-  const grammar = heldGrammar(engine.id);
-  if (grammar === null) {
-    return {
-      engine: engine.id,
-      row,
-      grammar: null,
-      grants: {
-        reviewedGrammar: false,
-        readsSqlText: grants.readsSqlText,
-        confirmExemptForms: [],
-        decidesAlone: grants.decidesAlone,
-      },
-      explainReading: "either",
-    };
-  }
   return {
     engine: engine.id,
-    row,
-    grammar,
+    row: engineStatementLanguageRow(engine),
+    grammar: sqlTextOf(engine)?.grammar ?? null,
     grants: {
       reviewedGrammar: grants.reviewedGrammar,
       readsSqlText: grants.readsSqlText,
       confirmExemptForms: grants.confirmExemptForms,
       decidesAlone: grants.decidesAlone,
     },
-    explainReading: "declared",
+    explainReading: engine.sqlText?.explainReading ?? "either",
   };
 }
 
