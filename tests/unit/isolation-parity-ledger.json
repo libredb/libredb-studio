@@ -172,11 +172,14 @@
       "openedBy": "#2737",
       "foundIn": "#2817",
       "legacy": "Kafka's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/kafka.json@6db7f11c0, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@6db7f11c0: the migration header, then its refusal line, which opens -- Apache Kafka: Cannot generate table DDL.",
-      "now": "Kafka's manifest declares the same refusal line, but migrationDdlHeld answers false for a package engine, so the migration view of src/components/SchemaDiff.tsx shows Studio's not-held line, MIGRATION_DDL_NOT_HELD_REFUSAL, in its place.",
+      "now": "Kafka's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
       "closingItem": "LP-10 (#2817)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
     },
     {
       "id": "kafka/editorFormat",
@@ -350,11 +353,14 @@
       "openedBy": "#2768",
       "foundIn": "#2817",
       "legacy": "MQTT's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/mqtt.json@73be42bd4, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@73be42bd4: the migration header, then its refusal line, which opens -- MQTT: Cannot generate table DDL.",
-      "now": "MQTT's manifest declares the same refusal line, but migrationDdlHeld answers false for a package engine, so the migration view of src/components/SchemaDiff.tsx shows Studio's not-held line, MIGRATION_DDL_NOT_HELD_REFUSAL, in its place.",
+      "now": "MQTT's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
       "closingItem": "LP-10 (#2817)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
     },
     {
       "id": "mqtt/editorFormat",
@@ -562,11 +568,14 @@
       "openedBy": "#2783",
       "foundIn": "#2817",
       "legacy": "Sparkplug B's migrationDdl, tableDdl refused, in src/lib/db/engine-declarations/sparkplug.json@b588b3b17, held in MIGRATION_DDL and written by generateMigrationSQL in src/lib/schema-diff/migration-generator.ts@b588b3b17: the migration header, then its refusal line, which opens -- Sparkplug B: Cannot generate table DDL.",
-      "now": "Sparkplug B's manifest declares the same refusal line, but migrationDdlHeld answers false for a package engine, so the migration view of src/components/SchemaDiff.tsx shows Studio's not-held line, MIGRATION_DDL_NOT_HELD_REFUSAL, in its place.",
+      "now": "Sparkplug B's catalog entry serves its manifest's migrationDdl, and the migration view of src/components/SchemaDiff.tsx writes it from that entry through migrationDdlOf: the migration header, then its declared refusal line.",
       "closingItem": "LP-10 (#2817)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2817",
+      "heldBy": {
+        "file": "tests/unit/schema-diff/migration-generator.test.ts",
+        "test": "every shipped package engine's migration is written from its served entry as its manifest declares it"
+      }
     },
     {
       "id": "sparkplug/editorFormat",

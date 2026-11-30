@@ -2090,6 +2090,34 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "/$defs/migrationDeclineLine",
     ],
   },
+  "S-19": {
+    tests: {
+      "packages/provider-sdk/tests/sql/migration-ddl.test.ts": [
+        "SHARED_MIGRATION_DDL_FUNCTIONS lists every function slot of migrationDdl, each name once in the functionName form and none a slot's own name",
+        "MIGRATION_DECLINE_FILLS lists every slot of migrationDdl but columnDef, and each fill once in the slot form",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a migration slot names a shared form or states a decline, and any other name is refused at its slot",
+        "a declared engine may name its own migration function, which only a package's manifest is refused",
+        "a declined change naming a fill its slot does not take is refused at the slot",
+      ],
+      "tests/unit/db/migration-ddl/compose.test.ts": [
+        "a shared function is bound by its vocabulary name, never by an engine",
+        "a declined change writes its line in the statement's place, after the statement at a CREATE TABLE key and as the one line of a column change",
+        "a fill is replaced once with its line breaks made spaces, whatever the name holds",
+        "a name that is neither shared at its slot nor the engine's own is refused by name",
+      ],
+      "tests/unit/db/migration-ddl/from-entry.test.ts": [
+        "a package engine's migration DDL in shared names and declined changes is composed from its entry",
+      ],
+      "tests/unit/schema-diff/migration-generator.test.ts": [
+        "a package engine naming every standard function writes the standard migration under its own id",
+        "a package engine's declared key inside CREATE TABLE and declined changes are written where its statements would stand",
+      ],
+      "tests/components/SchemaDiff.test.tsx": ["a package engine's migration is generated from its served entry"],
+    },
+    schema: ["/$defs/migrationDecline"],
+  },
   "S-20": {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
@@ -3702,6 +3730,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "vscode-extension/test/integration/planted-package.test.ts": [
         "a planted package in the backend's bundled directory is admitted, listed, opened and queried",
       ],
+      "tests/components/SchemaDiff.test.tsx": ["a package engine's migration is generated from its served entry"],
       "tests/unit/lib/query-generators-from-entry.test.ts": ["an entry with no generator offers none, by name"],
       "tests/unit/lib/export/result-export.test.ts": [
         "an engine whose entry states no SQL writing writes every format but SQL, and refuses the SQL forms by name",

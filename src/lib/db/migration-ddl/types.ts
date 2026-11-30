@@ -5,7 +5,7 @@
  * each function bound by Studio's migration DDL function table (docs/providers/CONTRACT.md, clause M-80), a shared
  * function by its vocabulary name and a declined change as the writer of its line (clause S-19).
  *
- * Every identifier arrives already quoted by the generator through `escapeIdentifier`, so no
+ * Every identifier arrives already quoted by the generator with the engine's declared identifier quoting, so no
  * function quotes one itself.
  */
 import type { ColumnDiff } from "@/lib/schema-diff/types";

@@ -4,12 +4,12 @@
  * `-- Migration generated at` line is stable.
  *
  * The keys are every engine id, then the one that is not an engine: `no-connection` (the
- * schema diff panel with no connection open, which renders as postgres). Every other value
- * outside the type-id union is refused by name (FND-1), which the registry census pins.
+ * schema diff panel with no connection open, which renders as postgres). Any other key
+ * names no engine the bundled catalog serves, and the test helper `generatorEngine` refuses it by name.
  */
 import { setSystemTime } from "bun:test";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../../helpers/bundled-migration";
 import type { SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 

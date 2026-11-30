@@ -3,7 +3,7 @@
  * tests/unit/schema-diff/migration-generator.test.ts.
  */
 import { expect, test } from "bun:test";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../../helpers/bundled-migration";
 import { makeModifiedTableDiff } from "../../../helpers/schema-diff-fixtures";
 
 test("libSQL declines both directions too, because SQLite declares a key only in CREATE TABLE", () => {

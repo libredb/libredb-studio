@@ -12,6 +12,11 @@
  * declaration's migration DDL facts and the names of its functions are therefore edited in its file under
  * src/lib/db/engine-declarations and regenerated with `bun run engines:generate`; a function an engine needs of its own
  * is added to `MIGRATION_DDL_FUNCTIONS`, from a module beside its provider.
+ *
+ * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
+ * composes the entry's declared migration DDL once per entry under the engine's id, so a bundled engine and a provider
+ * package's engine, whose entry names only Studio's shared functions or states declined changes
+ * (docs/providers/CONTRACT.md, clause S-19), are written by the same path.
  */
 import type {
   MigrationDdlSlot,
@@ -115,10 +120,6 @@ import {
   TRINO_DROP_INDEX,
   TRINO_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/trino/migration-ddl";
-import { DEFAULT_CONNECTION_TYPE } from "@/lib/db/default-connection-type";
-import { assertDatabaseType, typeIdRow } from "@/lib/db/type-id";
-import type { DatabaseType } from "@/lib/types";
-import { NO_CONNECTION_MIGRATION_DDL } from "./no-connection";
 import {
   declinedLine,
   insideCreateTableForeignKey,
@@ -622,43 +623,9 @@ export function migrationDdlOf(engine: MigrationDdlEngine): MigrationDdlSpec | n
 }
 
 /**
- * The spec for a connection's type: `undefined` (no connection) gives the no-connection spec, and a type id its row,
- * read through `typeIdRow`, so any other value is refused by name and `"constructor"` is never read as a row.
- *
- * @throws {UnknownProviderError} When `type` is defined and not a type id: a string that names no provider, `""`,
- * `null`, or a value that is not text.
+ * The migration view's line for an engine whose catalog entry states no migration DDL (`migrationDdlOf` answers null):
+ * one SQL comment line, shown after the header where the migration would stand, so a copy of it runs as nothing. It
+ * names no engine, since a package's display name is declared text.
  */
-export function migrationDdlFor(type: string | undefined): MigrationDdlSpec {
-  if (type === undefined) return NO_CONNECTION_MIGRATION_DDL;
-  return typeIdRow(MIGRATION_DDL, type);
-}
-
-/**
- * Whether Studio holds a migration DDL row for engine `id`: every engine Studio ships has one, and a provider package's
- * engine has none, since Studio composes no package's migration DDL (docs/providers/CONTRACT.md, C-106), so a migration
- * of its schema diff is refused by name with `MIGRATION_DDL_NOT_HELD_REFUSAL`. Read by own key.
- */
-export function migrationDdlHeld(id: string): boolean {
-  return Object.hasOwn(MIGRATION_DDL, id);
-}
-
-/**
- * The migration view's refusal for an engine whose migration DDL Studio does not hold (`migrationDdlHeld`): one SQL
- * comment line, shown where the migration would stand, so a copy of it runs as nothing. It names no engine, since a
- * package's display name is declared text.
- */
-export const MIGRATION_DDL_NOT_HELD_REFUSAL =
-  "-- Studio writes no migration for this engine: it composes migration DDL only for the engines it ships, not for a provider package's.";
-
-/**
- * The word the migration's `-- Dialect:` header prints: the default connection type for `undefined`, which is what
- * `SchemaDiff.tsx` passed with no connection open, and the type id as given otherwise, so the generator holds no
- * type id of its own.
- *
- * @throws {UnknownProviderError} When `type` is defined and not a type id: a string that names no provider, `""`,
- * `null`, or a value that is not text.
- */
-export function migrationDialectHeader(type: string | undefined): string {
-  if (type !== undefined) assertDatabaseType(type);
-  return type === undefined ? DEFAULT_CONNECTION_TYPE : type;
-}
+export const MIGRATION_DDL_NOT_STATED_REFUSAL =
+  "-- Studio writes no migration for this engine: its provider states no migration DDL.";

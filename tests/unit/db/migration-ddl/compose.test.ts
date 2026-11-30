@@ -19,7 +19,6 @@ import {
   MIGRATION_DDL,
   MIGRATION_DDL_FUNCTIONS,
   type MigrationDdlFunctions,
-  migrationDdlFor,
 } from "@/lib/db/migration-ddl";
 import {
   insideCreateTableForeignKey,
@@ -135,7 +134,6 @@ describe("Studio's migration DDL, composed from the declarations", () => {
       const entry = BUNDLED_MIGRATION_DDL[id];
       const row = MIGRATION_DDL[id];
       expect({ id, row }).toEqual({ id, row: composeMigrationDdl(id, entry, MIGRATION_DDL_FUNCTIONS) });
-      expect(migrationDdlFor(id)).toBe(row);
       expect(row.tableDdl).toBe(entry.tableDdl);
       expect(row.reasons).toEqual(entry.reasons);
       expect(row.transactionWrapper).toEqual(entry.transactionWrapper);

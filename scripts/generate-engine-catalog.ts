@@ -19,8 +19,9 @@
  * M-78), which only src/lib/db/sql-grammar/index.ts reads, so no other module's readers load its grammar data; and
  * src/lib/db/engine-catalog/sql-writing.generated.ts, each engine's SQL writing (clause M-79), which only
  * src/lib/db/sql-writing/index.ts reads, so no grammar reader loads the export's type vocabulary; and
- * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which only
- * src/lib/db/migration-ddl/index.ts reads, so only the schema diff loads it; and
+ * src/lib/db/engine-catalog/migration-ddl.generated.ts, each engine's migration DDL (clause M-80), which
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts, so only
+ * the schema diff composes a row of it; and
  * src/lib/db/engine-catalog/sql-generators.generated.ts, each SQL engine's generator forms (clause M-81), which only
  * src/lib/db/query-generators/index.ts reads, so the schema diff never loads them; and
  * src/lib/db/engine-catalog/claims.generated.ts, each engine's policy, MCP, connection and agent mode claim requests

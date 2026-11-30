@@ -32,7 +32,7 @@
 import mysql from "mysql2/promise";
 import { MySQLProvider } from "../../src/lib/db/providers/sql/mysql";
 import { diffSchemas } from "../../src/lib/schema-diff/diff-engine";
-import { generateMigrationSQL } from "../../src/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../helpers/bundled-migration";
 import type { StoredObject } from "../../src/lib/db/detailed-object";
 import type { ColumnSchema, DatabaseConnection } from "../../src/lib/types";
 import { splitStatements } from "../../src/lib/sql/statement-splitter";

@@ -1,8 +1,18 @@
-import { describe, test, expect } from "bun:test";
+import { describe, test, expect, setSystemTime } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { ALLOWED_OPERATIONS } from "@/lib/db/providers/network/netconf/requests";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
-import { MIGRATION_DDL } from "@/lib/db/migration-ddl";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { MIGRATION_DDL, MIGRATION_DDL_NOT_STATED_REFUSAL } from "@/lib/db/migration-ddl";
+import {
+  generateMigrationSQL as generateFromEngine,
+  type MigrationEngine,
+} from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
+import { plantedEngineId } from "../../helpers/generator-engine";
+import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
+import { FROZEN_NOW, FULL_DIFF } from "../db/migration-ddl/fixtures";
 import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
@@ -2022,5 +2032,207 @@ describe("generateMigrationSQL: the NETCONF reason counts the operations rather 
     // made "and nothing else" untrue of the operation it had miscounted.
     expect(sql).not.toMatch(/five read operations/);
     expect(sql).not.toContain(`${counted} read operations and nothing else`);
+  });
+});
+
+// ============================================================================
+// A provider package's engine, written from its served entry (docs/providers/CONTRACT.md, clause S-19)
+// ============================================================================
+
+/** A planted package engine as the browser's catalog serves it, its minimal manifest changed by `edit`. */
+function plantedMigrationEngine(edit?: (ddl: Record<string, unknown>, engine: Record<string, unknown>) => void) {
+  const id = plantedEngineId();
+  const { client } = plantedClientCatalog([id], [], {
+    [id]: (engine) => {
+      const members = engine as Record<string, unknown>;
+      edit?.(members.migrationDdl as Record<string, unknown>, members);
+    },
+  });
+  const engine = client.engines.find((candidate) => candidate.id === id);
+  if (engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { id, engine };
+}
+
+/** `diff`'s migration for `engine` with the clock frozen as the golden fixture freezes it. */
+function frozenMigration(diff: SchemaDiff, engine: MigrationEngine | undefined): string {
+  setSystemTime(new Date(FROZEN_NOW));
+  try {
+    return generateFromEngine(diff, engine);
+  } finally {
+    setSystemTime();
+  }
+}
+
+/** The no-connection golden text's full fixture, the migration Studio's standard functions write. */
+function noConnectionGolden(): string {
+  const text = readFileSync(path.join(import.meta.dir, "../db/migration-ddl/golden/no-connection.txt"), "utf8");
+  return text.slice("-- fixture: full\n".length, text.indexOf("\n-- fixture: none\n"));
+}
+
+/** A table added with a primary key on `id`, a unique index over the key and a foreign key on `dept_id`. */
+const KEYED_TABLE_DIFF: SchemaDiff = {
+  hasChanges: true,
+  summary: { added: 1, removed: 0, modified: 0 },
+  tables: [
+    {
+      action: "added",
+      tableName: "users",
+      columns: [
+        { action: "added", columnName: "id", targetType: "integer", targetIsPrimary: true, changes: [] },
+        { action: "added", columnName: "dept_id", targetType: "integer", changes: [] },
+      ],
+      indexes: [{ action: "added", indexName: "users_pkey", targetColumns: ["id"], targetUnique: true, changes: [] }],
+      foreignKeys: [
+        {
+          action: "added",
+          columnName: "dept_id",
+          targetReferencedTable: "departments",
+          targetReferencedColumn: "id",
+          changes: [],
+        },
+      ],
+    },
+  ],
+};
+
+describe("generateMigrationSQL: a provider package's engine", () => {
+  test("a package engine naming every standard function writes the standard migration under its own id", () => {
+    const { id, engine } = plantedMigrationEngine();
+    expect(engine.client.migrationDdl?.tableDdl === "written" && engine.client.migrationDdl.columnDef).toBe(
+      "columnDefStandard",
+    );
+    const golden = noConnectionGolden();
+    expect(golden).toContain("-- Dialect: postgres\n");
+    expect(frozenMigration(FULL_DIFF, engine)).toBe(golden.replace("-- Dialect: postgres\n", `-- Dialect: ${id}\n`));
+    // No connection is unchanged: the same text under the default connection type.
+    expect(frozenMigration(FULL_DIFF, undefined)).toBe(golden);
+  });
+
+  test("a package engine's declared key inside CREATE TABLE and declined changes are written where its statements would stand", () => {
+    const inside = plantedMigrationEngine((ddl) => {
+      ddl.createTable = {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      };
+    }).engine;
+    const insideSql = frozenMigration(KEYED_TABLE_DIFF, inside);
+    expect(insideSql).toContain(
+      'CREATE TABLE "users" (\n  "id" integer,\n  "dept_id" integer\n,  PRIMARY KEY ("id")\n,  FOREIGN KEY ("dept_id") REFERENCES "departments"("id")\n);',
+    );
+    expect(insideSql).not.toContain("ADD CONSTRAINT");
+    // The unique index over the key's columns is the key's own, so it is not written again.
+    expect(insideSql).not.toContain("users_pkey");
+
+    const declining = plantedMigrationEngine((ddl) => {
+      Object.assign(ddl, {
+        createTable: {
+          kind: "written",
+          primaryKey: { decline: "-- Acme: Cannot declare a primary key." },
+          foreignKey: { decline: "-- Acme: Cannot declare a foreign key." },
+        },
+        createIndex: { decline: "-- Acme: Cannot create an index." },
+        dropIndex: { decline: "-- Acme: Cannot drop an index." },
+        addForeignKey: { decline: "-- Acme: Cannot add a foreign key on {column}." },
+        dropForeignKey: { decline: "-- Acme: Cannot drop a foreign key." },
+        addColumn: { decline: "-- Acme: Cannot add a column." },
+        dropColumn: { decline: '-- Acme: Cannot drop column "{name}".' },
+        modifyColumn: { decline: '-- Acme: Cannot alter column "{name}".' },
+        dropTable: { decline: "-- Acme: Cannot drop a table." },
+      });
+    }).engine;
+    const keyed = frozenMigration(KEYED_TABLE_DIFF, declining);
+    // A declined key stands after the statement, and the unique index over the key's columns is then written, as the
+    // engine's own index statement writes it: here its declined line.
+    expect(keyed).toContain(
+      'CREATE TABLE "users" (\n  "id" integer,\n  "dept_id" integer\n);\n-- Acme: Cannot declare a primary key.\n-- Acme: Cannot create an index.\n-- Acme: Cannot declare a foreign key.',
+    );
+    const full = frozenMigration(FULL_DIFF, declining);
+    expect(full).toContain("-- Drop removed tables\n-- Acme: Cannot drop a table.\n");
+    expect(full).toContain(
+      [
+        "-- Alter table: orders",
+        "-- Acme: Cannot drop a foreign key.",
+        "-- Acme: Cannot drop an index.",
+        "-- Acme: Cannot drop an index.",
+        "-- Acme: Cannot add a column.",
+        "-- Acme: Cannot add a column.",
+        '-- Acme: Cannot drop column "old".',
+        '-- Acme: Cannot alter column "status".',
+        '-- Acme: Cannot alter column "amount".',
+        '-- Acme: Cannot alter column "calc".',
+        // The column named with a line break is written with a space, so the comment stays one line.
+        '-- Acme: Cannot alter column "line break".',
+        "-- Acme: Cannot create an index.",
+        "-- Acme: Cannot create an index.",
+        '-- Acme: Cannot add a foreign key on "region_id".',
+      ].join("\n"),
+    );
+
+    const refusedCreate = plantedMigrationEngine((ddl) => {
+      ddl.createTable = { kind: "refused", createTableRefusal: { decline: "-- Acme: Cannot create a table." } };
+    }).engine;
+    expect(frozenMigration(KEYED_TABLE_DIFF, refusedCreate)).toContain(
+      "-- Create new tables\n-- Acme: Cannot create a table.\n",
+    );
+  });
+
+  test("a package engine's names are quoted as its entry declares", () => {
+    const backticked = plantedMigrationEngine((_ddl, engine) => {
+      (engine.sqlWriting as Record<string, unknown>).quoteIdentifier = "identifierBacktickDoubled";
+    }).engine;
+    const sql = frozenMigration(FULL_DIFF, backticked);
+    expect(sql).toContain("DROP TABLE IF EXISTS `app`.`legacy`;");
+    expect(sql).toContain("CREATE TABLE `app`.`users` (\n  `id` integer NOT NULL,");
+    expect(sql).toContain("CREATE INDEX `ix_users_note` ON `app`.`users` (`note`);");
+    expect(sql).toContain(
+      "ALTER TABLE `app`.`orders` ADD CONSTRAINT `fk_orders_region_id` FOREIGN KEY (`region_id`) REFERENCES `regions`(`id`);",
+    );
+    expect(sql).not.toContain('"');
+  });
+
+  test("a package engine's declared refusal, and one stating no migration DDL, are written under the header", () => {
+    const refusal = `-- Acme: Cannot generate table DDL. ${randomUUID()}`;
+    const { id, engine } = plantedMigrationEngine((_ddl, members) => {
+      members.migrationDdl = { tableDdl: "refused", refusal, transactionWrapper: null, reasons: [] };
+    });
+    expect(frozenMigration(FULL_DIFF, engine)).toBe(
+      `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${refusal}`,
+    );
+    const none = plantedMigrationEngine((_ddl, members) => {
+      members.migrationDdl = null;
+    });
+    expect(frozenMigration(FULL_DIFF, none.engine)).toBe(
+      `-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${none.id}\n-- Changes: 1 added, 1 removed, 2 modified\n\n${MIGRATION_DDL_NOT_STATED_REFUSAL}`,
+    );
+    expect(MIGRATION_DDL_NOT_STATED_REFUSAL.startsWith("-- ")).toBe(true);
+    expect(/[\r\n\u2028\u2029]/.test(MIGRATION_DDL_NOT_STATED_REFUSAL)).toBe(false);
+  });
+
+  test("every shipped package engine's migration is written from its served entry as its manifest declares it", () => {
+    const packaged = shippedEngines().filter(({ layout }) => layout === "package");
+    // Vacuity: Studio ships package engines, and some of them refuse table DDL.
+    expect(packaged.length).toBeGreaterThan(0);
+    expect(packaged.some(({ declaration }) => declaration.migrationDdl?.tableDdl === "refused")).toBe(true);
+    const { engines } = publishedClientCatalog();
+    for (const { id, declaration } of packaged) {
+      const engine = engines.find((candidate) => candidate.id === id);
+      if (engine === undefined) throw new Error(`the published catalog serves no ${id}`);
+      expect([id, engine.client.migrationDdl]).toEqual([id, declaration.migrationDdl]);
+      const sql = frozenMigration(FULL_DIFF, engine);
+      expect(sql.startsWith(`-- Migration generated at ${FROZEN_NOW}\n-- Dialect: ${id}\n`)).toBe(true);
+      const ddl = declaration.migrationDdl;
+      if (ddl?.tableDdl === "refused") expect([id, sql.endsWith(`\n\n${ddl.refusal}`)]).toEqual([id, true]);
+      if (ddl === null) expect([id, sql.endsWith(MIGRATION_DDL_NOT_STATED_REFUSAL)]).toEqual([id, true]);
+      expect([id, sql.includes(MIGRATION_DDL_NOT_STATED_REFUSAL)]).toEqual([id, ddl === null]);
+    }
+  });
+
+  test("an engine whose entry states a written migration DDL and no SQL writing is a host defect named by its id", () => {
+    const { id, engine } = plantedMigrationEngine();
+    const unwritten = { ...engine, client: { ...engine.client, sqlWriting: null } };
+    expect(() => generateFromEngine(FULL_DIFF, unwritten)).toThrow(
+      `${id} states a written migration DDL and no SQL writing, so Studio has no identifier quoting to write its migration with.`,
+    );
   });
 });

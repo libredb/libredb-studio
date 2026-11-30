@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 
 function table(columns: string[], indexColumns: string[], unique = false): DetailedObject {

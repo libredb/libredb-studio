@@ -730,10 +730,11 @@ Nothing a declaration states becomes a second statement of the migration:
 - each transaction wrapper statement is words separated by one space, ending in its one semicolon, up to 64 characters;
 - each reason is one line of 1 to 1024 characters, named once.
 
-### S-19 (informative): Where a migration DDL function runs
+### S-19 (normative): The migration DDL functions and declined changes an engine states
 
-Studio runs every migration DDL function in the browser, in the schema diff panel, which shows and copies the migration text and never runs it.
-How a package's migration DDL functions are called is decided with the first package that fills a slot.
+A slot of `migrationDdl` names one of Studio's shared migration DDL functions, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, or states a declined change, whose line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's `MIGRATION_DECLINE_FILLS` names for its slot with every line break made a space.
+An engine Studio still serves through its legacy adapter may name its own function instead, bound in Studio's table under its engine; a package's engine names only shared functions, and the validator refuses any other name by its slot and a fill its slot does not take.
+Studio writes the migration in the browser, in the schema diff panel, from the engine's catalog entry and with no package code, shows and copies its text and never runs it.
 
 ### S-20 (normative): The SQL generator segment
 
@@ -1267,7 +1268,7 @@ Only the packages the catalog's set rules keep (C-106) are registered, each refu
 ### C-106 (normative): The server's engine catalog is Studio's bundled catalog and the admitted packages' engines, composed once
 
 A package never shadows a bundled engine: the server's engine catalog, composed once at boot, answers a bundled engine first, then an admitted package's engine, then an engine only refused packages name; the VS Code backend serves the bundled catalog and the admitted packages of the providers directory its extension ships, composed once when the backend starts, and the published library serves the bundled catalog and the packages its build carries, the packages admitted under Node when the library first opens one of their engines.
-A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing its declaration states in shared names (S-16), and no migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
+A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing and the migration DDL its declaration states in shared names and declared lines (S-16, S-19), and no generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
 The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name, MCP statement tool name and paste URL scheme, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
 
 ### C-107 (normative): A connection of an engine no admitted package serves names why
