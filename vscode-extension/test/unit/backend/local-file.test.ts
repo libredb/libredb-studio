@@ -9,6 +9,7 @@ import {
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection } from "@/lib/types";
 import { checkLocalFile } from "../../../src/backend/local-file";
+import { type Editable, PACKAGE_ENGINE, plantedPackageCatalog } from "../../fakes/package-catalog";
 
 const createdAt = new Date(0);
 const sqlite = (database?: string): DatabaseConnection => ({ id: "s", name: "s", type: "sqlite", database, createdAt });
@@ -86,6 +87,58 @@ describe("checkLocalFile", () => {
       );
       assert.equal(refusalOf(sqlite("app.db")), undefined);
       assert.equal(refusalOf(sqlite("/home/you/app.db"), restricted), undefined);
+    } finally {
+      forgetServerCatalog();
+    }
+    assert.equal(serverCatalogInstalled(), false);
+  });
+
+  it("a package engine granted a local file is refused a relative path and Restricted Mode, naming no provider", () => {
+    // The planted engine opens a local file named by `database` or by a connection string it accepts, as the file
+    // admission reads the name. `isAbsolute` is the platform's: `app.db` and `data/app.db` are relative on every
+    // platform, and `/home/you/app.db` is absolute on every platform (rooted on Windows), as the cases above rely on.
+    const opensFile = (engine: Editable) => {
+      engine.connection.fields = ["database"];
+      engine.connection.defaults = {};
+      engine.connection.opensLocalFile = true;
+      (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+      engine.connection.sshTunnel = {
+        offered: false,
+        refusal: "This engine opens a file, so there is no address to forward.",
+      };
+      engine.connection.dialog.labels = [];
+      engine.connection.dialog.hints = [];
+      engine.connection.dialog.placeholders = [];
+    };
+    const planted = (fields: Record<string, unknown>) =>
+      ({ id: "a", name: "a", type: PACKAGE_ENGINE, createdAt, ...fields }) as unknown as DatabaseConnection;
+    const relative =
+      "Enter the Acme Form database file as an absolute path: a relative path resolves inside the extension's own folder, which an update replaces.";
+    installServerCatalog(plantedPackageCatalog(opensFile));
+    try {
+      for (const fields of [{ database: "/home/you/app.db" }, { database: ":memory:" }]) {
+        const refused = refusalOf(planted(fields), restricted);
+        assert.equal(
+          refused?.message,
+          "Restricted Mode: LibreDB opens no Acme Form database until you trust this workspace.",
+        );
+        assert.equal(refused?.provider, undefined);
+      }
+      for (const fields of [{ database: "app.db" }, { connectionString: "file:data/app.db" }]) {
+        const refused = refusalOf(planted(fields));
+        assert.deepEqual([fields, refused?.message, refused?.provider], [fields, relative, undefined]);
+      }
+      // The connection string is the name the admission reads where it is set, so a relative database beside it is not.
+      assert.equal(refusalOf(planted({ connectionString: "file:/home/you/app.db", database: "app.db" })), undefined);
+      for (const fields of [
+        { database: ":memory:" },
+        { connectionString: "file::memory:" },
+        { database: "" },
+        {},
+        { database: "/home/you/app.db" },
+      ]) {
+        assert.deepEqual([fields, refusalOf(planted(fields))], [fields, undefined]);
+      }
     } finally {
       forgetServerCatalog();
     }

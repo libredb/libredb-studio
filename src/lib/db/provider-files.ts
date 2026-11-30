@@ -166,10 +166,11 @@ export function admittedFile(engine: EngineRecord, connection: EngineConnection,
  * steps 2 to 5: the connection string, a leading `file:` removed, where the record accepts one
  * (`engine.connection.connectionStringAccepted`) and it is not empty, otherwise `database`; null when the name is absent
  * or empty. A name that is not text, and a connection string that is `file:` and nothing after it, are refused by name,
- * naming `provider`. The admission and `namesInMemoryDatabase` both read the name here, so the two never read it
+ * naming `provider`. The admission, `namesInMemoryDatabase` and the VS Code extension's local file rules
+ * (`checkLocalFile` in vscode-extension/src/backend/local-file.ts) all read the name here, so they never read it
  * differently.
  */
-function namedFile(
+export function namedFile(
   engine: EngineRecord,
   connection: EngineConnection,
   provider: DatabaseType | undefined,
