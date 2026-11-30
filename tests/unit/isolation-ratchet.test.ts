@@ -10,6 +10,9 @@
  * `parity.openGaps`.
  * The legacy-or-package forks (#2671) are four gate counters under `legacyForks.*` that only fall, held to the baseline
  * like every other gate counter.
+ * The single-consumer contract members (#2778) are read from a planted manifest schema; a planted tree holding the
+ * schema also holds the eight language machinery modules, since the language machinery report refuses a tree holding
+ * some of its nine files but not all (`contractTree`).
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -34,12 +37,16 @@ import {
   NON_ENGINE_PACKAGES,
   type NonEnginePackage,
   PARITY_LEDGER_FILE,
+  PATH_EXCEPTIONS,
+  type PathException,
   parseBaseline,
   PUBLISHED_UNION,
   REGENERATE_SENTENCE,
   REPORT_COUNTERS,
   realIo,
   renderBaseline,
+  SECOND_CONSUMER_PENDING,
+  type SecondConsumerPending,
   STATEMENT_LANGUAGE_PROJECTION,
 } from "../../scripts/isolation-ratchet";
 import { INWARD_IMPORTS } from "./lib/db/provider-imports/inward-allowlist";
@@ -61,6 +68,8 @@ interface Lists {
   readonly inward?: readonly { readonly modules: readonly string[] }[];
   readonly exceptions?: readonly Exception[];
   readonly nonEnginePackages?: readonly NonEnginePackage[];
+  readonly pathExceptions?: readonly PathException[];
+  readonly secondConsumerPending?: readonly SecondConsumerPending[];
 }
 
 function tree(files: Files) {
@@ -79,6 +88,8 @@ function measureFiles(extra: Files, lists: Lists = {}, base: Files = BASE): Meas
     inward: lists.inward ?? [],
     exceptions: lists.exceptions ?? [],
     nonEnginePackages: lists.nonEnginePackages ?? NON_ENGINE_PACKAGES,
+    pathExceptions: lists.pathExceptions ?? [],
+    secondConsumerPending: lists.secondConsumerPending ?? [],
   });
 }
 
@@ -196,6 +207,109 @@ function ledgerRefusal(text: string): string {
   throw new Error("measure accepted the ledger");
 }
 
+/**
+ * A planted manifest schema for the contract member walk: the root's `engines` lists planted engine declarations, whose
+ * `connection.fields` hold names of the planted `fieldName` enum, whose `objects` and `objects.keyScan` are optional,
+ * and whose `grants` is the planted `engineGrant` form with two optional reasons; the root's optional `calls` holds an
+ * optional `sessions`. It also holds `$defs.engineDeclaration.properties.statementLanguageData`, which the language
+ * machinery report requires of a schema.
+ */
+const CONTRACT_SCHEMA = {
+  type: "object",
+  properties: {
+    engines: { type: "array", items: { $ref: "#/$defs/engineDeclaration" } },
+    calls: { type: "object", properties: { sessions: { type: "boolean" } } },
+  },
+  required: ["engines"],
+  $defs: {
+    engineDeclaration: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        connection: {
+          type: "object",
+          properties: { fields: { type: "array", items: { $ref: "#/$defs/fieldName" } } },
+          required: ["fields"],
+        },
+        objects: { type: "object", properties: { keyScan: { type: "string" } } },
+        grants: { $ref: "#/$defs/engineGrant" },
+        statementLanguageData: { type: "null" },
+      },
+      required: ["id", "connection", "statementLanguageData"],
+    },
+    fieldName: { type: "string", enum: ["host", "region", "zone"] },
+    engineGrant: {
+      type: "object",
+      properties: {
+        grants: { type: "object" },
+        reasons: { type: "object", properties: { x: { type: "string" }, y: { type: "string" } } },
+      },
+      required: ["grants"],
+    },
+  },
+};
+
+/** The contract reading's single-consumer gate and its member list. */
+const SINGLE = "contract.singleConsumerMembers";
+const SINGLE_NAMES = "contract.singleConsumerMemberNames";
+
+/** An engine declaration's members: its connection fields and any other member, `objects` stated empty by default. */
+function engineMembers(fields: readonly string[], members: Record<string, unknown> = {}): Record<string, unknown> {
+  return { connection: { fields }, objects: {}, statementLanguageData: null, ...members };
+}
+
+/** The legacy engine declaration file of `id`. */
+function declaration(id: string, fields: readonly string[], members: Record<string, unknown> = {}): Files {
+  return { [`src/lib/db/engine-declarations/${id}.json`]: `${JSON.stringify(engineMembers(fields, members))}\n` };
+}
+
+/** The provider package `id`'s manifest, serving `engines` and holding `members` at its root. */
+function manifest(id: string, engines: readonly unknown[], members: Record<string, unknown> = {}): Files {
+  return { [`packages/provider-${id}/libredb-provider.json`]: `${JSON.stringify({ engines, ...members })}\n` };
+}
+
+/** An engine of a package manifest. */
+function packagedEngine(id: string, fields: readonly string[], members: Record<string, unknown> = {}) {
+  return { id, ...engineMembers(fields, members) };
+}
+
+/**
+ * A tree for the contract reading: the SDK package, the eight language machinery modules and `schema` (a tree holding
+ * the schema must hold every machinery module, or the language machinery report refuses it), and `extra`.
+ */
+function contractTree(extra: Files, schema: unknown = CONTRACT_SCHEMA): Files {
+  return {
+    "packages/provider-sdk/src/index.ts": "export {};\n",
+    ...Object.fromEntries(LANGUAGE_MACHINERY_MODULES.map((file) => [file, ""])),
+    [LANGUAGE_SCHEMA_FILE]: `${JSON.stringify(schema, null, 2)}\n`,
+    ...extra,
+  };
+}
+
+/** The contract tree of `extra`, measured with `pending` as the pending list. */
+function measureContract(extra: Files, pending: readonly SecondConsumerPending[] = []): Measurement {
+  return measureFiles({}, { secondConsumerPending: pending }, contractTree(extra));
+}
+
+/** The message measure refuses the contract tree of `extra` (and `schema`) with. */
+function contractRefusal(extra: Files, schema: unknown = CONTRACT_SCHEMA): string {
+  try {
+    measureFiles({}, {}, contractTree(extra, schema));
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error("measure accepted the contract tree");
+}
+
+/** The committed lists, as the command line and the working tree tests measure with them. */
+const REAL_LISTS = {
+  inward: INWARD_IMPORTS,
+  exceptions: EXCEPTIONS,
+  nonEnginePackages: NON_ENGINE_PACKAGES,
+  pathExceptions: PATH_EXCEPTIONS,
+  secondConsumerPending: SECOND_CONSUMER_PENDING,
+};
+
 describe("naming an engine in hand-written core", () => {
   test("a new hand-written file naming an engine id raises the files counter and is refused", () => {
     const before = gate({});
@@ -291,7 +405,8 @@ describe("naming an engine in hand-written core", () => {
 
   test("a file under src/lib/provider-host/legacy-adapter/ counts as hand-written core, so moving engine code into the adapter is no fall", () => {
     const before = gate({ "src/lib/old.ts": 'x = "alpha";\n' });
-    const after = gate({ "src/lib/provider-host/legacy-adapter/alpha.ts": 'x = "alpha";\n' });
+    // A file named after no engine, so the path gate does not move either.
+    const after = gate({ "src/lib/provider-host/legacy-adapter/moved.ts": 'x = "alpha";\n' });
 
     expect(after).toEqual(before);
     expect(after["coreHandwritten.filesNamingAnEngine"]).toBe(2);
@@ -403,6 +518,8 @@ describe("engine ids and packages", () => {
       inward: [],
       exceptions: [],
       nonEnginePackages: NON_ENGINE_PACKAGES,
+      pathExceptions: [],
+      secondConsumerPending: [],
     });
 
     expect(measured.baseline.counters.enginesInPackages).toBe(1);
@@ -450,14 +567,375 @@ describe("engine ids and packages", () => {
     ];
     const files = Object.fromEntries([...counted, ...ignored].map((file) => [file, ""]));
 
-    expect(measureFiles({}).report["coreSource.filesWithEngineInPath"]).toBe(0);
-    expect(measureFiles(files).report["coreSource.filesWithEngineInPath"]).toBe(counted.length);
+    expect(measureFiles({}).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(0);
+    expect(measureFiles(files).baseline.counters["coreSource.filesWithEngineInPath"]).toBe(counted.length);
+    expect(measureFiles(files).baseline.ids["coreSource.filesWithEngineInPathList"]).toEqual([...counted].sort());
     for (const file of ignored) {
-      expect({ file, files: measureFiles({ [file]: "" }).report["coreSource.filesWithEngineInPath"] }).toEqual({
+      expect({
+        file,
+        files: measureFiles({ [file]: "" }).baseline.counters["coreSource.filesWithEngineInPath"],
+      }).toEqual({
         file,
         files: 0,
       });
     }
+  });
+
+  test("coreSource.filesWithEngineInPath is a gate that only falls, and a path exception whose file is gone is stale", () => {
+    const GATE = "coreSource.filesWithEngineInPath";
+    const LIST = "coreSource.filesWithEngineInPathList";
+    const storage: PathException = { file: "src/lib/storage/providers/postgres.ts", reason: "a storage backend" };
+    const kept: Files = { [storage.file]: "" };
+
+    expect(GATE_COUNTERS).toContainEqual({ name: GATE, direction: "falls" });
+    expect(REPORT_COUNTERS as readonly string[]).not.toContain(GATE);
+
+    // The excepted file does not count; without its entry it does.
+    const before = measureFiles(kept, { pathExceptions: [storage] });
+    expect(before.stale).toEqual([]);
+    expect(before.baseline.counters[GATE]).toBe(0);
+    expect(before.baseline.ids[LIST]).toEqual([]);
+    expect(measureFiles(kept).baseline.ids[LIST]).toEqual([storage.file]);
+
+    // A planted core file named after an engine raises the gate and is named.
+    const planted = measureFiles({ ...kept, "src/lib/explain/alpha-x.ts": "" }, { pathExceptions: [storage] });
+    expect(planted.baseline.counters[GATE]).toBe(1);
+    expect(compareWithBaseline(before.baseline, planted.baseline)).toEqual([
+      { kind: "worse", message: `${GATE}: baseline 0, now 1; it may only fall` },
+      {
+        kind: "worse",
+        message: `${LIST}: src/lib/explain/alpha-x.ts is a core source file with an engine id in its path, and the baseline does not list it`,
+      },
+    ]);
+    // Deleting it is an improvement the baseline must take in.
+    expect(compareWithBaseline(planted.baseline, before.baseline)).toEqual([
+      { kind: "better", message: `${GATE}: baseline 1, now 0, an improvement; ${REGENERATE}` },
+      { kind: "better", message: `${LIST}: src/lib/explain/alpha-x.ts no longer counts; ${REGENERATE}` },
+    ]);
+
+    // An entry whose file is gone, whose path names no engine, or that is listed twice is stale.
+    expect(measureFiles({}, { pathExceptions: [storage] }).stale).toEqual([
+      "PATH_EXCEPTIONS: src/lib/storage/providers/postgres.ts is not a core source file of the tree",
+    ]);
+    const local: PathException = { file: "src/lib/storage/providers/local.ts", reason: "a storage backend" };
+    expect(measureFiles({ [local.file]: "" }, { pathExceptions: [local] }).stale).toEqual([
+      "PATH_EXCEPTIONS: src/lib/storage/providers/local.ts has no engine id in its path",
+    ]);
+    expect(measureFiles(kept, { pathExceptions: [storage, storage] }).stale).toEqual([
+      "PATH_EXCEPTIONS: src/lib/storage/providers/postgres.ts is listed twice",
+    ]);
+  });
+
+  test("every path exception is of a reviewed kind: a storage backend, the governance store or the product's name", () => {
+    const storageValue = EXCEPTIONS.find((entry) => entry.file === "src/lib/storage/factory.ts")?.reason;
+    for (const entry of PATH_EXCEPTIONS) {
+      const storageBackend =
+        entry.reason === storageValue && /^src\/lib\/storage\/providers\/(postgres|sqlite)\.ts$/.test(entry.file);
+      const governanceStore =
+        entry.reason.startsWith("the governance source's PostgreSQL store") &&
+        entry.file.startsWith("src/lib/query-events/");
+      const productName =
+        entry.reason === "the product's name in a file path, not the engine" &&
+        /(^|[/_.-])libredb([/_.-]|$)/.test(entry.file);
+
+      expect({ entry, allowed: storageBackend || governanceStore || productName }).toEqual({ entry, allowed: true });
+    }
+    expect(PATH_EXCEPTIONS.map((entry) => entry.file)).toEqual([
+      "src/lib/storage/providers/postgres.ts",
+      "src/lib/storage/providers/sqlite.ts",
+      "src/lib/query-events/postgres-sink.ts",
+      "src/components/libredb-logo.tsx",
+    ]);
+  });
+
+  test("a new single-consumer member or a new file with an engine in its path is refused by name at an unchanged count", () => {
+    const before = measureContract({
+      "src/lib/explain/alpha-x.ts": "",
+      ...declaration("alpha", ["host", "region"]),
+      ...declaration("gamma", ["host"]),
+    });
+    const after = measureContract({
+      "src/lib/explain/alpha-y.ts": "",
+      ...declaration("alpha", ["host", "zone"]),
+      ...declaration("gamma", ["host"]),
+    });
+
+    expect(after.baseline.counters["coreSource.filesWithEngineInPath"]).toBe(1);
+    expect(after.baseline.counters[SINGLE]).toBe(1);
+    expect(compareWithBaseline(before.baseline, after.baseline)).toEqual([
+      {
+        kind: "worse",
+        message:
+          "coreSource.filesWithEngineInPathList: src/lib/explain/alpha-y.ts is a core source file with an engine id in its path, and the baseline does not list it",
+      },
+      {
+        kind: "better",
+        message: `coreSource.filesWithEngineInPathList: src/lib/explain/alpha-x.ts no longer counts; ${REGENERATE}`,
+      },
+      {
+        kind: "worse",
+        message: `${SINGLE_NAMES}: engines[].connection.fields=zone is a contract member only one shipped engine or package states, and the baseline does not list it`,
+      },
+      {
+        kind: "better",
+        message: `${SINGLE_NAMES}: engines[].connection.fields=region is no longer a single-consumer member; ${REGENERATE}`,
+      },
+    ]);
+  });
+});
+
+describe("single-consumer contract members", () => {
+  test("a connection field name or an optional manifest member stated by exactly one shipped engine is a single-consumer member, unless a pending entry names the legacy engines that will state it", () => {
+    expect(GATE_COUNTERS).toContainEqual({ name: SINGLE, direction: "falls" });
+    const engines: Files = {
+      ...declaration("alpha", ["host", "region"], { objects: { keyScan: null } }),
+      ...declaration("gamma", ["host"]),
+      ...manifest("beta", [packagedEngine("beta", ["host", "zone"], { objects: { keyScan: "offered" } })]),
+    };
+    const measured = measureContract(engines);
+
+    // region (alpha), zone (beta) and the key scan beta states; host has three consumers, and a null states nothing.
+    expect(measured.singleConsumers).toEqual({
+      "engines[].connection.fields=region": "alpha",
+      "engines[].connection.fields=zone": "beta",
+      "engines[].objects.keyScan": "beta",
+    });
+    expect(measured.baseline.counters[SINGLE]).toBe(3);
+    expect(measured.baseline.ids[SINGLE_NAMES]).toEqual([
+      "engines[].connection.fields=region",
+      "engines[].connection.fields=zone",
+      "engines[].objects.keyScan",
+    ]);
+    expect(measured.pendingConsumers).toEqual({});
+    expect(measured.stale).toEqual([]);
+
+    // A pending entry naming the legacy engine gamma excuses the key scan, and says which engine states it now.
+    const pending: SecondConsumerPending = {
+      member: "engines[].objects.keyScan",
+      engines: ["gamma"],
+      reason: "gamma's legacy provider holds a key scan",
+    };
+    const excused = measureContract(engines, [pending]);
+    expect(excused.stale).toEqual([]);
+    expect(excused.baseline.counters[SINGLE]).toBe(2);
+    expect(excused.baseline.ids[SINGLE_NAMES]).not.toContain("engines[].objects.keyScan");
+    expect(excused.pendingConsumers).toEqual({ "engines[].objects.keyScan": "beta" });
+
+    // A refusing value still states the member, and a name two engines state is no single.
+    const both = measureContract({
+      ...engines,
+      ...declaration("alpha", ["host", "region", "zone"], { objects: { keyScan: "not-offered" } }),
+    });
+    expect(both.singleConsumers).toEqual({ "engines[].connection.fields=region": "alpha" });
+
+    // A tree without the manifest schema reads no contract member.
+    expect(measureFiles(engines).baseline.counters[SINGLE]).toBe(0);
+  });
+
+  test("a package-level member counts packages, and a legacy engine's grants are its register row", () => {
+    const measured = measureContract({
+      ...declaration("alpha", ["host"]),
+      ...declaration("gamma", ["host"]),
+      ...register([
+        { ...legacyRow("alpha"), reasons: { x: "alpha's review note" } },
+        { ...legacyRow("gamma"), reasons: { y: "gamma's review note" } },
+      ]),
+      ...manifest(
+        "beta",
+        [packagedEngine("beta", ["host"], { grants: { grants: {}, reasons: { x: "beta's note" } } })],
+        {
+          calls: {},
+        },
+      ),
+      // One package serving two engines states calls.sessions once.
+      ...manifest("delta", [packagedEngine("delta", ["host"]), packagedEngine("epsilon", ["host"])], {
+        calls: { sessions: true },
+      }),
+    });
+
+    // reasons.x has two consumers, alpha's register row and beta's manifest; reasons.y one, gamma's register row.
+    expect(measured.singleConsumers).toEqual({
+      "calls.sessions": "delta",
+      "engines[].grants.reasons.y": "gamma",
+    });
+    expect(measured.baseline.counters[SINGLE]).toBe(2);
+  });
+
+  test("a SECOND_CONSUMER_PENDING entry naming a moved engine that does not state the member, an id that is no shipped engine, or a member that is not single is stale", () => {
+    const engines: Files = {
+      ...declaration("alpha", ["host", "region"], { objects: { keyScan: "offered" } }),
+      ...declaration("gamma", ["host"]),
+      ...manifest("beta", [packagedEngine("beta", ["host", "zone"])]),
+    };
+    const entry = (member: string, named: readonly string[]): SecondConsumerPending => ({
+      member,
+      engines: named,
+      reason: "a reviewed claim",
+    });
+
+    // The spec's case: beta has moved into a package and does not state the key scan.
+    expect(measureContract(engines, [entry("engines[].objects.keyScan", ["gamma", "beta"])]).stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names beta, which a provider package serves and which does not state it",
+    ]);
+    // A moved engine that states the member is its consumer, no second one to wait for.
+    expect(measureContract(engines, [entry("engines[].connection.fields=zone", ["beta"])]).stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].connection.fields=zone names beta, which a provider package serves and which states it, so it is no second consumer to wait for",
+    ]);
+    expect(measureContract(engines, [entry("engines[].objects.keyScan", ["omega"])]).stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names omega, which is no shipped engine",
+    ]);
+    expect(
+      measureContract(engines, [
+        entry("engines[].connection.fields=host", ["gamma"]),
+        entry("engines[].connection.fields=absent", ["gamma"]),
+      ]).stale,
+    ).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].connection.fields=host is stated by 3 shipped engines or packages, not one",
+      "SECOND_CONSUMER_PENDING: engines[].connection.fields=absent is stated by 0 shipped engines or packages, not one",
+    ]);
+    const keyScan = entry("engines[].objects.keyScan", ["gamma"]);
+    expect(measureContract(engines, [entry("engines[].objects.keyScan", [])]).stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names no engine",
+    ]);
+    expect(measureContract(engines, [keyScan, keyScan]).stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan is listed twice",
+    ]);
+    // A stale entry excuses nothing.
+    const stale = measureContract(engines, [entry("engines[].objects.keyScan", ["omega"])]);
+    expect(stale.baseline.ids[SINGLE_NAMES]).toContain("engines[].objects.keyScan");
+    expect(stale.pendingConsumers).toEqual({});
+    // A tree without the manifest schema reads no pending entry.
+    expect(measureFiles(engines, { secondConsumerPending: [keyScan, keyScan] }).stale).toEqual([]);
+  });
+
+  test("a SECOND_CONSUMER_PENDING entry naming the legacy engine that is its member's one consumer is stale", () => {
+    const engines: Files = {
+      ...declaration("alpha", ["host"], { objects: { keyScan: "offered" } }),
+      ...declaration("gamma", ["host"]),
+    };
+    const pending: SecondConsumerPending = {
+      member: "engines[].objects.keyScan",
+      engines: ["alpha", "gamma"],
+      reason: "a reviewed claim",
+    };
+    const measured = measureContract(engines, [pending]);
+    expect(measured.stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names alpha, a legacy engine that states it already, so it is no second consumer to wait for",
+    ]);
+    expect(measured.pendingConsumers).toEqual({});
+    expect(measured.singleConsumers).toEqual({ "engines[].objects.keyScan": "alpha" });
+  });
+
+  test("a declaration, register row or package manifest the contract reading cannot read is refused by name", () => {
+    const alpha = "src/lib/db/engine-declarations/alpha.json";
+    const beta = "packages/provider-beta/libredb-provider.json";
+    expect(contractRefusal({ [alpha]: "{ not json\n" })).toStartWith(`${alpha} is not JSON: `);
+    expect(contractRefusal({ [alpha]: "[]\n" })).toBe(`${alpha} is not a JSON object`);
+    expect(contractRefusal({ [beta]: "{ not json\n" })).toStartWith(`${beta} is not JSON: `);
+    expect(contractRefusal({ "packages/provider-beta/src/index.ts": "" })).toBe(
+      "packages/provider-beta/ holds no libredb-provider.json, so the engines it serves cannot be read",
+    );
+    expect(contractRefusal({ [beta]: '{ "engines": {} }\n' })).toBe(`${beta}: engines is not an array`);
+    expect(contractRefusal({ [beta]: '{ "engines": [{ "id": 1 }] }\n' })).toBe(
+      `${beta}: engine 0 is not an object with a string id`,
+    );
+    expect(
+      contractRefusal({ ...declaration("alpha", ["host"]), ...manifest("beta", [packagedEngine("alpha", [])]) }),
+    ).toBe(`the engine alpha is stated twice, by ${alpha} and by ${beta}`);
+    expect(contractRefusal({ [alpha]: `${JSON.stringify({ connection: { fields: "host" } })}\n` })).toBe(
+      `${alpha}: the engine alpha has a connection.fields that is not an array of strings`,
+    );
+    expect(
+      contractRefusal({
+        ...declaration("alpha", ["host"], { grants: { grants: {} } }),
+        ...register([legacyRow("alpha")]),
+      }),
+    ).toBe(`${alpha} holds its own grants, and the grant register's legacy row for alpha states them`);
+    expect(contractRefusal({ ...declaration("alpha", ["host"]), ...register([legacyRow("gamma")]) })).toBe(
+      `${alpha} has no legacy row in ${GRANT_REGISTER_FILE}, so its grants cannot be read`,
+    );
+  });
+
+  test("the contract member walk refuses by name a recursive definition, a reference of another form and a keyword it does not read", () => {
+    const declarationNode = CONTRACT_SCHEMA.$defs.engineDeclaration;
+    const withDeclaration = (properties: Record<string, unknown>) => ({
+      ...CONTRACT_SCHEMA,
+      $defs: {
+        ...CONTRACT_SCHEMA.$defs,
+        engineDeclaration: { ...declarationNode, properties: { ...declarationNode.properties, ...properties } },
+      },
+    });
+    const withTree = withDeclaration({ tree: { $ref: "#/$defs/node" } });
+    const recursive = {
+      ...withTree,
+      $defs: { ...withTree.$defs, node: { type: "object", properties: { child: { $ref: "#/$defs/node" } } } },
+    };
+    expect(contractRefusal({}, recursive)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches #/$defs/node inside itself at engines[].tree.child, and a recursive definition has no finite member list`,
+    );
+    expect(contractRefusal({}, withDeclaration({ other: { $ref: "other.json#/x" } }))).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk holds the reference "other.json#/x" at engines[].other, not one of the form #/$defs/<name>`,
+    );
+    expect(contractRefusal({}, withDeclaration({ other: { $ref: "#/$defs/absent" } }))).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk references #/$defs/absent at engines[].other, which the schema does not define`,
+    );
+    expect(contractRefusal({}, withDeclaration({ other: { anyOf: [{ type: "string" }] } }))).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not read the keyword anyOf, at engines[].other`,
+    );
+    const noEnum = { ...CONTRACT_SCHEMA, $defs: { ...CONTRACT_SCHEMA.$defs, fieldName: { type: "string" } } };
+    expect(contractRefusal({}, noEnum)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`,
+    );
+  });
+
+  test("the contract member walk refuses by name a schema that moves engines[] or engines[].connection.fields[], or a oneOf branch there with no string enum, and reads every branch's field names", () => {
+    const { connection, ...otherProperties } = CONTRACT_SCHEMA.$defs.engineDeclaration.properties;
+    const movedFields = {
+      ...CONTRACT_SCHEMA,
+      $defs: {
+        ...CONTRACT_SCHEMA.$defs,
+        engineDeclaration: {
+          ...CONTRACT_SCHEMA.$defs.engineDeclaration,
+          properties: { ...otherProperties, link: connection },
+        },
+      },
+    };
+    expect(contractRefusal({}, movedFields)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not reach engines[].connection.fields[], where it reads the connection field names; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+    const { engines, ...otherRoot } = CONTRACT_SCHEMA.properties;
+    const movedEngines = {
+      ...CONTRACT_SCHEMA,
+      properties: { ...otherRoot, services: engines },
+      required: ["services"],
+    };
+    expect(contractRefusal({}, movedEngines)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not reach engines[], the root of the engine members it counts; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+
+    const withFieldName = (fieldName: unknown) => ({
+      ...CONTRACT_SCHEMA,
+      $defs: { ...CONTRACT_SCHEMA.$defs, fieldName },
+    });
+    const freeBranch = withFieldName({ oneOf: [{ type: "string", enum: ["host", "region"] }, { type: "string" }] });
+    expect(contractRefusal({}, freeBranch)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`,
+    );
+
+    // Two branches each holding an enum: every name of each counts.
+    const twoEnums = withFieldName({ oneOf: [{ enum: ["host", "region"] }, { enum: ["zone"] }] });
+    const measured = measureFiles(
+      {},
+      {},
+      contractTree(
+        { ...declaration("alpha", ["host", "region"]), ...declaration("gamma", ["host", "zone"]) },
+        twoEnums,
+      ),
+    );
+    expect(measured.singleConsumers).toEqual({
+      "engines[].connection.fields=region": "alpha",
+      "engines[].connection.fields=zone": "gamma",
+    });
   });
 });
 
@@ -844,8 +1322,27 @@ describe("the language machinery report", () => {
     b: { type: "object", properties: { x: { $ref: "#/$defs/a" }, self: { $ref: "#/$defs/b" } } },
     c: { type: "integer" },
   };
+  /**
+   * The schema file of `definitions`, with a root whose `engines` reach a planted `manifestEngine`'s connection field
+   * names, so the contract member walk reads it; no language definition references `manifestEngine`.
+   */
   const schema = (definitions: Record<string, unknown>, space: number | undefined = 2): Files => ({
-    [LANGUAGE_SCHEMA_FILE]: `${JSON.stringify({ $defs: definitions }, null, space)}\n`,
+    [LANGUAGE_SCHEMA_FILE]: `${JSON.stringify(
+      {
+        properties: { engines: { type: "array", items: { $ref: "#/$defs/manifestEngine" } } },
+        $defs: {
+          ...definitions,
+          manifestEngine: {
+            type: "object",
+            properties: {
+              connection: { type: "object", properties: { fields: { type: "array", items: { enum: ["host"] } } } },
+            },
+          },
+        },
+      },
+      null,
+      space,
+    )}\n`,
   });
   /** The lines of a definition as the report counts them: printed by JSON.stringify at indent 2. */
   const printed = (value: unknown): number => JSON.stringify(value, null, 2).split("\n").length;
@@ -947,6 +1444,9 @@ describe("direction and messages", () => {
       "packages/provider-alpha/src/index.ts": "export {};\n",
       ...ledger([gapRow("labels")]),
     },
+    "coreSource.filesWithEngineInPath": { "src/lib/explain/alpha-x.ts": "" },
+    // One planted declaration states a planted field name no other engine states.
+    "contract.singleConsumerMembers": contractTree(declaration("alpha", ["region"])),
     "legacyForks.offersLegacyProvider": { "src/lib/fork.ts": "if (record.offers.legacyProvider) return;\n" },
     "legacyForks.legacyProviderType": { "src/lib/fork.ts": "const type = legacyProviderType(record);\n" },
     "legacyForks.legacyConnection": { "src/lib/fork.ts": "const connection = legacyConnection(record, input);\n" },
@@ -1170,7 +1670,13 @@ const ONE_OF_EACH_FORK = [
 
 /** A planted tree of no engine at all, so no engine id of Studio's appears in it, measured with no list. */
 function measureForks(files: Files): Measurement {
-  return measure(tree(files), { inward: [], exceptions: [], nonEnginePackages: [] });
+  return measure(tree(files), {
+    inward: [],
+    exceptions: [],
+    nonEnginePackages: [],
+    pathExceptions: [],
+    secondConsumerPending: [],
+  });
 }
 
 function forkCounts(measured: Measurement): Record<string, number> {
@@ -1280,6 +1786,8 @@ describe("the legacy-or-package forks", () => {
       "report legacyForks.legacyProviderType.files {}",
       'report legacyForks.legacyConnection.files {"src/lib/a.ts":1,"src/lib/b.ts":2}',
       "report legacyForks.providerForm.files {}",
+      "report contract.singleConsumerMembers.consumers {}",
+      "report contract.secondConsumerPending.members {}",
     ]);
   });
 });
@@ -1300,6 +1808,8 @@ describe("the baseline file", () => {
       "nonEnginePackages.engineIdsNamed",
       "parity.openGapIds",
       "parity.closedGapIds",
+      "coreSource.filesWithEngineInPathList",
+      "contract.singleConsumerMemberNames",
     ]);
     expect(GATE_COUNTERS.slice(-FORK_COUNTERS.length).map((counter) => counter.name)).toEqual([...FORK_COUNTERS]);
     for (const name of REPORT_COUNTERS) expect(JSON.stringify(parsed)).not.toContain(`"${name}"`);
@@ -1639,7 +2149,10 @@ describe("the command line", () => {
     return { io, out };
   }
   const SDK_ONLY: Files = { "packages/provider-sdk/src/index.ts": "" };
-  /** The engines the real exceptions name, declared, and every real exception's line planted in its file. */
+  /**
+   * The engines the real exceptions name, declared, every real exception's line planted in its file, and every real
+   * path exception's file.
+   */
   function withExceptionLines(): Files {
     const files: Files = {
       ...SDK_ONLY,
@@ -1654,6 +2167,7 @@ describe("the command line", () => {
         for (const id of entry.ids) files[`packages/provider-${id}/src/index.ts`] = "";
       }
     }
+    for (const entry of PATH_EXCEPTIONS) files[entry.file] = files[entry.file] ?? "";
     return files;
   }
   /** The engine alpha served by a provider package, and the test file a closed planted row is held by. */
@@ -1661,8 +2175,7 @@ describe("the command line", () => {
     "packages/provider-alpha/src/index.ts": "export {};\n",
     [HELD_FILE]: `test("${HELD_TITLE}", () => {});\n`,
   };
-  const measureForCli = (files: Files) =>
-    measure(tree(files), { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES });
+  const measureForCli = (files: Files) => measure(tree(files), REAL_LISTS);
 
   test("--write writes the measured baseline", () => {
     const files = withExceptionLines();
@@ -1710,7 +2223,7 @@ describe("the command line", () => {
 
     expect(main(["--write"], io)).toBe(1);
     expect(out.written).toEqual([]);
-    expect(out.error.length).toBe(EXCEPTIONS.length + 1);
+    expect(out.error.length).toBe(EXCEPTIONS.length + PATH_EXCEPTIONS.length + 1);
     expect(out.error.at(-1)).toBe("The baseline is not rewritten: remove or correct each stale entry above.");
   });
 
@@ -1745,6 +2258,8 @@ describe("the command line", () => {
       "legacyForks.legacyProviderType.files",
       "legacyForks.legacyConnection.files",
       "legacyForks.providerForm.files",
+      "contract.singleConsumerMembers.consumers",
+      "contract.secondConsumerPending.members",
     ]);
     for (const line of out.log) expect(line.split(" ").length).toBe(3);
     expect(out.log[0]).toBe("gate enginesInPackages 0");
@@ -1854,10 +2369,7 @@ describe("the command line", () => {
 describe("the working tree", () => {
   test("the working tree holds no more provider knowledge in core than the committed baseline, and the baseline is exact", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure(
-      { files: io.list(), read: io.read },
-      { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
-    );
+    const measured = measure({ files: io.list(), read: io.read }, REAL_LISTS);
     const committedText = io.readBaseline();
     if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
     const committed = parseBaseline(committedText);
@@ -1880,10 +2392,7 @@ describe("the working tree", () => {
 
   test("the committed ledger's rows each name an engine in enginesInPackages.ids", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure(
-      { files: io.list(), read: io.read },
-      { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
-    );
+    const measured = measure({ files: io.list(), read: io.read }, REAL_LISTS);
     const committed = JSON.parse(io.read(LEDGER)) as {
       gaps: { id: string; engine: string; state: string }[];
       answerChanges: { engine: string }[];
@@ -1906,10 +2415,7 @@ describe("the working tree", () => {
   test("every generated and statement language module of the working tree is counted by exactly one line gate", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
     const files = io.list();
-    const measured = measure(
-      { files, read: io.read },
-      { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
-    );
+    const measured = measure({ files, read: io.read }, REAL_LISTS);
     const coreGenerated = (file: string) =>
       ["src/", "bin/", "scripts/", "vscode-extension/src/"].some((root) => file.startsWith(root)) &&
       /\.(c|m)?(t|j)sx?$/.test(file) &&
@@ -1936,10 +2442,7 @@ describe("the working tree", () => {
 
   test("the working tree's fork gates count only hand-written core files, each count the sum of its listed files, and the baseline records each count", () => {
     const io = realIo(ROOT, path.join(ROOT, BASELINE_FILE));
-    const measured = measure(
-      { files: io.list(), read: io.read },
-      { inward: INWARD_IMPORTS, exceptions: EXCEPTIONS, nonEnginePackages: NON_ENGINE_PACKAGES },
-    );
+    const measured = measure({ files: io.list(), read: io.read }, REAL_LISTS);
     const committedText = io.readBaseline();
     if (committedText === null) throw new Error(`${BASELINE_FILE} is missing; ${REGENERATE}`);
     const committed = parseBaseline(committedText);
