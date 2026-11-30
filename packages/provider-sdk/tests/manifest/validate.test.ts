@@ -6320,6 +6320,73 @@ describe("the object model", () => {
     expect(JSON.stringify(refusals)).not.toContain(planted);
     for (const item of refusals) expect(refusalSentence(item)).not.toContain(planted);
   });
+
+  test("an agent walk scope of none reads no container, and is refused beside a container it names, a rule for when no default is marked, a schema diff that reads the agent walk, or a model with no kind the tree lists", () => {
+    const SCOPE = `${OBJECTS}/agentWalkScope`;
+    const withheld = (change: (m: Json) => void = () => {}) =>
+      modelled((m) => {
+        objectsOf(m).agentWalkScope = { mode: "none", alsoWalk: [], whenNoDefault: null };
+        change(m);
+      });
+
+    // A scope of none reads no container, beside a schema diff of none or of the session's container.
+    expect(refusalsFor(withheld())).toEqual([]);
+    expect(refusalsFor(withheld((m) => (objectsOf(m).schemaDiffScope = "session-container")))).toEqual([]);
+    // It names no container the walk also reads and no rule for when no default is marked.
+    expect(refusalsFor(withheld((m) => (objectsOf(m).agentWalkScope.alsoWalk = [["Main"]])))).toEqual([
+      refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`),
+    ]);
+    expect(
+      refusalsFor(
+        withheld((m) => (objectsOf(m).agentWalkScope.whenNoDefault = { walk: "parent-default-children", skip: [] })),
+      ),
+    ).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/whenNoDefault`)]);
+    // A schema diff that reads the agent walk has no walk to read.
+    expect(refusalsFor(withheld((m) => (objectsOf(m).schemaDiffScope = "agent-walk")))).toEqual([
+      refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`),
+    ]);
+    // The tree it keeps offered lists at least one kind: a model whose every kind only the key browser lists, or with no
+    // kind at all, withholds nothing.
+    const keyBrowsed = withheld((m) => {
+      for (const kind of objectsOf(m).objectKinds) kind.enumeratedBy = "key-browser";
+    });
+    expect(refusalsFor(keyBrowsed)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
+    const kindless = withheld((m) => {
+      objectsOf(m).objectKinds = [];
+      objectsOf(m).rowActions = [];
+    });
+    expect(refusalsFor(kindless)).toEqual([refusal("agent-walk-none-unlisted", `${SCOPE}/mode`)]);
+    // An engine read alone is held to the same rules, at its own pointers.
+    const all = withheld((m) => {
+      for (const kind of objectsOf(m).objectKinds) kind.enumeratedBy = "key-browser";
+      objectsOf(m).agentWalkScope.alsoWalk = [["Main"]];
+      objectsOf(m).agentWalkScope.whenNoDefault = { walk: "parent-default-children", skip: [] };
+      objectsOf(m).schemaDiffScope = "agent-walk";
+    }).engines[0] as Json;
+    expect(validator.validateEngine(all)).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("agent-walk-none-reads-containers", "/objects/agentWalkScope/alsoWalk"),
+        refusal("agent-walk-none-unlisted", "/objects/agentWalkScope/mode"),
+        refusal("agent-walk-none-reads-containers", "/objects/agentWalkScope/whenNoDefault"),
+        refusal("agent-walk-none-schema-diff", "/objects/schemaDiffScope"),
+      ],
+    });
+    // A refusal carries no value of the manifest.
+    const planted = `planted${randomUUID().replaceAll("-", "")}`;
+    const named = refusalsFor(withheld((m) => (objectsOf(m).agentWalkScope.alsoWalk = [[planted]])));
+    expect(named).toEqual([refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`)]);
+    expect(JSON.stringify(named)).not.toContain(planted);
+    expect(refusalSentence(refusal("agent-walk-none-reads-containers", `${SCOPE}/alsoWalk`))).toBe(
+      `The agent walk scope member at ${SCOPE}/alsoWalk names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`,
+    );
+    expect(refusalSentence(refusal("agent-walk-none-schema-diff", `${OBJECTS}/schemaDiffScope`))).toBe(
+      `The schema diff scope at ${OBJECTS}/schemaDiffScope reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`,
+    );
+    expect(refusalSentence(refusal("agent-walk-none-unlisted", `${SCOPE}/mode`))).toBe(
+      `The agent walk scope at ${SCOPE}/mode is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`,
+    );
+  });
 });
 
 describe("proxy variables", () => {

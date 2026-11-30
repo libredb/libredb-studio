@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "a0316027f64f1dd328f4d9f8651e341c5aec97cd8062477f4044d8dd4aebf3fa";
+export const MANIFEST_SCHEMA_SHA256 = "51cf9f8dc3dc1dca8266a9a5525ae6984b1ad9a354ece9310452da7d0f465513";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1761,9 +1761,9 @@ export interface KindRowAction {
   readonly activates: boolean;
 }
 
-/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. */
+/** Which containers the agent's grounding walk reads, where it reads fewer than all. session-default: the one container the deepest level marks as the session's default, and each container alsoWalk names by its full path. whenNoDefault, where the deepest level marks no default: parent-default-children reads the children of the one container the level above marks as its default, but each child skip names; null where no container is read beyond alsoWalk. none: the walk reads no container, since every open whose policy is read-only answers no container and no object; the run is ungrounded. */
 export interface AgentWalkScope {
-  readonly mode: "session-default";
+  readonly mode: "session-default" | "none";
   readonly alsoWalk: readonly ContainerPath[];
   readonly whenNoDefault: AgentWalkWhenNoDefault | null;
 }
