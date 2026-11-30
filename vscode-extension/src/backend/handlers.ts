@@ -26,10 +26,10 @@ import { pageOptionError } from "@/lib/api/page-probe";
 import { gateRun, type RunGateAnswerBody, type RunGateRequest } from "@/lib/api/run-confirmation";
 import { runConfirmationIssuerForProcess } from "@/lib/api/run-confirmation-token";
 import type { testConnection } from "@/lib/api/test-connection";
-import { parseConnectionString } from "@/lib/connection-string-parser";
+import { parsePaste } from "@/lib/connection-string-parser";
 import { scopeToCatalog } from "@/lib/db/catalog-scope";
 import { clientCapabilities, recordCapabilities } from "@/lib/db/client-capabilities";
-import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { servedPasteRows } from "@/lib/db/connection-string";
 import {
   errorRecord,
   type ProviderTextScrub,
@@ -56,7 +56,6 @@ import type {
   getOrCreateProvider,
 } from "@/lib/db/factory";
 import { findKind, kindHasColumns } from "@/lib/db/object-kinds";
-import { typeIdRow } from "@/lib/db/type-id";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import type {
   Container,
@@ -751,10 +750,12 @@ export function createHandlers(
       return engineCatalog(servedEngines(), factory.enabledProviderTypes());
     },
 
-    // No provider and no line: the text is a credential.
+    // No provider and no line: the text is a credential. It is read over the paste rows of the catalog this process
+    // serves, read at each call (a provider package engine's declared URL form among them), and the label is the
+    // served entry's display name.
     parsePastedConnection(params) {
-      const parsed = parseConnectionString(aString(fieldOf(params, "text"), "text"));
-      return { parsed, label: parsed === null ? null : typeIdRow(CONNECTION_FORM, parsed.type).label };
+      const parsed = parsePaste(aString(fieldOf(params, "text"), "text"), servedPasteRows(servedEngines().values()));
+      return { parsed, label: parsed === null ? null : servedEngineRecord(parsed.type).client.displayName };
     },
 
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a

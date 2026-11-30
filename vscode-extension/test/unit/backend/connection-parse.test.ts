@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { parseConnectionString } from "@/lib/connection-string-parser";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
 import { typeIdRow } from "@/lib/db/type-id";
 import { type BackendFactory, createHandlers } from "../../../src/backend/handlers";
 import { TEST_PASSWORD } from "../../fakes/credentials";
+import { PACKAGE_ENGINE, PACKAGE_FORM, plantedPackageCatalog } from "../../fakes/package-catalog";
 
 const unused = async (): Promise<never> => {
   throw new Error("connection/parse touches no factory function");
@@ -56,5 +58,48 @@ describe("connection/parse", () => {
 
   it("answers no reading and no label for a text it cannot read", () => {
     assert.deepEqual(answerOf("hello"), { parsed: null, label: null });
+  });
+
+  it("reads a package engine's declared URL form, and answers the label of its served entry", () => {
+    // The planted engine declares no TLS mode, so its one scheme leaves TLS alone; its form reads the user and the path.
+    installServerCatalog(
+      plantedPackageCatalog((engine) => {
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: PACKAGE_ENGINE,
+          urlTls: null,
+          paste: {
+            reader: null,
+            catchAll: false,
+            formats: [`${PACKAGE_ENGINE}://`],
+            urlForm: {
+              schemes: [{ scheme: PACKAGE_ENGINE, defaultPort: PACKAGE_FORM.port, tls: null }],
+              user: true,
+              database: true,
+              queryParameter: null,
+            },
+          },
+          seedCheck: null,
+        };
+      }),
+    );
+    const pasted = TEST_PASSWORD;
+    try {
+      assert.deepEqual(answerOf(`${PACKAGE_ENGINE}://app:${pasted}@db.example:7001/shop`), {
+        parsed: {
+          type: PACKAGE_ENGINE,
+          host: "db.example",
+          port: "7001",
+          user: "app",
+          password: pasted,
+          database: "shop",
+        },
+        label: PACKAGE_FORM.displayName,
+      });
+      assert.equal(answerOf(`${PACKAGE_ENGINE}://db.example/shop`).parsed.port, String(PACKAGE_FORM.port));
+    } finally {
+      forgetServerCatalog();
+    }
   });
 });

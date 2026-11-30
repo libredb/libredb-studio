@@ -322,7 +322,7 @@ The host keeps the answer per backend process (`BackendCatalog` in `src/host/bac
 
 1. Pick an engine.
 2. Pick a method, when the engine has a connection string scheme: paste a connection string or enter the details.
-3. Paste the string (parsed in the child by `connection/parse` with `parseConnectionString`), or answer one input box per field, with secret fields masked.
+3. Paste the string (parsed in the child by `connection/parse` over the paste rows of the catalog it serves, `servedPasteRows`, a provider package engine's declared URL form among them), or answer one input box per field, with secret fields masked.
 4. Optionally open Review with the gear button, for SSL mode and advanced fields.
 5. Test: `connection/test` runs Studio's `testConnection`, which answers within the engine's connect budget, 70 s unless the engine's document states another ([`docs/providers/CONTRACT.md`](providers/CONTRACT.md), clause C-56): at it the test answers `CONNECTION_ERROR` naming the budget, and the provider it built is closed once its connect settles.
    A failed test offers Test Again or Back to Review; a degraded answer or one with warnings offers Save Anyway or Back to Review.
