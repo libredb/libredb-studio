@@ -6,7 +6,10 @@
  * engine the factory opens none for, in the gates' order. A provider package's read-only metadata session
  * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
  * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions on a connection of
- * either session capacity class, and refused by name for a legacy record or an agent credential.
+ * either session capacity class, and refused by name for a legacy record. Both read-only sessions open as the seed's
+ * agent credential where the connection states one, in the form the engine's grant takes, and refuse by name, before
+ * the package opens, one the grant does not take, one beside a connection string and one with a half the declaration
+ * names no field for; the editor's sessions open as the connection's own login.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
@@ -39,6 +42,7 @@ import { installHostCore } from "@/lib/provider-host/instance";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
+import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 
@@ -63,7 +67,29 @@ const PANEL = "acmerospanel";
 /** One that honours readOnly and offers its monitoring panel, under the row ONE's is. */
 const ONE_PANEL = "acmerosonepanel";
 
+/** One that honours readOnly, granted agent execution and an agent credential of a user and a password together. */
+const PAIR = "acmerospair";
+/** One that honours readOnly, granted agent execution and an agent token alone. */
+const TOKEN = "acmerostoken";
+/** PAIR's grant on a declaration that names neither a user nor a password field. */
+const NO_FIELD = "acmerosnofield";
+/** PAIR's grant on a declaration that names a password field and no user field, and refuses none. */
+const NO_USER_FIELD = "acmerosnouserfield";
+/** PAIR's grant on a declaration that refuses a user name. */
+const REFUSES_USER = "acmerosrefusesuser";
+
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
+const PAIR_FORM = plantedAgentCredential("pair");
+const TOKEN_FORM = plantedAgentCredential("token");
+
+/** PAIR's declaration edit, then its connection fields replaced by `fields`. */
+const pairWithFields =
+  (fields: readonly string[], refused: readonly Record<string, string>[] = []) =>
+  (engine: EditableEngine) => {
+    PAIR_FORM.edit(engine);
+    engine.connection.fields = [...fields];
+    engine.connection.refused = [...refused];
+  };
 
 const providers = scratchDirectory("studio-factory-package-read-only-session-");
 let engines: Map<string, EngineRecord>;
@@ -82,6 +108,29 @@ beforeAll(async () => {
       { name: "acme-ros-unroots", engine: UNREVIEWED_ROOTS, honours: ["readOnly"] },
       { name: "acme-ros-panel", engine: PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
       { name: "acme-ros-onepanel", engine: ONE_PANEL, honours: ["readOnly"], offered: ["monitoring.panel"] },
+      { name: "acme-ros-pair", engine: PAIR, honours: ["readOnly"], edit: PAIR_FORM.edit },
+      { name: "acme-ros-token", engine: TOKEN, honours: ["readOnly"], edit: TOKEN_FORM.edit },
+      {
+        name: "acme-ros-nofield",
+        engine: NO_FIELD,
+        honours: ["readOnly"],
+        edit: pairWithFields(["host", "port", "database"]),
+      },
+      {
+        name: "acme-ros-nouserfield",
+        engine: NO_USER_FIELD,
+        honours: ["readOnly"],
+        edit: pairWithFields(["host", "port", "password", "database"]),
+      },
+      {
+        name: "acme-ros-refusesuser",
+        engine: REFUSES_USER,
+        honours: ["readOnly"],
+        edit: pairWithFields(
+          ["host", "port", "password", "database"],
+          [{ field: "user", refusal: "This engine signs in with a password alone, so it takes no user name." }],
+        ),
+      },
     ],
     {
       [MAIN]: REVIEWED,
@@ -92,6 +141,11 @@ beforeAll(async () => {
       [UNREVIEWED_ROOTS]: {},
       [PANEL]: REVIEWED,
       [ONE_PANEL]: { ...REVIEWED, servesOneSession: "The engine answers one session per connection." },
+      [PAIR]: { ...REVIEWED, ...PAIR_FORM.row },
+      [TOKEN]: { ...REVIEWED, ...TOKEN_FORM.row },
+      [NO_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
+      [NO_USER_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
+      [REFUSES_USER]: { ...REVIEWED, ...PAIR_FORM.row },
     },
   );
   installHostCore(createHostCore(), "test");
@@ -167,6 +221,14 @@ const names = (recorder: Recorder) => recorder.calls.map(({ name }) => name);
 /** The open contexts `recorder`'s opens were handed, in order. */
 const openContexts = (recorder: Recorder) =>
   recorder.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+
+/** The refusal of an agent credential on connection `id` of an engine whose grant takes none (clause M-58). */
+const TAKES_NONE = (id: string) =>
+  `Connection "${id}" configures an agent credential, and this engine takes none: it has no user for the agent to sign in as, so clear the agent user and password`;
+
+/** The refusal of an agent credential on connection `id` whose `field` half the engine's declaration names no field for. */
+const UNDECLARED = (id: string, field: string) =>
+  `Connection "${id}" configures an agent credential, and this engine's provider package declares no ${field} field to receive the agent's ${field}, so no session opens as the agent: clear the agent credential`;
 
 /** What `work` rejected with. */
 async function rejection(work: Promise<unknown>): Promise<unknown> {
@@ -365,10 +427,8 @@ describe("a provider package's read-only statement session", () => {
     ]);
     for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
       const error = await refusalOf(MAIN, { id: "conn-agent", ...credential });
-      expect(profileRefusal(error)).toEqual([
-        "AGENT_CREDENTIAL_NOT_TAKEN",
-        `Connection "conn-agent" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only statement session opens on it.`,
-      ]);
+      // The row grants no agent credential form, so the credential is refused by the form's rule (clause M-58).
+      expect(profileRefusal(error)).toEqual(["AGENT_CREDENTIAL_UNRESOLVABLE", TAKES_NONE("conn-agent")]);
       if ("agentPassword" in credential) expect(error.message).not.toContain(credential.agentPassword);
     }
     // Core's one ordered open check refuses what it refuses for every open: a read-only connection of an engine that
@@ -652,8 +712,7 @@ describe("a provider package's read-only metadata session", () => {
       "The factory opens a read-only metadata session only through a provider package, and this caller handed it a legacy engine's record, whose agent and MCP reads go through the execution-profile acquisition: a host defect.",
     );
 
-    // An agent credential, which a package's open does not receive (clause C-109).
-    // On either capacity class.
+    // An agent credential in a form the record's grant does not take (clause M-58), on either capacity class.
     for (const [id, credential] of [MAIN, ONE].flatMap((id) =>
       [{ agentUser: "agent" }, { agentPassword: randomUUID() }].map((credential) => [id, credential] as const),
     )) {
@@ -664,12 +723,229 @@ describe("a provider package's read-only metadata session", () => {
       expect(error).toBeInstanceOf(StudioProfileRefusal);
       expect(errorOutcome(error)).toBe("not-sent");
       expect([(error as StudioProfileRefusal).reasonCode, (error as Error).message]).toEqual([
-        "AGENT_CREDENTIAL_NOT_TAKEN",
-        `Connection "conn-agent" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
+        "AGENT_CREDENTIAL_UNRESOLVABLE",
+        TAKES_NONE("conn-agent"),
       ]);
       if ("agentPassword" in credential) expect((error as Error).message).not.toContain(credential.agentPassword);
       expect(names(hooks)).toEqual([]);
       expect(getExecutionProfileCacheStats().size).toBe(0);
     }
+  });
+});
+
+describe("the seed's agent credential on a provider package's read-only sessions", () => {
+  /** The two read-only openers, each with the word its refusal names. */
+  const READ_ONLY_OPENERS = [
+    ["statement", getOrCreateReadOnlyStatementSession],
+    ["metadata", getOrCreateReadOnlyMetadataSession],
+  ] as const;
+
+  /**
+   * The refusal both read-only openers answer for `connection` of `id`: the same on each, a not-sent
+   * `StudioProfileRefusal` named by its reason code, or a not-sent `DatabaseConfigError` named by its class, with
+   * nothing opened or cached, its sentence holding none of `secrets`.
+   */
+  const refusedOnBoth = async (id: string, connection: EngineConnection, secrets: readonly string[]) => {
+    const answers: [string, string][] = [];
+    for (const [session, open] of READ_ONLY_OPENERS) {
+      const hooks = record(id);
+      const error = await rejection(open(connection, engineOf(id), ADMIN));
+      expect([session, error instanceof StudioProfileRefusal || error instanceof DatabaseConfigError]).toEqual([
+        session,
+        true,
+      ]);
+      expect([session, errorOutcome(error)]).toEqual([session, "not-sent"]);
+      expect([session, names(hooks)]).toEqual([session, []]);
+      expect(getExecutionProfileCacheStats().size).toBe(0);
+      for (const secret of secrets) expect((error as Error).message).not.toContain(secret);
+      const named = error instanceof StudioProfileRefusal ? error.reasonCode : (error as Error).name;
+      answers.push([named, (error as Error).message]);
+    }
+    expect(answers[1]).toEqual(answers[0] as [string, string]);
+    return answers[0] as [string, string];
+  };
+
+  test("a package's read-only statement session opens with the agent credential its grant's form takes", async () => {
+    await clearProviderCache();
+    const own = randomUUID();
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+
+    // A pair: the agent's user and password, in place of the connection's own, under the read-only statement policy.
+    const pair = record(PAIR);
+    await getOrCreateReadOnlyStatementSession(
+      connectionOf(PAIR, { user: "owner", password: own, ...agent }),
+      engineOf(PAIR),
+      ADMIN,
+    );
+    const [paired] = openContexts(pair);
+    expect(paired?.policy).toMatchObject({ readOnly: true, sendsStatements: true });
+    expect([paired?.connection.user, paired?.connection.password]).toEqual([agent.agentUser, agent.agentPassword]);
+    // The connection's own secret is nowhere in the context, and the credential is handed under no other name.
+    expect(JSON.stringify(paired)).not.toContain(own);
+    expect(Object.keys(paired?.connection ?? {})).not.toContain("agentUser");
+    expect(Object.keys(paired?.connection ?? {})).not.toContain("agentPassword");
+
+    // A token: the agent's token as the password, beside the connection's own user, which the form holds no agent
+    // user for, as the execution-profile acquisition hands a legacy engine's.
+    const token = record(TOKEN);
+    const bearer = randomUUID();
+    await getOrCreateReadOnlyStatementSession(
+      connectionOf(TOKEN, { user: "owner", password: own, agentPassword: bearer }),
+      engineOf(TOKEN),
+      ADMIN,
+    );
+    const [tokened] = openContexts(token);
+    expect([tokened?.connection.user, tokened?.connection.password]).toEqual(["owner", bearer]);
+    expect(JSON.stringify(tokened)).not.toContain(own);
+
+    // No agent credential: the connection's own login, as before.
+    const plain = record(PAIR);
+    await getOrCreateReadOnlyStatementSession(
+      connectionOf(PAIR, { user: "owner", password: own }),
+      engineOf(PAIR),
+      ADMIN,
+    );
+    const [unprofiled] = openContexts(plain);
+    expect([unprofiled?.connection.user, unprofiled?.connection.password]).toEqual(["owner", own]);
+    await clearProviderCache();
+  });
+
+  test("a package's read-only metadata session opens with the same credential, and neither is the editor's session", async () => {
+    await clearProviderCache();
+    const own = randomUUID();
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const connection = connectionOf(PAIR, { user: "owner", password: own, ...agent });
+    const hooks = record(PAIR);
+    const editor = await getOrCreateEditorSession(connection, engineOf(PAIR), ADMIN);
+    const statements = await getOrCreateReadOnlyStatementSession(connection, engineOf(PAIR), ADMIN);
+    const metadata = await getOrCreateReadOnlyMetadataSession(connection, engineOf(PAIR), ADMIN);
+    const editorMetadata = await getOrCreateMetadataSession(connection, engineOf(PAIR), ADMIN);
+    expect(new Set([editor, statements, metadata, editorMetadata]).size).toBe(4);
+    // The editor's two sessions sign in as the connection's own login, the two read-only ones as the agent.
+    expect(
+      openContexts(hooks).map(({ policy, connection: handed }) => [
+        policy.readOnly,
+        policy.sendsStatements,
+        handed.user,
+        handed.password,
+      ]),
+    ).toEqual([
+      [false, false, "owner", own],
+      [true, true, agent.agentUser, agent.agentPassword],
+      [true, false, agent.agentUser, agent.agentPassword],
+      [false, false, "owner", own],
+    ]);
+    // Each read-only entry's frame is the editor's key, by which a removal's key scope names it.
+    expect([statements.frame, metadata.frame]).toEqual([editor.frame, editor.frame]);
+
+    // A connection that differs only in its agent password is answered none of the first one's entries.
+    const rotated = { ...connection, agentPassword: randomUUID() } as EngineConnection;
+    const rotatedStatements = await getOrCreateReadOnlyStatementSession(rotated, engineOf(PAIR), ADMIN);
+    const rotatedMetadata = await getOrCreateReadOnlyMetadataSession(rotated, engineOf(PAIR), ADMIN);
+    expect([rotatedStatements === statements, rotatedMetadata === metadata]).toEqual([false, false]);
+    expect(
+      openContexts(hooks)
+        .slice(4)
+        .map(({ connection: handed }) => handed.password),
+    ).toEqual([rotated.agentPassword, rotated.agentPassword]);
+
+    // A removal that names the connection closes every entry.
+    await removeProvider(connection.id);
+    expect(getExecutionProfileCacheStats().size).toBe(0);
+    expect(getProviderCacheStats().size).toBe(0);
+  });
+
+  test("a connection string beside an agent credential is refused for a package record, not-sent", async () => {
+    await clearProviderCache();
+    const agentPassword = randomUUID();
+    const connectionString = `acme://owner:${randomUUID()}@db.local/orders`;
+    const connection = connectionOf(PAIR, { id: "conn-url", agentUser: "agent", agentPassword, connectionString });
+    expect(
+      await refusedOnBoth(PAIR, connection, [agentPassword, connectionString, String(connection.password)]),
+    ).toEqual([
+      "AGENT_CREDENTIAL_WITH_CONNECTION_STRING",
+      'Connection "conn-url" configures an agent credential alongside a connection string; the credential cannot be applied, so acquisition is refused',
+    ]);
+  });
+
+  test("an agent credential a package engine's grant does not take is refused by name before its package opens, on both read-only sessions", async () => {
+    await clearProviderCache();
+    const agentPassword = randomUUID();
+    const unresolvable = (sentence: string) => ["AGENT_CREDENTIAL_UNRESOLVABLE", sentence] as const;
+    const cases: [string, Record<string, unknown>, readonly [string, string], Record<string, () => unknown>?][] = [
+      // A grant of no form, with either field.
+      [MAIN, { agentUser: "agent" }, unresolvable(TAKES_NONE("conn-agent"))],
+      [MAIN, { agentPassword }, unresolvable(TAKES_NONE("conn-agent"))],
+      // A token form with an agent user.
+      [
+        TOKEN,
+        { agentUser: "agent", agentPassword },
+        unresolvable(
+          'Connection "conn-agent" configures an agent user, and this engine takes the agent\'s token alone: clear the agent user',
+        ),
+      ],
+      // A pair with one half.
+      [
+        PAIR,
+        { agentPassword },
+        unresolvable(
+          'Connection "conn-agent" configures an incomplete agent credential (user and password are both required)',
+        ),
+      ],
+      [
+        PAIR,
+        { agentUser: "agent" },
+        unresolvable(
+          'Connection "conn-agent" configures an incomplete agent credential (user and password are both required)',
+        ),
+      ],
+      // A password shaped like a storage envelope, refused unopened.
+      [
+        PAIR,
+        { agentUser: "agent", agentPassword: `v1:${agentPassword}` },
+        unresolvable('Connection "conn-agent" configures an agent credential that cannot be resolved'),
+      ],
+      // A pair on an engine whose declaration refuses a user name.
+      [
+        REFUSES_USER,
+        { agentUser: "agent", agentPassword },
+        unresolvable(
+          'Connection "conn-agent" configures an agent user, and this engine takes no user name: clear the agent user',
+        ),
+      ],
+      // A pair over a connection whose own password is a getter, which is not plain data: refused as the legacy
+      // acquisition refuses it, before the agent credential is copied over it, since the copy would be plain data.
+      [
+        PAIR,
+        { agentUser: "agent", agentPassword },
+        ["DatabaseConfigError", "A connection must be a plain object of data fields; no provider was built."],
+        { password: () => randomUUID() },
+      ],
+    ];
+    for (const [id, credential, answer, getters = {}] of cases) {
+      const connection = connectionOf(id, { id: "conn-agent", ...credential });
+      for (const [field, get] of Object.entries(getters)) {
+        Object.defineProperty(connection, field, { get, enumerable: true, configurable: true });
+      }
+      expect([id, ...(await refusedOnBoth(id, connection, [agentPassword]))]).toEqual([id, ...answer]);
+    }
+  });
+
+  test("an agent credential half a package engine's declaration names no field for is refused by name, never dropped", async () => {
+    await clearProviderCache();
+    const agentPassword = randomUUID();
+    const credential = { id: "conn-agent", agentUser: "agent", agentPassword };
+    // A declaration that names neither field: the agent's password has nowhere to go.
+    const unnamedPassword = connectionOf(NO_FIELD, { ...credential, password: undefined });
+    expect(await refusedOnBoth(NO_FIELD, unnamedPassword, [agentPassword])).toEqual([
+      "AGENT_CREDENTIAL_UNRESOLVABLE",
+      UNDECLARED("conn-agent", "password"),
+    ]);
+    // A declaration that names a password field and no user field: the agent's user has nowhere to go.
+    const unnamedUser = connectionOf(NO_USER_FIELD, credential);
+    expect(await refusedOnBoth(NO_USER_FIELD, unnamedUser, [agentPassword])).toEqual([
+      "AGENT_CREDENTIAL_UNRESOLVABLE",
+      UNDECLARED("conn-agent", "user"),
+    ]);
   });
 });

@@ -184,8 +184,8 @@ export function providerOwner(connection: EngineConnection, owner: string | unde
  *   transport sends `Authorization: ApiKey` built from the pair in preference to `user` and
  *   `password` (`src/lib/db/providers/sql/search/http-transport.ts`), so a connection differing
  *   only in either half must not be handed a provider opened with the other.
- * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles open
- *   as (#328). They are an identity, so a connection differing only in them must not be handed a
+ * - `agentUser` and `agentPassword` are the least-privilege identity the execution profiles and a
+ *   provider package's read-only sessions open as (#328). They are an identity, so a connection differing only in them must not be handed a
  *   pool opened as the privileged user.
  * - `ssl` decides both what the client PRESENTS (`clientCert`, `clientKey`, which are an
  *   authentication method on their own under PostgreSQL's `cert` auth) and what it TRUSTS

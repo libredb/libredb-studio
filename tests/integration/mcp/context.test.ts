@@ -9,6 +9,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { OpenContext } from "@libredb/provider-sdk/calls";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -870,8 +871,9 @@ describe("a connection of an engine a provider package serves or a refused packa
 
 // An admitted package's engine whose register row grants it MCP exposure: both open checks read its grants from its
 // record, and the context opens its read-only metadata session through its package, the package's own `open`, once per
-// key. A package's open receives no agent credential and no read roots (C-109), so a record that requires either is
-// refused by name before any open, whatever the connection carries.
+// key. A package's open receives no read roots (C-109), so a record that requires them is refused by name before any
+// open, whatever the connection carries; a record that requires an agent credential is refused as a legacy one is where
+// the connection carries none, and opens as the agent where it carries one.
 describe("a connection of an engine an admitted provider package serves", () => {
   const OPEN = "acmemcpctxopen";
   const CRED = "acmemcpctxcred";
@@ -956,22 +958,39 @@ describe("a connection of an engine an admitted provider package serves", () => 
     expect(other.session).toBe(first.session);
   });
 
-  test("a package engine whose record requires an agent credential or read roots is refused before any open, by name", async () => {
-    const opened: string[] = [];
-    opening(CRED, opened);
-    opening(ROOTS, opened);
-    // Each row grants exposure beside the requirement, so only the requirement refuses.
+  test("a package engine whose record requires an agent credential is refused without one and opens as the agent with one", async () => {
+    const handed: unknown[][] = [];
+    setHooks(CRED, {
+      open: (ctx: unknown) => {
+        const { policy, connection } = ctx as OpenContext;
+        handed.push([policy.readOnly, policy.sendsStatements, connection.user, connection.password]);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      close: () => Promise.resolve(),
+    });
+    // The row grants exposure beside the requirement, so only the requirement refuses.
     expect(servedEngineRecord(CRED).grants).toMatchObject({ exposable: true, agentCredentialRequired: true });
+    const context = new McpConnectionContext(alice);
+    // With neither field: refused in the sentence a legacy record's connection gets, before any open.
+    const refusal = await context.metadataTarget(listed(CRED), noWait()).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(StudioProfileRefusal);
+    expect((refusal as StudioProfileRefusal).reasonCode).toBe("AGENT_CREDENTIAL_REQUIRED");
+    expect((refusal as Error).message).toBe(
+      'Connection "seed:acme" is read by MCP only under a read credential of its own (agentUser and agentPassword), and it has none: an operator sets agentUser and agentPassword on this seed.',
+    );
+    expect(handed).toEqual([]);
+    // With a pair: the metadata target opens, handed the pair in place of the connection's own login.
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    await context.metadataTarget(listed(CRED, { user: "owner", password: randomUUID(), ...agent }), noWait());
+    expect(handed).toEqual([[true, false, agent.agentUser, agent.agentPassword]]);
+  });
+
+  test("a package engine whose record requires read roots is refused before any open, by name", async () => {
+    const opened: string[] = [];
+    opening(ROOTS, opened);
+    // The row grants exposure beside the requirement, so only the requirement refuses.
     expect(servedEngineRecord(ROOTS).grants).toMatchObject({ exposable: true, readRootsRequired: true });
     const context = new McpConnectionContext(alice);
-    for (const fields of [{}, { agentUser: "agent", agentPassword: randomUUID() }]) {
-      const refusal = await context.metadataTarget(listed(CRED, fields), noWait()).catch((error: unknown) => error);
-      expect(refusal).toBeInstanceOf(StudioProfileRefusal);
-      expect((refusal as StudioProfileRefusal).reasonCode).toBe("AGENT_CREDENTIAL_REQUIRED");
-      expect((refusal as Error).message).toBe(
-        'Connection "seed:acme" is read by MCP only under a read credential of its own, and its engine\'s session opens through its provider package, which receives none, so MCP cannot read it: an operator reads it in the editor instead.',
-      );
-    }
     for (const fields of [{}, { agentReadRoots: ["root"] }]) {
       const refusal = await context.metadataTarget(listed(ROOTS, fields), noWait()).catch((error: unknown) => error);
       expect(refusal).toBeInstanceOf(StudioProfileRefusal);

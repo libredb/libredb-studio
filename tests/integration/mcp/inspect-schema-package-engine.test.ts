@@ -3,8 +3,9 @@
  * C-109 and C-112): where the engine's register row offers it to MCP, the tool reads the engine's tables through the
  * real host core and tree facade on the record's read-only metadata session, opened once per key through the package's
  * own `open` under the read-only policy that sends no statement in the provider factory's real profiled cache, never
- * under an execution profile, and reads what the package answers under that policy; a connection that configures an
- * agent credential is refused by name before the package opens; a database named on the call is refused before any
+ * under an execution profile, and reads what the package answers under that policy; a connection that states an agent
+ * credential is read as that credential, and one in a form the engine's grant does not take is refused by name before
+ * the package opens; a database named on the call is refused before any
  * open; a failure of the package's open or of its tree read is answered by the record's grant of its own words and
  * logged once; a failure Studio raised after the open is answered as Studio's own; a tree answer that lists a container
  * on an engine whose object model states an agent walk scope of none is refused as the package's defect, since its
@@ -39,7 +40,7 @@ import { languageDataSha256 } from "@/lib/db/language-digest";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { pinMcpTestEnvironment, resetMcpTestState } from "../../helpers/mcp-fixtures";
-import type { EditableEngine } from "../../helpers/package-catalog";
+import { type EditableEngine, plantedAgentCredential } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
@@ -96,6 +97,9 @@ const LANG = "acmemcplang";
 const WITHHELD = "acmemcpwithheld";
 /** A package offering the tree whose register row names a one-session reason. */
 const ONE = "acmemcpone";
+/** A package offering the tree whose register row grants an agent token alone. */
+const TOKEN = "acmemcptokentree";
+const TOKEN_FORM = plantedAgentCredential("token");
 const LANG_DATA = acmereadData("acmemcplangql", "run_acmemcplang_read");
 const exposed = (engine: EditableEngine) => {
   engine.mcp = { ...engine.mcp, exposable: true };
@@ -125,6 +129,15 @@ beforeAll(async () => {
       { name: "acme-mcp-words", engine: WORDS, ...withTree },
       { name: "acme-mcp-bare", engine: BARE, edit: exposed },
       { name: "acme-mcp-one", engine: ONE, ...withTree },
+      {
+        name: "acme-mcp-token-tree",
+        engine: TOKEN,
+        offered: withTree.offered,
+        edit: (engine: EditableEngine) => {
+          withTree.edit(engine);
+          TOKEN_FORM.edit(engine);
+        },
+      },
       { name: "acme-mcp-lang", engine: LANG, honours: ["readOnly"], edit: withMcpPackageLanguage(LANG_DATA) },
       {
         name: "acme-mcp-withheld",
@@ -143,6 +156,7 @@ beforeAll(async () => {
       [ONE]: { ...ROW, servesOneSession: "The engine answers one session per connection." },
       [LANG]: { ...ROW, ...mcpPackageLanguageRow(LANG_DATA.name, languageDataSha256(LANG_DATA)) },
       [WITHHELD]: ROW,
+      [TOKEN]: { ...ROW, ...TOKEN_FORM.row },
     },
   );
 });
@@ -382,27 +396,42 @@ describe("inspect_schema on a provider package's engine", () => {
     }
   });
 
-  test("inspect_schema on a package engine whose connection names an agent credential is refused by name before its package opens", async () => {
-    for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
-      const seen = hooksFor(TREE);
-      const listed = listedOf(TREE, credential);
-      const result = await inspect(listed);
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: `Connection "${listed.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only metadata session opens on it.`,
-          },
-        ],
-        structuredContent: {
-          error: { kind: "studio-profile-refusal", code: "AGENT_CREDENTIAL_NOT_TAKEN", outcome: "not-sent" },
+  test("a package engine's schema read runs as the same credential", async () => {
+    const seen = hooksFor(TOKEN);
+    const agentPassword = randomUUID();
+    const listed = listedOf(TOKEN, { agentPassword });
+    const own = String(listed.password);
+    const result = await inspect(listed);
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent?.total_tables).toBe(1);
+    // One open, under the read-only policy that sends no statement, handed the agent's token in place of the
+    // connection's own.
+    const opens = seen.calls.filter(({ name }) => name === "open").map(({ args }) => args[0] as OpenContext);
+    expect(
+      opens.map(({ policy, connection }) => [policy.readOnly, policy.sendsStatements, connection.password]),
+    ).toEqual([[true, false, agentPassword]]);
+    expect(JSON.stringify(opens)).not.toContain(own);
+    expect(JSON.stringify(result)).not.toContain(agentPassword);
+    expect(JSON.stringify(result)).not.toContain(own);
+
+    // A credential the grant does not take, an agent user beside the token, is refused by name before the package opens.
+    const refusedSeen = hooksFor(TOKEN);
+    const misformed = listedOf(TOKEN, { agentUser: "agent", agentPassword });
+    const refused = await inspect(misformed);
+    expect(refused).toEqual({
+      content: [
+        {
+          type: "text",
+          text: `Connection "${misformed.id}" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
         },
-        isError: true,
-      });
-      if ("agentPassword" in credential) expect(JSON.stringify(result)).not.toContain(credential.agentPassword);
-      expect(names(seen)).toEqual([]);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    }
+      ],
+      structuredContent: {
+        error: { kind: "studio-profile-refusal", code: "AGENT_CREDENTIAL_UNRESOLVABLE", outcome: "not-sent" },
+      },
+      isError: true,
+    });
+    expect(JSON.stringify(refused)).not.toContain(agentPassword);
+    expect(names(refusedSeen)).toEqual([]);
   });
 
   test("a database named on a package engine's connection is refused before any open", async () => {

@@ -8,7 +8,8 @@
  * session for, grounds and sends the statements of an agent-mode run in the package's own declared language through the
  * package's read-only statement session, a failure of its statement repairable as a legacy engine's, and reads the
  * operations workflow's granted readings on the package's read-only metadata session, a reading's failure answered by
- * the engine's record and logged once.
+ * the engine's record and logged once; each read-only session opens as the seed's agent credential where the
+ * connection states one the engine's grant takes.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each function calling the hook a case sets; the ledger is a local world in
@@ -47,7 +48,12 @@ import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
 import { offByOneByte } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
-import { type EditableEngine, withLoosestClaims, withStatementLanguageData } from "../helpers/package-catalog";
+import {
+  type EditableEngine,
+  plantedAgentCredential,
+  withLoosestClaims,
+  withStatementLanguageData,
+} from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { servedResolveOver } from "../helpers/served-resolve";
@@ -161,7 +167,10 @@ const TREE_MODEL: ObjectModel = {
  * session; and one whose row grants the health reading and one session per connection; and two declaring a language
  * of their own that states the words its statements are written in, one granted it under the digest of its data and
  * agent execution, as the first one's, and one whose row states that digest one byte off; and one declaring the same
- * language under a third name, granted as the first one's is, whose object model states an agent walk scope of none.
+ * language under a third name, granted as the first one's is, whose object model states an agent walk scope of none;
+ * and two whose rows grant the seed's agent credential: one granted the health reading as the first one's is, with a
+ * user and a password together, and one declaring the same language under a fourth name, granted as the first one's
+ * is, with an agent token alone.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -196,6 +205,11 @@ const withWithheldModelAndLanguage = (engine: EditableEngine) => {
     whenNoDefault: null,
   };
 };
+const READS_PAIR = "acmedrivereadspair";
+const LANG_TOKEN = "acmedrivelangtoken";
+const LANG_TOKEN_DATA = acmereadData("acmedrivetokenread", "run_acmedrivetoken_read");
+const PAIR_FORM = plantedAgentCredential("pair");
+const TOKEN_FORM = plantedAgentCredential("token");
 const withModel = (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(TREE_MODEL);
 };
@@ -289,6 +303,25 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: withWithheldModelAndLanguage,
       },
+      {
+        name: "acme-drive-reads-pair",
+        engine: READS_PAIR,
+        offered: ["objects.tree", "monitoring.panel"],
+        edit: (engine) => {
+          withModelAndReadings(engine);
+          PAIR_FORM.edit(engine);
+        },
+      },
+      {
+        name: "acme-drive-lang-token",
+        engine: LANG_TOKEN,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: (engine) => {
+          withModelAndLanguageOf(LANG_TOKEN_DATA)(engine);
+          TOKEN_FORM.edit(engine);
+        },
+      },
     ],
     {
       [READS]: HEALTH,
@@ -332,6 +365,15 @@ beforeAll(async () => {
         agentExecution: true,
         readRootsRequired: false,
       },
+      [READS_PAIR]: { ...HEALTH, ...PAIR_FORM.row },
+      [LANG_TOKEN]: {
+        ...OPEN,
+        statementLanguage: LANG_TOKEN_DATA.name,
+        languageSha256: languageDataSha256(LANG_TOKEN_DATA),
+        agentExecution: true,
+        readRootsRequired: false,
+        ...TOKEN_FORM.row,
+      },
     },
   );
 });
@@ -347,6 +389,7 @@ afterEach(async () => {
   connection = null;
   model = null;
   policies.length = 0;
+  handed.length = 0;
   for (const recorder of [resolved, createAgentModel, inspected, built, recorded, acquired]) recorder.mockClear();
 });
 
@@ -393,6 +436,8 @@ function treeAnswer(request: TreeRequest, readOnly: boolean): unknown {
 
 /** The policy of each open of a package in the current case, in order; emptied after each case. */
 const policies: OpenContext["policy"][] = [];
+/** The connection each open of a package in the current case was handed, in order; emptied after each case. */
+const handed: OpenContext["connection"][] = [];
 /** The health reading's row as the model is told it, on a read-only handle and on the editor's. */
 const HEALTH_READ_ONLY = '{"activeConnections":3,';
 const HEALTH_EDITOR = '{"activeConnections":7,';
@@ -420,6 +465,7 @@ function hooksFor(
       seen.push("open");
       const opened = (ctx as OpenContext).policy.readOnly;
       policies.push((ctx as OpenContext).policy);
+      handed.push((ctx as OpenContext).connection);
       return (options.open ?? (() => Promise.resolve({ handle: { session: randomUUID(), readOnly: opened } })))(
         ctx as OpenContext,
       );
@@ -874,6 +920,72 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(told).not.toContain('"$":"bytes"');
   });
 
+  test("an agent-mode run on a package engine's seed that states an agent credential grounds and sends its statements as the agent", async () => {
+    const opens: OpenContext[] = [];
+    const seen = hooksFor(LANG_TOKEN, {
+      open: (ctx) => {
+        opens.push(ctx);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+      execute: () =>
+        Promise.resolve({
+          results: [
+            {
+              columns: [{ name: "topic" }],
+              next: () => Promise.resolve({ rows: [["orders"]], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const agentPassword = randomUUID();
+    const credentialed = connectionOf(LANG_TOKEN, { agentPassword });
+    const run = await drive(
+      credentialed,
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one topic."),
+      ],
+      undefined,
+      LANG_TOKEN_DATA.name,
+    );
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    // One read-only statement session, for the walk and the statement alike, handed the agent's token in place of the
+    // connection's own password.
+    expect(seen.filter((call) => call === "open" || call === "execute")).toEqual(["open", "execute"]);
+    expect(
+      opens.map(({ policy, connection: opened }) => [policy.readOnly, policy.sendsStatements, opened.password]),
+    ).toEqual([[true, true, agentPassword]]);
+    expect(JSON.stringify(opens)).not.toContain(credentialed.password as string);
+    expect(JSON.stringify(run.events)).not.toContain(agentPassword);
+    expect(acquired).not.toHaveBeenCalled();
+
+    // A credential the grant does not take, an agent user beside the token: the run ends before its first model turn,
+    // as on a legacy engine, and the package never opens.
+    const refusedSeen = hooksFor(LANG_TOKEN);
+    const misformed = await drive(
+      connectionOf(LANG_TOKEN, { agentUser: "agent", agentPassword }),
+      "agent",
+      "investigation",
+      [reportCitingWhatWasOffered("No report.")],
+      undefined,
+      LANG_TOKEN_DATA.name,
+    );
+    expect(refusedSeen).toEqual([]);
+    expect(misformed.turns).toEqual([]);
+    expect(misformed.events).toContainEqual(
+      expect.objectContaining({ kind: "context-unavailable", profileReasonCode: "AGENT_CREDENTIAL_UNRESOLVABLE" }),
+    );
+    expect(finishedOf(misformed.events)).toMatchObject({ status: "failed", reason: "agent-credential-unusable" });
+    expect(JSON.stringify(misformed.events)).not.toContain(agentPassword);
+  });
+
   test("agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off", async () => {
     // Vacuity: one row grants its language under the digest of its data, the other's digest is one byte off, so its
     // record grants no language although its declaration requests one.
@@ -1117,6 +1229,27 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(seen.filter((call) => call === "open")).toEqual(["open"]);
     expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
     expect(acquired).not.toHaveBeenCalled();
+
+    // On a seed that states an agent credential the row grants, the walk and the reading read as the agent: the one
+    // open is handed the agent's user and password in place of the connection's own.
+    policies.length = 0;
+    handed.length = 0;
+    const agentSeen = hooksFor(READS_PAIR);
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const credentialed = connectionOf(READS_PAIR, agent);
+    const asAgent = await drive(credentialed, "agent", "operations", [
+      callsTool("inspect_operations", { kind: "health" }, "call_health"),
+      reportOnAll("The engine answers three connections."),
+    ]);
+    expect(asAgent.thrown).toBeUndefined();
+    expect(agentSeen.filter((call) => call === "health")).toEqual(["health"]);
+    expect(transcriptOf(asAgent.turns)).toContain(HEALTH_READ_ONLY);
+    expect(agentSeen.filter((call) => call === "open")).toEqual(["open"]);
+    expect(policies).toEqual([expect.objectContaining({ readOnly: true, sendsStatements: false })]);
+    expect(handed.map(({ user, password }) => [user, password])).toEqual([[agent.agentUser, agent.agentPassword]]);
+    expect(JSON.stringify(handed)).not.toContain(credentialed.password as string);
+    expect(JSON.stringify(asAgent.events)).not.toContain(agent.agentPassword);
+    expect(acquired).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -1267,7 +1400,8 @@ describe("an agent run's drive on a provider package's engine", () => {
       );
       expect(readingOpens).toHaveLength(1);
 
-      // An agent credential: refused by name before the package opens, for the walk and the reading alike.
+      // An agent credential the row's grant does not take: refused by name before the package opens, for the walk and
+      // the reading alike.
       const seen = hooksFor(READS);
       const credentialed = connectionOf(READS, { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() });
       const run = await drive(credentialed, "agent", "operations", [
@@ -1277,7 +1411,7 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(seen).toEqual([]);
       expect(acquired).not.toHaveBeenCalled();
       expect(run.events).toContainEqual(
-        expect.objectContaining({ kind: "context-unavailable", profileReasonCode: "AGENT_CREDENTIAL_NOT_TAKEN" }),
+        expect.objectContaining({ kind: "context-unavailable", profileReasonCode: "AGENT_CREDENTIAL_UNRESOLVABLE" }),
       );
       expect(finishedOf(run.events)).toMatchObject({ status: "failed", reason: "agent-credential-unusable" });
     } finally {

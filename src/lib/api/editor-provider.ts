@@ -162,8 +162,9 @@ export async function metadataTreeTarget(
  * through the package under the read-only statement policy and the session's editor posture as `editorProvider` opens
  * the editor's provider, with the same owner, refused by name before any open for every engine the factory opens none
  * for. It answers the read-only execute's target of that session (`entryReadOnlyTarget` in ./session-target), with
- * core's scrub of the connection over every field the package receives, since the session opens with the connection's
- * own credential, and the tree target of the same entry (`entryTreeTarget`), so a run grounds and sends its statements
+ * core's scrub of every secret of the connection, the connection's own password beside the agent's, a superset of what
+ * the session receives: the seed's agent credential where the seed states one and the connection's own otherwise
+ * (`agentSessionConnection` in src/lib/db/factory.ts), and the tree target of the same entry (`entryTreeTarget`), so a run grounds and sends its statements
  * on the one session. `wait` is a caller's own wait for the open, handed to the factory as it is.
  */
 export async function readOnlyStatementSession(
@@ -192,8 +193,8 @@ export async function readOnlyStatementSession(
  * The read-only metadata session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
  * clauses C-66 and C-109): the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
  * through the package under the read-only policy that sends no statement and the session's editor posture as
- * `editorProvider` opens the editor's provider, with the same owner, refused by name before any open where the factory
- * opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
+ * `editorProvider` opens the editor's provider, with the same owner, as the seed's agent credential where the
+ * connection states one, refused by name before any open where the factory opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
  * (`entryMonitoringTarget`) of that one entry, so agent mode's grounding walk and its curated readings, and MCP's
  * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
  * never on the editor's, on a connection of either session capacity class. `wait` is a caller's own wait for the open,

@@ -990,6 +990,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/agent-credential-capability.test.ts": [
         "%s: the legacy row's agent credential form is the form its provider declares, null where it declares none",
       ],
+      "tests/isolated/factory-package-read-only-session.test.ts": [
+        "an agent credential a package engine's grant does not take is refused by name before its package opens, on both read-only sessions",
+      ],
     },
     schema: ["/$defs/agentCredentialFormClaim"],
   },
@@ -3081,6 +3084,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's read-only metadata session opens through its package under the read-only policy that sends no statement, once per key, beside the editor's, the metadata and the read-only statement sessions, and leaves with a removal and the caches' close",
         "a one-session package's agent and MCP reads that send no statement run on a read-only metadata session of their own, opened under the read-only policy beside its editor's session",
         "a refinement a one-session package answers on its read-only metadata session withdraws the calls it names on that session only, and its editor's session keeps them",
+        "a package's read-only metadata session opens with the same credential, and neither is the editor's session",
       ],
       "tests/isolated/agent-package-engine-drive.test.ts": [
         "an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own",
@@ -3092,6 +3096,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
         "inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there",
         "inspect_schema on a one-session package engine reads the tree its package answers under readOnly, not the editor's",
+        "a package engine's schema read runs as the same credential",
       ],
       "tests/api/db/monitoring-package-engine.test.ts": [
         "monitoring, health, pool statistics, maintenance and its preview answer a package engine through its package, each refused by the session's offer where it offers none",
@@ -3820,6 +3825,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/isolated/factory-package-read-only-session.test.ts": [
         "a package's read-only statement session opens through its package under the read-only statement policy, once per package and frame, beside the editor's session",
         "a package engine the factory opens no read-only statement session for is refused by name before its package opens, in the gates' order",
+        "a package's read-only statement session opens with the agent credential its grant's form takes",
+        "a connection string beside an agent credential is refused for a package record, not-sent",
+        "an agent credential half a package engine's declaration names no field for is refused by name, never dropped",
+      ],
+      "tests/security/seed-agent-credential-leak.test.ts": [
+        "a package engine's seed agent secret reaches its package's two read-only sessions, and no managed list, MCP answer, log line or audit event",
       ],
       "tests/unit/lib/agent/declared-language-drive.test.ts": [
         "a package's own language, granted by its row, is composed from the installed catalog and drives a run with no composer change",
