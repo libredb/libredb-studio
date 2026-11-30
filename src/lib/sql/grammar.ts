@@ -37,6 +37,8 @@ import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import type { DatabaseType } from "@/lib/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 
+export type { SqlGrammar };
+
 /**
  * The grammar to read a statement of this dialect with: its row of the registry (`SQL_GRAMMAR` in
  * `src/lib/db/sql-grammar/`), where each engine's module beside its provider declares it with its sources.
