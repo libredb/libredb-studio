@@ -365,6 +365,7 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
     const { providerError, directory } = await bundledProviderError();
     const marker = randomUUID();
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
     try {
       const refusingDistinct = (words: string) =>
         tableAnswer((statement) =>
@@ -398,8 +399,10 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
         ["Distinct count: (Studio withheld this text because it contained a credential of this connection)"],
       ]);
 
-      // A timeout on the count ends the profile with its own status, logged once as the package's.
+      // A timeout on the count ends the profile with its own status, logged once as the package's: the route writes no
+      // second line of the answer, at any level.
       error.mockClear();
+      warn.mockClear();
       hooksFor(
         HOST,
         tableAnswer((statement) =>
@@ -411,9 +414,63 @@ describe("POST /api/db/profile on an engine a provider package serves", () => {
       const ended = await post({ connection: connectionOf(HOST), tablePath: TABLE_PATH, columns: ["id"] });
       expect([ended.status, ended.body.code]).toEqual([504, "TIMEOUT_ERROR"]);
       expect(error.mock.calls.map(([message]) => message)).toEqual(["A provider package's execute failed"]);
+      expect(warn.mock.calls).toEqual([]);
     } finally {
       error.mockRestore();
+      warn.mockRestore();
       removeScratch(directory);
+    }
+  });
+
+  test("a package engine's failed open answers a connection error not-sent, in Studio's sentence where no register row grants its words and in its own words where one does, sends nothing and is logged once", async () => {
+    const marker = randomUUID();
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const answers: Record<string, unknown>[] = [];
+      for (const engine of [SESSION, HOST]) {
+        error.mockClear();
+        warn.mockClear();
+        const calls: SeenCall[] = [];
+        setHooks(engine, {
+          open: (...args: unknown[]) => {
+            calls.push({ name: "open", args });
+            return Promise.reject(new Error(`open words ${marker}`));
+          },
+          close: () => Promise.resolve(),
+          health: () => Promise.resolve({}),
+          execute: (...args: unknown[]) => {
+            calls.push({ name: "execute", args });
+            return Promise.reject(new Error("the profile sent a statement"));
+          },
+        });
+        const { status, body } = await post({
+          connection: connectionOf(engine),
+          tablePath: TABLE_PATH,
+          columns: COLUMNS,
+        });
+        expect([engine, status, body.code, body.outcome]).toEqual([engine, 503, "CONNECTION_ERROR", "not-sent"]);
+        answers.push(body);
+        expect(names(calls)).toEqual(["open"]);
+        // Logged once, as the package's open: the route writes no second line of the answer, at any level.
+        expect([engine, error.mock.calls.map(([message]) => message)]).toEqual([
+          engine,
+          ["A provider package's open failed"],
+        ]);
+        expect([engine, warn.mock.calls]).toEqual([engine, []]);
+      }
+      // No register row grants the session-paged engine its words: Studio's sentence naming the code, never the words.
+      expect(answers[0]?.error).toBe(
+        "The provider package's open failed (INTERNAL_ERROR); the server's log holds its words.",
+      );
+      expect(JSON.stringify(answers[0])).not.toContain(marker);
+      // The host engine's row grants its words: the package's own, through core's scrub.
+      expect(answers[1]?.error).toBe(`open words ${marker}`);
+    } finally {
+      error.mockRestore();
+      warn.mockRestore();
+      hooksFor(SESSION);
+      hooksFor(HOST);
     }
   });
 
