@@ -13,7 +13,7 @@ import {
   type ProviderWords,
   scrubProviderText,
 } from "@/lib/db/operations/provider-text";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { containerDepth, isIndexesUnavailable, relationKindIds } from "@/lib/db/object-kinds";
 import type { Container, DatabaseObject, ObjectDetail } from "@/lib/db/types";
 import { hostCore } from "@/lib/provider-host/instance";
@@ -301,8 +301,9 @@ async function chooseContainer(tree: ObjectTree, schema: string | undefined, ste
 
 /**
  * One table of the page. `declaresForeignKeys` is the provider's editor gate (`ProviderCapabilities.declaresForeignKeys`),
- * read off the provider the call holds, since it is no member of the engine's object model; a provider package's
- * describe answer always carries its foreign keys, so it is true there. `words` is how a provider's sentence in the
+ * read off the provider the call holds, and on a provider package's engine its declared object model's
+ * `declaresForeignKeys` (clause M-89), read off its record: false only where the model states false, as the editor gate
+ * reads an absent claim. `words` is how a provider's sentence in the
  * answer reaches the client (`providerSentence`).
  */
 async function inspectTable(
@@ -518,10 +519,11 @@ async function profiledTree(
 /**
  * The tree of a provider package's connection: the database choice made before any open (`packageDatabaseChoice`), the
  * record's read-only metadata session opened within the call (`metadataTargetWithinCall`), and its object tree within
- * the call (`mcpTargetTree`) over the session's tree recording what it raised. `failing` names the package's call a
- * failure is answered by while each runs.
+ * the call (`mcpTargetTree`) over the session's tree recording what it raised, with whether `engine`'s declared object
+ * model claims foreign keys. `failing` names the package's call a failure is answered by while each runs.
  */
 async function packageTree(
+  engine: EngineRecord,
   args: InspectSchemaInput,
   call: McpToolCall,
   connection: ManagedConnection,
@@ -536,7 +538,7 @@ async function packageTree(
   return {
     kind: "tree",
     tree: mcpTargetTree(recordingRaised(target, raised), call.signal, deadline),
-    declaresForeignKeys: true,
+    declaresForeignKeys: declaredSessionModel(engine)?.declaresForeignKeys !== false,
   };
 }
 
@@ -610,7 +612,7 @@ export async function inspectSchema(args: InspectSchemaInput, call: McpToolCall)
     scrub = await step(() => call.context.textScrub(connection));
     const opened = engine.offers.executionProfiles
       ? await profiledTree(args, call, connection, deadline, step, scrub, author)
-      : await packageTree(args, call, connection, deadline, failing);
+      : await packageTree(engine, args, call, connection, deadline, failing);
     if (opened.kind === "answered") return finish(opened.result, opened.failure);
     if (call.signal.aborted) return finish(ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled");
     const words: ProviderWords = { scrub, ownWords: engine.grants.ownWords, route: MCP_ROUTE };

@@ -95,6 +95,8 @@ const WORDS = "acmemcpwords";
 const BARE = "acmemcpbare";
 const LANG = "acmemcplang";
 const WITHHELD = "acmemcpwithheld";
+/** A package offering the tree whose model states that the engine declares no foreign keys. */
+const NO_KEYS = "acmemcpnokeys";
 /** A package offering the tree whose register row names a one-session reason. */
 const ONE = "acmemcpone";
 /** A package offering the tree whose register row grants an agent token alone. */
@@ -148,6 +150,15 @@ beforeAll(async () => {
           (engine as Record<string, unknown>).objects = structuredClone(WITHHELD_MODEL);
         },
       },
+      {
+        name: "acme-mcp-no-keys",
+        engine: NO_KEYS,
+        offered: ["objects.tree"],
+        edit: (engine: EditableEngine) => {
+          exposed(engine);
+          (engine as Record<string, unknown>).objects = { ...structuredClone(TREE_MODEL), declaresForeignKeys: false };
+        },
+      },
     ],
     {
       [TREE]: ROW,
@@ -156,6 +167,7 @@ beforeAll(async () => {
       [ONE]: { ...ROW, servesOneSession: "The engine answers one session per connection." },
       [LANG]: { ...ROW, ...mcpPackageLanguageRow(LANG_DATA.name, languageDataSha256(LANG_DATA)) },
       [WITHHELD]: ROW,
+      [NO_KEYS]: ROW,
       [TOKEN]: { ...ROW, ...TOKEN_FORM.row },
     },
   );
@@ -300,6 +312,24 @@ function authorOf(engine: string, pkg: string): string {
 }
 
 describe("inspect_schema on a provider package's engine", () => {
+  test("inspect_schema reads no foreign keys on a package engine whose model declares none, and says Studio reads none there", async () => {
+    const seen = hooksFor(NO_KEYS);
+    const result = await inspect(listedOf(NO_KEYS), { include_columns: false, include_foreign_keys: true });
+
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent?.tables).toEqual([
+      expect.objectContaining({
+        name: "thing",
+        foreign_keys: { unavailable: "Studio reads no foreign keys on this engine." },
+      }),
+    ]);
+    // Nothing else asked for a description, so the object is never described.
+    const requests = seen.calls
+      .filter(({ name }) => name === "tree")
+      .map(({ args }) => (args[1] as TreeRequest).action);
+    expect(requests).not.toContain("describe");
+  });
+
   test("inspect_schema reads a package engine's tables on its package's read-only metadata session, reading what the package answers there", async () => {
     const seen = hooksFor(TREE);
     const listed = listedOf(TREE);

@@ -1646,6 +1646,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine's foreign key claim is its declared model's, and absent where its model states none",
         "a record that declares each capability answers it, and one that declares none answers what its absence reads as",
       ],
+      "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
+        "inspect_schema reads no foreign keys on a package engine whose model declares none, and says Studio reads none there",
+      ],
     },
     schema: ["/$defs/objectModel/properties/declaresForeignKeys"],
   },
