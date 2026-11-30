@@ -12,7 +12,7 @@
   ],
   "surfaces": {
     "labels": "The words Studio draws for an engine's objects, rows and actions, its ProviderLabels; legacy: the provider's getLabels, answered by POST /api/db/provider-meta and the VS Code backend's declarationsOf.",
-    "agentStatementSentence": "The sentence agent mode adds to its system prompt, Write every statement in <label>., from the engine's labels.statementLanguage; legacy: the provider's getLabels, said by systemPrompt in src/lib/agent/investigation.ts.",
+    "agentStatementSentence": "The sentences agent mode and a statement plan add to their prompts, Write every statement in <sentence>. and Write it in <sentence>., from the engine's labels.statementLanguage or its granted statement language's writtenIn; legacy: the provider's getLabels, said by systemPrompt and planningStatementContract in src/lib/agent/investigation.ts.",
     "icon": "The icon and colour Studio draws beside an engine's name; legacy: the engine's DB_UI_CONFIG row in src/lib/db-ui-config.ts, drawn by enginePresentation.",
     "vscodeIcon": "The engine logo the VS Code Connections tree draws; legacy: media/engines/<id>.light.svg and .dark.svg, rendered by vscode-extension/scripts/engine-icons.tsx from the engine's DB_UI_CONFIG row.",
     "showcase": "The engine's place on the login page showcase; legacy: its SHOWCASE_RANK entry in src/lib/db-showcase.ts over the DB_UI_CONFIG keys, listed by listShowcaseDatabases.",
@@ -48,11 +48,14 @@
       "openedBy": "#2737",
       "foundIn": "#2777",
       "legacy": "statementLanguage of KafkaProvider.getLabels in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0, the JSON read request sentence, said by systemPrompt in src/lib/agent/investigation.ts@6db7f11c0.",
-      "now": "A package engine states no labels.statementLanguage, so agent mode says no statement language sentence for Kafka.",
+      "now": "Kafka's declared language states the legacy sentence as agent.text.writtenIn, which agent mode and a statement plan say under the register row's grant of kafkaread.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off"
+      }
     },
     {
       "id": "kafka/icon",
@@ -243,11 +246,14 @@
       "openedBy": "#2783",
       "foundIn": null,
       "legacy": "SPARKPLUG_LABELS in src/lib/db/providers/industrial/sparkplug/labels.ts@b588b3b17: Edge node, Metric value, Read, Draft a read, Filter metrics, and the not-available maintenance texts.",
-      "now": "provider-meta answers a package engine with no labels and the VS Code backend's declarationsOf answers labels null, so Studio draws its default words.",
+      "now": "Sparkplug B's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
     },
     {
       "id": "sparkplug/agentStatementSentence",
@@ -257,11 +263,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "SPARKPLUG_LABELS.statementLanguage, json, in src/lib/db/providers/industrial/sparkplug/labels.ts@b588b3b17, said by systemPrompt in src/lib/agent/investigation.ts@b588b3b17.",
-      "now": "A package engine states no labels.statementLanguage, so agent mode says no statement language sentence for Sparkplug B.",
+      "now": "Sparkplug B's declared language states json as agent.text.writtenIn, which agent mode says under the register row's grant of sparkplugread; its plan is prose, so a plan says none, as legacy.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off"
+      }
     },
     {
       "id": "sparkplug/icon",
@@ -271,11 +280,14 @@
       "openedBy": "#2783",
       "foundIn": null,
       "legacy": "DB_UI_CONFIG.sparkplug in src/lib/db-ui-config.ts@b588b3b17: SparkplugIcon in text-hue-olive.",
-      "now": "enginePresentation draws PACKAGE_ENGINE_ICON (Database) in PACKAGE_ENGINE_COLOR (text-fg-secondary).",
+      "now": "enginePresentation draws the icon Sparkplug B's manifest declares, SparkplugIcon's shapes, in text-hue-olive.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
     },
     {
       "id": "sparkplug/vscodeIcon",
@@ -285,11 +297,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "media/engines/sparkplug.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@b588b3b17 from DB_UI_CONFIG.sparkplug.",
-      "now": "EngineIcons.iconPath draws the neutral codicon NEUTRAL_ENGINE_ICON (database), since media/engines/index.json holds no Sparkplug B row.",
+      "now": "The VSIX build writes media/engines/sparkplug.light.svg and .dark.svg from the icon Sparkplug B's bundled manifest declares.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
     },
     {
       "id": "sparkplug/showcase",
@@ -556,6 +571,15 @@
       "legacy": "MCP's untrusted-data provenance line named the Sparkplug B provider bundled with Studio, for the legacy provider of src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17.",
       "now": "The line names the provider package @libredb/provider-sparkplug and its version.",
       "why": "The answer comes from the package."
+    },
+    {
+      "id": "sparkplug/icon",
+      "engine": "sparkplug",
+      "surface": "icon",
+      "openedBy": "#2779",
+      "legacy": "DB_UI_CONFIG.sparkplug in src/lib/db-ui-config.ts@b588b3b17: SparkplugIcon in text-hue-olive.",
+      "now": "The mark draws text-hue-olive, a theme token since #2779.",
+      "why": "The legacy class named a token no stylesheet declared, so the legacy mark drew its surrounding text colour."
     }
   ]
 }

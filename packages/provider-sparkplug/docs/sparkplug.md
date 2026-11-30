@@ -83,7 +83,7 @@ The manifest's `calls` state what the package offers:
 - `health`.
 
 No key scan, cancel, end of scope, transaction, maintenance or pool statistics are offered.
-The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the package states no provider labels, so the tree's entity names are Studio's defaults.
+The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the manifest's `presentation` states the labels, icon and colour Studio drew for Sparkplug B before it moved into this package.
 
 ### The tree
 

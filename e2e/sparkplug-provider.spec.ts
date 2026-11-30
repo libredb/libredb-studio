@@ -73,6 +73,22 @@ test.describe("Sparkplug B in the connection dialog", () => {
     ).toBeVisible();
   });
 
+  test("its picker option draws the icon and colour its package's presentation declares, not the neutral icon", async ({
+    page,
+  }) => {
+    const option = page.locator('[role="dialog"]').getByRole("button", { name: "Sparkplug B", exact: true });
+    await expect(option.locator("svg.lucide-database")).toHaveCount(0);
+    // The legacy mark the manifest states: a node carrying a tag, with the two it defines under it, in Studio's own
+    // 24-unit frame.
+    const mark = option.locator('svg[viewBox="0 0 24 24"]');
+    await expect(mark.locator("circle")).toHaveCount(3);
+    await expect(mark.locator("rect")).toHaveCount(1);
+    await expect(mark.locator("path")).toHaveCount(4);
+    // Chosen, the option draws its declared identity colour.
+    await option.click();
+    await expect(mark).toHaveClass(/(^|\s)text-hue-olive(\s|$)/);
+  });
+
   test("prefills 1883, the MQTT port Sparkplug runs over, and offers no connection string", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "Sparkplug B", exact: true }).click();
