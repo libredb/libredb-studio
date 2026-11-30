@@ -65,7 +65,7 @@ describe("a provider package's cells in the results grid", () => {
 
   test("a package engine's non-finite number, 64-bit integer and instant draw as their text", () => {
     const row = browserRow();
-    expect([row.nan, row.inf, row.ninf, row.big, row.at].map(classifyValue)).toEqual([
+    expect([row.nan, row.inf, row.ninf, row.big, row.at].map((value) => classifyValue(value))).toEqual([
       "scalar",
       "scalar",
       "scalar",
