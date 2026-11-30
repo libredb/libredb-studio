@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "96075e6b08ff6c6da87c7cd8c93374ba530007171bad37f18ac03499409befc7";
+export const MANIFEST_SCHEMA_SHA256 = "a0316027f64f1dd328f4d9f8651e341c5aec97cd8062477f4044d8dd4aebf3fa";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1119,7 +1119,7 @@ export type DialectRequests = {
   readonly select: RequestTemplate;
 } | null;
 
-/** One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; at most 16 members, and no name twice. */
+/** One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; segments, where present, lists 1 to 8 entries, members lists at most 16, and no name appears twice. */
 export interface RequestTemplate {
   readonly objectMember: RequestMemberName | null;
   readonly segments?: readonly RequestTemplateSegment[];
