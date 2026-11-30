@@ -490,6 +490,9 @@ describe("the console target's run forms", () => {
     // The bridge writes its own bound, so the statement sent is the run's own.
     expect(form.statement).toBe("SELECT n FROM t");
     expect(target.statement({ ...run, options: { unlimited: true } }).page).toEqual({ unlimited: true });
+    // A statement Studio composed runs as any statement does: the bridge prepares it as its provider always has.
+    const composed = target.statement({ ...run, composed: true });
+    expect([composed.statement, composed.page]).toEqual([form.statement, form.page]);
     expect(form.cancelSent()).toBe(false);
 
     const record = await core.executeCall(

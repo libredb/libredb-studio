@@ -34,6 +34,13 @@ import type { QueryResult } from "@/lib/types";
  * refusal (`budgetGrantEnd`), a stopped call's settlement handed to the grant's hold first, so the run counts the call
  * until it settles; the session offers no cancel, so a stopped statement runs on, and its later failure is logged
  * under the grant's route by kind and code, never its text (`hostPorts`). A provider's error passes as the same object.
+ *
+ * A provider package's session has no legacy composed read: a statement Studio composed reaches it through the console
+ * target's statement form marked `composed` (`ConsoleTarget.statement` of `entryConsoleTarget` in
+ * src/lib/api/session-target.ts), which sends it exactly as composed, every row within the page's 32 MiB as its page,
+ * and refuses a non-zero offset before anything is sent; its body is the editor's, so a page the host cut by bytes is
+ * answered short. The query route's plan statement is its first user; a facade that composes a statement for a
+ * package's session reads that form's session and limits and answers its own result.
  */
 
 /** One composed statement for the host core, and the grant it runs under. */

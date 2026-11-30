@@ -129,8 +129,9 @@ export function hostTransactionUnitText(paging: HostPaging, unit: ExecutionUnit,
 
 /**
  * Studio's refusal, before anything is sent, of the non-zero `offset` asked of a statement the host's page writer did
- * not bound: the statement runs the same at every offset, so its first rows would be answered as the page the offset
- * names, and a statement that writes would run again.
+ * not bound, or of a statement Studio composed on a provider package's session (`composedStatement` in
+ * src/lib/api/session-target.ts): the statement runs the same at every offset, so its first rows would be answered as
+ * the page the offset names, and a statement that writes would run again.
  */
 export function unwrittenOffsetRefusal(offset: number): StudioOffsetRefusal {
   return new StudioOffsetRefusal(
