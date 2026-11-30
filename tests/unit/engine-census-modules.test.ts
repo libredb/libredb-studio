@@ -17,8 +17,13 @@ import { legacyEngineIds, packageEngineIds } from "../helpers/shipped-engines";
 const DIRECTORY = path.resolve(import.meta.dir, "..", "helpers", "engine-census");
 const TESTS = path.resolve(import.meta.dir, "..");
 
-/** A read of the census connection record by a literal engine id, as `.<id>` or `["<id>"]`. */
-const LITERAL_READ = new RegExp(`${"CENSUS_CONNECTION"}(?:\\.[A-Za-z_$]|\\[["'\`])`);
+/**
+ * A read of the census connection record by a literal engine id: as `.<id>` or `["<id>"]`, or by an object pattern
+ * assigned from the record, whose keys are literal ids too.
+ */
+const LITERAL_READ = new RegExp(
+  `${"CENSUS_CONNECTION"}(?:\\.[A-Za-z_$]|\\[["'\`])|\\}\\s*=\\s*${"CENSUS_CONNECTION"}\\b`,
+);
 
 /** The engine ids the directory holds a module for: every `.ts` file but the loader. */
 const moduleIds = (directory: string): string[] =>
@@ -69,5 +74,18 @@ describe("a census connection is read through the accessor", () => {
       .map((file) => file.replaceAll("\\", "/"))
       .filter((file) => LITERAL_READ.test(readFileSync(path.join(TESTS, file), "utf8")));
     expect(literal).toEqual([]);
+  });
+
+  test("the literal-read guard matches a dotted, a bracketed and a destructuring read, and not a computed one", () => {
+    const record = "CENSUS_CONNECTION";
+    for (const read of [
+      `${record}.sqlite`,
+      `${record}["sqlite"]`,
+      `const { sqlite } = ${record};`,
+      `const { sqlite: connection, mysql } =\n  ${record};`,
+    ]) {
+      expect([read, LITERAL_READ.test(read)]).toEqual([read, true]);
+    }
+    expect(LITERAL_READ.test(`${record}[type]`)).toBe(false);
   });
 });
