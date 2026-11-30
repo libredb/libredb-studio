@@ -43,6 +43,11 @@
  *   compiled, composed once (`composeHostPaging` in ./host-paging) where its declaration states `sqlText.paging`, a
  *   register row reviewed the grammar it declares and its grants read its text as SQL, null otherwise and for every
  *   legacy engine, whose provider's own prepare writes its pages;
+ * - `readQueryForms`: what `run_read_query` tells a caller about the engine's SQL, the statements it runs and its paging
+ *   words (`ReadQueryForms` in src/lib/sql/read-query-forms.ts): a legacy engine's row of Studio's hand table
+ *   (`READ_QUERY_FORMS`) by reference, null where the table holds none, and a package engine's composed once
+ *   (`composeReadQueryForms`) from the statements its declaration's `sqlText.readQueryForms` states and the clause of
+ *   `paging`, null where it states none or `paging` is null;
  * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
  *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
  *   provider answers its own;
@@ -179,6 +184,7 @@ import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import type { HostPaging } from "@/lib/db/host-paging";
+import type { ReadQueryForms } from "@/lib/sql/read-query-forms";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { StatementReading } from "@/lib/sql/dangerous-query";
 import type { AdmittedProviderRecord } from "@/lib/provider-host/admission";
@@ -332,10 +338,10 @@ export interface EngineOffers {
    * A provider the execution-profile acquisition opens (`acquireExecutionProfileProvider` in ./factory): the agent's and
    * MCP's profiles, with the seed's agent credential, its read roots and a read-only statement session. A package's
    * session is opened through its package, with neither the agent credential nor the read roots (C-109), and a
-   * read-only statement session through its package only where it offers `readOnlyStatements`. `run_read_query`
-   * serves only an engine whose record offers it, and MCP's other statement tools serve a package's engine through its
-   * read-only statement session where it offers `readOnlyStatements` (src/lib/mcp/tools/served-engines.ts); agent mode
-   * reads `readOnlyStatements`.
+   * read-only statement session through its package only where it offers `readOnlyStatements`. MCP's statement tools
+   * serve an engine whose record offers it, and a package's engine through its read-only statement session where it
+   * offers `readOnlyStatements`, `run_read_query` only where its record holds read query forms
+   * (src/lib/mcp/tools/served-engines.ts); agent mode reads `readOnlyStatements`.
    */
   readonly executionProfiles: boolean;
   /**
@@ -422,6 +428,15 @@ export interface EngineRecord {
    * unbounded page offer (`packageOffers` in ./server-catalog-compose). The browser is served none of it.
    */
   readonly paging: HostPaging | null;
+  /**
+   * What `run_read_query` tells a caller about the engine's SQL (docs/providers/CONTRACT.md, clause S-27): for a legacy
+   * engine its row of Studio's hand table (`READ_QUERY_FORMS` in src/lib/sql/read-query-forms.ts), by reference, null
+   * where the table holds none; for a package, composed once by `composeReadQueryForms` from the statements its
+   * declaration's `sqlText.readQueryForms` states and the paging words of `paging`'s clause, null where it states none
+   * or `paging` is null. Every reader of the tool's words reads it through `readQueryFormsOf`
+   * (src/lib/mcp/tools/read-query-limits.ts). The browser is served none of it.
+   */
+  readonly readQueryForms: ReadQueryForms | null;
   /**
    * The source of the pattern Studio re-reads the engine's object tree after a matching statement by, tested in any
    * case (docs/providers/CONTRACT.md, clause M-96): its declaration's `editor.schemaRefresh` source, composed once by the

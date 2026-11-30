@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "484119522cf982c1d2dd7d7e6faef306710fe117d01cf190d50a946a1237bdf0";
+export const MANIFEST_SCHEMA_SHA256 = "3b8ab044a112570207f631056435099b15faad0e4201a7232eaee46588f41492";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1183,7 +1183,7 @@ export type HistoryMask = {
 /** A long command-line option: two hyphens, a lower-case letter, then up to 62 lower-case letters, digits or hyphens. */
 export type CredentialFlag = string;
 
-/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
+/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages, and, where the engine states them, the statements Studio's read-only SQL statement tool runs on it. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
 export type SqlText = {
   /** Whether the engine's statement text is SQL. False is a claim that loosens the confirmation gate, which the gate and the query event log count only where Studio grants it, from the engine's register row for the grammar the row reviewed, and every other reader reads it as declared. */
   readonly readsSqlText: boolean;
@@ -1192,6 +1192,7 @@ export type SqlText = {
   readonly updateTarget: UpdateTargetWords;
   readonly completion: CompletionReaders;
   readonly paging?: HostPaging;
+  readonly readQueryForms?: ReadQueryForms;
 } | null;
 
 /** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list. */
@@ -1287,6 +1288,12 @@ export interface StatementEndPattern {
   readonly source: string;
   /** i, so the ending's words match in any case, or iu. */
   readonly flags: "i" | "iu";
+}
+
+/** What run_read_query, Studio's read-only SQL statement tool on MCP, tells a caller about the engine's SQL: statements, the statements the engine runs among those the tool's fence admits (a SELECT or WITH, VALUES, TABLE, and EXPLAIN without ANALYZE). An engine states it only beside sqlText.paging, whose clause gives the tool its paging words, and Studio serves the tool on the engine only where it writes the engine's pages. Absent where the engine states none, which the tool does not serve. */
+export interface ReadQueryForms {
+  /** The statements, as the words that close Studio's sentence "On this engine run_read_query runs one read-only statement: ", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). It reaches an MCP client as written. */
+  readonly statements: string;
 }
 
 /** One SQL keyword as the readers compare it, upper-cased: an upper-case letter, then up to 63 upper-case letters, digits or underscores. */

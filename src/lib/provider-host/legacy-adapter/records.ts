@@ -14,6 +14,8 @@
  * - `grants`: Studio's grant of its claims against its legacy row of the grant register (`legacyEngineGrants`);
  * - `statementGrammar`: its row of Studio's grammar table (`sqlGrammarFor`);
  * - `sqlText`: its declaration's SQL text as projected into `BUNDLED_SQL_TEXT`, by reference;
+ * - `readQueryForms`: its row of Studio's hand table of `run_read_query`'s words (`READ_QUERY_FORMS`), by reference,
+ *   null where the table holds none;
  * - `sqlWriting`: its row of Studio's SQL writing (`sqlWritingFor`), by reference;
  * - `statementLanguageRow`: its row as the one resolver (`statementLanguageRow`) answers it from its declaration's
  *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id
@@ -83,6 +85,7 @@ import type { EngineId, EngineOffers, EngineRecord } from "@/lib/db/server-catal
 import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { sqlWritingFor } from "@/lib/db/sql-writing";
 import { statementLanguageRow } from "@/lib/db/statement-language-row";
+import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME, LEGACY_SOURCE_VERSION } from "./identity";
 
 /** What every legacy engine offers: everything a legacy provider serves today. */
@@ -165,6 +168,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     sqlText: BUNDLED_SQL_TEXT[id],
     // A legacy engine states no host paging: its provider's own prepare writes its pages until it moves into its package.
     paging: null,
+    readQueryForms: READ_QUERY_FORMS[id],
     // A legacy engine states no schema refresh pattern: provider-meta answers its provider's own until it moves.
     schemaRefreshPattern: null,
     sqlWriting: sqlWritingFor(id),

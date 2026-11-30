@@ -400,10 +400,11 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "sqlText.completion",
       "sqlText.redaction",
       "sqlText.paging",
+      "sqlText.readQueryForms",
       "editor.schemaRefresh",
     ],
     reason:
-      "composes the server's engine catalog from the admitted packages' declarations, with the projections Studio's own declarations are projected by, the bundled fence aliases and editor facts its set rules read them against, the claim requests and SQL text requests, the latter with its grammar's digest, it hands unread to Studio's grant reader, which grants each against Studio's review record, the maintenance and monitoring facets the host core checks a package session's calls against, the statement grammar the query route's gate reads a package engine's statements under, with only the exempt forms the engine's record grants (statementAsks), and the paging Studio writes, honoured only where those grants say a register row reviewed the grammar and read the text as SQL (composeHostPaging), and the source of the pattern a statement re-reads the engine's object tree by; a null sqlText is read as the restrictive SQL text request, with no grammar digest, no statement grammar and no paging",
+      "composes the server's engine catalog from the admitted packages' declarations, with the projections Studio's own declarations are projected by, the bundled fence aliases and editor facts its set rules read them against, the claim requests and SQL text requests, the latter with its grammar's digest, it hands unread to Studio's grant reader, which grants each against Studio's review record, the maintenance and monitoring facets the host core checks a package session's calls against, the statement grammar the query route's gate reads a package engine's statements under, with only the exempt forms the engine's record grants (statementAsks), and the paging Studio writes, honoured only where those grants say a register row reviewed the grammar and read the text as SQL (composeHostPaging), the statements run_read_query says it runs, composed with that paging's words only where Studio writes its pages (composeReadQueryForms), and the source of the pattern a statement re-reads the engine's object tree by; a null sqlText is read as the restrictive SQL text request, with no grammar digest, no statement grammar and no paging",
   },
   {
     path: "src/lib/db/server-catalog-slot.ts",
@@ -493,9 +494,9 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
   },
   {
     path: "src/lib/sql/read-query-forms.ts",
-    members: ["id"],
+    members: ["id", "sqlText.readQueryForms"],
     reason:
-      "the accepted forms of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
+      "the read query forms of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only, and a package engine's composed from the statements its declaration states, read as a type and handed by the composer",
   },
 ];
 

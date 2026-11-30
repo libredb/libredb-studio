@@ -65,7 +65,12 @@ import {
   type ToolResult,
 } from "../output";
 import { redactErrorMessage } from "../serializer";
-import { databaseRequiredAnswer, McpDatabaseChoiceError, providerInDatabase } from "./database-choice";
+import {
+  databaseRequiredAnswer,
+  McpDatabaseChoiceError,
+  packageDatabaseChoice,
+  providerInDatabase,
+} from "./database-choice";
 import {
   acquireWithinCall,
   classifyReadQueryFailure,
@@ -95,7 +100,8 @@ import {
  * execution profiles, the acquisition under "agent-read-only" (`acquireWithinCall`) then `providerInDatabase`, whose
  * database listing is a host core tree call under the call's deadline and the request's signal (clause C-82) while its
  * catalog session open is not yet bounded, and on a provider package's engine its read-only statement session
- * (`statementTargetWithinCall`), which takes no database; then the page, the
+ * (`statementTargetWithinCall`), which takes no database and refuses one named before it opens
+ * (`packageDatabaseChoice`); then the page, the
  * statement through the host core's read-only execute with that page (`runReadOnlyPage`) under the provider budgets,
  * which refuses an answer past either budget again in core, the cut to max_rows and the result cap, the outcome record
  * (docs/providers/CONTRACT.md, clauses C-81 and C-85). An arm that pages asks for one row past max_rows from the
@@ -130,7 +136,7 @@ import {
  * statement session before anything runs, because the provider would answer the first page labelled with the requested
  * offset, Studio's `StudioOffsetRefusal`, answered in Studio's words; so is an offset the provider refuses by throwing
  * OffsetUnsupportedError, answered in its words behind a notice naming it, and any offset on an engine whose
- * accepted-forms row says its SQL has none, refused before the statement's execute with the way to page there; such
+ * read query forms say its SQL has none, refused before the statement's execute with the way to page there; such
  * an engine is never offered a next offset either. An arm that does not page sends every row as its page and the
  * statement as written, and the row budget, the provider's and core's, bounds it; it names no next offset and reports
  * no page limit, since it asked for none, whatever the provider says it applied.
@@ -515,10 +521,17 @@ async function executeOpened(
 ): Promise<Answer> {
   const { args } = call;
   // The target by what the record offers: a provider package's read-only statement session, which takes no database
-  // (a declared arm's strict schema refuses one, and the SQL arm serves no package's record), or the provider acquired
-  // under the agent-read-only profile in the database the call names.
+  // (a declared arm's strict schema refuses one, and the SQL arm's call that names one is refused here, before the
+  // open, as inspect_schema refuses it), or the provider acquired under the agent-read-only profile in the database the
+  // call names.
   let target: ReadOnlyStatementTarget;
   if (!call.engine.offers.executionProfiles) {
+    try {
+      packageDatabaseChoice(args.database);
+    } catch (error) {
+      if (error instanceof McpDatabaseChoiceError) return [ownWordsError(error.message), "mcp_execution_failed"];
+      throw error;
+    }
     const opened = await statementTargetWithinCall(tool, connection, deadline);
     if (opened.kind === "cancelled") return [ownWordsError(MCP_CANCELLED_TEXT), "mcp_cancelled"];
     if (opened.kind === "timeout") return [ownWordsError(timeoutText(args.timeout_ms)), "mcp_timeout"];

@@ -1399,11 +1399,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/mcp/served-engines.test.ts": ["a package engine granted exposure by its row is served"],
       "tests/unit/mcp/statement-arms.test.ts": [
         "a package language granted by its row composes its arm with no composer change",
+        "the SQL arm serves a package engine that takes a read-only execute",
         "a declared MCP tool's least timeout refuses a smaller timeout_ms before anything is acquired, and its withheld database is left out of list_connections",
       ],
       "tests/integration/mcp/run-statement-package-engine.test.ts": [
         "a package engine's statement is served by its language's tool through its read-only statement session",
         "a declared language's warnings reach notes only under an own-words grant",
+        "a package SQL engine's read is served by run_read_query through its read-only statement session, each page a statement Studio wrote",
       ],
       "tests/unit/mcp/execution-fence.test.ts": [
         "a package engine whose row reviews no grammar is fenced under the default grammar and its query events keep none of its statement text",
@@ -1643,6 +1645,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/record-capabilities.test.ts": [
         "a package engine's foreign key claim is its declared model's, and absent where its model states none",
         "a record that declares each capability answers it, and one that declares none answers what its absence reads as",
+      ],
+      "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
+        "inspect_schema reads no foreign keys on a package engine whose model declares none, and says Studio reads none there",
       ],
     },
     schema: ["/$defs/objectModel/properties/declaresForeignKeys"],
@@ -2275,6 +2280,24 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/writingForms", "/$defs/createTableForm", "/$defs/autoIncrementClause"],
+  },
+  "S-27": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's read query forms are optional and hold its statements as one bounded line",
+        "read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer",
+      ],
+      "tests/unit/sql/read-query-forms.test.ts": [
+        "the paging words of a package engine are the words of the clause it declares, for every clause the schema admits",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's read query forms are its declared statements with its clause's paging words where Studio writes its pages, and null otherwise, logged once",
+      ],
+      "tests/unit/mcp/read-query-limits.test.ts": [
+        "a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool",
+      ],
+    },
+    schema: ["/$defs/sqlText/properties/readQueryForms", "/$defs/readQueryForms"],
   },
   "C-1": {
     tests: {
@@ -3515,6 +3538,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/operations/read-only-statement-callers.test.ts": [
         "no MCP module calls a provider's prepareQuery: run_read_query's page is applied by the read-only statement session",
         "only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each under a profile that sends statements",
+      ],
+      "tests/integration/mcp/run-statement-package-engine.test.ts": [
+        "an offset on a statement Studio did not rewrite is refused in the words of the case that applies, and nothing is sent",
       ],
     },
   },

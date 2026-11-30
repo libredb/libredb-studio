@@ -57,7 +57,8 @@ import {
 import type { DatabaseType } from "@/lib/types";
 import { censusConnection } from "../../helpers/census-connection";
 import { admittedFor, admittedManifest, withCatalog } from "../../helpers/package-catalog";
-import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import { mcpPackageLanguageCatalog, mcpPackageSqlCatalog } from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { legacyRegisterTable, legacyStatementLanguageTable } from "../../helpers/legacy-register";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
@@ -403,6 +404,28 @@ describe("the SQL arm", () => {
       `Runs on ${RUN_READ_QUERY_ARM.engines}; other engines refuse it, and list_connections' read_tool names the tool that reads each connection.`,
     );
     expect(RUN_READ_QUERY_ARM.description).not.toContain("inspect_schema");
+  });
+
+  test("the SQL arm serves a package engine that takes a read-only execute", async () => {
+    const id = plantedEngineId();
+    const statements = `a SELECT, or a planted ${randomUUID()}`;
+    await withCatalog(mcpPackageSqlCatalog({ id, statements }), () => {
+      const engine = servedEngineRecord(id);
+      // The premise: a package's record, which offers no execution profile, takes a read-only execute, and holds
+      // the forms it declares.
+      expect(engine.offers).toMatchObject({ executionProfiles: false, readOnlyStatements: true });
+      expect(engine.readQueryForms?.statements).toBe(statements);
+      const served = mcpStatementEngines("sql");
+      expect(served[served.length - 1]).toBe(engine);
+      expect<readonly string[]>(served.slice(0, -1).map((record) => record.id)).toEqual(RUN_READ_QUERY_TYPES);
+      const arm = mcpStatementSurface().arms.sql;
+      expect<readonly string[] | undefined>(arm?.types).toEqual([...RUN_READ_QUERY_TYPES, id]);
+      expect(arm?.description).toContain(engine.displayName);
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      expect(arm?.fence("DROP TABLE t", id as DatabaseType)).toEndWith(
+        `On this engine run_read_query runs one read-only statement: ${statements}.`,
+      );
+    });
   });
 });
 

@@ -19,9 +19,11 @@ import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
  * Where the tool can send its statements is read from the record itself:
  * - a record that offers the execution profiles (`offers.executionProfiles`), every legacy record, is served by the
  *   tool of its language, which acquires its provider under the agent-read-only profile;
- * - a provider package's record, which offers none, is served only by a tool fenced by its language's own admission
- *   (the language's MCP facet's `fence`), since `run_read_query`'s fence, paging and refusal texts read Studio's
- *   accepted-forms row of a legacy engine; only where its package takes a read-only execute
+ * - a provider package's record, which offers none, is served by a tool fenced by its language's own admission (the
+ *   language's MCP facet's `fence`), or by `run_read_query`, whose fence is the read-only statement fence, only where
+ *   its record holds read query forms (`EngineRecord.readQueryForms`), since the tool's refusal and paging texts read
+ *   them and Studio holds them only where it writes the engine's pages under a grammar a register row reviewed
+ *   (docs/providers/CONTRACT.md, clause S-27); only where its package takes a read-only execute
  *   (`offers.readOnlyStatements`), since its statements go through the read-only statement session its package opens;
  *   and only where the opener refuses none of its connections by its record (`readOnlyStatementRecordRefusal` in
  *   src/lib/db/factory.ts: read roots). A record that requires an agent credential is served as a legacy one is: its
@@ -56,7 +58,7 @@ export function mcpStatementEngines(
     }
     if (engine.offers.executionProfiles) return true;
     return (
-      fence === "language-admission" &&
+      (fence === "language-admission" || (fence === "read-only-statement" && engine.readQueryForms !== null)) &&
       engine.offers.readOnlyStatements &&
       readOnlyStatementRecordRefusal(engine) === null
     );

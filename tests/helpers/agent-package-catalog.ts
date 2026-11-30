@@ -22,12 +22,20 @@
  * roots or one session; its package honours `readOnly` unless the case names other request fields, and a case changes
  * any member of its row.
  *
+ * `mcpPackageSqlCatalog` is Studio's engines beside one package engine whose statements are SQL, the language Studio's
+ * own `run_read_query` serves: it requests the loosest claims, so its statement language is `sql`, states that Studio
+ * writes its pages and, where the case names them, the statements its read query forms state; its row grants `sql`
+ * under the digest of the grammar it declares, agent execution and every MCP claim, with no agent credential or read
+ * roots; its package honours `readOnly` unless the case names other request fields, and a case changes any member of
+ * its row or edits its declaration further.
+ *
  * No file is written and no package is imported; ids are fixture ids no bundled engine serves.
  */
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import type { StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { acmereadData } from "./declared-agent-language";
 import {
@@ -36,7 +44,9 @@ import {
   declaredLanguageSha256,
   type EditableEngine,
   packageRow,
+  withHostPaging,
   withLoosestClaims,
+  withReadQueryForms,
   withStatementLanguageData,
 } from "./package-catalog";
 
@@ -183,4 +193,56 @@ export function mcpPackageLanguageCatalog(options: McpPackageLanguageOptions): S
     LEGACY_ENGINE_IDS,
   );
   return composeServerCatalog([spoken], [], register);
+}
+
+/** What `mcpPackageSqlCatalog` plants: a package engine `id` whose statements are SQL. */
+export interface McpPackageSqlOptions {
+  /** The engine's id, a fixture id no bundled engine serves. */
+  readonly id: string;
+  /** The statements its read query forms state, or null where it states none. */
+  readonly statements: string | null;
+  /** The request fields its package's console execute honours; `readOnly` by default. */
+  readonly honours?: readonly string[];
+  /** Members its register row grants beyond the plant's own, which they replace. */
+  readonly row?: Partial<RegisterGrants>;
+  /** A further edit of its engine declaration, made after the plant's own; none by default. */
+  readonly declare?: (engine: EditableEngine) => void;
+}
+
+/**
+ * The catalog of Studio's engines and one more package engine, `options.id`, whose statements are SQL: the loosest
+ * claims, host paging, and the read query forms `options.statements` where they are not null, its declaration edited
+ * further by `options.declare`; its row granting `sql` under the digest of the grammar it declares, agent execution
+ * and every MCP claim with no agent credential or read roots, changed by `options.row`; its package honours `readOnly`
+ * unless the case names other request fields.
+ */
+export function mcpPackageSqlCatalog(options: McpPackageSqlOptions): ServerCatalog {
+  const manifest = admittedManifest(
+    options.id,
+    (engine) => {
+      withLoosestClaims(engine);
+      withHostPaging()(engine);
+      if (options.statements !== null) withReadQueryForms(options.statements)(engine);
+      options.declare?.(engine);
+    },
+    options.honours ?? ["readOnly"],
+  );
+  const pkg = admittedFor(`${options.id}-package`, manifest);
+  const { sqlText } = manifest.engines[0] as { sqlText: { grammar: unknown } };
+  const register = parseGrantRegister(
+    [
+      packageRow(pkg, options.id, {
+        statementLanguage: "sql",
+        agentExecution: true,
+        exposable: true,
+        statementRead: true,
+        agentCredentialRequired: false,
+        readRootsRequired: false,
+        grammarSha256: grammarSha256(sqlText.grammar),
+        ...options.row,
+      }),
+    ],
+    LEGACY_ENGINE_IDS,
+  );
+  return composeServerCatalog([pkg], [], register);
 }

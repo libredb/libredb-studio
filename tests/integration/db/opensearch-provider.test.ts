@@ -80,6 +80,7 @@ import {
 import { isSourcePartUnavailable } from "@/lib/db/object-kinds";
 import { executionContextFor, type ExecutionProfile } from "@/lib/db/factory";
 import { readQueryFormsOf } from "@/lib/sql/read-query-forms";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
 import type { McpConnectionContext } from "@/lib/mcp/context";
 import { databaseContentNotice, providerTextNotice } from "@/lib/mcp/output";
 import { runStatement, type McpStatementInput } from "@/lib/mcp/tools/run-statement";
@@ -3295,7 +3296,7 @@ describe("MCP run_read_query on an OpenSearch connection", () => {
     replyFor = (path, body) => (body?.query === statement ? reply : defaultReply(path, body));
   }
 
-  const STATEMENTS = readQueryFormsOf("opensearch").statements;
+  const STATEMENTS = readQueryFormsOf(servedEngineRecord("opensearch")).statements;
   const fenced = (code: string) =>
     `The statement was refused before it reached the database (${code}). On this engine run_read_query runs one read-only statement: ${STATEMENTS}.`;
   const refusedUnsent = (sentence: string) => ({
