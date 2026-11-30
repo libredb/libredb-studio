@@ -784,6 +784,31 @@ describe("record capabilities", () => {
     expect(() => recordCapabilities(plain, threeLevels, plainSession)).toThrow(
       'The engine "acmecapsplain" declares 3 container levels, more than the 2 LibreDB Studio\'s object tree draws, which admission refuses: a host defect.',
     );
+    // A stated Create Table form listing no column type, which admission refuses (minItems 1), is refused by name
+    // rather than answered as no form.
+    const forming = plantedSqlEngine({ edit: withWritingForms() });
+    const writing = forming.record.client.sqlWriting;
+    if (
+      writing === undefined ||
+      writing === null ||
+      writing.forms === undefined ||
+      writing.forms.createTable === null
+    ) {
+      throw new Error("the planted engine states a Create Table form");
+    }
+    const typeless: EngineRecord = {
+      ...forming.record,
+      client: {
+        ...forming.record.client,
+        sqlWriting: {
+          ...writing,
+          forms: { ...writing.forms, createTable: { ...writing.forms.createTable, types: [] as never } },
+        },
+      },
+    };
+    expect(() => recordCapabilities(typeless, null, servedPackage(typeless).session)).toThrow(
+      `The engine ${JSON.stringify(typeless.id)} declares a Create Table form listing no column type, which admission refuses: a host defect.`,
+    );
   });
 
   test("a package engine's cancel, transaction and object tree offers are its session's declared calls", () => {

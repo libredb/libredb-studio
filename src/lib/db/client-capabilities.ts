@@ -149,8 +149,8 @@ const NOT_OFFERED = Object.freeze({
  * equals its own JSON round trip.
  *
  * @throws {Error} A host defect, naming the engine and the value: when its query language or explain format is one
- * Studio holds no table entry for, or when `model` states more container levels than the tree draws, each of which
- * admission refuses.
+ * Studio holds no table entry for, when its Create Table form lists no column type, or when `model` states more
+ * container levels than the tree draws, each of which admission refuses.
  */
 export function recordCapabilities(
   engine: EngineRecord,
@@ -172,7 +172,7 @@ export function recordCapabilities(
     ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
-    ...writingFormMembers(engine.client.sqlWriting?.forms),
+    ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
     ...maintenanceMembers(session),
     supportsQueryCancel: calls.console.cancel === "offered",
@@ -202,34 +202,50 @@ function maintenanceMembers(
  * (`CreateTableSpec`), its auto-increment key left out where the form states none and `sequence` written only where
  * true, and the inline row edit and test data offers as booleans; none where the engine states no forms, or no SQL
  * writing; see `recordCapabilities`.
+ *
+ * @throws {Error} A host defect, naming the engine, when a stated Create Table form lists no column type, which
+ * admission refuses.
  */
 function writingFormMembers(
+  engine: EngineRecord,
   forms: WritingForms | undefined,
 ): Pick<ProviderCapabilities, "createTable" | "supportsInlineRowEdit" | "supportsTestDataGeneration"> {
   if (forms === undefined) return {};
-  const form = forms.createTable;
-  const [first, ...rest] = form?.types ?? [];
   return {
-    ...(form === null || first === undefined
-      ? {}
-      : {
-          createTable: Object.freeze({
-            ...(form.autoIncrement === null
-              ? {}
-              : {
-                  autoIncrement: Object.freeze({
-                    clause: form.autoIncrement.clause,
-                    ...(form.autoIncrement.sequence ? { sequence: true as const } : {}),
-                  }),
-                }),
-            columnConstraints: form.columnConstraints,
-            keyType: form.keyType,
-            types: Object.freeze([first, ...rest] as const),
-          }),
-        }),
+    ...(forms.createTable === null ? {} : { createTable: createTableSpec(engine, forms.createTable) }),
     supportsInlineRowEdit: forms.inlineRowEdit === "offered",
     supportsTestDataGeneration: forms.testData === "offered",
   };
+}
+
+/**
+ * `form`, a Create Table form `engine` states, in Studio's form; see `writingFormMembers`.
+ *
+ * @throws {Error} A host defect, naming the engine, when `form` lists no column type, which admission refuses.
+ */
+function createTableSpec(
+  engine: EngineRecord,
+  form: NonNullable<WritingForms["createTable"]>,
+): NonNullable<ProviderCapabilities["createTable"]> {
+  const [first, ...rest] = form.types;
+  if (first === undefined) {
+    throw new Error(
+      `The engine ${quoteTypeId(engine.id)} declares a Create Table form listing no column type, which admission refuses: a host defect.`,
+    );
+  }
+  return Object.freeze({
+    ...(form.autoIncrement === null
+      ? {}
+      : {
+          autoIncrement: Object.freeze({
+            clause: form.autoIncrement.clause,
+            ...(form.autoIncrement.sequence ? { sequence: true as const } : {}),
+          }),
+        }),
+    columnConstraints: form.columnConstraints,
+    keyType: form.keyType,
+    types: Object.freeze([first, ...rest] as const),
+  });
 }
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */
