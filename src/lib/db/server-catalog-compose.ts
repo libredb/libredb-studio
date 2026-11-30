@@ -23,8 +23,13 @@
  * - `mcp-tool`: the MCP statement tool of a statement language an admitted engine is granted as its own data's name
  *   that a bundled declared language states or another admitted engine's granted language states; the module
  *   languages' tools, which only the agent holds, are read by `moduleMcpToolConflicts` from the list boot's caller
- *   hands it.
- * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool or id.
+ *   hands it;
+ * - `paste-scheme`: a scheme an admitted engine's paste URL form lists that a paste reader bundled with Studio claims
+ *   (`bundledReaderClaimsScheme` in ./connection-string), or that another admitted package's URL form lists. Bundled
+ *   readers are walked first, but a form that is no catch-all is walked before the bundled catch-all and would take
+ *   its pastes, and a form the walk never reached would still put its format in the Paste URL box and its scheme on the
+ *   login page; a paste that names a reader is not read, since no package reader runs.
+ * A conflict carries the package's name, version and rule, never an alias, dialect, language, tool, scheme or id.
  *
  * `moduleMcpToolConflicts(admitted, register, moduleMcpTools)` reads the `mcp-tool` rule against the module languages'
  * MCP statement tools, the agent's facets (`MODULE_MCP_TOOLS` in src/lib/agent/languages/mcp.ts), which src/lib/db does
@@ -71,6 +76,7 @@ import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { type EngineGrants, grantEngineClaims, type LanguageDataRequest, type SqlTextRequest } from "./claim-grants";
 import { packageFieldRules } from "./connection-form";
+import { bundledReaderClaimsScheme } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
 import { languageDataSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
@@ -241,6 +247,11 @@ function statedBy(claims: readonly Claim[], read: (engine: EngineDeclaration) =>
   return stated;
 }
 
+/** The schemes `engine`'s paste URL form lists; none where its paste states no URL form. */
+function urlFormSchemes(engine: EngineDeclaration): readonly string[] {
+  return engine.connection.connectionString.paste?.urlForm?.schemes.map(({ scheme }) => scheme) ?? [];
+}
+
 /** Whether `packages` holds a package other than `pkg`. */
 function another(packages: ReadonlySet<AdmittedForCatalog> | undefined, pkg: AdmittedForCatalog): boolean {
   return packages !== undefined && [...packages].some((other) => other !== pkg);
@@ -409,6 +420,7 @@ export function catalogConflicts(
   const claims = claimsOf(admitted);
   const ids = statedBy(claims, (engine) => [engine.id]);
   const aliases = statedBy(claims, (engine) => engine.editor.fenceAliases);
+  const pasteSchemes = statedBy(claims, urlFormSchemes);
   const found = new Map<string, CatalogConflict>();
   const refuse = (pkg: AdmittedForCatalog, rule: CatalogConflictRule) => refuseInto(found, pkg, rule);
   for (const { pkg, engine } of claims) {
@@ -420,6 +432,9 @@ export function catalogConflicts(
       const servedElsewhere = ids.get(alias);
       if (bundled || another(aliases.get(alias), pkg) || another(servedElsewhere, pkg)) refuse(pkg, "fence-alias");
       for (const other of servedElsewhere ?? []) if (other !== pkg) refuse(other, "fence-alias");
+    }
+    for (const scheme of urlFormSchemes(engine)) {
+      if (bundledReaderClaimsScheme(scheme) || another(pasteSchemes.get(scheme), pkg)) refuse(pkg, "paste-scheme");
     }
   }
   const editorRules = [

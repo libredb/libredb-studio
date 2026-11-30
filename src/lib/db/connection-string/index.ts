@@ -304,6 +304,17 @@ export function servedPasteRows(engines: Iterable<PasteSource>): readonly Served
 }
 
 /**
+ * Whether a paste reader bundled with Studio claims the scheme `scheme`: whether any row of `CONNECTION_STRING_PASTES`
+ * claims the text `<scheme>://`, the prefix every paste of a URL form's scheme starts with. A bundled reader's claim is
+ * a function, so this asks it; every bundled reader claims the bare prefix of each scheme and alias it reads, and
+ * nothing else. Admission's set rule `paste-scheme` (src/lib/db/server-catalog-compose.ts) reads it.
+ */
+export function bundledReaderClaimsScheme(scheme: string): boolean {
+  const text = `${scheme}://`;
+  return CONNECTION_STRING_PASTES.some(({ paste }) => paste.claims(text));
+}
+
+/**
  * The spec for a connection's type: `NO_CONNECTION_CONNECTION_STRING` without one, and the engine's row for a type id,
  * read through `typeIdRow`, so any other value is refused by name and a prototype key never reaches an
  * `Object.prototype` member.
