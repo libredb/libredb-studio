@@ -61,6 +61,7 @@ import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/age
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { pinMcpTestEnvironment, resetMcpTestState } from "../../helpers/mcp-fixtures";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
 pinMcpTestEnvironment();
@@ -587,6 +588,43 @@ describe("a provider package's engine on its own language's MCP statement tool",
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("a package engine's binary, non-finite and instant cells reach an MCP client as the codec's tagged values, written once, and a 64-bit integer as its digits", async () => {
+    hooksFor(CODE, {
+      execute: () =>
+        Promise.resolve({
+          ...(answerOf([]) as Record<string, unknown>),
+          results: [
+            {
+              columns: TAGGED_COLUMNS,
+              next: () => Promise.resolve({ rows: [taggedRow()], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+        }),
+    });
+    const answered = await call(CODE, listedOf(CODE), '{"read":"topics"}');
+
+    expect(answered.isError).toBeUndefined();
+    const bytes = { $: "bytes", v: "3q2+7w==" };
+    const at = { $: "ts", v: CELL_INSTANT_TEXT };
+    const rows = [
+      {
+        blob: bytes,
+        nan: { $: "nf", v: "NaN" },
+        inf: { $: "nf", v: "Infinity" },
+        ninf: { $: "nf", v: "-Infinity" },
+        big: CELL_BIG_DIGITS,
+        at,
+        // The object whose keys are exactly $ and v, escaped once, as the codec escapes it.
+        doc: { $: "obj", v: bytes },
+        nested: { a: bytes, b: [{ $: "nf", v: "NaN" }, "7"], c: at },
+      },
+    ];
+    expect(answered.structuredContent?.rows).toEqual(rows);
+    const text = answered.content.map((block) => block.text).join("\n");
+    expect(text).toContain(JSON.stringify(rows));
   });
 
   test("a held metadata-only answer names the declared columns and no package type, even where the package renames its column after the check", async () => {
