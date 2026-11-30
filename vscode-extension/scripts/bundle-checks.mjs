@@ -111,9 +111,10 @@ const PROVIDERS_DIR = "src/lib/db/providers/";
 /** The root's workspace packages (packages/README.md): provider code staged out of src/lib/db, held to the same rules. */
 const PACKAGES_DIR = "packages/";
 /**
- * The SDK's SQL grammar entry, `@libredb/provider-sdk/sql`: the contract's own grammar type and compatibility default,
- * which Studio's SQL readers import (src/lib/sql/spans.ts and words.ts), so the webview reaches it through them. One
- * of the two package entries the webview carries.
+ * The SDK's SQL entry, `@libredb/provider-sdk/sql`: the contract's own grammar type and compatibility default, which
+ * Studio's SQL readers import (src/lib/sql/spans.ts and words.ts), so the webview reaches it through them. Through the
+ * same entry the webview also carries its sql-writing.ts, the module of the shared SQL writing functions the entry
+ * re-exports. One of the two package entries the webview carries.
  */
 const SDK_SQL_DIR = "packages/provider-sdk/src/sql/";
 /**
