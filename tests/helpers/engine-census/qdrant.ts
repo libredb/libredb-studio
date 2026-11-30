@@ -20,4 +20,24 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // A Qdrant console request (vector-family spec 6.7): the dialect's record withholds the action; a count is the documented count request.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store either (vector-family spec 6.3): a collection holds points whose payloads are schemaless, and
+  // the columns the object browser shows are its vectors, its payload indexes and a sample of its payload keys.
+  modifiedColumn: { reason: "payloads are schemaless" },
+  transactionWrapper: false, // a Qdrant console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // A Qdrant console request, not SQL (vector-family spec 6.4): no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // A Qdrant console request is a request line and one JSON body, not SQL text: its strings escape with a
+  // backslash and `//` opens a comment, which a SQL span reader cannot follow (vector-family spec 6.4).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: v1 runs reads only (vector-family spec 4.4), which docs/providers/qdrant.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

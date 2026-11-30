@@ -27,4 +27,32 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: "no password field: the agent reads an unauthenticated HTTP endpoint",
   sendsStatementsToModel: false,
+  // No count statement either: an agent publishes no count, and a data item is not a table. The
+  // tree's own counts come from the probe document, which the provider already holds (#1722).
+  tableCount: null,
+  // No migration dialect: a data item's shape is the agent's own model, which no client writes (#1722).
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: {
+    reason:
+      "An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
+  },
+  // No wrapper: every request this provider sends is a GET, so there is no statement to wrap (#1722).
+  transactionWrapper: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // One request line in a URL grammar, not SQL: no SQL grammar is established for it (#1722).
+  grammarCoverage: "default",
+  // A request line is a URL, not SQL text.
+  sqlTextCoverage: false,
+  // No kind accepts a write of any sort, and the absence is structural rather than a version's scope:
+  // every route this provider sends is a GET, which docs/providers/mtconnect.md names (#1722).
+  editableKinds: [],
+  // No cancel either, and for OPC UA's reason: a read is bounded by bytes
+  // instead, at most 16 MiB a request and one request at a time per agent, and MTConnect's
+  // interface has no request that stops one in flight (#1722).
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  // One level, the agent's devices, and the check runs in `deviceOf` (#1722).
+  containerPathCaller: "src/lib/db/providers/industrial/mtconnect/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

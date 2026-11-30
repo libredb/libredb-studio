@@ -16,4 +16,17 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "JSON command grammar" },
+  transactionWrapper: false, // "a JSON command grammar, not SQL DDL" (the libredb module's `refusal`, in its own words)
+  grammarCoverage: "default",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: false,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/embedded/libredb.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

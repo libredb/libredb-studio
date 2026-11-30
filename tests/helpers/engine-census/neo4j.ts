@@ -21,4 +21,24 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  // Cypher (Neo4j spec 6.5): `offersCountQuery` answers false for the language, so no Count appears.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store: a label groups nodes whose properties are not declared columns.
+  modifiedColumn: { reason: "not declared columns" },
+  transactionWrapper: false, // a Cypher statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // Cypher, not SQL: the graph lexer reads it, so no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // A Cypher statement is not SQL text: its strings escape with a backslash, `//` opens a comment and a
+  // backtick quotes a name, none of which a SQL span reader follows (Neo4j spec 5.5).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: the provider is read-only in its first
+  // version and refuses every write before sending it (Neo4j spec 4.1, 5.5), which docs/providers/neo4j.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

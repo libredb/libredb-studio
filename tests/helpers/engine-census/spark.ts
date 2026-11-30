@@ -19,4 +19,22 @@ export const census = {
   agentCredentialRefusal:
     "a password field and no user field: the Spark provider refuses any user, so a pair cannot open",
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM `c0`.`c1`.`Order"Items`;',
+  migrationColumnGrammar: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "the catalog and the table format" },
+  transactionWrapper: false, // no transaction spans two statements (supportsTransactions: false)
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: object edit is not in this version, which
+  // docs/providers/spark.md names under "Object edit".
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {
+    declined:
+      "a page would re-run the whole statement on the cluster, and pages without ORDER BY can repeat or drop rows",
+  },
+  containerPathCaller: "src/lib/db/providers/sql/spark/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

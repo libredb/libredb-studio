@@ -5,7 +5,6 @@ import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { generateTableQuery } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 import type { PreparedQuery } from "@/lib/db/types";
 import { generatorEngine } from "../../helpers/generator-engine";
 
@@ -28,11 +27,11 @@ const STATEMENT = "SELECT * FROM t";
 
 /**
  * The statement an engine whose text is not SQL is asked to page, where it declares pagination: the SQL statement
- * above names no list such an engine could page. Kubernetes pages the list form of a single-type get.
+ * above names no list such an engine could page. Kubernetes pages the list form of a single-type get. Each engine's is
+ * `resultPaginationCase.pagedStatement` in its census module, absent where `STATEMENT` serves.
  */
-const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
-  kubernetes: "kubectl get pods -n app",
-});
+const pagedStatement = (type: BundledEngineId): string =>
+  censusOf(type).resultPaginationCase.pagedStatement ?? STATEMENT;
 
 /**
  * The declaration every legacy provider must carry, measured 2026-09-20 by calling each
@@ -56,7 +55,7 @@ const PAGED_STATEMENT: Readonly<Partial<Record<DatabaseType, string>>> = Object.
  *   which echoes `offset: 50` back while applying nothing, so a `true` here would render a
  *   control whose every click re-fetches page one.
  * - `true` for `kubernetes`, whose own `prepareQuery` adds the provider's paging line to the list form of a
- *   single-type get (`PAGED_STATEMENT`) and hands every other statement on untouched.
+ *   single-type get (its `pagedStatement`) and hands every other statement on untouched.
  * - `true` for the other fourteen, each of which emits a real offset clause; the shapes
  *   differ per dialect and the invariant below does not care which, only that the
  *   statement CHANGED and the provider says it applied the bound.
@@ -70,25 +69,22 @@ const expected = (type: BundledEngineId): boolean => censusOf(type).resultPagina
 const TYPES = [...legacyEngineIds()];
 
 /**
- * The engines whose `prepareQuery` would page, and which declare `false` all the same, each with its reason. The
- * flag is the only thing that keeps the control away from them, so the census pins both halves: the offset is
- * applied, and the declaration is still false.
+ * The engines whose `prepareQuery` would page, and which declare `false` all the same, each with its reason
+ * (`resultPaginationCase.declined` in its census module). The flag is the only thing that keeps the control away from
+ * them, so the census pins both halves: the offset is applied, and the declaration is still false.
  */
-const DECLINED: Readonly<Partial<Record<DatabaseType, string>>> = Object.freeze({
-  snowflake: "a page is a full warehouse re-execution, and pages without ORDER BY can repeat or drop rows",
-  spark: "a page would re-run the whole statement on the cluster, and pages without ORDER BY can repeat or drop rows",
-});
+const declined = (type: BundledEngineId): string | undefined => censusOf(type).resultPaginationCase.declined;
+const DECLINED = TYPES.filter((type) => declined(type) !== undefined);
 
 /**
  * The path a tree click hands `generateTableQuery`, per type-id where it differs from the
- * container-and-object pair every other engine takes. S3's tree passes one segment,
- * `<bucket>/<key>`, and its generators refuse any other length, so a two-segment path
+ * container-and-object pair every other engine takes (`resultPaginationCase.treeClickPath` in its census module). S3's
+ * tree passes one segment, `<bucket>/<key>`, and its generators refuse any other length, so a two-segment path
  * would test a click the S3 tree never makes.
  */
-const TREE_CLICK_PATH: Readonly<Partial<Record<DatabaseType, string[]>>> = Object.freeze({
-  s3: ["app/orders"],
-});
 const DEFAULT_TREE_CLICK_PATH = ["app", "orders"];
+const treeClickPath = (type: BundledEngineId): readonly string[] =>
+  censusOf(type).resultPaginationCase.treeClickPath ?? DEFAULT_TREE_CLICK_PATH;
 
 function prepare(
   provider: { prepareQuery: (q: string, o: object) => PreparedQuery },
@@ -124,7 +120,7 @@ describe("supportsResultPagination (#816)", () => {
 
   test.each(TYPES.filter((type) => expected(type)))("%s applies an offset it was offered", async (type) => {
     const provider = await createDatabaseProvider(censusConnection(type));
-    const statement = PAGED_STATEMENT[type] ?? STATEMENT;
+    const statement = pagedStatement(type);
     const pageOne = prepare(provider, 0, statement);
     const pageTwo = prepare(provider, PAGE_SIZE, statement);
 
@@ -166,11 +162,7 @@ describe("supportsResultPagination (#816)", () => {
   test.each(TYPES)("%s: the statement a tree click generates is bounded at the preview page size", async (type) => {
     const provider = await createDatabaseProvider(censusConnection(type));
     const capabilities = provider.getCapabilities();
-    const generated = generateTableQuery(
-      TREE_CLICK_PATH[type] ?? DEFAULT_TREE_CLICK_PATH,
-      generatorEngine(type),
-      capabilities,
-    );
+    const generated = generateTableQuery([...treeClickPath(type)], generatorEngine(type), capabilities);
     const pageOne = prepare(provider, 0, generated);
     expect(pageOne.threw).toBe(false);
     if (pageOne.threw) return;
@@ -204,20 +196,22 @@ describe("supportsResultPagination (#816)", () => {
     expect(pageOne.prepared.query).not.toBe(generated);
   });
 
-  test.each(Object.keys(DECLINED) as BundledEngineId[])(
-    "%s could page, and declares false for its own reason",
-    async (type) => {
-      const provider = await createDatabaseProvider(censusConnection(type));
-      expect(expected(type)).toBe(false);
-      expect(DECLINED[type]?.length).toBeGreaterThan(0);
-      const pageTwo = prepare(provider, PAGE_SIZE);
-      if (pageTwo.threw) throw pageTwo.error;
-      expect(pageTwo.prepared.wasLimited).toBe(true);
-      expect(pageTwo.prepared.offset).toBe(PAGE_SIZE);
-    },
-  );
+  test("some legacy engines could page and decline, and some cannot be asked for page two, so both walks below are read", () => {
+    expect(DECLINED.length).toBeGreaterThan(0);
+    expect(TYPES.filter((type) => !expected(type) && declined(type) === undefined).length).toBeGreaterThan(0);
+  });
 
-  test.each(TYPES.filter((type) => !expected(type) && DECLINED[type] === undefined))(
+  test.each(DECLINED)("%s could page, and declares false for its own reason", async (type) => {
+    const provider = await createDatabaseProvider(censusConnection(type));
+    expect(expected(type)).toBe(false);
+    expect(declined(type)?.length).toBeGreaterThan(0);
+    const pageTwo = prepare(provider, PAGE_SIZE);
+    if (pageTwo.threw) throw pageTwo.error;
+    expect(pageTwo.prepared.wasLimited).toBe(true);
+    expect(pageTwo.prepared.offset).toBe(PAGE_SIZE);
+  });
+
+  test.each(TYPES.filter((type) => !expected(type) && declined(type) === undefined))(
     "%s cannot be asked for page two",
     async (type) => {
       const provider = await createDatabaseProvider(censusConnection(type));

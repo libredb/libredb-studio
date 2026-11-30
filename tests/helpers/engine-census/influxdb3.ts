@@ -22,4 +22,25 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  // DataFusion SQL with no container level (R16) and `double-always` quoting (R41): every segment double-quoted, no
+  // terminator. Unwindowed (R9): past the file limit on Core it meets the file-limit sentence, which names the fix.
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "Order""Items"',
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // A table's tags and fields come from the line protocol written to it, and the 3.x SQL takes no DDL.
+  modifiedColumn: { reason: "InfluxDB 3's SQL takes no DDL" },
+  transactionWrapper: false, // SQL, but the 3.x planner takes no DDL, so there is no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // Five facts probed on InfluxDB 3.12.0 Core through `POST /api/v3/query_sql`, the route the provider
+  // sends on; see the influxdb3 block of tests/unit/sql/grammar.test.ts and the SQL grammar section of
+  // docs/providers/influxdb3.md for the statement behind each one.
+  grammarCoverage: "established",
+  // SQL under the DataFusion grammar row: the provider extends SQLBaseProvider, so the SQL gate reads its text.
+  sqlTextCoverage: true,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: v1 is read-only (InfluxDB spec I1), which docs/providers/influxdb3.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: ["src/lib/db/providers/timeseries/influxdb/sql-agent-read.ts"],
 } satisfies EngineCensus;

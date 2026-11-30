@@ -93,7 +93,9 @@ import { CassandraTransportError } from "@/lib/db/providers/sql/cassandra/transp
 import { CouchbaseError } from "@/lib/db/providers/document/couchbase/transport";
 import { DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import { resolveSpecifier } from "../unit/lib/db/provider-imports/scan";
 import { NEO4J_FIXTURES, recordedGraphClient } from "../helpers/neo4j-fixtures";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
@@ -1665,9 +1667,10 @@ describe("createDatabaseProvider", () => {
   //
   // The capability is read off the provider by the one check the cancel route makes, so it
   // cannot drift from the route; what CAN change unnoticed is which providers have a
-  // `cancelQuery` at all, and the editor disables Cancel on every one that does not. Pinned
-  // by name so a provider gaining or losing it is a reviewed change.
-  test("the providers that cannot cancel a running statement, by name", async () => {
+  // `cancelQuery` at all, and the editor disables Cancel on every one that does not. Each legacy
+  // engine's census module states it (`cancelsStatements`, tests/helpers/engine-census/), so a
+  // provider gaining or losing it is a reviewed change.
+  test("the providers that cannot cancel a running statement are the ones whose census module says so", async () => {
     const overrides: Record<string, Partial<DatabaseConnection>> = {
       sqlite: { database: ":memory:" },
       mongodb: { connectionString: "mongodb://localhost/test" },
@@ -1692,41 +1695,10 @@ describe("createDatabaseProvider", () => {
       if (!supportsQueryCancel(provider)) cannotCancel.push(type);
     }
 
-    expect(cannotCancel.sort()).toEqual([
-      "bigquery",
-      "cassandra",
-      "couchbase",
-      "db2",
-      "druid",
-      "elasticsearch",
-      "libredb",
-      "libsql",
-      // No cancel either, and for a reason of its own: a read is one exchange at a time on a
-      // connection this provider does not hold open, and Modbus has no request that stops one in
-      // flight - the five requests MB-S1 allows are four reads and the identification read (#1723).
-      "modbus",
-      "mongodb",
-      // No cancel: a read is one subscription with its own budget, and there is no statement to stop.
-      // No cancel either, and for OPC UA's reason: a read is bounded by bytes
-      // instead, at most 16 MiB a request and one request at a time per agent, and MTConnect's
-      // interface has no request that stops one in flight (#1722).
-      "mtconnect",
-      // No cancel either, and the reason is the protocol's: RFC 6241 has no operation that stops a
-      // read in flight, and this provider holds one request per session, so there is nothing to
-      // cancel and nothing to cancel it with. A read is bounded instead, by the session's deadline
-      // and the framing's byte cap (#1724).
-      "netconf",
-      // No cancel either: a read is bounded instead, at most 200 nodes or 500 values a request, and
-      // the protocol has no service that stops one in flight (#1677).
-      // No cancel: the eight read services the seam names have no Cancel among them.
-      "opcua",
-      "opensearch",
-      "redis",
-      // No cancel either, and the reason is UDP's: a Get is one datagram out and one back, with
-      // nothing in RFC 3416 that stops one in flight. A read is bounded instead, by the walk's
-      // budget and by what one datagram can carry (#1721).
-      "snmp",
-    ]);
+    const expected = legacyEngineIds().filter((type) => !censusOf(type).cancelsStatements);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.length).toBeLessThan(legacyEngineIds().length);
+    expect(cannotCancel.sort()).toEqual([...expected].sort());
   });
 });
 
@@ -6972,7 +6944,7 @@ describe("the masking exemption a client is handed", () => {
   });
 
   test("the masking exemption Studio's record holds is read when the provider declares none: Modbus answers its address column", async () => {
-    const conn = CENSUS_CONNECTION.modbus;
+    const conn = censusConnection("modbus");
     const capabilities = await declaringExemption(conn, undefined);
     try {
       const declarations = await readProviderDeclarations(conn);

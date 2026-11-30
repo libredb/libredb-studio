@@ -16,4 +16,20 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM `c0`.`c1`.`Order"Items`;',
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "schemaless JSON documents" },
+  transactionWrapper: false, // has transactions, but spells them `BEGIN TRANSACTION` + a txid every later statement must carry, not something a flat file expresses (docs/providers/couchbase.md §13)
+  // Read off the SQL++ lexer (`n1ql.nex`) and probed 2026-10-28 on Couchbase Server 8.0.2 Community over
+  // `POST /query/service`; see the couchbase block of tests/unit/sql/grammar.test.ts and the SQL grammar section of
+  // docs/providers/couchbase.md for the statement behind each fact.
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/document/couchbase/objects.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/document/couchbase/index.ts"],
 } satisfies EngineCensus;

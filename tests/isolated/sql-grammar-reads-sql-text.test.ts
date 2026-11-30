@@ -7,10 +7,10 @@
  * same. The exception list is asserted to be exactly that one id, so a second engine that splits
  * the two facts has to be written down here.
  *
- * MEASURED when this landed: 20 providers declare `queryLanguage: "sql"` (13 explicitly; postgres,
- * mysql, mssql, oracle, sqlite, duckdb and libsql through `base-provider.ts`), which with libredb
- * are the 21 `true` facts. It runs under `tests/isolated/` because it builds every provider through
- * `createDatabaseProvider`, which the api layer's tests mock (the reason
+ * The counts are held against each legacy engine's census module (`sqlTextCoverage`,
+ * tests/helpers/engine-census/): the providers that declare `queryLanguage: "sql"` (some explicitly, the rest through
+ * `base-provider.ts`) are the `true` facts but the recorded exception. It runs under `tests/isolated/` because it
+ * builds every provider through `createDatabaseProvider`, which the api layer's tests mock (the reason
  * `tests/isolated/object-source-declarations.test.ts` gives).
  */
 import { describe, expect, test } from "bun:test";
@@ -19,6 +19,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { SQL_GRAMMAR } from "@/lib/db/sql-grammar";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
 
 const EXCEPTIONS: readonly DatabaseType[] = ["libredb"];
 
@@ -54,9 +55,13 @@ describe("readsSqlText against each provider's queryLanguage", () => {
     expect(SQL_GRAMMAR.libredb.readsSqlText).toBe(true);
   });
 
-  test("the measured counts: 20 providers read sql, 21 grammar rows read SQL text", async () => {
+  test("the counts: the census modules' SQL text engines read sql, but the recorded exception, and are the grammar rows that read SQL text", async () => {
     const languages = await queryLanguages();
-    expect([...languages.values()].filter((language) => language === "sql").length).toBe(20);
-    expect(Object.values(SQL_GRAMMAR).filter((spec) => spec.readsSqlText).length).toBe(21);
+    const sqlText = SHIPPED_DATABASE_TYPES.filter((type) => censusOf(type).sqlTextCoverage);
+    expect(sqlText.length).toBeGreaterThan(EXCEPTIONS.length);
+    expect([...languages.values()].filter((language) => language === "sql").length).toBe(
+      sqlText.length - EXCEPTIONS.length,
+    );
+    expect(Object.values(SQL_GRAMMAR).filter((spec) => spec.readsSqlText).length).toBe(sqlText.length);
   });
 });

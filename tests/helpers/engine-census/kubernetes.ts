@@ -59,4 +59,28 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // One kubectl statement: the dialect's record withholds the action, and a Kubernetes kind has no row count.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "and Studio writes none, so there is no column definition to change" },
+  transactionWrapper: false, // one kubectl statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // One kubectl statement, not SQL: no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // A kubectl statement is words split by POSIX shell rules, not SQL text.
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: this version reads a cluster and never writes to it,
+  // which docs/providers/kubernetes.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: { pagedStatement: "kubectl get pods -n app" },
+  containerPathCaller: "src/lib/db/providers/platform/kubernetes/objects.ts",
+  budgetSentenceFiles: [
+    "src/lib/db/providers/platform/kubernetes/machine-read.ts",
+    "src/lib/db/providers/platform/kubernetes/console/describe.ts",
+    "src/lib/db/providers/platform/kubernetes/console/events.ts",
+    "src/lib/db/providers/platform/kubernetes/console/get-documents.ts",
+    "src/lib/db/providers/platform/kubernetes/console/logs.ts",
+  ],
 } satisfies EngineCensus;

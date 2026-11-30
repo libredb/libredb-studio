@@ -24,4 +24,23 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // InfluxQL (InfluxDB spec I12): `offersCountQuery` answers false for the language, so no Count appears.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store either: a measurement's tags and fields come from the points written to it.
+  modifiedColumn: { reason: "created by the points written to it" },
+  transactionWrapper: false, // an InfluxQL statement, not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // InfluxQL, not SQL: the provider's own lexer reads it, so no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // An InfluxQL statement is not SQL text: its strings escape with a backslash, `/.../` is a regex where the parser
+  // asks for one, and a `--` comment ends at a lone `\r`, none of which a SQL span reader follows (SPEC 5.7).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: v1 is read-only (InfluxDB spec I1), which docs/providers/influxdb.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/timeseries/influxdb/influxql-provider.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

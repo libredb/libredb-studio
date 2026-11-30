@@ -16,4 +16,20 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "c0"."Order""Items";',
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "no ALTER TABLE" },
+  transactionWrapper: false, // "Druid SQL has no ALTER TABLE" and no transaction concept at all (the druid module's `refusal`)
+  // Read off Druid's Calcite parser (`Parser.jj` at druid-37.0.0) and probed 2026-10-28 on apache/druid:37.0.0 over
+  // `POST /druid/v2/sql`; see the SQL grammar section of docs/providers/druid.md and `druid-grammar.test.ts` for
+  // the statement behind each fact.
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/druid/objects.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

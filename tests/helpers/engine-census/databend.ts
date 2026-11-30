@@ -24,4 +24,29 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  // `backtick-always` quoting (design 5.1) over the catalog and the database, and no declared terminator, so `;` ends it.
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM `c0`.`c1`.`Order"Items`;',
+  // Databend's ALTER TABLE takes the standard ADD COLUMN and DROP COLUMN, with its backtick name quote.
+  migrationColumnGrammar: ["ADD COLUMN `extra` integer;", "DROP COLUMN `old`;"],
+  // Constraints are CHECK only in Databend's grammar, and nothing declares or reports a foreign key (design 2.4).
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Measured (probe L8), and NOT a claim that Databend cannot modify a column: `MODIFY COLUMN` changes type,
+  // nullability and comment with the data kept. The MySQL spelling this generator writes fails `NOT NULL` on an
+  // empty table (1058) and drops a default it does not restate, and the PostgreSQL spelling is a parse error (1005).
+  modifiedColumn: { reason: "Databend has ALTER TABLE ... MODIFY COLUMN" },
+  transactionWrapper: false, // a DDL statement commits the open transaction, so BEGIN; brackets nothing, the Oracle reason (module docstring)
+  // Read off Databend's own lexer (`token.rs`) and parser, and the trailing clause measured on the pinned image (L3);
+  // see the databend block of tests/unit/sql/grammar.test.ts and the SQL grammar section of
+  // docs/providers/databend.md for the source behind each fact.
+  grammarCoverage: "established",
+  // SQL, and the statement text IS what the editor sends to `POST /v1/query`; the provider extends SQLBaseProvider.
+  sqlTextCoverage: true,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: object edit is not implemented in this version
+  // (design 2.3), which docs/providers/databend.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/databend/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

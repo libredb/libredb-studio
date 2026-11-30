@@ -16,4 +16,25 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "Order""Items";',
+  migrationColumnGrammar: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
+  foreignKeyGrammar: { distinguishingClause: "SQLite declares one only in CREATE TABLE;" },
+  // NOT "has-own-branch": libSQL accepts DROP COLUMN and RENAME COLUMN (measured on
+  // sqld 0.24.33), so it takes the generic branch for those and only the column
+  // MODIFICATION is inexpressible - which is what `libsql/migration-ddl.ts` `NO_COLUMN_MODIFICATION` records.
+  modifiedColumn: {
+    reason: "SQLite cannot retype a column; recreate the table and copy the rows.",
+  },
+  transactionWrapper: false, // SQLite fork, same reasoning, plus its own Hrana-stream note (module docstring)
+  // Re-measured over Hrana rather than inherited from SQLite's: all four facts
+  // answered the same way on sqld 0.24.33 (#, brackets, nesting, q'…'), which is why
+  // its declaration states SQLite's grammar facts.
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/libsql/objects.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/sql/libsql/agent-read.ts", "src/lib/db/providers/sql/libsql/index.ts"],
 } satisfies EngineCensus;

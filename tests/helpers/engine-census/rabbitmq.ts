@@ -19,4 +19,22 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store (#1656): a stream holds messages, and the columns a read shows are the fixed shape of a message.
+  modifiedColumn: {
+    reason: "A stream holds messages, not rows with declared columns, so there is no column definition to change.",
+  },
+  transactionWrapper: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  grammarCoverage: "default",
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: the provider sends the broker GET requests and stream
+  // reads only, never a publish or a take (#1656).
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/stream/rabbitmq/objects.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

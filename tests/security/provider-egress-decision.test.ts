@@ -10,8 +10,8 @@
  * provider, by identity. Building connects nothing. The cases that connect go through the same factory and show the
  * composed path refuses a private destination before anything is sent.
  *
- * The list of engines is a test-side list: it holds every engine whose connections pass the shared egress guard, and a
- * new provider that passes it joins it. Since FND-2 slice
+ * The list of engines is a test-side list, each engine's `egressGuarded` in its census module: it holds every engine
+ * whose connections pass the shared egress guard, and a new provider that passes it joins it. Since FND-2 slice
  * 2b-4 the node transports take the decision too, so the composed cases cover the fetch (ClickHouse), the socket dial
  * (NETCONF), the name lookup (SNMP) and the node transport (Qdrant).
  */
@@ -28,36 +28,17 @@ import type { DatabaseConnection, ProviderExecutionContext } from "@/lib/db/type
 import type { DatabaseType } from "@/lib/types";
 import { FIXTURE_COMMUNITY } from "../fixtures/snmp/identity";
 import { censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
 import { ALLOWS_PRIVATE_HOSTS } from "../helpers/egress-decisions";
 import { setEgressFlag } from "../helpers/egress-flag";
 import { pathsToObject } from "../helpers/reachable-markers";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
-/** The engines whose guard calls take the decision as an argument since slices 2b-1, 2b-2, 2b-3a, 2b-3b and 2b-4. */
-const GUARDED_ENGINES: readonly DatabaseType[] = [
-  "clickhouse",
-  "druid",
-  "trino",
-  "libsql",
-  "elasticsearch",
-  "opensearch",
-  "couchbase",
-  "prometheus",
-  "snmp",
-  "netconf",
-  "modbus",
-  "rabbitmq",
-  "mtconnect",
-  "qdrant",
-  "weaviate",
-  "s3",
-  "databend",
-  "bigquery",
-  "snowflake",
-  "influxdb",
-  "influxdb3",
-  "kubernetes",
-  "firestore",
-];
+/**
+ * The engines whose guard calls take the decision as an argument since slices 2b-1, 2b-2, 2b-3a, 2b-3b and 2b-4: each
+ * legacy engine whose census module states `egressGuarded` (tests/helpers/engine-census/).
+ */
+const GUARDED_ENGINES: readonly DatabaseType[] = legacyEngineIds().filter((type) => censusOf(type).egressGuarded);
 
 const original = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 const originalEmulator = process.env.FIRESTORE_EMULATOR_HOST;
@@ -69,6 +50,11 @@ afterEach(() => {
 });
 
 describe("a guarded provider is built with the egress decision core took (FND-2 slice 2b)", () => {
+  test("some, not all, of the legacy engines are guarded, so the walks below read a populated set", () => {
+    expect(GUARDED_ENGINES.length).toBeGreaterThan(0);
+    expect(GUARDED_ENGINES.length).toBeLessThan(legacyEngineIds().length);
+  });
+
   test.each(GUARDED_ENGINES)(
     "%s built by createDatabaseProvider holds the decision the process took, with DB_HTTP_BLOCK_PRIVATE_HOSTS unset",
     async (type) => {

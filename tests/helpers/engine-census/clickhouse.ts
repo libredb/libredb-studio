@@ -16,4 +16,20 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM c0."Order""Items";',
+  migrationColumnGrammar: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: "has-own-branch",
+  transactionWrapper: false, // ClickHouse's transaction support is experimental and setting-gated, not a safe default; today's code wraps it anyway, which this fixes
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/clickhouse/objects.ts",
+  budgetSentenceFiles: [
+    "src/lib/db/providers/sql/clickhouse/agent-read.ts",
+    "src/lib/db/providers/sql/clickhouse/index.ts",
+  ],
 } satisfies EngineCensus;

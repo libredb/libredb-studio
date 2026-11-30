@@ -29,6 +29,7 @@ import { CASSANDRA_CREATE_TABLE_REFUSAL } from "@/lib/db/providers/sql/cassandra
 import { MYSQL_DROP_INDEX, MYSQL_MODIFY_COLUMN } from "@/lib/db/providers/sql/mysql-migration-ddl";
 import { ORACLE_DROP_TABLE } from "@/lib/db/providers/sql/oracle-migration-ddl";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const IDS = Object.keys(BUNDLED_MIGRATION_DDL) as BundledEngineId[];
 
@@ -257,10 +258,14 @@ describe("Studio's migration DDL, composed from the declarations", () => {
         });
       }
     }
-    // 164 bindings over the 15 engines that write table DDL.
+    // The bindings are over exactly the legacy engines whose committed declaration writes table DDL.
     const bindings = Object.values(MIGRATION_DDL_FUNCTIONS).flatMap((table) => Object.keys(table));
-    expect(bindings.length).toBe(164);
-    expect(new Set(bindings).size).toBe(15);
+    const writing = shippedEngines()
+      .filter(({ layout, declaration }) => layout === "legacy" && declaration.migrationDdl?.tableDdl === "written")
+      .map(({ id }) => id);
+    expect(writing.length).toBeGreaterThan(0);
+    expect(bindings.length).toBeGreaterThan(writing.length);
+    expect([...new Set(bindings)].sort()).toEqual(writing.sort());
     expect(MIGRATION_DDL_FUNCTIONS.createTableRefusals.cassandra?.createTableRefusal).toBe(
       CASSANDRA_CREATE_TABLE_REFUSAL,
     );

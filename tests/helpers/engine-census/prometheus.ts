@@ -27,4 +27,23 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store (#1085): a metric is what scrapes and rules write, not a declared table.
+  modifiedColumn: { reason: "written by scrapes and recording rules" },
+  transactionWrapper: false, // not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // PromQL, not SQL (#1085): no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // A PromQL expression is not SQL text: its strings escape with a backslash, which a SQL span
+  // reader cannot follow (#1085).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: the product offers no write
+  // path to Prometheus at all (#1085 sections 2 and 4.5), which docs/providers/prometheus.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

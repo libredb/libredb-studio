@@ -36,4 +36,26 @@ export const census = {
   agentCredentialRefusal:
     "a user and a password, but the key-pair sign-in ignores the password and every statement runs as the connection's role, so the pair narrows no privilege",
   sendsStatementsToModel: true,
+  // `double-always` quoting over the database and the schema, and no declared terminator, so `;` ends it.
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "c0"."c1"."Order""Items";',
+  migrationColumnGrammar: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
+  // Snowflake parses FOREIGN KEY in ALTER TABLE and records it, unenforced on a standard table.
+  foreignKeyGrammar: "key-follows-in-an-alter",
+  // Its own arm: ALTER COLUMN ... SET DATA TYPE, the nullability, and a default only dropped (the snowflake block).
+  modifiedColumn: "has-own-branch",
+  transactionWrapper: false, // DDL commits implicitly, and each statement runs in its own session
+  // The Snowflake grammar row lands with the gate and the explain format, which flip this to established.
+  grammarCoverage: "established",
+  // SQL, and the statement text IS what the provider submits; it extends SQLBaseProvider.
+  sqlTextCoverage: true,
+  // No kind declares acceptsRowWrites or acceptsSourceEdits: DDL commits implicitly and ALTER COLUMN is limited, so
+  // v1 offers no object edit, which docs/providers/snowflake.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {
+    declined: "a page is a full warehouse re-execution, and pages without ORDER BY can repeat or drop rows",
+  },
+  containerPathCaller: "src/lib/db/providers/sql/snowflake/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

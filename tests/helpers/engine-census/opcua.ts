@@ -23,4 +23,30 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // No count statement: a server publishes no count of its nodes, and a node is not a table (#1677).
+  tableCount: null,
+  // No migration dialect: a node has attributes defined by its type in the server's model (#1677).
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store either (#1677): a node has ATTRIBUTES defined by its type in the server's own
+  // model, and this provider has no code that can write one.
+  modifiedColumn: {
+    reason:
+      "An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
+  },
+  transactionWrapper: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // One JSON read request naming node ids, not SQL: no SQL grammar is established for it (#1677).
+  grammarCoverage: "default",
+  // A read request is a JSON document, not SQL text.
+  sqlTextCoverage: false,
+  // A node has attributes defined by its type in the server's model, and this provider writes nothing.
+  editableKinds: [],
+  // No cancel either: a read is bounded instead, at most 200 nodes or 500 values a request, and
+  // the protocol has no service that stops one in flight (#1677).
+  // No cancel: the eight read services the seam names have no Cancel among them.
+  cancelsStatements: false,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;
