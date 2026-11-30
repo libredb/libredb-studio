@@ -6,13 +6,13 @@
  * The scan reads every tracked TypeScript and JavaScript file whose text holds `providers` or `providerTriad`, parses it with the
  * TypeScript compiler, and reports a file that builds a per-engine document path in one of six forms:
  * 1. a string whose whole text, after any leading `./` or `../` segments, is `docs/providers/<name>.md`, with a
- *    `<name>` of lowercase letters and digits, so CONTRACT.md and README.md never match;
+ *    `<name>` of lowercase letters and digits, so README.md never matches;
  * 2. a string whose whole text, after the same prefix, is the directory `docs/providers` or `docs/providers/`;
  * 3. a string whose whole text, after the same prefix, starts with `docs/providers/` and holds a glob metacharacter
  *    (`*`, `?`, `[` or `{`), a pattern that matches every provider document;
  * 4. a template expression whose head or any span text ends with `docs/providers/`;
  * 5. the strings `"docs"` then `"providers"` side by side in a call's arguments or an array literal, unless the next
- *    element is `"CONTRACT.md"` or `"README.md"`;
+ *    element is `"README.md"`;
  * 6. the member `.doc` of a `providerTriad(...)` call.
  * A path inside a comment, a regular expression or a longer sentence is never a form, because only whole string
  * nodes of the syntax tree are read. The scan is form-based: a path assembled another way (a variable holding
@@ -57,7 +57,7 @@ const DOC_PATH = new RegExp(`^${PREFIX}docs/providers/[a-z0-9]+\\.md$`);
 const DOC_DIRECTORY = new RegExp(`^${PREFIX}docs/providers/?$`);
 const DOC_GLOB = new RegExp(`^${PREFIX}docs/providers/.*[*?[{]`);
 const TEMPLATE_TAIL = /(?:^|\/)docs\/providers\/$/;
-const CENTRAL_DOCS = new Set(["CONTRACT.md", "README.md"]);
+const CENTRAL_DOCS = new Set(["README.md"]);
 
 type Form = "literal" | "directory" | "glob" | "template" | "join" | "triad";
 
@@ -205,9 +205,7 @@ describe("the scanner finds each form and nothing else", () => {
     `/** ${providers}/example.md */`,
     `const said = "see ${providers}/example.md section 4";`,
     `const pattern = /docs\\/providers\\/example\\.md/;`,
-    `const contract = "${providers}/CONTRACT.md";`,
     `const index = "${providers}/README.md";`,
-    `const contract = join(ROOT, "docs", "providers", "CONTRACT.md");`,
     `const index = join(ROOT, "docs", "providers", "README.md");`,
     `const code = providerTriad(ROOT, type).code;`,
     `const doc = other(ROOT, type).doc;`,

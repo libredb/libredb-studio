@@ -272,7 +272,7 @@ The extension's own client sends no cancellation for `query/cancel`, so only a J
 `objects/containers`, `objects/counts`, `objects/list`, `objects/describe` and the describe `objects/selectStatement` makes read through the same host core's tree call, `objectTree`, with the same deadline as the object routes, the connection's statement timeout plus 10 s from each read's start.
 Their JSON-RPC request's cancellation is their caller signal: a `$/cancelRequest` ends the read's wait at once, `QUERY_CANCELLED` with the outcome unknown, and a request already cancelled reads nothing, `QUERY_CANCELLED` with the outcome not-sent.
 A read past its deadline answers `TIMEOUT_ERROR`, naming the read, the statement timeout and the slack.
-The five calls read on the connection's metadata session, beside the editor's, so a listing never waits for the editor's statements, except on the connections that serve one session ([`docs/providers/CONTRACT.md`](providers/CONTRACT.md), clause C-66), whose tree reads on the editor's session.
+The five calls read on the connection's metadata session, beside the editor's, so a listing never waits for the editor's statements, except on the connections that serve one session (the provider contract, clause C-66, parked outside the repository during the provider plugins program), whose tree reads on the editor's session.
 
 ### Errors
 
@@ -281,7 +281,7 @@ The child never answers a raw exception.
 `BackendErrorCode` is Studio's `ApiErrorCode` plus six of the extension's own: `CONNECTION_NOT_OPEN`, `SHUTTING_DOWN`, `PROTOCOL_MISMATCH`, `RUNTIME_UNSUPPORTED`, `TEXT_TOO_LARGE` and `CANCEL_UNSUPPORTED`.
 For a database error, `data` also carries `kind` and `outcome`, as the route body does; an `INTERNAL_ERROR` and the extension's own refusals carry neither.
 A handler that reaches a provider runs that step inside `answeringFor`, which answers every failure of that step through `toResponseError` with the connection's scrub.
-A provider package's failure of its open, execute, cancel or tree read is first answered as the routes answer it, by `packageFailureAnswer` in `src/lib/api/package-errors.ts` ([`docs/providers/CONTRACT.md`](providers/CONTRACT.md), clause C-112): logged once, as the error of the kind it raised as data, not-sent for an open, and in Studio's sentence naming its code where no register row grants the engine its own words.
+A provider package's failure of its open, execute, cancel or tree read is first answered as the routes answer it, by `packageFailureAnswer` in `src/lib/api/package-errors.ts` (the provider contract, clause C-112, parked outside the repository during the provider plugins program): logged once, as the error of the kind it raised as data, not-sent for an open, and in Studio's sentence naming its code where no register row grants the engine its own words.
 On a database error whose text was not withheld, `data` then also carries `sqlState`, the SQLSTATE the driver reported, when there is one, as the route body does.
 An error whose text holds a credential of the connection is answered as the routes answer it: the JSON-RPC code and the `data` fields stay the error's own, the message is Studio's sentence naming the error's class, `data.details` keeps only `position`, and `data.fixStatement` is left out.
 A warning field of `query/run` that holds such a credential is withheld the same way.
@@ -324,7 +324,7 @@ The host keeps the answer per backend process (`BackendCatalog` in `src/host/bac
 2. Pick a method, when the engine has a connection string scheme: paste a connection string or enter the details.
 3. Paste the string (parsed in the child by `connection/parse` over the paste rows of the catalog it serves, `servedPasteRows`, a provider package engine's declared URL form among them), or answer one input box per field, with secret fields masked.
 4. Optionally open Review with the gear button, for SSL mode and advanced fields.
-5. Test: `connection/test` runs Studio's `testConnection`, which answers within the engine's connect budget, 70 s unless the engine's document states another ([`docs/providers/CONTRACT.md`](providers/CONTRACT.md), clause C-56): at it the test answers `CONNECTION_ERROR` naming the budget, and the provider it built is closed once its connect settles.
+5. Test: `connection/test` runs Studio's `testConnection`, which answers within the engine's connect budget, 70 s unless the engine's document states another (the provider contract, clause C-56, parked outside the repository during the provider plugins program): at it the test answers `CONNECTION_ERROR` naming the budget, and the provider it built is closed once its connect settles.
    A failed test offers Test Again or Back to Review; a degraded answer or one with warnings offers Save Anyway or Back to Review.
 6. Name the connection, then save.
 
