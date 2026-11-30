@@ -838,6 +838,42 @@ describe("an agent run's drive on a provider package's engine", () => {
     }
   });
 
+  test("a package engine's blob reaches the model as the hex the legacy path writes", async () => {
+    hooksFor(LANG, {
+      execute: () =>
+        Promise.resolve({
+          results: [
+            {
+              columns: [{ name: "blob" }],
+              next: () => Promise.resolve({ rows: [[Uint8Array.of(0xde, 0xad, 0xbe, 0xef)]], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const run = await drive(
+      connectionOf(LANG),
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one blob."),
+      ],
+      undefined,
+      LANGUAGE_DATA.name,
+    );
+
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    const told = transcriptOf(run.turns);
+    // The row text a legacy provider's Buffer of the same bytes is written as, never the value codec's tag.
+    expect(told).toContain(String.raw`{"blob":"\\xdeadbeef"}`);
+    expect(told).not.toContain("3q2+7w==");
+    expect(told).not.toContain('"$":"bytes"');
+  });
+
   test("agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off", async () => {
     // Vacuity: one row grants its language under the digest of its data, the other's digest is one byte off, so its
     // record grants no language although its declaration requests one.
