@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { UnknownProviderError } from "@/lib/db/errors";
+import { quoteIdentifier } from "@/lib/sql/identifier";
 import { positionalPlaceholder, quoteLiteral, temporalLiteral, unquoteLiteral } from "@/lib/sql/values";
 import type { DatabaseType } from "@/lib/types";
 
@@ -346,5 +349,33 @@ describe("temporalLiteral", () => {
     expect(temporalLiteral("2026-01-27 14:30:00", "timestamp", "mysql")).toBe("'2026-01-27 14:30:00'");
     expect(temporalLiteral("2026-01-27", "date", "mssql")).toBe("N'2026-01-27'");
     expect(temporalLiteral("2026-01-27", "date", undefined)).toBe("'2026-01-27'");
+  });
+});
+
+describe("a packaged id", () => {
+  test("a packaged id is refused by name by every by-type writer, never read from the bundled table", () => {
+    // An engine id no bundled engine holds, as a package's engine's id is: no by-type writer may answer another engine's
+    // spelling for it.
+    const id = `acme${randomUUID().replaceAll("-", "").slice(0, 16)}` as DatabaseType;
+    const writers: [string, () => unknown][] = [
+      ["quoteLiteral", () => quoteLiteral("x", id)],
+      ["temporalLiteral", () => temporalLiteral("2024-01-01", "date", id)],
+      ["unquoteLiteral", () => unquoteLiteral("'x'", id)],
+      ["positionalPlaceholder", () => positionalPlaceholder(id, 1)],
+      ["quoteIdentifier", () => quoteIdentifier("x", id)],
+    ];
+    for (const [name, write] of writers) {
+      let raised: unknown;
+      try {
+        write();
+      } catch (error) {
+        raised = error;
+      }
+      expect([name, raised instanceof UnknownProviderError]).toEqual([name, true]);
+      expect([name, (raised as Error).message]).toEqual([
+        name,
+        `No provider for the connection type "${id}" is installed in this LibreDB Studio.`,
+      ]);
+    }
   });
 });
