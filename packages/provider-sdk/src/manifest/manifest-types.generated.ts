@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "b437512b35231263074dfb20f31c07530185859d386de1ed0e263d1690d42832";
+export const MANIFEST_SCHEMA_SHA256 = "14355a8cabe86f883d4a17c5b0b6e399136e1d637569ed2d50df711226c77811";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -889,13 +889,14 @@ export interface AgentMcpText {
   readonly rowOverCap: AgentText;
 }
 
-/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. */
+/** The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none. */
 export interface AgentLanguageText {
   readonly copy: AgentTextCopy;
   readonly investigation: AgentTextInvestigation;
   readonly posture: AgentTextPosture;
   readonly grounding: AgentTextGrounding;
   readonly advice: AgentTextAdvice;
+  readonly writtenIn?: AgentTextWrittenIn;
 }
 
 /** The words the run's rules name the language's parts by, each filled with no value: subject, what a run investigates; noun, what one request is called; writes, what the boundary refuses; reached, what a refused request never reaches; defect, what a policy refusal is not a defect in. */
@@ -952,6 +953,9 @@ export type AgentTextPart = AgentTextString | AgentTextFill;
 
 /** The words of a text or of a part, as written: up to 8192 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
 export type AgentTextString = string;
+
+/** The words the language's statements are written in, which agent mode says as "Write every statement in <writtenIn>." and a statement plan as "Write it in <writtenIn>.", only for a run whose engine's register row grants the language: one line of up to 2048 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill. */
+export type AgentTextWrittenIn = string;
 
 /** A value Studio fills into a text: fill, the value's name, one the text's description names. */
 export interface AgentTextFill {

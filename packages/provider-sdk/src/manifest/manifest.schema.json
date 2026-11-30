@@ -2230,7 +2230,7 @@
       "additionalProperties": false
     },
     "agentLanguageText": {
-      "description": "The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it.",
+      "description": "The words agent mode says a language in, each a text: copy, the words its rules name the language's parts by; investigation, the investigation workflow's words; posture, what the safety strip says of a run; grounding, what a run is told of what it holds; advice, what a refused read is told. A text holds a value Studio fills only where its description names it. writtenIn is not a text: the words the language's statements are written in, absent where agent mode and a statement plan name none.",
       "type": "object",
       "properties": {
         "copy": {
@@ -2247,6 +2247,9 @@
         },
         "advice": {
           "$ref": "#/$defs/agentTextAdvice"
+        },
+        "writtenIn": {
+          "$ref": "#/$defs/agentTextWrittenIn"
         }
       },
       "required": ["copy", "investigation", "posture", "grounding", "advice"],
@@ -2398,6 +2401,13 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 8192,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+    },
+    "agentTextWrittenIn": {
+      "description": "The words the language's statements are written in, which agent mode says as \"Write every statement in <writtenIn>.\" and a statement plan as \"Write it in <writtenIn>.\", only for a run whose engine's register row grants the language: one line of up to 2048 UTF-16 code units with no control or direction character (as agentTextString), a string and never a list of parts or a fill.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2048,
       "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
     },
     "agentTextFill": {
