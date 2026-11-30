@@ -1,6 +1,6 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
- * statement primitives and catalog cell readers of agent mode, and the declared column types collector the legacy SQL
+ * statement primitives and catalog rows module of agent mode, and the declared column types collector the legacy SQL
  * providers import are the SDK's own, by identity, so Studio and a provider package built on the same SDK version
  * compute one answer, and core's `keyRowsByPosition` adds only its error class to the SDK's rule.
  */
@@ -101,12 +101,12 @@ describe("core's shared helpers are the SDK's", () => {
     expect(exportShared.binaryText).toBe(sdkSql.binaryText);
   });
 
-  test("core's composed statement primitives and catalog cell readers are the SDK's", () => {
+  test("core's composed statement primitives and catalog rows module are the SDK's", () => {
     for (const name of ["AgentComposedSqlError", "MAX_CATALOG_SELECTOR_LENGTH", "assertSelector"]) {
       const same = (primitives as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }
-    for (const name of ["numeric", "qualified", "text", "truthy"]) {
+    for (const name of ["attach", "emptyTable", "markPrimary", "numeric", "qualified", "text", "truthy"]) {
       const same = (catalogRows as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
       expect({ name, same }).toEqual({ name, same: true });
     }

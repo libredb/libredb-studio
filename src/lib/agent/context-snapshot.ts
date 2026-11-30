@@ -75,7 +75,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { AgentCatalogCapture, ComposedKindResolver, TableIndex } from "./catalog-rows";
+import type { AgentCatalogCapture, CapturedTable, ComposedKindResolver } from "./catalog-rows";
 import type { AgentCatalogKind } from "./composed-sql-primitives";
 import { namedList } from "./engine-support";
 import { type AgentInventoryNoun, TABLE_INVENTORY_NOUN } from "./inventory-noun";
@@ -327,7 +327,7 @@ function composedKinds(
 // ============================================================================
 
 /** Ordered so two identical inventories serialise identically. */
-function finalize(tables: TableIndex): AgentInventoryObject[] {
+function finalize(tables: ReadonlyMap<string, CapturedTable>): AgentInventoryObject[] {
   return [...tables.values()]
     .sort((left, right) => (left.name === right.name ? 0 : left.name < right.name ? -1 : 1))
     .map((table) => ({
