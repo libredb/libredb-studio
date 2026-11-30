@@ -4,7 +4,7 @@
  * same. The shapes below are the ones measured on Node 24.18 and Bun 1.4.2 on 2026-10-07.
  */
 import { describe, expect, test } from "bun:test";
-import { describeFetchFailure, networkFailureKind } from "@/lib/db/http/fetch-failure";
+import { describeFetchFailure, networkFailureKind } from "@libredb/provider-sdk/net";
 
 const URL_8123 = "http://localhost:8123/";
 
