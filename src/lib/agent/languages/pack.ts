@@ -468,6 +468,12 @@ export interface AgentLanguageServerPack {
    * `LANGUAGE_USAGE_BAR_TOOL` in `server.ts`.
    */
   readonly usageBarTool?: EvidenceToolName;
+  /**
+   * The words a declared language's statements are written in, its data's `agent.text.writtenIn`, said by
+   * `planningEngine` in `investigation.ts` for a run in that language; absent on every module language and on a
+   * declared one whose text states none.
+   */
+  readonly writtenIn?: string;
 }
 
 /** A catalog arm: the selector it parses, and the read. `snapshot` is the inventory this run captured, or null. */

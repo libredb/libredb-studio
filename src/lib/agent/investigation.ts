@@ -404,9 +404,11 @@ interface PlanningEngine {
    */
   readonly derivedGroupings: boolean;
   /**
-   * `ProviderLabels.statementLanguage`, and absent on every engine that declares
-   * none, which is all but the two search products, and every provider package's
-   * engine, whose declaration states no such label. See the contract below.
+   * The words the engine's statements are written in: a legacy engine's `ProviderLabels.statementLanguage`, or the
+   * `writtenIn` of a package engine's declared language, carried by the run's own server pack only under the register
+   * row's grant of that language. The two never meet: no legacy declaration states statement language data, and a
+   * package engine's labels state no statement language. Absent on every engine that states neither. Said by agent
+   * mode's rules and by `planningStatementContract`.
    */
   readonly statementLanguage?: string;
   /**
@@ -433,7 +435,11 @@ function planningEngine(context: AgentToolContext): PlanningEngine {
     language: context.capabilities.queryLanguage,
     noun: inventoryNoun(context.labels),
     derivedGroupings: context.capabilities.tablesAreDerivedGroupings === true,
-    ...(context.labels.statementLanguage === undefined ? {} : { statementLanguage: context.labels.statementLanguage }),
+    ...(context.labels.statementLanguage !== undefined
+      ? { statementLanguage: context.labels.statementLanguage }
+      : server.writtenIn !== undefined
+        ? { statementLanguage: server.writtenIn }
+        : {}),
     planningRules: server.grounding.planningRules ?? [],
     ...(server.grounding.ungroundedPlanning === undefined
       ? {}
@@ -1232,8 +1238,9 @@ const planningStatementContract = (
     engine.language === "sql"
       ? `Produce ONE runnable statement: ${deliverable.noun}.`
       : `Produce ONE runnable statement or command, written in this ${engine.type} database's own query language: ${deliverable.noun}. This engine speaks no SQL, and SQL written for it would answer a question about a different database.`,
-    // Only where the PROVIDER declared one, which today is the two search engines and
-    // nothing else. `queryLanguage: "sql"` is true of them and settles nothing for a
+    // Only where the engine states one (`PlanningEngine.statementLanguage`): a legacy
+    // provider's label, or a granted declared language's writtenIn. For the search
+    // engines `queryLanguage: "sql"` is true and settles nothing for a
     // model: asked for a statement on a connection stamped `elasticsearch`, a live run
     // on 2026-08-19 wrote a native aggregation body, which is correct for the product
     // and unrunnable through the SQL endpoint this provider speaks to. The sentence
@@ -1702,8 +1709,9 @@ function systemPrompt(record: AgentRunRecord, grounding: PlanningGrounding, engi
           ? planningNoSchemaRules(deliverable, engine.noun)
           : [...engine.ungroundedPlanning, planningStatementContract(deliverable, engine, false)].join(" ");
   const planningRules = `${PLANNING_TOOLLESS_RULE} ${planningDeliverableRules}`;
-  // The language sentence is said only where the engine declares a language of its own;
-  // no SQL agent engine does, so the SQL prompt is unchanged.
+  // The language sentence is said only where the engine states the words its statements are
+  // written in (`PlanningEngine.statementLanguage`); no SQL agent engine does, so the SQL
+  // prompt is unchanged.
   const languageSentence =
     engine.statementLanguage === undefined ? "" : ` Write every statement in ${engine.statementLanguage}.`;
   const rules =
