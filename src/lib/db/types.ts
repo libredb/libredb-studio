@@ -2331,7 +2331,8 @@ export interface DatabaseProvider {
    * connect that succeeded is not always the connection asked for: Materialize accepts a
    * session database that does not exist and reports it only as a startup NOTICE (#1401).
    * Optional, because most engines have no such channel; `POST /api/db/test-connection` reads
-   * it when it is there. A caution that needs a request of its own belongs in
+   * it when it is there, on the provider it built for that click and never on a borrowed one,
+   * whose connect was not the connection under test. A caution that needs a request of its own belongs in
    * `testConnectionWarnings()`, because `connect()` also runs on every background cache miss,
    * where nobody reads a caution.
    */
