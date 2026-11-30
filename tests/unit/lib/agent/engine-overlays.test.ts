@@ -664,8 +664,8 @@ describe("the client dialect", () => {
  * provider declares no EXPLAIN at all.
  */
 describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
-  test.each(SQL_ENGINES.filter((type) => censusDialect(type).planEstimateIsEditorStrategy))(
-    "%s composes what the strategy of its declared format builds",
+  test.each(SQL_ENGINES.filter((type) => censusDialect(type).planEstimate !== "unsupported"))(
+    "%s composes what the strategy of its declared format builds exactly where its census says so",
     async (type) => {
       // A granted posture, since the factory refuses SQLite under a denied one; a declaration does not depend on it.
       const provider = await createDatabaseProvider(
@@ -674,10 +674,20 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
         executionContextFor("agent-read-only", { allowExternalFileAccess: true }),
       );
       const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
-      expect(strategy).not.toBeNull();
-      expect(composeEstimatingExplain(type, "SELECT 1").sql).toBe(strategy!.buildSql("SELECT 1", "estimate")!);
+      const built = strategy === null ? null : strategy.buildSql("SELECT 1", "estimate");
+      expect(composeEstimatingExplain(type, "SELECT 1").sql === built).toBe(
+        censusDialect(type).planEstimateIsEditorStrategy,
+      );
     },
   );
+
+  test("some SQL engines' estimate is the editor's strategy and some estimating engines' is not", () => {
+    const estimating = censusStating(({ planEstimate }) => planEstimate !== "unsupported");
+    const editor = censusStating(({ planEstimateIsEditorStrategy }) => planEstimateIsEditorStrategy);
+    expect(editor.length).toBeGreaterThan(0);
+    expect(editor.length).toBeLessThan(estimating.length);
+    for (const type of editor) expect(estimating).toContain(type);
+  });
 
   test("influxdb3 declares no EXPLAIN strategy, and its estimating plan is DataFusion's plain EXPLAIN", async () => {
     const provider = await createDatabaseProvider(
