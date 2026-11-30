@@ -24,6 +24,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { CallContext, ExecuteRequest, OpenContext, TreeRequest } from "@libredb/provider-sdk/calls";
+import { PROVIDER_PROFILE_DENY_CODES, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createLocalWorld } from "@workflow/world-local";
 import {
@@ -40,7 +41,7 @@ import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
 import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtocol } from "@/lib/agent/types";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import { ConnectionError, StudioProfileRefusal } from "@/lib/db/errors";
+import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
@@ -1665,6 +1666,90 @@ describe("an agent run's drive on a provider package's engine", () => {
       expect(JSON.stringify(error.mock.calls)).not.toContain(marker);
     } finally {
       error.mockRestore();
+    }
+  });
+
+  test("an agent-mode run whose package refuses its read-only session under a deny code ends before its first model turn with that code's reason and repair sentence, and as an unsupported engine where the refusal states none", async () => {
+    /**
+     * The run reason and a phrase of the repair sentence each code is answered with: the rows a legacy provider raising
+     * the code is answered with (tests/isolated/agent-runtime.test.ts "records %s as %s", and the advice sentences
+     * tests/unit/lib/agent/context-snapshot.test.ts pins). Total over the SDK's set, so a code added to it has a row.
+     */
+    const EXPECTED: Readonly<Record<ProviderProfileDenyCode | "PROFILE_UNSUPPORTED_BY_PROVIDER", [string, string]>> = {
+      PROFILE_UNSUPPORTED_TARGET: ["profile-target-unsupported", "but not against this target"],
+      PROFILE_PRIVILEGES_TOO_BROAD: ["agent-principal-refused", "Connect with a least-privilege credential"],
+      PROFILE_PRIVILEGES_TOO_NARROW: ["agent-principal-underprivileged", "Grant that credential the missing privilege"],
+      PROFILE_SERVER_UNENFORCED: ["server-authorization-off", "Turn on the server's authorization"],
+      PROFILE_UNSUPPORTED_BY_PROVIDER: ["engine-unsupported", "implements no read-only statement path"],
+    };
+    const phrases = Object.values(EXPECTED).map(([, phrase]) => phrase);
+    // The declared-language engine, whose grounding opens its read-only statement session, and the SQL arm engine,
+    // whose composed catalog reads open its read-only metadata session.
+    for (const [engine, language, sendsStatements] of [
+      [LANG, LANGUAGE_DATA.name, true],
+      [SQL_ARM, undefined, false],
+    ] as const) {
+      for (const reasonCode of [...PROVIDER_PROFILE_DENY_CODES, undefined]) {
+        const code = reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER";
+        const [reason, phrase] = EXPECTED[code];
+        const label = `${engine} ${code}`;
+        const words = `refused ${randomUUID()}`;
+        const seen = hooksFor(engine, {
+          open: () =>
+            Promise.reject(
+              providerError("execution-profile", {
+                message: words,
+                ...(reasonCode === undefined ? {} : { reasonCode }),
+              }),
+            ),
+          functions: engine === SQL_ARM ? sqlArmFunctions() : undefined,
+        });
+        const error = spyOn(logger, "error").mockImplementation(() => undefined);
+        let run: Driven;
+        let opens: number;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
+          run = await drive(
+            connectionOf(engine),
+            "agent",
+            "investigation",
+            [answersProse("No report.")],
+            undefined,
+            language,
+            undefined,
+            engine === SQL_ARM ? true : undefined,
+          );
+          opens = linesOf(error, "A provider package's open failed").length;
+        } finally {
+          error.mockRestore();
+        }
+
+        // The drive fails with the stated code before its first model turn; only the package's open was called, under
+        // the read-only policy.
+        expect(run.outcome?.kind, label).toBe("failed");
+        const failed = run.outcome?.kind === "failed" ? run.outcome.error : undefined;
+        expect(failed, label).toBeInstanceOf(ExecutionProfileError);
+        expect(failed, label).not.toBeInstanceOf(StudioProfileRefusal);
+        expect((failed as ExecutionProfileError).reasonCode, label).toBe(code);
+        expect(run.turns, label).toEqual([]);
+        expect(seen, label).toEqual(["open"]);
+        expect(policies, label).toEqual([expect.objectContaining({ readOnly: true, sendsStatements })]);
+
+        // One unavailable grounding naming the code, whose repair sentence is that code's and no other code's.
+        const unavailable = run.events.filter((event) => event.kind === "context-unavailable");
+        expect(unavailable, label).toEqual([
+          expect.objectContaining({ reasonCode: "CATALOG_READ_REFUSED", profileReasonCode: code }),
+        ]);
+        const detail = String((unavailable[0] as { detail?: unknown }).detail);
+        for (const other of phrases) expect(detail.includes(other), `${label} ${other}`).toBe(other === phrase);
+        expect(finishedOf(run.events), label).toMatchObject({ status: "failed", reason });
+
+        // The package's words reach no event and no prompt, and its failure is logged once as the package's.
+        expect(JSON.stringify(run.events).includes(words), label).toBe(false);
+        expect(transcriptOf(run.turns).includes(words), label).toBe(false);
+        expect(opens, label).toBe(1);
+        policies.length = 0;
+      }
     }
   });
 });

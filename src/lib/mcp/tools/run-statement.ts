@@ -146,9 +146,11 @@ import {
  * package's failure, already answered and logged once by its record (`packageFailureAnswer` for its open,
  * `packageStatementFailure` for its execute, in src/lib/api/package-errors.ts), reaches the client by its register
  * row's grant of its own words (`packageWordsAnswer`, clause C-112), read by identity from the read-only execute's
- * `packageAnswered`. Studio's own failures on a package's record, a defect of Studio's among them, are answered in
- * Studio's words through the scrub, with no notice naming the package (`studioFailure`). A failure that settled at or
- * after the call's deadline is the timeout, a package's open failure among them.
+ * `packageAnswered`; its execution profile refusal at the open reads in the tool's sentence as a legacy provider's
+ * does, its words behind the notice only where that grant gives them (`sessionOpenFailure`). Studio's own failures on
+ * a package's record, a defect of Studio's among them, are answered in Studio's words through the scrub, with no
+ * notice naming the package (`studioFailure`). A failure that settled at or after the call's deadline is the timeout,
+ * a package's open failure among them.
  *
  * A result's warnings stay off the answer, except on an arm whose facet says an answer must carry them: there they are
  * its `notes`, in the order the result holds them, which on a package's engine are its own words through core's scrub
@@ -270,12 +272,18 @@ const DATABASE_REFUSED_LEAD = "The database could not be opened: ";
 const OFFSET_REFUSED_LEAD = "The offset was refused before the statement was sent: ";
 
 /**
- * A profile refusal, at the open or by the statement call: Studio's own (`isStudioRefusal`) in the tool's sentence,
- * scrubbed; a provider's behind a notice naming it, in the same sentence.
+ * A profile refusal, at the open or by the statement call, in the tool's sentence: where `wordsBy` is Studio, as for
+ * Studio's own refusal (`isStudioRefusal`) or a provider package's refused open whose row grants it no words of its
+ * own, its message scrubbed with no notice; where it is the provider, behind a notice naming it.
  */
-function profileRefusal(call: StatementCall, error: ExecutionProfileError, scrub: ProviderTextScrub): Answer {
+function profileRefusal(
+  call: StatementCall,
+  error: ExecutionProfileError,
+  scrub: ProviderTextScrub,
+  wordsBy: "studio" | "provider",
+): Answer {
   const { arm } = call;
-  if (isStudioRefusal(error)) {
+  if (wordsBy === "studio") {
     return [
       ownWordsFailure(profileRefusalText(scrubProviderText(scrub, error.message), arm.engines, arm.tool), error, scrub),
       "mcp_execution_failed",
@@ -444,7 +452,7 @@ function acquisitionFailure(
   scrub: ProviderTextScrub,
 ): Answer {
   return failed.error instanceof ExecutionProfileError
-    ? profileRefusal(call, failed.error, scrub)
+    ? profileRefusal(call, failed.error, scrub, isStudioRefusal(failed.error) ? "studio" : "provider")
     : failureAnswer(call, failed, deadline, record, scrub);
 }
 
@@ -489,8 +497,10 @@ async function callDatabase(
  * A failed open of a provider package's read-only statement session: one that settled at or after the deadline, and
  * any failure that is not the package's, the opener's refusals among them, as a failed acquisition is, so the first is
  * the timeout and the second Studio's own, as `studioFailureAnswer` answers it; a failure the package's open raised
- * before the deadline answered by its record (`packageFailureAnswer`, which logs it once) and given the notice its row
- * grants (`packageWordsAnswer`).
+ * before the deadline answered by its record (`packageFailureAnswer`, which logs it once). A refused execution profile
+ * is then answered in the tool's sentence, as a legacy provider's refusal at its open is (`profileRefusal`): the
+ * package's words behind the notice naming it where its row grants them, and Studio's sentence naming the deny code
+ * where it does not. Any other failure is given the notice its row grants (`packageWordsAnswer`).
  */
 function sessionOpenFailure(
   call: StatementCall,
@@ -508,6 +518,8 @@ function sessionOpenFailure(
       scrub,
     );
   const answered = packageFailureAnswer(call.engine, "open", failed.error, scrub, MCP_ROUTE);
+  if (answered instanceof ExecutionProfileError)
+    return profileRefusal(call, answered, scrub, call.engine.grants.ownWords === "scrubbed" ? "provider" : "studio");
   return [packageWordsAnswer(call.engine, answered, scrub, call.author), "mcp_execution_failed"];
 }
 

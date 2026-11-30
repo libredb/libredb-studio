@@ -49,7 +49,7 @@
  * the same scrub (`packageWarnings`).
  */
 import { type CallRefusal, type CallRefusalRule, callRefusalSentence, type Warning } from "@libredb/provider-sdk/calls";
-import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 import { type ErrorRecordCode, errorCode, type PackageErrorKind, packageErrorKind } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -211,13 +211,16 @@ function packageErrorSentence(call: string, code: ErrorRecordCode): string {
  * and this answers it as the class a legacy provider would have raised. A switch over every kind, so a kind added to
  * `PROVIDER_ERROR_KINDS` fails typecheck here. `notSent` is the record's claim, which only `transaction-lost` reads, as
  * `beforeSend`: `refused-before-send` is not-sent by its class, and the SDK and `packageErrorKind` refuse the claim on
- * every other kind. `execution-profile` takes `PROFILE_UNSUPPORTED_BY_PROVIDER`, the deny code Studio answers for any
- * package that cannot serve a statement profile, since the record carries no deny code. The provider is left
- * undefined, as on every answer of a package's failure.
+ * every other kind. `execution-profile` takes `reasonCode`, the deny code the record states (one of the SDK's
+ * `PROVIDER_PROFILE_DENY_CODES`, each one of Studio's own codes, so the agent run's reason and repair sentence follow it
+ * as they follow a legacy provider's), and `PROFILE_UNSUPPORTED_BY_PROVIDER`, the code Studio answers for a package
+ * that cannot serve a statement profile, where it states none. The provider is left undefined, as on every answer of a
+ * package's failure.
  */
 function kindErrorBuilder(
   kind: ProviderErrorKind,
   notSent: boolean,
+  reasonCode: ProviderProfileDenyCode | undefined,
 ): (message: string) => DatabaseError | ExecutionProfileError {
   switch (kind) {
     case "database":
@@ -256,7 +259,7 @@ function kindErrorBuilder(
     case "cancelled":
       return (message) => new QueryCancelledError(message);
     case "execution-profile":
-      return (message) => new ExecutionProfileError(message, "PROFILE_UNSUPPORTED_BY_PROVIDER");
+      return (message) => new ExecutionProfileError(message, reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER");
   }
 }
 
@@ -276,7 +279,7 @@ function raisedKindAnswer(
   granted: boolean,
   scrub: ProviderTextScrub,
 ): DatabaseError | ExecutionProfileError {
-  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent");
+  const build = kindErrorBuilder(raised.kind, raised.outcome === "not-sent", raised.reasonCode);
   const answer = build(
     granted ? scrubProviderText(scrub, error.message) : packageErrorSentence(call, errorCode(build(""))),
   );

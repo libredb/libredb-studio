@@ -41,7 +41,9 @@ import {
   PROVIDER_ERROR_KEY,
   PROVIDER_ERROR_KINDS,
   PROVIDER_NOT_SENT_KINDS,
+  PROVIDER_PROFILE_DENY_CODES,
   type ProviderErrorKind,
+  type ProviderProfileDenyCode,
   SESSION_STATES,
   SQLSTATE_PATTERN,
 } from "@libredb/provider-sdk/errors";
@@ -258,10 +260,13 @@ export type PackageErrorKind =
       readonly outcome?: "not-sent";
       readonly engineCode?: string;
       readonly sqlState?: string;
+      readonly reasonCode?: ProviderProfileDenyCode;
     }
   | { readonly kind: "internal" };
 
-const PACKAGE_RECORD_MEMBERS: ReadonlySet<PropertyKey> = new Set(["kind", "outcome", "engineCode", "sqlState"]);
+const PACKAGE_RECORD_KEYS = ["kind", "outcome", "engineCode", "sqlState", "reasonCode"] as const;
+
+const PACKAGE_RECORD_MEMBERS: ReadonlySet<PropertyKey> = new Set(PACKAGE_RECORD_KEYS);
 
 const INTERNAL: PackageErrorKind = Object.freeze({ kind: "internal" });
 
@@ -275,11 +280,12 @@ function ownData(object: object, key: PropertyKey): { readonly value: unknown } 
  * The kind a provider package's thrown value raises as data (docs/providers/CONTRACT.md, clause E-9): the record the
  * SDK's `providerError` put under `PROVIDER_ERROR_KEY`, read from own data properties only, so no getter of the package
  * runs. The value must be an `Error`, the brand an own data property, and the record a plain object whose own keys,
- * symbols included, are among `kind`, `outcome`, `engineCode` and `sqlState`, each an own data property: `kind` one of
- * `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of `PROVIDER_NOT_SENT_KINDS`, the engine code and
- * the SQLSTATE matching their patterns. Anything else is `internal`, the reading of any value a package throws that is
- * no such record. The record need not be frozen, since it is read once here; a value whose reading throws, such as a
- * revoked proxy, throws here as it does in `errorKind`.
+ * symbols included, are among `kind`, `outcome`, `engineCode`, `sqlState` and `reasonCode`, each an own data property:
+ * `kind` one of `PROVIDER_ERROR_KINDS`, `outcome` absent or `not-sent` on a kind of `PROVIDER_NOT_SENT_KINDS`, the
+ * engine code and the SQLSTATE matching their patterns, and `reasonCode` absent or one of `PROVIDER_PROFILE_DENY_CODES`
+ * on kind `execution-profile`, so a deny code the SDK would refuse is never passed through. Anything else is
+ * `internal`, the reading of any value a package throws that is no such record. The record need not be frozen, since it
+ * is read once here; a value whose reading throws, such as a revoked proxy, throws here as it does in `errorKind`.
  */
 export function packageErrorKind(error: unknown): PackageErrorKind {
   if (!(error instanceof Error)) return INTERNAL;
@@ -289,21 +295,25 @@ export function packageErrorKind(error: unknown): PackageErrorKind {
   const prototype = Object.getPrototypeOf(record);
   if (prototype !== Object.prototype && prototype !== null) return INTERNAL;
   if (Reflect.ownKeys(record).some((key) => !PACKAGE_RECORD_MEMBERS.has(key))) return INTERNAL;
-  const members = ["kind", "outcome", "engineCode", "sqlState"].map((key) =>
+  const members = PACKAGE_RECORD_KEYS.map((key) =>
     Object.hasOwn(record, key) ? ownData(record, key) : { value: undefined },
   );
   if (members.some((member) => member === undefined)) return INTERNAL;
-  const [kind, outcome, engineCode, sqlState] = members.map((member) => member?.value);
+  const [kind, outcome, engineCode, sqlState, reasonCode] = members.map((member) => member?.value);
   if (!isOneOf(PROVIDER_ERROR_KINDS, kind)) return INTERNAL;
   if (outcome !== undefined && !(outcome === "not-sent" && isOneOf(PROVIDER_NOT_SENT_KINDS, kind))) return INTERNAL;
   if (engineCode !== undefined && !(typeof engineCode === "string" && ENGINE_CODE_PATTERN.test(engineCode))) {
     return INTERNAL;
   }
   if (sqlState !== undefined && !(typeof sqlState === "string" && SQLSTATE_PATTERN.test(sqlState))) return INTERNAL;
+  if (reasonCode !== undefined && !(kind === "execution-profile" && isOneOf(PROVIDER_PROFILE_DENY_CODES, reasonCode))) {
+    return INTERNAL;
+  }
   return {
     kind,
     ...(outcome === undefined ? {} : { outcome: "not-sent" as const }),
     ...(engineCode === undefined ? {} : { engineCode: engineCode as string }),
     ...(sqlState === undefined ? {} : { sqlState: sqlState as string }),
+    ...(reasonCode === undefined ? {} : { reasonCode: reasonCode as ProviderProfileDenyCode }),
   };
 }

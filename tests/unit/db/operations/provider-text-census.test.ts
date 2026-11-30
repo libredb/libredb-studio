@@ -528,6 +528,7 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   // words (`providerSentence`, `packageFailureAnswer` in src/lib/api/package-errors.ts, each through core's scrub).
   [mcp("tools", "inspect-schema.ts"), "inspectTable", "providerSentence"],
   [mcp("tools", "inspect-schema.ts"), "packageAnswer", "packageFailureAnswer"],
+  [mcp("tools", "inspect-schema.ts"), "packageAnswer", "providerTextError"],
   [dbRoute("query"), "POST", "connectionTextScrub"],
   [dbRoute("multi-query"), "POST", "connectionTextScrub"],
   [dbRoute("multi-query"), "runStatement", "withScrubbedWarnings"],
