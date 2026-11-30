@@ -85,6 +85,8 @@ export interface HranaServer {
    * the server closes, as a server running a long statement does.
    */
   hang: (sql: string) => boolean;
+  /** How long the server waits before it answers a request, in milliseconds: 0 unless a case sets it. */
+  delayMs: number;
   readonly received: Received[];
   /** Every statement of every pipeline received, in order. */
   statements(): SentStatement[];
@@ -126,15 +128,17 @@ export async function startHranaServer(
   host = "127.0.0.1",
 ): Promise<HranaServer> {
   const received: Received[] = [];
-  const state: { answer: Answer; version: HttpAnswer["http"]; hang: (sql: string) => boolean } = {
+  const state: { answer: Answer; version: HttpAnswer["http"]; hang: (sql: string) => boolean; delayMs: number } = {
     answer,
     version: { status: 200, body: "sqld 0.24.33 (f8fb14f3 2026-08-11)" },
     hang: () => false,
+    delayMs: 0,
   };
   const listener: RequestListener = (request, response) => {
-    void readBody(request).then((body) => {
+    void readBody(request).then(async (body) => {
       const path = request.url ?? "";
       received.push({ path, authorization: request.headers.authorization ?? null, body });
+      if (state.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
       if (path === "/version") {
         send(response, state.version.status, state.version.body, state.version.headers);
         return;
@@ -175,6 +179,12 @@ export async function startHranaServer(
     },
     set hang(next: (sql: string) => boolean) {
       state.hang = next;
+    },
+    get delayMs() {
+      return state.delayMs;
+    },
+    set delayMs(next: number) {
+      state.delayMs = next;
     },
     received,
     statements: () =>

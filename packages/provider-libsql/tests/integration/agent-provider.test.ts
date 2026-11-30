@@ -274,6 +274,32 @@ describe("LibSQLProvider agent read-only profile", () => {
     expect(requests.map((request) => request.type)).toEqual(["execute", "close"]);
   });
 
+  test("falls back to the measured time when the engine reports under a millisecond, and omits no declared type", async () => {
+    // The engine measured 0.02 ms, which rounds to no time at all; the server takes 25 ms to answer, which the call
+    // measures instead.
+    server.answer = (sql) =>
+      WRITE.test(sql)
+        ? http(403, FORBIDDEN)
+        : result(
+            [
+              ["id", "INTEGER"],
+              ["note", null],
+            ],
+            [[int(1), text("a")]],
+            { query_duration_ms: 0.02 },
+          );
+    const { provider, handle } = await opened(server.port, agentOpening());
+    server.delayMs = 25;
+    try {
+      const answer = await readOnly(provider, handle, "SELECT id, note FROM t");
+
+      expect(answer.executionTimeMs).toBeGreaterThanOrEqual(20);
+      expect(answer.results[0]?.columns).toEqual([{ name: "id", type: "INTEGER" }, { name: "note" }]);
+    } finally {
+      server.delayMs = 0;
+    }
+  });
+
   test("a write the server refuses for the token is a statement refusal carrying the server's words", async () => {
     const { provider, handle } = await opened(server.port, agentOpening());
 
