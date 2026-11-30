@@ -928,6 +928,51 @@
       "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 read only the execution context's fields for Sparkplug B, so a class instance as the context was accepted.",
       "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
       "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "libsql/proxyEnvironment",
+      "engine": "libsql",
+      "surface": "proxyEnvironment",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 sent each request through the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names (measured on Bun 1.4.4: POST http://probe.invalid:8080/v2/pipeline reached the listener), and one under Node 26.13.1, the runtime Studio ships, did only with NODE_USE_ENV_PROXY=1 (a POST in absolute form for plain HTTP, a CONNECT for TLS on 443); Node as shipped, without it, sent nothing to the proxy.",
+      "now": "The package dials every request itself through the SDK's request on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent, as core's Node transport never does: the destination is the connection's host, checked by the egress decision, not a proxy's."
+    },
+    {
+      "id": "libsql/governance",
+      "engine": "libsql",
+      "surface": "governance",
+      "openedBy": "#2819",
+      "legacy": "The row admission in src/lib/governance/admission.ts@e840ad020 admitted a governed libSQL connection, and GOVERNANCE_ALLOWED_ENGINES could name libsql (src/lib/governance/preflight.ts@e840ad020).",
+      "now": "Governance mode admits no provider package engine: a governed libSQL row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names libsql does not start, refused in the sentence No provider for the connection type \"libsql\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then libSQL leaves governance mode, as Kafka, MQTT and Sparkplug B did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "libsql/editorAnswerBound",
+      "engine": "libsql",
+      "surface": "editorAnswerBound",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport.send in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 read an editor statement's answer whole, with no bound below the runtime's memory.",
+      "now": "An editor answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's hrana-transport.ts); past it the read stops and the statement fails as a connection failure, libSQL answered more than 268435456 bytes.",
+      "why": "The package reads every answer through the SDK's request, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "libsql/byteBudgetWording",
+      "engine": "libsql",
+      "surface": "byteBudgetWording",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider's agentReadFailure in src/lib/db/providers/sql/libsql/index.ts@e840ad020 refused an agent or MCP read past the wire cap with the bytes it had read: Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names the wire cap, not the bytes read: Read-only execution exceeded the byte budget: <cap> bytes > <budget> allowed; the server's answer passed that many bytes and was not read further. Its kind, a byte budget refusal, is unchanged.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds; the wording is the one core's Couchbase provider uses for the same stop."
+    },
+    {
+      "id": "libsql/timeBudgetWording",
+      "engine": "libsql",
+      "surface": "timeBudgetWording",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider's agentReadFailure in src/lib/db/providers/sql/libsql/index.ts@e840ad020 refused an agent or MCP read that did not answer in time with the budget's statement time: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
+      "now": "The refusal names the time the call was given, from its start to its deadline: Read-only execution exceeded the time budget: no answer within <ms>ms. Its kind, a time budget refusal, is unchanged.",
+      "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own."
     }
   ]
 }
