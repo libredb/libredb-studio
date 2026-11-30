@@ -130,7 +130,8 @@ A session opened under a read-only policy is an agent-mode session, whether it i
 Its open is a handshake that subscribes to nothing: CONNECT and DISCONNECT, proving the broker answers and accepts the connection.
 It answers a refinement that offers no `objects.source` and no `monitoring.panel`, so Studio refuses each before any call.
 Its tree stays offered and answers no container and no object, since every level of the tree is an id; describing an object is refused with the reason.
-Its top-level listing carries the reason as `needsConfiguration`, so the agent's grounding says nothing was listed rather than that the plant holds nothing.
+Its object model states an agent walk scope of `none`, so an agent or plan run opens no session to ground.
+The run is told Studio's sentence that the engine withholds its inventory from agent mode, then, in agent mode, sparkplugread's ungrounded text, which says how a read names a group, edge node or device.
 Health and a statement sent without the read-only execute answer their reasons, never a figure.
 
 On a session opened to be sent statements, Studio sends every statement as a read-only execute, one JSON object of the manifest's `statementLanguageData` (`sparkplugread`):

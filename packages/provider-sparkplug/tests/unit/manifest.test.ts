@@ -69,6 +69,15 @@ describe("the manifest", () => {
     expect(objects.keyScan).toBeUndefined();
   });
 
+  test("the manifest states an agent walk scope of none, since every read-only session answers no container and no object", () => {
+    const objects = engine.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    expect(objects.agentWalkScope).toEqual({ mode: "none", alsoWalk: [], whenNoDefault: null });
+    expect(objects.schemaDiffScope).toBeNull();
+    // The tree lists both kinds, so there is an inventory to withhold.
+    expect(objects.objectKinds.map((kind) => kind.enumeratedBy)).toEqual([null, null]);
+  });
+
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");

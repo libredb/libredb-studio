@@ -175,7 +175,7 @@
         "containersNameKinds": false,
         "tablesNeedContainer": false,
         "tablesAreDerivedGroupings": false,
-        "agentWalkScope": null,
+        "agentWalkScope": { "mode": "none", "alsoWalk": [], "whenNoDefault": null },
         "schemaDiffScope": null,
         "maskedNameKinds": []
       },
