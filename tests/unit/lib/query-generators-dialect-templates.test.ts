@@ -1,7 +1,8 @@
 /**
  * A query dialect's tree click and Generate Query requests stated as data (docs/providers/CONTRACT.md, clause M-50):
- * a row's `generators` is a pair of request templates, and Studio writes each as one JSON object whose first member
- * holds the object's name and whose other members are the template's constants, in their order.
+ * a row's `generators` is a pair of request templates, and Studio writes each as one JSON object holding the object's
+ * name where the template names an object member, then the members it fills from the path's segments, then the
+ * template's constants, in their order.
  *
  * The committed templates replaced generator functions a provider directory held. Their answers for every path the
  * generator tests used were captured from those functions before they were deleted, into
@@ -108,6 +109,37 @@ describe("a dialect's request templates", () => {
     expect(() => writtenRequest(EVERY_KIND, [])).toThrow(
       "Cannot generate a query: the object address has no segments.",
     );
+  });
+
+  test("a segment member is written where its segment is present and not empty, and left out otherwise", () => {
+    const segmented: RequestTemplate = {
+      objectMember: null,
+      segments: [
+        { name: "a", segment: 0 },
+        { name: "b", segment: 1 },
+        { name: "c", segment: 2 },
+      ],
+      members: [{ name: "limit", value: 50 }],
+    };
+    const written = (template: RequestTemplate, at: readonly string[]) => JSON.parse(writtenRequest(template, at));
+
+    expect(writtenRequest(segmented, ["x"])).toBe(JSON.stringify({ a: "x", limit: 50 }, null, 2));
+    expect(written(segmented, ["x", "", "z"])).toEqual({ a: "x", c: "z", limit: 50 });
+    expect(Object.keys(written(segmented, ["x", "", "z"]))).toEqual(["a", "c", "limit"]);
+    expect(Object.keys(written(segmented, ["x", "y", "z", "w"]))).toEqual(["a", "b", "c", "limit"]);
+    expect(written(segmented, ["x", "y", "z", "w"])).toEqual({ a: "x", b: "y", c: "z", limit: 50 });
+    expect(written(segmented, [""])).toEqual({ limit: 50 });
+    expect(written(segmented, [])).toEqual({ limit: 50 });
+    for (const segment of SEGMENTS) {
+      expect(written(segmented, ["g", segment])).toEqual({ a: "g", b: segment, limit: 50 });
+      expect(Object.keys(written(segmented, ["g", segment]))).toEqual(["a", "b", "limit"]);
+    }
+    // With an object member, the request holds the object member, then the segments, then the constants.
+    const named: RequestTemplate = { ...segmented, objectMember: "stream" };
+    expect(Object.keys(written(named, ["x", "y", "z"]))).toEqual(["stream", "a", "b", "c", "limit"]);
+    expect(written(named, ["x", "y", "z"])).toEqual({ stream: "z", a: "x", b: "y", c: "z", limit: 50 });
+    expect(() => writtenRequest(named, [])).toThrow("Cannot generate a query: the object address has no segments.");
+    expect(writtenRequest({ objectMember: null, segments: segmented.segments, members: [] }, [])).toBe("{}");
   });
 
   test("a template row writes its table form for a tree click and its select form for Generate Query, and nothing else", () => {
