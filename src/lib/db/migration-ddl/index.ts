@@ -584,6 +584,44 @@ export const MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlSpec>> 
 );
 
 /**
+ * What `migrationDdlOf` reads of an engine: its id and its catalog entry's migration DDL, each function as its name and
+ * each declined change as its line, null where it states none. A served engine of the browser's catalog
+ * (`ClientEngine`, src/lib/catalog/client-catalog.ts) is one.
+ */
+export interface MigrationDdlEngine {
+  readonly id: string;
+  readonly client: { readonly migrationDdl: MigrationDdlEntry | null };
+}
+
+/**
+ * Each entry's composed migration DDL row, keyed by the frozen migration DDL object its catalog entry holds and then by
+ * the engine's id, so an engine's row is composed once per entry, and a later catalog holding another entry for the
+ * same id never reads a row composed from earlier names.
+ */
+const COMPOSED_MIGRATION_DDL = new WeakMap<object, Map<string, MigrationDdlSpec>>();
+
+/**
+ * `engine`'s migration DDL row: null where its catalog entry states none, and otherwise its row composed by
+ * `composeMigrationDdl` from its entry under its id and Studio's migration DDL function table, once per entry. A
+ * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names only Studio's shared functions or
+ * states declined changes (docs/providers/CONTRACT.md, clause S-19), so it composes with no package code.
+ *
+ * @throws {Error} `composeMigrationDdl`'s sentence naming the engine and the name, for a name Studio holds no function
+ * for under the engine's id: a host defect, since the manifest validator refuses it first.
+ */
+export function migrationDdlOf(engine: MigrationDdlEngine): MigrationDdlSpec | null {
+  const entry = engine.client.migrationDdl;
+  if (entry === null) return null;
+  const composed = COMPOSED_MIGRATION_DDL.get(entry) ?? new Map<string, MigrationDdlSpec>();
+  const known = composed.get(engine.id);
+  if (known !== undefined) return known;
+  const row = composeMigrationDdl(engine.id, entry, MIGRATION_DDL_FUNCTIONS);
+  composed.set(engine.id, row);
+  COMPOSED_MIGRATION_DDL.set(entry, composed);
+  return row;
+}
+
+/**
  * The spec for a connection's type: `undefined` (no connection) gives the no-connection spec, and a type id its row,
  * read through `typeIdRow`, so any other value is refused by name and `"constructor"` is never read as a row.
  *
