@@ -298,7 +298,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateEditorSession: {
     "src/lib/api/editor-provider.ts":
-      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
+      "editorTarget, editorMonitoringTarget, editorConsoleTarget, editorSourceTarget and editorMaintenanceOpening open for the connection their caller hands them, and every caller, POST /api/db/query, POST /api/db/multi-query, POST /api/db/transaction, POST /api/db/profile, handleObjectRequest, a route listed under editorMonitoringTarget or editorConsoleTarget or the maintenance route helper listed under editorMaintenanceOpening here, resolved it through resolveServedConnection first",
     "src/lib/provider-host/session-backed-provider.ts": `${LIBRARY_SESSION_BACKED_PROVIDER}; its cached provider acquires the factory's cached session of that connection`,
   },
   openEngineOnce: {
@@ -321,10 +321,10 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   editorProvider: {
     "src/app/api/agent/runs/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
-    "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },
   editorTarget: {
     "src/app/api/db/multi-query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
+    "src/app/api/db/profile/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/query/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
     "src/app/api/db/transaction/route.ts": BUILDS_WHAT_THE_SERVED_ROUTE_RESOLVED,
   },

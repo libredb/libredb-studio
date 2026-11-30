@@ -17,6 +17,7 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { editorEntryOf } from "../../helpers/editor-session-entry";
 import { withRecordingHostCore } from "../../helpers/recording-host-core";
 
 // The route reads every statement through the host core, so the file installs one, as the server's composition root
@@ -125,7 +126,10 @@ mock.module("@/lib/seed/resolve-connection", () => {
 
 // ─── Mock @/lib/db/factory BEFORE importing the route ───────────────────────
 mock.module("@/lib/db/factory", () => ({
-  getOrCreateProvider: typedStandIn,
+  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens the editor's session.
+  getOrCreateProvider: mock(async () => {
+    throw new Error("getOrCreateProvider is not read by this route");
+  }),
   createDatabaseProvider: mock(async () => mockSQLProvider),
   // The barrel `@/lib/db` re-exports it from this module, and the route loads the barrel; never called here.
   readProviderDeclarations: mock(async () => {
@@ -137,10 +141,11 @@ mock.module("@/lib/db/factory", () => ({
   getOrCreateMetadataProvider: mock(async () => {
     throw new Error("getOrCreateMetadataProvider is not read by this route");
   }),
-  // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route opens no editor session.
-  getOrCreateEditorSession: mock(async () => {
-    throw new Error("getOrCreateEditorSession is not read by this route");
-  }),
+  // The editor's session the route opens: a legacy record's entry over the test's stand-in, which is handed the open's
+  // arguments at the positions `getOrCreateProvider` takes them, so a case reads the open's wait where it always did.
+  getOrCreateEditorSession: mock(async (connection: unknown, _engine: unknown, execution: unknown, wait: unknown) =>
+    editorEntryOf(await typedStandIn(connection, {}, execution, wait)),
+  ),
   // src/lib/api/editor-provider.ts imports it, and the route loads that module; this route reads no object tree.
   getOrCreateMetadataSession: mock(async () => {
     throw new Error("getOrCreateMetadataSession is not read by this route");

@@ -122,9 +122,9 @@ const PROVIDER_BUILDERS = [
 ];
 
 /**
- * In a route, `handleObjectRequest` builds too: it is the shared body of the object routes. So do
- * `editorProvider`, which every editor route but the query, multi-query and transaction routes opens its provider
- * through (#1530), `editorTarget`, which the query, multi-query and transaction routes open every engine through,
+ * In a route, `handleObjectRequest` builds too: it is the shared body of the object routes. So do `editorProvider`,
+ * which every editor route but the query, multi-query, transaction and profile routes opens its provider through
+ * (#1530), `editorTarget`, which the query, multi-query, transaction and profile routes open every engine through,
  * `metadataMonitoringTarget` and `editorMonitoringTarget`, which the monitoring, health and fleet health routes open
  * every engine's metadata session through and the pool statistics route its editor session, `editorConsoleTarget`,
  * which the cancel route opens every engine's editor session through, `handleMaintenanceRequest`, the shared path the

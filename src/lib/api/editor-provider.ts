@@ -50,7 +50,8 @@ import type { DatabaseConnection } from "@/lib/types";
  *
  * The one place a route decides this, so no route opens a provider under another posture or skips
  * the catalog check; `editorTarget` below opens the same way for any record the server serves, and is how
- * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` open every engine, as
+ * `POST /api/db/query`, `POST /api/db/multi-query`, `POST /api/db/transaction` and `POST /api/db/profile` open every
+ * engine, as
  * `metadataTreeTarget` decides the object tree's session of any record, `editorSourceTarget` the object source read's,
  * `metadataMonitoringTarget` and `editorMonitoringTarget` the monitoring reads' sessions of any record, and
  * `editorMaintenanceOpening` and `metadataMaintenanceOpening` the maintenance requests' sessions of any record, the
@@ -81,12 +82,14 @@ export async function editorProvider(
  * it: its declared environment, each call counted on the entry, and the connection's own statement timeout. `wait` is
  * the request's own wait for the open (`openWithinBudget` in src/lib/api/editor-query.ts), handed to the factory as it
  * is.
- * `POST /api/db/query`, `POST /api/db/multi-query` and `POST /api/db/transaction` open every engine through it.
+ * `POST /api/db/query`, `POST /api/db/multi-query`, `POST /api/db/transaction` and `POST /api/db/profile` open every
+ * engine through it.
  *
  * @throws {HostDefectError} Studio's own defect, when a provider package's session is handed a catalog: the query,
- *   multi-query and transaction routes refuse a catalog for an engine whose record offers none before any open. Its one
- *   refusal is the request's `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in
- *   src/lib/api/package-errors.ts), so the route answers it as Studio's own internal error, never as the package's.
+ *   multi-query, transaction and profile routes refuse a catalog for an engine whose record offers none before any
+ *   open. Its one refusal is the request's `catalog` field not honoured, a rule whose author is Studio
+ *   (`isStudioFailure` in src/lib/api/package-errors.ts), so the route answers it as Studio's own internal error, never
+ *   as the package's.
  */
 export async function editorTarget(
   session: { role: string; idpSubject?: string },
@@ -105,10 +108,11 @@ export async function editorTarget(
 /**
  * Refuses `catalog` handed with a provider package's session, which serves no catalog session, as Studio's own defect:
  * every caller refuses a catalog for an engine whose record offers none before any open (`assertCatalogOffered`, which
- * `assertEditorFieldsOffered` reads on the query, multi-query and transaction routes), so a catalog reaches a package's
- * session only through a record that offers one, which no package's record does. Its one refusal is the request's
- * `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in src/lib/api/package-errors.ts), so
- * a route answers it as Studio's own internal error, never as the package's, and never ignores the catalog.
+ * `assertEditorFieldsOffered` reads on the query, multi-query, transaction and profile routes), so a catalog reaches a
+ * package's session only through a record that offers one, which no package's record does. Its one refusal is the
+ * request's `catalog` field not honoured, a rule whose author is Studio (`isStudioFailure` in
+ * src/lib/api/package-errors.ts), so a route answers it as Studio's own internal error, never as the package's, and
+ * never ignores the catalog.
  *
  * @throws {HostDefectError} When `catalog` is named.
  */
@@ -293,8 +297,10 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * caller reads `explain` and `database`, and a `catalog` is read here first where the record does not offer catalogs,
  * so a malformed one answers its 400 before any field is refused; where the record offers them it is not read here,
  * and keeps its answer where the route reads it. A legacy record offers the editor statement and all four fields, so it
- * is refused nothing. Every editor execute path reads it, the query, multi-query and transaction routes and the VS Code
- * backend's query run, so each refuses an engine whose record offers no editor statement alike (clause C-107).
+ * is refused nothing. Every editor execute path reads it, the query, multi-query, transaction and profile routes and
+ * the VS Code backend's query run, so each refuses an engine whose record offers no editor statement alike (clause
+ * C-107); the profile route reads it after the record's column profile offer, asking no plan, database or unbounded
+ * page.
  *
  * @throws {DatabaseConfigError} For a malformed `catalog`, on an engine whose record offers editor statements and no
  *   catalogs.

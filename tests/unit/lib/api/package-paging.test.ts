@@ -11,7 +11,9 @@
  * table, any other statement answers every row it holds.
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
+  type CallContext,
   type Column,
   type ExecuteAnswer,
   type ExecuteRequest,
@@ -20,12 +22,13 @@ import {
   rowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
-import { runEditorQuery } from "@/lib/api/editor-query";
+import { EXECUTE_SLACK_MS, runEditorQuery } from "@/lib/api/editor-query";
+import { openProfileReads } from "@/lib/api/profile-reads";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import { errorOutcome } from "@/lib/db/error-record";
-import { StudioOffsetRefusal } from "@/lib/db/errors";
+import { StudioOffsetRefusal, StudioTimeoutRefusal } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import type { QueryPrepareOptions } from "@/lib/db/types";
@@ -396,5 +399,106 @@ describe("a statement Studio composed on a package engine", () => {
       expect((refused as Error).message).toContain("Studio did not write a page into this statement");
       expect(fake.requests).toHaveLength(0);
     }
+  });
+});
+
+describe("the data profile's reads on a package engine", () => {
+  /** A planted engine whose record states no paging, its session sent the caller's page for an unmarked read. */
+  const UNPAGED = plantedSqlEngine().record;
+  /** The connection's statement timeout plus the host's slack: a read's deadline from its start. */
+  const DEADLINE_MS = (connection.queryTimeout as number) + EXECUTE_SLACK_MS;
+
+  /** What each execute of `fake` was handed: the entry's running count while it ran, and its context's environment. */
+  function seenBy(fake: FakeEngine): { running: number; env: unknown }[] {
+    const seen: { running: number; env: unknown }[] = [];
+    const execute = fake.session.execute.bind(fake.session);
+    Object.assign(fake.session, {
+      execute: (request: ExecuteRequest, ctx: CallContext) => {
+        seen.push({ running: fake.entry.running, env: ctx.env });
+        return execute(request, ctx);
+      },
+    });
+    return seen;
+  }
+
+  /** The profile's reads on `fake`'s console target, each failure answered by `answer`, the deadline read off `now`. */
+  function readsOn(fake: FakeEngine, answer: (error: unknown) => unknown = (error) => error, now?: () => number) {
+    const target = entryConsoleTarget(fake.entry, connection);
+    return openProfileReads(target, { caller: new AbortController().signal, route: ROUTE, scrub, answer }, now);
+  }
+
+  test("a package's composed read is sent exactly as composed, every row as its page, on the entry's own session with its declared environment, and counted on the entry while it runs", async () => {
+    const count = "SELECT COUNT(*) AS total FROM t";
+    for (const engine of [HOST_PAGED, UNPAGED]) {
+      const fake = fakeEngine(engine, 600);
+      const seen = seenBy(fake);
+      // oxlint-disable-next-line no-await-in-loop -- each engine's read is answered before the next one runs.
+      const result = await readsOn(fake).composed(count);
+      expect(fake.requests).toEqual([{ statement: count, page: { unlimited: true } }]);
+      expect(Reflect.ownKeys(fake.requests[0] ?? {}).sort()).toEqual(["page", "statement"]);
+      expect(seen).toEqual([{ running: 1, env: (fake.entry.opened as { env: unknown }).env }]);
+      expect(fake.entry.running).toBe(0);
+      // Every row the session answered, each cell in a legacy provider's row form.
+      expect(result.rows).toHaveLength(600);
+      expect(result.rows[599]).toEqual({ n: "599" });
+    }
+  });
+
+  test("a package's sample is its statement asked a page of five: the bound Studio wrote where its record states paging, the session's page where it states none, and at most five rows answered", async () => {
+    const statement = "SELECT n FROM t";
+    const written = fakeEngine(HOST_PAGED, 1000);
+    const writtenRows = await readsOn(written).sample(statement, 5);
+    expect(written.requests).toEqual([{ statement: "SELECT n FROM t LIMIT 6", page: { unlimited: true } }]);
+    expect(writtenRows).toEqual([0, 1, 2, 3, 4].map((n) => ({ n: String(n) })));
+
+    const sessionPaged = fakeEngine(UNPAGED, 1000);
+    const sessionRows = await readsOn(sessionPaged).sample(statement, 5);
+    expect(sessionPaged.requests).toEqual([{ statement, page: { limit: 6, offset: 0 } }]);
+    expect(sessionRows).toEqual([0, 1, 2, 3, 4].map((n) => ({ n: String(n) })));
+
+    // A table of fewer rows than the page answers every one of them.
+    const few = await readsOn(fakeEngine(UNPAGED, 3)).sample(statement, 5);
+    expect(few).toHaveLength(3);
+  });
+
+  test("a package's failed read is thrown as the request's answer of it, and a read its deadline stopped stays counted on its entry until the call it stopped waiting for has settled", async () => {
+    const raised = new Error(randomUUID());
+    const answered = new Error(randomUUID());
+    const handed: unknown[] = [];
+    const answer = (error: unknown): unknown => {
+      handed.push(error);
+      return error === raised ? answered : error;
+    };
+    const failing = fakeEngine(UNPAGED, 1, { fail: raised });
+    expect(await rejection(() => readsOn(failing, answer).composed("SELECT 1"))).toBe(answered);
+    expect(await rejection(() => readsOn(failing, answer).sample("SELECT n FROM t", 5))).toBe(answered);
+    expect(handed).toEqual([raised, raised]);
+    expect(failing.entry.running).toBe(0);
+
+    // A read whose deadline falls 30 ms out, settled by a plain await before any assertion.
+    const held = Promise.withResolvers<ExecuteAnswer>();
+    const reached = Promise.withResolvers<void>();
+    const holding = fakeEngine(UNPAGED, 1);
+    Object.assign(holding.session, {
+      execute: () => {
+        reached.resolve();
+        return held.promise;
+      },
+    });
+    handed.length = 0;
+    const stopped = await rejection(() =>
+      readsOn(holding, answer, () => Date.now() - DEADLINE_MS + 30).composed("SELECT 1"),
+    );
+    await reached.promise;
+    expect(stopped).toBeInstanceOf(StudioTimeoutRefusal);
+    expect(handed).toEqual([stopped]);
+    expect(holding.entry.running).toBe(1);
+    held.resolve({ results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 1, pageApplied: false });
+    await held.promise;
+    for (let turn = 0; turn < 20 && holding.entry.running !== 0; turn += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one turn of the event loop at a time, until the stop settled.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(holding.entry.running).toBe(0);
   });
 });

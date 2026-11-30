@@ -50,7 +50,11 @@ const AGENT_AND_MCP_SOURCES = [
 const STATISTICS_READ = "readStatisticsForGrounding";
 /** The legacy bridge's composed statement session, the plain query the statistics read reaches. */
 const COMPOSED_SESSION = "bridgedComposedStatements";
-/** The composed statement facade, the one opener of that session. */
+/**
+ * The composed statement facades' module: `runComposedStatement`, whose opener is one of the two readers of that
+ * session's builder, beside a legacy provider's console target's composed read, and `runComposedSessionStatement`, which
+ * sends a provider package engine's composed statement on its read-only metadata session instead.
+ */
 const COMPOSED_FACADE = join("src", "lib", "api", "composed-statement.ts");
 /** The session target module, the one module of the caller facades that builds a legacy provider's bridged session. */
 const SESSION_TARGET = join("src", "lib", "api", "session-target.ts");
@@ -456,9 +460,11 @@ function literalArguments(node: ts.Node, callee: string): string[][] {
   return found;
 }
 const AGENT_TOOLS = join("src", "lib", "agent", "tools.ts");
-/** The one function that opens the composed statement session, read by both composed facades. */
+/** The one function that opens the composed statement session for the statistics read's facade. */
 const COMPOSED_OPENER = "composedStatementOn";
-/** The data profile's read facade, the second reader of that opener. */
+/** A console target's composed read, which a legacy provider's target builds over the same session. */
+const TARGET_COMPOSED_READ = "composedRead";
+/** The data profile's read facade, the one caller of a console target's composed read. */
 const PROFILE_READS = join("src", "lib", "api", "profile-reads.ts");
 /** The data profile route, whose reads run through the profile's read facade. */
 const PROFILE_ROUTE = join("src", "app", "api", "db", "profile", "route.ts");
@@ -614,23 +620,34 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(bridged.some((read) => read.called && read.functions.includes("pagedReadOnlyStatement"))).toBe(true);
   });
 
-  test("only the agent's statistics read, under the operations profile, and the data profile's reads open a composed statement session", () => {
+  test("only the agent's statistics read, under the operations profile, and a legacy provider's console target, for the data profile's reads, open a composed statement session", () => {
     // The session sends its statement through the plain query, unprepared, so its callers are held here: one builder,
-    // read by one opener, read by two facades, each called by the one caller that composes its statements.
+    // read by the statistics read's one opener and by a legacy provider's console target's composed read, each called
+    // by the one caller that composes its statements.
     const sessions = callsOutsideProviders(COMPOSED_SESSION);
     expect(sessions.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${SESSION_TARGET} in ${COMPOSED_READ}`,
     ]);
     const reads = callsOutsideProviders(COMPOSED_READ);
-    expect(reads.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${COMPOSED_FACADE} in ${COMPOSED_OPENER}`,
-    ]);
-    // The profile's call is the `composed` read of the reads `openProfileReads` opens.
-    const opener = callsOutsideProviders(COMPOSED_OPENER);
-    expect(opener.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
-      [`${COMPOSED_FACADE} in runComposedStatement`, `${PROFILE_READS} in composed`].sort(),
+    expect(reads.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(
+      [`${COMPOSED_FACADE} in ${COMPOSED_OPENER}`, `${SESSION_TARGET} in ${TARGET_COMPOSED_READ}`].sort(),
     );
-    expect(firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), COMPOSED_OPENER)).toBeGreaterThan(-1);
+    const opener = callsOutsideProviders(COMPOSED_OPENER);
+    expect(opener.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${COMPOSED_FACADE} in runComposedStatement`,
+    ]);
+    // A console target's composed read is called by the profile's `composed` read alone, in the reads
+    // `openProfileReads` opens.
+    const targetReads = SOURCE_ROOTS.flatMap(sourceFiles)
+      .filter((file) => !file.startsWith(PROVIDER_CODE))
+      .map((file) => ({ file, text: readFileSync(join(ROOT, file), "utf8") }))
+      .filter(({ text }) => text.includes(TARGET_COMPOSED_READ))
+      .flatMap(({ file, text }) => memberReads(file, text, TARGET_COMPOSED_READ))
+      .filter((read) => read.called);
+    expect(targetReads.map(label)).toEqual([`${PROFILE_READS} in composed`]);
+    expect(
+      firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), `target.${TARGET_COMPOSED_READ}`),
+    ).toBeGreaterThan(-1);
     // The statistics read's call is in its legacy arm, which acquires its provider under the operations profile, and
     // which the audited invoke it hands its pipeline sends through.
     const facade = callsOutsideProviders("runComposedStatement");
@@ -639,8 +656,8 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     ]);
     expect(facade[0]?.names.has("AGENT_OPERATIONS_PROFILE")).toBe(true);
     expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendLegacyStatistics")).toBeGreaterThan(-1);
-    // The data profile's reads are opened by the profile route alone, on the provider it opened under the editor
-    // posture.
+    // The data profile's reads are opened by the profile route alone, on the console target it opened under the
+    // editor posture.
     const profile = callsOutsideProviders("openProfileReads");
     expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${PROFILE_ROUTE} in POST`]);
   }, 60_000);
@@ -674,6 +691,18 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(reached).toEqual([]);
     // The scan is not vacuous: the route reads its statements through the profile's reads.
     expect(firstCall(declaredFunction(PROFILE_ROUTE, "POST"), "openProfileReads")).toBeGreaterThan(-1);
+  });
+
+  test("the data profile route opens every engine's editor session through its console target, within the connect budget its record states", () => {
+    const post = declaredFunction(PROFILE_ROUTE, "POST");
+    const calls = (names: readonly string[]) => names.filter((name) => firstCall(post, name) > -1);
+    expect(calls(["editorTarget", "openWithinBudget", "packageConnectBudget"])).toEqual([
+      "editorTarget",
+      "openWithinBudget",
+      "packageConnectBudget",
+    ]);
+    // No second open, no open by type, and no fact read off a legacy connection or a provider's type.
+    expect(calls(["openWithinCall", "editorProvider", "legacyConnection", "servedEngineRecord"])).toEqual([]);
   });
 });
 
