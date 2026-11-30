@@ -47,4 +47,20 @@ export const census = {
   scriptReadingClass: "plain-backslash",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // Its EXPLAIN answers the engine's own plan text, which no explain strategy reads.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: ["mapRows", "commandShaped"],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {},
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

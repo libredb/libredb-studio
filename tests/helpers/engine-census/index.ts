@@ -21,6 +21,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import type { CreateTableSpec, DatabaseConnection, ProviderCapabilities } from "@/lib/db/types";
 import { legacyEngineIds } from "../shipped-engines";
 
@@ -42,6 +43,35 @@ export type ObjectModelVariant = "server level" | "agent profile";
  * refusal to build the variant's connection (a `DatabaseConfigError` naming the connection it does not open).
  */
 export type ObjectModelVariantReach = "same" | "differs" | "refused";
+
+/**
+ * What one engine's agent server dialect supplies (`engineServerDialect`), as tests/unit/lib/agent/engine-overlays.test.ts
+ * and tests/unit/lib/agent/agent-manifest.test.ts read it. Every SQL engine reads its catalog, so its presence is not a
+ * member here.
+ */
+export interface AgentDialectCensus {
+  /** `profileComposition`: not supplied, supplied, or supplied with a type its profile cannot count. */
+  readonly profileComposition: "unsupported" | "supplied" | "supplied, with an uncountable type";
+  /** `planEstimate`, the value the dialect supplies. */
+  readonly planEstimate: AgentEngineServerDialect["planEstimate"];
+  /**
+   * Whether the editor's EXPLAIN strategy for the format the provider declares builds the very estimating statement
+   * the agent composes; false where the provider declares no EXPLAIN format or the estimate is no prefix.
+   */
+  readonly planEstimateIsEditorStrategy: boolean;
+  /** Whether the catalog read's relation read is its column read, the same function. */
+  readonly relationReadIsColumnRead: boolean;
+  /** The catalog read's optional members the dialect supplies; the census test reads which, not their order. */
+  readonly catalogReadMembers: readonly ("declaredSchema" | "retry" | "mapRows" | "commandShaped")[];
+  /** What the catalog read's `declaredSchema` returns for the schema name `MAIN`, null where it supplies none. */
+  readonly declaredSchemaOfMain: string | null;
+  /** `statistics`: not supplied, or its availability probe (null for none) and whether it notes a limit. */
+  readonly statistics: "unsupported" | { readonly probe: string | null; readonly notesLimit: boolean };
+  /** `catalogCapture`: not supplied, or the kinds it captures and its kind words. */
+  readonly catalogCapture:
+    | "unsupported"
+    | { readonly kinds: readonly string[]; readonly kindWords: Readonly<Record<string, string>> };
+}
 
 /** One legacy engine's census expectations; each key names the census test that reads it. */
 export interface EngineCensus {
@@ -192,6 +222,35 @@ export interface EngineCensus {
    * (tests/unit/db/object-model-declarations.test.ts), so a variant that drops out of reach fails by name.
    */
   readonly objectModelVariants: Readonly<Record<ObjectModelVariant, ObjectModelVariantReach>>;
+  /**
+   * What the engine's agent server dialect supplies, or null where the engine has no SQL overlay
+   * (tests/unit/lib/agent/engine-overlays.test.ts, tests/unit/lib/agent/agent-manifest.test.ts).
+   */
+  readonly agentDialect: AgentDialectCensus | null;
+  /**
+   * Which type-name words the inline edit reads (tests/unit/db/sql-writing/census.test.ts): the shared instant, exact
+   * decimal and float64 words, or none, with every key read as float64.
+   */
+  readonly inlineEditTypeNames: "shared words" | "none, every key float64";
+  /**
+   * Which declared type names an export keeps verbatim, standing alone (tests/unit/db/sql-writing/census.test.ts):
+   * none, some of the engine's own, or every shared bare type name but the four a SQLite type affinity narrows.
+   */
+  readonly exportStandsAlone: "none" | "some" | "every bare type name but the four the affinity narrows";
+  /**
+   * Each function name the engine's declaration names, mapped to the function Studio exports for it, imported from its
+   * own module; empty where the declaration names none (tests/unit/db/engine-declarations.test.ts, the census's own
+   * resolver).
+   */
+  readonly namedFunctions: Readonly<Record<string, unknown>>;
+  /** Whether the connection dialog offers the connection string toggle (tests/unit/lib/db-ui-config.test.ts). */
+  readonly connectionStringToggle: boolean;
+  /**
+   * The provider's own agent read and agent boundary files, the ones named `agent-read.ts`, `agent-readings.ts` or
+   * `agent-boundary.ts`, which are not agent modules (tests/unit/agent-package-boundary.test.ts); empty where the
+   * provider has none.
+   */
+  readonly agentBoundaryFiles: readonly string[];
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -226,6 +285,12 @@ const KEYS = {
   scriptReadingClass: true,
   keyScan: true,
   objectModelVariants: true,
+  agentDialect: true,
+  inlineEditTypeNames: true,
+  exportStandsAlone: true,
+  namedFunctions: true,
+  connectionStringToggle: true,
+  agentBoundaryFiles: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

@@ -1,3 +1,4 @@
+import { MYSQL_PASTE_READER, MYSQL_URL_TLS } from "@/lib/db/providers/sql/mysql-connection-string";
 import { MYSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mysql-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
@@ -43,4 +44,19 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "supplied",
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN FORMAT=JSON" },
+    planEstimateIsEditorStrategy: true,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: { urlTls: MYSQL_URL_TLS, pasteReader: MYSQL_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

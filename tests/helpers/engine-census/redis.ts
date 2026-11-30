@@ -1,3 +1,5 @@
+import { REDIS_PASTE_READER } from "@/lib/db/providers/keyvalue/redis-connection-string";
+import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -33,4 +35,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { pasteReader: REDIS_PASTE_READER, redactionReader: REDIS_REDACTION_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

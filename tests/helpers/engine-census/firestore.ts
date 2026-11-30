@@ -48,4 +48,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {},
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

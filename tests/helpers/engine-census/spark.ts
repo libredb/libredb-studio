@@ -1,3 +1,4 @@
+import { SPARK_PASTE_READER } from "@/lib/db/providers/sql/spark/connection-string";
 import { unconnectedWithoutUser } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -41,4 +42,10 @@ export const census = {
   scriptReadingClass: "raw-strings",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { pasteReader: SPARK_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

@@ -36,4 +36,22 @@ export const census = {
   scriptReadingClass: "pair-dollar-plain-quote",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // The agent path sends only a SELECT, never an EXPLAIN PLAN FOR.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {},
+  // Field-based on purpose: it has no URI convention for its HTTP SQL API (its JDBC driver uses
+  // `jdbc:avatica:remote:url=...`), so there is no string a user could paste.
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/sql/druid/agent-boundary.ts"],
 } satisfies EngineCensus;

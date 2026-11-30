@@ -1,3 +1,4 @@
+import { MSSQL_PASTE_READER, MSSQL_URL_TLS } from "@/lib/db/providers/sql/mssql-connection-string";
 import { MSSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mssql-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
@@ -35,4 +36,20 @@ export const census = {
   scriptReadingClass: "go-batches",
   keyScan: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "supplied, with an uncountable type",
+    // Its plan is a session mode, and its provider declares no EXPLAIN at all.
+    planEstimate: { kind: "session-mode", mode: "estimate-plan" },
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: { probe: null, notesLimit: false },
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: { urlTls: MSSQL_URL_TLS, pasteReader: MSSQL_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

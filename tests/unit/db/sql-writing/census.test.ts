@@ -34,6 +34,8 @@ import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { TYPED_LITERAL_MODULES } from "./engine-modules";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /** A pattern as its source and flags, the form a declaration states it in. */
 const patternOf = ({ source, flags }: RegExp) => ({ source, flags });
@@ -73,12 +75,13 @@ describe("SQL writing census", () => {
     expect(sqlWritingFor("postgres")).toBe(SQL_WRITING.postgres);
   });
 
-  // Every engine but the two that embed SQLite declares the shared type-name words, and the
+  // Every legacy engine whose census says so declares the shared type-name words, and the
   // no-connection spec reads the shared sets, because before the contract a type outside the
   // dialect sets read those sets.
-  const NO_DECLARED_KINDS = new Set(["sqlite", "libsql"]);
   const SHARED_SET_ROWS: readonly (readonly [string, SqlWritingSpec])[] = [
-    ...Object.entries(SQL_WRITING).filter(([id]) => !NO_DECLARED_KINDS.has(id)),
+    ...legacyEngineIds()
+      .filter((id) => censusOf(id).inlineEditTypeNames === "shared words")
+      .map((id) => [id, SQL_WRITING[id]] as const),
     ["no connection", NO_CONNECTION_SQL_WRITING],
   ];
 
@@ -91,7 +94,7 @@ describe("SQL writing census", () => {
     });
   }
 
-  test.each(["sqlite", "libsql"] as const)(
+  test.each(legacyEngineIds().filter((id) => censusOf(id).inlineEditTypeNames === "none, every key float64"))(
     "%s: no declaration names an instant or exact decimal, and every key is float64",
     (id) => {
       const inlineEdit = SQL_WRITING[id].inlineEdit;
@@ -135,20 +138,6 @@ const TODAY_DDL_OVERRIDES: Readonly<Partial<Record<DatabaseType, Partial<Record<
   spark: { text: "STRING", numeric: "DOUBLE", binary: "BINARY" },
 };
 
-const STANDS_ALONE_IDS: readonly DatabaseType[] = [
-  "postgres",
-  "mysql",
-  "oracle",
-  "mssql",
-  "sqlite",
-  "libsql",
-  "clickhouse",
-  "duckdb",
-  "trino",
-  "cassandra",
-  "databend",
-];
-
 const TODAY_BARE_SPELLING: Readonly<Partial<Record<DatabaseType, Readonly<Record<string, string>>>>> = {
   postgres: { bit: "bit varying" },
   mysql: { bit: "bit(64)", datetime: "datetime(6)", timestamp: "timestamp(6)", time: "time(6)" },
@@ -190,6 +179,11 @@ const HOOKS: Readonly<Record<string, readonly DatabaseType[]>> = {
   createTableKey: ["cassandra"],
 };
 
+/** What an engine that keeps every declared type verbatim stands alone: the shared bare type names but the four the affinity narrows. */
+const AFFINITY_STANDS_ALONE = Object.keys(BARE_TYPE_FAMILY).filter(
+  (name) => !["enum", "set", "uniqueidentifier", "rowid"].includes(name),
+);
+
 describe("SQL export census", () => {
   const rows = Object.entries(SQL_WRITING) as [DatabaseType, SqlWritingSpec][];
 
@@ -197,14 +191,6 @@ describe("SQL export census", () => {
     test(`${id}: the DDL type spellings are today's`, () => {
       const override = TODAY_DDL_OVERRIDES[id];
       expect(spec.export.ddlTypes).toEqual({ ...STANDARD_DDL_TYPES, ...override });
-    });
-
-    test(`${id}: the bare names standing alone are today's`, () => {
-      if (STANDS_ALONE_IDS.includes(id)) {
-        expect(spec.export.standsAlone.length).toBeGreaterThan(0);
-      } else {
-        expect(spec.export.standsAlone).toEqual([]);
-      }
     });
 
     test(`${id}: the bare spellings are today's`, () => {
@@ -227,6 +213,16 @@ describe("SQL export census", () => {
     test(`${id}: the non-finite literals are today's`, () => {
       const today = TODAY_NON_FINITE[id];
       expect(spec.export.nonFinite).toEqual(today ?? NULL_NON_FINITE);
+    });
+  }
+
+  for (const id of legacyEngineIds()) {
+    test(`${id}: the bare names standing alone are the ones its census states`, () => {
+      const { standsAlone } = SQL_WRITING[id].export;
+      const stated = censusOf(id).exportStandsAlone;
+      if (stated === "none") expect(standsAlone).toEqual([]);
+      else if (stated === "some") expect(standsAlone.length).toBeGreaterThan(0);
+      else expect(standsAlone).toEqual(AFFINITY_STANDS_ALONE);
     });
   }
 
@@ -262,15 +258,10 @@ describe("SQL export census", () => {
     }
   });
 
-  test.each(["sqlite", "libsql"] as const)(
-    "%s: keeps every declared type verbatim, the shared bare type names but the four the affinity narrows",
-    (id) => {
-      const narrowed = ["enum", "set", "uniqueidentifier", "rowid"];
-      expect(SQL_WRITING[id].export.standsAlone).toEqual(
-        Object.keys(BARE_TYPE_FAMILY).filter((name) => !narrowed.includes(name)),
-      );
-    },
-  );
+  test("each census reading of the bare names standing alone is stated by some legacy engine", () => {
+    const stated = new Set(legacyEngineIds().map((id) => censusOf(id).exportStandsAlone));
+    expect([...stated].sort()).toEqual(["every bare type name but the four the affinity narrows", "none", "some"]);
+  });
 
   test.each(["postgres", "duckdb"] as const)("%s: writes the quoted non-finite words", (id) => {
     expect(SQL_WRITING[id].export.nonFinite).toEqual({

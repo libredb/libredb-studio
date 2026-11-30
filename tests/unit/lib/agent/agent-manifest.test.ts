@@ -50,7 +50,8 @@ import {
   openWorkflows,
   workflowAvailability,
 } from "../../../helpers/bundled-agent-registry";
-import { shippedEngines } from "../../../helpers/shipped-engines";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /** The legacy engines whose register row grants agent mode no operational reading, read from the grant register. */
@@ -101,17 +102,13 @@ describe("the requirement mirrors", () => {
     expect([...AGENT_REQUIREMENT_ENGINES["sql-composers"]].sort()).toEqual([...measured].sort());
   });
 
-  test("sql-composers is frozen, in this order", () => {
-    expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).toEqual([
-      "postgres",
-      "sqlite",
-      "duckdb",
-      "mssql",
-      "mysql",
-      "clickhouse",
-      "libsql",
-      "influxdb3",
-    ]);
+  test("sql-composers is frozen, and names the engines whose census states a catalog read and a plan estimate", () => {
+    const stated = legacyEngineIds().filter((type) => {
+      const dialect = censusOf(type).agentDialect;
+      return dialect !== null && dialect.planEstimate !== "unsupported";
+    });
+    expect(stated.length).toBeGreaterThan(0);
+    expect([...AGENT_REQUIREMENT_ENGINES["sql-composers"]].sort()).toEqual([...stated].sort());
     expect(Object.isFrozen(AGENT_REQUIREMENT_ENGINES["sql-composers"])).toBe(true);
   });
 
@@ -120,29 +117,16 @@ describe("the requirement mirrors", () => {
     expect([...AGENT_REQUIREMENT_ENGINES["sql-catalog"]].sort()).toEqual([...measured].sort());
   });
 
-  test("sql-catalog is frozen, in this order, and holds every engine sql-composers does", () => {
-    expect(AGENT_REQUIREMENT_ENGINES["sql-catalog"]).toEqual([
-      "postgres",
-      "sqlite",
-      "duckdb",
-      "mssql",
-      "mysql",
-      "clickhouse",
-      "libsql",
-      "influxdb3",
-      "elasticsearch",
-      "opensearch",
-      "oracle",
-      "db2",
-      "cassandra",
-      "couchbase",
-      "druid",
-      "trino",
-    ]);
+  test("sql-catalog is frozen, names the engines whose census states a catalog read, and holds sql-composers in its own order", () => {
+    const stated = legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null);
+    expect(stated.length).toBeGreaterThan(AGENT_REQUIREMENT_ENGINES["sql-composers"].length);
+    expect([...AGENT_REQUIREMENT_ENGINES["sql-catalog"]].sort()).toEqual([...stated].sort());
     expect(Object.isFrozen(AGENT_REQUIREMENT_ENGINES["sql-catalog"])).toBe(true);
-    for (const type of AGENT_REQUIREMENT_ENGINES["sql-composers"]) {
-      expect(AGENT_REQUIREMENT_ENGINES["sql-catalog"]).toContain(type);
-    }
+    expect(AGENT_REQUIREMENT_ENGINES["sql-composers"]).toEqual(
+      AGENT_REQUIREMENT_ENGINES["sql-catalog"].filter((type) =>
+        AGENT_REQUIREMENT_ENGINES["sql-composers"].includes(type),
+      ),
+    );
   });
 
   test.each([

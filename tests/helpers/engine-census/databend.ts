@@ -1,3 +1,4 @@
+import { DATABEND_PASTE_READER } from "@/lib/db/providers/sql/databend/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -53,4 +54,10 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: { pasteReader: DATABEND_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

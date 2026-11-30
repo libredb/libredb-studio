@@ -1,3 +1,4 @@
+import { ETCD_SEED_CHECK } from "@/lib/db/providers/keyvalue/etcd/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -46,4 +47,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { seedCheck: ETCD_SEED_CHECK },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

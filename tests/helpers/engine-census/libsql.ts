@@ -1,3 +1,4 @@
+import { LIBSQL_PASTE_READER } from "@/lib/db/providers/sql/libsql/connection-string";
 import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
@@ -43,4 +44,28 @@ export const census = {
   scriptReadingClass: "trigger-body-whole",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "supplied",
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+    planEstimateIsEditorStrategy: true,
+    relationReadIsColumnRead: true,
+    catalogReadMembers: ["declaredSchema"],
+    declaredSchemaOfMain: "main",
+    statistics: {
+      probe: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
+      notesLimit: true,
+    },
+    catalogCapture: "unsupported",
+  },
+  // It embeds SQLite: no declaration names an instant or an exact decimal, and every key is float64.
+  inlineEditTypeNames: "none, every key float64",
+  exportStandsAlone: "every bare type name but the four the affinity narrows",
+  namedFunctions: { pasteReader: LIBSQL_PASTE_READER },
+  // `libsql://<database>-<org>.turso.io?authToken=<jwt>` is the URL Turso's own CLI prints, so there is a
+  // real string to paste here.
+  connectionStringToggle: true,
+  agentBoundaryFiles: [
+    "src/lib/db/providers/sql/libsql/agent-read.ts",
+    "src/lib/db/providers/sql/libsql/agent-boundary.ts",
+  ],
 } satisfies EngineCensus;

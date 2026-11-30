@@ -1,3 +1,4 @@
+import { DB2_PASTE_READER, DB2_URL_TLS } from "@/lib/db/providers/sql/db2/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -55,4 +56,20 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // Its EXPLAIN writes into the explain tables, which the agent user may not write.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { urlTls: DB2_URL_TLS, pasteReader: DB2_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/sql/db2/agent-read.ts"],
 } satisfies EngineCensus;

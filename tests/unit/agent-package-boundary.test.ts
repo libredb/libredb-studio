@@ -41,6 +41,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_WORKSPACE_FEATURES } from "@/workspace/types";
+import { censusOf } from "../helpers/engine-census";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 
 // Anchored to this file, not to process.cwd(): the test is then correct whoever launches it.
 const ROOT = path.resolve(import.meta.dir, "../..");
@@ -340,22 +342,14 @@ describe("the scanner reads what it claims to read", () => {
     ]) {
       expect(isAgentModule(path.join(ROOT, agentFile))).toBe(true);
     }
+    // A provider's own agent read and agent boundary files are not agent modules: each legacy engine's census module
+    // lists its own (`agentBoundaryFiles`, tests/helpers/engine-census/).
+    const providerAgentFiles = legacyEngineIds().flatMap((id) => censusOf(id).agentBoundaryFiles);
+    expect(providerAgentFiles.length).toBeGreaterThan(0);
     for (const ordinaryFile of [
       "src/components/studio/BottomPanel.tsx",
       "src/lib/db/operations/execution.ts",
-      "src/lib/db/providers/platform/kubernetes/agent-readings.ts",
-      "src/lib/db/providers/document/mongodb/agent-read.ts",
-      "src/lib/db/providers/document/mongodb/agent-boundary.ts",
-      "src/lib/db/providers/sql/clickhouse/agent-read.ts",
-      "src/lib/db/providers/sql/clickhouse/agent-boundary.ts",
-      "src/lib/db/providers/sql/libsql/agent-read.ts",
-      "src/lib/db/providers/sql/libsql/agent-boundary.ts",
-      "src/lib/db/providers/sql/oracle/agent-read.ts",
-      "src/lib/db/providers/sql/db2/agent-read.ts",
-      "src/lib/db/providers/sql/cassandra/agent-boundary.ts",
-      "src/lib/db/providers/document/couchbase/agent-boundary.ts",
-      "src/lib/db/providers/sql/druid/agent-boundary.ts",
-      "src/lib/db/providers/sql/trino/agent-boundary.ts",
+      ...providerAgentFiles,
       "src/workspace/StudioWorkspace.tsx",
     ]) {
       expect(isAgentModule(path.join(ROOT, ordinaryFile))).toBe(false);

@@ -45,4 +45,21 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // The agent path sends only a SELECT, never an EXPLAIN.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: {},
+  // Field-based: its canonical form is a JDBC URL.
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/sql/trino/agent-boundary.ts"],
 } satisfies EngineCensus;

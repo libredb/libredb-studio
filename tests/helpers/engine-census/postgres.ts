@@ -1,3 +1,5 @@
+import { POSTGRES_PASTE_READER, POSTGRES_URL_TLS } from "@/lib/db/providers/sql/postgres-connection-string";
+import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
 import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
@@ -34,4 +36,27 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "differs", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "supplied",
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN (FORMAT JSON)" },
+    planEstimateIsEditorStrategy: true,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: ["retry"],
+    declaredSchemaOfMain: null,
+    statistics: { probe: null, notesLimit: false },
+    catalogCapture: {
+      kinds: ["columns", "relations", "indexes"],
+      kindWords: { r: "table", p: "table", v: "view", m: "materialized_view", S: "sequence" },
+    },
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: {
+    urlTls: POSTGRES_URL_TLS,
+    pasteReader: POSTGRES_PASTE_READER,
+    formatSegment: POSTGRES_FORMAT_SEGMENT,
+    readQuotedQualifier: POSTGRES_READ_QUOTED_QUALIFIER,
+  },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;
