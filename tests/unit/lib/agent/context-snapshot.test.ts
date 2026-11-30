@@ -1954,6 +1954,8 @@ describe("captureContextSnapshot — the object surface that says what each entr
       readonly kinds?: readonly ObjectKindSpec[];
       readonly containerLevels?: ProviderCapabilities["containerLevels"];
       readonly derivedGroupings?: boolean;
+      /** The agent walk scope the object model states; absent, it states none. */
+      readonly agentWalkScope?: ProviderCapabilities["agentWalkScope"];
       readonly schema?: readonly GroundedObject[];
       readonly counts?: (container: readonly string[]) => Record<string, KindCount>;
       readonly objects?: (container: readonly string[], kind: string) => readonly DatabaseObject[];
@@ -1996,6 +1998,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       objectKinds: options.kinds ?? OBJECT_KINDS,
       containerLevels: options.containerLevels ?? [{ id: "schema", label: "Schema", labelPlural: "Schemas" }],
       ...(options.derivedGroupings === true ? { tablesAreDerivedGroupings: true } : {}),
+      ...(options.agentWalkScope === undefined ? {} : { agentWalkScope: options.agentWalkScope }),
     };
     const provider = {
       type: options.type ?? "mongodb",
@@ -2670,6 +2673,30 @@ describe("captureContextSnapshot — the object surface that says what each entr
     expect(harness.listObjects).not.toHaveBeenCalled();
     // Nothing was asked, so nothing is charged: a read that cannot exist is never admitted.
     expect(harness.context.tracker.usage("run-1").executedStatements).toBe(0);
+  });
+
+  test("an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory", async () => {
+    // mongodb has no composed catalog, so its capture would read the provider's object surface; postgres has one, so its
+    // capture would send its catalog statements. The stated scope ends both before either is read.
+    for (const type of ["mongodb", "postgres"] as const) {
+      const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
+
+      const capture = await captureContextSnapshot(harness.context);
+
+      expect(capture.kind).toBe("unavailable");
+      if (capture.kind !== "unavailable") throw new Error("unreachable");
+      const withheld = `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+      expect(capture.reasonCode).toBe("CATALOG_READ_REFUSED");
+      expect(capture.detail).toBe(withheld);
+      expect(capture.modelText.startsWith(`${withheld}\nNo schema inventory was captured for this run`)).toBe(true);
+      expect(harness.listContainers).not.toHaveBeenCalled();
+      expect(harness.countObjects).not.toHaveBeenCalled();
+      expect(harness.listObjects).not.toHaveBeenCalled();
+      // No provider is acquired, so no catalog statement is sent, and nothing is charged.
+      expect(harness.profiles()).toEqual([]);
+      expect(harness.context.tracker.usage("run-1").executedStatements).toBe(0);
+      expect(capture.charged).toEqual({ statements: 0, elapsedMs: 0 });
+    }
   });
 
   test("a listing the engine rejected loses the whole snapshot rather than half of one", async () => {

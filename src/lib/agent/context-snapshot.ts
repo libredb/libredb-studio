@@ -427,6 +427,11 @@ export function rowBudgetIn(kind: ErrorKind | undefined, detail: string): AgentC
   return { projected: Number(matched[1]), allowed: Number(matched[2]) };
 }
 
+/** The detail of a capture on an engine whose read-only sessions withhold its inventory from agent mode. */
+function withheldInventorySentence(type: string): string {
+  return `This server reads no inventory for a ${type} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+}
+
 /**
  * An unavailable capture. `refusal` carries a profile refusal for the drive to act on, and the error kind of the
  * failure that refused the read, which alone decides whether `rowBudgetIn` reads a pair from `detail`.
@@ -579,6 +584,12 @@ export async function captureContextSnapshot(context: AgentToolContext): Promise
  * capture: every `return` in here and in `captureFromProvider` is inside the span.
  */
 async function readInventory(context: AgentToolContext): Promise<AgentContextCapture> {
+  // The engine states that every open whose policy is read-only answers no container and no object (its object
+  // model's agent walk scope, docs/providers/CONTRACT.md clause C-121), so neither path is read: nothing is acquired,
+  // sent, charged or audited, and the run is told so in Studio's words, which its language's ungrounded text follows.
+  if (context.capabilities.agentWalkScope?.mode === "none") {
+    return unavailable("CATALOG_READ_REFUSED", withheldInventorySentence(context.connection.type));
+  }
   const plan = engineServerDialect(context.connection.type).catalogCapture;
   const nowMs = context.clock?.() ?? Date.now();
   // No composed catalog for this dialect, which used to end the capture here with
@@ -1272,7 +1283,7 @@ function renderColumn(table: AgentInventoryObject, column: ColumnSchema, sampled
  *    every machine surface, so the walk counted it and listed none of it. The note says how many were
  *    counted, as a floor where a count was sampled, refused or not given in some container, or that none
  *    was, and that none is below, and it is not gated on what was rendered, for the reason above.
- *  - **Containers a scoped walk did not read.** `ProviderCapabilities.agentWalkScope` reads the
+ *  - **Containers a scoped walk did not read.** A session-default `ProviderCapabilities.agentWalkScope` reads the
  *    session-default container and the ones the provider names, and the note says how many others exist and
  *    names the ones read, since a read that lists no object names none of them through its entries. A parent
  *    the scope reads nothing below whose listing failed is named with the provider's sentence, since its
