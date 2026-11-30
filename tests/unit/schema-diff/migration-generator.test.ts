@@ -9,6 +9,7 @@ import type { DatabaseType } from "@/lib/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { censusOf } from "../../helpers/engine-census";
 import { shippedEngines } from "../../helpers/shipped-engines";
+import { makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
@@ -103,66 +104,6 @@ function makeDroppedTableDiff(): SchemaDiff {
       },
     ],
     summary: { added: 0, removed: 1, modified: 0 },
-    hasChanges: true,
-  };
-}
-
-function makeModifiedTableDiff(): SchemaDiff {
-  return {
-    tables: [
-      {
-        action: "modified",
-        tableName: "users",
-        columns: [
-          {
-            action: "added",
-            columnName: "phone",
-            targetType: "varchar(20)",
-            targetNullable: true,
-            changes: ['Added column "phone"'],
-          },
-          { action: "removed", columnName: "legacy_col", sourceType: "text", changes: ["Removed column"] },
-          {
-            action: "modified",
-            columnName: "name",
-            sourceType: "varchar(100)",
-            targetType: "varchar(255)",
-            sourceNullable: true,
-            targetNullable: false,
-            sourceDefault: undefined,
-            targetDefault: "'unknown'",
-            changes: ["Type changed", "Nullable changed", "Default changed"],
-          },
-        ],
-        indexes: [
-          {
-            action: "added",
-            indexName: "idx_phone",
-            targetColumns: ["phone"],
-            targetUnique: false,
-            changes: ["Added index"],
-          },
-          { action: "removed", indexName: "idx_legacy", sourceColumns: ["legacy_col"], changes: ["Removed index"] },
-        ],
-        foreignKeys: [
-          {
-            action: "added",
-            columnName: "dept_id",
-            targetReferencedTable: "departments",
-            targetReferencedColumn: "id",
-            changes: ["Added FK"],
-          },
-          {
-            action: "removed",
-            columnName: "old_ref",
-            sourceReferencedTable: "old_table",
-            sourceReferencedColumn: "id",
-            changes: ["Removed FK"],
-          },
-        ],
-      },
-    ],
-    summary: { added: 0, removed: 0, modified: 1 },
     hasChanges: true,
   };
 }
@@ -979,25 +920,6 @@ describe("generateMigrationSQL: Cassandra spells ADD and DROP without the COLUMN
     expect(sql).not.toContain("DROP CONSTRAINT");
     expect(sql).toContain("-- Apache Cassandra: Cannot add a foreign key");
     expect(sql).toContain("-- Apache Cassandra: Cannot drop a foreign key");
-  });
-
-  test("libSQL declines both directions too, because SQLite declares a key only in CREATE TABLE", () => {
-    // Measured over Hrana on sqld 0.24.33: `ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY
-    // (c) REFERENCES u(id)` is "near CONSTRAINT ... syntax error", and so is the DROP.
-    // The generic branch would emit both, so both are declined here - and the column
-    // statements around them are NOT: libSQL accepts ADD COLUMN and DROP COLUMN, which
-    // is what makes this narrower than the sqlite branch beside it.
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "libsql");
-
-    expect(sql).not.toContain("ADD CONSTRAINT");
-    expect(sql).not.toContain("DROP CONSTRAINT");
-    expect(sql).toContain("-- libSQL: Cannot add a foreign key");
-    expect(sql).toContain("-- libSQL: Cannot drop a foreign key");
-    expect(sql).toContain("ADD COLUMN");
-    expect(sql).toContain("DROP COLUMN");
-    // SQLite runs its own transaction and this provider could not continue one it
-    // emitted, so the file carries no wrapper.
-    expect(sql).not.toContain("BEGIN;");
   });
 });
 

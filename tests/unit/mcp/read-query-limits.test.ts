@@ -97,7 +97,6 @@ describe("the texts", () => {
   test("are the design's words", () => {
     expect(inSqlPaging("postgres")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("clickhouse")).toBe("Page it in SQL: LIMIT n OFFSET m.");
-    expect(inSqlPaging("libsql")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("influxdb3")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("opensearch")).toBe("Page it in SQL: LIMIT n OFFSET m.");
     expect(inSqlPaging("couchbase")).toBe("Page it in SQL: LIMIT n OFFSET m.");
@@ -167,10 +166,8 @@ describe("the texts", () => {
  * SQL Server 2022 refuse `TABLE`, SQL Server also refuses a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
  * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. ClickHouse
  * 26.7.1.1315, measured on 2026-11-01, answers a bare `VALUES` and `TABLE` with a syntax error (code 62) and runs
- * `EXPLAIN`. libSQL (sqld 0.24.33), measured on 2026-11-01 with a read-only token, runs a bare `VALUES` and `EXPLAIN`
- * (`EXPLAIN QUERY PLAN` too) and answers `TABLE` and `EXPLAIN ANALYZE` with a syntax error, as SQLite does. InfluxDB 3
- * Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES` and `EXPLAIN` (`VERBOSE`
- * too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
+ * `EXPLAIN`. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
+ * and `EXPLAIN` (`VERBOSE` too), answers `TABLE` with a parser error, and runs `EXPLAIN ANALYZE`, which the fence refuses. Elasticsearch
  * 9.1.4, measured on 2026-11-01 through the agent read-only path, runs a `SELECT` and `EXPLAIN`, parses a `WITH` but
  * reads a name it defines as an index ("Unknown index"), and refuses `VALUES`, `TABLE` and `EXPLAIN ANALYZE` in its
  * grammar. OpenSearch 3.8.0, measured on 2026-11-02 through the agent read-only path, runs a `SELECT` and pages it
@@ -196,7 +193,6 @@ describe("the accepted forms each engine's refusal names", () => {
     ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
     ["clickhouse", "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE"],
-    ["libsql", "a SELECT (a WITH is fine), VALUES, or EXPLAIN"],
     ["influxdb3", "a SELECT (a WITH is fine), VALUES, or EXPLAIN without ANALYZE"],
     [
       "elasticsearch",
@@ -251,14 +247,6 @@ describe("the offset rule", () => {
       "SELECT id FROM numbers SETTINGS max_threads = 1",
       "clickhouse",
       "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
-    ],
-    ["SELECT id FROM numbers ORDER BY id LIMIT 2 OFFSET 1", "libsql", OWN_LIMIT],
-    ["SELECT id FROM numbers", "libsql", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
-    ["VALUES (1), (2), (3)", "libsql", "This statement's result cannot be paged. Call again without offset."],
-    [
-      "EXPLAIN QUERY PLAN SELECT id FROM numbers",
-      "libsql",
-      "This statement's result cannot be paged. Call again without offset.",
     ],
     ["SELECT room FROM home ORDER BY time LIMIT 2 OFFSET 1", "influxdb3", OWN_LIMIT],
     ["SELECT room FROM home", "influxdb3", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],

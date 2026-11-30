@@ -826,7 +826,7 @@ describe("splitStatements: Oracle PL/SQL units", () => {
   });
 });
 
-describe("splitStatements: SQLite and libSQL trigger bodies", () => {
+describe("splitStatements: SQLite trigger bodies", () => {
   const SQLITE = resolveSqlGrammar("sqlite");
 
   test("a trigger is one statement, its END closing it", () => {
@@ -834,7 +834,6 @@ describe("splitStatements: SQLite and libSQL trigger bodies", () => {
       "CREATE TRIGGER trg_emp AFTER INSERT ON emp BEGIN UPDATE emp SET name = upper(NEW.name) WHERE id = NEW.id; END";
 
     expect(sqlsOf(splitStatements(`${trigger};`, SQLITE))).toEqual([trigger]);
-    expect(splitStatements(`${trigger};`, resolveSqlGrammar("libsql"))).toHaveLength(1);
   });
 
   test("a CASE inside the body is not the body's END, and the rest of the script still splits", () => {

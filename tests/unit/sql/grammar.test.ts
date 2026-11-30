@@ -43,7 +43,6 @@ describe("resolveSqlGrammar", () => {
     ["oracle", "code"],
     ["mssql", "code"],
     ["sqlite", "code"],
-    ["libsql", "code"],
     // Trino, probed 2026-08-20 on 476: `#` opens nothing in either position.
     // `SELECT 1 AS a # trailing` is "line 1:15: mismatched input '#'" and
     // `SELECT # x` is "line 1:8: mismatched input '#'", so the rest of the line is
@@ -121,7 +120,6 @@ describe("resolveSqlGrammar", () => {
     "postgres",
     "mssql",
     "sqlite",
-    "libsql",
     "trino",
     "cassandra",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
@@ -159,7 +157,6 @@ describe("resolveSqlGrammar", () => {
   test.each<[DatabaseType, BracketGrammar]>([
     ["mssql", "quoted-identifier"],
     ["sqlite", "quoted-identifier"],
-    ["libsql", "quoted-identifier"],
     ["clickhouse", "subscript"],
     ["postgres", "subscript"],
     // Trino, probed on 476, and BOTH halves of the rule were measured rather than one
@@ -235,7 +232,6 @@ describe("resolveSqlGrammar", () => {
     ["clickhouse", "nesting"],
     ["mysql", "flat"],
     ["sqlite", "flat"],
-    ["libsql", "flat"],
     ["oracle", "flat"],
     // Trino, probed on 476: `SELECT /* a /* b */ 1 AS a` returns the column, so the
     // FIRST `*/` closed the run. A nesting reader would have seen an unterminated
@@ -311,7 +307,6 @@ describe("resolveSqlGrammar", () => {
     ["mssql", false],
     ["trino", false],
     ["sqlite", false],
-    ["libsql", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
     // hiding the rest of the line.
@@ -531,9 +526,8 @@ describe("script", () => {
     });
   });
 
-  test.each<DatabaseType>(["sqlite", "libsql"])("%s reads a trigger body", (type) => {
-    // A trigger cut at its inner `;` was "incomplete input" on SQLite 3.50.4 and "unexpected
-    // end of input" on sqld 0.24.33.
+  test.each<DatabaseType>(["sqlite"])("%s reads a trigger body", (type) => {
+    // A trigger cut at its inner `;` was "incomplete input" on SQLite 3.50.4.
     expect(resolveSqlGrammar(type).script).toEqual({ blocks: "trigger-body", separatorLine: null, unit: "statement" });
   });
 

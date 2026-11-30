@@ -38,9 +38,7 @@ describe("the SQL grammar registry", () => {
     expect(Object.values(SQL_GRAMMAR).some((spec) => spec.grammar === NO_CONNECTION_SQL_GRAMMAR.grammar)).toBe(false);
   });
 
-  test("sqlite and libsql state one grammar, with the confirmation forms of the INSERTs that replace rows", () => {
-    // libSQL reads SQLite's grammar, so the two declarations state the same facts.
-    expect(SQL_GRAMMAR.libsql.grammar).toEqual(SQL_GRAMMAR.sqlite.grammar);
+  test("sqlite states its grammar, with the confirmation forms of the INSERTs that replace rows", () => {
     expect(SQL_GRAMMAR.sqlite.grammar.hash).toBe("code");
     expect(SQL_GRAMMAR.sqlite.grammar.bracket).toBe("quoted-identifier");
     expect(SQL_GRAMMAR.sqlite.grammar.script.blocks).toBe("trigger-body");

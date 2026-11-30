@@ -203,7 +203,6 @@ describe("the answer", () => {
     const seeds = [
       SHOP,
       { id: "events", type: "clickhouse", host: "127.0.0.1", port: 8123, database: "demo" },
-      { id: "edge", type: "libsql", host: "127.0.0.1", port: 8080 },
       { id: "metrics", type: "influxdb3", host: "127.0.0.1", port: 8181, database: "home" },
       { id: "legacy-metrics", type: "influxdb", host: "127.0.0.1", port: 8086, database: "home" },
       { id: "search", type: "elasticsearch", host: "127.0.0.1", port: 9200 },

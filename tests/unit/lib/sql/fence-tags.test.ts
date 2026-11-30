@@ -150,9 +150,6 @@ describe("fenceTagEngine", () => {
     expect(fenceTagEngine("sqlserver", BUNDLED_FENCE_TAGS)).toBe("mssql");
     expect(fenceTagEngine("mongo", BUNDLED_FENCE_TAGS)).toBe("mongodb");
     expect(fenceTagEngine("n1ql", BUNDLED_FENCE_TAGS)).toBe("couchbase");
-    // The product name a model is likelier to write than the protocol's: a block
-    // tagged `turso` holds a statement for a libSQL connection.
-    expect(fenceTagEngine("turso", BUNDLED_FENCE_TAGS)).toBe("libsql");
   });
 
   test("no alias is registered for duckdb, because every candidate names something else", () => {
@@ -284,8 +281,8 @@ describe("fenceTagEngine", () => {
   });
 
   test("promql is a language tag that still names one engine, because one type-id runs PromQL", () => {
-    // An alias names the type-id a block's text runs on, not a product: `mariadb` names `mysql`
-    // and `turso` names `libsql`. Every PromQL server this product reaches, VictoriaMetrics
+    // An alias names the type-id a block's text runs on, not a product: `mariadb` names `mysql`.
+    // Every PromQL server this product reaches, VictoriaMetrics
     // included, connects through `prometheus` (#1085), so a ```promql block on any other
     // connection was written for another engine. Naming none would let it pass there as the run's
     // deliverable, the `mysql`-on-PostgreSQL case `fenceTagEngine` exists to catch.

@@ -88,13 +88,17 @@ describe("ConnectionSignature", () => {
   });
 
   test("the signature cycles the showcase engines that state a scheme, each with its catalog form's default port", () => {
-    // The engines in the showcase's order that state a scheme, each URI as the bundled tables wrote it before the
-    // showcase was composed from the served records: the scheme and the default port of each bundled engine.
+    // The engines in the showcase's order that state a scheme in the parser's own table, each URI as the bundled tables
+    // wrote it before the showcase was composed from the served records: the scheme and the default port of each
+    // bundled engine. An engine whose scheme comes from its package's entry is the planted case below.
     const bundled = SHOWCASE.filter(
       ({ id }) => ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
     );
     expect(bundled.length).toBeGreaterThan(0);
-    expect(SIGNATURE_URIS).toEqual(
+    const tabled = SIGNATURE_URIS.filter(
+      ({ type }) => ENGINE_URI_SCHEMES[type as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
+    );
+    expect(tabled).toEqual(
       bundled.map(({ id }) => ({
         type: id,
         scheme: `${ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES]}://`,
@@ -141,7 +145,12 @@ describe("ConnectionSignature", () => {
     // show URIs the product honours, and the next test reads each through the dialog's paste
     // reader. SQLite is a file, LibreDB is embedded and Druid is plain HTTP - a scheme
     // invented for any of them would be a claim the parser rejects.
-    expect(SIGNATURE_URIS.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
+    // Every engine the parser's own scheme table names is shown once; an engine whose scheme comes from its package's
+    // catalog entry joins the rotation beside them.
+    const tabled = SIGNATURE_URIS.filter(
+      ({ type }) => ENGINE_URI_SCHEMES[type as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
+    );
+    expect(tabled.map(({ type }) => type).sort()).toEqual(Object.keys(ENGINE_URI_SCHEMES).sort());
   });
 
   test("every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included", () => {

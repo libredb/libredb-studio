@@ -46,7 +46,8 @@ const MOCK_CONNECTION_FIELDS: Record<string, string[]> = {
   sqlite: ["database"],
   libredb: ["database"],
   duckdb: ["database"],
-  libsql: ["host", "port", "user", "password", "connectionString"],
+  // The planted engine that takes a user and no database.
+  acmeusernodb: ["host", "port", "user", "password"],
   // Named explicitly even though it matches the default: it is the one this table exists
   // for, and `user` being present here is a statement about the real config, not a
   // convenience.
@@ -3935,24 +3936,25 @@ describe("useConnectionForm", () => {
     expect(saved.password).toBe("probepw");
   });
 
-  test("a user name typed for libSQL is saved and a database is not, matching what it takes", async () => {
-    // The user is the half of sqld's HTTP Basic pair the transport sends beside the token
-    // box's value, so it is written; the database is not, because a libSQL connection is
-    // addressed by its host, and were a value to arrive anyway - a stale form state, a
-    // future edit to the modal - nothing carries it onto the connection.
+  test("a user name typed for an engine that takes one and no database is saved, and a database is not", async () => {
+    // A planted engine whose fields take a user and no database: the user is written, and the database is not, because
+    // the engine takes none, and were a value to arrive anyway - a stale form state, a future edit to the modal -
+    // nothing carries it onto the connection.
+    const engine = "acmeusernodb";
+    const catalog = plantedClientCatalog([engine]).client;
     mockGlobalFetch({
       "/api/db/test-connection": { ok: true, json: { success: true, latency: 5 } },
     });
 
     const onConnect = mock(() => {});
-    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }));
+    const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onConnect }), { catalog });
     act(() => result.current.setType("postgres"));
 
     act(() => {
-      result.current.setType("libsql");
-      result.current.setUser("libsql");
+      result.current.setType(engine);
+      result.current.setUser("reader");
       result.current.setDatabase("ignored");
-      result.current.setHost("db.turso.io");
+      result.current.setHost("db.example.com");
     });
 
     await act(async () => {
@@ -3960,11 +3962,11 @@ describe("useConnectionForm", () => {
     });
 
     const saved = (onConnect.mock.calls as unknown[][])[0][0] as DatabaseConnection;
-    expect(saved.user).toBe("libsql");
+    expect(saved.user).toBe("reader");
     expect(saved.database).toBeUndefined();
-    // Non-vacuous: the connection WAS built, and the fields libSQL does take survived.
-    expect(saved.host).toBe("db.turso.io");
-    expect(saved.type).toBe("libsql");
+    // Non-vacuous: the connection WAS built, and the fields the engine does take survived.
+    expect(saved.host).toBe("db.example.com");
+    expect<string>(saved.type).toBe(engine);
   });
 });
 

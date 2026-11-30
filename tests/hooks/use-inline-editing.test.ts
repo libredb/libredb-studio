@@ -3001,30 +3001,27 @@ describe("useInlineEditing", () => {
   // ── SQLite's REAL is the engine's only float, and it is 64 bits ───────────
   //
   // MEASURED 2026-09-18 through the real `createDatabaseProvider` path, on bun:sqlite
-  // (Bun 1.4.0) and on libSQL server v0.24.33 over its HTTP pipeline:
+  // (Bun 1.4.0):
   //
   //   sqlite   zz_real(r REAL, f FLOAT, d DOUBLE, dp DOUBLE PRECISION)
   //            decltypes REAL / FLOAT / DOUBLE / DOUBLE PRECISION, and
   //            typeof() answered `real` for every one of them
-  //   libsql   the same table, the same four decltypes, the same four `real`s
   //
   // One storage class, and it is 8 bytes: SQLite has NO 32-bit float to hold these in.
   // 0.30000000000000004 was written and read back `=== 0.30000000000000004`, which no
   // 32-bit column can do, and `WHERE r = 1.5`, `WHERE f = 0.1`, `WHERE d =
-  // 0.30000000000000004` and `WHERE dp = 0.1` each answered exactly ONE row on both.
+  // 0.30000000000000004` and `WHERE dp = 0.1` each answered exactly ONE row.
   //
-  // So on these two dialects the declaration DOES state the width, and the refusal's
-  // sentence - "nothing here says the column holds it as a 64-bit float" - was false
-  // about them. Measured before this changed, on a live `zz_live(k_id REAL PRIMARY KEY)`
-  // holding 1.5 and 2.5: the engine answered one row for `WHERE "k_id" IN (1.5)` and the
-  // editor refused the edit anyway, leaving the table untouched.
+  // So on SQLite the declaration DOES state the width, and the refusal's sentence -
+  // "nothing here says the column holds it as a 64-bit float" - was false about it.
+  // Measured before this changed, on a live `zz_live(k_id REAL PRIMARY KEY)` holding 1.5
+  // and 2.5: the engine answered one row for `WHERE "k_id" IN (1.5)` and the editor
+  // refused the edit anyway, leaving the table untouched.
   test.each([
     ["sqlite", "REAL"],
     ["sqlite", "FLOAT"],
     ["sqlite", "DOUBLE"],
     ["sqlite", "DOUBLE PRECISION"],
-    ["libsql", "REAL"],
-    ["libsql", "FLOAT"],
   ] as const)("a %s %s key is carried back, because that engine has no other float width", async (type, declared) => {
     const seen = countAsks();
     await applyKeyedBy(1.5, type, declared);
@@ -3071,7 +3068,6 @@ describe("useInlineEditing", () => {
   test.each([
     ["sqlite", "TEXT"],
     ["sqlite", "DATE"],
-    ["libsql", "NUMERIC"],
   ] as const)(
     "a %s key declared %s is carried back, because the engine has one float width",
     async (type, declared) => {
@@ -3476,24 +3472,23 @@ describe("useInlineEditing", () => {
       description: expect.stringContaining("no longer in the table"),
     });
   });
-  // ── One word, two engines: an instant on SQLite and libsql is what the row holds ──
+  // ── One word: an instant on SQLite is what the row holds ──
   //
-  // MEASURED 2026-09-19 on bun:sqlite (Bun 1.4.0) and on libSQL server v0.24.33 over its
-  // HTTP pipeline, with `zz_<decl>(k <decl> PRIMARY KEY, note TEXT)` built for each of
-  // DATE, DATETIME and TIMESTAMP against each value shape below and the ISO text the next
-  // test covers - 24 combinations across the two engines, every one the same.
+  // MEASURED 2026-09-19 on bun:sqlite (Bun 1.4.0), with `zz_<decl>(k <decl> PRIMARY KEY,
+  // note TEXT)` built for each of DATE, DATETIME and TIMESTAMP against each value shape
+  // below and the ISO text the next test covers - 12 combinations, every one the same.
   //
   // SQLite HAS NO DATE TYPE. The declaration picks no storage class, so `typeof(k)`
   // answered `text` for the two text forms and `integer` for the epoch;
   // `sqlite3_column_decltype` reported the declaration back verbatim, which is exactly
-  // what reaches `columnTypes` here; and both drivers handed the value over UNCHANGED - a
+  // what reaches `columnTypes` here; and the driver handed the value over UNCHANGED - a
   // string for the text forms, a JavaScript number for the epoch. Sending that same value
   // back answered ONE group holding ONE row every time, and the `UPDATE ... WHERE k = ?`
   // that followed changed exactly one row.
   //
-  // So the value IS its own identity on these two, and the refusal's sentence - "it is a
+  // So the value IS its own identity on SQLite, and the refusal's sentence - "it is a
   // date and time, which does not reach the table as the row holds it" - was false about
-  // them. It was a regression as well as a falsehood: before `columnTypes` reached SQLite
+  // it. It was a regression as well as a falsehood: before `columnTypes` reached SQLite
   // at all the column read as `undeclared`, `'2024-01-15'` is not the shape a `Date` takes
   // through JSON, and the apply went through.
   test.each([
@@ -3506,15 +3501,6 @@ describe("useInlineEditing", () => {
     ["sqlite", "TIMESTAMP", "the text 2024-01-15", "2024-01-15"],
     ["sqlite", "TIMESTAMP", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
     ["sqlite", "TIMESTAMP", "the integer epoch 1705276800", 1705276800],
-    ["libsql", "DATE", "the text 2024-01-15", "2024-01-15"],
-    ["libsql", "DATE", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["libsql", "DATE", "the integer epoch 1705276800", 1705276800],
-    ["libsql", "DATETIME", "the text 2024-01-15", "2024-01-15"],
-    ["libsql", "DATETIME", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["libsql", "DATETIME", "the integer epoch 1705276800", 1705276800],
-    ["libsql", "TIMESTAMP", "the text 2024-01-15", "2024-01-15"],
-    ["libsql", "TIMESTAMP", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["libsql", "TIMESTAMP", "the integer epoch 1705276800", 1705276800],
   ] as const)(
     "a %s %s key holding %s is carried back, because that engine hands back what it stores",
     async (type, declared, _shape, key) => {
