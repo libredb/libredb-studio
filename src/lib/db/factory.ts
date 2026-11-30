@@ -439,16 +439,18 @@ async function releaseTunnelOfUnopenedProvider(
  * connection with no host and port to forward to (a connection-string connection) is
  * refused before anything is dialled or run.
  *
- * This is the published entry point (`@libredb/studio/providers`), for a legacy engine: its type is read first and a
- * provider package's engine is refused by name, as every entry point that answers a legacy provider refuses it. Test
- * Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
+ * This is the published entry point (`@libredb/studio/providers`), for any engine the server catalog serves, a legacy
+ * engine's or a provider package's: its type is read first, and one that names no engine, or an unavailable one, is
+ * refused by name. A package engine's connection is tunnelled for the published library's session-backed provider,
+ * whose open hands the package the tunnel's local end and far end (src/lib/provider-host/session-backed-provider.ts).
+ * Test Connection runs the same scope over any engine's record through `withEngineOneShotTunnel`.
  */
 export async function withOneShotTunnel<T>(
   connection: DatabaseConnection,
   run: (effective: DatabaseConnection) => Promise<T>,
 ): Promise<T> {
-  // First, before the tunnel is dialled: a type that names no provider is refused by name (FND-1).
-  const engine = legacyProviderEngine(connection.type);
+  // First, before the tunnel is dialled: a type that names no engine is refused by name (FND-1).
+  const engine = servedEngineRecord(connection.type);
   // The scrub reaches every provider of the connection (`"any"`), as the callers build theirs with the connection's own
   // credentials.
   return await withEngineOneShotTunnel(connection, engine, providerTextScrub(connection, "any"), run);

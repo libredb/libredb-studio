@@ -266,7 +266,6 @@ describe("the sessions of a provider package's engine", () => {
     const entries: (() => Promise<unknown>)[] = [
       () => factory.createDatabaseProvider(asLegacy),
       () => factory.readProviderDeclarations(asLegacy),
-      () => factory.withOneShotTunnel(asLegacy, async () => undefined),
       () => factory.getOrCreateProvider(asLegacy),
       () => factory.getOrCreateMetadataProvider(asLegacy),
       () => factory.acquireExecutionProfileProvider(asLegacy, "agent-read-only"),
@@ -278,6 +277,8 @@ describe("the sessions of a provider package's engine", () => {
         "LibreDB Studio's provider factory builds no provider for an engine of a provider package; that engine's session opens through its package, and this caller does not serve one.",
       );
     }
+    // The one-shot tunnel scope serves any record: a connection whose tunnel is off is handed to its callback as it is.
+    expect(await factory.withOneShotTunnel(asLegacy, async (effective) => effective)).toBe(asLegacy);
     expect(imported).toEqual([]);
 
     const hooks = record(MAIN);

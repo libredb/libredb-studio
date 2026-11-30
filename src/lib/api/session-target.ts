@@ -12,8 +12,8 @@
  * Studio composed read a legacy provider alone, so their bridged sessions are built here as read forms of the provider
  * (`providerSampleRead` for `openProfileReads` in src/lib/api/profile-reads.ts, `providerComposedRead` for
  * `composedStatementOn` in src/lib/api/composed-statement.ts), not as targets. It also holds every builder of a target
- * from a cache entry of the provider factory, by
- * the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
+ * from an entry (`TargetEntry`), a cache entry of the provider factory or the one session the published library's
+ * session-backed provider holds, by the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
  * factory module (src/lib/db/factory.ts), so the VS Code backend, which is handed the factory's functions and imports
  * none of them, builds its targets here too; the builders that open through the factory live in
  * src/lib/api/editor-provider.ts and call these.
@@ -94,6 +94,14 @@ import {
 } from "@/lib/provider-host/legacy-bridge";
 import type { OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
+
+/**
+ * What a builder of a target from an entry reads of it: what its open answered, its engine's record and its run marks.
+ * An entry of the provider factory's caches (`CachedSession` in src/lib/db/factory.ts) is one; so is the one session
+ * the published library's session-backed provider holds (src/lib/provider-host/session-backed-provider.ts), which is in
+ * no cache, so it has no key, frame, connection id or owner to state.
+ */
+export type TargetEntry = Pick<CachedSession, "opened" | "engine" | "lastUsed" | "running">;
 
 /**
  * How a call on a target ended, as its marks read it: an execute's page among the answers; undefined for a call that
@@ -279,7 +287,7 @@ const NO_MARKS = Object.freeze({ started: () => undefined, ended: () => undefine
  * until the call it stopped waiting for has settled, so the idle sweep never closes a session under a call in flight;
  * `lastUsed` is the time the call ended.
  */
-function entryMarks(entry: CachedSession): Pick<SessionTarget<unknown>, "started" | "ended"> {
+function entryMarks(entry: TargetEntry): Pick<SessionTarget<unknown>, "started" | "ended"> {
   return {
     started: () => {
       entry.running += 1;
@@ -412,7 +420,7 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
  * where the session honours `offset`, and the warnings by how the entry's engine record grants the package its own
  * words.
  */
-function packageStatement(entry: CachedSession, session: ConsoleSession, run: StatementRun): StatementForm {
+function packageStatement(entry: TargetEntry, session: ConsoleSession, run: StatementRun): StatementForm {
   const limit = run.options.limit ?? DEFAULT_QUERY_LIMIT;
   const offset = run.options.offset ?? 0;
   let columns: readonly Column[] = [];
@@ -515,7 +523,7 @@ function packageScriptUnit(
 const NO_PLAN = Object.freeze({ supportsExplain: false });
 
 /**
- * The console target of `entry`, an entry of the provider factory's caches for `connection`, by its form: a legacy
+ * The console target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerConsoleTarget`; a provider package's session with its declared environment and the
  * socket egress service of its open, the connection's own statement timeout or Studio's default, the marks of each
  * call on the entry, its statements, the
@@ -523,7 +531,7 @@ const NO_PLAN = Object.freeze({ supportsExplain: false });
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
  * package its own words (`packageWarningsByGrant`), and no plan.
  */
-export function entryConsoleTarget(entry: CachedSession, connection: EngineConnection): ConsoleTarget {
+export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnection): ConsoleTarget {
   const { opened } = entry;
   if (opened.form === "provider") return providerConsoleTarget(opened.provider);
   const { session } = opened;
@@ -569,16 +577,17 @@ export function providerReadOnlyTarget(provider: DatabaseProvider): ReadOnlyStat
 }
 
 /**
- * The read-only statement target of `entry`, a provider package's read-only statement session the provider factory
- * opened for `connection` (`getOrCreateReadOnlyStatementSession`): the session with its declared environment, the
- * connection's own statement timeout or Studio's default, the marks of each call on the entry, the entry's engine
+ * The read-only statement target of `entry`, a provider package's read-only statement session opened for `connection`
+ * by the provider factory (`getOrCreateReadOnlyStatementSession`) or by the published library's session-backed
+ * provider built as one (src/lib/provider-host/session-backed-provider.ts): the session with its declared environment,
+ * the connection's own statement timeout or Studio's default, the marks of each call on the entry, the entry's engine
  * record, and `scrub`, core's scrub of the connection.
  *
- * @throws {Error} A host defect, for an entry that holds a legacy provider: only the factory's opener of a provider
- *   package's read-only statement session answers an entry this reads.
+ * @throws {Error} A host defect, for an entry that holds a legacy provider: only an opener of a provider package's
+ *   read-only statement session answers an entry this reads.
  */
 export function entryReadOnlyTarget(
-  entry: CachedSession,
+  entry: TargetEntry,
   connection: EngineConnection,
   scrub: ProviderTextScrub,
 ): ReadOnlyStatementTarget {
@@ -623,11 +632,11 @@ export function providerSourceTarget(provider: DatabaseProvider): SessionTarget<
 }
 
 /**
- * The tree target of `entry`, an entry of the provider factory's caches for `connection`, by its form: a legacy
+ * The tree target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerTreeTarget`; a provider package's session with its declared environment, the
  * connection's own statement timeout or Studio's default, no whole server, and the marks of each read on the entry.
  */
-export function entryTreeTarget(entry: CachedSession, connection: EngineConnection): TreeTarget {
+export function entryTreeTarget(entry: TargetEntry, connection: EngineConnection): TreeTarget {
   const { opened } = entry;
   if (opened.form === "provider") return providerTreeTarget(opened.provider);
   return {
@@ -637,12 +646,12 @@ export function entryTreeTarget(entry: CachedSession, connection: EngineConnecti
 }
 
 /**
- * The source target of `entry`, an entry of the provider factory's caches for `connection`, by its form: a legacy
+ * The source target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerSourceTarget`, whose session offers `objects.source` exactly where the provider defines
  * `readObjectSource`; a provider package's session with its declared environment, the connection's own statement
  * timeout or Studio's default, and the marks of each read on the entry.
  */
-export function entrySourceTarget(entry: CachedSession, connection: EngineConnection): SessionTarget<ObjectsSession> {
+export function entrySourceTarget(entry: TargetEntry, connection: EngineConnection): SessionTarget<ObjectsSession> {
   const { opened } = entry;
   if (opened.form === "provider") return providerSourceTarget(opened.provider);
   return packageTarget(entry, opened.session, opened.env, opened.socketEgress, connection);
@@ -655,7 +664,7 @@ export function entrySourceTarget(entry: CachedSession, connection: EngineConnec
  * `socketEgress`, the connection's own statement timeout or Studio's default, and the marks of each call on the entry.
  */
 function packageTarget<Session>(
-  entry: CachedSession,
+  entry: TargetEntry,
   session: Session,
   env: EnvReader,
   socketEgress: SocketEgress,
@@ -748,12 +757,12 @@ function acceptedOf(session: { readonly calls: Calls; readonly maintenance: Engi
 }
 
 /**
- * The monitoring target of `entry`, an entry of the provider factory's caches for `connection`, by its form: a legacy
+ * The monitoring target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerMonitoringTarget`; a provider package's session with its declared environment, the
  * connection's own statement timeout or Studio's default, the marks of each read on the entry, and the session's
  * narrowed maintenance as the maintenance it accepts (`acceptedOf`).
  */
-export function entryMonitoringTarget(entry: CachedSession, connection: EngineConnection): MonitoringTarget {
+export function entryMonitoringTarget(entry: TargetEntry, connection: EngineConnection): MonitoringTarget {
   const { opened } = entry;
   if (opened.form === "provider") return providerMonitoringTarget(opened.provider);
   const { session } = opened;
@@ -773,7 +782,7 @@ export function raisedByTreeRead(raised: ReadonlyMap<unknown, ObjectRead>, error
 }
 
 /**
- * The maintenance opening of `entry`, an entry of the provider factory's caches for `connection` holding `opened`, a
+ * The maintenance opening of `entry`, an entry (`TargetEntry`) for `connection` holding `opened`, a
  * provider package's session: the maintenance it accepts is the session's narrowed maintenance (`acceptedOf`), and its
  * target is the session with its declared environment, the connection's own statement timeout or Studio's default,
  * the marks of each call on the entry, the session's narrowed maintenance, and the engine user its open answered. A
@@ -781,7 +790,7 @@ export function raisedByTreeRead(raised: ReadonlyMap<unknown, ObjectRead>, error
  * (`editorMaintenanceOpening` in src/lib/api/editor-provider.ts).
  */
 export function packageMaintenanceOpening(
-  entry: CachedSession,
+  entry: TargetEntry,
   opened: OpenedPackageSession,
   connection: EngineConnection,
 ): MaintenanceOpening {

@@ -152,9 +152,10 @@ export class ProviderUnavailableError extends DatabaseConfigError {
 
 /**
  * A legacy provider asked for an engine an admitted provider package serves, by one of the provider factory's legacy
- * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog). Every request of this
- * Studio serves such an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no
- * request answers it.
+ * entry points, its open of a session among them (`legacyProviderEngine` in ./server-catalog); or a member of the
+ * published library's session-backed provider that the package's declaration does not back, `getLabels` of an engine
+ * that declares no labels (src/lib/provider-host/session-backed-provider.ts). Every request of this Studio serves such
+ * an engine or refuses it by its record's offer (docs/providers/CONTRACT.md, clause C-107), so no request answers it.
  * Answered 501 `PACKAGE_ENGINE_UNSUPPORTED` with its sentence. A `DatabaseError` and not a `DatabaseConfigError`: no
  * setting of the connection is wrong, as `FacetNotOfferedError` reasons.
  */

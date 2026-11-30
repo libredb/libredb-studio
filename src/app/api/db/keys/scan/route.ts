@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import type { KeyScanShape as DeclaredKeyScanShape } from "@libredb/provider-sdk/manifest";
-import { keyScanPage } from "@/lib/api/key-scan";
+import { keyScanCountRefusal, keyScanPage } from "@/lib/api/key-scan";
 import {
   handleObjectRequest,
   ObjectRouteError,
@@ -286,21 +286,14 @@ function readPattern(body: Record<string, unknown>, shape: KeyScanShape): string
  *
  * `Number.isSafeInteger` rather than a truthiness test: `0`, `-1`, `1.5` and `NaN` are all
  * real values a caller can send, and a fractional `COUNT` is not something Redis accepts
- * meaningfully even though its parser would take it.
+ * meaningfully even though its parser would take it. The sentences are `keyScanCountRefusal`'s, which the published
+ * library's session-backed provider throws too.
  */
 function readCount(body: Record<string, unknown>, capability: KeyScanCapability): number {
   if (body.count === undefined) return capability.defaultCount;
-  const count = body.count;
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1) {
-    throw new ObjectRouteError('"count" must be a positive integer', 400);
-  }
-  if (count > capability.maxCount) {
-    throw new ObjectRouteError(
-      `"count" must be at most ${capability.maxCount}, which is the batch size this engine declares`,
-      400,
-    );
-  }
-  return count;
+  const refusal = keyScanCountRefusal(body.count, capability.maxCount);
+  if (refusal !== undefined) throw new ObjectRouteError(refusal, 400);
+  return body.count as number;
 }
 
 /**

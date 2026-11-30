@@ -119,11 +119,14 @@
       "openedBy": "#2737",
       "foundIn": null,
       "legacy": "createDatabaseProvider in src/exports/providers.ts@6db7f11c0 built Kafka's whole provider.",
-      "now": "createDatabaseProvider refuses a package engine (PackageEngineUnsupportedError), and the library's openSession reads the object tree only, no statement, count or description.",
-      "closingItem": "the SQL pilot library item (G6), issue to be opened",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "now": "createDatabaseProvider answers Kafka's engine a session-backed provider of the published shape, its statements, tree reads, source reads and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
     },
     {
       "id": "kafka/libraryCachedProvider",
@@ -260,11 +263,14 @@
       "openedBy": "#2768",
       "foundIn": "#2777",
       "legacy": "createDatabaseProvider in src/exports/providers.ts@73be42bd4 built MQTT's whole provider.",
-      "now": "createDatabaseProvider refuses a package engine (PackageEngineUnsupportedError), and the library's openSession reads the object tree only, which MQTT does not declare, so the library reads nothing of MQTT.",
-      "closingItem": "the SQL pilot library item (G6), issue to be opened",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "now": "createDatabaseProvider answers MQTT's engine a session-backed provider of the published shape, its statements, source reads, key scan and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
     },
     {
       "id": "mqtt/libraryCachedProvider",
@@ -452,11 +458,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "createDatabaseProvider in src/exports/providers.ts@b588b3b17 built Sparkplug B's whole provider.",
-      "now": "createDatabaseProvider refuses a package engine (PackageEngineUnsupportedError), and the library's openSession reads the object tree only, no read request, count or description.",
-      "closingItem": "the SQL pilot library item (G6), issue to be opened",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "now": "createDatabaseProvider answers Sparkplug B's engine a session-backed provider of the published shape, its read requests, tree reads, source reads and panels each read through the host core call Studio's route of it reads through.",
+      "closingItem": "LP-G6 (#2818)",
+      "state": "closed",
+      "closedBy": "#2818",
+      "heldBy": {
+        "file": "tests/unit/lib/provider-host/session-backed-provider.test.ts",
+        "test": "for every package the distribution bundles, createDatabaseProvider answers its engine a provider whose members reach the calls its manifest offers, and refuses or omits the others"
+      }
     },
     {
       "id": "sparkplug/libraryCachedProvider",

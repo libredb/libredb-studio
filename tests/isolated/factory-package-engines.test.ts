@@ -2,10 +2,13 @@
  * The provider factory's entry points with a server catalog installed (src/lib/db/server-catalog.ts): an engine whose
  * provider package was refused at boot answers `PROVIDER_UNAVAILABLE` naming the refusal code, and an admitted
  * package's engine is refused at each entry point that answers a legacy provider, as the first statement of the entry
- * point, before any cache, tunnel or build (docs/providers/CONTRACT.md, clause C-107).
+ * point, before any cache, tunnel or build (docs/providers/CONTRACT.md, clause C-107). The one-shot tunnel scope,
+ * `withOneShotTunnel`, serves any record the catalog serves, a package's included.
  *
  * Each connection of those cases carries no id and an SSH tunnel that is on, so a check that ran after the type check
- * would answer another refusal (the id's, the tunnel's), and the callback a tunnel scope runs records its call.
+ * would answer another refusal (the id's, the tunnel's), and the callback a tunnel scope runs records its call. The
+ * SSH tunnel module is stood in for: a dial answers a local end on the loopback address and records the far end, so no
+ * case opens a socket.
  *
  * An admitted package's session lives in the factory's editor cache beside every legacy provider: cached under its
  * frame and its package's name, swept, removed, closed and counted as every entry is, its teardown read from the
@@ -14,9 +17,9 @@
  * fake timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
  */
 // oxlint-disable no-await-in-loop -- each entry point runs after the one before, so the cache is read after each.
-import { afterAll, beforeAll, describe, expect, jest, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { CLEANUP_DEADLINE_MS, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import { CLEANUP_DEADLINE_MS, type OpenContext, type ProviderImpl } from "@libredb/provider-sdk/calls";
 import { DatabaseConfigError, PackageEngineUnsupportedError, ProviderUnavailableError } from "@/lib/db/errors";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import {
@@ -49,12 +52,33 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
+import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
 import { TEARDOWN_CLOSE_MS } from "@/lib/provider-host/core/teardown";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { openedProvider, openedSession } from "@/lib/provider-host/open-engine";
 import { closeProviderCaches, resetShutdownHooks } from "@/lib/shutdown";
 import type { DatabaseConnection } from "@/lib/types";
-import { admittedFor, admittedManifest, withEngineRecord } from "../helpers/package-catalog";
+import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../helpers/package-catalog";
+
+/** The far end of each dial of the stood-in tunnel module, and each of its tunnels' closes, in order. */
+const tunnelEvents: string[] = [];
+const TUNNEL_LOCAL_PORT = 54_321;
+const realTunnel = { ...(await import("@/lib/ssh/tunnel")) };
+mock.module("@/lib/ssh/tunnel", () => ({
+  ...realTunnel,
+  createSSHTunnel: async (_id: string, _tunnel: unknown, host: string, port: number) => {
+    tunnelEvents.push(`dial ${host}:${port}`);
+    return {
+      localHost: "127.0.0.1",
+      localPort: TUNNEL_LOCAL_PORT,
+      remoteHost: host,
+      remotePort: port,
+      close: async () => {
+        tunnelEvents.push("tunnel close");
+      },
+    };
+  },
+}));
 
 /** The hooks the cached package's functions call, set per case. */
 let hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
@@ -90,6 +114,7 @@ beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const cached = admittedFor("acme-cached", admittedManifest("acmecached"));
   const one = admittedFor("acme-one", admittedManifest("acmeone"));
+  const tunnelled = admittedFor("acme-tunnelled", admittedManifest("acmetunnelled"));
   // The one-session package's record names a reason its connections serve one session, as a register row would.
   installServerCatalog(
     withEngineRecord(
@@ -98,9 +123,11 @@ beforeAll(() => {
           admittedFor("acme-factory", admittedManifest("acmefactory")),
           { ...cached, record: { ...cached.record, impl: hookImpl() } },
           { ...one, record: { ...one.record, impl: hookImpl() } },
+          { ...tunnelled, record: { ...tunnelled.record, impl: hookImpl() } },
         ],
         [{ name: "acme-factory-gone", version: "1.0.0", engines: ["acmefactorygone"], code: "PROVIDER_LOAD_FAILED" }],
-        STUDIO_GRANT_REGISTER,
+        // The tunnelled package's row grants its engine the SSH tunnel its declaration offers.
+        STUDIO_GRANT_REGISTER.withPackageRows([packageRow(tunnelled, "acmetunnelled", { sshTunnel: null })]),
       ),
       "acmeone",
       (engine) => ({ ...engine, grants: Object.freeze({ ...engine.grants, servesOneSession: "one handle per file" }) }),
@@ -123,17 +150,24 @@ function connectionOf(type: string): DatabaseConnection {
   } as unknown as DatabaseConnection;
 }
 
-/** What each entry point answers for `type`, and whether a tunnel scope ran its callback. */
-async function refusals(type: string): Promise<{ errors: unknown[]; ran: number }> {
+/**
+ * What each entry point answers for `type`, and whether a tunnel scope ran its callback: the entry points that answer a
+ * legacy provider, and, where `tunnelScope`, the one-shot tunnel scope, which serves any record the catalog serves.
+ */
+async function refusals(type: string, tunnelScope: boolean): Promise<{ errors: unknown[]; ran: number }> {
   const connection = connectionOf(type);
   let ran = 0;
   const entries: (() => Promise<unknown>)[] = [
     () => createDatabaseProvider(connection),
     () => readProviderDeclarations(connection),
-    () =>
-      withOneShotTunnel(connection, async () => {
-        ran += 1;
-      }),
+    ...(tunnelScope
+      ? [
+          () =>
+            withOneShotTunnel(connection, async () => {
+              ran += 1;
+            }),
+        ]
+      : []),
     () => getOrCreateProvider(connection),
     () => getOrCreateMetadataProvider(connection),
     () => acquireExecutionProfileProvider(connection, "agent-read-only"),
@@ -145,7 +179,7 @@ async function refusals(type: string): Promise<{ errors: unknown[]; ran: number 
 
 describe("the factory and a provider package's engine", () => {
   test("an engine whose package was refused answers PROVIDER_UNAVAILABLE naming the refusal at each factory entry point, before any cache, tunnel or build", async () => {
-    const { errors, ran } = await refusals("acmefactorygone");
+    const { errors, ran } = await refusals("acmefactorygone", true);
     expect(errors.length).toBe(6);
     for (const error of errors) {
       expect(error).toBeInstanceOf(ProviderUnavailableError);
@@ -157,7 +191,8 @@ describe("the factory and a provider package's engine", () => {
   });
 
   test("an admitted package's engine is refused at each factory entry point that answers a legacy provider, its session opening through the factory's editor session", async () => {
-    const { errors, ran } = await refusals("acmefactory");
+    const { errors, ran } = await refusals("acmefactory", false);
+    expect(errors.length).toBe(5);
     for (const error of errors) {
       expect(error).toBeInstanceOf(PackageEngineUnsupportedError);
       expect(error).not.toBeInstanceOf(DatabaseConfigError);
@@ -167,6 +202,50 @@ describe("the factory and a provider package's engine", () => {
     }
     expect(ran).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
+  });
+
+  test("withOneShotTunnel hands a package engine's connection the tunnel's local end and far end, and a tunnelled connection built outside it is refused before any open", async () => {
+    const contexts: OpenContext[] = [];
+    hooks = {
+      ...packageHooks(),
+      open: (ctx: unknown) => {
+        contexts.push(ctx as OpenContext);
+        return Promise.resolve({ handle: { session: randomUUID() } });
+      },
+    };
+    seen.length = 0;
+    tunnelEvents.length = 0;
+    const engine = engineOf("acmetunnelled");
+    const connection = {
+      id: `tunnelled-${randomUUID()}`,
+      name: "T",
+      type: "acmetunnelled",
+      host: "db.local",
+      port: 7001,
+      sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+    } as unknown as DatabaseConnection;
+    const within = () => ({ deadline: Date.now() + 60_000, signal: new AbortController().signal });
+
+    // Outside the scope the tunnel was never opened: the open check refuses it, not-sent, before any open or dial.
+    const refused = await openEngineOnce(connection, engine, {}, within(), {}).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(DatabaseConfigError);
+    expect((refused as DatabaseConfigError).outcome).toBe("not-sent");
+    expect(seen).toEqual([]);
+    expect(tunnelEvents).toEqual([]);
+
+    // Inside it, one tunnel is dialled to the far end, the open is handed its local end and the far end, and the
+    // session closes before the scope closes the tunnel.
+    await withOneShotTunnel(connection, async (effective) => {
+      const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}));
+      expect((await teardownContractSession(opened.session, opened.env, opened.socketEgress)).close).toBe("done");
+    });
+    expect(tunnelEvents).toEqual(["dial db.local:7001", "tunnel close"]);
+    const [ctx] = contexts;
+    expect([ctx?.connection.host, ctx?.connection.port]).toEqual(["127.0.0.1", TUNNEL_LOCAL_PORT]);
+    expect(ctx?.tunnelFarEnd).toEqual({ host: "db.local", port: 7001 });
+    expect(seen).toEqual(["open", "close"]);
+    // The cases below count the package calls they cause from none.
+    seen.length = 0;
   });
 });
 

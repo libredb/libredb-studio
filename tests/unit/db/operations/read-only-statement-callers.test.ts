@@ -37,6 +37,8 @@ const CORE_CALLER = join("src", "lib", "db", "operations", "read-only-statement.
 /** The legacy bridge, whose read-only statement session is the host core's reader of a provider's read-only path. */
 const BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
 const BRIDGE_SESSION = "bridgedReadOnlyStatements";
+/** The published library's session-backed provider, whose read-only statements run through the same facade. */
+const SESSION_BACKED_PROVIDER = join("src", "lib", "provider-host", "session-backed-provider.ts");
 /** The read-only execute facade, which reads the review record before it opens that session. */
 const EXECUTE_FACADE = join("src", "lib", "api", "read-only-execute.ts");
 const AGENT_AND_MCP_SOURCES = [
@@ -525,7 +527,7 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     expect(callersOf(PAGE_FACADE)).toEqual([`${MCP_STATEMENT} in ${MCP_STATEMENT_HELPER}`]);
   }, 60_000);
 
-  test("only the agent's statement path, the hand-over route and MCP's statement path open a read-only statement session, each under a profile that sends statements", () => {
+  test("only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each under a profile that sends statements", () => {
     // The session is read-only for statements because its caller acquired the provider under a profile whose open
     // policy has both readOnly and sendsStatements; the host trusts the facade's word, so the callers are held here.
     const sessions = callsOutsideProviders(BRIDGE_SESSION);
@@ -540,9 +542,12 @@ describe("the agent's statements and the hand-over replay on the host core", () 
         .sort(),
     ).toEqual([`${EXECUTE_FACADE} in runReadOnlyExecute`, mcpCaller].sort());
     const facade = callsOutsideProviders("runReadOnlyExecute");
+    // The library's provider runs one only where it was built as a read-only statement session, which its own flag
+    // names; its embedder hands it the execution context (src/lib/provider-host/session-backed-provider.ts).
     const profiles: Record<string, string> = {
       [`${AGENT_TOOLS} in runStatement`]: "AGENT_EXECUTION_PROFILE",
       [`${HANDOVER_ROUTE} in POST`]: "AGENT_HANDOVER_PROFILE",
+      [`${SESSION_BACKED_PROVIDER} in queryReadOnly`]: "readOnlyStatementSession",
     };
     expect(facade.map((call) => `${call.file} in ${call.declaration}`).sort()).toEqual(Object.keys(profiles).sort());
     for (const call of facade) {
@@ -566,8 +571,9 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       [`${AGENT_TOOLS} in runStatement`, `${HANDOVER_ROUTE} in POST`, `${MCP_STATEMENT} in executeOpened`].sort(),
     );
     // A provider package's read-only statement session is opened by the factory under the read-only statement policy,
-    // through one builder, which alone reads its entry as a facade target, and which agent mode's drive, in the sessions
-    // it hands a run, and MCP's statement target alone call.
+    // through one builder, which agent mode's drive, in the sessions it hands a run, and MCP's statement target alone
+    // call; that builder and the published library's session-backed provider, over the session it opened under that
+    // policy, alone read an entry as a facade target.
     expect(callsOutsideProviders(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
     ]);
@@ -581,9 +587,13 @@ describe("the agent's statements and the hand-over replay on the host core", () 
         `${join("src", "lib", "mcp", "context.ts")} in statementTarget`,
       ].sort(),
     );
-    expect(callsOutsideProviders("entryReadOnlyTarget").map((call) => `${call.file} in ${call.declaration}`)).toEqual([
-      `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
-    ]);
+    expect(
+      callsOutsideProviders("entryReadOnlyTarget")
+        .map((call) => `${call.file} in ${call.declaration}`)
+        .sort(),
+    ).toEqual(
+      [`${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`, `${SESSION_BACKED_PROVIDER} in queryReadOnly`].sort(),
+    );
     // The facade's session arm is reached only from the paged facade, after its gates.
     expect(callsOutsideProviders(SESSION_ARM).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EXECUTE_FACADE} in ${PAGE_FACADE}`,

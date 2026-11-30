@@ -3347,7 +3347,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/operations/read-only-statement-callers.test.ts": [
         "no MCP module calls a provider's prepareQuery: run_read_query's page is applied by the read-only statement session",
-        "only the agent's statement path, the hand-over route and MCP's statement path open a read-only statement session, each under a profile that sends statements",
+        "only the agent's statement path, the hand-over route, MCP's statement path and the published library's session-backed provider open a read-only statement session, each under a profile that sends statements",
       ],
     },
   },
@@ -3691,8 +3691,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a library bundled providers lock refused as a whole is thrown by name, and leaves no boot begun or unfinished",
         "a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot",
       ],
-      "tests/unit/lib/provider-host/library-sessions.test.ts": [
-        "a library host opens a bundled package engine's session and lists its objects through the library's host core",
+      "tests/unit/lib/provider-host/session-backed-provider.test.ts": [
+        "a package engine's provider reaches the host core call of each member: its statement, its tree with counts and descriptions, its source, its key scan, its health, each panel and its maintenance",
       ],
     },
   },
@@ -3762,6 +3762,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine's record keys its editor session by the frame editorCacheKey answers",
         "an engine whose package was refused answers PROVIDER_UNAVAILABLE naming the refusal at each factory entry point, before any cache, tunnel or build",
         "an admitted package's engine is refused at each factory entry point that answers a legacy provider, its session opening through the factory's editor session",
+      ],
+      "tests/unit/lib/provider-host/session-backed-provider.test.ts": [
+        "a package offering console.cancel is cancelled from the library: cancelQuery sends its cancel the run id query sent, and supportsQueryCancel answers as getCapabilities does",
       ],
       "tests/unit/lib/api/error-body.test.ts": [
         "PROVIDER_UNAVAILABLE answers 503 naming the codes and the quoted type, PACKAGE_ENGINE_UNSUPPORTED answers 501",

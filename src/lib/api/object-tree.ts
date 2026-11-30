@@ -99,10 +99,11 @@ export interface ObjectTree extends ContainerSource {
   countObjects(container: readonly string[]): Promise<Readonly<Record<string, KindCount>>>;
   listObjects(container: readonly string[], kind: string): Promise<readonly DatabaseObject[]>;
   describeObject(path: readonly string[], kind: string): Promise<ObjectDetail>;
+  /** Every object's description of `kind` in `container`, at most `limit` of them where it is given. */
   describeObjects(
     container: readonly string[],
     kind: string,
-    limit: number,
+    limit?: number,
     options?: { readonly defaultSql: true },
   ): Promise<ObjectDetailBatch>;
 }
@@ -156,14 +157,14 @@ function treeReads(read: TreeRead) {
     describeObjects: (
       container: readonly string[],
       kind: string,
-      limit: number,
+      limit?: number,
       options?: { readonly defaultSql: true },
     ): Promise<ObjectDetailBatch> =>
       read({
         action: "describeMany",
         container: [...container],
         kind,
-        limit,
+        ...(limit === undefined ? {} : { limit }),
         ...(options?.defaultSql === true ? { defaultSql: true as const } : {}),
       }),
   };
