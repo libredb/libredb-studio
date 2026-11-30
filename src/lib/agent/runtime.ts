@@ -287,11 +287,12 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
     // opens the connection's pooled tunnel itself.
     //
     // Built under the agent-mode context and never as an editor handle: every profile a run acquires opens read-only,
-    // and a provider may answer less on such a handle (a tree that lists no container where every level of it is a
-    // withheld id), so the grounding walk lists only what the handle it acquires will answer. The operations context
-    // sends no statement, so no provider proves a statement boundary for a provider that is never connected. It carries
-    // the editor posture of the run's persisted actor, as the acquirer below does, so a connection that posture denies
-    // file access is refused here, before Studio reads the path it names, and one it grants is built.
+    // and a provider may answer less on such a handle, so the grounding walk lists only what the handle it acquires will
+    // answer; an engine whose every read-only open answers no container states its agent walk scope as `none`, and its
+    // grounding reads nothing. The operations context sends no statement, so no provider proves a statement boundary
+    // for a provider that is never connected. It carries the editor posture of the run's persisted actor, as the
+    // acquirer below does, so a connection that posture denies file access is refused here, before Studio reads the
+    // path it names, and one it grants is built.
     const { capabilities, labels } = await agentEngineDeclarations(
       engine,
       connection,

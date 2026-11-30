@@ -1859,10 +1859,13 @@ export interface ProviderCapabilities {
    * no container is read beyond `alsoWalk`, as before. It is for an engine whose session has a catalog and no schema
    * when only the catalog is configured.
    *
+   * `{ mode: "none" }`: no container: every open whose policy is read-only answers no container and no object, so the
+   * agent's grounding reads nothing and the run is ungrounded; it states no `alsoWalk` and no `whenNoDefault`.
+   *
    * Optional for the same published-interface reason as `containerLevels`.
    */
   agentWalkScope?: {
-    readonly mode: "session-default";
+    readonly mode: "session-default" | "none";
     readonly alsoWalk?: readonly (readonly string[])[];
     readonly whenNoDefault?: {
       readonly walk: "parent-default-children";

@@ -13,7 +13,10 @@
  * The call is waited for with `awaitWithin` until the context's signal. An answer is read once with `checkTreeAnswer`
  * against the form its request's action answers (clause C-62), whatever session answered it, a package's or the
  * bridge's: one that is not that form is refused as a record, `called` true, each refusal naming the rule
- * `tree-answer-unreadable` and its pointer, never a value. Past the check the answer is the session's own, by
+ * `tree-answer-unreadable` and its pointer, never a value. On a session that withholds its inventory (clause C-62, an
+ * engine whose object model states an agent walk scope of `none`, opened under a read-only policy), a well-formed answer
+ * that lists a container or an object, or counts one, is refused the same way at its first entry, `withheldEntry`.
+ * Past the check the answer is the session's own, by
  * reference, typed as its action's form (`TreeAnswerOf`) as the check answers it: the caller reads the member its
  * action answers and checks nothing of its own. The core reads the answer by reference past the check under operator
  * trust, the trust an installed package runs under, so a package that changes its answer after the check is not
@@ -91,6 +94,13 @@ export interface ObjectsSession {
    * offers `objects.tree`, `objects.source` or `objects.keyScan`.
    */
   readonly objectModel?: ObjectModel;
+  /**
+   * Present, and true, exactly where the session was opened under a read-only policy, offers `objects.tree` and its
+   * object model states an agent walk scope of `none` (clause M-94): every answer of its tree lists no container and no
+   * object and counts none, and `treeCall` refuses one that does. A bridged session never states it: Studio's own legacy
+   * providers are reviewed code, and none states an agent walk scope of none.
+   */
+  readonly withholdsInventory?: true;
   tree?(request: TreeRequest, ctx: CallContext): Promise<TreeAnswer>;
   /** The engine's source read (clause C-115); present exactly when the session offers `objects.source`. */
   source?(request: SourceRequest, ctx: CallContext): Promise<ObjectSourceDocument>;
@@ -145,10 +155,36 @@ function sessionObjectModel(
 }
 
 /**
+ * The pointer of the first entry `answer` lists or counts, a well-formed answer of `request`'s action: its first
+ * container, its first object, the first kind it counts above zero, or its first detail; undefined where it lists and
+ * counts nothing, and for a describe, which is called only with a path the caller wrote. The pointer names no value of
+ * the answer but a counted kind's key, escaped as one JSON Pointer token.
+ */
+function withheldEntry(request: TreeRequest, answer: TreeAnswer): string | undefined {
+  switch (request.action) {
+    case "containers":
+      return (answer as TreeAnswerOf<"containers">).containers.length > 0 ? "/containers/0" : undefined;
+    case "list":
+      return (answer as TreeAnswerOf<"list">).objects.length > 0 ? "/objects/0" : undefined;
+    case "count": {
+      const counted = Object.entries((answer as TreeAnswerOf<"count">).counts).find(
+        ([, count]) => "count" in count && count.count > 0,
+      );
+      return counted === undefined ? undefined : `/counts/${counted[0].replaceAll("~", "~0").replaceAll("/", "~1")}`;
+    }
+    case "describeMany":
+      return (answer as TreeAnswerOf<"describeMany">).details.length > 0 ? "/details/0" : undefined;
+    case "describe":
+      return undefined;
+  }
+}
+
+/**
  * One `objects.tree` call on `session`: checked, the facet and the session's object model included, frozen, waited for
  * until `ctx.signal`, its answer read with `checkTreeAnswer`, answered as a record with the session's answer by
  * reference, or refused, `called` true, when it is not the form `request`'s action answers. A failure after the wait
- * ended reaches `ports.late` once, and a later answer is dropped.
+ * ended reaches `ports.late` once, and a later answer is dropped. On a session that withholds its inventory, a
+ * well-formed answer that lists or counts an entry is refused, `called` true, at that entry (`withheldEntry`).
  *
  * @throws The provider's error by reference, or a host defect when the session offers the facet and states no object
  * model or holds no function.
@@ -172,6 +208,10 @@ export async function treeCall<R extends TreeRequest>(
     const answer = await awaitWithin(call, ctx.signal, lateFailure(ctx, ports.late));
     const check = checkTreeAnswer(request, answer);
     if (check.kind === "refused") return { kind: "refused", called: true, refusals: check.refusals };
+    const withheld = session.withholdsInventory === true ? withheldEntry(request, check.answer) : undefined;
+    if (withheld !== undefined) {
+      return { kind: "refused", called: true, refusals: [{ rule: "tree-answer-unreadable", pointer: withheld }] };
+    }
     return { kind: "answered", answer: check.answer };
   } catch (error) {
     if (!stoppedBy(ctx, error)) throw error;

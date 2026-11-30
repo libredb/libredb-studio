@@ -6,8 +6,10 @@
  * under an execution profile, and reads what the package answers under that policy; a connection that configures an
  * agent credential is refused by name before the package opens; a database named on the call is refused before any
  * open; a failure of the package's open or of its tree read is answered by the record's grant of its own words and
- * logged once; a failure Studio raised after the open is answered as Studio's own; and a stopped wait releases the call
- * at its deadline while the package's open runs on.
+ * logged once; a failure Studio raised after the open is answered as Studio's own; a tree answer that lists a container
+ * on an engine whose object model states an agent walk scope of none is refused as the package's defect, since its
+ * read-only metadata session withholds its inventory (clause C-62); and a stopped wait releases the call at its deadline
+ * while the package's open runs on.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. The connection is handed to the
@@ -76,14 +78,22 @@ const TREE_MODEL: ObjectModel = {
   maskedNameKinds: [],
 };
 
+/** `TREE_MODEL` stating an agent walk scope of none, for a package whose read-only sessions withhold its inventory. */
+const WITHHELD_MODEL: ObjectModel = {
+  ...TREE_MODEL,
+  agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null },
+};
+
 /**
- * A package offering the tree, granted no words; one granted its words; one offering no tree; and one granted its own
- * declared language, whose MCP statement tool reads engines that hold no table.
+ * A package offering the tree, granted no words; one granted its words; one offering no tree; one granted its own
+ * declared language, whose MCP statement tool reads engines that hold no table; and one offering the tree whose model
+ * states an agent walk scope of none.
  */
 const TREE = "acmemcptree";
 const WORDS = "acmemcpwords";
 const BARE = "acmemcpbare";
 const LANG = "acmemcplang";
+const WITHHELD = "acmemcpwithheld";
 /** A package offering the tree whose register row names a one-session reason. */
 const ONE = "acmemcpone";
 const LANG_DATA = acmereadData("acmemcplangql", "run_acmemcplang_read");
@@ -116,6 +126,15 @@ beforeAll(async () => {
       { name: "acme-mcp-bare", engine: BARE, edit: exposed },
       { name: "acme-mcp-one", engine: ONE, ...withTree },
       { name: "acme-mcp-lang", engine: LANG, honours: ["readOnly"], edit: withMcpPackageLanguage(LANG_DATA) },
+      {
+        name: "acme-mcp-withheld",
+        engine: WITHHELD,
+        offered: ["objects.tree"],
+        edit: (engine: EditableEngine) => {
+          exposed(engine);
+          (engine as Record<string, unknown>).objects = structuredClone(WITHHELD_MODEL);
+        },
+      },
     ],
     {
       [TREE]: ROW,
@@ -123,6 +142,7 @@ beforeAll(async () => {
       [BARE]: ROW,
       [ONE]: { ...ROW, servesOneSession: "The engine answers one session per connection." },
       [LANG]: { ...ROW, ...mcpPackageLanguageRow(LANG_DATA.name, languageDataSha256(LANG_DATA)) },
+      [WITHHELD]: ROW,
     },
   );
 });
@@ -457,6 +477,29 @@ describe("inspect_schema on a provider package's engine", () => {
         expect(malformed.content.at(-1)?.text).toContain(PACKAGE_DEFECT_PREFIX);
         expect(error.mock.calls.filter(([line]) => line === "A provider package's tree read failed")).toHaveLength(1);
       }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("inspect_schema refuses a listed container as the package's defect where the engine's read-only session withholds its inventory", async () => {
+    // inspect_schema reads the read-only metadata session through the target `recordingRaised` builds, so the session's
+    // withholding reaches `treeCall` there, not only on the session the host core bound.
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const planted = `planted${randomUUID()}`;
+      const seen = hooksFor(WITHHELD, {
+        tree: () => Promise.resolve({ containers: [{ path: [planted], name: planted, level: 0 }] }),
+      });
+      const result = await inspect(listedOf(WITHHELD));
+      expect(result.isError).toBe(true);
+      expect(result.content.at(-1)?.text).toContain(PACKAGE_DEFECT_PREFIX);
+      expect(JSON.stringify(result)).not.toContain(planted);
+      const defects = error.mock.calls.filter(([line]) => line === "A provider package's tree read failed");
+      expect(defects.map(([, logged]) => (logged as Error).message)).toEqual([
+        expect.stringContaining("/containers/0"),
+      ]);
+      expect(names(seen)).toEqual(["open", "tree"]);
     } finally {
       error.mockRestore();
     }

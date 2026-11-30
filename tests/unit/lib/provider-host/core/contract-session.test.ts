@@ -515,6 +515,37 @@ describe("a session opened on a provider package", () => {
     expect(undeclared.kind === "opened" && Object.hasOwn(undeclared.session, "metadataOnly")).toBe(false);
   });
 
+  test("a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does", async () => {
+    const handle = { session: randomUUID() };
+    const log: Recorded[] = [];
+    const withheld: ObjectModel = { ...MODEL, agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } };
+    const sessionDefault: ObjectModel = {
+      ...MODEL,
+      agentWalkScope: { mode: "session-default", alsoWalk: [], whenNoDefault: null },
+    };
+    const metadata = { ...contextOf().policy, readOnly: true, sendsStatements: false };
+    const statements = { ...contextOf().policy, readOnly: true, sendsStatements: true };
+    const open = async (policy: OpenContext["policy"], objectModel: ObjectModel, offered = ["objects.tree"]) => {
+      const record = await openContractSession(
+        implOf(async () => ({ handle }), log),
+        { ...contextOf(), policy },
+        { ...declared(callsOf(offered, ["readOnly"])), objectModel },
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record.session;
+    };
+
+    // Both read-only sessions, the metadata session and the read-only statement session, withhold it.
+    expect((await open(metadata, withheld)).withholdsInventory).toBe(true);
+    expect((await open(statements, withheld)).withholdsInventory).toBe(true);
+    // The editor's session, a session-default or no scope, and a session that offers no tree do not.
+    expect(Object.hasOwn(await open(contextOf().policy, withheld), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, sessionDefault), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, MODEL), "withholdsInventory")).toBe(false);
+    expect(Object.hasOwn(await open(metadata, withheld, ["objects.source"]), "withholdsInventory")).toBe(false);
+  });
+
   test("a package session that offers objects.source binds it with its handle first and states its declaration's object model", async () => {
     const handle = { session: randomUUID() };
     const log: Recorded[] = [];

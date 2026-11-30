@@ -147,6 +147,9 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-missing",
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
+  "agent-walk-none-reads-containers",
+  "agent-walk-none-schema-diff",
+  "agent-walk-none-unlisted",
   "request-member-duplicate",
   "request-template-unaddressed",
   "execute-sessions-honours-mismatch",
@@ -898,7 +901,11 @@ const CONTAINER_LEVEL_LISTS: readonly string[] = Object.freeze(["", "schema", "c
  * `activates`. Each kind's source members agree with its `hasSource`: a kind with source states its `sourceLanguage`,
  * and a kind without source states none and does not accept source edits, each refused at the member's pointer as
  * `object-source-inconsistent`. A key scan shape's default count is at most its maxCount, refused at the default count
- * as `key-scan-count-inverted`. A declaration that states no model is read by none of them here:
+ * as `key-scan-count-inverted`. An agent walk scope of `none` reads no container, so it states an empty `alsoWalk` and a
+ * null `whenNoDefault`, each refused at its member as `agent-walk-none-reads-containers`; the schema diff scope beside it
+ * is not `agent-walk`, refused at the diff scope as `agent-walk-none-schema-diff`; and the model states at least one kind
+ * the object tree lists (an `enumeratedBy` of null), refused at the scope's mode as `agent-walk-none-unlisted`, since a
+ * model whose tree lists nothing withholds nothing. A declaration that states no model is read by none of them here:
  * `manifestRuleRefusals` refuses its facet kinds, since no model states any kind, requires a model where the package
  * offers objects.tree, objects.source or objects.keyScan, refuses a kind with source where the package does not offer
  * objects.source, and holds the key scan shape to the package's objects.keyScan. A declaration read alone keeps those rules out, so a legacy declaration with no model stays admitted
@@ -952,6 +959,21 @@ function objectModelRuleRefusals(engine: EngineDeclaration, at: string): SchemaR
   const shape = model.keyScan ?? null;
   if (shape !== null && shape.defaultCount > shape.maxCount) {
     refusals.push(schemaRefusal("key-scan-count-inverted", `${base}/keyScan/defaultCount`));
+  }
+  const scope = model.agentWalkScope;
+  if (scope !== null && scope.mode === "none") {
+    if (scope.alsoWalk.length > 0) {
+      refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/alsoWalk`));
+    }
+    if (scope.whenNoDefault !== null) {
+      refusals.push(schemaRefusal("agent-walk-none-reads-containers", `${base}/agentWalkScope/whenNoDefault`));
+    }
+    if (model.schemaDiffScope === "agent-walk") {
+      refusals.push(schemaRefusal("agent-walk-none-schema-diff", `${base}/schemaDiffScope`));
+    }
+    if (!model.objectKinds.some(({ enumeratedBy }) => enumeratedBy === null)) {
+      refusals.push(schemaRefusal("agent-walk-none-unlisted", `${base}/agentWalkScope/mode`));
+    }
   }
   return refusals;
 }
@@ -1838,6 +1860,12 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan shape at ${at} is stated for an engine whose package does not offer objects.keyScan, through which alone a key scan is read.`;
     case "key-scan-count-inverted":
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
+    case "agent-walk-none-reads-containers":
+      return `The agent walk scope member at ${at} names a container to read, and a scope of none reads no container: state an empty alsoWalk and a null whenNoDefault.`;
+    case "agent-walk-none-schema-diff":
+      return `The schema diff scope at ${at} reads the agent walk, and an agent walk scope of none walks no container: state session-container or null.`;
+    case "agent-walk-none-unlisted":
+      return `The agent walk scope at ${at} is none, and the object model states no kind the object tree lists, so there is no inventory to withhold: state the scope only on a model with a kind whose enumeratedBy is null.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
     case "request-template-unaddressed":

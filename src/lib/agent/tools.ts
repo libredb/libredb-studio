@@ -3111,9 +3111,9 @@ async function walkObjectInventory(
     };
   }
 
-  // A provider that declares a walk scope is read in its session-default container and the ones it names; the
-  // rest are counted, and a parent the scope reads nothing below whose listing failed is named, so the inventory
-  // can say what it did not read.
+  // A provider that declares a session-default walk scope is read in its session-default container and the ones it
+  // names; the rest are counted, and a parent the scope reads nothing below whose listing failed is named, so the
+  // inventory can say what it did not read.
   const grounding = await enumerateGroundingContainers(tree, capabilities, words.scrub, top.containers);
   const { unlistedParents, unlistedParentsNotNamed } = grounding;
   const scoped = scopeGroundingContainers(grounding.enumeration, capabilities.agentWalkScope, grounding.parentDefault);

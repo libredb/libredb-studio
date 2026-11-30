@@ -479,7 +479,7 @@ A package engine's warnings reach its MCP statement tool's answer only where its
 
 ### M-89 (normative): An engine's object model is data of its declaration
 
-An engine that offers `objects.tree` states its object model in its declaration's `objects` member: its container levels, the catalog level among them, and the object kinds each level holds, with each kind's columns, source and row actions.
+An engine that offers `objects.tree` states its object model in its declaration's `objects` member: its container levels, the catalog level among them, and the object kinds each level holds, with each kind's columns, source and row actions, and which containers the agent's grounding walk reads (M-94).
 Studio reads an engine's tree, its source and its row actions only through that model, and refuses before any call, by name and with outcome not-sent, a request naming a level or a kind the model does not state.
 A kind whose names the engine masks for machine readers, and a kind a maintenance spec names, is one the model states.
 
@@ -502,6 +502,11 @@ An absent member, or an absent part of it, reads as Studio's neutral icon, neutr
 
 An engine may state `cautions`: each a sentence in its own words with named count values.
 Studio shows only a declared sentence, with the values an open answered, and only to the person who tested the connection.
+
+### M-94 (normative): An engine may state that its read-only sessions withhold its inventory
+
+An engine's object model may state an agent walk scope of `none`: every open whose policy is read-only answers no container and no object, and the engine's tree stays offered there.
+Such a model states at least one kind the tree lists, no container the walk also reads, no rule for when no default is marked, and no schema diff that reads the agent walk.
 
 ## Values
 
@@ -1078,6 +1083,7 @@ The facet has no honours list: a provider honours every member of the request it
 ### C-62 (normative): A tree answer is read through the SDK's check
 
 The host reads a tree answer with `checkTreeAnswer`, which refuses as `tree-answer-unreadable` an answer that is not its action's form, a key the form cannot have (a list's included, any but its indexes and `length`), a value outside the SDK's object tree types, a list longer than its bound (its member's `ANSWER_LIST_MAX`, or a `describeMany` request's `limit` for its details), a list's first hole and `needsConfiguration` where C-61 does not allow it, never calling a getter or naming a value; past the check it reads the answer by reference and decides nothing on its values.
+On a session opened under a read-only policy for an engine whose object model states an agent walk scope of `none` (M-94), it also refuses an answer that lists a container or an object, or counts one, at its first entry.
 An optional member, or a member of another form of a union, present with no value reads as absent.
 
 ### C-63 (informative): A provider honours every member of a tree request
@@ -1316,6 +1322,11 @@ It serves an engine's declared labels wherever it serves a legacy engine's: the 
 
 Test Connection offers an engine's cautions exactly where its declaration states one, read from the open of a session the test opened, never a borrowed one, in the order the open named them.
 An open answer that names an undeclared caution, or a value its declaration does not state, is the package's defect, logged naming the rule, and Test Connection shows Studio's caution that a check did not finish in its place.
+
+### C-121 (normative): An engine that withholds its inventory is not grounded
+
+On an engine whose object model states an agent walk scope of `none`, an agent or plan run's grounding opens no session and sends no read, and the run is told Studio's sentence that the engine withholds its inventory from agent mode, followed by its statement language's ungrounded text in agent mode.
+Every other reader of the tree reads it as on any engine.
 
 ## Not yet in this contract
 

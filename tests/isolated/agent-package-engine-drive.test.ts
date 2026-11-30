@@ -160,7 +160,8 @@ const TREE_MODEL: ObjectModel = {
  * one's is, whose row also grants one session per connection and whose execute serves only the read-only statement
  * session; and one whose row grants the health reading and one session per connection; and two declaring a language
  * of their own that states the words its statements are written in, one granted it under the digest of its data and
- * agent execution, as the first one's, and one whose row states that digest one byte off.
+ * agent execution, as the first one's, and one whose row states that digest one byte off; and one declaring the same
+ * language under a third name, granted as the first one's is, whose object model states an agent walk scope of none.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -184,6 +185,17 @@ function writtenData(name: string, tool: string): typeof LANGUAGE_DATA {
 }
 const WRITTEN_DATA = writtenData("acmewrittenread", "run_acmewritten_read");
 const STALE_DATA = writtenData("acmestaleread", "run_acmestale_read");
+const WITHHELD = "acmedrivewithheld";
+const WITHHELD_DATA = acmereadData("acmewithheldread", "run_acmewithheld_read");
+/** The tree model stating an agent walk scope of none, and the crafted language under its own name. */
+const withWithheldModelAndLanguage = (engine: EditableEngine) => {
+  withModelAndLanguageOf(WITHHELD_DATA)(engine);
+  ((engine as Record<string, unknown>).objects as Record<string, unknown>).agentWalkScope = {
+    mode: "none",
+    alsoWalk: [],
+    whenNoDefault: null,
+  };
+};
 const withModel = (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(TREE_MODEL);
 };
@@ -270,6 +282,13 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: withModelAndLanguageOf(STALE_DATA),
       },
+      {
+        name: "acme-drive-withheld",
+        engine: WITHHELD,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: withWithheldModelAndLanguage,
+      },
     ],
     {
       [READS]: HEALTH,
@@ -303,6 +322,13 @@ beforeAll(async () => {
         ...OPEN,
         statementLanguage: STALE_DATA.name,
         languageSha256: offByOneByte(languageDataSha256(STALE_DATA)),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
+      [WITHHELD]: {
+        ...OPEN,
+        statementLanguage: WITHHELD_DATA.name,
+        languageSha256: languageDataSha256(WITHHELD_DATA),
         agentExecution: true,
         readRootsRequired: false,
       },
@@ -642,6 +668,67 @@ describe("an agent run's drive on a provider package's engine", () => {
     expect(built).not.toHaveBeenCalled();
     expect(recorded).not.toHaveBeenCalled();
     expect(acquired).not.toHaveBeenCalled();
+  });
+
+  test("a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text", async () => {
+    const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
+    // The declared ungrounded text with its noun filled, built from the planted data, whose parts carry a run-time marker.
+    const parts = (WITHHELD_DATA.agent as NonNullable<typeof WITHHELD_DATA.agent>).text.grounding.ungrounded;
+    if (typeof parts === "string") throw new Error("acmeread's ungrounded text is written in parts");
+    const ungrounded = parts.map((part) => (typeof part === "string" ? part : "collection")).join("");
+    const planningNote =
+      "So nothing about this database has been established for you: not its collections, not its columns, not its relations, and not the size of anything. You have no tools and can read nothing further.";
+    /** The first user message after the objective, and the system prompt, of a run's first model turn. */
+    const firstMessages = (run: Driven) => {
+      const messages = (run.turns[0]?.body.messages ?? []) as { role: string; content: unknown }[];
+      const users = messages.filter((message) => message.role === "user");
+      return { system: String(messages[0]?.content), first: String(users[1]?.content) };
+    };
+
+    for (const mode of ["agent", "planning"] as const) {
+      const seen = hooksFor(WITHHELD);
+      // oxlint-disable-next-line no-await-in-loop -- one drive at a time, each reading the recorders the one before cleared.
+      const run = await drive(
+        connectionOf(WITHHELD),
+        mode,
+        "investigation",
+        [answersProse("No report."), answersProse("No report.")],
+        undefined,
+        WITHHELD_DATA.name,
+      );
+
+      expect(run.thrown, mode).toBeUndefined();
+      expect(run.outcome?.kind, mode).toBe("finished");
+      // The package never opens and no execution profile is acquired, so nothing is read, charged or audited.
+      expect(seen, mode).toEqual([]);
+      expect(policies, mode).toEqual([]);
+      for (const recorder of [acquired, inspected, built, recorded]) expect(recorder, mode).not.toHaveBeenCalled();
+      expect(run.events, mode).toContainEqual(
+        expect.objectContaining({
+          kind: "context-unavailable",
+          reasonCode: "CATALOG_READ_REFUSED",
+          detail: withheld,
+          charged: expect.objectContaining({ statements: 0 }),
+        }),
+      );
+      expect(
+        run.events.some((event) => event.kind === "context-captured"),
+        mode,
+      ).toBe(false);
+      const { system, first } = firstMessages(run);
+      if (mode === "agent") {
+        // Agent mode: Studio's sentence, then the language's ungrounded text.
+        expect(first).toBe(`${withheld}\n${ungrounded}`);
+      } else {
+        // Plan mode: Studio's sentence, then its planning note, under the ungrounded rules.
+        expect(first).toBe(`${withheld}\n${planningNote}`);
+        expect(system).not.toContain("A schema inventory for this database is in this conversation");
+        expect(system).toContain("No schema inventory is available to this run");
+      }
+      expect(finishedOf(run.events), mode).toBeDefined();
+      policies.length = 0;
+      for (const recorder of [acquired, inspected, built, recorded]) recorder.mockClear();
+    }
   });
 
   test("an agent-mode run in a package's own declared language is driven from its ledger, grounds and sends its statements through the package's read-only statement session", async () => {
