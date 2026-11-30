@@ -63,7 +63,9 @@
  * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
  * `readOnly`, an SSH tunnel exactly where its composed grant takes one, the key scan exactly where its package offers
  * `objects.keyScan`, Test Connection's cautions exactly where its declaration states `cautions`, the unbounded page
- * exactly where Studio writes its pages for the editor, `PACKAGE_OFFERS` otherwise), and composes once whether Studio
+ * exactly where Studio writes its pages for the editor, a plan exactly where `packagePlanOffer` offers one,
+ * `PACKAGE_OFFERS` otherwise), logging once that a declared explain format is withheld a plan for a reason an operator
+ * can read (`PLAN_NOT_OFFERED`), and composes once whether Studio
  * writes its pages (`composeHostPaging` in ./host-paging: where its declaration states `sqlText.paging`, its row reviewed
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
  * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`). The
@@ -84,6 +86,7 @@ import { grammarSha256 } from "./grammar-digest";
 import { languageDataSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statementLanguageRow } from "./statement-language-row";
@@ -112,8 +115,8 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution and Studio writes
- * none of its pages: nothing beyond the provider contract's own calls.
+ * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution, Studio writes
+ * none of its pages and offers it no plan: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,
@@ -136,9 +139,9 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
 /**
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
  * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether its console execute serves the
- * editor's session, whether its declaration states cautions and whether Studio writes its pages for the editor:
- * `PACKAGE_OFFERS` with a read-only statement session, an SSH tunnel, the key scan, the editor statement, Test
- * Connection's cautions and the unbounded page where each holds, each frozen once.
+ * editor's session, whether its declaration states cautions, whether Studio writes its pages for the editor and whether
+ * Studio offers it a plan: `PACKAGE_OFFERS` with a read-only statement session, an SSH tunnel, the key scan, the editor
+ * statement, Test Connection's cautions, the unbounded page and the plan where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
@@ -146,24 +149,75 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
       [false, true].flatMap((keyScan) =>
         [false, true].flatMap((editorStatements) =>
           [false, true].flatMap((testCautions) =>
-            [false, true].map((unboundedPage): [string, EngineOffers] => [
-              `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}`,
-              Object.freeze({
-                ...PACKAGE_OFFERS,
-                readOnlyStatements,
-                sshTunnel,
-                keyScan,
-                editorStatements,
-                testCautions,
-                unboundedPage,
-              }),
-            ]),
+            [false, true].flatMap((unboundedPage) =>
+              [false, true].map((explain): [string, EngineOffers] => [
+                `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}/${explain}`,
+                Object.freeze({
+                  ...PACKAGE_OFFERS,
+                  readOnlyStatements,
+                  sshTunnel,
+                  keyScan,
+                  editorStatements,
+                  testCautions,
+                  unboundedPage,
+                  explain,
+                }),
+              ]),
+            ),
           ),
         ),
       ),
     ),
   ),
 );
+
+/**
+ * Why Studio offers a package engine that declares an explain format no plan, as the composition's log line names it:
+ * no register row reviewed the grammar it declares, Studio reads its text as not SQL, or the format's strategy states
+ * that its statement is read only by the engine's own bundled provider (`ExplainStrategy.providerMarker`).
+ */
+const PLAN_WITHHELD_REASONS = Object.freeze({
+  unreviewed: "no register row reviewed the grammar it declares",
+  notSql: "Studio reads its text as not SQL",
+  providerMarker: "the format's statement is read only by a provider bundled with Studio",
+} as const);
+
+/**
+ * Whether Studio offers a plan of a package engine's statement (docs/providers/CONTRACT.md, clause M-48), and where an
+ * engine that declares a format is withheld one for a reason an operator can read, that reason: offered exactly where
+ * `explainFormat`, the engine's declared format, is stated, its strategy builds a statement of the engine's own language
+ * (no `providerMarker`), `grants` say a register row reviewed the grammar it declares and that Studio reads its text as
+ * SQL, and `editorStatements`, its execute serving the editor's session (clause C-118). An engine that declares no
+ * format, or whose execute serves only the read-only statement session, is withheld one with no reason to log: the
+ * first states none, and the second's editor statements are refused by name before any open.
+ *
+ * The statement the route sends is the format's strategy's, built under the engine's statement grammar and counted as
+ * one statement under it (`POST /api/db/query`), so the grammar a register row reviewed is the one every plan of the
+ * engine is read under.
+ *
+ * @throws {Error} A host defect, naming the engine, for a declared format Studio holds no explain strategy for, which
+ * admission refuses.
+ */
+function packagePlanOffer(
+  id: string,
+  explainFormat: string | null,
+  grants: EngineGrants,
+  editorStatements: boolean,
+): { readonly offered: boolean; readonly withheld: string | null } {
+  if (explainFormat === null || !editorStatements) return { offered: false, withheld: null };
+  const held = EXPLAIN_FORMATS.find((candidate) => candidate === explainFormat);
+  if (held === undefined) {
+    throw new Error(
+      `composeServerCatalog: the engine ${id} declares an explain format Studio holds no explain strategy for, which admission refuses`,
+    );
+  }
+  if (!grants.reviewedGrammar) return { offered: false, withheld: PLAN_WITHHELD_REASONS.unreviewed };
+  if (!grants.readsSqlText) return { offered: false, withheld: PLAN_WITHHELD_REASONS.notSql };
+  if (getExplainStrategy(held)?.providerMarker === true) {
+    return { offered: false, withheld: PLAN_WITHHELD_REASONS.providerMarker };
+  }
+  return { offered: true, withheld: null };
+}
 
 /**
  * The offers of an engine of a package whose calls are `calls`: a read-only statement session where its console execute
@@ -174,25 +228,33 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
  * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
  * serving it (clause C-118), Test Connection's cautions where `cautionsDeclared`, its engine's declaration stating
  * `cautions` (clause C-120), and the unbounded page where `hostPaged`, its record stating that Studio writes its pages
- * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session. Each answer is one of sixty-four
- * frozen objects, so the engines with the same facets share one offers object.
+ * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session, and the plan where `planOffered`
+ * (`packagePlanOffer`). Each answer is one of a hundred and twenty-eight frozen objects, so the engines with the same
+ * facets share one offers object.
  */
 function packageOffers(
   calls: Calls,
   tunnelGranted: boolean,
   cautionsDeclared: boolean,
   hostPaged: boolean,
+  planOffered: boolean,
 ): EngineOffers {
-  const { honours, sessions } = calls.console.execute;
+  const { honours } = calls.console.execute;
   const readOnly = honours.includes("readOnly");
   const keyScan = calls.objects.keyScan === "offered";
-  const editorStatements = sessions === undefined || sessions.includes("editor");
+  const editorStatements = executeServesEditor(calls);
   const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${cautionsDeclared}/${unboundedPage}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${cautionsDeclared}/${unboundedPage}/${planOffered}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
+}
+
+/** Whether a package's console execute serves the editor's session: one that states no statement sessions does (C-118). */
+function executeServesEditor(calls: Calls): boolean {
+  const { sessions } = calls.console.execute;
+  return sessions === undefined || sessions.includes("editor");
 }
 
 /** An admitted package as boot hands it to the composer. */
@@ -549,6 +611,13 @@ const PAGING_NOT_HONOURED =
   "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse";
 
 /**
+ * The line an engine that states `editor.explainFormat` and is withheld a plan for a reason an operator can read is
+ * logged with, once per engine record, when its record is composed (`packagePlanOffer`): its plan requests are refused
+ * by name. It names the package, the engine and the reason, never a text the package declares.
+ */
+const PLAN_NOT_OFFERED = "A provider package's engine states editor.explainFormat, and Studio offers it no plan";
+
+/**
  * The server's engine catalog of the admitted packages `admitted` and the refused packages `refused`, each admitted
  * engine granted its row of `register`.
  *
@@ -590,6 +659,16 @@ export function composeServerCatalog(
     const paging = composeHostPaging(engine.sqlText?.paging, statementGrammar, grants);
     if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
       logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
+    }
+    // Read once: whether Studio offers the engine a plan, and why a declared format is withheld one.
+    const plan = packagePlanOffer(id, engine.editor.explainFormat, grants, executeServesEditor(pkg.manifest.calls));
+    if (plan.withheld !== null) {
+      logger.warn(PLAN_NOT_OFFERED, {
+        route: COMPOSE_ROUTE,
+        package: `${pkg.name} ${pkg.version}`,
+        engine: id,
+        reason: plan.withheld,
+      });
     }
     engines.set(
       id,
@@ -674,6 +753,7 @@ export function composeServerCatalog(
           grants.sshTunnel === null,
           engine.cautions !== undefined,
           paging !== null,
+          plan.offered,
         ),
       }) as EngineRecord,
     );

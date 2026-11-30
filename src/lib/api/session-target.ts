@@ -29,7 +29,8 @@
  *
  * A console target also states how a statement, a unit of a script inside a transaction and a unit of the editor's
  * script run on its session (`StatementForm`, `ScriptUnitForm`, `EditorScriptUnitForm`): through the legacy bridge for
- * a legacy provider, on the session itself for a provider package's, so `runEditorQuery`, the transaction calls, the
+ * a legacy provider, on the session itself for a provider package's, a statement Studio composed sent there as
+ * composed, so `runEditorQuery`, the transaction calls, the
  * script inside a transaction and the editor's script (`openEditorScript` in src/lib/api/editor-script.ts) run on a
  * target and none of them forks on who serves the engine.
  *
@@ -73,6 +74,7 @@ import {
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
 import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -193,10 +195,10 @@ export interface MaintenanceOpening {
 }
 
 /**
- * What a statement's run form reads of the request: the statement, its page options, core's scrub of its connection,
- * and the route a provider package's warnings are logged under.
+ * What a statement's run form reads of the request: the statement, its page options, whether Studio composed it, core's
+ * scrub of its connection, and the route a provider package's warnings are logged under.
  */
-export type StatementRun = Pick<EditorQueryRun, "statement" | "options" | "scrub" | "route">;
+export type StatementRun = Pick<EditorQueryRun, "statement" | "options" | "composed" | "scrub" | "route">;
 
 /**
  * How one statement runs on a console target: the session its execute is sent to, the statement it is sent, the page it
@@ -259,7 +261,10 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
    * unit.
    */
   scriptUnit(run: EditorScriptUnitRun): EditorScriptUnitForm;
-  /** The plan the target's session supports, read when asked: whether it explains a statement, and in which format. */
+  /**
+   * The plan the target's session supports, read when asked: whether it explains a statement, and in which format. A
+   * legacy provider's is its capabilities'; a provider package's is composed from its engine's record.
+   */
   explainSupport(): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">;
 }
 
@@ -439,15 +444,50 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
 }
 
 /**
- * How a statement runs on a provider package's session, by its engine's record: on an engine whose record states that
- * Studio writes its pages (`EngineRecord.paging`), the statement Studio writes (`hostPagedStatement`); on any other, the
- * session is sent the caller's page and applies it or not (`sessionPagedStatement`).
+ * How a statement runs on a provider package's session: a statement Studio composed (`StatementRun.composed`) as
+ * composed (`composedStatement`), before the record's paging is read; otherwise by its engine's record: on an engine
+ * whose record states that Studio writes its pages (`EngineRecord.paging`), the statement Studio writes
+ * (`hostPagedStatement`); on any other, the session is sent the caller's page and applies it or not
+ * (`sessionPagedStatement`).
  *
- * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset on a statement Studio did not write a page into.
+ * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset on a statement Studio did not write a page into, a
+ *   statement Studio composed among them.
  */
 function packageStatement(entry: TargetEntry, session: ConsoleSession, run: StatementRun): StatementForm {
+  if (run.composed === true) return composedStatement(entry, session, run);
   const { paging } = entry.engine;
   return paging === null ? sessionPagedStatement(entry, session, run) : hostPagedStatement(entry, session, run, paging);
+}
+
+/**
+ * A statement Studio composed on a provider package's session (docs/providers/CONTRACT.md, clause C-85), the query
+ * route's plan statement first: sent exactly as composed, as an every-row call, `{ unlimited: true }`, so the package
+ * applies no page, with the pump taking every row within the page's 32 MiB. The body is `packagePageBody`'s: every row
+ * the host pumped, no next page, and the limit and offset the request named; a page the host cut by bytes is answered
+ * short, limited. A composed statement runs the same at every offset, so a non-zero offset is refused before anything
+ * is sent.
+ *
+ * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset (`unwrittenOffsetRefusal`).
+ */
+function composedStatement(entry: TargetEntry, session: ConsoleSession, run: StatementRun): StatementForm {
+  const limit = run.options.limit ?? DEFAULT_QUERY_LIMIT;
+  const offset = run.options.offset ?? 0;
+  if (offset > 0) throw unwrittenOffsetRefusal(offset);
+  let columns: readonly Column[] = [];
+  return {
+    session,
+    statement: run.statement,
+    page: { unlimited: true },
+    pumpLimits: (answer) => {
+      columns = answer.results[0]?.columns ?? [];
+      return { maxRows: Number.MAX_SAFE_INTEGER, maxBytes: PAGE_MAX_BYTES, batchMaxBytes: BATCH_MAX_BYTES };
+    },
+    cancelSent: () => false,
+    body: (record) => {
+      const page = { limit, offset, holds: Number.MAX_SAFE_INTEGER, nextPage: false };
+      return packagePageBody(record, columns, page, entry.engine.grants.ownWords, run.scrub, run.route);
+    },
+  };
 }
 
 /**
@@ -624,9 +664,6 @@ function packageScriptUnit(
   };
 }
 
-/** The plan a provider package's session supports: none, since the provider contract has no plan call. */
-const NO_PLAN = Object.freeze({ supportsExplain: false });
-
 /**
  * The console target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerConsoleTarget`; a provider package's session with its declared environment and the
@@ -634,7 +671,8 @@ const NO_PLAN = Object.freeze({ supportsExplain: false });
  * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
- * package its own words (`packageWarningsByGrant`), and no plan.
+ * package its own words (`packageWarningsByGrant`), and the plan its engine's record supports
+ * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers.
  */
 export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnection): ConsoleTarget {
   const { opened } = entry;
@@ -654,7 +692,7 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
       ),
       cancelSent: () => false,
     }),
-    explainSupport: () => NO_PLAN,
+    explainSupport: () => recordExplainSupport(entry.engine),
   };
 }
 

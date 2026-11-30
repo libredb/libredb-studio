@@ -142,6 +142,14 @@ export function checkEditorQuery(request: EditorQueryRequest): EditorQueryRefusa
 export interface EditorQueryRun {
   /** The text that runs: the route's EXPLAIN-built one, or the caller's own. */
   statement: string;
+  /**
+   * `true` where Studio composed `statement`, the query route's plan statement its explain strategy built: on a provider
+   * package's session it is sent exactly as composed, as an every-row call with no page written into it and no next page
+   * offered, and a non-zero offset is refused before anything is sent (`composedStatement` in ./session-target). A
+   * legacy provider's statement form does not read it: its bridge prepares the statement as its provider always has.
+   * Set by code only, never from a request field.
+   */
+  composed?: true;
   /** The page bounds, already passed by `checkEditorQuery`. */
   options: QueryPrepareOptions;
   /** Bound params, bound to `statement` as written. */
@@ -673,7 +681,8 @@ export function packagePageBody(
  * @throws {StudioTimeoutRefusal} When the deadline ended the run.
  * @throws {FacetNotOfferedError} Not-sent, for bound params a package's session does not honour.
  * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset a package's session does not honour, or one asked of a
- *   statement Studio did not write a page into on an engine whose record states `paging`.
+ *   statement Studio did not write a page into on an engine whose record states `paging`, or of a statement Studio
+ *   composed on a package's session.
  */
 export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun): Promise<EditorQueryAnswer> {
   const core = hostCore();

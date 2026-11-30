@@ -159,15 +159,12 @@ export function recordCapabilities(
 ): ProviderCapabilities {
   const { calls } = session;
   const { editor } = engine.client;
-  const explainFormat = heldExplainFormat(engine, editor.explainFormat);
-  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
   const exemption = engine.grants.maskingExemptColumns;
   const queryLanguage = heldQueryLanguage(engine, editor.queryLanguage);
   return Object.freeze({
     queryLanguage,
     ...dialectMember(editor.queryDialect),
-    supportsExplain,
-    ...(supportsExplain ? { explainFormat } : {}),
+    ...recordExplainSupport(engine),
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
     ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
@@ -246,6 +243,24 @@ function createTableSpec(
     keyType: form.keyType,
     types: Object.freeze([first, ...rest] as const),
   });
+}
+
+/**
+ * The plan `engine`'s record supports: `supportsExplain` true, with the explain format its editor facts state, exactly
+ * where the record offers a plan (`offers.explain`) and states a format; `supportsExplain` false and no format
+ * otherwise. `recordCapabilities` answers it to provider-meta, and a provider package's console target answers it to
+ * the query route (`entryConsoleTarget` in src/lib/api/session-target.ts), so the format the route builds a plan in is
+ * the one provider-meta named.
+ *
+ * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for the format
+ * its record states, which admission refuses.
+ */
+export function recordExplainSupport(
+  engine: EngineRecord,
+): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat"> {
+  const explainFormat = heldExplainFormat(engine, engine.client.editor.explainFormat);
+  const supportsExplain = engine.offers.explain && explainFormat !== undefined;
+  return supportsExplain ? { supportsExplain, explainFormat } : { supportsExplain };
 }
 
 /** The model members of `model` in the capability form; see `recordCapabilities`. */

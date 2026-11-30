@@ -21,6 +21,7 @@ import {
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
 import { runEditorQuery } from "@/lib/api/editor-query";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { entryConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import { errorOutcome } from "@/lib/db/error-record";
@@ -124,6 +125,18 @@ function editorRun(fake: FakeEngine, statement: string, options: QueryPrepareOpt
     statement,
     options,
     ...(params === undefined ? {} : { params }),
+    signal: new AbortController().signal,
+    route: ROUTE,
+    scrub,
+  });
+}
+
+/** Runs `statement` on `fake`'s console target marked as a statement Studio composed, as the query route runs a plan. */
+function composedRun(fake: FakeEngine, statement: string, options: QueryPrepareOptions = {}) {
+  return runEditorQuery(entryConsoleTarget(fake.entry, connection), {
+    statement,
+    options,
+    composed: true,
     signal: new AbortController().signal,
     route: ROUTE,
     scrub,
@@ -315,5 +328,73 @@ describe("the editor's page on a package engine that states no paging", () => {
     const notApplied = answering(false);
     const notAppliedPage = await editorRun(notApplied, "SELECT * FROM t", { limit: 2, offset: 4 });
     expect(notAppliedPage.body.pagination).toMatchObject({ hasMore: false });
+  });
+});
+
+describe("a statement Studio composed on a package engine", () => {
+  /** A planted engine whose record states no paging, its session sent the caller's page for an unmarked run. */
+  const UNPAGED = plantedSqlEngine().record;
+
+  test("a composed statement and the explain strategy's statement are sent as built", async () => {
+    expect(UNPAGED.paging).toBeNull();
+    // A format whose statement is one of the engine's own language, found at run time.
+    const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
+    const strategy = getExplainStrategy(format);
+    if (strategy === null || HOST_PAGED.statementGrammar === null)
+      throw new Error("no plan format or grammar to build with");
+    const plan = strategy.buildSql("SELECT * FROM t", "estimate", HOST_PAGED.statementGrammar);
+    if (plan === null) throw new Error(`${format} builds no plan of SELECT * FROM t`);
+
+    for (const engine of [HOST_PAGED, UNPAGED]) {
+      for (const [statement, options] of [
+        ["SELECT * FROM t", {}],
+        ["SELECT * FROM t", { unlimited: true }],
+        [plan, {}],
+      ] as const) {
+        const fake = fakeEngine(engine, 600);
+        // oxlint-disable-next-line no-await-in-loop -- each statement runs on its own fake, one after another.
+        const answer = await composedRun(fake, statement, options);
+        // Sent as composed, every row within the page's bytes, no next page.
+        expect(fake.requests).toEqual([{ statement, page: { unlimited: true } }]);
+        expect([statement, answer.body.rows.length]).toEqual([statement, 600]);
+        expect([statement, answer.body.pagination]).toEqual([
+          statement,
+          { limit: 500, offset: 0, hasMore: false, totalReturned: 600, wasLimited: false },
+        ]);
+      }
+    }
+
+    // The same text unmarked is paged as before: written on the host-paged engine, the caller's page on the other.
+    const written = fakeEngine(HOST_PAGED, 600);
+    await editorRun(written, "SELECT * FROM t");
+    expect(written.requests).toEqual([{ statement: "SELECT * FROM t LIMIT 501", page: { unlimited: true } }]);
+    const sessionPaged = fakeEngine(UNPAGED, 600);
+    await editorRun(sessionPaged, "SELECT * FROM t");
+    expect(sessionPaged.requests).toEqual([{ statement: "SELECT * FROM t", page: { limit: 501, offset: 0 } }]);
+
+    // A page the host cut by bytes answers the rows it holds, limited, with no next page.
+    const wide = "w".repeat(Math.ceil(PAGE_MAX_BYTES / 400));
+    const cut = fakeEngine(HOST_PAGED, 1000, { cell: () => wide });
+    const cutPage = await composedRun(cut, "SELECT * FROM t");
+    expect(cutPage.body.rows.length).toBeLessThan(1000);
+    expect(cutPage.body.pagination).toMatchObject({ hasMore: false, wasLimited: true });
+
+    // An engine error carries no bound note: the text sent is the composed one.
+    const failed = await rejection(() =>
+      composedRun(fakeEngine(HOST_PAGED, 1, { fail: new Error('syntax error at or near "LIMIT"') }), "SELECT * FROM t"),
+    );
+    expect((failed as Error).message).toBe('syntax error at or near "LIMIT"');
+  });
+
+  test("a composed statement asked at a non-zero offset is refused before anything is sent", async () => {
+    for (const engine of [HOST_PAGED, UNPAGED]) {
+      const fake = fakeEngine(engine, 600, { honours: ["offset"] });
+      // oxlint-disable-next-line no-await-in-loop -- each engine's refusal is read before the next one runs.
+      const refused = await rejection(() => composedRun(fake, "SELECT * FROM t", { offset: 500 }));
+      expect(refused).toBeInstanceOf(StudioOffsetRefusal);
+      expect(errorOutcome(refused)).toBe("not-sent");
+      expect((refused as Error).message).toContain("Studio did not write a page into this statement");
+      expect(fake.requests).toHaveLength(0);
+    }
   });
 });

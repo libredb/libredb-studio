@@ -33,6 +33,10 @@ import { MYSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mysql-create-table";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { errorKind, errorOutcome } from "@/lib/db/error-record";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 // ============================================================================
 // Mock mysql2/promise BEFORE importing the provider
@@ -4553,7 +4557,7 @@ describe("MySQLProvider wire protocol", () => {
     // Verbatim what mysqlJsonStrategy.buildSql() produces. MySQL takes it either way;
     // SingleStore refuses `EXPLAIN FORMAT=JSON` on both protocols (its grammar is
     // `EXPLAIN JSON`), so what this pins is the route, not a recovered panel there.
-    const explainSql = mysqlJsonStrategy.buildSql("SELECT * FROM users", "estimate");
+    const explainSql = mysqlJsonStrategy.buildSql("SELECT * FROM users", "estimate", HANDED_GRAMMAR);
     await p.query(explainSql as string);
 
     expect(explainSql).toBe("EXPLAIN FORMAT=JSON SELECT * FROM users");

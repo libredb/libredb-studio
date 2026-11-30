@@ -1,3 +1,4 @@
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { NextRequest, NextResponse } from "next/server";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { readProviderDeclarations } from "@/lib/db";
@@ -23,7 +24,6 @@ import { containerDepth } from "@/lib/db/object-kinds";
 import { getExplainStrategy, type ExplainMode } from "@/lib/explain";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
-import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { ExplainFormat, QueryPrepareOptions } from "@/lib/db/types";
 import { admitQueryExecution } from "@/lib/query-events/admission";
 import { gateRun } from "@/lib/api/run-confirmation";
@@ -70,6 +70,19 @@ function readExplainRequest(value: unknown): ExplainRequestResult {
   if (mode !== "estimate" && mode !== "analyze") return { valid: false, message: EXPLAIN_REQUEST_MESSAGE };
 
   return { valid: true, explain: { mode } };
+}
+
+/**
+ * The statement grammar a plan of `engine`'s statement is read under: its record's, the one its count and its strategy
+ * read. A record that offers a plan holds one (a legacy engine's grammar row is never null), so none is a host defect.
+ *
+ * @throws {Error} Naming the engine, for a record that offers a plan and holds no statement grammar.
+ */
+function planGrammar(engine: EngineRecord): SqlGrammar {
+  if (engine.statementGrammar === null) {
+    throw new Error(`The engine record ${engine.id} offers a plan and holds no statement grammar`);
+  }
+  return engine.statementGrammar;
 }
 
 export async function POST(req: NextRequest) {
@@ -164,23 +177,24 @@ export async function POST(req: NextRequest) {
     // Cloudberry 2.1.0, one RUN of that text applied the INSERT twice, once in the run
     // and once in its background plan request. A plan of several statements is not a
     // plan of anything, so the text is refused before a provider is opened. It is read
-    // under the connection's own grammar, the one the editor splits a run with, so a
+    // under the engine record's statement grammar, the one the editor splits a run with, so a
     // `;` inside a quote or a comment is not a second statement, and neither is a note
     // after the final `;` (a fragment of comments only is not counted). A text with a
     // run the grammar cannot close is refused too: the splitter finds no boundary in
     // it, yet `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. So is a text whose
     // line comment holds a lone carriage return, which ends the comment on PostgreSQL and
     // not on CockroachDB, so the code after it is a second statement to one. Only SQL text
-    // is counted: an engine whose text is not SQL enforces one statement in its own
-    // parser (Firestore's provider refuses a second statement), and the SQL counter
-    // would read a `;` in its comment as a boundary. Read only where the engine's record offers a plan: any other
-    // engine's explain is refused by name below.
+    // is counted, as the record's grants read it, never as a declaration states it: an engine
+    // whose text Studio reads as not SQL enforces one statement in its own parser (Firestore's
+    // provider refuses a second statement), and the SQL counter would read a `;` in its comment
+    // as a boundary; a provider package's engine is offered a plan only where Studio reads its
+    // text as SQL, so its text is always counted. Read only where the engine's record offers a
+    // plan: any other engine's explain is refused by name below.
     if (explain.explain && engine.offers.explain) {
-      const { type } = legacyConnection(engine, connection);
-      const explainGrammar = resolveSqlGrammar(type);
+      const explainGrammar = planGrammar(engine);
       if (
         typeof sql === "string" &&
-        readsSqlText(type) &&
+        engine.grants.readsSqlText &&
         (countCodeStatements(sql, explainGrammar) > 1 ||
           hasUnterminatedSpan(sql, explainGrammar) ||
           hasLoneCarriageReturnInLineComment(sql, explainGrammar))
@@ -311,8 +325,10 @@ export async function POST(req: NextRequest) {
     ).catch(answeredFailure(engine, "open", scrub, failure));
 
     // The statement that actually runs. For an explain request it is the one the
-    // CONNECTED provider's strategy builds, never the caller's own SQL: falling
-    // back to that would execute e.g. an UPDATE the user only asked to see (#201).
+    // strategy of the format the console target supports builds under the engine record's
+    // grammar, never the caller's own SQL: falling back to that would execute e.g. an UPDATE
+    // the user only asked to see (#201). It is marked as a statement Studio composed, so a
+    // provider package's session is sent it as built, every row as its page.
     //
     // Bound `params` may come with it and are bound to the BUILT statement: every
     // strategy only prefixes the statement, so the placeholders are the same ones
@@ -322,8 +338,9 @@ export async function POST(req: NextRequest) {
     let statement = sql;
     let explainFormat: ExplainFormat | undefined;
     if (explain.explain) {
-      // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): the connected provider's
-      // capabilities, which its console target reads when asked.
+      // Only an engine whose record offers a plan reaches here (`assertEditorFieldsOffered`): a legacy provider's
+      // capabilities, which its console target reads when asked, or a provider package's record's, the format
+      // provider-meta named.
       const capabilities = target.explainSupport();
       // `getExplainStrategy` indexes a Record, so a format outside this build's union
       // (an external implementer of the published interface can declare anything)
@@ -333,7 +350,7 @@ export async function POST(req: NextRequest) {
       if (!strategy) {
         return NextResponse.json({ error: "This server does not support EXPLAIN" }, { status: 400 });
       }
-      const built = strategy.buildSql(sql, explain.explain.mode);
+      const built = strategy.buildSql(sql, explain.explain.mode, planGrammar(engine));
       if (built === null) {
         return NextResponse.json({ error: "Only SELECT statements can be explained" }, { status: 400 });
       }
@@ -347,6 +364,7 @@ export async function POST(req: NextRequest) {
     // (`src/lib/api/editor-query.ts`), on what the open answered.
     const { body: answered } = await runEditorQuery(target, {
       statement,
+      ...(explainFormat !== undefined && { composed: true as const }),
       options,
       params: bound.params,
       queryId,

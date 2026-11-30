@@ -666,6 +666,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold",
       ],
       "tests/unit/lib/explain/registry.test.ts": ["returns null for undefined (provider without explain support)"],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine is offered a plan exactly where it declares an explain format, a register row reviewed its grammar, Studio reads its text as SQL and its execute serves the editor",
+        "a format whose statement only its own bundled provider reads is offered to no package engine",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package record explains exactly where its record offers a plan, in the format it declares",
+      ],
+      "tests/api/db/query-package-engine.test.ts": [
+        "a package engine's plan is the declared format's statement, sent through execute",
+      ],
     },
     schema: ["/$defs/explainFormat"],
   },
@@ -3473,6 +3483,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a non-zero offset on a statement the host did not rewrite is refused before anything is sent",
         "a text of more than one statement that leads with SELECT is sent as written, with no bound and no next page, and refused a non-zero offset",
         "a session-paged package is offered a next page only for a page its session says it applied",
+        "a composed statement and the explain strategy's statement are sent as built",
+        "a composed statement asked at a non-zero offset is refused before anything is sent",
       ],
       "tests/api/db/query-package-engine.test.ts": [
         "Load More on a host-paged package engine sends the next page as a statement Studio wrote, and the session is sent no offset",

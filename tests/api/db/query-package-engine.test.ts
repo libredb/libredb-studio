@@ -46,7 +46,16 @@ import {
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
-import { ACME_LANGUAGE_DATA, withHostPaging, withStatementLanguageData } from "../../helpers/package-catalog";
+import {
+  ACME_LANGUAGE_DATA,
+  ownLanguagePlanFormat,
+  providerMarkerPlanFormat,
+  withBlockComments,
+  withHostPaging,
+  withPlan,
+  withStatementLanguageData,
+} from "../../helpers/package-catalog";
+import { getExplainStrategy } from "@/lib/explain";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
@@ -136,6 +145,14 @@ const SCOPED = "acmeqscoped";
 const READ_ONLY_ONLY = "acmeqreadonly";
 const READ_ONLY_BOTH = "acmeqreadboth";
 const HOST_PAGED = "acmeqhostpaged";
+const PLAN = "acmeqplan";
+const PLAN_PAGED = "acmeqplanpaged";
+const PLAN_GRANTED = "acmeqplangranted";
+const PLAN_NESTING = "acmeqplannesting";
+const PLAN_UNREVIEWED = "acmeqplanunreviewed";
+const PLAN_NOT_SQL = "acmeqplannotsql";
+const PLAN_MARKER = "acmeqplanmarker";
+const PLAN_READ_ONLY = "acmeqplanreadonly";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
 
@@ -198,6 +215,62 @@ const NOSQL_PACKAGE: SessionPackage = {
   },
 };
 
+/** A package whose engine declares a plan in a format of its own language, its grammar reviewed by its row. */
+const PLAN_PACKAGE: SessionPackage = { name: "acme-q-plan", engine: PLAN, honours: ["params"], edit: withPlan() };
+/** The same, on an engine whose record states that Studio writes its pages. */
+const PLAN_PAGED_PACKAGE: SessionPackage = {
+  name: "acme-q-planpaged",
+  engine: PLAN_PAGED,
+  edit: (engine) => {
+    withHostPaging()(engine);
+    withPlan()(engine);
+  },
+};
+/** A plan, and a declared text-not-SQL its row does not grant: the row reviews its grammar alone, so Studio reads SQL. */
+const PLAN_GRANTED_PACKAGE: SessionPackage = {
+  name: "acme-q-plangranted",
+  engine: PLAN_GRANTED,
+  edit: (engine) => {
+    withPlan()(engine);
+    (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+  },
+};
+/** A plan under a grammar whose block comments nest, reviewed by its row. */
+const PLAN_NESTING_PACKAGE: SessionPackage = {
+  name: "acme-q-plannesting",
+  engine: PLAN_NESTING,
+  edit: (engine) => {
+    withPlan()(engine);
+    withBlockComments("nesting")(engine);
+  },
+};
+/** A plan under a grammar no register row reviews. */
+const PLAN_UNREVIEWED_PACKAGE: SessionPackage = { name: "acme-q-planunrev", engine: PLAN_UNREVIEWED, edit: withPlan() };
+/** A plan, and the text-not-SQL its row grants under the statement language data it reviews. */
+const PLAN_NOT_SQL_PACKAGE: SessionPackage = {
+  name: "acme-q-plannotsql",
+  engine: PLAN_NOT_SQL,
+  edit: (engine) => {
+    withPlan()(engine);
+    withStatementLanguageData(engine);
+    (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+  },
+};
+/** A plan in a format whose statement only the engine's own bundled provider reads. */
+const PLAN_MARKER_PACKAGE: SessionPackage = {
+  name: "acme-q-planmarker",
+  engine: PLAN_MARKER,
+  edit: (engine) => withPlan(providerMarkerPlanFormat())(engine),
+};
+/** A plan, on an engine whose execute serves only the read-only statement session. */
+const PLAN_READ_ONLY_PACKAGE: SessionPackage = {
+  name: "acme-q-planreadonly",
+  engine: PLAN_READ_ONLY,
+  honours: ["readOnly"],
+  sessions: ["readOnly"],
+  edit: withPlan(),
+};
+
 /**
  * A package declaring the statement language data its register row reviews, with its grammar, and whose row grants the
  * data's claim that its reader's answer is the gate's whole answer.
@@ -229,8 +302,27 @@ beforeAll(async () => {
       READ_ONLY_ONLY_PACKAGE,
       READ_ONLY_BOTH_PACKAGE,
       HOST_PAGED_PACKAGE,
+      PLAN_PACKAGE,
+      PLAN_PAGED_PACKAGE,
+      PLAN_GRANTED_PACKAGE,
+      PLAN_NESTING_PACKAGE,
+      PLAN_UNREVIEWED_PACKAGE,
+      PLAN_NOT_SQL_PACKAGE,
+      PLAN_MARKER_PACKAGE,
+      PLAN_READ_ONLY_PACKAGE,
     ],
     {
+      [PLAN]: { grammarSha256: declaredGrammarSha256(PLAN_PACKAGE) },
+      [PLAN_PAGED]: { grammarSha256: declaredGrammarSha256(PLAN_PAGED_PACKAGE) },
+      [PLAN_GRANTED]: { grammarSha256: declaredGrammarSha256(PLAN_GRANTED_PACKAGE) },
+      [PLAN_NESTING]: { grammarSha256: declaredGrammarSha256(PLAN_NESTING_PACKAGE) },
+      [PLAN_NOT_SQL]: {
+        grammarSha256: declaredGrammarSha256(PLAN_NOT_SQL_PACKAGE),
+        languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+        readsSqlText: false,
+      },
+      [PLAN_MARKER]: { grammarSha256: declaredGrammarSha256(PLAN_MARKER_PACKAGE) },
+      [PLAN_READ_ONLY]: { grammarSha256: declaredGrammarSha256(PLAN_READ_ONLY_PACKAGE) },
       [HOST_PAGED]: { grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
       [WORDS]: { ownWords: "scrubbed" },
       [REVIEWED]: { grammarSha256: declaredGrammarSha256(REVIEWED_PACKAGE) },
@@ -1565,5 +1657,165 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     expect(String(gone.body.error)).toContain("(PROVIDER_LOAD_FAILED)");
     const unknown = await post({ connection: connectionOf("acmeqnone"), sql: "SELECT 1" });
     expect([unknown.status, unknown.body.code]).toEqual([400, "PROVIDER_UNKNOWN"]);
+  });
+});
+
+describe("POST /api/db/query asks a provider package's engine for a plan", () => {
+  /** The requests `seen`'s execute was sent. */
+  const executeRequests = (seen: Seen) =>
+    seen.calls.filter(({ name }) => name === "execute").map(({ args }) => args[1]);
+
+  /** The statement the declared format's strategy builds of `sql` in `mode` under `engine`'s record's grammar. */
+  const planOf = (engine: string, sql: string, mode: "estimate" | "analyze") => {
+    const grammar = engines.get(engine)?.statementGrammar;
+    const strategy = getExplainStrategy(ownLanguagePlanFormat());
+    if (grammar === undefined || grammar === null || strategy === null) throw new Error(`${engine} holds no grammar`);
+    return strategy.buildSql(sql, mode, grammar);
+  };
+
+  test("a package engine's plan is the declared format's statement, sent through execute", async () => {
+    for (const engine of [PLAN, PLAN_PAGED]) {
+      for (const mode of ["estimate", "analyze"] as const) {
+        const seen = hooksFor(engine);
+        for (const list of [gates, runs]) list.length = 0;
+        recordedEvents.length = 0;
+        const queryId = `q-${randomUUID()}`;
+        const { status, body } = await post({
+          connection: connectionOf(engine),
+          sql: "SELECT * FROM t",
+          explain: { mode },
+          queryId,
+        });
+        expect([engine, mode, status]).toEqual([engine, mode, 200]);
+        // The built statement as built, every row as its page, and nothing else of a page.
+        expect(executeRequests(seen)).toEqual([
+          { statement: planOf(engine, "SELECT * FROM t", mode), page: { unlimited: true }, runId: queryId },
+        ]);
+        expect(body.explainFormat).toBe(ownLanguagePlanFormat());
+        expect(body.rows).toEqual([
+          { key: "alpha", value: 1 },
+          { key: "beta", value: "two" },
+        ]);
+        expect(body.pagination).toMatchObject({ hasMore: false, offset: 0 });
+        // The gate was asked once and answered the run, with no confirmation.
+        expect([gates, runs, body.confirmation]).toEqual([[engine], ["session"], undefined]);
+        // The event names the text submitted and the mode, never the built statement.
+        expect(recordedEvents.map(({ statement, explain }) => [statement, explain])).toEqual([
+          ["SELECT * FROM t", mode],
+        ]);
+      }
+    }
+
+    // Bound params ride with the built statement unchanged.
+    const bound = hooksFor(PLAN);
+    const withParams = await post({
+      connection: connectionOf(PLAN),
+      sql: "SELECT * FROM t WHERE k = $1",
+      params: ["alpha"],
+      explain: { mode: "estimate" },
+    });
+    expect(withParams.status).toBe(200);
+    expect(executeRequests(bound)).toEqual([
+      {
+        statement: planOf(PLAN, "SELECT * FROM t WHERE k = $1", "estimate"),
+        page: { unlimited: true },
+        params: ["alpha"],
+      },
+    ]);
+
+    // A statement that is not a SELECT is refused, and execute is not called.
+    for (const engine of [PLAN, PLAN_PAGED]) {
+      const seen = hooksFor(engine);
+      const refused = await post({
+        connection: connectionOf(engine),
+        sql: "DELETE FROM t",
+        explain: { mode: "analyze" },
+      });
+      expect([refused.status, refused.body.error]).toEqual([400, "Only SELECT statements can be explained"]);
+      expect(executeRequests(seen)).toEqual([]);
+    }
+
+    // A Load More and a Load All on the host-paged engine are still written by Studio: only a plan is composed.
+    const paged = hooksFor(PLAN_PAGED);
+    await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { limit: 2 } });
+    await post({ connection: connectionOf(PLAN_PAGED), sql: "SELECT * FROM t", options: { unlimited: true } });
+    expect(executeRequests(paged)).toEqual([
+      { statement: "SELECT * FROM t LIMIT 3", page: { unlimited: true } },
+      { statement: "SELECT * FROM t LIMIT 100001", page: { unlimited: true } },
+    ]);
+  });
+
+  test("a package engine's plan request is refused by name where its record offers none", async () => {
+    for (const engine of [PLAN_UNREVIEWED, PLAN_NOT_SQL, PLAN_MARKER, PLAN_READ_ONLY]) {
+      const seen = hooksFor(engine);
+      const { status, body } = await post({
+        connection: connectionOf(engine),
+        sql: "SELECT 1",
+        explain: { mode: "estimate" },
+      });
+      expect([engine, status, body.code, body.outcome]).toEqual([engine, 400, "FACET_NOT_OFFERED", "not-sent"]);
+      if (engine !== PLAN_READ_ONLY) {
+        expect(body.error).toBe(
+          "This connection's engine does not offer the request field explain in this LibreDB Studio, so Studio opened nothing.",
+        );
+      }
+      expect(names(seen)).toEqual([]);
+    }
+  });
+
+  test("an explain of more than one statement is refused under the package engine's own grammar and the text Studio grants it, before any open", async () => {
+    expect(engines.get(PLAN_GRANTED)?.grants.readsSqlText).toBe(true);
+    for (const engine of [PLAN, PLAN_GRANTED]) {
+      for (const mode of ["estimate", "analyze"] as const) {
+        for (const sql of ["SELECT 1; DELETE FROM t", "SELECT 'a; DELETE FROM t", "SELECT 1 -- note\rDELETE FROM t"]) {
+          const seen = hooksFor(engine);
+          const { status, body } = await post({ connection: connectionOf(engine), sql, explain: { mode } });
+          expect([engine, mode, sql, status, body.error]).toEqual([
+            engine,
+            mode,
+            sql,
+            400,
+            "Only a single statement can be explained",
+          ]);
+          expect(names(seen)).toEqual([]);
+        }
+      }
+      // A note after the final semicolon is no second statement.
+      const seen = hooksFor(engine);
+      const noted = await post({
+        connection: connectionOf(engine),
+        sql: "SELECT 1; -- note",
+        explain: { mode: "estimate" },
+      });
+      expect([engine, noted.status]).toEqual([engine, 200]);
+      expect(executeRequests(seen)).toEqual([
+        { statement: planOf(engine, "SELECT 1; -- note", "estimate"), page: { unlimited: true } },
+      ]);
+    }
+
+    // One statement where block comments nest, two where they are flat: each engine is counted under its own grammar.
+    const nested = "SELECT 1 /* a /* b */ ; c */";
+    const nesting = hooksFor(PLAN_NESTING);
+    const one = await post({ connection: connectionOf(PLAN_NESTING), sql: nested, explain: { mode: "estimate" } });
+    expect(one.status).toBe(200);
+    expect(executeRequests(nesting)).toEqual([
+      { statement: planOf(PLAN_NESTING, nested, "estimate"), page: { unlimited: true } },
+    ]);
+    const flat = hooksFor(PLAN);
+    const two = await post({ connection: connectionOf(PLAN), sql: nested, explain: { mode: "estimate" } });
+    expect([two.status, two.body.error]).toEqual([400, "Only a single statement can be explained"]);
+    expect(names(flat)).toEqual([]);
+  });
+
+  test("a package engine's plan is built under its own grammar, so a write a flat reading hides behind a nested comment is refused", async () => {
+    // Under the nesting grammar the whole comment ends at the second `*/` and the statement is the DELETE;
+    // a flat reading ends it at the first and would see a SELECT, which the analyze form would run.
+    const hidden = "/* a /* b */ SELECT 1 */ DELETE FROM t";
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN_NESTING);
+      const { status, body } = await post({ connection: connectionOf(PLAN_NESTING), sql: hidden, explain: { mode } });
+      expect([mode, status, body.error]).toEqual([mode, 400, "Only SELECT statements can be explained"]);
+      expect(executeRequests(seen)).toEqual([]);
+    }
   });
 });

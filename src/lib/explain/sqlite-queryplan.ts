@@ -78,9 +78,10 @@ export const sqliteQueryplanStrategy: ExplainStrategy = {
   format: "sqlite-queryplan",
   // EXPLAIN QUERY PLAN (not bare EXPLAIN, which dumps VDBE opcodes) and it
   // never executes the statement, so estimate and analyze are identical.
-  buildSql(sql) {
-    // `EXPLAIN QUERY PLAN` describes without running, so a CTE is safe to explain.
-    if (classifySelectPrefix(sql) === null) return null;
+  buildSql(sql, _mode, grammar) {
+    // `EXPLAIN QUERY PLAN` describes without running, so a CTE is safe to explain. The
+    // statement is read under the grammar handed, the engine's own.
+    if (classifySelectPrefix(sql, grammar) === null) return null;
     return `EXPLAIN QUERY PLAN ${sql}`;
   },
   extractPlan(result) {

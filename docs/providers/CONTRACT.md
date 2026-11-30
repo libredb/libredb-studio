@@ -277,6 +277,7 @@ The validator refuses a duplicate alias within one manifest, and admission refus
 
 An engine states, in `editor.explainFormat`, the format of its query plans, one of Studio's explain strategies, or null where it offers no explain.
 The format stated is the one the provider declares for a connection it has not connected, the one Studio reads before it connects.
+Studio offers a package engine's plan where the format's statement is a statement of the engine's own language, a register row reviews the grammar the engine declares (S-8), Studio reads its text as SQL and its execute serves the editor's statements (C-118), and it sends the statement the format's strategy builds through execute as an every-row call, exactly as built (C-85).
 
 ### M-49 (informative): A format measured at connect
 
@@ -1169,7 +1170,7 @@ A read-only statement session, opened under a policy with both `readOnly` and `s
 ### C-85 (normative): A read-only execute's page, MCP's offset paging on the host, and a page Studio writes
 
 A session sent a bounded page, a limit and an offset, applies it before it sends anything and answers `pageApplied` true, or sends a statement that does not apply it and answers `pageApplied` false; a non-zero offset it does not apply it refuses as `offset-unsupported` before it sends anything, and never answers the first rows as the page the offset names.
-Where Studio writes an engine's page (S-25), its session is sent each statement as an every-row call, on a read-only statement session the page `{ limit: maxRows + 1, offset: 0 }` of its budget's `maxRows`, and never a non-zero offset, and sends it as it receives it: Studio writes a bounded page into a text of one SELECT, sends every other text, one of more than one statement among them, and every every-row call as written, offers a next page only for a bound it wrote, and refuses a non-zero offset on a statement it did not rewrite before it sends anything.
+Where Studio writes an engine's page (S-25), its session is sent each statement as an every-row call, on a read-only statement session the page `{ limit: maxRows + 1, offset: 0 }` of its budget's `maxRows`, and never a non-zero offset, and sends it as it receives it: Studio writes a bounded page into a text of one SELECT, sends every other text, one of more than one statement among them, every every-row call and every statement it composed, a plan's among them (M-48), as written, offers a next page only for a bound it wrote, and refuses a non-zero offset on a statement it did not rewrite before it sends anything.
 No kit checks a native provider's half yet (C-8).
 
 ### C-87 (normative): The loader reads only a package entry's default record

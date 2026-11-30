@@ -589,8 +589,8 @@ export function useQueryExecution({
       // And only of ONE statement. An EXPLAIN prefixes one, so `EXPLAIN SELECT 1; INSERT
       // ...` explains the SELECT and then RUNS the INSERT: measured on Materialize 26.44.1,
       // AlloyDB Omni 17.9 and Cloudberry 2.1.0, a RUN of that text applied the INSERT twice
-      // through its background plan request (#1311). Read under the connection's own
-      // dialect, the same reading that sends a run to `/api/db/multi-query` below, and the
+      // through its background plan request (#1311). Read under the grammar the engine's entry
+      // serves, the same reading that sends a run to `/api/db/multi-query` below, and the
       // same count `POST /api/db/query` refuses an explain by. A fragment of comments only
       // is not counted: `SELECT 1; -- note` is one statement to explain, though the run
       // route below still splits it in two. A text with a run the grammar cannot close
@@ -600,11 +600,12 @@ export function useQueryExecution({
       // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
       // whose entry serves none, its grammar reviewed by no register row) is not counted as one statement, so it is
       // never explained and asks no plan beside its run.
-      // An engine whose text is not SQL enforces one statement in its own parser, where the SQL counter would read a `;`
-      // inside its comment or string as a boundary, so only SQL text is counted here.
+      // An engine whose text Studio reads as not SQL enforces one statement in its own parser, where the SQL counter would
+      // read a `;` inside its comment or string as a boundary, so only SQL text is counted here, as Studio grants it
+      // (`engine.grants.readsSqlText`, the value the server's count reads), never as the engine declares it.
       const oneStatement =
         sqlText !== null &&
-        (!sqlText.readsSqlText ||
+        (!engine.grants.readsSqlText ||
           (countCodeStatements(queryToExecute, sqlText.grammar) <= 1 &&
             !hasUnterminatedSpan(queryToExecute, sqlText.grammar) &&
             !hasLoneCarriageReturnInLineComment(queryToExecute, sqlText.grammar)));
@@ -613,9 +614,15 @@ export function useQueryExecution({
         isExplain &&
         explainSupported &&
         oneStatement &&
-        (explainStrategy?.buildSql(queryToExecute, "analyze") ?? null) !== null;
+        sqlText !== null &&
+        (explainStrategy?.buildSql(queryToExecute, "analyze", sqlText.grammar) ?? null) !== null;
       if (isExplain && !explainAccepted) {
-        const strategyReason = explainStrategy?.declineReason?.(queryToExecute, "analyze") ?? null;
+        // The strategy reads the statement under the grammar the entry composes, the one the server's record holds; a
+        // text read with no grammar has no reason of the strategy's.
+        const strategyReason =
+          sqlText === null
+            ? null
+            : (explainStrategy?.declineReason?.(queryToExecute, "analyze", sqlText.grammar) ?? null);
         toast({
           ...explainRefusal(metadata, Boolean(explainStrategy), oneStatement, strategyReason),
           variant: "destructive",
@@ -658,9 +665,10 @@ export function useQueryExecution({
         !isExplain &&
         !isLoadMore &&
         oneStatement &&
+        sqlText !== null &&
         explainStrategy !== null &&
         explainStrategy.backgroundPlan !== false &&
-        explainStrategy.buildSql(queryToExecute, "estimate") !== null;
+        explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
       const run = { controller: abortController, queryId, planQueryId, serverCancellable: false };
       runsRef.current.set(targetTabId, run);

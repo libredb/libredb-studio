@@ -108,6 +108,8 @@ export const firestoreExplainStrategy: ExplainStrategy = {
   format: "firestore-explain",
   // Firestore bills a plan request like a query, so an ordinary run sends none; the Explain button still does.
   backgroundPlan: false,
+  // The statement is the caller's text behind a marker only the engine's own bundled provider reads.
+  providerMarker: true,
   // Plan-only in both modes: the provider sends `analyze: false` whatever the mode, so estimate equals analyze. Text the
   // parser refuses is marked too, so the server answers with the parser's own sentence.
   buildSql(text) {

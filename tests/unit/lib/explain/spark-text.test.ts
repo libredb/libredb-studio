@@ -4,6 +4,15 @@ import { getExplainStrategy } from "@/lib/explain";
 import { sparkTextStrategy } from "@/lib/explain/spark-text";
 import type { ExplainMode, ExplainTreeNode } from "@/lib/explain/types";
 import { captureBytes, readSparkCapture, type SparkCaptureVersion } from "../../../helpers/spark-captures";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("spark-text");
 
 const MODES: readonly ExplainMode[] = ["estimate", "analyze"];
 
@@ -102,18 +111,20 @@ describe("sparkTextStrategy", () => {
 
   test("both modes send EXPLAIN FORMATTED for a statement led by SELECT or WITH", () => {
     for (const mode of MODES) {
-      expect(sparkTextStrategy.buildSql("SELECT 1", mode)).toBe("EXPLAIN FORMATTED SELECT 1");
-      expect(sparkTextStrategy.buildSql("WITH x AS (SELECT 1) SELECT * FROM x", mode)).toBe(
+      expect(sparkTextStrategy.buildSql("SELECT 1", mode, HANDED_GRAMMAR)).toBe("EXPLAIN FORMATTED SELECT 1");
+      expect(sparkTextStrategy.buildSql("WITH x AS (SELECT 1) SELECT * FROM x", mode, HANDED_GRAMMAR)).toBe(
         "EXPLAIN FORMATTED WITH x AS (SELECT 1) SELECT * FROM x",
       );
-      expect(sparkTextStrategy.buildSql("/* note */ SELECT 1", mode)).toBe("EXPLAIN FORMATTED /* note */ SELECT 1");
+      expect(sparkTextStrategy.buildSql("/* note */ SELECT 1", mode, HANDED_GRAMMAR)).toBe(
+        "EXPLAIN FORMATTED /* note */ SELECT 1",
+      );
     }
   });
 
   test.each(["INSERT INTO t VALUES (1)", "SHOW TABLES", "DROP TABLE t", "BEGIN SELECT 1; END"])(
     "%j is not explained",
     (sql) => {
-      for (const mode of MODES) expect(sparkTextStrategy.buildSql(sql, mode)).toBeNull();
+      for (const mode of MODES) expect(sparkTextStrategy.buildSql(sql, mode, HANDED_GRAMMAR)).toBeNull();
     },
   );
 
@@ -194,6 +205,20 @@ describe("sparkTextStrategy", () => {
         expect(node.detail ?? "").not.toBe("");
       }
       expect(result.raw).toBe(text);
+    },
+  );
+});
+
+describe("sparkTextStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(sparkTextStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(sparkTextStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN FORMATTED ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
     },
   );
 });

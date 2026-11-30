@@ -113,6 +113,8 @@ import {
   withDeclaredRelative,
   withHostPaging,
   withSchemaRefresh,
+  withPlan,
+  providerMarkerPlanFormat,
   withStatementLanguageData,
   withUrlForm,
 } from "../../../helpers/package-catalog";
@@ -2627,6 +2629,154 @@ describe("a package engine's register row", () => {
     expect(Object.isFrozen(servedRecord("acmeubpaged").offers)).toBe(true);
     // Every legacy record offers it: its provider's own prepare writes the page of Load All.
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
+  /**
+   * A package of the engine `id` whose declaration `edits` change in order and whose execute states `sessions` where
+   * given, admitted, and the digest of the grammar it then declares.
+   */
+  const planPackage = (
+    name: string,
+    id: string,
+    edits: readonly ((engine: EditableEngine) => void)[],
+    sessions?: readonly string[],
+  ) => {
+    const raw = rawManifest(id);
+    for (const edit of edits) edit(raw.engines[0] as EditableEngine);
+    // A read-only statement session is served only by an execute that honours readOnly.
+    ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+      honours: sessions?.includes("readOnly") ? ["readOnly"] : [],
+      ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+    };
+    const verdict = VALIDATOR.validate(raw);
+    if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+    const grammar = (verdict.manifest.engines[0] as { sqlText: { grammar: GrammarFacts } }).sqlText.grammar;
+    return { pkg: admittedFor(name, verdict.manifest), grammar, digest: grammarSha256(grammar) };
+  };
+
+  /** A text-not-SQL engine's declaration: its statement language data, and `readsSqlText` false. */
+  const textNotSql = (engine: EditableEngine) => {
+    withStatementLanguageData(engine);
+    (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+  };
+
+  test("a package engine is offered a plan exactly where it declares an explain format, a register row reviewed its grammar, Studio reads its text as SQL and its execute serves the editor", () => {
+    const offered = planPackage("acme-plan-offered", "acmeplanoffered", [withPlan()]);
+    const noFormat = planPackage("acme-plan-noformat", "acmeplannoformat", []);
+    const noRow = planPackage("acme-plan-norow", "acmeplannorow", [withPlan()]);
+    const otherGrammar = planPackage("acme-plan-other", "acmeplanother", [withPlan()]);
+    const notSql = planPackage("acme-plan-notsql", "acmeplannotsql", [withPlan(), textNotSql]);
+    const readOnly = planPackage("acme-plan-ro", "acmeplanro", [withPlan()], ["readOnly"]);
+    // Declares text-not-SQL, and its row reviews its grammar alone: Studio grants it SQL text.
+    const grantedSql = planPackage("acme-plan-granted", "acmeplangranted", [
+      withPlan(),
+      (engine) => {
+        (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+      },
+    ]);
+    const anotherDigest = grammarSha256({ ...otherGrammar.grammar, blockComment: "nesting" });
+    installServerCatalog(
+      composeServerCatalog(
+        [offered, noFormat, noRow, otherGrammar, notSql, readOnly, grantedSql].map(({ pkg }) => pkg),
+        [],
+        registerOf(
+          packageRow(offered.pkg, "acmeplanoffered", { grammarSha256: offered.digest }),
+          packageRow(noFormat.pkg, "acmeplannoformat", { grammarSha256: noFormat.digest }),
+          packageRow(otherGrammar.pkg, "acmeplanother", { grammarSha256: anotherDigest }),
+          packageRow(notSql.pkg, "acmeplannotsql", {
+            grammarSha256: notSql.digest,
+            languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+            readsSqlText: false,
+          }),
+          packageRow(readOnly.pkg, "acmeplanro", { grammarSha256: readOnly.digest }),
+          packageRow(grantedSql.pkg, "acmeplangranted", { grammarSha256: grantedSql.digest }),
+        ),
+      ),
+    );
+    const ids = [
+      "acmeplanoffered",
+      "acmeplannoformat",
+      "acmeplannorow",
+      "acmeplanother",
+      "acmeplannotsql",
+      "acmeplanro",
+      "acmeplangranted",
+    ];
+    expect(ids.map((id) => [id, servedRecord(id).offers.explain])).toEqual([
+      ["acmeplanoffered", true],
+      ["acmeplannoformat", false],
+      ["acmeplannorow", false],
+      ["acmeplanother", false],
+      ["acmeplannotsql", false],
+      ["acmeplanro", false],
+      ["acmeplangranted", true],
+    ]);
+    expect(servedRecord("acmeplangranted").grants.readsSqlText).toBe(true);
+    expect(servedRecord("acmeplannotsql").grants.readsSqlText).toBe(false);
+    // The plan is the only offer the format changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmeplanoffered").offers, explain: false }).toEqual(
+      servedRecord("acmeplannoformat").offers,
+    );
+    expect(servedRecord("acmeplannorow").offers).toBe(servedRecord("acmeplannoformat").offers);
+    expect(Object.isFrozen(servedRecord("acmeplanoffered").offers)).toBe(true);
+    // Every legacy record offers it: its connected provider's capabilities decide.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).offers.explain]).toEqual([id, true]);
+  });
+
+  test("a format whose statement only its own bundled provider reads is offered to no package engine", () => {
+    const marker = planPackage("acme-plan-marker", "acmeplanmarker", [withPlan(providerMarkerPlanFormat())]);
+    const own = planPackage("acme-plan-own", "acmeplanown", [withPlan()]);
+    installServerCatalog(
+      composeServerCatalog(
+        [marker.pkg, own.pkg],
+        [],
+        registerOf(
+          packageRow(marker.pkg, "acmeplanmarker", { grammarSha256: marker.digest }),
+          packageRow(own.pkg, "acmeplanown", { grammarSha256: own.digest }),
+        ),
+      ),
+    );
+    expect(servedRecord("acmeplanmarker").offers.explain).toBe(false);
+    expect(servedRecord("acmeplanown").offers.explain).toBe(true);
+  });
+
+  test("a package engine that declares an explain format Studio offers no plan for is logged once when its record is composed, with the reason, and an offered one is not", () => {
+    const unreviewed = planPackage("acme-plan-log-unreviewed", "acmeplanlogunreviewed", [withPlan()]);
+    const notSql = planPackage("acme-plan-log-notsql", "acmeplanlognotsql", [withPlan(), textNotSql]);
+    const marker = planPackage("acme-plan-log-marker", "acmeplanlogmarker", [withPlan(providerMarkerPlanFormat())]);
+    const readOnly = planPackage("acme-plan-log-ro", "acmeplanlogro", [withPlan()], ["readOnly"]);
+    const own = planPackage("acme-plan-log-own", "acmeplanlogown", [withPlan()]);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      composeServerCatalog(
+        [unreviewed, notSql, marker, readOnly, own].map(({ pkg }) => pkg),
+        [],
+        registerOf(
+          packageRow(notSql.pkg, "acmeplanlognotsql", {
+            grammarSha256: notSql.digest,
+            languageSha256: languageDataSha256(ACME_LANGUAGE_DATA),
+            readsSqlText: false,
+          }),
+          packageRow(marker.pkg, "acmeplanlogmarker", { grammarSha256: marker.digest }),
+          packageRow(readOnly.pkg, "acmeplanlogro", { grammarSha256: readOnly.digest }),
+          packageRow(own.pkg, "acmeplanlogown", { grammarSha256: own.digest }),
+        ),
+      );
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("editor.explainFormat"));
+      const line = (pkg: AdmittedForCatalog, engine: string, reason: string): [string, Record<string, string>] => [
+        "A provider package's engine states editor.explainFormat, and Studio offers it no plan",
+        { route: "server-catalog", package: `${pkg.name} ${pkg.version}`, engine, reason },
+      ];
+      expect(lines).toEqual([
+        line(unreviewed.pkg, "acmeplanlogunreviewed", "no register row reviewed the grammar it declares"),
+        line(notSql.pkg, "acmeplanlognotsql", "Studio reads its text as not SQL"),
+        line(marker.pkg, "acmeplanlogmarker", "the format's statement is read only by a provider bundled with Studio"),
+      ]);
+      // No package text: no format, no grammar.
+      expect(JSON.stringify(lines)).not.toContain(providerMarkerPlanFormat());
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("a register row for another version or digest of the same package grants nothing", () => {

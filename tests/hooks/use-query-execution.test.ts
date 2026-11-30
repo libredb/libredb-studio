@@ -35,6 +35,7 @@ import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { statementRefusal } from "../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
 import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { type EditableEngine, ownLanguagePlanFormat, withBlockComments, withPlan } from "../helpers/package-catalog";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
@@ -7373,6 +7374,120 @@ describe("a planted package engine's connection", () => {
       description: "Only a single statement can be explained.",
     });
     expect(requests).toHaveLength(1);
+  });
+
+  /**
+   * A planted SQL package engine whose declaration `edits` change, run under the real predicate with the capabilities
+   * provider-meta answers for it, so its plan offer is its record's.
+   */
+  function plannedSqlRun(edits: readonly ((engine: EditableEngine) => void)[], reviewed = true) {
+    const planted = plantedSqlEngine({
+      reviewed,
+      edit: (engine) => {
+        for (const edit of edits) edit(engine);
+      },
+    });
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
+    mockGlobalFetch({
+      "/api/db/": async (req: Request) => {
+        const body = (await req.json()) as Record<string, unknown>;
+        requests.push({ path: new URL(req.url).pathname, body });
+        const named = body.explain === undefined ? {} : { explainFormat: ownLanguagePlanFormat() };
+        return { json: { ...mockQueryResult, ...named } };
+      },
+    });
+    const connection = { ...mockConnection, id: "qe-planned-sql", type: planted.engine.id };
+    const metadata: ProviderMetadata = { capabilities: planted.capabilities, labels: mockMetadata.labels };
+    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection, metadata })), {
+      catalog: planted.catalog,
+    });
+    return { hook, requests, planted };
+  }
+
+  test("an Explain and a background plan on a package engine ask the query route for the declared format's plan, the statement read under the grammar its entry serves", async () => {
+    const { hook, requests, planted } = plannedSqlRun([withPlan()]);
+    expect([planted.capabilities.supportsExplain, planted.capabilities.explainFormat]).toEqual([
+      true,
+      ownLanguagePlanFormat(),
+    ]);
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM t", undefined, true)).toBe(true);
+    });
+    expect(requests.map(({ path, body }) => [path, body.sql, body.explain])).toEqual([
+      ["/api/db/query", "SELECT * FROM t", { mode: "analyze" }],
+    ]);
+
+    // A run of one SELECT asks for the estimate beside it, under a plan id of its own.
+    requests.length = 0;
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT * FROM t")).toBe(true);
+    });
+    await waitFor(() => expect(requests).toHaveLength(2));
+    const run = requests.find(({ body }) => body.explain === undefined);
+    const plan = requests.find(({ body }) => body.explain !== undefined);
+    expect([plan?.path, plan?.body.sql, plan?.body.explain]).toEqual([
+      "/api/db/query",
+      "SELECT * FROM t",
+      { mode: "estimate" },
+    ]);
+    expect(plan?.body.queryId).not.toBe(run?.body.queryId);
+
+    // A statement that is not a SELECT asks for no plan beside its run.
+    requests.length = 0;
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SHOW TABLES", undefined, false, { skipSafety: true })).toBe(true);
+    });
+    expect(requests.map(({ body }) => body.explain)).toEqual([undefined]);
+    expect(mockToastError).not.toHaveBeenCalled();
+
+    // Where block comments nest, the write behind a comment that holds a SELECT is a write, and no plan is asked.
+    const nesting = plannedSqlRun([withPlan(), withBlockComments("nesting")]);
+    await act(async () => {
+      expect(
+        await nesting.hook.result.current.executeQuery("/* a /* b */ SELECT 1 */ DELETE FROM t", undefined, true),
+      ).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only SELECT statements can be explained.",
+    });
+    expect(nesting.requests).toHaveLength(0);
+
+    // An engine whose grammar no register row reviewed is offered no plan.
+    mockToastError.mockClear();
+    const unreviewed = plannedSqlRun([withPlan()], false);
+    expect(unreviewed.planted.capabilities.supportsExplain).toBe(false);
+    await act(async () => {
+      expect(await unreviewed.hook.result.current.executeQuery("SELECT * FROM t", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "EXPLAIN is not available for this database type.",
+    });
+    expect(unreviewed.requests).toHaveLength(0);
+  });
+
+  test("the browser counts an explain's statements by the text Studio grants the engine, not by the text it declares", async () => {
+    // Declares text-not-SQL, and its row reviews its grammar alone: Studio grants it SQL text.
+    const { hook, requests, planted } = plannedSqlRun([
+      withPlan(),
+      (engine) => {
+        (engine.sqlText as { readsSqlText: boolean }).readsSqlText = false;
+      },
+    ]);
+    expect([planted.engine.sqlText?.declared.readsSqlText, planted.engine.grants.readsSqlText]).toEqual([false, true]);
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; DELETE FROM t", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only a single statement can be explained.",
+    });
+    expect(requests).toHaveLength(0);
+    // A run of two statements asks for no plan beside it.
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2")).toBe(true);
+    });
+    expect(requests.map(({ path, body }) => [path, body.explain])).toEqual([["/api/db/multi-query", undefined]]);
   });
 
   test("an explain of a planted package engine's statement is refused before any request, since a text read with no grammar is not counted as one statement", async () => {

@@ -274,8 +274,8 @@ export interface EngineSource {
  * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
  * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
- * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements`, `testCautions` and
- * `unboundedPage` (`packageOffers` in ./server-catalog-compose).
+ * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements`, `testCautions`,
+ * `unboundedPage` and `explain` (`packageOffers` in ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
@@ -286,7 +286,13 @@ export interface EngineOffers {
    * package's engine by another offer before any open reads one, through `legacyProviderEngine`.
    */
   readonly legacyProvider: boolean;
-  /** A plan of a statement (`explain`), built by the connected provider's strategy. */
+  /**
+   * A plan of a statement (`explain`), built by the strategy of the format its console target supports: a legacy
+   * provider's capabilities, or, for a package's engine, the format its declaration states, offered where that format's
+   * statement is one of the engine's own language, a register row reviewed the grammar it declares, Studio reads its
+   * text as SQL and its execute serves the editor's session (`packagePlanOffer` in ./server-catalog-compose,
+   * docs/providers/CONTRACT.md, clause M-48).
+   */
   readonly explain: boolean;
   /** A key-space `database` on a query, read from a legacy provider's declarations. */
   readonly database: boolean;

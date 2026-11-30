@@ -1,6 +1,15 @@
 import { describe, test, expect } from "bun:test";
 import { postgresTextStrategy, postgresTextAnalyzeStrategy } from "@/lib/explain/postgres-text";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import {
+  grammarDeclaring,
+  SELECT_BEHIND_A_FLAT_COMMENT,
+  WRITE_BEHIND_A_NESTED_COMMENT,
+  withBlockComment,
+} from "../../../helpers/strategy-grammar";
+
+/** The statement grammar of the engines that declare the format, the grammar the route and the browser hand the strategy. */
+const HANDED_GRAMMAR = grammarDeclaring("postgres-json");
 
 /**
  * Measured 2026-09-06 on Materialize v26.40.0 (`materialize/materialized:v26.40.0`),
@@ -55,29 +64,35 @@ function labels(node: ExplainTreeNode): string[] {
 
 describe("postgresTextStrategy.buildSql", () => {
   test("asks for a plain EXPLAIN in both modes, because the engine that needs this grammar has no ANALYZE", () => {
-    expect(postgresTextStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN SELECT 1");
-    expect(postgresTextStrategy.buildSql("SELECT 1", "analyze")).toBe("EXPLAIN SELECT 1");
+    expect(postgresTextStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN SELECT 1");
+    expect(postgresTextStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe("EXPLAIN SELECT 1");
   });
 
   test("refuses a statement PostgreSQL's grammar does not explain", () => {
-    expect(postgresTextStrategy.buildSql("UPDATE t SET a = 1", "analyze")).toBeNull();
+    expect(postgresTextStrategy.buildSql("UPDATE t SET a = 1", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("refuses a data-modifying CTE, the screen postgres-json applies for the same reason", () => {
     expect(
-      postgresTextStrategy.buildSql("WITH x AS (INSERT INTO t VALUES (1) RETURNING id) SELECT * FROM x", "analyze"),
+      postgresTextStrategy.buildSql(
+        "WITH x AS (INSERT INTO t VALUES (1) RETURNING id) SELECT * FROM x",
+        "analyze",
+        HANDED_GRAMMAR,
+      ),
     ).toBeNull();
   });
 });
 
 describe("postgresTextAnalyzeStrategy.buildSql", () => {
   test("asks for real timings only when the caller asked to analyze", () => {
-    expect(postgresTextAnalyzeStrategy.buildSql("SELECT 1", "analyze")).toBe("EXPLAIN ANALYZE SELECT 1");
-    expect(postgresTextAnalyzeStrategy.buildSql("SELECT 1", "estimate")).toBe("EXPLAIN SELECT 1");
+    expect(postgresTextAnalyzeStrategy.buildSql("SELECT 1", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN ANALYZE SELECT 1",
+    );
+    expect(postgresTextAnalyzeStrategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR)).toBe("EXPLAIN SELECT 1");
   });
 
   test("applies the same screen, because EXPLAIN ANALYZE runs what it explains", () => {
-    expect(postgresTextAnalyzeStrategy.buildSql("DELETE FROM t", "analyze")).toBeNull();
+    expect(postgresTextAnalyzeStrategy.buildSql("DELETE FROM t", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("reads a plan the same way as the plain-EXPLAIN strategy", () => {
@@ -168,4 +183,22 @@ describe("postgresTextStrategy.toRenderModel - shapes it must not read", () => {
   ])("%s reads as no plan", (_name, raw) => {
     expect(postgresTextStrategy.toRenderModel(raw)).toBeNull();
   });
+});
+
+describe("postgresTextStrategy and postgresTextAnalyzeStrategy grammar", () => {
+  test.each(["estimate", "analyze"] as const)(
+    "reads the statement under the grammar it is handed, not under one its module resolves (%s)",
+    (mode) => {
+      const nesting = withBlockComment(HANDED_GRAMMAR, "nesting");
+      const flat = withBlockComment(HANDED_GRAMMAR, "flat");
+      expect(postgresTextStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(postgresTextStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `EXPLAIN ${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+      expect(postgresTextAnalyzeStrategy.buildSql(WRITE_BEHIND_A_NESTED_COMMENT, mode, nesting)).toBeNull();
+      expect(postgresTextAnalyzeStrategy.buildSql(SELECT_BEHIND_A_FLAT_COMMENT, mode, flat)).toBe(
+        `${mode === "estimate" ? "EXPLAIN " : "EXPLAIN ANALYZE "}${SELECT_BEHIND_A_FLAT_COMMENT}`,
+      );
+    },
+  );
 });

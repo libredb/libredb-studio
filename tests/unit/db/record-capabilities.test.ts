@@ -46,8 +46,10 @@ import { composedCapabilities } from "../../helpers/generator-engine";
 import {
   type EditableEngine,
   type EditableManifest,
+  ownLanguagePlanFormat,
   PLANTED_CREATE_TABLE_FORM,
   withHostPaging,
+  withPlan,
   withSchemaRefresh,
   withWritingForms,
 } from "../../helpers/package-catalog";
@@ -455,8 +457,8 @@ describe("record capabilities", () => {
       ...noTree,
       maskingExemptColumns: PLANTED_MASKING_EXEMPTION,
     } as ProviderCapabilities);
-    // The dialect's name is read from its record; the explain format it declares is not offered, since a package
-    // record offers no explain.
+    // The dialect's name is read from its record; the explain format it declares is not offered, since no register row
+    // reviewed the grammar it declares, so its record offers no plan.
     const dialect = plantedRecord(catalog, ids.dialect);
     expect(dialect.client.editor.explainFormat).toBe(STUDIO_HELD_NAMES.explainFormats[0]);
     expect(dialect.offers.explain).toBe(false);
@@ -724,6 +726,25 @@ describe("record capabilities", () => {
     // Vacuity: provider-meta's legacy answer holds the member on both sides of its value.
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(true);
     expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
+  });
+
+  test("a package record explains exactly where its record offers a plan, in the format it declares", () => {
+    const planned = plantedSqlEngine({ edit: withPlan() });
+    const unreviewed = plantedSqlEngine({ edit: withPlan(), reviewed: false });
+    const unplanned = plantedSqlEngine();
+
+    expect(planned.record.offers.explain).toBe(true);
+    // The two members are the only ones the plan adds: every other member is the unplanned engine's.
+    expect(planned.capabilities).toStrictEqual({
+      ...unplanned.capabilities,
+      supportsExplain: true,
+      explainFormat: ownLanguagePlanFormat(),
+    });
+    for (const planted of [unreviewed, unplanned]) {
+      expect(planted.record.offers.explain).toBe(false);
+      expect(planted.capabilities.supportsExplain).toBe(false);
+      expect(Object.hasOwn(planted.capabilities, "explainFormat")).toBe(false);
+    }
   });
 
   test("a package engine whose declared model states no object kinds gets capabilities with no objectKinds member, its absence reading as no kinds", () => {
