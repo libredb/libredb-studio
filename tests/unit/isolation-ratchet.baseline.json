@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 3,
+    "parity.openGaps": 6,
     "coreSource.filesWithEngineInPath": 73,
     "contract.singleConsumerMembers": 27,
     "legacyForks.offersLegacyProvider": 17,
@@ -76,8 +76,11 @@
     ],
     "nonEnginePackages.engineIdsNamed": [],
     "parity.openGapIds": [
+      "kafka/libraryCachedProvider",
       "kafka/libraryStatements",
+      "mqtt/libraryCachedProvider",
       "mqtt/libraryStatements",
+      "sparkplug/libraryCachedProvider",
       "sparkplug/libraryStatements"
     ],
     "parity.closedGapIds": [

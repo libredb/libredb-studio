@@ -19,6 +19,7 @@
     "testCautions": "The cautions Test Connection shows beside a successful open; legacy: the provider's connectWarnings, read by src/lib/api/test-connection.ts where the record offers testCautions.",
     "treeClickRequest": "The statement or request a click on a tree object writes into the editor; legacy: the engine's query generator row, its DialectGenerators.",
     "libraryStatements": "The published library's whole provider for the engine, statements, counts and descriptions included; legacy: createDatabaseProvider in src/exports/providers.ts.",
+    "libraryCachedProvider": "The published library's cached provider for the engine, one a host shares by connection and closes with removeProvider; legacy: getOrCreateProvider in src/exports/providers.ts.",
     "docLinks": "Relative links in Studio's docs to the engine's provider doc or legacy source; legacy: docs/providers/<id>.md and the provider's files as link targets.",
     "agentUngroundedGuidance": "What an agent or plan run on a read-only session whose inventory the engine withholds is told about reading named ids; legacy: the statement language's grounding.ungrounded text, said after the capture's no-inventory sentence."
   },
@@ -123,6 +124,20 @@
       "heldBy": null
     },
     {
+      "id": "kafka/libraryCachedProvider",
+      "engine": "kafka",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2737",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@6db7f11c0 answered Kafka's cached provider.",
+      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "closingItem": "LP-G6 PR C (#2818)",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
       "id": "kafka/docLinks",
       "engine": "kafka",
       "surface": "docLinks",
@@ -217,6 +232,20 @@
       "legacy": "createDatabaseProvider in src/exports/providers.ts@73be42bd4 built MQTT's whole provider.",
       "now": "createDatabaseProvider refuses a package engine (PackageEngineUnsupportedError), and the library's openSession reads the object tree only, which MQTT does not declare, so the library reads nothing of MQTT.",
       "closingItem": "the SQL pilot library item (G6), issue to be opened",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "mqtt/libraryCachedProvider",
+      "engine": "mqtt",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2768",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@73be42bd4 answered MQTT's cached provider.",
+      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "closingItem": "LP-G6 PR C (#2818)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
@@ -367,6 +396,20 @@
       "legacy": "createDatabaseProvider in src/exports/providers.ts@b588b3b17 built Sparkplug B's whole provider.",
       "now": "createDatabaseProvider refuses a package engine (PackageEngineUnsupportedError), and the library's openSession reads the object tree only, no read request, count or description.",
       "closingItem": "the SQL pilot library item (G6), issue to be opened",
+      "state": "open",
+      "closedBy": null,
+      "heldBy": null
+    },
+    {
+      "id": "sparkplug/libraryCachedProvider",
+      "engine": "sparkplug",
+      "surface": "libraryCachedProvider",
+      "kind": "found",
+      "openedBy": "#2783",
+      "foundIn": "#2818",
+      "legacy": "getOrCreateProvider in src/exports/providers.ts@b588b3b17 answered Sparkplug B's cached provider.",
+      "now": "getOrCreateProvider refuses a package engine by name (PackageEngineUnsupportedError); createDatabaseProvider answers it a session-backed provider the host owns.",
+      "closingItem": "LP-G6 PR C (#2818)",
       "state": "open",
       "closedBy": null,
       "heldBy": null
