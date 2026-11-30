@@ -129,6 +129,7 @@ import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import { quoteTypeId } from "@/lib/db/type-id";
 import {
   providerSentence,
+  type ProviderTextScrub,
   type ProviderWords,
   providerTextScrub,
   scrubKeyScanPage,
@@ -206,6 +207,30 @@ function notSent<E extends Error>(error: E): E {
   return error;
 }
 
+/** `error`, a failure of `call` in `member`, answered as the routes answer it, its credentials withheld. */
+type Answered = (call: PackageCall, error: unknown, member: string) => unknown;
+
+/** The failures of `engine`'s calls answered as the routes answer them, through `scrub`, each logged under its member. */
+function answeredBy(engine: EngineRecord, scrub: ProviderTextScrub): Answered {
+  return (call, error, member) =>
+    withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
+}
+
+/**
+ * The session a provider of this module reads and its lifecycle: the members of the published shape read the session
+ * through `entry()`, and `validate`, `connect`, `disconnect` and `isConnected` are the hold's own.
+ */
+interface SessionHold {
+  /** The held session, or the not-connected refusal, not-sent. */
+  readonly entry: () => TargetEntry;
+  /** The held session, or null while none is held. */
+  readonly held: () => TargetEntry | null;
+  readonly validate: () => void;
+  readonly connect: () => Promise<void>;
+  readonly disconnect: () => Promise<void>;
+  readonly isConnected: () => boolean;
+}
+
 /**
  * The session-backed provider of `connection`, of `engine`, a record a provider package serves, built for `execution`;
  * see the module's docblock.
@@ -227,30 +252,123 @@ export async function sessionBackedProvider(
     assertOpenable(engine, connection, execution, "connect");
   });
   installHostCoreOf(createHostCore, "library");
-
-  const served = servedPackage(engine);
-  const { calls } = served.session;
   const scrub = providerTextScrub(connection, "any");
+  const hold = ownSessionHold(connection, engine, execution, answeredBy(engine, scrub));
+  return providerOver(connection, engine, scrub, hold, readOnlyStatementSession);
+}
+
+/**
+ * The hold of ONE session of the provider's own: `connect()` opens it through `openEngineOnce` under the engine's
+ * connect budget and `disconnect()` closes it under the teardown's deadlines; see the module's docblock.
+ */
+function ownSessionHold(
+  connection: DatabaseConnection,
+  engine: EngineRecord,
+  execution: ProviderExecutionContext,
+  answered: Answered,
+): SessionHold {
   /** The provider's one session, held while connected. */
   let held: TargetEntry | null = null;
   /** The open in flight: what a second `connect()` answers, and the stop a `disconnect()` overtakes it with. */
   let opening: { readonly settled: Promise<void>; readonly stop: AbortController } | null = null;
 
+  /** Closes `current`'s session under the teardown's deadlines, logging a close that failed or was cut. */
+  const close = async (current: TargetEntry): Promise<void> => {
+    const session = openedSession(current.opened);
+    const outcome = await teardownContractSession(session.session, session.env, session.socketEgress);
+    if (outcome.close !== "done") {
+      logger.warn("The published library's session of a provider package did not close", {
+        route: route("disconnect"),
+        close: outcome.close,
+        ...(outcome.close === "failed" && {
+          kind: errorKind(outcome.closeError),
+          code: errorCode(outcome.closeError),
+        }),
+      });
+    }
+  };
+
+  /** Opens the session under the engine's connect budget, or until `stop`, a `disconnect()`, overtakes the open. */
+  const open = async (stop: AbortSignal): Promise<void> => {
+    const budget = packageConnectBudget(engine);
+    const deadline = Date.now() + budget;
+    const signal = deadlineSignal(deadline, stop);
+    let current: TargetEntry;
+    try {
+      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {});
+      current = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
+    } catch (error) {
+      // A stop the disconnect or the deadline caused is Studio's answer, no failure of the package's.
+      if (stop.aborted) throw notSent(new ConnectionError(OVERTAKEN_OPEN));
+      if (signal.aborted) throw notSent(new StudioTimeoutRefusal(openDeadlineSentence(budget)));
+      throw answered("open", error, "connect");
+    }
+    if (stop.aborted) {
+      await close(current);
+      throw notSent(new ConnectionError(OVERTAKEN_OPEN));
+    }
+    held = current;
+  };
+
+  return {
+    entry: () => {
+      if (held === null) throw notSent(new DatabaseConfigError(NOT_CONNECTED));
+      return held;
+    },
+    held: () => held,
+    validate: () => assertOpenable(engine, connection, execution, "connect"),
+    connect: async () => {
+      if (held !== null) return;
+      if (opening === null) {
+        const stop = new AbortController();
+        const settled = open(stop.signal).finally(() => {
+          opening = null;
+        });
+        opening = { settled, stop };
+      }
+      await opening.settled;
+    },
+    disconnect: async () => {
+      const inFlight = opening;
+      if (inFlight !== null) {
+        // The open is overtaken: it holds nothing once settled, and its connect() is refused.
+        inFlight.stop.abort();
+        await Promise.allSettled([inFlight.settled]);
+      }
+      const current = held;
+      if (current === null) return;
+      held = null;
+      await close(current);
+    },
+    isConnected: () => held !== null,
+  };
+}
+
+/**
+ * The provider of the published shape over `hold`'s session, of `connection` of `engine`; `readOnlyStatementSession`
+ * says whether the session is a read-only statement session, which `queryReadOnly` runs on. See the module's docblock.
+ */
+function providerOver(
+  connection: DatabaseConnection,
+  engine: EngineRecord,
+  scrub: ProviderTextScrub,
+  hold: SessionHold,
+  readOnlyStatementSession: boolean,
+): DatabaseProvider {
+  const served = servedPackage(engine);
+  const { calls } = served.session;
+
   /** How a sentence the package writes in an answer of `member` reaches the host, as the routes answer it. */
   const words = (member: string): ProviderWords => ({ scrub, ownWords: engine.grants.ownWords, route: route(member) });
 
   /** `error`, a failure of `call`, answered as the routes answer it, its credentials withheld. */
-  const answered = (call: PackageCall, error: unknown, member: string): unknown =>
-    withholdProviderError(scrub, packageFailureAnswer(engine, call, error, scrub, route(member)));
+  const answered = answeredBy(engine, scrub);
 
   /** The cautions of the session they were read from: read once per open, so a refused list is logged once. */
   let cautions: { readonly of: TargetEntry; readonly warnings: QueryWarning[] } | null = null;
 
   /** The held session, or the not-connected refusal. */
-  const entry = (): TargetEntry => {
-    if (held === null) throw notSent(new DatabaseConfigError(NOT_CONNECTED));
-    return held;
-  };
+  const { entry } = hold;
 
   /** The session's package form, as the open answered it. */
   const opened = (current: TargetEntry) => openedSession(current.opened);
@@ -315,72 +433,13 @@ export async function sessionBackedProvider(
   const panel = <P extends Parameters<ProviderMonitoring["readPanel"]>[0]>(member: string, request: P) =>
     monitoringRead(member, (monitoring) => monitoring.readPanel(request));
 
-  /** Closes `current`'s session under the teardown's deadlines, logging a close that failed or was cut. */
-  const close = async (current: TargetEntry): Promise<void> => {
-    const session = opened(current);
-    const outcome = await teardownContractSession(session.session, session.env, session.socketEgress);
-    if (outcome.close !== "done") {
-      logger.warn("The published library's session of a provider package did not close", {
-        route: route("disconnect"),
-        close: outcome.close,
-        ...(outcome.close === "failed" && {
-          kind: errorKind(outcome.closeError),
-          code: errorCode(outcome.closeError),
-        }),
-      });
-    }
-  };
-
-  /** Opens the session under the engine's connect budget, or until `stop`, a `disconnect()`, overtakes the open. */
-  const open = async (stop: AbortSignal): Promise<void> => {
-    const budget = packageConnectBudget(engine);
-    const deadline = Date.now() + budget;
-    const signal = deadlineSignal(deadline, stop);
-    let current: TargetEntry;
-    try {
-      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {});
-      current = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
-    } catch (error) {
-      // A stop the disconnect or the deadline caused is Studio's answer, no failure of the package's.
-      if (stop.aborted) throw notSent(new ConnectionError(OVERTAKEN_OPEN));
-      if (signal.aborted) throw notSent(new StudioTimeoutRefusal(openDeadlineSentence(budget)));
-      throw answered("open", error, "connect");
-    }
-    if (stop.aborted) {
-      await close(current);
-      throw notSent(new ConnectionError(OVERTAKEN_OPEN));
-    }
-    held = current;
-  };
-
   const provider: DatabaseProvider & Partial<QueryCancelProvider> = {
     type: connection.type,
     config: connection,
-    validate: () => assertOpenable(engine, connection, execution, "connect"),
-    connect: async () => {
-      if (held !== null) return;
-      if (opening === null) {
-        const stop = new AbortController();
-        const settled = open(stop.signal).finally(() => {
-          opening = null;
-        });
-        opening = { settled, stop };
-      }
-      await opening.settled;
-    },
-    disconnect: async () => {
-      const inFlight = opening;
-      if (inFlight !== null) {
-        // The open is overtaken: it holds nothing once settled, and its connect() is refused.
-        inFlight.stop.abort();
-        await Promise.allSettled([inFlight.settled]);
-      }
-      const current = held;
-      if (current === null) return;
-      held = null;
-      await close(current);
-    },
-    isConnected: () => held !== null,
+    validate: () => hold.validate(),
+    connect: () => hold.connect(),
+    disconnect: () => hold.disconnect(),
+    isConnected: () => hold.isConnected(),
     query: async (sql, params, queryId) => {
       try {
         const { body } = await runEditorQuery(entryConsoleTarget(entry(), connection), {
@@ -577,7 +636,10 @@ export async function sessionBackedProvider(
           scrubMaintenancePreview(words("previewMaintenance"), await maintenance.preview(type, path)),
         ),
     }),
-    engineUser: () => (held === null ? undefined : opened(held).engineUser),
+    engineUser: () => {
+      const current = hold.held();
+      return current === null ? undefined : opened(current).engineUser;
+    },
     ...(engine.offers.testCautions && {
       async testConnectionWarnings() {
         const current = entry();
