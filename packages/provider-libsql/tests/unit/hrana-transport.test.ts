@@ -35,8 +35,11 @@ interface Reply {
   readonly status?: number;
   readonly body?: string;
   readonly headers?: Record<string, string>;
-  /** `hang`: never answer; `cut`: send the head and part of the body, then destroy the socket. */
-  readonly behaviour?: "hang" | "cut";
+  /**
+   * `hang`: never answer; `cut`: send the head and part of the body, then destroy the socket; `stall`: send the head
+   * and part of the body, then hold the socket open.
+   */
+  readonly behaviour?: "hang" | "cut" | "stall";
 }
 
 interface Received {
@@ -104,6 +107,11 @@ beforeAll(async () => {
       if (reply.behaviour === "cut") {
         response.write((reply.body ?? "").slice(0, 10));
         response.socket?.destroy();
+        return;
+      }
+      if (reply.behaviour === "stall") {
+        response.write((reply.body ?? "").slice(0, 10));
+        held.add(response);
         return;
       }
       response.end(reply.body ?? "");
@@ -1158,6 +1166,17 @@ describe("LibSQLHranaTransport deadline", () => {
     expect(error).toBeInstanceOf(LibSQLTransportError);
     expect((error as LibSQLDeadlineError).status).toBe(0);
     expect(error.message).toStartWith("libSQL request failed: ");
+  });
+
+  test("a capped read its deadline ended leaves as a deadline error too", async () => {
+    handler = () => ({ ...respond(pipeline(okStep(masterResult()))), behaviour: "stall" });
+
+    const error = await captureError(() =>
+      transport().execute("SELECT 1", { signal: AbortSignal.timeout(50), maxBodyBytes: 100 }),
+    );
+
+    expect(error).toBeInstanceOf(LibSQLDeadlineError);
+    expect((error as LibSQLDeadlineError).status).toBe(0);
   });
 
   test("a request its caller cancelled is not a deadline error", async () => {
