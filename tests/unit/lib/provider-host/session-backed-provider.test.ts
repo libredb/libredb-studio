@@ -1289,6 +1289,108 @@ describe("the published library's cached session-backed provider", () => {
     await provider.disconnect();
   });
 
+  test("a disconnect called in the same tick as a cached provider's connect overtakes it before its open reached the cache: connect is refused not-sent, the session it acquired is closed with its pooled tunnel, and no session is left open", async () => {
+    for (const engine of [FULL, TUNNEL]) {
+      const seen = hooksFor(engine);
+      const connection = connectionOf(
+        engine,
+        engine === TUNNEL
+          ? {
+              port: 7001,
+              sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+            }
+          : {},
+      );
+      const provider = await getOrCreateProvider(connection);
+      await provider.disconnect();
+      tunnelEvents.length = 0;
+
+      const connecting = rejection(() => provider.connect());
+      await provider.disconnect();
+      const overtaken = await connecting;
+      expect({ engine, overtaken }).toEqual({ engine, overtaken: expect.any(ConnectionError) });
+      expect(notSent(overtaken)).toBe(true);
+      expect({ engine, calls: names(seen) }).toEqual({ engine, calls: ["open", "close", "open", "close"] });
+      expect(provider.isConnected()).toBe(false);
+      expect(getProviderCacheStats().connections).not.toContain(connection.id);
+      expect(tunnelEvents.at(-1)).toBe(`tunnels closed of ${connection.id}`);
+    }
+  });
+
+  test("a disconnect called in the same tick as a cached provider's connect, while another holder's successor session is the cache's, closes the session the connect acquired and opens no other: connect is refused not-sent and neither holder is left connected", async () => {
+    const seen = hooksFor(FULL);
+    const connection = connectionOf(FULL);
+    const a = await getOrCreateProvider(connection);
+    const b = await getOrCreateProvider(connection);
+    await a.disconnect();
+    await b.connect();
+    expect(names(seen)).toEqual(["open", "close", "open"]);
+
+    const connecting = rejection(() => a.connect());
+    await a.disconnect();
+    const overtaken = await connecting;
+    expect(overtaken).toBeInstanceOf(ConnectionError);
+    expect(notSent(overtaken)).toBe(true);
+    expect(names(seen)).toEqual(["open", "close", "open", "close"]);
+    expect([a.isConnected(), b.isConnected()]).toEqual([false, false]);
+    expect(getProviderCacheStats().connections).not.toContain(connection.id);
+  });
+
+  test("concurrent connect calls on one cached provider share one acquisition: both resolve, the package's open is called once, and the provider reads connected; a disconnect overtakes both", async () => {
+    hooksFor(FULL);
+    const connection = connectionOf(FULL);
+    const provider = await getOrCreateProvider(connection);
+    await provider.disconnect();
+
+    const opening = signal();
+    const answered = held();
+    const seen = hooksFor(FULL, {
+      open: () => {
+        opening.called();
+        return answered.answer;
+      },
+    });
+    const first = provider.connect();
+    const second = provider.connect();
+    await opening.reached;
+    answered.release({ handle: { session: randomUUID() }, engineUser: "reader" });
+    expect(await Promise.all([first, second])).toEqual([undefined, undefined]);
+    expect(names(seen)).toEqual(["open"]);
+    expect(provider.isConnected()).toBe(true);
+    expect((await provider.query("SELECT 1")).rows).toHaveLength(1);
+    await provider.disconnect();
+    expect(names(seen)).toEqual(["open", "execute", "close"]);
+
+    // A disconnect overtakes the one acquisition both share, so neither connect binds the session it answers.
+    const again = hooksFor(FULL);
+    const overtaken = [rejection(() => provider.connect()), rejection(() => provider.connect())];
+    await provider.disconnect();
+    for (const refused of await Promise.all(overtaken)) {
+      expect(refused).toBeInstanceOf(ConnectionError);
+      expect(notSent(refused)).toBe(true);
+    }
+    expect(names(again)).toEqual(["open", "close"]);
+    expect(provider.isConnected()).toBe(false);
+    expect(getProviderCacheStats().connections).not.toContain(connection.id);
+  });
+
+  test("a cached provider whose connection changes a field its key frames between disconnect and connect acquires the session of the changed connection, reads it connected, and its disconnect closes that session", async () => {
+    const seen = hooksFor(FULL);
+    const connection = connectionOf(FULL);
+    const provider = await getOrCreateProvider(connection);
+    await provider.disconnect();
+    // The host rotates the connection's password on its own record, which the provider holds.
+    (connection as { password?: string }).password = randomUUID();
+    await provider.connect();
+    expect(provider.isConnected()).toBe(true);
+    expect((await provider.query("SELECT 1")).rows).toHaveLength(1);
+    expect(names(seen)).toEqual(["open", "close", "open", "execute"]);
+    await provider.disconnect();
+    expect(names(seen)).toEqual(["open", "close", "open", "execute", "close"]);
+    expect(provider.isConnected()).toBe(false);
+    expect(getProviderCacheStats().connections).not.toContain(connection.id);
+  });
+
   test("getOrCreateProvider refuses a readOnly in its execution context for a package engine in the words the factory refuses it for a legacy engine, not-sent, before the package is called; a caller's own wait ends its call with the wait's reason; and queryReadOnly answers the legacy words, since the cache holds writable sessions", async () => {
     const legacy = await rejection(() => getOrCreateProvider(legacyConnection(), {}, { readOnly: true } as never));
     expect(legacy).toBeInstanceOf(DatabaseConfigError);

@@ -104,12 +104,17 @@
  * holds the session while it is the cache's entry of its key, read before every member: the idle sweep, which keeps a
  * session a member runs on, `removeProvider` and `clearProviderCache` close it as they close any entry, and the
  * provider then answers not connected. `disconnect()` closes the session for every holder through the key-scoped
- * removal (`removeProvider` with the entry's frame), which takes it out of the cache and closes the connection's pooled
- * SSH tunnel once nothing else serves the connection; it runs only while the provider's own entry is the cache's or
- * its own `connect()` is in flight, which it overtakes, as a removal overtakes the factory's opens (clause C-44), so a
- * provider whose session already left never closes a session another caller acquired since. `connect()` on a provider
- * whose session left the cache acquires the cache's session of the key again, failures answered as step 3 answers
- * them, and does nothing while it is held; no member acquires by itself. `validate()` runs the cached open's check.
+ * removal (`removeProvider` with the frame of the entry the provider holds), which takes it out of the cache and closes
+ * the connection's pooled SSH tunnel once nothing else serves the connection; it runs only while the provider's own
+ * entry is the cache's, so a provider whose session already left never closes a session another caller acquired since.
+ * A `disconnect()` while the provider's own `connect()` is in flight overtakes it, as a removal overtakes the factory's
+ * opens (clause C-44): an open registered under the key of the entry the provider held last is stopped at once, the
+ * entry the acquisition answers afterwards, opened by it or held by another caller, is removed as above, and every
+ * waiting `connect()` is refused with a `ConnectionError`, not-sent, so nothing it acquired is left open. `connect()` on
+ * a provider whose session left the cache acquires the cache's session again, under the key the caller's connection
+ * frames when it is called, so a connection whose framed fields the host changed, a rotated password among them, is
+ * read and disconnected by its new key; failures are answered as step 3 answers them, and it does nothing while the
+ * session is held; no member acquires by itself. `validate()` runs the cached open's check.
  * `queryReadOnly`, where the record offers `readOnlyStatements`, answers the legacy providers' `QueryError` sentence,
  * not-sent, since the cached session is no read-only statement session. `ProviderOptions` are not read.
  *
@@ -434,9 +439,10 @@ export async function cachedSessionBackedProvider(
  * `wait`) and again by a `connect()` after the session left the cache. The session is held while it is the cache's
  * entry of its key, read before every member (`findCachedEditorEntry` of the connection and the entry's frame), so a
  * session the idle sweep, a removal or a cache close took out reads as not connected. `disconnect()` is the key-scoped
- * removal (`removeProvider` with the entry's frame), run only while this hold's entry is the cache's or its own
- * acquisition is in flight, so it never closes a session another caller acquired after this one's left. See the
- * module's docblock.
+ * removal (`removeProvider` with the entry's frame), run only while this hold's entry is the cache's; one that finds
+ * its own acquisition in flight marks it overtaken, so it binds nothing and removes the entry it answers, and stops an
+ * open in flight under the last entry's key when the cache holds no entry there. So it never closes a session another
+ * caller acquired after this one's left, except the one its own acquisition answered. See the module's docblock.
  */
 async function cachedSessionHold(
   connection: DatabaseConnection,
@@ -445,27 +451,46 @@ async function cachedSessionHold(
   answered: Answered,
   wait: OpenWait | undefined,
 ): Promise<SessionHold> {
-  /** The entry this hold acquired last. */
-  let bound: CachedSession | null = null;
-  /** The `connect()` acquisition in flight, which every concurrent `connect()` shares. */
-  let acquiring: Promise<void> | null = null;
+  /**
+   * The `connect()` acquisition in flight, which every concurrent `connect()` shares, and its overtake mark, which a
+   * `disconnect()` sets.
+   */
+  let acquiring: { readonly attempt: { overtaken: boolean }; readonly settled: Promise<void> } | null = null;
 
-  /** Acquires the cache's session, its failure answered as the open's under `member`, a caller's own wait as itself. */
-  const acquire = async (member: string, own: OpenWait | undefined): Promise<void> => {
+  /**
+   * Acquires the cache's session, its failure answered as the open's under `member`, a caller's own wait as itself. An
+   * acquisition whose `attempt` a `disconnect()` overtook answers nothing: the entry it acquired is removed by its key
+   * while it is the cache's, and it is refused, not-sent.
+   */
+  const acquire = async (
+    member: string,
+    own: OpenWait | undefined,
+    attempt: { readonly overtaken: boolean } | null,
+  ): Promise<CachedSession> => {
+    let answer: CachedSession;
     try {
-      bound = await getOrCreateEditorSession(connection, engine, execution, own);
+      answer = await getOrCreateEditorSession(connection, engine, execution, own);
     } catch (error) {
       if (own !== undefined && own.signal.aborted && error === own.signal.reason) throw error;
       throw answered("open", error, member);
     }
+    if (attempt?.overtaken === true) {
+      if (findCachedEditorEntry(connection.id, answer.frame) === answer) {
+        await removeProvider(connection.id, { key: answer.frame });
+      }
+      throw notSent(new ConnectionError(OVERTAKEN_OPEN));
+    }
+    return answer;
   };
-  await acquire("getOrCreateProvider", wait);
-  // One connection and one execution context name one key, so the first entry's frame is every later entry's.
-  const { frame } = bound as unknown as CachedSession;
+
+  /**
+   * The entry this hold acquired last. Its frame is the key it was acquired under, framed from the caller's connection
+   * as it stood then, so a connection whose framed fields changed since is acquired under its new key and read by it.
+   */
+  let bound = await acquire("getOrCreateProvider", wait, null);
 
   /** The bound entry while it is the cache's, else null. */
-  const live = (): CachedSession | null =>
-    bound !== null && findCachedEditorEntry(connection.id, frame) === bound ? bound : null;
+  const live = (): CachedSession | null => (findCachedEditorEntry(connection.id, bound.frame) === bound ? bound : null);
 
   return {
     entry: () => {
@@ -478,18 +503,36 @@ async function cachedSessionHold(
     validate: () => assertOpenableBeforeTunnel(engine, connection, execution),
     connect: async () => {
       if (live() !== null) return;
-      acquiring ??= acquire("connect", undefined).finally(() => {
-        acquiring = null;
-      });
-      await acquiring;
+      if (acquiring === null) {
+        const attempt = { overtaken: false };
+        const settled = acquire("connect", undefined, attempt)
+          .then((answer) => {
+            bound = answer;
+          })
+          .finally(() => {
+            acquiring = null;
+          });
+        acquiring = { attempt, settled };
+      }
+      await acquiring.settled;
     },
     disconnect: async () => {
       const inFlight = acquiring;
-      if (live() === null && inFlight === null) return;
-      // Nothing is awaited before the removal's synchronous part, which takes the entry out of the cache and
-      // overtakes an open in flight under the key.
-      await removeProvider(connection.id, { key: frame });
-      if (inFlight !== null) await Promise.allSettled([inFlight]);
+      if (inFlight !== null) {
+        // The acquisition is overtaken: it binds nothing and removes what it acquired. An open registered under the
+        // bound entry's key is stopped now, by the removal's synchronous part, with nothing awaited before it. An entry
+        // the cache holds under that key is another holder's, which the acquisition acquires and then removes, so it is
+        // not removed here before the acquisition answered it.
+        inFlight.attempt.overtaken = true;
+        if (findCachedEditorEntry(connection.id, bound.frame) === null) {
+          await removeProvider(connection.id, { key: bound.frame });
+        }
+        await Promise.allSettled([inFlight.settled]);
+      }
+      // An acquisition that answered before the overtake bound its entry, which is closed as any bound entry is.
+      const current = live();
+      if (current === null) return;
+      await removeProvider(connection.id, { key: current.frame });
     },
     isConnected: () => live() !== null,
   };
