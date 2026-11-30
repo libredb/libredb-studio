@@ -274,6 +274,10 @@ describe("the recording this file replays", () => {
   });
 });
 
+// Every test that awaits a read takes 20 s: the read waits out real windows on a real socket, a fixed 4.0 s measured at
+// 4,004 to 4,023 ms idle and 4,004 to 4,055 ms under coverage beside an 8-job unit run, under 1 s from bun's 5,000 ms
+// default. 20 s is about five times that, and over twice a test that awaits two reads. Every such test takes it, since
+// the one that starts a shared read pays its wait and a filtered run changes which one that is.
 describe("a read of the whole plant", () => {
   test("the values the publisher wrote onto the wire are the values the rows carry", async () => {
     const { rows } = await read('{"seconds":1}');
@@ -287,7 +291,7 @@ describe("a read of the whole plant", () => {
     expect(valueOf(rows, "StrokeCount", "Press01")).toBe("98765");
     expect(valueOf(rows, "GripperClosed", "Press01")).toBe("false");
     expect(valueOf(rows, "RecipeName", "Press01")).toBe("RCP-ALPHA");
-  });
+  }, 20_000);
 
   test("the data messages carry aliases only, so every name above came from a certificate", async () => {
     // The point of the previous test, stated as the fact that makes it load-bearing: the values
@@ -296,7 +300,7 @@ describe("a read of the whole plant", () => {
     const temperature = rows.find((row) => row.metric === "Temperature" && row.device === null);
     expect(temperature?.alias).toBe("1");
     expect(temperature?.definedBy).toBe("live");
-  });
+  }, 20_000);
 
   test("the three edge nodes with no device and the one device are all seen", async () => {
     const { rows, warnings } = await read('{"seconds":1}');
@@ -308,7 +312,7 @@ describe("a read of the whole plant", () => {
       "SekoyaPlant/Line4",
     ]);
     expect(warnings.join(" ")).toContain("5 edge nodes and 1 devices");
-  });
+  }, 20_000);
 });
 
 describe("the three edge nodes that are not an ordinary one", () => {
@@ -323,7 +327,7 @@ describe("the three edge nodes that are not an ordinary one", () => {
     expect(valueOf(rows, "Temperature")).toBe("99.9");
     expect(valueOf(rows, "ShiftName")).toBe("NIGHT-SHIFT");
     expect(rows.find((row) => row.metric === "Temperature")?.birthTime).toBe(true);
-  });
+  }, 20_000);
 
   test("a node that published NO birth is reported as unnameable rather than left out", async () => {
     const { rows, warnings } = await read('{"group":"SekoyaPlant","edgeNode":"Line2","seconds":1}');
@@ -335,7 +339,7 @@ describe("the three edge nodes that are not an ordinary one", () => {
       expect(String(row.note)).toContain("no birth certificate to name it");
     }
     expect(warnings.join(" ")).toContain("values arrived under an alias no certificate in hand defines");
-  });
+  }, 20_000);
 
   test("a STORED certificate names its metric and says its value may be stale (10.1.4)", async () => {
     const { rows } = await read('{"group":"SekoyaPlant","edgeNode":"Line3","seconds":1}');
@@ -343,7 +347,7 @@ describe("the three edge nodes that are not an ordinary one", () => {
     expect(humidity?.value).toBe("61");
     expect(humidity?.definedBy).toBe("stored");
     expect(String(humidity?.note)).toContain("cannot be expected to be the current ones");
-  });
+  }, 20_000);
 });
 
 describe("the Group field, measured by what the provider subscribes to", () => {
@@ -355,7 +359,7 @@ describe("the Group field, measured by what the provider subscribes to", () => {
     expect([...new Set(filters)]).toEqual(["spBv1.0/#", "$sparkplug/certificates/spBv1.0/#"]);
     expect(filters).toHaveLength(4);
     expect([...new Set(rows.map((row) => row.group))].sort()).toEqual(["AnkaraPlant", "SekoyaPlant"]);
-  });
+  }, 20_000);
 
   test("a named group narrows the subscription itself, not only the rows", async () => {
     // The narrowing is sent to the broker, which is what makes the empty field a promise rather
@@ -370,7 +374,7 @@ describe("the Group field, measured by what the provider subscribes to", () => {
       "$sparkplug/certificates/spBv1.0/SekoyaPlant/#",
       "spBv1.0/STATE/#",
     ]);
-  });
+  }, 20_000);
 
   test("a group the broker has nothing under answers no rows, and the filters say why", async () => {
     /*
@@ -388,14 +392,14 @@ describe("the Group field, measured by what the provider subscribes to", () => {
       "$sparkplug/certificates/spBv1.0/NoSuchPlant/#",
       "spBv1.0/STATE/#",
     ]);
-  });
+  }, 20_000);
 
   test("a request that names the second group answers from it alone", async () => {
     const { rows } = await read('{"group":"AnkaraPlant","seconds":1}');
     expect(rows.length).toBeGreaterThan(0);
     expect([...new Set(rows.map((row) => row.group))]).toEqual(["AnkaraPlant"]);
     expect(valueOf(rows, "MixerSpeed")).toBe("1450");
-  });
+  }, 20_000);
 });
 
 /**
@@ -459,12 +463,13 @@ describe("the SSL / TLS panel against a real TLS endpoint", () => {
     return control;
   };
 
+  // These reads take the same 20 s as the plant reads above, for the same measured window.
   test("control: a plain endpoint with no panel reads the plant", async () => {
     const { rows, refusal } = await controlOnce();
     expect(refusal).toBe("");
     expect(rows.length).toBeGreaterThan(0);
     expect(valueOf(rows, "MixerSpeed")).toBe("1450");
-  });
+  }, 20_000);
 
   test("the fix: a TLS endpoint with the panel's CA reads the same plant", async () => {
     const plain = await controlOnce();
@@ -474,7 +479,7 @@ describe("the SSL / TLS panel against a real TLS endpoint", () => {
     // certificate's IP SAN. A read that only verified the chain would pass a weaker case than this.
     expect(rows.length).toBe(plain.rows.length);
     expect(valueOf(rows, "MixerSpeed")).toBe("1450");
-  });
+  }, 20_000);
 
   test("negative: a CA that signed nothing is refused, by the certificate and not by the address", async () => {
     const { rows, refusal } = await dialled(true, { mode: "verify-full", caCert: TLS.otherCa });
@@ -484,7 +489,7 @@ describe("the SSL / TLS panel against a real TLS endpoint", () => {
     // NOT the address sentence: both the address and the port were right, and saying otherwise sent
     // a user to check the two things that were not wrong.
     expect(refusal).not.toContain("check the address, the port");
-  });
+  }, 20_000);
 
   test("symptom: a TLS endpoint with no panel does not connect, and no certificate is mentioned", async () => {
     const { rows, refusal } = await dialled(true);
@@ -493,5 +498,5 @@ describe("the SSL / TLS panel against a real TLS endpoint", () => {
     expect(refusal).toContain("the port does not require TLS");
     // Nothing was verified, so nothing about a certificate may be claimed.
     expect(refusal.toLowerCase()).not.toContain("certificate");
-  });
+  }, 20_000);
 });
