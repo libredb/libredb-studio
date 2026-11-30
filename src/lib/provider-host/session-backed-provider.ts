@@ -584,10 +584,11 @@ function providerOver(
   const provider: DatabaseProvider & Partial<QueryCancelProvider> = {
     type: connection.type,
     config: connection,
-    validate: () => hold.validate(),
-    connect: () => hold.connect(),
-    disconnect: () => hold.disconnect(),
-    isConnected: () => hold.isConnected(),
+    // The hold's members, which read no `this`.
+    validate: hold.validate,
+    connect: hold.connect,
+    disconnect: hold.disconnect,
+    isConnected: hold.isConnected,
     query: async (sql, params, queryId) => {
       try {
         const { body } = await runEditorQuery(entryConsoleTarget(entry(), connection), {
