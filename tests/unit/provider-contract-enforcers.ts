@@ -3828,6 +3828,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package's read-only statement session opens with the agent credential its grant's form takes",
         "a connection string beside an agent credential is refused for a package record, not-sent",
         "an agent credential half a package engine's declaration names no field for is refused by name, never dropped",
+        "both read-only sessions of a connection through an SSH tunnel open at the tunnel's local end as the agent credential",
+        "a required secret left blank beside an agent credential opens both read-only sessions as the agent, and the editor's session is refused",
       ],
       "tests/security/seed-agent-credential-leak.test.ts": [
         "a package engine's seed agent secret reaches its package's two read-only sessions, and no managed list, MCP answer, log line or audit event",

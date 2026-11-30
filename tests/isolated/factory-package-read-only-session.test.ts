@@ -7,18 +7,19 @@
  * (`getOrCreateReadOnlyMetadataSession`; clause C-66) in the same cache: opened under the read-only policy that sends
  * no statement, once per key, beside the editor's, the metadata and the read-only statement sessions on a connection of
  * either session capacity class, and refused by name for a legacy record. Both read-only sessions open as the seed's
- * agent credential where the connection states one, in the form the engine's grant takes, and refuse by name, before
- * the package opens, one the grant does not take, one beside a connection string and one with a half the declaration
- * names no field for; the editor's sessions open as the connection's own login.
+ * agent credential where the connection states one, in the form the engine's grant takes, through an SSH tunnel too,
+ * and core's open check reads that credential, not the connection's own; they refuse by name, before the package
+ * opens, one the grant does not take, one beside a connection string and one with a half the declaration names no
+ * field for; the editor's sessions open as the connection's own login.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each with a register row the case states; each function of a package
- * calls the hook the case sets. Nothing awaits a timer: every wait settles on a promise a hook resolves. Paths are the
- * scratch directory's real paths, so the same step is reached on every platform; no file mode, link or line ending is
- * relied on. Every password is generated at run time.
+ * calls the hook the case sets. The SSH tunnel module is stood in for. Nothing awaits a timer: every wait settles on a
+ * promise a hook resolves. Paths are the scratch directory's real paths, so the same step is reached on every
+ * platform; no file mode, link or line ending is relied on. Every password is generated at run time.
  */
 // oxlint-disable no-await-in-loop -- each refusal is read after the one before, so its hooks read one open at a time.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { OpenContext } from "@libredb/provider-sdk/calls";
 import {
@@ -77,6 +78,8 @@ const NO_FIELD = "acmerosnofield";
 const NO_USER_FIELD = "acmerosnouserfield";
 /** PAIR's grant on a declaration that refuses a user name. */
 const REFUSES_USER = "acmerosrefusesuser";
+/** PAIR's grant with an SSH tunnel granted by its register row. */
+const PAIR_TUNNEL = "acmerospairtunnel";
 
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const PAIR_FORM = plantedAgentCredential("pair");
@@ -90,6 +93,32 @@ const pairWithFields =
     engine.connection.fields = [...fields];
     engine.connection.refused = [...refused];
   };
+
+/**
+ * The far end of each dial of the stood-in tunnel module, in order. The module is stood in, its pool's bookkeeping
+ * included, since these cases read only the connection a tunnelled open is handed; the real pool under a package's
+ * session is tests/unit/lib/ssh/tunnel-package-session.test.ts's.
+ */
+const tunnelDials: string[] = [];
+/** The local port every tunnel of the stood-in module answers. */
+const TUNNEL_LOCAL_PORT = 54_321;
+const realTunnel = { ...(await import("@/lib/ssh/tunnel")) };
+mock.module("@/lib/ssh/tunnel", () => ({
+  ...realTunnel,
+  createSSHTunnel: async (_id: string, _tunnel: unknown, host: string, port: number) => {
+    tunnelDials.push(`${host}:${port}`);
+    return {
+      localHost: "127.0.0.1",
+      localPort: TUNNEL_LOCAL_PORT,
+      remoteHost: host,
+      remotePort: port,
+      close: async () => undefined,
+    };
+  },
+  tunnelProviderOpened: () => undefined,
+  releaseUnopenedTunnel: () => undefined,
+  closeSSHTunnel: async () => undefined,
+}));
 
 const providers = scratchDirectory("studio-factory-package-read-only-session-");
 let engines: Map<string, EngineRecord>;
@@ -122,6 +151,7 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: pairWithFields(["host", "port", "password", "database"]),
       },
+      { name: "acme-ros-pairtunnel", engine: PAIR_TUNNEL, honours: ["readOnly"], edit: PAIR_FORM.edit },
       {
         name: "acme-ros-refusesuser",
         engine: REFUSES_USER,
@@ -146,6 +176,7 @@ beforeAll(async () => {
       [NO_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [NO_USER_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [REFUSES_USER]: { ...REVIEWED, ...PAIR_FORM.row },
+      [PAIR_TUNNEL]: { ...REVIEWED, ...PAIR_FORM.row, sshTunnel: null },
     },
   );
   installHostCore(createHostCore(), "test");
@@ -853,6 +884,68 @@ describe("the seed's agent credential on a provider package's read-only sessions
     await removeProvider(connection.id);
     expect(getExecutionProfileCacheStats().size).toBe(0);
     expect(getProviderCacheStats().size).toBe(0);
+  });
+
+  test("both read-only sessions of a connection through an SSH tunnel open at the tunnel's local end as the agent credential", async () => {
+    await clearProviderCache();
+    tunnelDials.length = 0;
+    const own = randomUUID();
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const connection = connectionOf(PAIR_TUNNEL, {
+      user: "owner",
+      password: own,
+      port: 7001,
+      ...agent,
+      sshTunnel: { enabled: true, host: "bastion.local", port: 22, username: "u", authMethod: "password" },
+    });
+    const hooks = record(PAIR_TUNNEL);
+    for (const [, open] of READ_ONLY_OPENERS) await open(connection, engineOf(PAIR_TUNNEL), ADMIN);
+    expect(tunnelDials).toEqual(["db.local:7001", "db.local:7001"]);
+    const contexts = openContexts(hooks);
+    expect(
+      contexts.map(({ policy, connection: handed, tunnelFarEnd }) => [
+        policy.sendsStatements,
+        handed.host,
+        handed.port,
+        handed.user,
+        handed.password,
+        tunnelFarEnd,
+      ]),
+    ).toEqual(
+      [true, false].map((sendsStatements) => [
+        sendsStatements,
+        "127.0.0.1",
+        TUNNEL_LOCAL_PORT,
+        agent.agentUser,
+        agent.agentPassword,
+        { host: "db.local", port: 7001 },
+      ]),
+    );
+    for (const context of contexts) expect(JSON.stringify(context)).not.toContain(own);
+    await clearProviderCache();
+  });
+
+  test("a required secret left blank beside an agent credential opens both read-only sessions as the agent, and the editor's session is refused", async () => {
+    await clearProviderCache();
+    const pair = engineOf(PAIR);
+    const required = "Enter the password. Nothing was sent.";
+    const requiresPassword = {
+      ...pair,
+      fieldRules: { connectionFields: ["password"], fieldRules: { password: { required } } },
+    } as EngineRecord;
+    const agent = { agentUser: `agent-${randomUUID()}`, agentPassword: randomUUID() };
+    const connection = connectionOf(PAIR, { user: "owner", password: "", ...agent });
+    const hooks = record(PAIR);
+    for (const [, open] of READ_ONLY_OPENERS) await open(connection, requiresPassword, ADMIN);
+    expect(openContexts(hooks).map(({ connection: handed }) => [handed.user, handed.password])).toEqual([
+      [agent.agentUser, agent.agentPassword],
+      [agent.agentUser, agent.agentPassword],
+    ]);
+    // The connection's own login holds no password, which the open check refuses for the editor's session.
+    const error = await rejection(getOrCreateEditorSession(connection, requiresPassword, ADMIN));
+    expect([(error as Error).message, errorOutcome(error)]).toEqual([required, "not-sent"]);
+    expect(names(hooks)).toEqual(["open", "open"]);
+    await clearProviderCache();
   });
 
   test("a connection string beside an agent credential is refused for a package record, not-sent", async () => {

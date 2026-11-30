@@ -1958,7 +1958,8 @@ async function openPackageEntry(
   place: PackagePlace,
 ): Promise<CachedSession> {
   if (!connection.id) throw refused("Connection ID is required");
-  // Derived from the policy itself, so no place can state a read-only policy and open as the connection's own login.
+  // Derived from the policy itself, so no place of this cache can state a read-only policy and open as the connection's
+  // own login; the library's one-shot open (`openEngineOnce`) is no place and hands the connection as given.
   const opensAs = place.execution.readOnly === true ? agentSessionConnection(engine, connection) : connection;
   assertOpenableBeforeTunnel(engine, opensAs, execution);
   // Pure, and already passed by the check above, which refused every tunnel this would refuse.
@@ -2383,6 +2384,9 @@ function assertAgentCredentialFieldsDeclared(
  * and `user` where the credential holds one, are the seed's agent credential in place of the connection's own. Read by
  * `openPackageEntry` for every place whose policy is read-only, the read-only statement session and the read-only
  * metadata session, and for no other, so the editor's sessions and Test Connection open as the connection's own login.
+ * The library's one-shot open (`openEngineOnce`, which `createDatabaseProvider` of src/exports/providers.ts reaches
+ * through the session-backed provider) reads none of it: an embedder's connection is handed as given under whatever
+ * policy the embedder states, as the library hands a legacy engine's provider its connection with no agent overlay.
  *
  * The rules are the execution-profile acquisition's, read from the record: the connection is held to plain data first,
  * since a copy of anything else could answer differently from what the rules read (`assertConnectionIsPlainData`);
