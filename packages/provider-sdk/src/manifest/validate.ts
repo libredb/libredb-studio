@@ -1608,7 +1608,10 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * it, a key scan shape in the model exactly where the package offers objects.keyScan, an absent shape read as null
  * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
- * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike.
+ * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
+ * and no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
+ * package function runs there (M-32). That last rule is the manifest's and not the engine's: a bundled engine's
+ * declaration, read alone by `validateEngine`, names Studio's own completion readers.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1653,6 +1656,13 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
       }
     }
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
+    if (engine.sqlText !== null) {
+      for (const slot of ["formatSegment", "readQuotedQualifier"] as const) {
+        if (engine.sqlText.completion[slot] !== null) {
+          refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/sqlText/completion/${slot}`));
+        }
+      }
+    }
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
   refusals.push(...urlFormSchemeRuleRefusals(manifest.engines));

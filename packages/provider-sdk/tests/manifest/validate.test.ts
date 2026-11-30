@@ -2016,7 +2016,7 @@ describe("schema refusals", () => {
     }
   });
 
-  test("a SQL text segment with every grammar fact stated, a command redaction and both completion readers is admitted", () => {
+  test("a SQL text segment with every grammar fact stated, a command redaction and update target words is admitted", () => {
     const full = manifest((m) => {
       everyGrammarFact(m);
       sqlTextOf(m).redaction = { kind: "command", reader: "redactionReader" };
@@ -2025,7 +2025,6 @@ describe("schema refusals", () => {
         extraQueryOpeners: ["PIVOT", "FROM"],
         extraSetOperators: ["MINUS"],
       };
-      sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" };
     });
     const quoted = ['"', "`", "[", null].map((nameQuote) =>
       manifest((m) => (sqlTextOf(m).redaction = { kind: "sql", nameQuote })),
@@ -2035,6 +2034,25 @@ describe("schema refusals", () => {
     expect(refusalsFor(full)).toEqual([]);
     for (const changed of quoted) expect(refusalsFor(changed)).toEqual([]);
     expect(refusalsFor(noKeys)).toEqual([]);
+  });
+
+  test("a package engine that names a completion reader is refused at either slot as value-not-allowed by its pointer", () => {
+    const both = manifest(
+      (m) => (sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" }),
+    );
+    const segment = manifest((m) => (sqlTextOf(m).completion.formatSegment = "formatSegment"));
+    const qualifier = manifest((m) => (sqlTextOf(m).completion.readQuotedQualifier = "readQuotedQualifier"));
+
+    expect(refusalsFor(both)).toEqual([
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`),
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
+    ]);
+    expect(refusalsFor(segment)).toEqual([refusal("value-not-allowed", `${SQL_TEXT}/completion/formatSegment`)]);
+    expect(refusalsFor(qualifier)).toEqual([
+      refusal("value-not-allowed", `${SQL_TEXT}/completion/readQuotedQualifier`),
+    ]);
+    // A bundled engine's declaration names Studio's own completion readers, so one engine read alone keeps them.
+    expect(validator.validateEngine(both.engines[0]).admitted).toBe(true);
   });
 
   test("a trailing limit clause longer than 512 characters is refused as out-of-range", () => {

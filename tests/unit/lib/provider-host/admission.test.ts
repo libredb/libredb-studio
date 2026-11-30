@@ -1307,6 +1307,38 @@ describe("the import and the record", () => {
     expect(await outcome(verified(sharedWritten))).toBe("admitted");
   });
 
+  test("a package naming a completion reader is refused as value-not-allowed at that slot", async () => {
+    type Completion = { formatSegment: string | null; readQuotedQualifier: string | null };
+    const completionOf = (manifest: Manifest): Completion =>
+      (manifest.engines[0] as { sqlText: { completion: Completion } }).sqlText.completion;
+    const reader = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    const own = names();
+    const ownManifest = manifestFor(own.id);
+    completionOf(ownManifest).readQuotedQualifier = reader;
+    const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
+    // The SDK's manifest validator, which admission runs first, refuses the name; admission answers its refusal.
+    const refusal = refusalOf(await admit(verified(ownWritten)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "value-not-allowed",
+      name: own.name,
+      version: "1.0.0",
+      pointer: "/engines/0/sqlText/completion/readQuotedQualifier",
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/sqlText/completion/readQuotedQualifier`,
+    });
+    // The refusal carries the pointer and never the name, and the entry never ran.
+    expect(JSON.stringify(refusal).includes(reader)).toBe(false);
+    expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
+
+    // The SDK's minimal manifest names no completion reader, and is admitted.
+    expect(completionOf(manifestFor(own.id))).toEqual({ formatSegment: null, readQuotedQualifier: null });
+    const plain = names();
+    expect(await outcome(verified(write({ name: plain.name, id: plain.id, manifest: manifestFor(plain.id) })))).toBe(
+      "admitted",
+    );
+  });
+
   test("admission refuses no claim request and grants none", async () => {
     const own = names();
     const manifest = manifestFor(own.id);

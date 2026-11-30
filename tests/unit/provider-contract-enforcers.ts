@@ -1784,7 +1784,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "S-3": {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
-        "a SQL text segment with every grammar fact stated, a command redaction and both completion readers is admitted",
+        "a SQL text segment with every grammar fact stated, a command redaction and update target words is admitted",
         "an engine declaration may state sqlText, sqlWriting and migrationDdl as null",
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
