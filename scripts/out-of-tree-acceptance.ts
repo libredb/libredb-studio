@@ -65,8 +65,10 @@
  *    provider and closing with exactly the endpoint's prose, and that the endpoint was asked exactly one streamed
  *    request offering no tools. Then start the same run in agent mode and assert that it is refused, 400
  *    `engine-unsupported`, with acceptance.json's `agent.notReviewed` (Studio's sentence for an engine whose read-only
- *    statement path it has not reviewed), opening no run and asking the endpoint nothing. Once the server stopped,
- *    assert that its output holds exactly one line for the run with `status=succeeded` and no drive failure line.
+ *    statement path it has not reviewed), opening no run and asking the endpoint nothing. The drive logs the run's
+ *    succeeded line after it records the ending, so read the server's output until it holds that line or
+ *    `CHILD_TIMEOUTS_MS.agentRunLine` passed, then stop the server. Once it stopped, assert that its output holds
+ *    exactly one line for the run with `status=succeeded` and no drive failure line.
  * 8. Start the server on a data directory of its own with a seed connection of the fixture engine offered to MCP
  *    (`mcp: true`) and MCP enabled, sign in, mint an MCP token from the deployment's own origin, and call MCP with it
  *    (one JSON-RPC request per POST, no `initialize`: the handler is stateless). Assert that tools/list names
@@ -253,6 +255,12 @@ export const CHILD_TIMEOUTS_MS = Object.freeze({
   serverStop: 30_000,
   refusalLine: 15_000,
   agentRun: 60_000,
+  /*
+    Step 7's wait for the run's succeeded line once its record ended: the drive logs it after writing the history entry,
+    closing the run's store and reading the ledger back, local work of milliseconds, so the bound is the boot refusal
+    line's, room for a loaded runner that still fails a line never logged within seconds.
+  */
+  agentRunLine: 15_000,
 });
 
 /** How long a child's process group has between SIGTERM and SIGKILL once its timeout passed. */
@@ -1330,6 +1338,35 @@ export function notReviewedProblems(answer: Answer, sentence: string): string[] 
   return problems.length === 0 ? [] : [...problems, `body: ${JSON.stringify(answer.body).slice(0, 500)}`];
 }
 
+/** The pattern of the line the drive logs when run `runId` ended in success, its context `status=succeeded`. */
+const succeededLine = (runId: string): RegExp =>
+  new RegExp(`[{,\\s]runId=${escapeRegExp(runId)}, status=succeeded[,}]`);
+
+/** Whether `output` holds a line for run `runId` with the context `status=succeeded`. */
+export function agentRunLineLogged(output: string, runId: string): boolean {
+  return output.split("\n").some((line) => succeededLine(runId).test(line.trimEnd()));
+}
+
+/**
+ * Reads `read` (a server's output as it arrives) until `holds` is true of it or `boundMs` passed, pausing with `pause`
+ * between two reads, and answers whether it held. It never throws on the bound: the caller asserts on the output it
+ * then reads, so a line that never arrived fails that assertion with its own sentence.
+ */
+export async function untilOutputHolds(
+  read: () => string,
+  holds: (output: string) => boolean,
+  boundMs: number,
+  pause: (ms: number) => Promise<void>,
+): Promise<boolean> {
+  const started = Date.now();
+  for (;;) {
+    if (holds(read())) return true;
+    if (Date.now() - started >= boundMs) return false;
+    // oxlint-disable-next-line no-await-in-loop -- the pause between two reads of the output.
+    await pause(50);
+  }
+}
+
 /**
  * The problems with step 7's server output, read complete once the server stopped: exactly one line for run `runId`
  * with the context `status=succeeded`, the line the drive logs when a run ends, and no line of a drive that ended in
@@ -1337,7 +1374,7 @@ export function notReviewedProblems(answer: Answer, sentence: string): string[] 
  */
 export function agentRunLineProblems(output: string, runId: string): string[] {
   const lines = output.split("\n").map((line) => line.trimEnd());
-  const succeeded = new RegExp(`[{,\\s]runId=${escapeRegExp(runId)}, status=succeeded[,}]`);
+  const succeeded = succeededLine(runId);
   const count = lines.filter((line) => succeeded.test(line)).length;
   const problems: string[] = [];
   if (count === 0) problems.push(`the server logged no line for run ${runId} with status=succeeded`);
@@ -2484,6 +2521,14 @@ async function planAgentRun(ctx: Context): Promise<string> {
         assertNone(notReviewedProblems(refused, agent.notReviewed));
         assertNone(
           endpointRequestProblems(endpoint.requests, 1).map((problem) => `after the agent-mode start, ${problem}`),
+        );
+        // The drive records the run's ending before it logs the succeeded line, so the record read above can end
+        // before the line is written: the output is read until it holds the line, or the bound passed, before the stop.
+        await untilOutputHolds(
+          server.output,
+          (output) => agentRunLineLogged(output, runId),
+          CHILD_TIMEOUTS_MS.agentRunLine,
+          delay,
         );
         return {
           runId,
