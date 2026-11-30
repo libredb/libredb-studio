@@ -150,11 +150,14 @@
       "openedBy": "#2737",
       "foundIn": "#2816",
       "legacy": "connection.agentCredential, form pair, in src/lib/db/engine-declarations/kafka.json@6db7f11c0, taken by acquireExecutionProfileProvider in src/lib/db/factory.ts@6db7f11c0, which overlaid a seed's agent user and agent password onto Kafka's user and password fields, so an agent or MCP read signed in as the agent.",
-      "now": "Kafka's manifest still grants the pair, but its read-only statement and metadata sessions open through its package and refuse a connection that configures an agent credential, AGENT_CREDENTIAL_NOT_TAKEN (getOrCreateReadOnlyStatementSession and getOrCreateReadOnlyMetadataSession in src/lib/db/factory.ts).",
+      "now": "Kafka's manifest grants the pair, and its read-only statement and metadata sessions open through its package as the seed's agent credential, the agent user and agent password handed as its user and password (agentSessionConnection in src/lib/db/factory.ts), so an agent or MCP read signs in as the agent.",
       "closingItem": "LP-09 (#2816)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2816",
+      "heldBy": {
+        "file": "tests/isolated/factory-package-read-only-session.test.ts",
+        "test": "a package's read-only metadata session opens with the same credential, and neither is the editor's session"
+      }
     },
     {
       "id": "kafka/migrationDdl",
@@ -294,11 +297,14 @@
       "openedBy": "#2768",
       "foundIn": "#2816",
       "legacy": "connection.agentCredential, form pair, in src/lib/db/engine-declarations/mqtt.json@73be42bd4, taken by acquireExecutionProfileProvider in src/lib/db/factory.ts@73be42bd4, which overlaid a seed's agent user and agent password onto MQTT's user and password fields, so an agent or MCP read signed in as the agent.",
-      "now": "MQTT's manifest still grants the pair, but its read-only statement and metadata sessions open through its package and refuse a connection that configures an agent credential, AGENT_CREDENTIAL_NOT_TAKEN (getOrCreateReadOnlyStatementSession and getOrCreateReadOnlyMetadataSession in src/lib/db/factory.ts).",
+      "now": "MQTT's manifest grants the pair, and its read-only statement and metadata sessions open through its package as the seed's agent credential, the agent user and agent password handed as its user and password (agentSessionConnection in src/lib/db/factory.ts), so an agent or MCP read signs in as the agent.",
       "closingItem": "LP-09 (#2816)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2816",
+      "heldBy": {
+        "file": "tests/isolated/factory-package-read-only-session.test.ts",
+        "test": "a package's read-only metadata session opens with the same credential, and neither is the editor's session"
+      }
     },
     {
       "id": "mqtt/migrationDdl",

@@ -606,7 +606,6 @@ describe("a drive that fails before the loop", () => {
     CONNECTION_SECRET_UNRESOLVABLE: "connection-unresolvable",
     AGENT_CREDENTIAL_REQUIRED: "agent-credential-unusable",
     READ_ROOTS_REQUIRED: "read-roots-required",
-    AGENT_CREDENTIAL_NOT_TAKEN: "agent-credential-unusable",
   } as const satisfies Record<ExecutionProfileDenyCode, AgentRunFailureReason>;
 
   test.each(Object.entries(REASON_OF_DENY_CODE) as [ExecutionProfileDenyCode, AgentRunFailureReason][])(

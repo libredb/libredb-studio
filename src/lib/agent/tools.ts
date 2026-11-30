@@ -103,7 +103,6 @@ import {
   QueryError,
   RefusedBeforeSendError,
   StudioObjectModelRefusal,
-  StudioProfileRefusal,
   StudioTimeoutRefusal,
   waitedSeconds,
 } from "@/lib/db/errors";
@@ -462,8 +461,9 @@ export function runEngine(context: Pick<AgentToolContext, "connection">): Engine
 /**
  * Core's scrub of the run's connection, read by its record, the twin of MCP's (`mcpTextScrub` in src/lib/mcp/context.ts):
  * a record that offers execution profiles scrubs what its profiled providers receive (`"profiled"`), and a provider
- * package's session opens with the connection's own credential (docs/providers/CONTRACT.md, clause C-109), so its scrub
- * covers every secret (`"any"`).
+ * package's scrub covers every secret of the connection (`"any"`), the connection's own password beside the agent's: a
+ * package's read-only sessions receive the seed's agent credential where the seed states one and the connection's own
+ * otherwise (docs/providers/CONTRACT.md, clause C-109), and `"any"` is a superset of what either receives.
  */
 export function runTextScrub(context: Pick<AgentToolContext, "connection">): ProviderTextScrub {
   const engine = runEngine(context);
@@ -2995,10 +2995,10 @@ export async function readObjectInventoryForGrounding(context: AgentToolContext)
  * A record that offers execution profiles: the provider the run's acquirer opens under the grounding's profile, read
  * through the legacy bridge with the run's read allowance (`providerTreeTarget`).
  *
- * Any other record, a provider package's engine, after a refusal by name that no package open precedes: a connection
- * that names an agent credential is refused, since the package's session opens with the connection's own credential
- * (docs/providers/CONTRACT.md, clause C-109), which would read as a login the seed did not name for the agent. A
- * statement-sending run grounds on the read-only statement session its statements are sent through, its own boundary
+ * Any other record, a provider package's engine: its read-only sessions open as the seed's agent credential where the
+ * connection states one, and refuse by name, before the package opens, one the record's grant does not take
+ * (`agentSessionConnection` in src/lib/db/factory.ts; docs/providers/CONTRACT.md, clause C-109). A statement-sending
+ * run grounds on the read-only statement session its statements are sent through, its own boundary
  * (`context.sessions.readOnlyStatements()`), whose opener refuses by name every engine it opens none for; a plan-mode
  * or operations run on its read-only metadata session (`context.sessions.metadataTree()`), the session MCP's
  * `inspect_schema` reads, opened under the read-only policy that sends no statement, never the tree routes' (clause
@@ -3033,7 +3033,6 @@ async function groundingTreeTarget(
       context.readAllowance === undefined ? {} : { readAllowance: context.readAllowance },
     );
   }
-  refusePackageAgentCredential(context);
   let target: TreeTarget;
   try {
     target = groundsUnderExecutionProfile(context)
@@ -3043,23 +3042,6 @@ async function groundingTreeTarget(
     throw answers.answer("open", error);
   }
   return recordingRaised(target, raised);
-}
-
-/**
- * Refuses by name a run on a provider package's engine whose connection names an agent credential, before the package's
- * session opens: that session opens with the connection's own credential (docs/providers/CONTRACT.md, clause C-109),
- * which would read as a login the seed did not name for the agent. Read by the grounding walk's and the curated
- * readings' package arms.
- *
- * @throws {StudioProfileRefusal} `AGENT_CREDENTIAL_NOT_TAKEN`, where the connection names an agent user or password.
- */
-function refusePackageAgentCredential(context: AgentToolContext): void {
-  if (context.connection.agentUser || context.connection.agentPassword) {
-    throw new StudioProfileRefusal(
-      `Connection "${context.connection.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so agent mode reads nothing on it.`,
-      "AGENT_CREDENTIAL_NOT_TAKEN",
-    );
-  }
 }
 
 /**
@@ -4115,10 +4097,10 @@ async function runCuratedRead(
  *
  * Any other record, a provider package's engine: its read-only metadata session, opened through the record under the
  * read-only policy that sends no statement (`context.sessions.monitoring()`), never the session the monitoring and
- * health routes read (clause C-66), after the host core's boot order is
- * read and a connection that names an agent credential is refused by name (`refusePackageAgentCredential`), so no
- * package open precedes either. A failed open is answered by the record (`answers`), so the reading is refused before
- * its call is sent.
+ * health routes read (clause C-66), after the host core's boot order is read, so no package open precedes it. The
+ * session opens as the seed's agent credential where the connection states one, and its opener refuses by name one
+ * the record's grant does not take (`agentSessionConnection` in src/lib/db/factory.ts). A failed open is answered by
+ * the record (`answers`), so the reading is refused before its call is sent.
  */
 async function curatedReadingSession(
   context: AgentToolContext,
@@ -4130,7 +4112,6 @@ async function curatedReadingSession(
     return () => providerMonitoringTarget(provider);
   }
   hostCore();
-  refusePackageAgentCredential(context);
   let target: MonitoringTarget;
   try {
     target = await context.sessions.monitoring();

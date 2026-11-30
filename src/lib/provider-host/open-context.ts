@@ -11,7 +11,10 @@
  *   handed on.
  * - `connection`: for each field the engine's declaration names (`connection.fields`), the connection's own value where
  *   it sets one, and nothing else, so a secret reaches a package only under a field name its declaration states. No SSH
- *   tunnel configuration, no agent credential and no field the declaration does not name is handed on. A value outside
+ *   tunnel configuration, no agent credential field (`agentUser`, `agentPassword`) and no field the declaration does
+ *   not name is handed on. A read-only session's open is handed a copy whose `user` and `password` the factory set to
+ *   the seed's agent credential (`agentSessionConnection` in src/lib/db/factory.ts), and reads that copy here as any
+ *   other connection. A value outside
  *   the contract's value forms (a text, a finite number, a boolean, a list of texts) is refused by its field, never by
  *   its value. Where core opened the connection's SSH tunnel (the connection carries `TUNNEL_FAR_END`, which only
  *   `tunnelledConnection` in src/lib/db/factory.ts sets, from the tunnel's own `remoteHost` and `remotePort`), `host`

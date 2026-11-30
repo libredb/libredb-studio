@@ -4,7 +4,8 @@
  * that language, agent execution and every MCP claim, and its package honours `readOnly`, the tool sends each admitted
  * statement through the package's read-only statement session, opened once per key through the package's own `open` by
  * the provider factory's real profiled cache, under the host core's read-only execute; a request the language's form
- * refuses, and a connection whose agent credential the package's open cannot receive, are refused before any open; a
+ * refuses, and a connection whose agent credential the engine's grant does not take, are refused before any open, and a
+ * connection that states one the grant takes is read as that agent credential; a
  * package arm names no next offset and reports no page limit; a failure of the package's open or execute is answered by
  * the record's grant of its own words and logged once, as is an answer outside the declaration's metadata-only
  * columns; Studio's own failures are answered as Studio's; and a stopped wait releases the call at its deadline while
@@ -60,6 +61,7 @@ import type { ManagedConnection } from "@/lib/seed";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { pinMcpTestEnvironment, resetMcpTestState } from "../../helpers/mcp-fixtures";
+import { plantedAgentCredential } from "../../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
 import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
@@ -85,6 +87,10 @@ const WARN_WORDS_DATA = answeringWarnings(acmereadData("acmemcpwarnwordsql", "ru
  */
 const ONE = "acmemcpone";
 const ONE_DATA = acmereadData("acmemcponeql", "run_acmemcpone_read");
+/** A package whose row grants an agent token alone, the shape of a seed that states one for MCP's reads. */
+const TOKEN = "acmemcptoken";
+const TOKEN_DATA = acmereadData("acmemcptokenql", "run_acmemcptoken_read");
+const TOKEN_FORM = plantedAgentCredential("token");
 const PACKAGES = {
   [CODE]: "acme-mcp-run",
   [WORDS]: "acme-mcp-run-words",
@@ -92,6 +98,7 @@ const PACKAGES = {
   [WARN_CODE]: "acme-mcp-warn",
   [WARN_WORDS]: "acme-mcp-warn-words",
   [ONE]: "acme-mcp-one",
+  [TOKEN]: "acme-mcp-token",
 } as const;
 
 /** `data` with its MCP statement tool stating that its answers carry the provider's warnings. */
@@ -144,6 +151,15 @@ beforeAll(async () => {
         sessions: ["readOnly"],
         edit: withMcpPackageLanguage(ONE_DATA),
       },
+      {
+        name: PACKAGES[TOKEN],
+        engine: TOKEN,
+        honours: ["readOnly"],
+        edit: (engine) => {
+          withMcpPackageLanguage(TOKEN_DATA)(engine);
+          TOKEN_FORM.edit(engine);
+        },
+      },
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -163,6 +179,11 @@ beforeAll(async () => {
         ...OPEN,
         ...mcpPackageLanguageRow(ONE_DATA.name, languageDataSha256(ONE_DATA)),
         servesOneSession: "The engine answers one session per connection.",
+      },
+      [TOKEN]: {
+        ...OPEN,
+        ...mcpPackageLanguageRow(TOKEN_DATA.name, languageDataSha256(TOKEN_DATA)),
+        ...TOKEN_FORM.row,
       },
     },
   );
@@ -219,6 +240,7 @@ function armOf(engine: string): McpStatementArm {
       [WARN_CODE]: WARN_CODE_DATA,
       [WARN_WORDS]: WARN_WORDS_DATA,
       [ONE]: ONE_DATA,
+      [TOKEN]: TOKEN_DATA,
     }[engine] ?? WORDS_DATA;
   return mcpStatementArm(data.agent?.mcp?.tool as McpStatementTool);
 }
@@ -436,31 +458,47 @@ describe("a provider package's engine on its own language's MCP statement tool",
     expect(seen.calls).toEqual([]);
   });
 
-  test("a connection configuring an agent credential is refused by name before any open", async () => {
-    for (const credential of [{ agentUser: "agent" }, { agentPassword: randomUUID() }]) {
-      const seen = hooksFor(CODE);
-      const listed = listedOf(CODE, credential);
-      const result = await call(CODE, listed, '{"read":"topics"}');
-      const arm = armOf(CODE);
-      expect(result).toEqual({
-        content: [
-          {
-            type: "text",
-            text: profileRefusalText(
-              `Connection "${listed.id}" configures an agent credential, and its engine's session opens through its provider package with the connection's own credential, which receives no agent credential, so no read-only statement session opens on it.`,
-              arm.engines,
-              arm.tool,
-            ),
-          },
-        ],
-        structuredContent: {
-          error: { kind: "studio-profile-refusal", code: "AGENT_CREDENTIAL_NOT_TAKEN", outcome: "not-sent" },
+  test("a package engine's read runs as the seed's agent credential where the seed states one", async () => {
+    const seen = hooksFor(TOKEN);
+    const agentPassword = randomUUID();
+    const listed = listedOf(TOKEN, { agentPassword });
+    const own = String(listed.password);
+    const result = await call(TOKEN, listed, '{"read":"topics"}');
+    expect(result.isError).toBeUndefined();
+    expect(result.structuredContent).toMatchObject({ connection_id: listed.id, rows: [{ topic: "orders" }] });
+    // One open, under the read-only statement policy, handed the agent's token in place of the connection's own.
+    expect(seen.calls).toEqual(["open", "execute"]);
+    expect(
+      seen.opens.map(({ policy, connection }) => [policy.readOnly, policy.sendsStatements, connection.password]),
+    ).toEqual([[true, true, agentPassword]]);
+    expect(JSON.stringify(seen.opens)).not.toContain(own);
+    // The answer holds neither secret.
+    expect(JSON.stringify(result)).not.toContain(agentPassword);
+    expect(JSON.stringify(result)).not.toContain(own);
+
+    // A credential the grant does not take, an agent user beside the token, is refused by name before any open.
+    const refusedSeen = hooksFor(TOKEN);
+    const misformed = listedOf(TOKEN, { agentUser: "agent", agentPassword });
+    const refused = await call(TOKEN, misformed, '{"read":"topics"}');
+    const arm = armOf(TOKEN);
+    expect(refused).toEqual({
+      content: [
+        {
+          type: "text",
+          text: profileRefusalText(
+            `Connection "${misformed.id}" configures an agent user, and this engine takes the agent's token alone: clear the agent user`,
+            arm.engines,
+            arm.tool,
+          ),
         },
-        isError: true,
-      });
-      if ("agentPassword" in credential) expect(JSON.stringify(result)).not.toContain(credential.agentPassword);
-      expect(seen.calls).toEqual([]);
-    }
+      ],
+      structuredContent: {
+        error: { kind: "studio-profile-refusal", code: "AGENT_CREDENTIAL_UNRESOLVABLE", outcome: "not-sent" },
+      },
+      isError: true,
+    });
+    expect(JSON.stringify(refused)).not.toContain(agentPassword);
+    expect(refusedSeen.calls).toEqual([]);
   });
 
   test("a package arm's answer names no next offset and reports no page limit, whatever the package says it applied", async () => {

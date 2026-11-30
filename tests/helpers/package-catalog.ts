@@ -611,3 +611,28 @@ export function withUrlForm(
     };
   };
 }
+
+/** An agent credential form a planted package's engine declares and its register row grants. */
+export type PlantedAgentCredentialForm = "pair" | "token";
+
+/**
+ * The declaration edit and the register row members of a planted engine that takes the seed's agent credential in
+ * `form` (docs/providers/CONTRACT.md, clause M-58): `pair` takes an agent user and an agent password together (the
+ * manifest's `connection.agentCredential` form `pair`, the grant's `agentCredentialForm` null), `token` takes an agent
+ * token alone (form `secret`, the grant's `agentCredentialForm` `token`). The row requires no agent credential; a case
+ * that needs more spreads its own members beside these.
+ */
+export function plantedAgentCredential(form: PlantedAgentCredentialForm): {
+  readonly edit: (engine: EditableEngine) => void;
+  readonly row: Partial<RegisterGrants>;
+} {
+  const agentCredential = Object.freeze({ form: form === "pair" ? "pair" : "secret", supersededBy: Object.freeze([]) });
+  const agentCredentialForm = form === "pair" ? null : "token";
+  return {
+    edit: (engine) => {
+      engine.connection.agentCredential = { form: agentCredential.form, supersededBy: [] };
+      engine.policy = { ...engine.policy, agentCredentialForm: agentCredentialForm ?? "pair" };
+    },
+    row: { agentCredentialForm, agentCredential, agentCredentialRequired: false },
+  };
+}

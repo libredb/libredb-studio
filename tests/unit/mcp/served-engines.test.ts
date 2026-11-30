@@ -401,28 +401,32 @@ describe("mcpStatementEngines", () => {
     });
     expect(serverCatalogInstalled()).toBe(false);
 
-    // Each condition the served set reads of a package's record, failed alone, leaves it served by no tool.
+    // A row requiring an agent credential is served as a legacy record granted the same claims is: its connection takes
+    // one in the form its row grants (the row's null reads as pair), which a package's read-only sessions open as, so
+    // its record stays exposable and its language's tool names it.
+    const credentialed: Parameters<typeof mcpPackageLanguageCatalog>[0] = {
+      ...plant,
+      declare: (engine) => {
+        engine.policy = { ...engine.policy, agentCredentialForm: "pair" };
+        engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
+        engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+      },
+      row: {
+        agentCredentialRequired: true,
+        agentCredentialForm: null,
+        agentCredential: { form: "pair", supersededBy: [] },
+      },
+    };
+    await withCatalog(mcpPackageLanguageCatalog(credentialed), () => {
+      expect(servedEngines().get(plant.id)?.grants).toMatchObject({ exposable: true, agentCredentialRequired: true });
+      expect(servedIds(language)).toEqual([plant.id]);
+      expect<string | null>(mcpStatementToolFor(plant.id as DatabaseType)).toBe(data.agent?.mcp?.tool as string);
+    });
+
+    // Each other condition the served set reads of a package's record, failed alone, leaves it served by no tool.
     const variants: ReadonlyArray<readonly [string, Parameters<typeof mcpPackageLanguageCatalog>[0]]> = [
       ["a package that takes no read-only execute", { ...plant, honours: [] }],
       ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
-      // Its connection takes an agent credential in the form its row grants (the row's null reads as pair), so its
-      // record stays exposable.
-      [
-        "a row requiring an agent credential",
-        {
-          ...plant,
-          declare: (engine) => {
-            engine.policy = { ...engine.policy, agentCredentialForm: "pair" };
-            engine.connection = { ...engine.connection, agentCredential: { form: "pair", supersededBy: [] } };
-            engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
-          },
-          row: {
-            agentCredentialRequired: true,
-            agentCredentialForm: null,
-            agentCredential: { form: "pair", supersededBy: [] },
-          },
-        },
-      ],
     ];
     for (const [label, variant] of variants) {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
@@ -435,7 +439,6 @@ describe("mcpStatementEngines", () => {
             exposable: true,
             statementRead: true,
             statementLanguage: data.name,
-            ...(label === "a row requiring an agent credential" && { agentCredentialRequired: true }),
           }),
         ]);
         expect([label, servedIds(language)]).toEqual([label, []]);

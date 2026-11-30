@@ -235,7 +235,7 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
   // the callers' log lines and error responses, which do not hold the connection. The ledger still records the
   // failure from the original error, by its class and code. The scrub covers every provider of the
   // connection ("any"): the capability read below is built from the connection's own credential, the statement
-  // providers from the agent's, and a provider package's session opens with the connection's own credential.
+  // providers and a provider package's read-only sessions from the agent's where the seed states one.
   const scrub = connectionTextScrub(connection, legacyProviderType(engine), "any");
   try {
     // An agent-mode run whose workflow sends statements on a provider package's engine is decided by the start route's
@@ -419,8 +419,6 @@ const PROFILE_REFUSAL_REASON: Readonly<Record<ExecutionProfileDenyCode, AgentRun
   AGENT_CREDENTIAL_REQUIRED: "agent-credential-unusable",
   // A seed whose read roots were removed after the run opened; the repair is the seed entry's read roots.
   READ_ROOTS_REQUIRED: "read-roots-required",
-  // A provider package's engine whose connection names an agent credential: the repair is the agent credential field.
-  AGENT_CREDENTIAL_NOT_TAKEN: "agent-credential-unusable",
 } satisfies Record<ExecutionProfileDenyCode, AgentRunFailureReason>);
 
 /**
