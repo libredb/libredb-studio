@@ -321,6 +321,10 @@ describe("the build output check", () => {
     ]);
   });
 
+  // Nine children run the check (six usage refusals, one pass over the repository's provider packages, two
+  // refusals), about 0.1 s each: 0.85 s idle, 1.0 to 1.9 s beside an 8-job unit run, 5,031 ms in a local gate at load 28
+  // and past 5,000 ms on CI (run 46327584015), so 60 s is about twelve times the slowest recorded run. Past it bun ends
+  // the test and kills the running child, so the nine 60 s spawn limits never add up.
   test("the command line takes --standalone with absolute directories, and a standalone without .next or node_modules, a link in a package, an undeclared name or a driver not installed is refused by name", () => {
     const spawn = (args: readonly string[]) => {
       const child = Bun.spawnSync([process.execPath, SCRIPT, ...args], {
@@ -417,7 +421,7 @@ describe("the build output check", () => {
     expect(run(repository(), payload, { packageDirectories: [missingDriver] }).problems).toEqual([
       `check-build-output: absent-driver, a driver missing-driver-provider declares, is not installed in any node_modules above ${missingDriver}`,
     ]);
-  });
+  }, 60_000);
 
   test("a link in the payload whose target lies inside its .next and node_modules is accepted, its target still read where it lives", () => {
     // The shapes mirror Turbopack's external aliases measured on Studio's payload: two unscoped, one scoped.
