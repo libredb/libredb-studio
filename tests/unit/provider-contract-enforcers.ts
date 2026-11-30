@@ -1197,6 +1197,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/engine-projections-removal.test.ts": [
         "the connection forms built with the fixture engine hold its entry, and with it removed are exactly a fresh build from the remaining set and the committed module",
       ],
+      "packages/provider-sdk/tests/net/request.test.ts": [
+        "an https origin whose caller states no verification is refused",
+      ],
     },
     schema: ["/$defs/tlsMode", "/$defs/tlsOffer"],
   },
@@ -2255,6 +2258,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/provider-source-coupling-lint.test.ts": [
         "process.env is refused in provider source, in each form a provider reads it today",
       ],
+      "packages/provider-sdk/tests/net/request-runtimes.test.ts": [
+        "no proxy variable carries a request, in either case, on Bun, on Node and on Node with NODE_USE_ENV_PROXY=1",
+      ],
+      "packages/provider-sdk/tests/net/request.test.ts": ["the entry's source calls no fetch and imports no node:zlib"],
     },
   },
   "C-9": {
@@ -4415,6 +4422,23 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/db/server-catalog.test.ts": [
         "a package record holds its declaration's presentation frozen, and a legacy record none",
         "a record states its declaration's SQL text without the redaction: a package's from its manifest, a legacy engine's from its generated entry, and none where the declaration states none",
+      ],
+    },
+  },
+  "C-122": {
+    tests: {
+      "packages/provider-sdk/tests/net/request.test.ts": [
+        "every socket is dialled through the lookup the call hands it, and a pooled socket is only one this session dialled",
+        "a transport built with no lookup source, or one that answers neither a lookup nor null, is refused by name",
+        "a refusal the lookup calls back with is the request's error by reference, and a resolver's failure is told apart",
+        "a transport built without a failure factory is refused by the member it lacks",
+        "a redirect, a 101 and a body past its cap are refused",
+        "an https origin whose caller states no verification is refused",
+        "no failure sentence carries a header value, a URL's query string or a body",
+      ],
+      "packages/provider-sdk/tests/net/request-runtimes.test.ts": [
+        "on each runtime a refusal the lookup calls back with is the request's error by reference, and two requests cost one lookup",
+        "on each runtime the resolver's own failure of a name that never resolves carries syscall getaddrinfo, and is a network failure, not the request's error by reference",
       ],
     },
   },

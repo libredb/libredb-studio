@@ -3,8 +3,8 @@
  * contract surface: the manifest (`@libredb/provider-sdk/manifest`), the value codec (`@libredb/provider-sdk/values`),
  * the error record's contract (`@libredb/provider-sdk/errors`), the calls (`@libredb/provider-sdk/calls`), the SQL
  * grammar facts and Studio's shared SQL writing functions (`@libredb/provider-sdk/sql`), the row helpers
- * (`@libredb/provider-sdk/rows`) and the order of object paths (`@libredb/provider-sdk/objects`), each also published
- * under its own name.
+ * (`@libredb/provider-sdk/rows`), the order of object paths (`@libredb/provider-sdk/objects`) and the HTTP request a
+ * provider dials with (`@libredb/provider-sdk/net`), each also published under its own name.
  * `ValueTag` reaches this entry through the manifest and the values entries, as the one binding the manifest types
  * declare.
  * Studio's core imports a subpath, never this entry, since this entry also carries the manifest validator.
@@ -16,3 +16,4 @@ export * from "./values";
 export * from "./sql";
 export * from "./rows";
 export * from "./objects";
+export * from "./net";

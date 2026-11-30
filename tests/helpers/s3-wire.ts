@@ -236,9 +236,10 @@ export function signingInput(
 
 /**
  * The byte transport's target grammar and its sentences, copied from TARGET_PATH, TARGET_QUERY, MAX_TARGET_LENGTH and
- * their sentences in src/lib/db/http/node-transport.ts, which does not export them (tests/unit/db/s3/s3-wire.test.ts
- * reads that file to hold the copies to it): an absolute path, name=value pairs only, so a valueless subresource such
- * as `versions` is refused here as it is refused before any socket on the wire, and at most 16384 bytes in all.
+ * their sentences in src/lib/db/http/node-transport.ts, and the signer sentence UNLISTED_SIGNATURE_HEADER from
+ * packages/provider-sdk/src/net/headers.ts, neither of which exports them (tests/unit/db/s3/s3-wire.test.ts reads both
+ * files to hold the copies to them): an absolute path, name=value pairs only, so a valueless subresource such as
+ * `versions` is refused here as it is refused before any socket on the wire, and at most 16384 bytes in all.
  */
 const TARGET_PATH = /^\/(?!\/)(?:[A-Za-z0-9._~/-]|%[0-9A-F]{2})*$/;
 const INVALID_TARGET_PATH =
@@ -263,7 +264,7 @@ function checkTarget({ path, query }: { readonly path: string; readonly query: s
 
 /**
  * The signer's headers for one request, held to the byte transport's rules on what a signer returns
- * (src/lib/db/http/node-transport.ts): every name one of the signer's headerNames, and every value (isHeaderValue)
+ * (packages/provider-sdk/src/net/headers.ts): every name one of the signer's headerNames, and every value (isHeaderValue)
  * visible ASCII or space and at most 8192 bytes, refused by name, never by value.
  */
 function signatureOf(options: NodeByteTransportOptions, input: SigningInput): Readonly<Record<string, string>> {

@@ -82,9 +82,9 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/grpc/tls.ts` | host service: gRPC transport | It turns the TLS panel into trust material and a client identity for the host's channel. |
 | `src/lib/db/http/bounded-body.ts` | SDK /net | Pure bounded UTF-8 reading of a response body. |
 | `src/lib/db/http/egress-policy.ts` | host service: egress | The egress decision and the guarded DNS and HTTP agents carry host policy; a provider package applies the socket rule through the `socketEgress` service of each call's context. |
-| `src/lib/db/http/endpoint.ts` | host service: egress | The host and port validators raise Studio's configuration error class, beside the link-local and redirect refusals of the egress policy; a package reads its connection fields from the open context. |
-| `src/lib/db/http/fetch-failure.ts` | SDK /net | Pure wording of a network failure; the TLS failure code test it reads from `node-transport.ts` moves with it when PR 9 splits that module. |
-| `src/lib/db/http/node-transport.ts` | host service: egress | The shared REST transport over Node's sockets, bound to the egress policy. |
+| `src/lib/db/http/endpoint.ts` | host service: egress | Binds the SDK's origin builder, host and port validators and endpoint joiner (`SDK /net`) to Studio's configuration error class, and checks an origin's literal against the egress decision; a package reads its connection fields from the open context and builds its origins with the SDK's functions. |
+| `src/lib/db/http/fetch-failure.ts` | SDK /net | Pure wording of a network failure, with the TLS failure code test it reads; the SDK's, re-exported here. |
+| `src/lib/db/http/node-transport.ts` | host service: egress | The text transport is the SDK's (`createTextTransport`, `SDK /net`), built here with the egress guard's lookup and Studio's error classes; the byte transport and the SSL / TLS mode mapping are this module's own. |
 | `src/lib/db/inventory-bounds.ts` | host service: run bounds | How much one inventory read may take is a host decision the object browser and the inventory route share; a provider receives the bound. |
 | `src/lib/db/map-database-error.ts` | core only | It reads core's driver error registry; the host classifies a native provider's errors through that provider's own row. |
 | `src/lib/db/migration-ddl/shared.ts` | SDK /manifest | The statement building blocks Studio's migration DDL function table binds and an engine's own migration DDL function reads. |

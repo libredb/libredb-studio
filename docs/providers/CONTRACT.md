@@ -13,6 +13,7 @@ The SDK package `@libredb/provider-sdk`, under [`packages/provider-sdk`](../../p
 - [`errors/index.ts`](../../packages/provider-sdk/src/errors/index.ts), the error record's shape and vocabularies, the kinds a provider may raise and the driver error row contract, exported from `@libredb/provider-sdk/errors`.
 - [`calls/index.ts`](../../packages/provider-sdk/src/calls/index.ts), the call and context types, `defineProvider`, `checkProviderModule` and `envReader`, the host's checks of a call, `checkExecuteRequest`, `checkConsoleFacet`, `checkRefinement` and `sessionCalls`, `freezeContext` and `freezeData`, the byte budgets `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES` with `encodedRowBytes`, `rowsSource` and `pumpPage`, and a call's deadline, `deadlineSignal`, `checkCallStart` and `awaitWithin`, and the host's default connect budget, `DEFAULT_CONNECT_BUDGET_MS`, exported from `@libredb/provider-sdk/calls`.
 - `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, and the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, exported from `@libredb/provider-sdk/sql`.
+- The helpers a provider computes its answers with as Studio does: `uniqueFieldNames`, `unionFields`, `uniquelyKeyedRows`, `numberedRepeatBase`, `UNNAMED_FIELD` and `keyRowsByPosition`, exported from `@libredb/provider-sdk/rows`; `comparePaths`, from `@libredb/provider-sdk/objects`; a function under each name of `SHARED_SQL_WRITING_FUNCTIONS`, and `binaryText`, from `@libredb/provider-sdk/sql`; and the request a provider dials HTTP with, `httpOrigin`, `endpointUrl` and `createTextTransport`, with the pieces a transport factory is built from, from `@libredb/provider-sdk/net`.
 - [`testing/index.ts`](../../packages/provider-sdk/src/testing/index.ts), `serve`, `readFrame`, `roundTripRefusals` and the frame refusals, exported from `@libredb/provider-sdk/testing` only.
 
 The package root exports every entry's surface but the testing entry's, which only tests import (C-18).
@@ -436,7 +437,7 @@ The one exception is a catalog read whose statement is a command, claimed as `co
 ### M-73 (normative): An engine's TLS modes are data of its declaration
 
 A declaration states in `connection.tls.modes` the TLS modes its provider takes, each once and in the order of the schema's `tlsMode`, or none where the engine offers no TLS, so no TLS panel is drawn and the provider receives no TLS settings.
-Each mode means the same on every engine that lists it, and the SDK's `TlsSettings.mode` reads the same vocabulary, `TlsMode`.
+Each mode means the same on every engine that lists it, a provider applying at least the verification its mode names and never less, and the SDK's `TlsSettings.mode` reads the same vocabulary, `TlsMode`.
 A mode outside the vocabulary, a repeated mode and a mode out of order are each refused by name at the mode's own pointer.
 
 ### M-76 (normative): An agent reading's panel is offered
@@ -810,7 +811,8 @@ A package that serves read-only statements lists `readOnly` (C-78).
 ### C-6 (normative): A package never reads a proxy variable
 
 `runtime.env` cannot declare a proxy variable, in either case, and package source reads no environment variable itself (M-18), so every route out of Studio's process is core's.
-A kit check that runs each package in an environment poisoned with proxy variables does not exist yet.
+The SDK's request, `createTextTransport` of `@libredb/provider-sdk/net`, dials on an Agent of its own and never on the runtime's global agent or `fetch`, so no proxy variable carries a request made through it.
+Nothing checks yet that a package's own driver, or a call of `fetch` in its source, reads none.
 
 ### C-8 (informative): A provider never ignores a request field it does not honour
 
@@ -1341,6 +1343,12 @@ An open answer that names an undeclared caution, or a value its declaration does
 
 On an engine whose object model states an agent walk scope of `none`, an agent or plan run's grounding opens no session and sends no read, and the run is told Studio's sentence that the engine withholds its inventory from agent mode, followed by its statement language's ungrounded text in agent mode.
 Every other reader of the tree reads it as on any engine.
+
+### C-122 (normative): The SDK's request dials as the call's egress service admits
+
+`createTextTransport` takes the lookup of the call's socket egress service (C-109) and the caller's own failure factory, neither by default, opens every socket through that lookup, and follows no redirect.
+For an HTTPS origin the caller states whether the server's certificate is verified and the identity it is checked against, and a transport built without either is refused before any socket (M-73).
+A refusal the lookup raises is the request's error as raised (C-11), and no sentence of the request carries a header, a query string or a body.
 
 ## Not yet in this contract
 
