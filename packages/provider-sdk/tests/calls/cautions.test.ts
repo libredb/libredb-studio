@@ -78,8 +78,9 @@ describe("checkOpenCautions", () => {
     trap(long, "0");
     expect(refusalsOf(long)).toEqual([refused("/cautions")]);
     expect(refusalsOf(trap([], "0"))).toEqual([refused("/cautions/0")]);
-    // biome-ignore lint/suspicious/noSparseArray: a hole is the case.
-    expect(refusalsOf([, { id: "empty-map" }])).toEqual([refused("/cautions/0")]);
+    const holed: unknown[] = [];
+    holed[1] = { id: "empty-map" };
+    expect(refusalsOf(holed)).toEqual([refused("/cautions/0")]);
 
     // An item.
     for (const item of ["quiet-plant", ["quiet-plant"], new (class Caution {})(), null]) {

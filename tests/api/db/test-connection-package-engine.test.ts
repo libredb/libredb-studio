@@ -795,10 +795,11 @@ describe("Test Connection's cautions for a provider package's engine", () => {
           [{ message: CHECKS_DID_NOT_FINISH }],
         ]);
         expect(seen).toEqual(["open", "health", "close"]);
-        const lines = refusedLines(error);
-        expect(lines).toHaveLength(1);
-        expect((lines[0]?.[1] as Error).message).toStartWith(PACKAGE_DEFECT_PREFIX);
-        expect(lines[0]?.[2]).toMatchObject({ rules: ["open-answer-unreadable"] });
+        const [line, ...more] = refusedLines(error);
+        expect(more).toEqual([]);
+        if (line === undefined) throw new Error("the refused cautions were not logged");
+        expect((line[1] as Error).message).toStartWith(PACKAGE_DEFECT_PREFIX);
+        expect(line[2]).toMatchObject({ rules: ["open-answer-unreadable"] });
         expect(JSON.stringify(refused.body)).not.toContain(undeclared);
         expect(JSON.stringify(error.mock.calls)).not.toContain(undeclared);
       }
