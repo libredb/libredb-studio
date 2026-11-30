@@ -216,8 +216,8 @@ describe("the working tree", () => {
 
   /**
    * The committed outputs a writer in the tree writes: each file directly in the `golden/` directory beside a test that
-   * reads `UPDATE_GOLDEN`, and each file of the tree a regeneration line (`bun`, a module path, `>`, a JSON path) in a
-   * file under `tests/` writes.
+   * reads `UPDATE_GOLDEN`, and each file of the tree a regeneration line (`bun`, a module path, any arguments, `>`, a
+   * JSON path) in a file under `tests/` writes.
    */
   function writtenOutputs(files: readonly string[], read: (file: string) => string): string[] {
     const outputs = new Set<string>();
@@ -230,7 +230,7 @@ describe("the working tree", () => {
           if (candidate.startsWith(golden) && !candidate.slice(golden.length).includes("/")) outputs.add(candidate);
         }
       }
-      for (const match of text.matchAll(/\bbun (\S+\.ts) > (\S+\.json)\b/g)) {
+      for (const match of text.matchAll(/\bbun (\S+\.ts)(?: [^\s>]+)* > (\S+\.json)\b/g)) {
         if (files.includes(match[2] as string)) outputs.add(match[2] as string);
       }
     }
@@ -248,15 +248,22 @@ describe("the working tree", () => {
     expect(unlisted).toEqual([]);
     for (const entry of GENERATED_TEST_OUTPUTS) expect(entry.writer.length).toBeGreaterThan(0);
 
-    // The control: a planted golden test and a planted regeneration line are each found and named.
+    // The control: a planted golden test, a planted regeneration line and one that passes the module an argument are
+    // each found and named.
     const planted: Record<string, string> = {
       "tests/unit/alpha/golden.test.ts": 'if (process.env.UPDATE_GOLDEN === "1") throw new Error("x");\n',
       "tests/unit/alpha/golden/one.txt": "",
       "tests/fixtures/alpha/writer.ts": " *   bun tests/fixtures/alpha/writer.ts > tests/fixtures/alpha/out.json\n",
       "tests/fixtures/alpha/out.json": "{}\n",
+      "tests/unit/beta/one.test.ts": " *   bun tests/fixtures/alpha/writer.ts beta > tests/unit/beta/out.json\n",
+      "tests/unit/beta/out.json": "{}\n",
     };
     const found = writtenOutputs(Object.keys(planted), (file) => planted[file] as string);
-    expect(found).toEqual(["tests/fixtures/alpha/out.json", "tests/unit/alpha/golden/one.txt"]);
+    expect(found).toEqual([
+      "tests/fixtures/alpha/out.json",
+      "tests/unit/alpha/golden/one.txt",
+      "tests/unit/beta/out.json",
+    ]);
     expect(
       found.filter((file) => classifySwitch(`M\t${file}\n`).setApart["generated test output"].length === 0),
     ).toEqual(found);

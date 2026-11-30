@@ -9,9 +9,10 @@
  * for each dialect at both details, and the plan-mode posture body, which names the engines whose grounding capture is
  * a catalog read. The engines are the first five SQL engines, the two other families' engines, Redis, whose command
  * language declares no dialect member, so a refusal is pinned as exactly as a statement (its answers did not move when
- * it left the engines with no family for that language), and Oracle, libSQL, InfluxDB 3, Elasticsearch and OpenSearch,
- * which joined the SQL family later, the two search engines composing their column read alone, as a command. Oracle
- * held the place of a SQL engine with no family until it joined.
+ * it left the engines with no family for that language), and Oracle, InfluxDB 3, Elasticsearch and OpenSearch, which
+ * joined the SQL family later, the two search engines composing their column read alone, as a command. Oracle held the
+ * place of a SQL engine with no family until it joined. An engine whose entries are its own suite's fixture is not
+ * among them: its suite writes them with `goldenEngineEntries` over its own id.
  *
  * `golden-engine-dialect.json` beside this file is this module's output on the commit before the engine overlays
  * existed, except where a later change moved an answer on purpose and said why in its commit, and
@@ -20,6 +21,9 @@
  * first:
  *
  *   bun tests/fixtures/agent/engine-dialect/golden-engine-dialect.ts > tests/fixtures/agent/engine-dialect/golden-engine-dialect.json
+ *
+ * Given engine ids as arguments, the command writes `goldenEngineEntries` over those engines instead, the file an
+ * engine's own suite holds its entries to; that suite's test names its command.
  *
  * Nothing here builds a provider or reaches a database: every entry point it calls is a pure function of its input.
  */
@@ -51,7 +55,6 @@ const ENGINES: readonly DatabaseType[] = [
   "kubernetes",
   "oracle",
   "redis",
-  "libsql",
   "influxdb3",
   "elasticsearch",
   "opensearch",
@@ -186,6 +189,16 @@ function engineEntry(engine: DatabaseType) {
   };
 }
 
+/** The text of one JSON object, two spaces of indentation, and a final newline. */
+function jsonText(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** The per-engine entries alone, over `engines`, as the oracle writes them under its `engines` member. */
+export function goldenEngineEntries(engines: readonly DatabaseType[]): string {
+  return jsonText({ engines: Object.fromEntries(engines.map((engine) => [engine, engineEntry(engine)])) });
+}
+
 /** The oracle's text: one JSON object, two spaces of indentation, and a final newline. */
 export function goldenEngineDialect(): string {
   const result = {
@@ -218,7 +231,10 @@ export function goldenEngineDialect(): string {
       handover: false,
     }).body,
   };
-  return `${JSON.stringify(result, null, 2)}\n`;
+  return jsonText(result);
 }
 
-if (import.meta.main) process.stdout.write(goldenEngineDialect());
+if (import.meta.main) {
+  const engines = process.argv.slice(2) as DatabaseType[];
+  process.stdout.write(engines.length === 0 ? goldenEngineDialect() : goldenEngineEntries(engines));
+}
