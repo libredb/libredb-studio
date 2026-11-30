@@ -5,10 +5,11 @@
  * is read the same way.
  *
  * Run: bun scripts/switch-files.ts [--json] <commit sha>
- * It reads `git show --format= --name-status -M <sha>` of a squash merge (a commit with exactly one parent; any other is
- * refused) and prints the number on its first line, then each counted class as `<class> <count>` followed by its paths,
- * each indented by two spaces, then the line `set apart` and each set-apart class the same way. `--json` prints one
- * object, `{ commit, number, counted: { <class>: [paths] }, setApart: { <class>: [paths] } }`, for the switch record.
+ * It reads `git show --format= --name-status -M <sha>` of a squash merge (a commit with exactly one parent; any other
+ * is refused) and prints the number on its first line, then each counted class as `<class> <count>` followed by its
+ * paths, each indented by two spaces, then the line `set apart` and each set-apart class the same way. `--json` prints
+ * one object, `{ commit, number, counted: { <class>: [paths] }, setApart: { <class>: [paths] } }`, for the switch
+ * record.
  * A usage it does not read exits 2; a refusal exits 1 with its message.
  *
  * The classification is a pure function over the name-status text (`classifySwitch`). Each line is `<status>\t<path>`
@@ -22,7 +23,8 @@
  * 4. set apart, `lockfile`: a base name `bun.lock` or `package-lock.json`;
  * 5. set apart, `generated test output`: a `GENERATED_TEST_OUTPUTS` entry matches it, each a test output a command
  *    writes (the ratchet baseline, the golden files `UPDATE_GOLDEN=1` writes, and the JSON goldens a `bun <module>.ts >
- *    <module>.json` line regenerates);
+ *    <module>.json` line regenerates); `tests/unit/scripts/switch-files.test.ts` holds both directions against the
+ *    tracked files, every written golden listed and every entry matching a tracked file (`staleGeneratedTestOutputs`);
  * 6. counted, `floor`: the per-package floor, `FLOOR_FILES`;
  * 7. counted, `tests`: under `tests/`, `e2e/`, `vscode-extension/test/` or a package's `tests/`;
  * 8. counted, `documents`: a `.md` file;
@@ -114,16 +116,29 @@ function baseName(file: string): string {
   return file.slice(file.lastIndexOf("/") + 1);
 }
 
+/** Whether the `GENERATED_TEST_OUTPUTS` entry path `pattern` matches `file`. */
+function matchesOutput(pattern: string, file: string): boolean {
+  const star = pattern.indexOf("/*");
+  if (star === -1) return file === pattern;
+  const directory = pattern.slice(0, star + 1);
+  const ending = pattern.slice(star + 2);
+  const rest = file.slice(directory.length);
+  return file.startsWith(directory) && !rest.includes("/") && rest.endsWith(ending);
+}
+
 /** Whether a `GENERATED_TEST_OUTPUTS` entry matches `file`. */
 function isGeneratedTestOutput(file: string): boolean {
-  return GENERATED_TEST_OUTPUTS.some(({ path: pattern }) => {
-    const star = pattern.indexOf("/*");
-    if (star === -1) return file === pattern;
-    const directory = pattern.slice(0, star + 1);
-    const ending = pattern.slice(star + 2);
-    const rest = file.slice(directory.length);
-    return file.startsWith(directory) && !rest.includes("/") && rest.endsWith(ending);
-  });
+  return GENERATED_TEST_OUTPUTS.some(({ path: pattern }) => matchesOutput(pattern, file));
+}
+
+/**
+ * Each `GENERATED_TEST_OUTPUTS` entry that matches none of `files` (the tracked files), named: a stale entry would set
+ * apart a later hand-written file at its path instead of counting it.
+ */
+export function staleGeneratedTestOutputs(files: readonly string[]): string[] {
+  return GENERATED_TEST_OUTPUTS.filter(({ path: pattern }) => !files.some((file) => matchesOutput(pattern, file))).map(
+    ({ path: pattern }) => `GENERATED_TEST_OUTPUTS: ${pattern} matches no tracked file`,
+  );
 }
 
 /** The class of one line's path, by the first rule that matches. */

@@ -17,6 +17,7 @@ import {
   type Io,
   main,
   SET_APART_CLASSES,
+  staleGeneratedTestOutputs,
 } from "../../../scripts/switch-files";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -259,5 +260,18 @@ describe("the working tree", () => {
     expect(
       found.filter((file) => classifySwitch(`M\t${file}\n`).setApart["generated test output"].length === 0),
     ).toEqual(found);
+  });
+
+  test("every generated test output entry matches a tracked file, and one that matches none is named", () => {
+    expect(staleGeneratedTestOutputs(tracked())).toEqual([]);
+
+    // The control: with the baseline and every connection form golden gone, both entries are named.
+    const without = tracked().filter(
+      (file) => file !== GENERATED_TEST_OUTPUTS[0]?.path && !file.startsWith("tests/unit/db/connection-form/golden/"),
+    );
+    expect(staleGeneratedTestOutputs(without)).toEqual([
+      "GENERATED_TEST_OUTPUTS: tests/unit/isolation-ratchet.baseline.json matches no tracked file",
+      "GENERATED_TEST_OUTPUTS: tests/unit/db/connection-form/golden/*.txt matches no tracked file",
+    ]);
   });
 });
