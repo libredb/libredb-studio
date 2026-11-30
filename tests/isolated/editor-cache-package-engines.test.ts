@@ -73,7 +73,6 @@ const { installHostCore } = await import("@/lib/provider-host/instance");
 const { runEditorQuery } = await import("@/lib/api/editor-query");
 const { entryConsoleTarget } = await import("@/lib/api/session-target");
 const { providerTextScrub } = await import("@/lib/db/operations/provider-text");
-const { encodeValue } = await import("@libredb/provider-sdk/values");
 type EngineRecord = import("@/lib/db/server-catalog").EngineRecord;
 type EngineConnection = import("@/lib/db/server-catalog").EngineConnection;
 
@@ -369,7 +368,7 @@ describe("the sessions of a provider package's engine", () => {
       expect(body).toEqual({
         rows: [
           { key: "alpha", value: 1 },
-          { key: "beta", value: encodeValue(BigInt(10)) },
+          { key: "beta", value: "10" },
         ],
         fields: ["key", "value"],
         columnTypes: { value: "text" },

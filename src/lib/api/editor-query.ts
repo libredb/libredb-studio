@@ -13,9 +13,9 @@ import {
   type PageBound,
   type Warning,
 } from "@libredb/provider-sdk/calls";
-import { encodeValue } from "@libredb/provider-sdk/values";
 import { firstResultSet } from "@/lib/api/first-result-set";
 import { packageWarnings } from "@/lib/api/package-errors";
+import { packageRows } from "@/lib/api/package-rows";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOfProbe, pageOptionError } from "@/lib/api/page-probe";
 import { connectBudgetFor, openDeadlineSentence } from "@/lib/db/connect-budget";
@@ -599,7 +599,9 @@ export function packageWarningsByGrant(
  * The answer body of the page `record` holds, under `columns`, the first result's columns the package answered, and
  * `page`; its warnings by how the engine's record grants its own words, `ownWords` (`packageWarningsByGrant`). The
  * columns' names, the execution time, the row count and the warnings are the members the host core checked before it
- * pumped the page (`checkExecuteAnswer`, clause C-112), so none is checked again here. The record is released once, in
+ * pumped the page (`checkExecuteAnswer`, clause C-112), so none is checked again here. The rows are records keyed by
+ * the column names, each cell in a legacy provider's row form (`packageRows` in ./package-rows) and a non-finite
+ * number written as its word, as `editorPageBody` answers a legacy provider's rows. The record is released once, in
  * a `finally`, whether or not the body was built. A provider package's statement form builds its body with it
  * (`entryConsoleTarget` in ./session-target).
  */
@@ -619,9 +621,7 @@ export function packagePageBody(
     const probed = pumped.length > page.limit;
     const byteCut = record.page.end === "byte-limit";
     const hasMore = page.honoursOffset && (probed || byteCut);
-    const rows = pumped
-      .slice(0, page.limit)
-      .map((row) => Object.fromEntries(fields.map((field, index) => [field, encodeValue(row[index])])));
+    const rows = rowsWithNonFiniteWords(packageRows(fields, pumped.slice(0, page.limit)));
     const typed = columns.filter((column) => typeof column.type === "string");
     const warnings = packageWarningsByGrant(record.warnings, ownWords, scrub, route);
     return {
