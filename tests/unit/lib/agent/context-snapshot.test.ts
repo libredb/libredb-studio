@@ -1954,7 +1954,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
       readonly kinds?: readonly ObjectKindSpec[];
       readonly containerLevels?: ProviderCapabilities["containerLevels"];
       readonly derivedGroupings?: boolean;
-      /** The agent walk scope the object model states; absent, it states none. */
+      /** The agent walk scope the object model states; absent, the model states no scope. */
       readonly agentWalkScope?: ProviderCapabilities["agentWalkScope"];
       readonly schema?: readonly GroundedObject[];
       readonly counts?: (container: readonly string[]) => Record<string, KindCount>;
@@ -2681,6 +2681,7 @@ describe("captureContextSnapshot — the object surface that says what each entr
     for (const type of ["mongodb", "postgres"] as const) {
       const harness = objectHarness({ type, agentWalkScope: { mode: "none" } });
 
+      // oxlint-disable-next-line no-await-in-loop -- one capture at a time, each reading its own harness.
       const capture = await captureContextSnapshot(harness.context);
 
       expect(capture.kind).toBe("unavailable");

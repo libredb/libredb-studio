@@ -673,9 +673,9 @@ describe("an agent run's drive on a provider package's engine", () => {
   test("a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text", async () => {
     const withheld = `This server reads no inventory for a ${WITHHELD} connection: the engine withholds its object names from agent mode, so nothing is listed.`;
     // The declared ungrounded text with its noun filled, built from the planted data, whose parts carry a run-time marker.
-    const ungrounded = (WITHHELD_DATA.agent as NonNullable<typeof WITHHELD_DATA.agent>).text.grounding.ungrounded
-      .map((part) => (typeof part === "string" ? part : "collection"))
-      .join("");
+    const parts = (WITHHELD_DATA.agent as NonNullable<typeof WITHHELD_DATA.agent>).text.grounding.ungrounded;
+    if (typeof parts === "string") throw new Error("acmeread's ungrounded text is written in parts");
+    const ungrounded = parts.map((part) => (typeof part === "string" ? part : "collection")).join("");
     const planningNote =
       "So nothing about this database has been established for you: not its collections, not its columns, not its relations, and not the size of anything. You have no tools and can read nothing further.";
     /** The first user message after the objective, and the system prompt, of a run's first model turn. */
