@@ -19,10 +19,11 @@ const TESTS = path.resolve(import.meta.dir, "..");
 
 /**
  * A read of the census connection record by a literal engine id: as `.<id>` or `["<id>"]`, or by an object pattern
- * assigned from the record, whose keys are literal ids too.
+ * assigned from the record, typed or not, whose keys are literal ids too. An import that renames the record is refused
+ * as well, since every read through the new name would escape the first two forms.
  */
 const LITERAL_READ = new RegExp(
-  `${"CENSUS_CONNECTION"}(?:\\.[A-Za-z_$]|\\[["'\`])|\\}\\s*=\\s*${"CENSUS_CONNECTION"}\\b`,
+  `${"CENSUS_CONNECTION"}(?:\\.[A-Za-z_$]|\\[["'\`])|\\}\\s*(?::[^=;]*)?=\\s*${"CENSUS_CONNECTION"}\\b(?!\\s*[[.])|\\b${"CENSUS_CONNECTION"}\\s+as\\s`,
 );
 
 /** The engine ids the directory holds a module for: every `.ts` file but the loader. */
@@ -76,16 +77,22 @@ describe("a census connection is read through the accessor", () => {
     expect(literal).toEqual([]);
   });
 
-  test("the literal-read guard matches a dotted, a bracketed and a destructuring read, and not a computed one", () => {
+  test("the literal-read guard matches a dotted, a bracketed, a destructuring, a typed destructuring and an aliased read, and not a computed one", () => {
     const record = "CENSUS_CONNECTION";
     for (const read of [
       `${record}.sqlite`,
       `${record}["sqlite"]`,
       `const { sqlite } = ${record};`,
       `const { sqlite: connection, mysql } =\n  ${record};`,
+      `const { sqlite }: Readonly<Record<string, DatabaseConnection>> = ${record};`,
+      `import { ${record} as connections } from "../helpers/census-connection";\nconnections.sqlite;`,
+      `import {\n  censusConnection,\n  ${record} as C,\n} from "../helpers/census-connection";`,
     ]) {
       expect([read, LITERAL_READ.test(read)]).toEqual([read, true]);
     }
     expect(LITERAL_READ.test(`${record}[type]`)).toBe(false);
+    expect(LITERAL_READ.test(`function read({ type }: Census) {\n  const connection = ${record}[type];\n}`)).toBe(
+      false,
+    );
   });
 });
