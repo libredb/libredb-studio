@@ -23,6 +23,8 @@ mock.module("@/components/ui/dropdown-menu", () => ({
 }));
 
 import { PivotTable, aggregate } from "@/components/PivotTable";
+import { sqlWritingFor, sqlWritingOf } from "@/lib/db/sql-writing";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { DEFAULT_MASKING_CONFIG, maskValueByPattern } from "@/lib/data-masking";
 import type { QueryResult } from "@/lib/types";
 
@@ -272,7 +274,7 @@ describe("PivotTable", () => {
       void sql;
     });
     const { container, queryByText } = render(
-      <PivotTable result={hostile} onLoadQuery={onLoadQuery} databaseType="mysql" />,
+      <PivotTable result={hostile} onLoadQuery={onLoadQuery} sqlWriting={sqlWritingFor("mysql")} />,
     );
     const colSelect = container.querySelectorAll("select")[1];
     fireEvent.change(colSelect!, { target: { value: "status" } });
@@ -320,7 +322,7 @@ describe("PivotTable", () => {
       void sql;
     });
     const { container, queryByText } = render(
-      <PivotTable result={result} onLoadQuery={onLoadQuery} databaseType="mysql" />,
+      <PivotTable result={result} onLoadQuery={onLoadQuery} sqlWriting={sqlWritingFor("mysql")} />,
     );
     const colSelect = container.querySelectorAll("select")[1];
     fireEvent.change(colSelect!, { target: { value: "status" } });
@@ -330,6 +332,37 @@ describe("PivotTable", () => {
     expect(sql).toContain("`dept`");
     expect(sql).toContain("AS `active`");
     expect(sql).not.toContain('"');
+  });
+
+  test("a package SQL engine's pivot statement quotes names and keys under its declared SQL writing", () => {
+    const writing = sqlWritingOf(plantedSqlEngine({ edit: withPlantedSqlWriting }).engine);
+    const onLoadQuery = mock((sql: string) => {
+      void sql;
+    });
+    const { container, queryByText } = render(
+      <PivotTable result={result} onLoadQuery={onLoadQuery} sqlWriting={writing} />,
+    );
+    const colSelect = container.querySelectorAll("select")[1];
+    fireEvent.change(colSelect!, { target: { value: "status" } });
+    fireEvent.click(queryByText("Generate SQL")!);
+
+    const sql = onLoadQuery.mock.calls[0][0];
+    expect(sql).toContain("`dept`");
+    expect(sql).toContain("`status` = N'active'");
+    expect(sql).toContain("AS `active`");
+    expect(sql).not.toContain('"');
+  });
+
+  test("an engine whose entry states no SQL writing is offered no pivot statement", () => {
+    const engine = plantedSqlEngine({
+      edit: (declared) => {
+        (declared as Record<string, unknown>).sqlWriting = null;
+      },
+    }).engine;
+    const writing = sqlWritingOf(engine);
+    expect(writing).toBeNull();
+    const { queryByText } = render(<PivotTable result={result} onLoadQuery={mock(() => {})} sqlWriting={writing} />);
+    expect(queryByText("Generate SQL")).toBeNull();
   });
 
   test("Generate SQL emits the standard form when no dialect is known", () => {

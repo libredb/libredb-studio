@@ -52,6 +52,7 @@ import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
 
 /**
  * Every form a result can leave this panel in, in the order the menu offers them.
@@ -659,7 +660,12 @@ export const BottomPanel = React.memo(function BottomPanel({
                   onLoadQuery(q);
                   onSetMode("results");
                 }}
-                databaseType={activeConnection?.type}
+                // The active engine's SQL writing from its catalog entry, null where it states none.
+                sqlWriting={
+                  activeConnection === null
+                    ? undefined
+                    : sqlWritingOf(servedEngine(engineCatalog, activeConnection.type))
+                }
                 // Only where the engine says it reads SQL: on a JSON engine the generated statement
                 // replaces the reader's own request with something that cannot run.
                 offersGeneratedSql={
