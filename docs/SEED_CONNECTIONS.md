@@ -71,7 +71,7 @@ The one schema error that refuses only its own entry is a type that has the shap
 
 A seed entry can name a type this Studio has no provider for: an engine a newer Studio ships, or one not installed here.
 This applies to a type that is text, is not exactly a type id, names no engine an admitted provider package serves, and has the shape a type id can take: at most 64 ASCII letters, digits, `.`, `_`, `-` and spaces.
-An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, and it resolves and opens through its package.
+An entry whose type is an engine an admitted provider package serves is a connection like any other: it is checked by the fields, field rules and grants of its engine's record, a field its package does not declare is refused by name, save `connectionString` where its engine's record accepts a connection string and opens a local file, since the string then names that file, and it resolves and opens through its package.
 A type that is missing, empty or not text names no provider anywhere and still fails the whole file, as any invalid field does.
 So does text of any other shape, a connection URL put in `type` by mistake say, because the type of an unavailable entry is repeated as written wherever the entry is listed; the error names `connections.<n>.type` and never quotes the value.
 
