@@ -117,12 +117,13 @@ function send(response: ServerResponse, status: number, body: string, headers: R
 }
 
 /**
- * Starts a fake server on 127.0.0.1 answering each statement with `answer`: plain HTTP, or HTTPS presenting `tls`'s
- * certificate where it is given.
+ * Starts a fake server on `host` (127.0.0.1 unless stated) answering each statement with `answer`: plain HTTP, or HTTPS
+ * presenting `tls`'s certificate where it is given.
  */
 export async function startHranaServer(
   answer: Answer,
   tls?: { readonly cert: string; readonly key: string },
+  host = "127.0.0.1",
 ): Promise<HranaServer> {
   const received: Received[] = [];
   const state: { answer: Answer; version: HttpAnswer["http"]; hang: (sql: string) => boolean } = {
@@ -153,7 +154,7 @@ export async function startHranaServer(
     });
   };
   const server: Server = tls === undefined ? createServer(listener) : createTlsServer(tls, listener);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   const port = (server.address() as AddressInfo).port;
   return {
     port,

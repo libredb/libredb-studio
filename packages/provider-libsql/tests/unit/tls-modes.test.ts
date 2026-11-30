@@ -27,6 +27,7 @@ const TLS_MODES = ["require", "verify-system", "verify-ca", "verify-full"] as co
 const material = makeTlsMaterial();
 const probe = () => result([["1", null]], [[int(1)]]);
 let secure: HranaServer;
+let secure6: HranaServer;
 let plain: HranaServer;
 let dirs: string[] = [];
 const untrusted: RuntimeRun[] = [];
@@ -63,11 +64,31 @@ function cases(): DialCase[] {
       tls: "verify-full",
       tunnelFarEnd: { host: "db.example.test", port: 443 },
     },
+    // An IPv6 literal is checked against the certificate's IP SAN without its brackets, however the connection wrote
+    // it: a URL's authority, whose hostname keeps the brackets, a bracketed host field, a bare one, or a tunnel's far
+    // end.
+    {
+      name: "IPv6 literal in a URL",
+      connectionString: `libsql://[::1]:${secure6.port}`,
+      egress: "loopback",
+      tls: "verify-full",
+    },
+    { name: "bracketed IPv6 host", host: "[::1]", port: secure6.port, egress: "loopback", tls: "verify-full" },
+    { name: "bare IPv6 host", host: "::1", port: secure6.port, egress: "loopback", tls: "verify-full" },
+    {
+      name: "tunnel to a bracketed IPv6 far end",
+      host: "127.0.0.1",
+      port: secure.port,
+      egress: "loopback",
+      tls: "verify-full",
+      tunnelFarEnd: { host: "[::1]", port: 443 },
+    },
   ];
 }
 
 beforeAll(async () => {
   secure = await startHranaServer(probe, material.server);
+  secure6 = await startHranaServer(probe, material.server, "::1");
   plain = await startHranaServer(probe);
   const child = await bundleChild();
   const caDir = mkdtempSync(join(tmpdir(), "libsql-ca-"));
@@ -84,6 +105,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await secure.close();
+  await secure6.close();
   await plain.close();
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
@@ -143,6 +165,20 @@ describe("TLS verification per declared mode, on Bun and every listed Node", () 
       expect(refused?.message).toBe(
         `Failed to connect to libSQL: libSQL request failed: TLS connection to 127.0.0.1:${secure.port} failed (ERR_TLS_CERT_ALTNAME_INVALID)`,
       );
+    }
+  });
+
+  test("an IPv6 literal is checked against the certificate's IP SAN, bracketed or not", () => {
+    const named = [
+      "IPv6 literal in a URL",
+      "bracketed IPv6 host",
+      "bare IPv6 host",
+      "tunnel to a bracketed IPv6 far end",
+    ];
+    for (const { runtime, outcomes } of trusted) {
+      for (const name of named) {
+        expect({ runtime, name, outcome: outcomes[name] }).toEqual({ runtime, name, outcome: { ok: true } });
+      }
     }
   });
 });

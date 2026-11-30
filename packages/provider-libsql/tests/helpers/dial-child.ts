@@ -20,8 +20,10 @@ import { libsqlProviderImpl } from "../../src/provider";
 /** One open a case makes. */
 export interface DialCase {
   readonly name: string;
-  readonly host: string;
-  readonly port: number;
+  readonly host?: string;
+  readonly port?: number;
+  /** A typed `libsql://` URL, dialled in place of the host and port fields. */
+  readonly connectionString?: string;
   readonly egress: "loopback" | "pinned";
   readonly tls?: TlsSettings["mode"];
   readonly tunnelFarEnd?: { readonly host: string; readonly port: number };
@@ -60,7 +62,11 @@ async function run(one: DialCase): Promise<DialOutcome> {
     socketEgress: { lookup: one.egress === "loopback" ? loopback : pinned },
     engine: "libsql",
     connectionId: `dial-${one.name}`,
-    connection: { host: one.host, port: one.port },
+    connection: {
+      ...(one.host === undefined ? {} : { host: one.host }),
+      ...(one.port === undefined ? {} : { port: one.port }),
+      ...(one.connectionString === undefined ? {} : { connectionString: one.connectionString }),
+    },
     ...(one.tls === undefined ? {} : { tls: { mode: one.tls } }),
     ...(one.tunnelFarEnd === undefined ? {} : { tunnelFarEnd: one.tunnelFarEnd }),
     egress: { blocksPrivateHosts: false, source: "default" },

@@ -143,6 +143,15 @@ function describeConnectFailure(error: unknown): unknown {
   return new LibSQLConnectionError(`Failed to connect to libSQL: ${mapped.message}`);
 }
 
+/**
+ * The name a certificate is checked against, as the SDK's TLS material takes it: an IPv6 literal without the brackets a
+ * URL's authority or a host field may write it in (`URL.hostname` keeps them), so it is checked as the IP it is and
+ * not as a DNS name.
+ */
+function certificateIdentity(host: string): string {
+  return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+}
+
 /** The signal of one write probe: the open's own, or the probe's bound, whichever ends first. */
 function probeSignal(ctx: CallContext): AbortSignal {
   return AbortSignal.any([ctx.signal, AbortSignal.timeout(AGENT_PROOF_TIMEOUT_MS)]);
@@ -164,7 +173,7 @@ async function open(ctx: OpenContext): Promise<OpenAnswer<LibSQLSession>> {
       host: resolved.host,
       port: resolved.port,
       secure: resolved.secure,
-      identity: ctx.tunnelFarEnd?.host ?? resolved.host,
+      identity: certificateIdentity(ctx.tunnelFarEnd?.host ?? resolved.host),
       ...(resolved.user === undefined ? {} : { user: resolved.user }),
       ...(resolved.password === undefined ? {} : { password: resolved.password }),
       lookup: (host) => egress.lookup(host),
