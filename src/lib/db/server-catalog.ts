@@ -39,6 +39,10 @@
  *   text by reference and a package engine's picked from its admitted declaration by reference, null where it states
  *   none. The client catalog serves it to the browser only where the record's grant says a register row reviewed the
  *   grammar it declares (`clientCatalogOf` in src/lib/catalog/client-catalog-of.ts);
+ * - `paging`: that Studio writes the engine's bounded pages, its clause, its statement grammar and its unpaged endings
+ *   compiled, composed once (`composeHostPaging` in ./host-paging) where its declaration states `sqlText.paging`, a
+ *   register row reviewed the grammar it declares and its grants read its text as SQL, null otherwise and for every
+ *   legacy engine, whose provider's own prepare writes its pages;
  * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
  *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
  *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
@@ -171,6 +175,7 @@ import type {
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { EngineGrants } from "@/lib/db/claim-grants";
+import type { HostPaging } from "@/lib/db/host-paging";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { StatementReading } from "@/lib/sql/dangerous-query";
 import type { AdmittedProviderRecord } from "@/lib/provider-host/admission";
@@ -266,8 +271,8 @@ export interface EngineSource {
  * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
  * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
- * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements` and `testCautions`
- * (`packageOffers` in ./server-catalog-compose).
+ * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements`, `testCautions` and
+ * `unboundedPage` (`packageOffers` in ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
@@ -287,7 +292,11 @@ export interface EngineOffers {
    * request, a legacy catalog session.
    */
   readonly catalog: boolean;
-  /** An unbounded page (`options.unlimited`); the provider contract always pumps a bounded one. */
+  /**
+   * An unbounded page (`options.unlimited`), which Load All asks for: a page of `MAX_UNLIMITED_ROWS` a legacy provider's
+   * prepare writes, and for a package's engine the page Studio writes where its record states `paging` and its execute
+   * serves the editor's session; any other package engine's session is sent a bounded page.
+   */
   readonly unboundedPage: boolean;
   /** An SSH tunnel core opens for the connection. */
   readonly sshTunnel: boolean;
@@ -386,6 +395,18 @@ export interface EngineRecord {
    * it (`sqlTextOf` in ./sql-grammar), with the claims that loosen the gate counted only as `grants` grant them.
    */
   readonly sqlText: SqlTextEntry | null;
+  /**
+   * That Studio writes the engine's bounded pages (docs/providers/CONTRACT.md, clause S-25), composed once by
+   * `composeHostPaging` (./host-paging): the clause its declaration's `sqlText.paging` states, `statementGrammar` by
+   * reference and its unpaged endings compiled, where it states the member, a register row reviewed the grammar it
+   * declares and `grants` read its text as SQL; null otherwise, and null for every legacy record, whose provider's own
+   * prepare writes its pages. Every host reader of a page Studio writes reads this member: the editor's statement and
+   * script (src/lib/api/session-target.ts), the read-only execute (src/lib/api/read-only-execute.ts), the published
+   * library's session-backed provider's `prepareQuery` (src/lib/provider-host/session-backed-provider.ts),
+   * `recordCapabilities` (./client-capabilities), which offers result pagination where it holds, and the composer's
+   * unbounded page offer (`packageOffers` in ./server-catalog-compose). The browser is served none of it.
+   */
+  readonly paging: HostPaging | null;
   /**
    * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): for a legacy engine, its row of Studio's
    * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's

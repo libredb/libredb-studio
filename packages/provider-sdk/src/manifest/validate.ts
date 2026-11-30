@@ -81,6 +81,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "field-rule-duplicate",
   "field-rule-empty",
   "pattern-invalid",
+  "pattern-not-portable",
+  "pattern-end-escaped",
   "char-range-inverted",
   "host-reader-without-host",
   "scheme-without-paste",
@@ -474,16 +476,81 @@ function fieldRuleRefusals(connection: EngineDeclaration["connection"], at: stri
 }
 
 /**
- * The rule of an engine's trailing limit clauses the schema cannot state, at pointers under `at`: each clause's source
- * compiles with its flags. An engine whose `sqlText` is null states no clause, so none is refused.
+ * Whether `source` holds a group every runtime that compiles a clause pattern reads alike. Studio compiles an engine's
+ * trailing limit clauses and unpaged endings on the server, under Bun or Node.js, and the trailing limit clauses also in
+ * every browser Studio supports, and two forms are read by the first two and not by every one of the browsers: an
+ * inline modifier group, `(?i:` or `(?-i:`, and a named group, `(?<name>`, which the duplicate named group extends. The
+ * scan reads `source` left to right, skipping each escape (a backslash and the character after it) and each character
+ * class whole, so an escaped `\(` and a `(` inside `[...]` open no group, and refuses a `(?` followed by a modifier
+ * letter or a hyphen, or by a `<` that opens no lookbehind (`(?<=` and `(?<!`); every other group is admitted.
+ */
+function portablePattern(source: string): boolean {
+  let index = 0;
+  while (index < source.length) {
+    const character = source[index];
+    if (character === "\\") {
+      index += 2;
+    } else if (character === "[") {
+      index += 1;
+      while (index < source.length && source[index] !== "]") index += source[index] === "\\" ? 2 : 1;
+      index += 1;
+    } else if (character === "(" && source[index + 1] === "?") {
+      const opener = source[index + 2];
+      if (opener === "-" || (opener !== undefined && /[a-z]/i.test(opener))) return false;
+      if (opener === "<" && source[index + 3] !== "=" && source[index + 3] !== "!") return false;
+      index += 2;
+    } else {
+      index += 1;
+    }
+  }
+  return true;
+}
+
+/**
+ * The refusal of the clause pattern `source` with `flags` at `pointer`, or none: `pattern-not-portable` where it holds a
+ * group `portablePattern` refuses, read before and whatever any runtime compiles, and `pattern-invalid` where it does
+ * not compile with its flags.
+ */
+function clausePatternRefusal(source: string, flags: string, pointer: string): SchemaRefusal[] {
+  if (!portablePattern(source)) return [schemaRefusal("pattern-not-portable", pointer)];
+  return compiled(source, flags) === null ? [schemaRefusal("pattern-invalid", pointer)] : [];
+}
+
+/**
+ * Whether `source`'s closing `$` is escaped: an odd run of backslashes stands before it, so it matches a dollar sign
+ * and never anchors a statement's end, though the schema's rule that a source closes with `$` admits it.
+ */
+function endEscaped(source: string): boolean {
+  let backslashes = 0;
+  for (let index = source.length - 2; index >= 0 && source[index] === "\\"; index -= 1) backslashes += 1;
+  return backslashes % 2 === 1;
+}
+
+/**
+ * The refusal of the unpaged ending `source` with `flags` at `pointer`, or none: a clause pattern's refusal
+ * (`clausePatternRefusal`), and otherwise `pattern-end-escaped` where its closing `$` is escaped (`endEscaped`).
+ */
+function endingPatternRefusal(source: string, flags: string, pointer: string): SchemaRefusal[] {
+  const refusals = clausePatternRefusal(source, flags, pointer);
+  if (refusals.length > 0) return refusals;
+  return endEscaped(source) ? [schemaRefusal("pattern-end-escaped", pointer)] : [];
+}
+
+/**
+ * The rules of an engine's clause patterns the schema cannot state, at pointers under `at`: each trailing limit
+ * clause's source and each unpaged ending's source compiles with its flags and holds no group `portablePattern`
+ * refuses (`clausePatternRefusal`), and each unpaged ending's closing `$` is unescaped (`endingPatternRefusal`). An
+ * engine whose `sqlText` is null states no clause, so none is refused.
  */
 function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   if (engine.sqlText === null) return [];
-  return engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
-    compiled(source, flags) === null
-      ? [schemaRefusal("pattern-invalid", `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`)]
-      : [],
+  const clauses = engine.sqlText.grammar.trailingLimitClauses.flatMap(({ source, flags }, index) =>
+    clausePatternRefusal(source, flags, `${at}/sqlText/grammar/trailingLimitClauses/${index}/source`),
   );
+  const endings = (engine.sqlText.paging?.unpagedEndings ?? []).flatMap(({ source, flags }, index) =>
+    endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
+  );
+  return [...clauses, ...endings];
 }
 
 /**
@@ -1829,6 +1896,10 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The field rule at ${at} states no check: its required, format, character range and check are all null.`;
     case "pattern-invalid":
       return `The pattern at ${at} does not compile as a regular expression with its flags.`;
+    case "pattern-not-portable":
+      return `The pattern at ${at} holds an inline modifier group or a named group, which not every runtime that compiles it reads.`;
+    case "pattern-end-escaped":
+      return `The pattern at ${at} closes with an escaped $, which matches a dollar sign and never a statement's end.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
     case "host-reader-without-host":

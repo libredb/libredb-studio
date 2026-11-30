@@ -468,7 +468,7 @@ describe("the console target's run forms", () => {
     const env = envReader([], () => undefined);
     const entry = {
       opened: { form: "session", session, env },
-      engine: { grants: { ownWords } },
+      engine: { grants: { ownWords }, paging: null },
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;
@@ -481,12 +481,14 @@ describe("the console target's run forms", () => {
     const query = mock(async (_sql: string) => resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]));
     const provider = Object.assign(providerOf(), { prepareQuery: mock(limited), query });
     const target = providerConsoleTarget(provider);
-    const run = { options: { limit: 2, offset: 4 }, scrub, route: ROUTE };
+    const run = { statement: "SELECT n FROM t", options: { limit: 2, offset: 4 }, scrub, route: ROUTE };
 
     const form = target.statement(run);
     // A session of its own per statement, so one run's legacy result is never another's.
     expect(target.statement(run).session).not.toBe(form.session);
     expect(form.page).toEqual({ limit: 2, offset: 4 });
+    // The bridge writes its own bound, so the statement sent is the run's own.
+    expect(form.statement).toBe("SELECT n FROM t");
     expect(target.statement({ ...run, options: { unlimited: true } }).page).toEqual({ unlimited: true });
     expect(form.cancelSent()).toBe(false);
 
@@ -526,9 +528,16 @@ describe("the console target's run forms", () => {
       pageApplied: true,
     });
     const scrubbed = packageEntryOf(answer);
-    const form = scrubbed.target.statement({ options: { limit: 2, offset: 4 }, scrub, route: ROUTE });
+    const form = scrubbed.target.statement({
+      statement: "SELECT n, label FROM t",
+      options: { limit: 2, offset: 4 },
+      scrub,
+      route: ROUTE,
+    });
     expect(form.session).toBe(scrubbed.session);
     expect(form.page).toEqual({ limit: 3, offset: 4 });
+    // An engine whose record states no paging is sent the statement as written.
+    expect(form.statement).toBe("SELECT n, label FROM t");
     expect(form.cancelSent()).toBe(false);
 
     const record = await core.executeCall(
@@ -538,7 +547,12 @@ describe("the console target's run forms", () => {
       form.pumpLimits,
       hostPorts(ROUTE),
     );
-    const limits = scrubbed.target.statement({ options: { limit: 2 }, scrub, route: ROUTE });
+    const limits = scrubbed.target.statement({
+      statement: "SELECT n, label FROM t",
+      options: { limit: 2 },
+      scrub,
+      route: ROUTE,
+    });
     expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false })).toEqual({
       maxRows: 3,
       maxBytes: PAGE_MAX_BYTES,
@@ -563,7 +577,12 @@ describe("the console target's run forms", () => {
     const codeOnly = packageEntryOf(answer, "code-only");
     const warn = spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      const own = codeOnly.target.statement({ options: { limit: 2 }, scrub, route: ROUTE });
+      const own = codeOnly.target.statement({
+        statement: "SELECT n, label FROM t",
+        options: { limit: 2 },
+        scrub,
+        route: ROUTE,
+      });
       const ownRecord = await core.executeCall(
         own.session,
         { statement: "SELECT n, label FROM t", page: own.page },

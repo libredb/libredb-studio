@@ -360,7 +360,7 @@ describe("the sessions of a provider package's engine", () => {
         execute: (...args) => {
           hooks.calls.push({ name: "execute", args });
           running = cached.running;
-          return Promise.resolve({ results: [source()], warnings: [], executionTimeMs: 7, pageApplied: false });
+          return Promise.resolve({ results: [source()], warnings: [], executionTimeMs: 7, pageApplied: true });
         },
       });
       const queryId = randomUUID();
@@ -374,7 +374,8 @@ describe("the sessions of a provider package's engine", () => {
         columnTypes: { value: "text" },
         rowCount: 2,
         executionTime: 7,
-        // The probe row came back, so the page was bounded; a next page only where the package takes an offset.
+        // The probe row came back, so the page was bounded; a next page only where the package takes an offset, and
+        // here it says it applied the page.
         pagination: { limit: 2, offset: 0, hasMore: honoursOffset, totalReturned: 2, wasLimited: true },
       });
       // The package was asked for one row past the page under the run's id, with its declared environment.

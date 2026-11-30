@@ -330,9 +330,11 @@ export class OffsetUnsupportedError extends QueryError {
 }
 
 /**
- * Studio's refusal of a non-zero offset a legacy provider's `prepareQuery()` did not apply to a read-only statement,
- * raised by the legacy bridge's read-only statement session before the provider's read path is called, so the first
- * rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
+ * Studio's refusal of a non-zero offset it will not send: one a legacy provider's `prepareQuery()` did not apply to a
+ * read-only statement, raised by the legacy bridge's read-only statement session before the provider's read path is
+ * called; one a provider package's session does not honour, raised by the accessor; and one asked of a statement the
+ * host's page writer did not bound (`unwrittenOffsetRefusal` in ./host-paging), raised before the statement is sent. So
+ * the first rows are never answered as the page the offset names (docs/providers/CONTRACT.md, clause C-85). An
  * `OffsetUnsupportedError`, so a reader of an offset refusal sees it whoever raised it; its own class, so its error
  * record answers kind `studio-offset-refusal`, outcome `not-sent`, and MCP says it in Studio's words where it answers a
  * provider's behind a notice naming the provider. Its message is Studio's sentence and names no statement text. Its

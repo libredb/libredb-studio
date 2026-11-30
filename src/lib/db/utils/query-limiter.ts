@@ -622,7 +622,7 @@ export function assertRowBounds(limit: unknown, offset: unknown, type?: Database
 }
 
 /**
- * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has.
+ * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has, under the grammar of the engine `type` names.
  *
  * `limit` and `offset` must each be a row bound (`isRowBound`): any other value throws a `QueryError`
  * (`assertRowBounds`) before anything else is done. A caller holding a request's page options checks them first, as
@@ -635,11 +635,36 @@ export function applyQueryLimit(
   options: Partial<QueryLimitOptions> = {},
   type?: DatabaseType,
 ): LimitedQueryResult {
-  assertRowBounds(limit, offset, type);
-  const { forceLimit = false } = options;
   // Resolved once and passed down, so the type it came from stops here: no reader
   // below this line ever sees a database type id.
-  const grammar = resolveSqlGrammar(type);
+  return limitUnderGrammar(sql, limit, offset, resolveSqlGrammar(type), options, type);
+}
+
+/**
+ * What `applyQueryLimit` answers, written under `grammar` itself, for a reader holding an engine record's grammar: the
+ * host's page writer (src/lib/db/host-paging.ts). Its `QueryError` names no engine type.
+ */
+export function applyLimitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions> = {},
+): LimitedQueryResult {
+  return limitUnderGrammar(sql, limit, offset, grammar, options, undefined);
+}
+
+/** The body of `applyQueryLimit` and `applyLimitUnderGrammar`; `type` is read only to name a `QueryError`. */
+function limitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions>,
+  type: DatabaseType | undefined,
+): LimitedQueryResult {
+  assertRowBounds(limit, offset, type);
+  const { forceLimit = false } = options;
   const info = analyzeUnderGrammar(sql, grammar);
 
   // Not a SELECT: add no limit.
@@ -806,19 +831,29 @@ function pointsAt(message: string, token: string): boolean {
 }
 
 /**
+ * The note an engine error of `message` gets where it points into the bound Studio added to the user's statement
+ * `written`, sent as `sent` (`appendedBoundNote`), or undefined: when nothing was added, when `message` already holds
+ * the note, or when it is not a syntax error that points at one of the addition's words or numbers (`pointsAt`).
+ */
+export function appendedBoundNoteOf(message: string, written: string, sent: string): string | undefined {
+  const addition = addedText(written, sent);
+  if (addition === "") return undefined;
+  const note = appendedBoundNote(addition);
+  if (message.includes(note)) return undefined;
+  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
+  return tokens.some((token) => pointsAt(message, token)) ? note : undefined;
+}
+
+/**
  * Adds `appendedBoundNote` to an engine error that points into the bound Studio added to the user's statement, so a
  * syntax error "at position 35 unexpected '501'" or "near LIMIT" is not read as a fault in text the user never
  * wrote. The error is the same object, its class and category kept, with the note after its message, once. It is
- * left alone when nothing was added, when it is not an `Error`, or when its message is not a syntax error that
- * points at one of the addition's words or numbers (`pointsAt`).
+ * left alone when it is not an `Error`, and where `appendedBoundNoteOf` answers no note. A provider package's error
+ * is never written to: its note is `notePackageBound`'s (src/lib/api/package-errors.ts).
  */
 export function noteAppendedBound(error: unknown, written: string, sent: string): unknown {
   if (!(error instanceof Error)) return error;
-  const addition = addedText(written, sent);
-  if (addition === "") return error;
-  const note = appendedBoundNote(addition);
-  if (error.message.includes(note)) return error;
-  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
-  if (tokens.some((token) => pointsAt(error.message, token))) error.message = `${error.message} ${note}`;
+  const note = appendedBoundNoteOf(error.message, written, sent);
+  if (note !== undefined) error.message = `${error.message} ${note}`;
   return error;
 }

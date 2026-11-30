@@ -35,7 +35,7 @@ export function packageBodyRows(
   const { body } = packagePageBody(
     pageRecord(rows),
     columns,
-    { limit: rows.length, offset: 0, honoursOffset: false },
+    { limit: rows.length, offset: 0, holds: rows.length, nextPage: false },
     "code-only",
     { type: undefined, forms: [] },
     "/api/db/query",

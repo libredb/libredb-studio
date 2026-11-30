@@ -45,7 +45,11 @@
  * `getCapabilities` answers what `POST /api/db/provider-meta` answers for the record (`recordCapabilities` of its
  * declared model and calls), `getLabels` the record's declared labels, `engineUser` the engine user the open answered,
  * and `testConnectionWarnings` the cautions it answered (`packageCautions` in src/lib/api/test-connection.ts), read once
- * per open, so a refused list is logged once, as Test Connection logs it.
+ * per open, so a refused list is logged once, as Test Connection logs it. `prepareQuery` answers what the query route's
+ * page writer prepares: on an engine whose record states that Studio writes its pages (`EngineRecord.paging`), the
+ * host's writer (`prepareHostPage` in src/lib/db/host-paging.ts), so a host that prepares a page and sends its query
+ * runs the page it asked for, which `query` sends as written; on any other, the statement as written, `wasLimited`
+ * false, since the session is sent the page and applies it or not.
  *
  * An optional member of the published shape is present exactly where the session's declared calls offer its call:
  * `readObjectSource` where they offer `objects.source`, `scanKeysPage` `objects.keyScan`, `previewMaintenance`
@@ -118,6 +122,7 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { prepareHostPage } from "@/lib/db/host-paging";
 import { openEngineOnce } from "@/lib/db/factory";
 import { assertOpenable } from "@/lib/db/open-check";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
@@ -415,12 +420,10 @@ export async function sessionBackedProvider(
         return answer.cancelled;
       },
     }),
-    prepareQuery: (query, options = {}) => ({
-      query,
-      wasLimited: false,
-      limit: options.limit ?? DEFAULT_QUERY_LIMIT,
-      offset: options.offset ?? 0,
-    }),
+    prepareQuery: (query, options = {}) =>
+      engine.paging === null
+        ? { query, wasLimited: false, limit: options.limit ?? DEFAULT_QUERY_LIMIT, offset: options.offset ?? 0 }
+        : prepareHostPage(engine.paging, query, options),
     ...(engine.offers.readOnlyStatements && {
       queryReadOnly: async (statement, budget, mode) => {
         const current = entry();

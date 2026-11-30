@@ -14,7 +14,7 @@ import {
   type Warning,
 } from "@libredb/provider-sdk/calls";
 import { firstResultSet } from "@/lib/api/first-result-set";
-import { packageWarnings } from "@/lib/api/package-errors";
+import { notePackageBound, packageWarnings } from "@/lib/api/package-errors";
 import { packageRows } from "@/lib/api/package-rows";
 import type { ConsoleTarget } from "@/lib/api/session-target";
 import { pageOfProbe, pageOptionError } from "@/lib/api/page-probe";
@@ -569,12 +569,23 @@ async function endAfterRun(
   }
 }
 
-/** The page a run on a provider package's session asks for, and whether its session can be asked for the page after it. */
+/**
+ * The page a run on a provider package's session answers: its limit and offset as the answer's pagination names them,
+ * the most rows the page holds, and whether a page after it can be asked for.
+ */
 export interface PackagePage {
   readonly limit: number;
   readonly offset: number;
-  /** Whether the session honours `offset`, so a next page can be asked for. */
-  readonly honoursOffset: boolean;
+  /**
+   * The most rows the page holds: `limit` for a page the session was asked for or a bound Studio wrote, so a row past
+   * it is the probe row, and every row the host pumped for a statement Studio sent as written.
+   */
+  readonly holds: number;
+  /**
+   * Whether a page after this one can be asked for: a bound Studio wrote (`EngineRecord.paging`), or a page the session
+   * applied (`pageApplied`) on a session that honours `offset`; never a statement that runs the same at every offset.
+   */
+  readonly nextPage: boolean;
 }
 
 /**
@@ -617,11 +628,11 @@ export function packagePageBody(
     const fields = columns.map((column) => column.name);
     const pumped = record.page.rows;
     // The probe row is the proof that a next page exists (#1440), and a page the host cut by bytes ends before the
-    // rows ran out; either is a next page only where the session takes an offset.
-    const probed = pumped.length > page.limit;
+    // rows ran out; either is a next page only where one can be asked for (#816).
+    const probed = pumped.length > page.holds;
     const byteCut = record.page.end === "byte-limit";
-    const hasMore = page.honoursOffset && (probed || byteCut);
-    const rows = rowsWithNonFiniteWords(packageRows(fields, pumped.slice(0, page.limit)));
+    const hasMore = page.nextPage && (probed || byteCut);
+    const rows = rowsWithNonFiniteWords(packageRows(fields, pumped.slice(0, page.holds)));
     const typed = columns.filter((column) => typeof column.type === "string");
     const warnings = packageWarningsByGrant(record.warnings, ownWords, scrub, route);
     return {
@@ -661,7 +672,8 @@ export function packagePageBody(
  * @throws {QueryCancelledError} When the caller left.
  * @throws {StudioTimeoutRefusal} When the deadline ended the run.
  * @throws {FacetNotOfferedError} Not-sent, for bound params a package's session does not honour.
- * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset a package's session does not honour.
+ * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset a package's session does not honour, or one asked of a
+ *   statement Studio did not write a page into on an engine whose record states `paging`.
  */
 export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun): Promise<EditorQueryAnswer> {
   const core = hostCore();
@@ -672,7 +684,7 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
   const scope = checkConsoleFacet(form.session.calls, "endScope").length === 0 ? newQueryCallScope() : undefined;
   const end = () => endRunScope(core, form.session, scope, run, target.env, target.socketEgress);
   const request: ExecuteRequest = {
-    statement: run.statement,
+    statement: form.statement,
     page: form.page,
     ...(run.params === undefined ? {} : { params: [...run.params] }),
     ...(run.queryId === undefined ? {} : { runId: run.queryId }),
@@ -691,7 +703,9 @@ export async function runEditorQuery(target: ConsoleTarget, run: EditorQueryRun)
       );
     } catch (error) {
       await end();
-      throw error;
+      // An error that names the bound Studio wrote says so, rather than pointing into text the user never wrote; a
+      // statement sent as written gets no note, and the package's own error object is never written to.
+      throw notePackageBound(error, run.statement, form.statement);
     }
     const openTransaction = await endAfterRun(record, end, run.route);
     if (record.kind === "refused") throw refusalError(record, views.view);

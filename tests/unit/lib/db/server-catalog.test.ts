@@ -7,7 +7,7 @@
  * Every package here is built in memory (tests/helpers/package-catalog.ts): no file is written and nothing is imported,
  * so each case installs a catalog of its own and forgets it after.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -74,6 +74,7 @@ import {
   type RefusedForCatalog,
 } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import { logger } from "@/lib/logger";
 import { assertDatabaseType, isDatabaseType, typeIdRefusal, typeIdRow } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { catalogConflictRefusal } from "@/lib/provider-host/provider-refusals";
@@ -110,6 +111,7 @@ import {
   withLegacyProviderOffers,
   withLoosestClaims,
   withDeclaredRelative,
+  withHostPaging,
   withStatementLanguageData,
   withUrlForm,
 } from "../../../helpers/package-catalog";
@@ -132,6 +134,7 @@ const RECORD_KEYS = [
   "id",
   "maintenance",
   "offers",
+  "paging",
   "presentation",
   "relatives",
   "source",
@@ -2456,6 +2459,153 @@ describe("a package engine's register row", () => {
     expect(statedRecord.statementGrammar).not.toBeNull();
     expect(statedRecord.grants.reviewedGrammar).toBe(true);
     expect(statedRecord.grants.decidesAlone).toBe(true);
+  });
+
+  test("a package engine's host paging is its declared clause and endings under the grammar its register row reviewed, and null under any other", () => {
+    const ending = { source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" } as const;
+    const recordOf = (admitted: AdmittedForCatalog, register: ReturnType<typeof registerOf>, id: string) => {
+      installServerCatalog(composeServerCatalog([admitted], [], register));
+      const record = servedRecord(id);
+      forgetServerCatalog();
+      return record;
+    };
+    const manifest = admittedManifest("acmepaged", withHostPaging([ending]));
+    const paged = admittedFor("acme-paged", manifest);
+    const declared = grammarSha256((manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar);
+
+    // A row reviewed the grammar it declares, and its text is SQL: the clause, the record's grammar and its endings.
+    const reviewed = recordOf(
+      paged,
+      registerOf(packageRow(paged, "acmepaged", { grammarSha256: declared })),
+      "acmepaged",
+    );
+    expect(reviewed.paging?.clause).toBe("limit-offset");
+    expect(reviewed.paging?.grammar).toBe(reviewed.statementGrammar as NonNullable<EngineRecord["statementGrammar"]>);
+    expect(reviewed.paging?.unpagedEndings.map(({ source, flags }) => ({ source, flags }))).toEqual([ending]);
+    expect(Object.isFrozen(reviewed.paging)).toBe(true);
+    expect(Object.isFrozen(reviewed.paging?.unpagedEndings)).toBe(true);
+    // No row, or a row that reviewed another grammar: no host paging.
+    expect(recordOf(paged, STUDIO_GRANT_REGISTER, "acmepaged").paging).toBeNull();
+    const other = grammarSha256({ planted: randomUUID() });
+    expect(
+      recordOf(paged, registerOf(packageRow(paged, "acmepaged", { grammarSha256: other })), "acmepaged").paging,
+    ).toBeNull();
+
+    // A reviewed grammar whose text Studio grants is not SQL: no host paging.
+    const notSqlManifest = admittedManifest("acmepagednotsql", (engine) => {
+      withHostPaging([ending])(engine);
+      engine.sqlText.readsSqlText = false;
+      withStatementLanguageData(engine);
+    });
+    const notSql = admittedFor("acme-paged-not-sql", notSqlManifest);
+    const notSqlRecord = recordOf(
+      notSql,
+      registerOf(
+        packageRow(notSql, "acmepagednotsql", {
+          readsSqlText: false,
+          grammarSha256: grammarSha256(
+            (notSqlManifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar,
+          ),
+          languageSha256: declaredLanguageSha256(notSqlManifest),
+        }),
+      ),
+      "acmepagednotsql",
+    );
+    expect(notSqlRecord.grants).toMatchObject({ reviewedGrammar: true, readsSqlText: false });
+    expect(notSqlRecord.paging).toBeNull();
+
+    // An engine that declares none, under a reviewed grammar: none.
+    const unpagedManifest = admittedManifest("acmeunpaged");
+    const unpaged = admittedFor("acme-unpaged", unpagedManifest);
+    const unpagedGrammar = grammarSha256(
+      (unpagedManifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar,
+    );
+    expect(
+      recordOf(
+        unpaged,
+        registerOf(packageRow(unpaged, "acmeunpaged", { grammarSha256: unpagedGrammar })),
+        "acmeunpaged",
+      ).paging,
+    ).toBeNull();
+    // Every legacy record states none: its provider's own prepare pages it.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).paging]).toEqual([id, null]);
+  });
+
+  test("a package engine that states paging under a grammar no register row reviewed is logged once when its record is composed, and a reviewed one is not", () => {
+    const ending = { source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" } as const;
+    const manifest = admittedManifest("acmepagedlog", withHostPaging([ending]));
+    const paged = admittedFor("acme-paged-log", manifest);
+    const declared = grammarSha256((manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar);
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const unreviewed = composeServerCatalog([paged], [], STUDIO_GRANT_REGISTER);
+      expect(unreviewed.engines.get("acmepagedlog")?.paging).toBeNull();
+      const lines = warn.mock.calls.filter(([line]) => String(line).includes("sqlText.paging"));
+      expect(lines).toEqual([
+        [
+          "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse",
+          { route: "server-catalog", package: `${paged.name} ${paged.version}`, engine: "acmepagedlog" },
+        ],
+      ]);
+      // No package text: no ending, no grammar.
+      expect(JSON.stringify(lines)).not.toContain("KEEP");
+
+      warn.mockClear();
+      composeServerCatalog([paged], [], registerOf(packageRow(paged, "acmepagedlog", { grammarSha256: declared })));
+      expect(warn.mock.calls.filter(([line]) => String(line).includes("sqlText.paging"))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("a host-paged engine whose execute serves the editor offers the unbounded page", () => {
+    const packageOf = (name: string, id: string, paged: boolean, sessions?: readonly string[]) => {
+      const raw = rawManifest(id);
+      if (paged) withHostPaging()(raw.engines[0] as EditableEngine);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: ["readOnly"],
+        ...(sessions === undefined ? {} : { sessions: [...sessions] }),
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${name} is refused: ${JSON.stringify(verdict.refusals)}`);
+      return admittedFor(name, verdict.manifest);
+    };
+    const admitted = [
+      packageOf("acme-ub-paged", "acmeubpaged", true),
+      packageOf("acme-ub-unreviewed", "acmeubunreviewed", true),
+      packageOf("acme-ub-ro", "acmeubro", true, ["readOnly"]),
+      packageOf("acme-ub-unpaged", "acmeubunpaged", false),
+    ];
+    const reviewedRow = (pkg: AdmittedForCatalog, id: string) =>
+      packageRow(pkg, id, {
+        grammarSha256: grammarSha256((pkg.manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar),
+      });
+    installServerCatalog(
+      composeServerCatalog(
+        admitted,
+        [],
+        registerOf(
+          reviewedRow(admitted[0] as AdmittedForCatalog, "acmeubpaged"),
+          reviewedRow(admitted[2] as AdmittedForCatalog, "acmeubro"),
+          reviewedRow(admitted[3] as AdmittedForCatalog, "acmeubunpaged"),
+        ),
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.unboundedPage;
+    expect(["acmeubpaged", "acmeubunreviewed", "acmeubro", "acmeubunpaged"].map(offered)).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
+    // The member is the only offer host paging changes, and each record's offers are frozen.
+    expect({ ...servedRecord("acmeubpaged").offers, unboundedPage: false }).toEqual(
+      servedRecord("acmeubunpaged").offers,
+    );
+    expect(servedRecord("acmeubunreviewed").offers).toBe(servedRecord("acmeubunpaged").offers);
+    expect(Object.isFrozen(servedRecord("acmeubpaged").offers)).toBe(true);
+    // Every legacy record offers it: its provider's own prepare writes the page of Load All.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
   test("a register row for another version or digest of the same package grants nothing", () => {

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   analyzeQuery,
   appendedBoundNote,
+  applyLimitUnderGrammar,
   applyQueryLimit,
   hasQueryLimit,
   noteAppendedBound,
@@ -2649,4 +2650,51 @@ describe("the trailing-clause strip stays linear in the statement's length", () 
     }
     expect(long / short).toBeLessThan(24);
   }, 30_000);
+});
+
+describe("the limiter under a grammar it is handed", () => {
+  /** What a limiter call answers, or the class and message of what it throws. */
+  function answerOf(limit: () => unknown): unknown {
+    try {
+      return limit();
+    } catch (error) {
+      return { threw: (error as Error).constructor.name, message: (error as Error).message };
+    }
+  }
+
+  const STATEMENTS = [
+    "SELECT * FROM t",
+    "select a from t; -- note",
+    "WITH x AS (SELECT 1) SELECT * FROM x",
+    "SELECT * FROM t LIMIT 50",
+    "SELECT * FROM t /* c */ ;",
+    "SELECT * FROM t WHERE name = 'O\\'Brien';",
+    "SELECT * FROM t # trailing",
+    "INSERT INTO t VALUES (1)",
+    "SELECT * FROM t ALLOW FILTERING",
+    "SELECT * FROM t AS OF NOW()",
+  ];
+  const BOUNDS: readonly [number, number][] = [
+    [500, 0],
+    [100, 200],
+    [-1, 0],
+    [10, 1.5],
+  ];
+
+  test("the limiter writes the same bound under a grammar it is handed as under the type that resolves to it", () => {
+    const types = Object.keys(SQL_GRAMMAR) as DatabaseType[];
+    expect(types.length).toBeGreaterThan(0);
+    for (const type of types) {
+      const grammar = resolveSqlGrammar(type);
+      for (const statement of STATEMENTS) {
+        for (const [limit, offset] of BOUNDS) {
+          for (const options of [{}, { forceLimit: true }]) {
+            expect(answerOf(() => applyLimitUnderGrammar(statement, limit, offset, grammar, options))).toEqual(
+              answerOf(() => applyQueryLimit(statement, limit, offset, options, type)),
+            );
+          }
+        }
+      }
+    }
+  });
 });

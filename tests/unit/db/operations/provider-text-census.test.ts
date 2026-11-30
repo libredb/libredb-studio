@@ -372,9 +372,10 @@ describe("who wrote a refusal", () => {
     expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
 
-  test("only the legacy bridge's read-only paging and the accessor's refusal of a package session's offset construct a StudioOffsetRefusal, and no provider module does", () => {
+  test("only the legacy bridge's read-only paging, the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does", () => {
     expect(constructed("StudioOffsetRefusal", (file) => file.provider)).toEqual([]);
     expect(constructed("StudioOffsetRefusal", () => true).sort()).toEqual([
+      `${join("src", "lib", "db", "host-paging.ts")}: unwrittenOffsetRefusal`,
       `${providerHost("access.ts")}: notOfferedError`,
       `${LEGACY_BRIDGE}: pagedReadOnlyStatement`,
     ]);

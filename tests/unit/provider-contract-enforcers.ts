@@ -1838,6 +1838,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a trailing limit clause whose flags are not i or iu is refused as value-not-allowed",
         "a trailing limit clause that does not compile is refused as pattern-invalid",
         "an engine declaration's trailing limit clauses are held to the rules the schema cannot state, at pointers into it",
+        "a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here",
       ],
       "tests/unit/sql/spark-grammar.test.ts": [
         "a trailing OFFSET follows the row bound, and LIMIT before OFFSET reads as bounded",
@@ -2143,6 +2144,26 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/editorLanguageFacts", "/$defs/queryLanguage", "/$defs/monacoLanguageId", "/$defs/editorAccent"],
+  },
+  "S-25": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's paging is optional and one of the forms the host writes",
+        "an unpaged ending is held to the rules the schema cannot state, at its pointer",
+        "an unpaged ending whose closing $ is escaped is refused as pattern-end-escaped, and one closing on an escaped backslash is admitted",
+        "a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's host paging is its declared clause and endings under the grammar its register row reviewed, and null under any other",
+        "a host-paged engine whose execute serves the editor offers the unbounded page",
+      ],
+      "tests/unit/db/host-paging.test.ts": [
+        "the host's page writer bounds a SELECT under the engine's grammar and leaves every other statement as written",
+        "a statement whose end matches an unpaged ending is left as written, its words inside a literal or before a comment read as the engine's grammar reads them",
+        "an engine's host paging holds only where a register row reviewed its grammar and Studio reads its text as SQL",
+      ],
+    },
+    schema: ["/$defs/sqlText/properties/paging", "/$defs/hostPaging", "/$defs/statementEndPattern"],
   },
   "C-1": {
     tests: {
@@ -3334,12 +3355,33 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "Studio's refusal of an offset is Studio's, and a provider's OffsetUnsupportedError is not",
       ],
       "tests/unit/db/operations/provider-text-census.test.ts": [
-        "only the legacy bridge's read-only paging and the accessor's refusal of a package session's offset construct a StudioOffsetRefusal, and no provider module does",
+        "only the legacy bridge's read-only paging, the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does",
       ],
       "tests/unit/lib/api/read-only-execute.test.ts": [
         "a paged read-only execute sends its page through one host core execute call and answers whether the provider applied it",
         "a paged read-only execute whose offset the provider's prepare did not apply is refused as Studio's own refusal before the read-only path is called",
         "a paged read-only execute on a provider package's session sends the caller's page, and an offset the session does not honour is refused before the call",
+        "a host-paged package's bounded page is a statement Studio wrote, and an offset on a statement it did not write is refused before the call",
+        "a host-paged package's bounded page of a text of more than one statement that leads with SELECT is sent as written, its page not applied, and refused a non-zero offset",
+        "an every-row call is sent as written",
+      ],
+      "tests/unit/lib/api/package-paging.test.ts": [
+        "the host writes a declared SQL engine's page and offers the next one only for a bound it wrote",
+        "a statement the host did not rewrite is never offered a next page",
+        "a non-zero offset on a statement the host did not rewrite is refused before anything is sent",
+        "a text of more than one statement that leads with SELECT is sent as written, with no bound and no next page, and refused a non-zero offset",
+        "a session-paged package is offered a next page only for a page its session says it applied",
+      ],
+      "tests/api/db/query-package-engine.test.ts": [
+        "Load More on a host-paged package engine sends the next page as a statement Studio wrote, and the session is sent no offset",
+        "Load All on a host-paged package engine is one page of 100,000 rows",
+      ],
+      "tests/unit/lib/api/editor-transaction.test.ts": [
+        "a statement inside a host-paged package's transaction is sent as the statement Studio wrote, and an offset on one it did not write is refused not-sent",
+      ],
+      "tests/unit/lib/api/editor-script.test.ts": [
+        "a host-paged package's last unit is sent with its last read bounded by Studio, every other unit as written",
+        "a host-paged package's last unit inside a transaction is bounded by Studio where it holds one read",
       ],
       "tests/integration/mcp/run-read-query.test.ts": [
         "run_read_query's page, one row past max_rows from the offset, is applied by the read-only statement session through the host core, never by MCP",

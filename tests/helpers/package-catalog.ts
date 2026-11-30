@@ -149,6 +149,22 @@ export function admittedManifest(
   return deepFrozen(verdict.manifest);
 }
 
+/** An unpaged ending as a case declares it: a pattern's source and flags. */
+export interface PlantedEnding {
+  readonly source: string;
+  readonly flags: "i" | "iu";
+}
+
+/**
+ * An engine edit that states `sqlText.paging` (docs/providers/CONTRACT.md, clause S-25): Studio writes the engine's pages
+ * with its one clause, and leaves unpaged a statement whose end matches one of `endings`, none where left out.
+ */
+export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlText.paging = { clause: "limit-offset", unpagedEndings: endings.map((ending) => ({ ...ending })) };
+  };
+}
+
 /** A digest of a package's files in the lock's form, `sha256:` and 64 hex characters, generated at run time. */
 export function generatedDigest(): string {
   return `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;

@@ -641,6 +641,7 @@ A formatter language is one of the sql-formatter languages Studio's own engines 
 
 A trailing limit clause is a pattern of a `source`, of 1 to 512 characters, which opens with `\s+` and closes with `\s*$`, and its `flags`, `i` or `iu`, compiled as JavaScript's `RegExp` reads them.
 Studio places the row bound before the run of such clauses at a statement's end, stripping them in the order declared, and reads a bound followed by such a run as the statement's own.
+A clause pattern holds no inline modifier group and no named group.
 
 ### S-6 (informative): How a host runs a clause pattern
 
@@ -755,6 +756,12 @@ Two engines that name one editor language state the same accent and console, and
 ### S-24 (informative): What stays Studio's browser code
 
 A language's Monaco registration, completion source and formatter, and a console dialect's grammar and routes, stay Studio's browser code keyed by the language's Monaco id, so an engine's editor language is one Studio's editor already has.
+
+### S-25 (normative): An engine may state that Studio writes its pages
+
+An engine states, in `sqlText.paging`, the clause Studio writes a bounded page with and the statement ends it leaves unpaged, each end a pattern as S-5 bounds a clause pattern, closing with an unescaped `$`.
+Where a register row reviews the grammar the engine declares (S-8) and Studio reads its text as SQL, Studio writes each bounded page into a SELECT under that grammar; an engine that states none applies its own page (C-85).
+An engine that states paging under a grammar no register row reviews is still sent bounded pages, and applies or refuses each as C-85 states.
 
 ## Calls
 
@@ -1137,10 +1144,10 @@ A read-only execute is console execute sent with `readOnly`, a request field a p
 A provider answers within the budget or refuses and never truncates, an estimating plan held to the bytes alone, applies its page as C-85 states, and, on an engine that bills every read, refuses every statement, since the billed-read allowance stays with the host and no request carries it.
 A read-only statement session, opened under a policy with both `readOnly` and `sendsStatements`, takes only read-only executes and is the only session that takes one, which the host holds with `checkReadOnlyRequest` before the call, refusing `request-read-only-not-opened` or `request-read-only-missing` at `/readOnly`.
 
-### C-85 (normative): A read-only execute's page, and MCP's offset paging on the host
+### C-85 (normative): A read-only execute's page, MCP's offset paging on the host, and a page Studio writes
 
-A session sent a bounded page, a limit and an offset, applies it before it sends anything and answers `pageApplied` true, or sends a statement that does not apply it and answers `pageApplied` false.
-A non-zero offset it does not apply it refuses as `offset-unsupported` before it sends anything, and never answers the first rows as the page the offset names.
+A session sent a bounded page, a limit and an offset, applies it before it sends anything and answers `pageApplied` true, or sends a statement that does not apply it and answers `pageApplied` false; a non-zero offset it does not apply it refuses as `offset-unsupported` before it sends anything, and never answers the first rows as the page the offset names.
+Where Studio writes an engine's page (S-25), its session is sent each statement as an every-row call, on a read-only statement session the page `{ limit: maxRows + 1, offset: 0 }` of its budget's `maxRows`, and never a non-zero offset, and sends it as it receives it: Studio writes a bounded page into a text of one SELECT, sends every other text, one of more than one statement among them, and every every-row call as written, offers a next page only for a bound it wrote, and refuses a non-zero offset on a statement it did not rewrite before it sends anything.
 No kit checks a native provider's half yet (C-8).
 
 ### C-87 (normative): The loader reads only a package entry's default record

@@ -273,8 +273,9 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * gate and any open. The fields are a plan (`explain`), whose statement is built by the connected provider's strategy,
  * keyed by a legacy plan format; a key-space `database`, read from a legacy provider's declarations; a server-level
  * `catalog`, a legacy catalog session, in `assertCatalogOffered`'s sentence; and an unbounded page
- * (`options.unlimited`), since the provider contract always pumps a bounded one (docs/providers/CONTRACT.md, clause
- * C-16). Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
+ * (`options.unlimited`), a page of `MAX_UNLIMITED_ROWS` a legacy provider's prepare writes, or Studio writes where the
+ * record states `paging` (docs/providers/CONTRACT.md, clause S-25), since a session that writes its own page is sent a
+ * bounded one (clause C-16). Each refusal is `FacetNotOfferedError` of facet `console`, its operation `editorStatement` or the field's name,
  * outcome not-sent. The query, multi-query and transaction routes read it after every malformed field's 400: the
  * caller reads `explain` and `database`, and a `catalog` is read here first where the record does not offer catalogs,
  * so a malformed one answers its 400 before any field is refused; where the record offers them it is not read here,

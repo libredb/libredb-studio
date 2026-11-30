@@ -33,6 +33,9 @@ import {
   plantedCapabilitiesCatalog,
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
+import { composedCapabilities } from "../../helpers/generator-engine";
+import { withHostPaging } from "../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 /** Every shipped engine's capabilities as its provider declares them before it connects. */
 const CENSUS = await readCensusCapabilities();
@@ -42,9 +45,10 @@ const CENSUS_CALLS = await readCensusSessionCalls();
 
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, written not
- * offered, or left out.
+ * offered, left out, or true exactly where the record states the paging Studio writes (`paging`) and left out
+ * otherwise.
  */
-type Source = "record" | "model" | "calls" | "written" | "absent";
+type Source = "record" | "model" | "calls" | "written" | "absent" | "paging";
 
 interface Classification {
   readonly source: Source;
@@ -63,6 +67,8 @@ const written = (reason: string, perConnection = false): Classification => ({
   reason,
 });
 const absent = (reason: string, perConnection = false): Classification => ({ source: "absent", perConnection, reason });
+/** A member true exactly where the record states the paging Studio writes, and left out otherwise. */
+const paging = (reason: string): Classification => ({ source: "paging", perConnection: false, reason });
 
 /** The model reading every model member is composed by. */
 const MODEL_READING = "the declared object model, written where it states other than its absence reads as";
@@ -103,7 +109,9 @@ const CLASSIFICATION = {
   supportsInlineRowEdit: absent("absence offers no inline edit"),
   inlineEditRefusedColumns: absent("absence refuses no column, and no inline edit is offered"),
   supportsTestDataGeneration: absent("absence offers no test data"),
-  supportsResultPagination: absent("absence offers no Load More"),
+  supportsResultPagination: paging(
+    "true exactly where the record states the paging Studio writes, absent otherwise: a legacy record states none, since its provider's own prepare pages it and provider-meta answers it from that provider",
+  ),
   blocksServerWhileRunning: absent("absence claims no blocking; answered per connection", true),
   implicitCommitStatements: absent("absence names none beyond the universal three"),
   implicitCommitExceptions: absent("absence names none"),
@@ -261,18 +269,22 @@ describe("record capabilities", () => {
     ]);
     expect(perConnection.filter(([, { source }]) => source === "record" || source === "model")).toEqual([]);
     // Every answer, legacy and planted, holds each member as its classification says.
-    const answers: [string, ProviderCapabilities][] = [
-      ...legacyEngines().map(([id, engine, caps, sessionCalls]): [string, ProviderCapabilities] => [
+    const paged = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const answers: [string, ProviderCapabilities, EngineRecord][] = [
+      ...legacyEngines().map(([id, engine, caps, sessionCalls]): [string, ProviderCapabilities, EngineRecord] => [
         id,
         recordCapabilities(engine, declaredObjectModel(caps), sessionCalls),
+        engine,
       ]),
-      ...plantedEngines().map(([id, engine, declared, sessionCalls]): [string, ProviderCapabilities] => [
+      ...plantedEngines().map(([id, engine, declared, sessionCalls]): [string, ProviderCapabilities, EngineRecord] => [
         id,
         recordCapabilities(engine, declared, sessionCalls),
+        engine,
       ]),
+      [paged.id, composedCapabilities(paged), paged],
     ];
     const misplaced: string[] = [];
-    for (const [id, answer] of answers) {
+    for (const [id, answer, engine] of answers) {
       for (const [member, { source }] of CLASSIFIED) {
         if (source === "written") {
           if (!Bun.deepEquals(answer[member], NOT_OFFERED[member as keyof typeof NOT_OFFERED], true)) {
@@ -280,6 +292,9 @@ describe("record capabilities", () => {
           }
         } else if (source === "absent" && Object.hasOwn(answer, member)) {
           misplaced.push(`${id}: ${member}`);
+        } else if (source === "paging") {
+          const held = engine.paging === null ? !Object.hasOwn(answer, member) : answer[member] === true;
+          if (!held) misplaced.push(`${id}: ${member}`);
         } else if (source === "calls") {
           // A boolean written on every answer, but the tree offer, which is false where written and only there.
           const value = answer[member];
@@ -411,6 +426,29 @@ describe("record capabilities", () => {
         STATEMENTS.filter((statement) => shouldRefreshSchema(statement, answer.schemaRefreshPattern)),
       ]).toEqual([id, []]);
     }
+  });
+
+  test("a package record offers Load More exactly where it states the paging Studio writes, and every legacy record leaves it to its provider", () => {
+    const paged = plantedSqlEngine({ edit: withHostPaging() });
+    const unreviewed = plantedSqlEngine({ edit: withHostPaging(), reviewed: false });
+    const unpaged = plantedSqlEngine();
+
+    expect(paged.record.paging).not.toBeNull();
+    expect(paged.capabilities.supportsResultPagination).toBe(true);
+    // The member is the only one host paging adds: every other member is the unpaged engine's.
+    expect(paged.capabilities).toStrictEqual({ ...unpaged.capabilities, supportsResultPagination: true });
+    for (const planted of [unreviewed, unpaged]) {
+      expect(planted.record.paging).toBeNull();
+      expect(Object.hasOwn(planted.capabilities, "supportsResultPagination")).toBe(false);
+    }
+    // A legacy record states none: provider-meta answers its provider's own, which pages by its own prepare.
+    for (const [id, engine, , sessionCalls] of legacyEngines()) {
+      const composed = recordCapabilities(engine, null, sessionCalls);
+      expect([id, Object.hasOwn(composed, "supportsResultPagination")]).toEqual([id, false]);
+    }
+    // Vacuity: provider-meta's legacy answer holds the member on both sides of its value.
+    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination === true)).toBe(true);
+    expect(Object.values(CENSUS).some((caps) => caps.supportsResultPagination !== true)).toBe(true);
   });
 
   test("a package engine whose declared model states no object kinds gets capabilities with no objectKinds member, its absence reading as no kinds", () => {

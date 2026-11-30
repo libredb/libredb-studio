@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "3a48727dd58cc1a37f3b01136541075834780b8979a9d3683c3a90e93f47e00d";
+export const MANIFEST_SCHEMA_SHA256 = "9c1de64cce50a6e285db5b2878554ad933c0eb0b4ca056c9880086499cdffb41";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1182,7 +1182,7 @@ export type HistoryMask = {
 /** A long command-line option: two hyphens, a lower-case letter, then up to 62 lower-case letters, digits or hyphens. */
 export type CredentialFlag = string;
 
-/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, and how completion quotes and reads qualified names. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
+/** The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text. */
 export type SqlText = {
   /** Whether the engine's statement text is SQL. False is a claim that loosens the confirmation gate, which the gate and the query event log count only where Studio grants it, from the engine's register row for the grammar the row reviewed, and every other reader reads it as declared. */
   readonly readsSqlText: boolean;
@@ -1190,6 +1190,7 @@ export type SqlText = {
   readonly redaction: StatementRedaction;
   readonly updateTarget: UpdateTargetWords;
   readonly completion: CompletionReaders;
+  readonly paging?: HostPaging;
 } | null;
 
 /** The engine's SQL grammar facts, one member per fact of the SDK's SqlGrammar, whose doc comments give each fact's rationale. A fact the SqlGrammar type may leave out is written at the reading its absence has, so a form the engine does not have is false or an empty list. */
@@ -1265,10 +1266,25 @@ export type ProcedureBodies = "none" | "trigger-body" | "pl-sql";
 /** What one request to the engine carries. statement: one statement. batch: everything between two separator lines, sent whole. */
 export type ScriptUnit = "statement" | "batch";
 
-/** A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \s*$, so it matches only at the end. */
+/** A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \s*$, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. */
 export interface ClausePattern {
   readonly source: string;
   /** i, so the clause's words match in any case, or iu. */
+  readonly flags: "i" | "iu";
+}
+
+/** That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does. Absent where the engine states none. */
+export interface HostPaging {
+  /** The clause Studio writes a bounded page with: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0, written before the statement's trailing limit clauses. */
+  readonly clause: "limit-offset";
+  /** The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Empty where the engine has none. */
+  readonly unpagedEndings: readonly StatementEndPattern[];
+}
+
+/** A pattern matching a statement's end: its source and flags as JavaScript's RegExp reads them, which must compile. The source closes with an unescaped $, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. */
+export interface StatementEndPattern {
+  readonly source: string;
+  /** i, so the ending's words match in any case, or iu. */
   readonly flags: "i" | "iu";
 }
 
