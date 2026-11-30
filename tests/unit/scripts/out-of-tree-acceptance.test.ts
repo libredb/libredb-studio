@@ -30,6 +30,7 @@ import { parse as parseYaml } from "yaml";
 import { compileManifestValidator } from "@libredb/provider-sdk/manifest";
 import {
   type Answer,
+  agentRunLineLogged,
   agentRunLineProblems,
   artifactProblems,
   buildNeedles,
@@ -80,6 +81,7 @@ import {
   unavailableProblems,
   unconfirmedProblems,
   unknownToolProblems,
+  untilOutputHolds,
   bundleProblems,
   wordsOf,
 } from "../../../scripts/out-of-tree-acceptance";
@@ -1818,6 +1820,46 @@ describe("the out-of-tree acceptance's agent and MCP legs", () => {
     ]);
     expect(endpointRequestProblems([{ ...scripted, stream: false }], 1)).toEqual(["request 1 was not streamed"]);
     expect(endpointRequestProblems([], 1)).toEqual(["the model endpoint was asked 0 requests for 1 scripted answer"]);
+  });
+
+  test("step 7 reads the server's output until the run's succeeded line arrives, which the drive logs after it records the ending, and fails with the same sentence when the bound passes first", async () => {
+    const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const boot = `${SAMPLES.admittedLine}\n`;
+    expect(agentRunLineLogged(`${boot}${SAMPLES.agentRunLine}\n`, LEG.runId)).toBe(true);
+    expect(agentRunLineLogged(boot, LEG.runId)).toBe(false);
+    expect(agentRunLineLogged(SAMPLES.agentRunLine.replaceAll(LEG.runId, `${LEG.runId}0`), LEG.runId)).toBe(false);
+
+    // The record already ended, the line arrives on the stream 150 ms later: the wait answers once it is there.
+    let output = boot;
+    const arrival = setTimeout(() => {
+      output += `${SAMPLES.agentRunLine}\n`;
+    }, 150);
+    const started = Date.now();
+    const logged = await untilOutputHolds(
+      () => output,
+      (text) => agentRunLineLogged(text, LEG.runId),
+      CHILD_TIMEOUTS_MS.agentRunLine,
+      pause,
+    );
+    clearTimeout(arrival);
+    expect(logged).toBe(true);
+    expect(Date.now() - started).toBeLessThan(CHILD_TIMEOUTS_MS.agentRunLine);
+    expect(agentRunLineProblems(output, LEG.runId)).toEqual([]);
+
+    // A line that never arrives: the wait answers false once its bound passed, and the assertion fails by name.
+    const quiet = Date.now();
+    expect(
+      await untilOutputHolds(
+        () => boot,
+        (text) => agentRunLineLogged(text, LEG.runId),
+        200,
+        pause,
+      ),
+    ).toBe(false);
+    expect(Date.now() - quiet).toBeGreaterThanOrEqual(200);
+    expect(agentRunLineProblems(boot, LEG.runId)).toEqual([
+      `the server logged no line for run ${LEG.runId} with status=succeeded`,
+    ]);
   });
 
   test("the MCP leg lists the fixture's connection and its tool refuses it by grant", () => {
