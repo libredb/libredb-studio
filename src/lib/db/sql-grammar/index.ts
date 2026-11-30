@@ -15,7 +15,8 @@
  * has left out (clause S-4), so a reader that reads an absent fact through `=== undefined` reads it as it always has,
  * and each trailing limit clause is compiled once, here. A declaration's grammar facts, its update target words and its
  * completion readers' names are therefore edited in its file under src/lib/db/engine-declarations and regenerated with
- * `bun run engines:generate`.
+ * `bun run engines:generate`. The browser reads an engine's row from its catalog entry with `sqlTextOf`, never by its
+ * type.
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
@@ -146,11 +147,7 @@ export function grammarFromFacts(facts: SqlTextEntry["grammar"]): SqlGrammar {
  * @throws {Error} Naming the engine and the name, for a function name `functions` holds none for at its slot, a name it
  * holds only at another slot included.
  */
-export function composeSqlGrammar(
-  id: BundledEngineId,
-  entry: SqlTextEntry,
-  functions: SqlGrammarFunctions,
-): SqlGrammarSpec {
+export function composeSqlGrammar(id: string, entry: SqlTextEntry, functions: SqlGrammarFunctions): SqlGrammarSpec {
   const { updateTarget, completion } = entry;
   return Object.freeze({
     grammar: grammarFromFacts(entry.grammar),
@@ -215,4 +212,47 @@ export const FORMATTER_LANGUAGES: readonly string[] = Object.freeze(
 export function sqlGrammarFor(type: string | undefined): SqlGrammarSpec {
   if (type === undefined) return NO_CONNECTION_SQL_GRAMMAR;
   return typeIdRow(SQL_GRAMMAR, type);
+}
+
+/**
+ * What `sqlTextOf` reads of an engine: its id and the declared SQL text its catalog entry serves, null where it serves
+ * none. A served engine of the browser's catalog (`ClientEngine`, src/lib/catalog/client-catalog.ts) is one. Declared
+ * here rather than read from that module, so this module loads no catalog store.
+ */
+export interface SqlTextEngine {
+  readonly id: string;
+  readonly sqlText: { readonly declared: SqlTextEntry } | null;
+}
+
+/**
+ * Each entry's composed grammar row, keyed by the frozen declared SQL text object its catalog entry serves and then by
+ * the engine's id, so an engine's row is composed once per entry, and a later catalog serving other facts for the same
+ * id never reads a row composed from earlier facts.
+ */
+const COMPOSED_SQL_TEXT = new WeakMap<object, Map<string, SqlGrammarSpec>>();
+
+/**
+ * `engine`'s grammar row, the one every browser reader of its statement text reads: Studio's no-connection row for
+ * undefined; null where its catalog entry serves no SQL text, which is every engine whose register row reviewed no
+ * grammar and every engine that states none (docs/providers/CONTRACT.md, clause C-116); and otherwise the row
+ * `composeSqlGrammar` composes from the entry's declared SQL text under its id and Studio's grammar function table,
+ * once per entry. A browser reader handed null reads the text with no grammar: it declines what it would read the text
+ * for, by name where the reader has a surface to say so on, and never reads the text under another grammar. A bundled
+ * engine's entry composes to its row of `SQL_GRAMMAR`, since the browser's catalog is the canonical text parsed back
+ * and a fact's absent reading is compared whatever its member order (`atAbsentReading`).
+ *
+ * @throws {Error} `composeSqlGrammar`'s sentence naming the engine and the name, for a completion reader Studio holds
+ * no function for under the engine's id: a host defect, since admission refuses a package's engine that names one.
+ */
+export function sqlTextOf(engine: SqlTextEngine | undefined): SqlGrammarSpec | null {
+  if (engine === undefined) return NO_CONNECTION_SQL_GRAMMAR;
+  if (engine.sqlText === null) return null;
+  const entry = engine.sqlText.declared;
+  const composed = COMPOSED_SQL_TEXT.get(entry) ?? new Map<string, SqlGrammarSpec>();
+  const known = composed.get(engine.id);
+  if (known !== undefined) return known;
+  const row = composeSqlGrammar(engine.id, entry, SQL_GRAMMAR_FUNCTIONS);
+  composed.set(engine.id, row);
+  COMPOSED_SQL_TEXT.set(entry, composed);
+  return row;
 }

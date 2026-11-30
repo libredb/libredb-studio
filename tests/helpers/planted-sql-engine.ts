@@ -1,0 +1,66 @@
+/**
+ * One planted SQL package engine beside the bundled ones, as the server composes its record and the browser reads its
+ * catalog entry: its manifest the SDK's minimal manifest changed by `edit`, and, where `reviewed`, a register row that
+ * names the digest of the grammar it then declares, so its entry serves its declared SQL text
+ * (docs/providers/CONTRACT.md, clause C-116). The browser's copy of the catalog is the composed catalog's canonical text
+ * parsed back, as `fetch` hands the page the body of GET /api/engines, and `capabilities` is what provider-meta answers
+ * for the engine (`composedCapabilities`).
+ *
+ * The engine's id, its package's name and version and its digest are generated at run time; no engine id, driver or
+ * dialect name of Studio's is written here.
+ */
+import { randomUUID } from "node:crypto";
+import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
+import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { grammarSha256 } from "@/lib/db/grammar-digest";
+import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import type { ProviderCapabilities } from "@/lib/db/types";
+import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
+import { agentRailOfRecords } from "./bundled-agent-registry";
+import { composedCapabilities, plantedEngineId } from "./generator-engine";
+import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
+
+/** How the planted engine is built: whether a register row reviews its grammar, and how its manifest's engine differs. */
+export interface PlantedSqlEngineOptions {
+  readonly reviewed?: boolean;
+  readonly edit?: (engine: EditableEngine) => void;
+}
+
+/** The planted engine: the server's catalog and record of it, the browser's catalog and entry, and its capabilities. */
+export interface PlantedSqlEngine {
+  readonly server: ServerCatalog;
+  readonly catalog: ClientCatalog;
+  readonly record: EngineRecord;
+  readonly engine: ClientEngine;
+  readonly capabilities: ProviderCapabilities;
+}
+
+/** The planted SQL package engine `options` describe, beside the bundled engines. */
+export function plantedSqlEngine({ reviewed = true, edit }: PlantedSqlEngineOptions = {}): PlantedSqlEngine {
+  const id = plantedEngineId();
+  const manifest = admittedManifest(id, edit);
+  const pkg = admittedFor(`acme-sql-${randomUUID()}`, manifest, {
+    version: `1.0.0-m${randomUUID().replaceAll("-", "")}`,
+    digest: generatedDigest(),
+  });
+  const sqlText = manifest.engines[0]?.sqlText;
+  const rows: RegisterRow[] = [];
+  if (reviewed) {
+    if (sqlText === null || sqlText === undefined) throw new Error("a reviewed planted engine must state SQL text");
+    rows.push(packageRow(pkg, id, { grammarSha256: grammarSha256(sqlText.grammar) }));
+  }
+  const server = composeServerCatalog([pkg], [], parseGrantRegister(rows, LEGACY_ENGINE_IDS));
+  const catalog: ClientCatalog = JSON.parse(
+    canonicalJsonText(
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
+      "planted SQL engine catalog",
+    ),
+  );
+  const record = server.engines.get(id);
+  const engine = catalog.engines.find((candidate) => candidate.id === id);
+  if (record === undefined || engine === undefined) throw new Error(`the planted catalog serves no ${id}`);
+  return { server, catalog, record, engine, capabilities: composedCapabilities(record) };
+}
