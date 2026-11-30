@@ -15,10 +15,10 @@
  * 1. The shared module's own table - what converts, and every shape that must stay
  *    text. The providers keep their own tables too, through their own surfaces; this
  *    one measures the rule itself.
- * 2. ONE table run through BOTH providers' public surfaces. A behaviour table cannot
- *    catch a copy - a correct copy passes it - but it does catch a provider that
- *    imports the module and then ignores it, and it is the only assertion that both
- *    providers still answer the same question after the extraction.
+ * 2. ONE table run through the SQLite driver's public surface. A behaviour table
+ *    cannot catch a copy - a correct copy passes it - but it does catch a provider
+ *    that imports the module and then ignores it. Every other provider that reads the
+ *    rule runs the same two tables through its own surface in its own suite.
  * 3. A source guard, which is the part that scales. It parses every file under
  *    `src/lib/db/providers/` and fails the moment the 64-bit bind vocabulary appears
  *    anywhere but the shared module. That is what a third driver added next year runs
@@ -33,26 +33,23 @@
  * reads `2n ** 63n` and `2n ** 53n`, which is the one rewrite anyone reaches for first
  * and was measured passing before it was added. It cannot see a bound assembled some
  * third way - read from a constant elsewhere, computed at run time, spelled in a string
- * and parsed. The pair of import assertions below is the cheap complement for the two
- * known consumers: they must read the rule from the module, so inlining a replacement is
- * red even when the replacement is spelled freshly. A driver that does not exist yet is
+ * and parsed. The import assertion below is the cheap complement for a known consumer:
+ * it must read the rule from the module, so inlining a replacement is red even when the
+ * replacement is spelled freshly; each other consumer's suite holds its own. A driver that does not exist yet is
  * covered by the source guard alone, which is why the source guard is worth the digits
  * and the powers both.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import ts from "typescript";
-import { LibSQLHranaTransport } from "@/lib/db/providers/sql/libsql/hrana-transport";
 import { normalizeSQLiteBigInt, toSQLiteBindValue } from "@/lib/db/providers/sql/sqlite-driver";
 import { fitsJavaScriptNumber, isSQLiteInt64Digits } from "@/lib/db/providers/sql/sqlite-int64";
-import type { DatabaseConnection, DatabaseType } from "@/lib/db/types";
 import { platformTimeoutMs } from "../../helpers/platform-timeout";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 
 // ============================================================================
 // The shapes, once
 //
-// Every row is measured against the shared module AND against both providers below,
+// Every row is measured against the shared module AND against the SQLite driver below,
 // so the table is written here and nowhere else in this file.
 // ============================================================================
 
@@ -165,96 +162,19 @@ describe("fitsJavaScriptNumber()", () => {
 });
 
 // ============================================================================
-// 2. One table, both providers, through their own surfaces
+// 2. One table, through the SQLite driver's own surface
 //
 // The SQLite driver's surface is `toSQLiteBindValue`, which answers a real `bigint`
-// because that is what bun:sqlite and node:sqlite bind. The libSQL transport's
-// surface is a request on the wire, which carries `{ type: "integer" }` because Hrana
-// has no integers of its own. Different answers to the same question, which is why
-// the question - and only the question - is the shared thing.
+// because that is what bun:sqlite and node:sqlite bind.
 // ============================================================================
 
-const LIBSQL: DatabaseType = "libsql" as unknown as DatabaseType;
-const originalFetch = globalThis.fetch;
-let sent: string[] = [];
-
-/** The `args` of the statement in the nth request, as Hrana encoded them. */
-function sentArgs(index = 0): Record<string, unknown>[] {
-  const body = JSON.parse(sent[index] ?? "{}") as {
-    requests?: { stmt?: { args?: Record<string, unknown>[] } }[];
-  };
-  return body.requests?.[0]?.stmt?.args ?? [];
-}
-
-/** One parameter bound through the real transport, and the wire value it produced. */
-async function boundThroughHrana(value: string): Promise<Record<string, unknown> | undefined> {
-  const connection: DatabaseConnection = {
-    id: "libsql-int64",
-    name: "libSQL invariant probe",
-    type: LIBSQL,
-    host: "127.0.0.1",
-    port: 18081,
-    createdAt: new Date("2026-09-19T00:00:00.000Z"),
-  };
-  await new LibSQLHranaTransport(connection, ALLOWS_PRIVATE_HOSTS).execute("UPDATE t SET a = 1 WHERE id = ?", {
-    params: [value],
-  });
-  return sentArgs(sent.length - 1)[0];
-}
-
-beforeEach(() => {
-  sent = [];
-  globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
-    sent.push(String(init?.body));
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          baton: null,
-          base_url: null,
-          results: [
-            {
-              type: "ok",
-              response: {
-                type: "execute",
-                result: {
-                  cols: [],
-                  rows: [],
-                  affected_row_count: 1,
-                  last_insert_rowid: null,
-                  rows_read: 0,
-                  rows_written: 1,
-                  query_duration_ms: 0.01,
-                },
-              },
-            },
-            { type: "ok", response: { type: "close" } },
-          ],
-        }),
-        { status: 200, headers: { "content-type": "application/json" } },
-      ),
-    );
-  }) as unknown as typeof fetch;
-});
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-});
-
-describe("both SQLite providers accept back exactly what they hand out", () => {
+describe("the SQLite driver accepts back exactly what it hands out", () => {
   test.each(CONVERTED)("%s (%s) binds as an integer on the SQLite driver", (_label, digits) => {
     expect(toSQLiteBindValue(digits)).toBe(BigInt(digits));
   });
 
-  test.each(CONVERTED)("%s (%s) binds as an integer on the libSQL transport", async (_label, digits) => {
-    expect(await boundThroughHrana(digits)).toEqual({ type: "integer", value: digits });
-  });
-
   test.each(STAYS_TEXT)("%s (%j) stays text on the SQLite driver", (_label, value) => {
     expect(toSQLiteBindValue(value)).toBe(value);
-  });
-
-  test.each(STAYS_TEXT)("%s (%j) stays text on the libSQL transport", async (_label, value) => {
-    expect(await boundThroughHrana(value)).toEqual({ type: "text", value });
   });
 });
 
@@ -488,7 +408,6 @@ describe("SQLite's 64-bit bind boundary is stated once", () => {
   test("the guard walks the whole provider tree, not a list", () => {
     expect(sources).toContain(HOME_FILE);
     expect(sources).toContain("sql/sqlite-driver.ts");
-    expect(sources).toContain("sql/libsql/hrana-transport.ts");
     // Every provider family, so a copy in a non-SQL provider is caught too.
     expect(sources.length).toBeGreaterThan(20);
   });
@@ -516,10 +435,10 @@ describe("SQLite's 64-bit bind boundary is stated once", () => {
   );
 
   // The guard reads numbers, so a copy spelled `2n ** 63n - 1n` would slip past it.
-  // These two assertions close the likeliest version of that: the providers that must
-  // obey the rule have to read it from the module, so replacing the call with anything
-  // at all is red.
-  test.each(["sql/sqlite-driver.ts", "sql/libsql/hrana-transport.ts"])("%s reads the rule from the module", (file) => {
+  // This assertion closes the likeliest version of that: the provider that must obey
+  // the rule has to read it from the module, so replacing the call with anything at
+  // all is red.
+  test.each(["sql/sqlite-driver.ts"])("%s reads the rule from the module", (file) => {
     // The import and the call, not the whole file: a `toContain` over 20 KB of source
     // prints 20 KB on failure, and nobody reads that far to find one missing import.
     expect(importsThePredicate(readProviderSource(file))).toEqual({ local: "isSQLiteInt64Digits", called: true });

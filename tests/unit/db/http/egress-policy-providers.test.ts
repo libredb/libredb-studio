@@ -8,8 +8,6 @@ import { DruidProvider } from "@/lib/db/providers/sql/druid";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import { TrinoProvider } from "@/lib/db/providers/sql/trino";
 import { DatabendProvider } from "@/lib/db/providers/sql/databend";
-import { LibSQLProvider } from "@/lib/db/providers/sql/libsql";
-import { LibSQLHranaTransport } from "@/lib/db/providers/sql/libsql/hrana-transport";
 import { CouchbaseProvider } from "@/lib/db/providers/document/couchbase";
 import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus";
 import { InfluxDB3Provider, InfluxDBProvider } from "@/lib/db/providers/timeseries/influxdb/index";
@@ -37,7 +35,6 @@ const handedDecision = [
   ["Elasticsearch", "elasticsearch", ElasticsearchProvider],
   ["OpenSearch", "opensearch", OpenSearchProvider],
   ["Trino", "trino", TrinoProvider],
-  ["libSQL", "libsql", LibSQLProvider],
   ["Couchbase", "couchbase", CouchbaseProvider],
   ["Prometheus", "prometheus", PrometheusProvider],
 ] as const;
@@ -209,21 +206,6 @@ for (const [name, type, Provider] of providers) {
     });
   }
 }
-
-test("libSQL version discovery also reports a DNS policy refusal", async () => {
-  const transport = new LibSQLHranaTransport(
-    {
-      id: "blocked-version",
-      name: "Blocked version",
-      type: "libsql",
-      host: "localhost",
-      port: 1,
-      createdAt: new Date(),
-    },
-    BLOCKS_PRIVATE_HOSTS,
-  );
-  await expect(transport.serverVersion()).rejects.toThrow(DatabaseConfigError);
-});
 
 // S3 builds its origin (slice 2b-3a) and its byte transport (slice 2b-4) with the decision it was handed, so it is handed
 // a blocking one while the variable is unset, and the refusal at the name localhost is the byte transport's lookup.
