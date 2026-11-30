@@ -480,6 +480,7 @@ const testConnectionCore = join("src", "lib", "api", "test-connection.ts");
 const routeEvents = join("src", "lib", "query-events", "route-events.ts");
 const childHandlers = join("vscode-extension", "src", "backend", "handlers.ts");
 const factory = join("src", "lib", "db", "factory.ts");
+const sessionBacked = join("src", "lib", "provider-host", "session-backed-provider.ts");
 
 /** Every crossing of provider text on the covered paths, and the core function each calls: one row per call. */
 const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: string])[] = [
@@ -590,6 +591,20 @@ const CROSSINGS: readonly (readonly [file: string, declaration: string, callee: 
   [childHandlers, "describeObject", "scrubObjectDetail"],
   [childHandlers, "toResponseError", "withheldProviderError"],
   [childHandlers, "toResponseError", "withWithheldText"],
+  // The published library's session-backed provider answers each sentence a package writes in an answer as the route of
+  // that call answers it, under the record's grant of its words, each through core's scrub of the connection.
+  [sessionBacked, "countObjects", "scrubKindCounts"],
+  [sessionBacked, "describeObject", "scrubObjectDetail"],
+  [sessionBacked, "describeObjects", "scrubObjectDetail"],
+  [sessionBacked, "describeObjects", "providerSentence"],
+  [sessionBacked, "readObjectSource", "scrubSourceDocument"],
+  [sessionBacked, "scanKeysPage", "scrubKeyScanPage"],
+  [sessionBacked, "getMonitoringData", "scrubMonitoringData"],
+  [sessionBacked, "getOverview", "providerSentence"],
+  [sessionBacked, "getPerformanceMetrics", "providerSentence"],
+  [sessionBacked, "runMaintenance", "scrubMaintenanceResult"],
+  [sessionBacked, "previewMaintenance", "scrubMaintenancePreview"],
+  [sessionBacked, "testConnectionWarnings", "scrubProviderWarnings"],
   [factory, "releaseTunnelOfUnopenedProvider", "withholdProviderError"],
   [factory, "withOneShotTunnel", "providerTextScrub"],
   [factory, "withEngineOneShotTunnel", "withholdProviderError"],

@@ -121,9 +121,9 @@ const AGENT_RUNTIME =
 const LIBRARY_ENTRY_POINT =
   "the published library's entry point of the same name calls it for the connection an embedder hands it, after the library's admission of its bundled providers, with no Studio session, listing or review; nothing in the app imports it";
 
-/** The published library's session opener: it opens the metadata session of a connection an embedder hands it. */
-const LIBRARY_SESSION_OPENER =
-  "the published library's openSession opens the metadata session of the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
+/** The published library's session-backed provider: it opens the one session of a connection an embedder hands it. */
+const LIBRARY_SESSION_BACKED_PROVIDER =
+  "the published library's session-backed provider opens the connection an embedder hands it, after the library's admission, with no Studio session, listing or review; nothing in the app imports it";
 
 /** Every file that imports a gated function, under that function, with the reason it may. */
 const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -277,7 +277,6 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   getOrCreateMetadataSession: {
     "src/lib/api/editor-provider.ts":
       "metadataTreeTarget, metadataMonitoringTarget and metadataMaintenanceOpening open for the connection their caller hands them, and every caller reached it through a reviewed path first: handleObjectRequest, a route listed under metadataMonitoringTarget, and the maintenance route helper listed under metadataMaintenanceOpening here",
-    "src/lib/provider-host/library-sessions.ts": LIBRARY_SESSION_OPENER,
   },
   getOrCreateReadOnlyStatementSession: {
     "src/lib/api/editor-provider.ts":
@@ -301,6 +300,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   openEngineOnce: {
     "src/lib/api/test-connection.ts":
       "testConnection opens the connection its caller hands it, and its one caller in src, POST /api/db/test-connection, resolved it through resolveServedConnection first",
+    "src/lib/provider-host/session-backed-provider.ts": LIBRARY_SESSION_BACKED_PROVIDER,
   },
   withOneShotTunnel: {
     "src/lib/provider-host/library-admission.ts": LIBRARY_ENTRY_POINT,
@@ -412,7 +412,7 @@ const HIDDEN_FORMS_ALLOWED: Readonly<Record<string, readonly Allowance[]>> = {
       origin: "src/lib/provider-host/library-admission.ts",
       form: "re-export",
       reason:
-        "the npm package surface re-exports the library's entry points, the factory's own behind the library's admission, for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
+        "the npm package surface re-exports the library's entry points behind the library's admission, the factory's own or the session-backed provider, for embedders, who build providers for connections of their own with no Studio session, listing or review; nothing in the app imports it",
     },
   ],
   "src/exports/index.ts": [

@@ -19,19 +19,20 @@
  *   it unfinished and is thrown on, as the server's boot does. The first call's promise answers every later call, a
  *   rejection included.
  * - `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` are the provider factory's own
- *   (src/lib/db/factory.ts). Each first reserves the directory against connection paths, as the server reserves its
+ *   (src/lib/db/factory.ts), but `createDatabaseProvider` for a package's engine, which answers the session-backed
+ *   provider (./session-backed-provider). Each first reserves the directory against connection paths, as the server reserves its
  *   providers directories (`reserveBundledProvidersDirectory` in ./providers-dir), since no variable names it; the
  *   explicit admission reserves nothing, since it opens no connection. Each is called after the admission when no
  *   catalog is installed and the connection's type names no engine the bundled records serve, or `LIBREDB_ENABLED_PROVIDERS` names an id they serve no engine of,
  *   since only the catalog the admission installs knows a package's engine. Any other open of a bundled engine never
  *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
  *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
- *   is known only to that catalog), never mid-admission. After the admission a package's engine is served, and the
- *   factory answers its open with `PackageEngineUnsupportedError`: the factory builds no provider for a package's
- *   engine, and a host opens its session with `openSession` instead.
- *
- * The library's session opener, `openSession` (./library-sessions), is a fourth open the instance guards: it runs the
- * same guard (`admitFor`) before it opens a session of any served engine, a package's included.
+ *   is known only to that catalog), never mid-admission. After the admission a package's engine is served:
+ *   `createDatabaseProvider` reads the engine's record (`servedEngineRecord`) and answers a record that offers a legacy
+ *   provider the factory's own provider, and a package's record the session-backed provider, an object of the same
+ *   published shape over a session of its own; `withOneShotTunnel` serves any record; and `getOrCreateProvider`, the
+ *   factory's cache, answers a package's engine with `PackageEngineUnsupportedError`, since the factory caches no
+ *   provider for it.
  *
  * This module's own `admitBundledProviders`, `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel`,
  * which the providers entry exports (src/exports/providers.ts), are those of the instance over
@@ -56,6 +57,8 @@ import {
   beginServerCatalogBoot,
   endServerCatalogBootUnfinished,
   installServerCatalog,
+  offersLegacyProvider,
+  servedEngineRecord,
   serverCatalogInstalled,
   serverEngine,
 } from "@/lib/db/server-catalog";
@@ -72,6 +75,7 @@ import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "./boot";
 import { libraryProvidersDirectory } from "./library-providers-directory.cjs";
 import type { LockRefusal } from "./provider-refusals";
 import { reserveBundledProvidersDirectory } from "./providers-dir";
+import { sessionBackedProvider } from "./session-backed-provider";
 
 /** The bundled providers directory's lock, refused as a whole: the library's build wrote it, so the install is broken. */
 export class LibraryProvidersLockError extends Error {
@@ -103,8 +107,8 @@ export interface LibraryAdmissionSummary {
 export interface LibraryAdmission {
   readonly admitBundledProviders: () => Promise<LibraryAdmissionSummary>;
   /**
-   * The guard every open of the providers entry runs first, `openSession` (./library-sessions) included: it reserves
-   * the directory, then admits or waits as the module's docblock states for an open of `type`.
+   * The guard every open of the providers entry runs first: it reserves the directory, then admits or waits as the
+   * module's docblock states for an open of `type`.
    */
   readonly admitFor: (type: unknown) => Promise<void>;
   readonly createDatabaseProvider: (
@@ -181,10 +185,16 @@ export function libraryAdmission(directory: string): LibraryAdmission {
     createDatabaseProvider: async (
       connection: DatabaseConnection,
       options?: ProviderOptions,
-      execution?: ProviderExecutionContext,
+      execution: ProviderExecutionContext = {},
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
-      return await factoryCreateDatabaseProvider(connection, options, execution);
+      // The engine's record first, as the factory reads it: a type that names no engine, or an unavailable one, is
+      // refused by name. A record that offers a legacy provider is the factory's own; a package's is session-backed.
+      const engine = servedEngineRecord(connection.type);
+      if (offersLegacyProvider(engine, connection)) {
+        return await factoryCreateDatabaseProvider(connection, options, execution);
+      }
+      return await sessionBackedProvider(connection, engine, execution);
     },
     getOrCreateProvider: async (
       connection: DatabaseConnection,
@@ -205,11 +215,8 @@ export function libraryAdmission(directory: string): LibraryAdmission {
   });
 }
 
-/**
- * The published library's admission over its bundled providers directory, the one the providers entry exports and the
- * library's session opener guards its opens with (./library-sessions).
- */
-export const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
+/** The published library's admission over its bundled providers directory, the one the providers entry exports. */
+const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
 
 /**
  * Admits the published library's bundled providers directory once and answers what it admitted and refused; the first
@@ -219,7 +226,10 @@ export const LIBRARY_ADMISSION = libraryAdmission(libraryProvidersDirectory);
  */
 export const admitBundledProviders = LIBRARY_ADMISSION.admitBundledProviders;
 
-/** The provider factory's `createDatabaseProvider`, after the library's admission when the type asks for it. */
+/**
+ * The provider factory's `createDatabaseProvider` for a legacy engine and the session-backed provider for a package's
+ * engine, after the library's admission when the type asks for it.
+ */
 export const createDatabaseProvider = LIBRARY_ADMISSION.createDatabaseProvider;
 
 /** The provider factory's `getOrCreateProvider`, after the library's admission when the type asks for it. */

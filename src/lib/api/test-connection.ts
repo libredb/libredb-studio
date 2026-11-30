@@ -94,9 +94,11 @@ async function testConnectionCautions(
  * clause C-120): none where it answered none; each named caution's declared sentence with its counts (`cautionText`),
  * in the order the open named them; and, for a list the host core refused at open, the package's defect logged once
  * naming each rule (`logPackageDefect`) and Studio's caution that a check did not finish in its place, as for a
- * legacy provider's test-only checks that rejected. The caller passes them through core's scrub as every caution.
+ * legacy provider's test-only checks that rejected. The caller passes them through core's scrub as every caution. The
+ * published library's session-backed provider answers its `testConnectionWarnings` with them too
+ * (src/lib/provider-host/session-backed-provider.ts).
  */
-function packageCautions(opened: OpenedPackageSession, scrub: ProviderTextScrub, route: string): QueryWarning[] {
+export function packageCautions(opened: OpenedPackageSession, scrub: ProviderTextScrub, route: string): QueryWarning[] {
   const checked = opened.cautions;
   if (checked === undefined) return [];
   if (checked.kind === "named") return checked.named.map((named) => ({ message: cautionText(named) }));

@@ -3,7 +3,9 @@
  * `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` admit the library's bundled providers
  * directory once, through the server's own boot admission and composition, before they open an engine the bundled
  * records do not serve, and `admitBundledProviders` admits it on an explicit call; an open of a bundled engine never
- * admits, so a host that opens only bundled engines imports no package (the loader's registry stays empty).
+ * admits, so a host that opens only bundled engines imports no package (the loader's registry stays empty). A legacy
+ * engine's `createDatabaseProvider` answers the factory's own provider and a package engine's the session-backed one
+ * (src/lib/provider-host/session-backed-provider.ts), and `getOrCreateProvider` refuses a package engine by name.
  *
  * This file runs under Bun, in one process: the loader's registry keeps every package the process admitted and the
  * server catalog's slot is the process's, so each case reads the state the case before it left, in order. The package
@@ -15,6 +17,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { admitted } from "@libredb/provider-loader";
 import { DatabaseConfigError, PackageEngineUnsupportedError, UnknownProviderError } from "@/lib/db/errors";
+import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { clearProviderCache } from "@/lib/db/factory";
 import {
@@ -105,14 +108,11 @@ describe("the published library's admission", () => {
     expect(serverCatalogInstalled()).toBe(true);
     expect(serverEngine("acmeopened").kind).toBe("served");
 
-    // The package's engine is served now, and every factory entry point answers its precise refusal.
-    for (const open of [
-      () => library.createDatabaseProvider(connection("acmeopened")),
-      () => library.getOrCreateProvider(connection("acmeopened")),
-      () => library.withOneShotTunnel(connection("acmeopened"), async () => "ran"),
-    ]) {
-      expect(await rejection(open)).toBeInstanceOf(PackageEngineUnsupportedError);
-    }
+    // The package's engine is served now: its provider is the session-backed one, built and not connected, and its
+    // tunnel scope runs.
+    const opened = await library.createDatabaseProvider(connection("acmeopened"));
+    expect([opened.type, opened.isConnected()]).toEqual(["acmeopened" as never, false]);
+    expect(await library.withOneShotTunnel(connection("acmeopened"), async () => "ran")).toBe("ran");
     // An explicit call admits nothing more and answers the same summary.
     expect(await library.admitBundledProviders()).toEqual(summary);
     expect(Object.isFrozen(await library.admitBundledProviders())).toBe(true);
@@ -155,14 +155,14 @@ describe("the published library's admission", () => {
     writeLock(providers, [lockEntryOf(providers, fixture)]);
     const library = libraryAdmission(providers);
     // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
-    // the admission it races, and the package's open answers the factory's refusal of a package engine.
+    // the admission it races, and the package's open answers its session-backed provider.
     const [raced, duckdb] = await withEnabledProviders("duckdb,acmeraced", () =>
       Promise.allSettled([
         library.createDatabaseProvider(connection("acmeraced")),
         library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
       ]),
     );
-    expect(raced.status === "rejected" && raced.reason).toBeInstanceOf(PackageEngineUnsupportedError);
+    expect(raced.status === "fulfilled" && raced.value.type).toBe("acmeraced" as never);
     expect(duckdb.status === "rejected" ? duckdb.reason : undefined).toBeUndefined();
     expect(serverCatalogInstalled()).toBe(true);
     expect(serverEngine("acmeraced").kind).toBe("served");
@@ -193,11 +193,20 @@ describe("the published library's admission", () => {
     expect(admitted().map(({ name }) => name)).toContain("@acme/provider-listed");
     expect(admitted()).toHaveLength(before + 1);
     expect(serverCatalogInstalled()).toBe(true);
-    expect(
-      await withEnabledProviders("duckdb,acmelisted", () =>
-        rejection(() => library.createDatabaseProvider(connection("acmelisted"))),
-      ),
-    ).toBeInstanceOf(PackageEngineUnsupportedError);
+    const listed = await withEnabledProviders("duckdb,acmelisted", () =>
+      library.createDatabaseProvider(connection("acmelisted")),
+    );
+    expect(listed.type).toBe("acmelisted" as never);
+  });
+
+  test("a legacy engine's createDatabaseProvider answers the factory's own provider, and getOrCreateProvider refuses a package engine by name", async () => {
+    // The catalog the case before installed serves the package's engine beside every legacy engine.
+    const library = libraryAdmission(path.join(scratch, "listed"));
+    const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
+    expect(duckdb).toBeInstanceOf(BaseDatabaseProvider);
+    const refused = await rejection(() => library.getOrCreateProvider(connection("acmelisted")));
+    expect(refused).toBeInstanceOf(PackageEngineUnsupportedError);
+    expect((refused as PackageEngineUnsupportedError).typeId).toBe("acmelisted");
   });
 
   test("a connection path inside the library's bundled providers directory is refused as reserved", async () => {
