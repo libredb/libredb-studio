@@ -38,7 +38,7 @@ import {
 } from "@/lib/api/editor-script";
 import { entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
   FacetNotOfferedError,
@@ -56,6 +56,8 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { withHostPaging } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -503,7 +505,10 @@ const PACKAGE_CONNECTION = { id: "p", name: "p", type: "acmescript" } as unknown
  * answers two rows through `execute` when a case sets one, its end answers `rolled-back`, and each records what it was
  * sent, its context and how many calls the entry counted while it ran.
  */
-function packageScriptEntry(execute?: (request: ExecuteRequest) => Promise<ExecuteAnswer>) {
+function packageScriptEntry(
+  execute?: (request: ExecuteRequest) => Promise<ExecuteAnswer>,
+  engine: Pick<EngineRecord, "grants" | "paging"> = NO_PAGING,
+) {
   const seen: { request: ExecuteRequest; ctx: CallContext; running: number }[] = [];
   const ends: { request: EndScopeRequest; ctx: CallContext; running: number }[] = [];
   const env = envReader([], () => undefined);
@@ -539,12 +544,87 @@ function packageScriptEntry(execute?: (request: ExecuteRequest) => Promise<Execu
   } satisfies ConsoleSession;
   const entry = {
     opened: { form: "session", session, env, socketEgress },
-    engine: { grants: { ownWords: "scrubbed" } },
+    engine,
     running: 0,
     lastUsed: 0,
   } as unknown as CachedSession;
   return { entry, session, env, socketEgress, seen, ends };
 }
+
+/** The record of an engine that states no paging, its own words through core's scrub. */
+const NO_PAGING = { grants: { ownWords: "scrubbed" }, paging: null } as unknown as Pick<
+  EngineRecord,
+  "grants" | "paging"
+>;
+
+describe("a script on a host-paged package engine", () => {
+  test("a host-paged package's last unit is sent with its last read bounded by Studio, every other unit as written", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const { entry, seen } = packageScriptEntry(undefined, engine);
+    const target = entryConsoleTarget(entry, PACKAGE_CONNECTION);
+    const script = scriptOf("SELECT 1; UPDATE t SET n = 1 RETURNING n; SELECT * FROM t", { options: { limit: 1 } });
+
+    const outcomes = await runOpened(openEditorScript(target, script), script);
+    // Every unit is sent as every row: Studio wrote the last read's bound, and the package applies none.
+    expect(seen.map((call) => [call.request.statement, call.request.page])).toEqual([
+      ["SELECT 1", { unlimited: true }],
+      ["UPDATE t SET n = 1 RETURNING n", { unlimited: true }],
+      ["SELECT * FROM t LIMIT 1", { unlimited: true }],
+    ]);
+    // A script's answer is every row its statement returned.
+    expect(outcomes.map((outcome) => (outcome.kind === "answered" ? outcome.value.rows.length : outcome.kind))).toEqual(
+      [2, 2, 2],
+    );
+    // A last unit that is no read is sent as written.
+    const write = scriptOf("SELECT 1; UPDATE t SET n = 1 RETURNING n", { options: { limit: 1 } });
+    await runOpened(openEditorScript(target, write), write);
+    expect(seen.slice(3).map((call) => call.request.statement)).toEqual(["SELECT 1", "UPDATE t SET n = 1 RETURNING n"]);
+  });
+
+  test("a host-paged package's last unit inside a transaction is bounded by Studio where it holds one read", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const seen: ExecuteRequest[] = [];
+    const session: ConsoleSession = {
+      calls: {
+        console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "offered" },
+        objects: { tree: "not-offered", source: "not-offered" },
+        maintenance: { run: "not-offered", preview: "not-offered" },
+        monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      },
+      readOnlyStatements: false,
+      execute: async (request) => {
+        seen.push(request);
+        return {
+          results: [rowsSource([{ name: "n" }], [[1], [2]], 2)],
+          warnings: [],
+          executionTimeMs: 6,
+          pageApplied: false,
+          sessionState: "in-transaction",
+        };
+      },
+    };
+    const entry = {
+      opened: { form: "session", session, env: envReader([], () => undefined) },
+      engine,
+      running: 0,
+      lastUsed: 0,
+    } as unknown as CachedSession;
+    const opened = openTransactionScript(
+      entryConsoleTarget(entry, PACKAGE_CONNECTION),
+      transactionScriptOf("SELECT 1; SELECT * FROM t", { options: { limit: 1 } }),
+    );
+    const outcomes: TransactionUnitOutcome<QueryResult>[] = [];
+    for (const index of [0, 1]) {
+      // oxlint-disable-next-line no-await-in-loop -- the units run in order, as the route runs them.
+      outcomes.push(await opened.runUnit(index, asIs));
+    }
+    expect(seen).toEqual([
+      { statement: "SELECT 1", page: { unlimited: true }, transaction: true },
+      { statement: "SELECT * FROM t LIMIT 1", page: { unlimited: true }, transaction: true },
+    ]);
+    expect(outcomes.map((outcome) => outcome.kind)).toEqual(["answered", "answered"]);
+  });
+});
 
 describe("a script unit's wait", () => {
   test("a unit's deadline is its connection's statement timeout plus ten seconds from the unit's start", async () => {
@@ -1088,7 +1168,7 @@ describe("openTransactionScript", () => {
     };
     const entry = {
       opened: { form: "session", session, env },
-      engine: { grants: { ownWords: "scrubbed" } },
+      engine: NO_PAGING,
       running: 0,
       lastUsed: 0,
     } as unknown as CachedSession;

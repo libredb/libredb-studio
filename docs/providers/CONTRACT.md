@@ -1144,10 +1144,10 @@ A read-only execute is console execute sent with `readOnly`, a request field a p
 A provider answers within the budget or refuses and never truncates, an estimating plan held to the bytes alone, applies its page as C-85 states, and, on an engine that bills every read, refuses every statement, since the billed-read allowance stays with the host and no request carries it.
 A read-only statement session, opened under a policy with both `readOnly` and `sendsStatements`, takes only read-only executes and is the only session that takes one, which the host holds with `checkReadOnlyRequest` before the call, refusing `request-read-only-not-opened` or `request-read-only-missing` at `/readOnly`.
 
-### C-85 (normative): A read-only execute's page, and MCP's offset paging on the host
+### C-85 (normative): A read-only execute's page, MCP's offset paging on the host, and a page Studio writes
 
-A session sent a bounded page, a limit and an offset, applies it before it sends anything and answers `pageApplied` true, or sends a statement that does not apply it and answers `pageApplied` false.
-A non-zero offset it does not apply it refuses as `offset-unsupported` before it sends anything, and never answers the first rows as the page the offset names.
+A session sent a bounded page, a limit and an offset, applies it before it sends anything and answers `pageApplied` true, or sends a statement that does not apply it and answers `pageApplied` false; a non-zero offset it does not apply it refuses as `offset-unsupported` before it sends anything, and never answers the first rows as the page the offset names.
+Where Studio writes an engine's page (S-25), its session is sent each statement as an every-row call, on a read-only statement session the page `{ limit: maxRows + 1, offset: 0 }` of its budget's `maxRows`, and never a non-zero offset, and sends it as it receives it: Studio writes a bounded page into a text of one SELECT, sends every other text, one of more than one statement among them, and every every-row call as written, offers a next page only for a bound it wrote, and refuses a non-zero offset on a statement it did not rewrite before it sends anything.
 No kit checks a native provider's half yet (C-8).
 
 ### C-87 (normative): The loader reads only a package entry's default record

@@ -31,7 +31,7 @@ import {
   MAX_UNLIMITED_ROWS,
 } from "@/lib/db/utils/query-limiter";
 import { readStatementEnd } from "@/lib/sql/statement-end";
-import { countCodeStatements } from "@/lib/sql/statement-splitter";
+import { countCodeStatements, type ExecutionUnit, unitIsModuleBody } from "@/lib/sql/statement-splitter";
 
 /**
  * That Studio writes an engine's bounded pages: the clause it writes (the declared `clause`), the grammar the engine's
@@ -95,6 +95,36 @@ export function prepareHostPage(
   const written = applyLimitUnderGrammar(statement, effectiveLimit, offset, paging.grammar);
   if (endsUnpaged(paging, statement) || countCodeStatements(statement, paging.grammar) > 1) return asWritten;
   return { query: written.sql, wasLimited: written.wasLimited, limit: effectiveLimit, offset };
+}
+
+/**
+ * The text the last unit of the editor's script (POST /api/db/multi-query) is sent as on an engine `paging` describes,
+ * read with the request's page `options`: its last statement with the page written into it where the writer bounds it
+ * (`prepareHostPage`), spliced back in place, and everything else as written; a unit of several statements that is a
+ * module definition (`unitIsModuleBody`) is sent whole as written, since its last statement is part of the body the
+ * server stores. The legacy bridge bounds a legacy provider's last unit by the same rule (`boundedText` in
+ * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed: a script's answer is every row its statement
+ * returned.
+ *
+ * @throws {QueryError} A limit or offset that is no row bound, for a last statement that is a SELECT.
+ */
+export function hostScriptUnitText(paging: HostPaging, unit: ExecutionUnit, options: QueryPrepareOptions): string {
+  if (unit.statements.length > 1 && unitIsModuleBody(unit, paging.grammar)) return unit.sql;
+  const tail = unit.statements[unit.statements.length - 1] as ExecutionUnit["statements"][number];
+  const { query } = prepareHostPage(paging, tail.sql, options);
+  return unit.sql.slice(0, tail.start - unit.start) + query + unit.sql.slice(tail.end - unit.start);
+}
+
+/**
+ * The text the last unit of a script inside a transaction is sent as on an engine `paging` describes, read with the
+ * request's page `options`: a unit of one statement prepared by the writer (`prepareHostPage`), any other unit as
+ * written, as the legacy bridge bounds a legacy provider's (`bridgedTransactionScriptUnit` in
+ * src/lib/provider-host/legacy-bridge.ts). No row past the page is probed.
+ *
+ * @throws {QueryError} A limit or offset that is no row bound, for a unit that is a SELECT.
+ */
+export function hostTransactionUnitText(paging: HostPaging, unit: ExecutionUnit, options: QueryPrepareOptions): string {
+  return unit.statements.length === 1 ? prepareHostPage(paging, unit.sql, options).query : unit.sql;
 }
 
 /**

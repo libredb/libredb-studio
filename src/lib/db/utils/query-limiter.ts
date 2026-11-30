@@ -831,19 +831,29 @@ function pointsAt(message: string, token: string): boolean {
 }
 
 /**
+ * The note an engine error of `message` gets where it points into the bound Studio added to the user's statement
+ * `written`, sent as `sent` (`appendedBoundNote`), or undefined: when nothing was added, when `message` already holds
+ * the note, or when it is not a syntax error that points at one of the addition's words or numbers (`pointsAt`).
+ */
+export function appendedBoundNoteOf(message: string, written: string, sent: string): string | undefined {
+  const addition = addedText(written, sent);
+  if (addition === "") return undefined;
+  const note = appendedBoundNote(addition);
+  if (message.includes(note)) return undefined;
+  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
+  return tokens.some((token) => pointsAt(message, token)) ? note : undefined;
+}
+
+/**
  * Adds `appendedBoundNote` to an engine error that points into the bound Studio added to the user's statement, so a
  * syntax error "at position 35 unexpected '501'" or "near LIMIT" is not read as a fault in text the user never
  * wrote. The error is the same object, its class and category kept, with the note after its message, once. It is
- * left alone when nothing was added, when it is not an `Error`, or when its message is not a syntax error that
- * points at one of the addition's words or numbers (`pointsAt`).
+ * left alone when it is not an `Error`, and where `appendedBoundNoteOf` answers no note. A provider package's error
+ * is never written to: its note is `notePackageBound`'s (src/lib/api/package-errors.ts).
  */
 export function noteAppendedBound(error: unknown, written: string, sent: string): unknown {
   if (!(error instanceof Error)) return error;
-  const addition = addedText(written, sent);
-  if (addition === "") return error;
-  const note = appendedBoundNote(addition);
-  if (error.message.includes(note)) return error;
-  const tokens = addition.match(/[A-Za-z_]+|\d+/g) ?? [];
-  if (tokens.some((token) => pointsAt(error.message, token))) error.message = `${error.message} ${note}`;
+  const note = appendedBoundNoteOf(error.message, written, sent);
+  if (note !== undefined) error.message = `${error.message} ${note}`;
   return error;
 }

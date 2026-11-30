@@ -12,6 +12,7 @@ import { contextOn, hostPorts } from "@/lib/api/editor-query";
 import { isPackageFailure, packageStatementFailure, packageWarnings } from "@/lib/api/package-errors";
 import { markedCall, type ReadOnlyStatementTarget, readOnlyPageResult } from "@/lib/api/session-target";
 import { markNotSent, QueryError, StudioTimeBudgetRefusal } from "@/lib/db/errors";
+import { type HostPaging, prepareHostPage, unwrittenOffsetRefusal } from "@/lib/db/host-paging";
 import { scrubProviderWarnings } from "@/lib/db/operations/provider-text";
 import { holdReadOnlyRows } from "@/lib/db/operations/read-only-statement";
 import { assertReadOnlyBudget, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget";
@@ -78,7 +79,11 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * answer past the budget a refusal, never a cut, except an estimating plan, which asks every row and is held to the
  * host's 32 MiB page alone, so a plan longer than the row budget is answered whole as the provider arm answers it; a
  * paged call sends the caller's page; the host core refuses a non-zero offset the package does not honour before the call, which the
- * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
+ * accessor answers as `StudioOffsetRefusal`, not-sent (clause C-111). On an engine whose record states that Studio
+ * writes its pages (`EngineRecord.paging`, clause S-25), a paged call of an executing statement is written by the host's
+ * page writer and sent as the arm's every-row call, `pageApplied` answered by Studio exactly where it wrote the bound,
+ * and a non-zero offset on a statement it did not bound is refused as `StudioOffsetRefusal`, not-sent, before the call
+ * (`hostPagedRequest`); an every-row call and an estimating plan are sent as written. The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
  * allowance, which stays with the host (clause C-78). The page is read into a result (`readOnlyPageResult` in
  * ./session-target), under the first result's columns, or the stated operation's column names with no type for a page
  * the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
@@ -168,8 +173,8 @@ function budgetViewOf(call: ReadOnlyExecuteCall, type: DatabaseType | undefined)
  * @throws {QueryError} For a budget that is not whole positive numbers.
  * @throws {HostCoreBootOrderError} Before the host core is installed.
  * @throws {Error} A host defect, for a legacy provider's target whose call names a provider package's engine.
- * @throws {StudioOffsetRefusal} For a non-zero offset the provider's prepare or the package did not apply, before
- *   anything is sent.
+ * @throws {StudioOffsetRefusal} For a non-zero offset the provider's prepare or the package did not apply, or one on a
+ *   statement Studio did not write a page into on an engine whose record states `paging`, before anything is sent.
  * @throws {StudioTimeBudgetRefusal} For a statement its deadline stopped or refused.
  * @throws {QueryCancelledError} For a statement whose caller left.
  * @throws {StudioRowBudgetRefusal} Past the row budget, except for an estimating plan.
@@ -265,13 +270,19 @@ async function readOnlySessionPage(
     markNotSent(refused);
     throw refused;
   }
+  // On an engine whose record states that Studio writes its pages, a bounded page of an executing statement is written
+  // into it here and sent as every row; any other call is sent as the caller asked.
+  const sent =
+    engine.paging === null || mode === "estimate-plan"
+      ? { statement, page: call.page, pageApplied: undefined }
+      : hostPagedRequest(engine.paging, statement, call.page);
   // Every row of an executing statement is one row past the row budget from the first row, so an answer past the
   // budget is refused, never cut; every row of an estimating plan is every row, held to the page's bytes alone.
   const page: PageBound =
-    "unlimited" in call.page && mode !== "estimate-plan" ? { limit: budget.maxResultRows + 1, offset: 0 } : call.page;
+    "unlimited" in sent.page && mode !== "estimate-plan" ? { limit: budget.maxResultRows + 1, offset: 0 } : sent.page;
   const deadline = Date.now() + budget.statementTimeoutMs;
   const request: ExecuteRequest = {
-    statement,
+    statement: sent.statement,
     page,
     readOnly: {
       budget: { maxRows: budget.maxResultRows, maxBytes: budget.maxResultBytes },
@@ -323,8 +334,32 @@ async function readOnlySessionPage(
       engine.grants.ownWords === "scrubbed"
         ? scrubProviderWarnings(scrub, record.warnings)
         : packageWarnings("execute", record.warnings, scrub, call.route);
-    return { result: warnings.length === 0 ? result : { ...result, warnings }, pageApplied: record.pageApplied };
+    // Studio answers whether it applied a page it wrote, never the package's word for it.
+    const pageApplied = sent.pageApplied ?? record.pageApplied;
+    return { result: warnings.length === 0 ? result : { ...result, warnings }, pageApplied };
   } finally {
     record.release();
   }
+}
+
+/**
+ * What the session arm sends for `statement` with the caller's `page` on an engine whose record states `paging`
+ * (docs/providers/CONTRACT.md, clauses S-25 and C-85): every row as written, the page not applied; a bounded page
+ * written into the statement by the host's page writer (`prepareHostPage`) and sent as every row, the page applied
+ * exactly where the writer bounded it; a statement the writer did not bound sent as written at offset 0, the page not
+ * applied.
+ *
+ * @throws {StudioOffsetRefusal} Not-sent, for a non-zero offset on a statement the writer did not bound
+ *   (`unwrittenOffsetRefusal`), before anything is sent.
+ * @throws {QueryError} A limit or offset that is no row bound, as the limiter refuses it, for a SELECT.
+ */
+function hostPagedRequest(
+  paging: HostPaging,
+  statement: string,
+  page: PageBound,
+): { readonly statement: string; readonly page: PageBound; readonly pageApplied: boolean } {
+  if ("unlimited" in page) return { statement, page, pageApplied: false };
+  const prepared = prepareHostPage(paging, statement, { limit: page.limit, offset: page.offset });
+  if (!prepared.wasLimited && page.offset > 0) throw unwrittenOffsetRefusal(page.offset);
+  return { statement: prepared.query, page: { unlimited: true }, pageApplied: prepared.wasLimited };
 }

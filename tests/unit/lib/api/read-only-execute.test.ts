@@ -30,7 +30,13 @@ import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
-import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../../helpers/package-session-fixture";
+import { withHostPaging } from "../../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import {
   ExecutionProfileError,
@@ -580,6 +586,17 @@ const PKG = "acmeroxmain";
 const WORDS = "acmeroxwords";
 /** One that honours readOnly and offset, code-only. */
 const PAGED = "acmeroxpaged";
+/**
+ * One that honours readOnly alone and states that Studio writes its pages, under a row reviewing its grammar; its
+ * unpaged ending a made-up clause, `KEEP <word>`.
+ */
+const HOST_PAGED = "acmeroxhostpaged";
+const HOST_PAGED_PACKAGE: SessionPackage = {
+  name: "acme-rox-hostpaged",
+  engine: HOST_PAGED,
+  honours: ["readOnly"],
+  edit: withHostPaging([{ source: "\\bKEEP\\s+[A-Z]+\\s*$", flags: "i" }]),
+};
 const ADMIN = Object.freeze({ allowExternalFileAccess: true });
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const providers = scratchDirectory("studio-read-only-execute-session-");
@@ -592,8 +609,14 @@ beforeAll(async () => {
       { name: "acme-rox-main", engine: PKG, honours: ["readOnly"] },
       { name: "acme-rox-words", engine: WORDS, honours: ["readOnly"] },
       { name: "acme-rox-paged", engine: PAGED, honours: ["readOnly", "offset"] },
+      HOST_PAGED_PACKAGE,
     ],
-    { [PKG]: REVIEWED, [WORDS]: { ...REVIEWED, ownWords: "scrubbed" }, [PAGED]: REVIEWED },
+    {
+      [PKG]: REVIEWED,
+      [WORDS]: { ...REVIEWED, ownWords: "scrubbed" },
+      [PAGED]: REVIEWED,
+      [HOST_PAGED]: { ...REVIEWED, grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
+    },
   );
 });
 afterAll(async () => {
@@ -867,6 +890,64 @@ describe("a provider package's read-only statement session", () => {
     // Offset 0 is no offset: sent.
     await runReadOnlyPage(unpaged.target, { ...callOf({ type: PKG }), page: { limit: 4, offset: 0 } });
     expect(unpaged.seen).toHaveLength(1);
+  });
+
+  test("a host-paged package's bounded page is a statement Studio wrote, and an offset on a statement it did not write is refused before the call", async () => {
+    const rows = [[1], [2], [3]];
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], rows));
+    const call = callOf({ type: HOST_PAGED, statement: "SELECT n FROM t" });
+    const everyRow = { limit: call.budget.maxResultRows + 1, offset: 0 };
+
+    // A bounded page is written into the SELECT and sent as the arm's every-row request, its page applied by Studio.
+    const written = await runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 20 } });
+    expect(paged.seen[0]?.request).toMatchObject({ statement: "SELECT n FROM t LIMIT 10 OFFSET 20", page: everyRow });
+    expect(written.pageApplied).toBe(true);
+    // A statement Studio did not rewrite, at offset 0, is sent as written, its page not applied.
+    for (const statement of ["SELECT n FROM t LIMIT 5", "SELECT n FROM t KEEP ROWS"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each call's request is read as the last one the session saw.
+      const own = await runReadOnlyPage(paged.target, { ...call, statement, page: { limit: 10, offset: 0 } });
+      expect(paged.seen.at(-1)?.request).toMatchObject({ statement, page: everyRow });
+      expect(own.pageApplied).toBe(false);
+    }
+    // At a non-zero offset it is refused before the call, not-sent.
+    const refused = await failure(() =>
+      runReadOnlyPage(paged.target, { ...call, statement: "SELECT n FROM t LIMIT 5", page: { limit: 10, offset: 10 } }),
+    );
+    expect(refused).toBeInstanceOf(StudioOffsetRefusal);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(paged.seen).toHaveLength(3);
+  });
+
+  test("a host-paged package's bounded page of a text of more than one statement that leads with SELECT is sent as written, its page not applied, and refused a non-zero offset", async () => {
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], [[1], [2]]));
+    const text = "SELECT n FROM t; SELECT n FROM u";
+    const call = callOf({ type: HOST_PAGED, statement: text });
+    const everyRow = { limit: call.budget.maxResultRows + 1, offset: 0 };
+
+    const sent = await runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 0 } });
+    expect(paged.seen[0]?.request).toMatchObject({ statement: text, page: everyRow });
+    expect(sent.pageApplied).toBe(false);
+    const refused = await failure(() => runReadOnlyPage(paged.target, { ...call, page: { limit: 10, offset: 10 } }));
+    expect(refused).toBeInstanceOf(StudioOffsetRefusal);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(paged.seen).toHaveLength(1);
+    // A single statement still pages.
+    await runReadOnlyPage(paged.target, { ...call, statement: "SELECT n FROM t;", page: { limit: 10, offset: 0 } });
+    expect(paged.seen[1]?.request).toMatchObject({ statement: "SELECT n FROM t LIMIT 10;", page: everyRow });
+  });
+
+  test("an every-row call is sent as written", async () => {
+    const paged = await packageSession(HOST_PAGED, () => answerOf([{ name: "n" }], [[1], [2]]));
+    const call = callOf({ type: HOST_PAGED, statement: "SELECT n FROM t" });
+    const result = await runReadOnlyExecute(paged.target, call);
+    expect(paged.seen[0]?.request).toMatchObject({
+      statement: "SELECT n FROM t",
+      page: { limit: call.budget.maxResultRows + 1, offset: 0 },
+    });
+    expect(result.rows).toHaveLength(2);
+    // An estimating plan is sent as written too, with every row as its page.
+    await runReadOnlyExecute(paged.target, { ...call, mode: "estimate-plan" });
+    expect(paged.seen[1]?.request).toMatchObject({ statement: "SELECT n FROM t", page: { unlimited: true } });
   });
 
   test("a provider package's failure of a read-only execute is answered by its record's words grant, logged once and handed to the caller's packageAnswered", async () => {

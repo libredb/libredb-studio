@@ -112,8 +112,8 @@ import type {
 
 /**
  * What an engine an admitted package serves offers where its package takes no read-only execute, offers no key scan and
- * runs no editor statement, its composed grant takes no SSH tunnel and its declaration states no caution: nothing
- * beyond the provider contract's own calls.
+ * runs no editor statement, its composed grant takes no SSH tunnel, its declaration states no caution and Studio writes
+ * none of its pages: nothing beyond the provider contract's own calls.
  */
 const PACKAGE_OFFERS: EngineOffers = Object.freeze({
   legacyProvider: false,

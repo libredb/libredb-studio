@@ -49,7 +49,7 @@
  * the same scrub (`packageWarnings`).
  */
 import { type CallRefusal, type CallRefusalRule, callRefusalSentence, type Warning } from "@libredb/provider-sdk/calls";
-import type { ProviderErrorKind } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
 import { type ErrorRecordCode, errorCode, type PackageErrorKind, packageErrorKind } from "@/lib/db/error-record";
 import {
   AuthenticationError,
@@ -82,6 +82,7 @@ import {
   withholdProviderError,
 } from "@/lib/db/operations/provider-text";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import { appendedBoundNoteOf } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HostDefectError } from "@/lib/provider-host/access";
 import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
@@ -332,6 +333,31 @@ export function isStudioFailure(error: unknown): boolean {
  */
 export function studioFailureAnswer(error: unknown): unknown {
   return recordedSocketEgressRefusal(error) ?? error;
+}
+
+/**
+ * The failure a provider package's statement answers where Studio wrote a bound into it: `error`, the package's failure
+ * of the statement `sent` that Studio wrote for the user's `written`, noted where its message points into that bound
+ * (`appendedBoundNoteOf`), as the legacy bridge notes a legacy provider's (`noteAppendedBound`). The package's object is
+ * never written to, a frozen one included: the noted failure is a new plain `Error` of its message and the note, with
+ * the package's error as its cause and the kind it raised as data raised again under the same record (`providerError`),
+ * so `packageFailureAnswer` answers it in the class and the words grant it answers the package's own. Any other value,
+ * an `Error` whose message is no string, and Studio's own failure (`isStudioFailure`), whose sentence names no token
+ * of the bound, pass as themselves, and so does every failure of a statement sent as written.
+ */
+export function notePackageBound(error: unknown, written: string, sent: string): unknown {
+  if (!(error instanceof Error) || isStudioFailure(error)) return error;
+  const { message } = error;
+  if (typeof message !== "string") return error;
+  const note = appendedBoundNoteOf(message, written, sent);
+  if (note === undefined) return error;
+  const raised = packageErrorKind(error);
+  const text = `${message} ${note}`;
+  if (raised.kind === "internal") return new Error(text, { cause: error });
+  const { kind, ...members } = raised;
+  const noted = providerError(kind, { message: text, ...members });
+  Object.defineProperty(noted, "cause", { value: error, writable: true, enumerable: false, configurable: true });
+  return noted;
 }
 
 /**

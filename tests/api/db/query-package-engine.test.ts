@@ -46,7 +46,7 @@ import {
   type SessionPackage,
   setHooks,
 } from "../../helpers/package-session-fixture";
-import { ACME_LANGUAGE_DATA, withStatementLanguageData } from "../../helpers/package-catalog";
+import { ACME_LANGUAGE_DATA, withHostPaging, withStatementLanguageData } from "../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
@@ -135,6 +135,7 @@ const CHANGED = "acmeqchanged";
 const SCOPED = "acmeqscoped";
 const READ_ONLY_ONLY = "acmeqreadonly";
 const READ_ONLY_BOTH = "acmeqreadboth";
+const HOST_PAGED = "acmeqhostpaged";
 const providers = scratchDirectory("studio-query-package-");
 let engines: Map<string, EngineRecord>;
 
@@ -157,6 +158,8 @@ const READ_ONLY_ONLY_PACKAGE: SessionPackage = {
     members.migrationDdl = null;
   },
 };
+/** A package like REVIEWED_PACKAGE whose engine states that Studio writes its pages (clause S-25). */
+const HOST_PAGED_PACKAGE: SessionPackage = { name: "acme-q-hostpaged", engine: HOST_PAGED, edit: withHostPaging() };
 /** A package like REVIEWED_PACKAGE whose execute honours readOnly and states no statement sessions, so serves both. */
 const READ_ONLY_BOTH_PACKAGE: SessionPackage = {
   name: "acme-q-readboth",
@@ -225,8 +228,10 @@ beforeAll(async () => {
       CHANGED_PACKAGE,
       READ_ONLY_ONLY_PACKAGE,
       READ_ONLY_BOTH_PACKAGE,
+      HOST_PAGED_PACKAGE,
     ],
     {
+      [HOST_PAGED]: { grammarSha256: declaredGrammarSha256(HOST_PAGED_PACKAGE) },
       [WORDS]: { ownWords: "scrubbed" },
       [REVIEWED]: { grammarSha256: declaredGrammarSha256(REVIEWED_PACKAGE) },
       [READ_ONLY_BOTH]: { grammarSha256: declaredGrammarSha256(READ_ONLY_BOTH_PACKAGE) },
@@ -656,6 +661,66 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       "This connection's provider package does not take an offset, so Studio asks for no page after the first.",
     ]);
     expect(names(seen)).toEqual(["open"]);
+  });
+
+  /**
+   * Hooks for the host-paged package whose execute reads the statement it is sent as a small engine would: a trailing
+   * `LIMIT n [OFFSET m]` cuts a table of `size` rows, any other statement answers every row.
+   */
+  const hostPagedHooks = (size: number) =>
+    hooksFor(HOST_PAGED, {
+      execute: (_handle, request) => {
+        const { statement } = request as { statement: string };
+        const bound = /\bLIMIT\s+(\d+)(?:\s+OFFSET\s+(\d+))?\s*$/i.exec(statement);
+        const from = bound === null ? 0 : Number(bound[2] ?? 0);
+        const to = bound === null ? size : Math.min(size, from + Number(bound[1]));
+        const rows = Array.from({ length: Math.max(0, to - from) }, (_, index) => [`k${from + index}`, from + index]);
+        return Promise.resolve({ results: [source(rows)], warnings: [], executionTimeMs: 3, pageApplied: false });
+      },
+    });
+  /** The requests the host-paged package's execute was sent. */
+  const executeRequests = (seen: Seen) =>
+    seen.calls.filter(({ name }) => name === "execute").map(({ args }) => args[1]);
+
+  test("Load More on a host-paged package engine sends the next page as a statement Studio wrote, and the session is sent no offset", async () => {
+    const seen = hostPagedHooks(5);
+    const connection = connectionOf(HOST_PAGED);
+    const first = await post({ connection, sql: "SELECT * FROM t", options: { limit: 2 } });
+    const next = await post({ connection, sql: "SELECT * FROM t", options: { limit: 2, offset: 2 } });
+    const last = await post({ connection, sql: "SELECT * FROM t", options: { limit: 2, offset: 4 } });
+
+    expect([first.status, next.status, last.status]).toEqual([200, 200, 200]);
+    expect(executeRequests(seen)).toEqual([
+      { statement: "SELECT * FROM t LIMIT 3", page: { unlimited: true } },
+      { statement: "SELECT * FROM t LIMIT 3 OFFSET 2", page: { unlimited: true } },
+      { statement: "SELECT * FROM t LIMIT 3 OFFSET 4", page: { unlimited: true } },
+    ]);
+    expect(first.body.pagination).toEqual({ limit: 2, offset: 0, hasMore: true, totalReturned: 2, wasLimited: true });
+    expect(next.body.rows).toEqual([
+      { key: "k2", value: 2 },
+      { key: "k3", value: 3 },
+    ]);
+    expect(last.body.pagination).toEqual({ limit: 2, offset: 4, hasMore: false, totalReturned: 1, wasLimited: false });
+
+    // A statement Studio did not rewrite is refused a next page before anything is sent.
+    const refused = await post({ connection, sql: "SELECT * FROM t LIMIT 9", options: { limit: 2, offset: 2 } });
+    expect([refused.status, refused.body.outcome]).toEqual([400, "not-sent"]);
+    expect(refused.body.error).toBe(
+      "Studio did not write a page into this statement, so it did not send it at offset 2: its first rows would have been answered as the page that offset names.",
+    );
+    expect(executeRequests(seen)).toHaveLength(3);
+  });
+
+  test("Load All on a host-paged package engine is one page of 100,000 rows", async () => {
+    const seen = hostPagedHooks(3);
+    const { status, body } = await post({
+      connection: connectionOf(HOST_PAGED),
+      sql: "SELECT * FROM t",
+      options: { unlimited: true },
+    });
+    expect(status).toBe(200);
+    expect(executeRequests(seen)).toEqual([{ statement: "SELECT * FROM t LIMIT 100001", page: { unlimited: true } }]);
+    expect(body.pagination).toEqual({ limit: 100_000, offset: 0, hasMore: false, totalReturned: 3, wasLimited: false });
   });
 
   test("a query whose caller leaves sends the package's cancel through the host core", async () => {

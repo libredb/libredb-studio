@@ -3361,6 +3361,27 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a paged read-only execute sends its page through one host core execute call and answers whether the provider applied it",
         "a paged read-only execute whose offset the provider's prepare did not apply is refused as Studio's own refusal before the read-only path is called",
         "a paged read-only execute on a provider package's session sends the caller's page, and an offset the session does not honour is refused before the call",
+        "a host-paged package's bounded page is a statement Studio wrote, and an offset on a statement it did not write is refused before the call",
+        "a host-paged package's bounded page of a text of more than one statement that leads with SELECT is sent as written, its page not applied, and refused a non-zero offset",
+        "an every-row call is sent as written",
+      ],
+      "tests/unit/lib/api/package-paging.test.ts": [
+        "the host writes a declared SQL engine's page and offers the next one only for a bound it wrote",
+        "a statement the host did not rewrite is never offered a next page",
+        "a non-zero offset on a statement the host did not rewrite is refused before anything is sent",
+        "a text of more than one statement that leads with SELECT is sent as written, with no bound and no next page, and refused a non-zero offset",
+        "a session-paged package is offered a next page only for a page its session says it applied",
+      ],
+      "tests/api/db/query-package-engine.test.ts": [
+        "Load More on a host-paged package engine sends the next page as a statement Studio wrote, and the session is sent no offset",
+        "Load All on a host-paged package engine is one page of 100,000 rows",
+      ],
+      "tests/unit/lib/api/editor-transaction.test.ts": [
+        "a statement inside a host-paged package's transaction is sent as the statement Studio wrote, and an offset on one it did not write is refused not-sent",
+      ],
+      "tests/unit/lib/api/editor-script.test.ts": [
+        "a host-paged package's last unit is sent with its last read bounded by Studio, every other unit as written",
+        "a host-paged package's last unit inside a transaction is bounded by Studio where it holds one read",
       ],
       "tests/integration/mcp/run-read-query.test.ts": [
         "run_read_query's page, one row past max_rows from the offset, is applied by the read-only statement session through the host core, never by MCP",

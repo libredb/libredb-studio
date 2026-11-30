@@ -11,7 +11,6 @@ import {
   executeViewsFor,
   hostPorts,
   lateScopeEnd,
-  pageBound,
 } from "@/lib/api/editor-query";
 import type { UnansweredCall } from "@/lib/api/editor-transaction";
 import type { ConsoleTarget, ScriptUnitForm, SessionTarget } from "@/lib/api/session-target";
@@ -35,9 +34,10 @@ import type { QueryResult } from "@/lib/types";
  *
  * The process's host core is read when the script opens, synchronously, after the connection opened and before any
  * unit, so a script opened before the install throws `HostCoreBootOrderError` before any promise and is never taken
- * for a unit's failure. Each unit's request is fresh: its text, every row for every unit but the last and the request's
- * page for the last, the request's `queryId` as its run id, and the script's scope on a session that offers
- * `console.endScope`. Each unit's context is fresh too: the unit's own deadline, the target's statement timeout plus
+ * for a unit's failure. Each unit's request is fresh: the text and the page its unit form states (the unit's text,
+ * every row for every unit but the last and the request's page for the last, or, on a provider package's engine whose
+ * record states `paging`, every row for every unit, the last read of the last unit bounded by Studio), the request's
+ * `queryId` as its run id, and the script's scope on a session that offers `console.endScope`. Each unit's context is fresh too: the unit's own deadline, the target's statement timeout plus
  * `EXECUTE_SLACK_MS` from the unit's start (`executeDeadlineFor`), a signal that aborts at it or when the request's
  * signal aborts first, and the target's declared environment.
  *
@@ -71,8 +71,7 @@ import type { QueryResult } from "@/lib/types";
  * whose unit's rows exist only in its page, so a page the host cut by bytes is the unit's `StudioByteBudgetRefusal`.
  * Each unit is counted on the cache entry its session lives in until its page record was released. The core is read
  * when the script opens, as above.
- * Each request is fresh: the unit's text, every row for every unit but the last and the request's page for the last,
- * and `transaction`, with no run id, since Studio sends no cancel inside a transaction, and no scope, since a
+ * Each request is fresh: the text and the page its unit form states, as above, and `transaction`, with no run id, since Studio sends no cancel inside a transaction, and no scope, since a
  * transaction is ended by its own COMMIT or ROLLBACK. Each context is fresh, the unit's own deadline and a signal that
  * aborts at it or with the request's, and each page is pumped, answered and released as above, through the same unit
  * call (`callUnit`).
@@ -197,8 +196,8 @@ async function runScriptUnit<T>(
     last ? { unit, lastUnitOptions: script.options, scrub, route } : { unit, scrub, route },
   );
   const request: ExecuteRequest = {
-    statement: unit.sql,
-    page: last ? pageBound(script.options) : { unlimited: true },
+    statement: form.statement,
+    page: form.page,
     ...(script.queryId === undefined ? {} : { runId: script.queryId }),
     ...(scope === undefined ? {} : { scope }),
   };
@@ -303,8 +302,8 @@ async function runTransactionUnit<T>(
   const last = index === run.units.length - 1;
   const form = target.transactionScriptUnit(last ? { unit, lastUnitOptions: run.options } : { unit });
   const request: ExecuteRequest = {
-    statement: unit.sql,
-    page: last ? pageBound(run.options) : { unlimited: true },
+    statement: form.statement,
+    page: form.page,
     transaction: true,
   };
   const timeout = target.timeout();
