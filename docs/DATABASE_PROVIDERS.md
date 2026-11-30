@@ -33,11 +33,6 @@ src/lib/db/
 │   │   ├── mysql.ts            # MySQL Strategy
 │   │   ├── sqlite.ts           # SQLite Strategy
 │   │   ├── sqlite-driver.ts    # SQLite runtime driver adapter (bun:sqlite | node:sqlite)
-│   │   ├── libsql/             # libSQL Strategy (SQLite's dialect over the Hrana protocol, no driver)
-│   │   │   ├── index.ts        #   LibSQLProvider
-│   │   │   ├── transport.ts    #   LibSQLTransport seam + neutral result types
-│   │   │   ├── hrana-transport.ts # The one HTTP implementation (fetch); POST /v2/pipeline
-│   │   │   └── introspect.ts   #   sqlite_master + pragma_* + dbstat -> schema and sizes
 │   │   ├── duckdb/             # DuckDB Strategy (embedded analytical engine, native N-API driver)
 │   │   │   ├── index.ts        #   DuckDBProvider
 │   │   │   ├── client.ts       #   The one file that imports @duckdb/node-api (instance, connection, interrupt)
@@ -175,7 +170,6 @@ BaseDatabaseProvider (abstract)
 │   ├── PostgresProvider                    │
 │   ├── MySQLProvider                       │ SQL Databases
 │   ├── SQLiteProvider                      │ (shared SQL utilities)
-│   ├── LibSQLProvider                      │
 │   ├── DuckDBProvider                      │
 │   ├── OracleProvider                      │
 │   ├── Db2Provider                         │
@@ -284,7 +278,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | Db2 LUW | `db2` | SQL | [providers/db2.md](./providers/db2.md) |
 | Microsoft SQL Server | `mssql` | SQL | [providers/mssql.md](./providers/mssql.md) |
 | SQLite | `sqlite` | SQL (embedded) | [providers/sqlite.md](./providers/sqlite.md) |
-| libSQL | `libsql` | SQL (SQLite over a network) | [providers/libsql.md](./providers/libsql.md) |
+| libSQL | `libsql` | SQL (SQLite over a network) | [packages/provider-libsql/docs/libsql.md](../packages/provider-libsql/docs/libsql.md) |
 | DuckDB | `duckdb` | SQL (embedded, analytical) | [providers/duckdb.md](./providers/duckdb.md) |
 | Redis | `redis` | Key-Value | [providers/redis.md](./providers/redis.md) |
 | MongoDB | `mongodb` | Document | [providers/mongodb.md](./providers/mongodb.md) |

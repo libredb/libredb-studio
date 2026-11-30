@@ -49,8 +49,8 @@ export {
  * (Trino).
  *
  * The SQLite and libsql spellings — `DATE`, `DATETIME`, `TIMESTAMP` — are in this set too,
- * and are read only on the dialects where they mean an instant. The sqlite and libsql
- * declarations state no instant type names, for the same reason their `float64TypeNames`
+ * and are read only on the dialects where they mean an instant. SQLite's declaration and
+ * libSQL's package manifest state no instant type names, for the same reason their `float64TypeNames`
  * is `"all"`.
  *
  * The FIRST WORD of the type and not a substring of it, which is the whole reason this is
@@ -109,7 +109,7 @@ export const INSTANT_TYPE_NAMES: ReadonlySet<string> = new Set([
  *
  * Which is why the two words are absent from THIS set and not from the rule: on an engine
  * that has no 32-bit float at all they mean 64 bits and nothing else, and that is what
- * the sqlite and libsql modules state with `float64TypeNames: "all"`, for those engines only.
+ * SQLite's declaration and libSQL's package manifest state with `float64TypeNames: "all"`, for those engines only.
  */
 export const FLOAT64_TYPE_NAMES: ReadonlySet<string> = new Set(["double", "float8", "float64", "binary_double"]);
 

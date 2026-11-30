@@ -78,7 +78,7 @@ export function tunnelRoute(tunnel: SSHTunnelConfig | undefined): string {
  *   `OracleProvider.getConnectString()` in `src/lib/db/providers/sql/oracle/index.ts`,
  *   `admittedFileConnection()` in `src/lib/db/provider-files.ts` (SQLite's file),
  *   `MongoDBProvider.buildConnectionString()` in `src/lib/db/providers/document/mongodb/index.ts`,
- *   `resolveServedConnection()` in libSQL's provider and in
+ *   `resolveConnection()` in libSQL's provider package,
  *   `src/lib/db/providers/sql/clickhouse/index.ts`, and
  *   `CouchbaseProvider.hostFromConnectionString()` in
  *   `src/lib/db/providers/document/couchbase/index.ts`. PostgreSQL is the LIVE population: it

@@ -28,9 +28,9 @@ import type { QueryResult } from "@/lib/types";
  *
  * `runComposedStatement` is the caller facade of a statement Studio composed and its statement guard admitted, which
  * must reach the provider exactly as composed: plan mode's statistics read under the operations profile
- * (`readStatisticsForGrounding` in src/lib/agent/tools.ts), SQL Server's estimates and libSQL's availability probe and
- * estimates. The operations profile opens no read-only statement path, and the console session's prepare would append
- * a page bound to the statement on both dialects, so it runs on the legacy bridge's composed statement session
+ * (`readStatisticsForGrounding` in src/lib/agent/tools.ts) on a legacy engine, such as SQL Server's estimates. The
+ * operations profile opens no read-only statement path, and the console session's prepare would append a page bound
+ * to the statement, so it runs on the legacy bridge's composed statement session
  * (`bridgedComposedStatements`, clause C-50), whose execute sends the provider's plain `query` the statement alone,
  * built as the provider's composed read (`providerComposedRead` in src/lib/api/session-target.ts).
  * `composedStatementOn` is this facade's opener of that session, which builds its context and reads its end of a call

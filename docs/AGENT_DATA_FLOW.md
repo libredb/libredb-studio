@@ -298,7 +298,7 @@ forty-three, two of them supply a `catalogCapture`, and the remainder is what th
 Every other count said about grounding in these docs counts the same thing. libSQL is one of the
 forty-one and not one of the two: it speaks SQLite's dialect, but the read-only catalog path
 a `catalogCapture` takes needs a database-native read-only profile, and `PRAGMA query_only` is refused
-by a libSQL server (see [`providers/libsql.md`](./providers/libsql.md)). Two things it does
+by a libSQL server (see [`packages/provider-libsql/docs/libsql.md`](../packages/provider-libsql/docs/libsql.md)). Two things it does
 NOT count. The wire-compatible engines of
 [`docs/providers/README.md`](./providers/README.md) are not extra members — TiDB is grounded because it
 arrives as `mysql`, and it is that type-id that is counted. And two of the forty-one, the embedded
