@@ -125,7 +125,7 @@ export function describeFetchFailure(error: unknown, url: string): string {
     case "reset":
       return `connection to ${addressesOf(failure, target)} was reset (${code})`;
     case "tls":
-      // The code only, as `failureFrom` in node-transport does. The runtime's reason comes from the
+      // The code only, as `failureFrom` in failures.ts does. The runtime's reason comes from the
       // server: for ERR_TLS_CERT_ALTNAME_INVALID it lists the certificate's internal host names and
       // addresses, and for a record-layer error it is OpenSSL's multi-line dump.
       return `TLS connection to ${target.host} failed (${code})`;
