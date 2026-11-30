@@ -1352,7 +1352,20 @@
           "decidesAlone": "The encoder has no function that writes a PUBLISH, so no console text can change a plant (#1720).",
           "languageSha256": "Sparkplug: the provider's structural closed table: one read of a closed table of four, the window read, one subscription to the whole spBv1.0 namespace for one window, and the group, edge node and device reads, one subscription to the one object the request names in full, each a fresh session written by an encoder of five packets (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT) with no function that writes a PUBLISH and a CONNECT with no Will parameter, so no PUBLISH, command, rebirth request, host state, Will, $sparkplug or STATE subscription, shared subscription or filter of the model's own can be sent. Group, edge node, device and host application ids, metric names, values, properties and stored certificates are withheld: every answer is projected to counts and flags (agent-read.ts), with the window it listened for, its stop reason and that an edge node or device not seen may still exist; a time budget that cannot hold a whole window is refused before anything is sent, and a result past the byte budget is refused, never truncated."
         }
-      }
+      },
+      "cautions": [
+        {
+          "id": "quiet-plant",
+          "sentence": "The broker accepted the connection and sent nothing for {seconds} seconds: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "sentenceOne": "The broker accepted the connection and sent nothing for {seconds} second: no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or a group that no edge node publishes under.",
+          "values": [
+            {
+              "name": "seconds",
+              "kind": "count"
+            }
+          ]
+        }
+      ]
     }
   ],
   "compatibility": [

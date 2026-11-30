@@ -1,5 +1,8 @@
 import { createServer, type Server, type Socket } from "node:net";
 import { afterEach, describe, expect, test } from "bun:test";
+import { cautionText, checkOpenCautions } from "@libredb/provider-sdk/calls";
+import type { Caution } from "@libredb/provider-sdk/manifest";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 import { openContext, recordOf, served } from "../helpers/served";
 
 /*
@@ -15,9 +18,9 @@ import { openContext, recordOf, served } from "../helpers/served";
  * cannot produce the case: a reader that answers has already decided what the broker said. Each
  * dials through a stand-in egress service whose lookup is the runtime's own.
  *
- * The legacy provider also answered a quiet window with a caution beside its success. Test
- * Connection reads no caution from a provider package, so the two successes here are successes
- * alone.
+ * A quiet window succeeds with a caution beside it, as the legacy provider's did: the open names
+ * the caution its manifest declares, and Test Connection shows its sentence with the window's
+ * seconds (cautions.test.ts holds the words against the legacy template).
  */
 
 const CONNACK = [0x20, 0x03, 0x00, 0x00, 0x00];
@@ -78,19 +81,32 @@ afterEach(() => {
   open = undefined;
 });
 
-/** The open of an editor session against a listener that answers as `answer` does, and what it failed with. */
-async function readAgainst(answer: (socket: Socket) => void): Promise<{ error: Error | undefined }> {
+/** The text Studio shows for each caution an open answered, read against the manifest's declaration. */
+function shownCautions(answered: unknown): string[] {
+  if (answered === undefined) return [];
+  const check = checkOpenCautions((manifest.engines[0] as { cautions?: readonly Caution[] }).cautions, answered);
+  if (check.kind !== "named") throw new Error(`the cautions were refused: ${JSON.stringify(check.refusals)}`);
+  return check.named.map(cautionText);
+}
+
+/**
+ * The open of an editor session against a listener that answers as `answer` does: what it failed with, and the text of
+ * each caution its answer names.
+ */
+async function readAgainst(
+  answer: (socket: Socket) => void,
+): Promise<{ error: Error | undefined; warnings: string[] }> {
   const server = createServer(answer);
   open = server;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
-  const error = await served()
+  const outcome = await served()
     .open(openContext({ connection: { host: "127.0.0.1", port } }))
     .then(
-      () => undefined,
-      (caught: unknown) => caught as Error,
+      (opened) => ({ error: undefined, warnings: shownCautions(opened.cautions) }),
+      (caught: unknown) => ({ error: caught as Error, warnings: [] }),
     );
-  return { error };
+  return outcome;
 }
 
 const speaks = (withBirth: boolean) => (socket: Socket) => {
@@ -116,13 +132,20 @@ describe("a socket that opened is not a broker that answered", () => {
     expect(error?.message).toMatch(/MQTT port/);
   }, 20_000);
 
-  test("a broker that answers and then sends nothing SUCCEEDS: an idle plant is not a failure", async () => {
-    const { error } = await readAgainst(speaks(false));
+  test("a broker that answers and then sends nothing SUCCEEDS, and says so with a caution", async () => {
+    const { error, warnings } = await readAgainst(speaks(false));
     expect(error).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    // THE CAUTION IS ABOUT THE SILENCE AND NOT ABOUT THE PORT, which is the distinction the next
+    // reader is most likely to narrow away: a real broker with an idle plant lands here too.
+    expect(warnings[0]).toContain("accepted the connection and sent nothing");
+    expect(warnings[0]).toContain("birth certificate");
+    expect(warnings[0]).not.toContain("port");
   }, 20_000);
 
-  test("a broker that sends a birth succeeds", async () => {
-    const { error } = await readAgainst(speaks(true));
+  test("a broker that sends a birth succeeds with NO caution, so the caution is not constant", async () => {
+    const { error, warnings } = await readAgainst(speaks(true));
     expect(error).toBeUndefined();
+    expect(warnings).toEqual([]);
   }, 20_000);
 });
