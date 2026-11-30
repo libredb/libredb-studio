@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "73ae7482e8b9a0a4486cb37e835aa2dd51112d1af9ab141dd7f3aebd4b0e7e80";
+export const MANIFEST_SCHEMA_SHA256 = "b437512b35231263074dfb20f31c07530185859d386de1ed0e263d1690d42832";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -128,7 +128,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, and the presentation, presentation, among them, is left out where the engine has none. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, and the cautions, cautions, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -148,6 +148,25 @@ export interface EngineDeclaration {
   readonly objects?: ObjectModel;
   readonly grants?: EngineGrant;
   readonly presentation?: Presentation;
+  /** The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none. */
+  readonly cautions?: readonly Caution[];
+}
+
+/** One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence. */
+export interface Caution {
+  readonly id: string;
+  readonly sentence: CautionSentence;
+  readonly sentenceOne?: CautionSentence;
+  readonly values?: readonly CautionValue[];
+}
+
+/** A caution's words as Studio shows them: up to 600 UTF-16 code units, a brace only in a slot {name}, a value's name, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type CautionSentence = string;
+
+/** A value a caution's open answers: name, the slot it fills; kind, count, an integer from 0 to 2147483647 (2^31 - 1) that Studio writes in decimal digits with no grouping. */
+export interface CautionValue {
+  readonly name: string;
+  readonly kind: "count";
 }
 
 /** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */

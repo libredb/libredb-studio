@@ -2630,6 +2630,169 @@ describe("schema refusals", () => {
     ]);
   });
 
+  test("an engine's cautions are optional, and each slot is a declared count value", () => {
+    const at = "/engines/0/cautions";
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const counted = () => ({
+      id: "quiet-plant",
+      sentence: `The broker sent nothing for {seconds} seconds (${marker}).`,
+      sentenceOne: `The broker sent nothing for {seconds} second (${marker}).`,
+      values: [{ name: "seconds", kind: "count" }],
+    });
+    const fixed = () => ({ id: "empty-map", sentence: `No register map is declared (${marker}).` });
+    const cautioned = (change: (cautions: Json[]) => void = () => {}) =>
+      manifest((m) => {
+        const cautions: Json[] = [counted(), fixed()];
+        change(cautions);
+        m.engines[0].cautions = cautions;
+      });
+    const engineOf = (m: Json): Json => m.engines[0];
+
+    expect("cautions" in engineOf(manifest())).toBe(false);
+    expect(refusalsFor(cautioned())).toEqual([]);
+    expect(validator.validateEngine(engineOf(cautioned())).admitted).toBe(true);
+    // Two slots of two values, a slot written twice, and a sentence of exactly 600 code units are admitted.
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1] = {
+            id: "dropped",
+            sentence: "{dropped} of {total} entries were dropped; {dropped} is the count.",
+            values: [
+              { name: "dropped", kind: "count" },
+              { name: "total", kind: "count" },
+            ],
+          };
+        }),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "a".repeat(600))))).toEqual([]);
+
+    // The schema's own rules.
+    expect(refusalsFor(manifest((m) => (m.engines[0].cautions = [])))).toEqual([refusal("too-few", at)]);
+    expect(
+      refusalsFor(
+        cautioned((c) => c.splice(0, 2, ...Array.from({ length: 17 }, (_, i) => ({ ...fixed(), id: `c${i}` })))),
+      ),
+    ).toEqual([refusal("too-many", at)]);
+    expect(refusalsFor(cautioned((c) => (c[0].id = "Quiet_plant")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/id`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "a".repeat(601))))).toEqual([
+      refusal("out-of-range", `${at}/1/sentence`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "")))).toEqual([refusal("out-of-range", `${at}/1/sentence`)]);
+    for (const sentence of ["A lone { brace.", "A lone } brace.", "A {Seconds} slot.", "A { seconds } slot.", "{}"]) {
+      expect(refusalsFor(cautioned((c) => (c[1].sentence = sentence)))).toEqual([
+        refusal("pattern-mismatch", `${at}/1/sentence`),
+      ]);
+    }
+    for (const character of ["\n", "\u0085", "\u2028", "\u202E", "\u200F", "\u2066"]) {
+      expect(refusalsFor(cautioned((c) => (c[1].sentence = `Quiet${character}plant.`)))).toEqual([
+        refusal("pattern-mismatch", `${at}/1/sentence`),
+      ]);
+    }
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "One {seconds\n}.")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/sentenceOne`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].extra = marker)))).toEqual([refusal("unknown-key", `${at}/0`, "extra")]);
+    expect(refusalsFor(cautioned((c) => delete c[0].sentence))).toEqual([
+      refusal("missing-key", `${at}/0`, "sentence"),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values = [])))).toEqual([refusal("too-few", `${at}/0/values`)]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1].values = ["a", "b", "c", "d", "e"].map((name) => ({ name, kind: "count" }));
+          c[1].sentence = "{a}{b}{c}{d}{e}";
+        }),
+      ),
+    ).toEqual([refusal("too-many", `${at}/1/values`)]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].kind = "text")))).toEqual([
+      refusal("value-not-allowed", `${at}/0/values/0/kind`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].name = "Seconds")))).toEqual([
+      refusal("pattern-mismatch", `${at}/0/values/0/name`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].values[0].unit = "s")))).toEqual([
+      refusal("unknown-key", `${at}/0/values/0`, "unit"),
+    ]);
+
+    // The rules the schema cannot state, each at its pointer.
+    expect(refusalsFor(cautioned((c) => (c[1].id = "quiet-plant")))).toEqual([
+      refusal("caution-id-duplicate", `${at}/1/id`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentence = "Nothing for {minutes} minutes.")))).toEqual([
+      refusal("caution-slot-undeclared", `${at}/1/sentence`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "Nothing for {seconds} {unit}.")))).toEqual([
+      refusal("caution-slot-undeclared", `${at}/0/sentenceOne`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentence = "The broker sent nothing.")))).toEqual([
+      refusal("caution-value-unslotted", `${at}/0/values/0`),
+    ]);
+    expect(refusalsFor(cautioned((c) => (c[0].sentenceOne = "The broker sent nothing for one second.")))).toEqual([
+      refusal("caution-sentence-one-unslotted", `${at}/0/sentenceOne`),
+    ]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[1].sentence = "{a} and {a}.";
+          c[1].values = [
+            { name: "a", kind: "count" },
+            { name: "a", kind: "count" },
+          ];
+        }),
+      ),
+    ).toEqual([refusal("caution-value-duplicate", `${at}/1/values/1/name`)]);
+    expect(refusalsFor(cautioned((c) => (c[1].sentenceOne = "No register map.")))).toEqual([
+      refusal("caution-sentence-one-unread", `${at}/1/sentenceOne`),
+    ]);
+    expect(
+      refusalsFor(
+        cautioned((c) => {
+          c[0].sentence = "{seconds} and {more}.";
+          c[0].values.push({ name: "more", kind: "count" });
+        }),
+      ),
+    ).toEqual([refusal("caution-sentence-one-unread", `${at}/0/sentenceOne`)]);
+
+    // No refusal carries the sentence or the id.
+    const refused = refusalsFor(
+      cautioned((c) => {
+        c[1].id = "quiet-plant";
+        c[1].sentence = `{${marker.slice(0, 20)}} ${marker}`;
+      }),
+    );
+    expect(refused.map((item) => (item as SchemaRefusal).rule)).toEqual([
+      "caution-id-duplicate",
+      "caution-slot-undeclared",
+    ]);
+    for (const item of refused) {
+      expect(JSON.stringify(item)).not.toContain(marker.slice(0, 20));
+      expect(refusalSentence(item)).not.toContain(marker.slice(0, 20));
+      expect(refusalSentence(item)).not.toContain("quiet-plant");
+    }
+    expect(refusalSentence(refusal("caution-id-duplicate", `${at}/1/id`))).toBe(
+      "The caution id at /engines/0/cautions/1/id repeats the id of an earlier caution of the engine.",
+    );
+    expect(refusalSentence(refusal("caution-value-duplicate", `${at}/1/values/1/name`))).toBe(
+      "The caution value name at /engines/0/cautions/1/values/1/name repeats the name of an earlier value of its caution.",
+    );
+    expect(refusalSentence(refusal("caution-slot-undeclared", `${at}/1/sentence`))).toBe(
+      "The caution sentence at /engines/0/cautions/1/sentence holds a slot that names no value its caution declares.",
+    );
+    expect(refusalSentence(refusal("caution-value-unslotted", `${at}/0/values/0`))).toBe(
+      "The caution value at /engines/0/cautions/0/values/0 has no slot in its caution's sentence, so Studio would never show it.",
+    );
+    expect(refusalSentence(refusal("caution-sentence-one-unread", `${at}/1/sentenceOne`))).toBe(
+      "The one-count sentence at /engines/0/cautions/1/sentenceOne is stated for a caution whose values are not exactly one count, so Studio never shows it.",
+    );
+    expect(refusalSentence(refusal("caution-sentence-one-unslotted", `${at}/0/sentenceOne`))).toBe(
+      "The one-count sentence at /engines/0/cautions/0/sentenceOne has no slot for its caution's one value.",
+    );
+  });
+
   test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {
     const text = manifest((m) => (m.engines[0].sqlGenerators = "generatorQuote"));
 

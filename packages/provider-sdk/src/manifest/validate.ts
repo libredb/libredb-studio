@@ -149,6 +149,12 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "key-scan-count-inverted",
   "request-member-duplicate",
   "execute-sessions-honours-mismatch",
+  "caution-id-duplicate",
+  "caution-value-duplicate",
+  "caution-slot-undeclared",
+  "caution-value-unslotted",
+  "caution-sentence-one-unread",
+  "caution-sentence-one-unslotted",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -1339,10 +1345,62 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   return refusals;
 }
 
+/** A slot of a caution sentence, `{name}`, the only braces the schema admits in one. */
+const CAUTION_SLOT = /\{([a-z][a-z0-9]*)\}/g;
+
+/** The names of the slots `sentence` holds, in order, a repeated slot once. */
+function cautionSlots(sentence: string): ReadonlySet<string> {
+  return new Set(Array.from(sentence.matchAll(CAUTION_SLOT), (match) => match[1] as string));
+}
+
+/**
+ * The rules of an engine's cautions the schema cannot state (docs/providers/CONTRACT.md, clause M-93), at pointers under
+ * `at`: no caution repeats an earlier caution's id, nor a value an earlier value of its caution's name; every slot of a
+ * sentence names a value its caution declares, and every declared value has a slot in `sentence`; and `sentenceOne` is
+ * stated only for a caution whose values are exactly one count, and holds that value's slot.
+ */
+function cautionRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const ids = new Set<string>();
+  engine.cautions?.forEach((caution, index) => {
+    const pointer = `${at}/cautions/${index}`;
+    if (ids.has(caution.id)) refusals.push(schemaRefusal("caution-id-duplicate", `${pointer}/id`));
+    ids.add(caution.id);
+    const values = caution.values ?? [];
+    const names = new Set<string>();
+    values.forEach((value, position) => {
+      if (names.has(value.name)) {
+        refusals.push(schemaRefusal("caution-value-duplicate", `${pointer}/values/${position}/name`));
+      }
+      names.add(value.name);
+    });
+    const slots = cautionSlots(caution.sentence);
+    if ([...slots].some((slot) => !names.has(slot))) {
+      refusals.push(schemaRefusal("caution-slot-undeclared", `${pointer}/sentence`));
+    }
+    values.forEach((value, position) => {
+      if (!slots.has(value.name))
+        refusals.push(schemaRefusal("caution-value-unslotted", `${pointer}/values/${position}`));
+    });
+    if (caution.sentenceOne === undefined) return;
+    const oneSlots = cautionSlots(caution.sentenceOne);
+    if ([...oneSlots].some((slot) => !names.has(slot))) {
+      refusals.push(schemaRefusal("caution-slot-undeclared", `${pointer}/sentenceOne`));
+    }
+    const one = values.length === 1 ? values[0] : undefined;
+    if (one?.kind !== "count") {
+      refusals.push(schemaRefusal("caution-sentence-one-unread", `${pointer}/sentenceOne`));
+    } else if (!oneSlots.has(one.name)) {
+      refusals.push(schemaRefusal("caution-sentence-one-unslotted", `${pointer}/sentenceOne`));
+    }
+  });
+  return refusals;
+}
+
 /**
  * The rules of one engine's connection, editor, SQL text, SQL writing facts, maintenance specs, agent readings, agent
- * overlay, statement language data, claims, safeguards and object model the schema cannot state, at pointers under
- * `at`.
+ * overlay, statement language data, claims, safeguards, object model and cautions the schema cannot state, at pointers
+ * under `at`.
  */
 function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const seedOnlyNames = vocabularies.seedOnly;
@@ -1385,6 +1443,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...claimRuleRefusals(engine, at));
   refusals.push(...safeguardRuleRefusals(engine, at));
   refusals.push(...objectModelRuleRefusals(engine, at));
+  refusals.push(...cautionRuleRefusals(engine, at));
   return refusals;
 }
 
@@ -1772,5 +1831,17 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
+    case "caution-id-duplicate":
+      return `The caution id at ${at} repeats the id of an earlier caution of the engine.`;
+    case "caution-value-duplicate":
+      return `The caution value name at ${at} repeats the name of an earlier value of its caution.`;
+    case "caution-slot-undeclared":
+      return `The caution sentence at ${at} holds a slot that names no value its caution declares.`;
+    case "caution-value-unslotted":
+      return `The caution value at ${at} has no slot in its caution's sentence, so Studio would never show it.`;
+    case "caution-sentence-one-unread":
+      return `The one-count sentence at ${at} is stated for a caution whose values are not exactly one count, so Studio never shows it.`;
+    case "caution-sentence-one-unslotted":
+      return `The one-count sentence at ${at} has no slot for its caution's one value.`;
   }
 }
