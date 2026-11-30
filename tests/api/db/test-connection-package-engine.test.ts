@@ -780,6 +780,8 @@ describe("Test Connection's cautions for a provider package's engine", () => {
       const undeclared = randomUUID();
       for (const cautions of [
         [{ id: undeclared }],
+        // Its only fault is the undeclared id: its values are the ones quiet-plant declares.
+        [{ id: undeclared, values: { seconds: 3 } }],
         [{ id: "quiet-plant" }],
         [{ id: "quiet-plant", values: { seconds: -1 } }],
         [{ id: "quiet-plant", values: { seconds: 1.5 } }],

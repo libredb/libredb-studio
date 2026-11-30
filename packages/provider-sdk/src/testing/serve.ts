@@ -33,8 +33,9 @@
  * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
  * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
  * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
- * reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), throwing
- * a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a check did not finish,
+ * then reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), in
+ * the host core's order, throwing a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a
+ * check did not finish,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
  * context of its own (`cleanupContext`), never the open's, which may have aborted, and each source through its own,
  * every close run and no failure lost.
@@ -628,13 +629,14 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       );
       const received = cross("open", "to-host", { session: id, answer: encodeValue(framed) });
       const decoded = receive("open", "answer", received.answer, answer, ["handle"]) as Record<string, unknown>;
+      const refine = decoded.refine as OpenAnswer<unknown>["refine"];
+      const calls = sessionCalls(declared, refine);
+      const maintenance = sessionMaintenance(engine, refine);
+      // After the refinement, as the host core reads them, so an answer refused for both answers the same first refusal.
       if (Object.hasOwn(decoded, "cautions")) {
         const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);
         if (check.kind === "refused") throw new CallRefusalError(check.refusals);
       }
-      const refine = decoded.refine as OpenAnswer<unknown>["refine"];
-      const calls = sessionCalls(declared, refine);
-      const maintenance = sessionMaintenance(engine, refine);
       const token: ServedHandle = Object.freeze({ session: id });
       const readOnlyStatements = ctx.policy.readOnly && ctx.policy.sendsStatements;
       const monitoring = panels.get(ctx.engine) as MonitoringPanels;

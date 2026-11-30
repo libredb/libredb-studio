@@ -10,10 +10,14 @@
 // oxlint-disable no-await-in-loop -- each open of a case runs after the one before, so its log reads one open.
 import { describe, expect, jest, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   type CallContext,
+  CallRefusalError,
   CLEANUP_DEADLINE_MS,
   deadlineSignal,
+  defineProvider,
   type EngineMaintenance,
   envReader,
   type ExecuteRequest,
@@ -29,6 +33,7 @@ import {
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
 import type { Calls, Caution, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import { serve } from "@libredb/provider-sdk/testing";
 import {
   type ContractSession,
   openContractSession,
@@ -362,6 +367,73 @@ describe("a session opened on a provider package", () => {
       kind: "refused",
       refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }],
     });
+  });
+
+  test("an open answer's cautions member and an item's values member, each an own undefined, read as absent", async () => {
+    const empty: Caution = { id: "empty-map", sentence: "No register map is declared." };
+    const cautioned = { ...declared(callsOf()), cautions: [empty] };
+    const openWith = async (answer: object) => {
+      const record = await openContractSession(
+        implOf(async () => answer, []),
+        contextOf(),
+        cautioned,
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record;
+    };
+
+    const undefinedList = await openWith({ handle: 1, cautions: undefined });
+    expect("cautions" in undefinedList).toBe(false);
+
+    const undefinedValues = await openWith({ handle: 1, cautions: [{ id: "empty-map", values: undefined }] });
+    expect(undefinedValues.cautions).toEqual({ kind: "named", named: [{ caution: empty, values: {} }] });
+  });
+
+  test("an open answer refused for its refinement and for its cautions answers the same first refusal through serve and through the host core", async () => {
+    const manifest = JSON.parse(
+      readFileSync(
+        path.join(import.meta.dir, "../../../../../packages/provider-sdk/tests/fixtures/minimal-manifest.json"),
+        "utf8",
+      ),
+    );
+    const cautions: Caution[] = [{ id: "empty-map", sentence: "No register map is declared." }];
+    manifest.engines[0].cautions = cautions;
+    const engine = manifest.engines[0];
+    // One answer, refused for its refinement's unknown key and for its undeclared caution.
+    const refine = { [randomUUID()]: true };
+    const named = [{ id: randomUUID() }];
+    const impl = {
+      open: async () => ({ handle: 1, refine, cautions: named }),
+      close: async () => undefined,
+      health: async () => HEALTH,
+      console: { execute: async () => ({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }) },
+      monitoring: { panel: async () => OVERVIEW },
+    } as unknown as ProviderImpl<unknown>;
+    const ctx = { ...contextOf(), engine: engine.id };
+
+    const core = await openContractSession(
+      impl,
+      ctx,
+      {
+        calls: manifest.calls,
+        maintenance: { maintenance: engine.facets.maintenance, maintenanceSpecs: engine.facets.maintenanceSpecs },
+        panels: engine.facets.monitoring,
+        cautions,
+      },
+      onLate,
+    );
+    if (core.kind !== "refused") throw new Error(`the host core answered ${core.kind}`);
+
+    let served: unknown;
+    try {
+      await serve(defineProvider(manifest, impl)).open({ ...contextOf(), engine: engine.id });
+    } catch (error) {
+      served = error;
+    }
+    expect(served).toBeInstanceOf(CallRefusalError);
+    expect(core.refusals.map(({ rule }) => rule)).toEqual(["refinement-key-unknown"]);
+    expect((served as CallRefusalError).refusals).toEqual(core.refusals);
   });
 
   test("a package session states the object model its declaration states", async () => {

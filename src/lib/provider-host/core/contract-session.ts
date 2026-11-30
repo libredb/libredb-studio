@@ -15,13 +15,15 @@
  *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone (clause C-31). An answer
  *    with a handle whose `serverVersion` or `engineUser` is present and no text throws the same way, once its handle is
  *    closed.
- * 5. The cautions it answered, where it answered any, are read by own data property, an accessor refused at
- *    `/cautions`, and checked against the cautions the engine's declaration states (`checkOpenCautions`, clause C-120).
- *    The record carries the check, named cautions or refusals: a refused list never refuses the open, since only Test
- *    Connection reads it and answers it with Studio's caution that a check did not finish.
- * 6. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
+ * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
  *    (`sessionMaintenance`): a refusal closes the handle under a cleanup context and answers `called` true with the
- *    refusals (clause C-10).
+ *    refusals (clause C-10), before its cautions are read, so a refused refinement is the first refusal, as `serve`
+ *    answers it.
+ * 6. The cautions it answered, where it answered any, are read by own data property, an own `undefined` read as
+ *    absent and an accessor refused at `/cautions`, and checked against the cautions the engine's declaration states
+ *    (`checkOpenCautions`, clause C-120). The record carries the check, named cautions or refusals: a refused list
+ *    never refuses the open, since only Test Connection reads it and answers it with Studio's caution that a check did
+ *    not finish.
  * 7. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
  *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source` or
@@ -174,12 +176,13 @@ function optionalText(answer: object, key: "serverVersion" | "engineUser"): stri
 }
 
 /**
- * The cautions the answer holds, checked against `declared`: undefined where it holds none, a refusal at `/cautions` of
- * an accessor, whose getter is never called, and otherwise `checkOpenCautions` of its own data value.
+ * The cautions the answer holds, checked against `declared`: undefined where it holds none, an own data `undefined`
+ * reading as absent as it does for every optional member of an answer (`closedForm` in the SDK's answers.ts), a refusal
+ * at `/cautions` of an accessor, whose getter is never called, and otherwise `checkOpenCautions` of its own data value.
  */
 function cautionsOf(declared: DeclaredSession, answer: object): OpenCautionsCheck | undefined {
   const read = readOwn(answer, "cautions");
-  if (read.kind === "absent") return undefined;
+  if (read.kind === "absent" || (read.kind === "data" && read.value === undefined)) return undefined;
   if (read.kind === "accessor") {
     return { kind: "refused", refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }] };
   }
@@ -358,12 +361,12 @@ export async function openContractSession(
     await closeUnadmitted(impl, handle, ctx, late);
     throw error;
   }
-  const cautions = cautionsOf(declared, record);
   const narrowing = narrowed(declared, record);
   if ("refusals" in narrowing) {
     await closeUnadmitted(impl, handle, ctx, late);
     return { kind: "refused", called: true, refusals: narrowing.refusals };
   }
+  const cautions = cautionsOf(declared, record);
   const session = bindSession(
     impl,
     handle,
