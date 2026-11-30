@@ -70,6 +70,7 @@ export const IDENTITY_COLOR_CLASSES: Readonly<Record<IdentityColor, string>> = O
   "hue-mauve": "text-hue-mauve",
   "hue-mist": "text-hue-mist",
   "hue-neutral": "text-hue-neutral",
+  "hue-olive": "text-hue-olive",
   "hue-orange": "text-hue-orange",
   "hue-orange-alt": "text-hue-orange-alt",
   "hue-pink": "text-hue-pink",

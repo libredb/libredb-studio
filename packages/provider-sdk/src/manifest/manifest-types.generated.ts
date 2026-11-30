@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "14355a8cabe86f883d4a17c5b0b6e399136e1d637569ed2d50df711226c77811";
+export const MANIFEST_SCHEMA_SHA256 = "e43766fb5709cf28ff2dbfdda54e605620c5abdb5448ccfd2a7dfbb63fb2bd0a";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1973,6 +1973,7 @@ export type IdentityColor =
   | "hue-mauve"
   | "hue-mist"
   | "hue-neutral"
+  | "hue-olive"
   | "hue-orange"
   | "hue-orange-alt"
   | "hue-pink"

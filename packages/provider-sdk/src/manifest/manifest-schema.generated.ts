@@ -5364,6 +5364,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '        "hue-mauve",',
   '        "hue-mist",',
   '        "hue-neutral",',
+  '        "hue-olive",',
   '        "hue-orange",',
   '        "hue-orange-alt",',
   '        "hue-pink",',

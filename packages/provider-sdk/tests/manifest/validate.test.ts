@@ -2564,13 +2564,14 @@ describe("schema refusals", () => {
       refusal("unknown-key", `${at}/icon`, "markup"),
     ]);
 
-    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive-alt")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "text-hue-green")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "hue-pink-alt")))).toEqual([]);
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([]);
   });
 
   test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
