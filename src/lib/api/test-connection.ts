@@ -4,16 +4,16 @@ import {
   openEngineOnce,
   withEngineOneShotTunnel,
 } from "@/lib/db/factory";
-import { deadlineSignal } from "@libredb/provider-sdk/calls";
+import { cautionText, deadlineSignal } from "@libredb/provider-sdk/calls";
 import { contextOn } from "@/lib/api/editor-query";
-import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
+import { isPackageFailure, logPackageDefect, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type HealthWithin, readSessionHealthWithin } from "@/lib/api/provider-monitoring";
 import { providerMonitoringTarget } from "@/lib/api/session-target";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { ConnectionError, connectPhase, DatabaseConfigError, markNotSent, waitedSeconds } from "@/lib/db/errors";
 import { teardownContractSession } from "@/lib/provider-host/core/contract-session";
-import { type OpenedEngine, openedProvider } from "@/lib/provider-host/open-engine";
+import type { OpenedEngine, OpenedPackageSession } from "@/lib/provider-host/open-engine";
 import {
   connectionTextScrub,
   type ProviderTextScrub,
@@ -90,6 +90,21 @@ async function testConnectionCautions(
 }
 
 /**
+ * The cautions a provider package's open answered on `opened`, the session this test opened (docs/providers/CONTRACT.md,
+ * clause C-120): none where it answered none; each named caution's declared sentence with its counts (`cautionText`),
+ * in the order the open named them; and, for a list the host core refused at open, the package's defect logged once
+ * naming each rule (`logPackageDefect`) and Studio's caution that a check did not finish in its place, as for a
+ * legacy provider's test-only checks that rejected. The caller passes them through core's scrub as every caution.
+ */
+function packageCautions(opened: OpenedPackageSession, scrub: ProviderTextScrub, route: string): QueryWarning[] {
+  const checked = opened.cautions;
+  if (checked === undefined) return [];
+  if (checked.kind === "named") return checked.named.map((named) => ({ message: cautionText(named) }));
+  logPackageDefect("open", checked.refusals, scrub, route);
+  return [{ message: CHECKS_DID_NOT_FINISH }];
+}
+
+/**
  * Settles as `work` does, or rejects with `expired()` when `deadline` aborts first; `work` keeps its handlers, so a
  * late rejection is never a detached one.
  */
@@ -152,7 +167,9 @@ function healthFailureSentence(engine: EngineRecord, error: unknown, scrub: Prov
  *   check before the open, and, where the record offers an SSH tunnel, inside the one-shot tunnel scope after the
  *   tunnel opens: a legacy provider built and not connected, which this connects, or a provider package's connected
  *   session;
- * - the connect warnings and test-only cautions, where the record offers them (`offers.testCautions`);
+ * - the cautions, where the record offers them (`offers.testCautions`), read only from what this test opened, never
+ *   from a borrowed handle: a legacy provider's connect warnings and test-only cautions, or the declared cautions a
+ *   package's open named (`packageCautions`; docs/providers/CONTRACT.md, clause C-120);
  * - a failure of the open: answered by `packageFailureAnswer` (./package-errors), a package's as a not-sent error of
  *   the kind it raised (docs/providers/CONTRACT.md, clause E-9) or else a not-sent connection error, in its own words
  *   through core's scrub where its record grants them (`grants.ownWords` `"scrubbed"`) and in Studio's sentence
@@ -289,16 +306,21 @@ export async function testConnection(
       // that does not exist and says so in a startup NOTICE (#1401). Carried on both
       // answers below, so a plain "Connection successful" no longer hides it.
       // Then the probes a provider runs only for this click (Test Connection or the dialog's
-      // Save, which posts to the route too), after connectWarnings()'s cautions.
-      // Only on a provider this test opened: a borrowed handle is the editor's live session,
+      // Save, which posts to the route too), after connectWarnings()'s cautions. A package's open
+      // named its declared cautions instead, read from the session it answered.
+      // Only on what this test opened: a borrowed handle is the editor's live session,
       // not the connection under test. Only where the record offers them (`offers.testCautions`).
       let cautions: QueryWarning[] = [];
-      if (engine.offers.testCautions) {
-        const provider = openedProvider(held);
-        cautions = scrubProviderWarnings(scrub, [
-          ...(provider.connectWarnings?.() ?? []),
-          ...(borrowed ? [] : await within(testConnectionCautions(provider, route, scrub))),
-        ]);
+      if (engine.offers.testCautions && borrowed === null) {
+        if (held.form === "provider") {
+          const provider = held.provider;
+          cautions = scrubProviderWarnings(scrub, [
+            ...(provider.connectWarnings?.() ?? []),
+            ...(await within(testConnectionCautions(provider, route, scrub))),
+          ]);
+        } else {
+          cautions = scrubProviderWarnings(scrub, packageCautions(held, scrub, route));
+        }
       }
       const warnings = cautions.length > 0 ? { warnings: cautions } : {};
 

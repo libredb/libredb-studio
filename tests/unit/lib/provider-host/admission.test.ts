@@ -764,6 +764,39 @@ describe("before the import", () => {
     expect(await outcome(verified(admittedWritten))).toBe("admitted");
   });
 
+  test("admission refuses a caution whose slot names no declared value as PROVIDER_SCHEMA_INVALID at its pointer", async () => {
+    const marker = `m${randomUUID().replaceAll("-", "")}`;
+    const declaredAs = (sentence: string): { own: ReturnType<typeof names>; manifest: Manifest } => {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      Object.assign(manifest.engines[0] as Record<string, unknown>, {
+        cautions: [{ id: "quiet-plant", sentence, values: [{ name: "seconds", kind: "count" }] }],
+      });
+      return { own, manifest };
+    };
+    const pointer = "/engines/0/cautions/0/sentence";
+
+    const { own, manifest } = declaredAs(`Nothing for {seconds} seconds, {minutes} minutes (${marker}).`);
+    const written = write({ name: own.name, id: own.id, manifest });
+    const refusal = refusalOf(await admit(verified(written)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "caution-slot-undeclared",
+      name: own.name,
+      version: "1.0.0",
+      pointer,
+      more: 0,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: caution-slot-undeclared at ${pointer}`,
+    });
+    expect(JSON.stringify(refusal).includes(marker)).toBe(false);
+    expect(fs.existsSync(written.sentinel)).toBe(false);
+
+    // Vacuity: the same package whose sentence holds only its declared value's slot is admitted.
+    const declared = declaredAs(`Nothing for {seconds} seconds (${marker}).`);
+    const admittedWritten = write({ name: declared.own.name, id: declared.own.id, manifest: declared.manifest });
+    expect(await outcome(verified(admittedWritten))).toBe("admitted");
+  });
+
   test("admission refuses an over-long or engine-less MCP description as PROVIDER_SCHEMA_INVALID at its pointer", async () => {
     // The language's name is generated, of the form, and no language Studio holds.
     const describedAs = (description: unknown): { own: ReturnType<typeof names>; manifest: Manifest } => {

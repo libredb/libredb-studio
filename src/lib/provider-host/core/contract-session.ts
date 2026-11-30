@@ -15,10 +15,14 @@
  *    data `handle`, throws a `TypeError` naming the package's defect, and the call fails alone (clause C-31). An answer
  *    with a handle whose `serverVersion` or `engineUser` is present and no text throws the same way, once its handle is
  *    closed.
- * 5. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
+ * 5. The cautions it answered, where it answered any, are read by own data property, an accessor refused at
+ *    `/cautions`, and checked against the cautions the engine's declaration states (`checkOpenCautions`, clause C-120).
+ *    The record carries the check, named cautions or refusals: a refused list never refuses the open, since only Test
+ *    Connection reads it and answers it with Studio's caution that a check did not finish.
+ * 6. The refinement it answered is read against the manifest's calls (`checkRefinement`) and the engine's maintenance
  *    (`sessionMaintenance`): a refusal closes the handle under a cleanup context and answers `called` true with the
  *    refusals (clause C-10).
- * 6. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
+ * 7. The session's calls are `sessionCalls` of the manifest's calls and the refinement, its maintenance
  *    `sessionMaintenance` of the engine's, and it is a read-only statement session exactly when the open policy says
  *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source` or
  *    `objects.keyScan` states the object model the engine's admitted declaration states, by reference, which the host
@@ -54,12 +58,14 @@ import {
   checkMonitoringFacet,
   checkObjectsFacet,
   OBJECTS_FACETS,
+  checkOpenCautions,
   checkRefinement,
   cleanupContext,
   type EngineMaintenance,
   type EnvReader,
   freezeContext,
   type LateOutcome,
+  type OpenCautionsCheck,
   type OpenContext,
   type ProviderImpl,
   type Refinement,
@@ -67,7 +73,13 @@ import {
   type SocketEgress,
   sessionMaintenance,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MetadataOnlyOperation, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type {
+  Calls,
+  Caution,
+  MetadataOnlyOperation,
+  MonitoringPanels,
+  ObjectModel,
+} from "@libredb/provider-sdk/manifest";
 import {
   type ConsoleSession,
   type RefusedRecord,
@@ -108,6 +120,8 @@ export interface DeclaredSession {
   readonly objectModel?: ObjectModel;
   /** The engine's metadata-only operations (`safeguards.metadataOnly`), absent where its declaration states null. */
   readonly metadataOnly?: readonly MetadataOnlyOperation[];
+  /** The engine's declared cautions (`cautions`, clause M-93), absent where its declaration states none. */
+  readonly cautions?: readonly Caution[];
 }
 
 /** An open that answered a session, with what the package reported beside its handle. */
@@ -116,6 +130,11 @@ export interface OpenedRecord {
   readonly session: ContractSession;
   readonly serverVersion?: string;
   readonly engineUser?: string;
+  /**
+   * The cautions the open answered, checked against the engine's declared ones (`checkOpenCautions`): named, or the
+   * refusals; absent where the open answered none. Only Test Connection reads them (clause C-120).
+   */
+  readonly cautions?: OpenCautionsCheck;
 }
 
 /** How an open ended: a session, refused before the call or of what it answered, or stopped. */
@@ -152,6 +171,19 @@ function optionalText(answer: object, key: "serverVersion" | "engineUser"): stri
   if (read.kind === "absent") return undefined;
   if (read.kind === "data" && typeof read.value === "string") return read.value;
   throw new TypeError(`The provider package's open answered a ${key} that is not text, a defect of the package.`);
+}
+
+/**
+ * The cautions the answer holds, checked against `declared`: undefined where it holds none, a refusal at `/cautions` of
+ * an accessor, whose getter is never called, and otherwise `checkOpenCautions` of its own data value.
+ */
+function cautionsOf(declared: DeclaredSession, answer: object): OpenCautionsCheck | undefined {
+  const read = readOwn(answer, "cautions");
+  if (read.kind === "absent") return undefined;
+  if (read.kind === "accessor") {
+    return { kind: "refused", refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }] };
+  }
+  return checkOpenCautions(declared.cautions, read.value);
 }
 
 /** The refinement the answer holds: its own data value, or a refusal of an accessor in its place. */
@@ -326,6 +358,7 @@ export async function openContractSession(
     await closeUnadmitted(impl, handle, ctx, late);
     throw error;
   }
+  const cautions = cautionsOf(declared, record);
   const narrowing = narrowed(declared, record);
   if ("refusals" in narrowing) {
     await closeUnadmitted(impl, handle, ctx, late);
@@ -346,6 +379,7 @@ export async function openContractSession(
     session,
     ...(serverVersion !== undefined && { serverVersion }),
     ...(engineUser !== undefined && { engineUser }),
+    ...(cautions !== undefined && { cautions }),
   };
 }
 

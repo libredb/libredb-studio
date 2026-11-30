@@ -28,7 +28,7 @@ import {
   type SourceRequest,
   type TreeRequest,
 } from "@libredb/provider-sdk/calls";
-import type { Calls, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { Calls, Caution, MonitoringPanels, ObjectModel } from "@libredb/provider-sdk/manifest";
 import {
   type ContractSession,
   openContractSession,
@@ -302,6 +302,66 @@ describe("a session opened on a provider package", () => {
       onLate,
     );
     expect(readOnly.kind === "opened" && readOnly.session.readOnlyStatements).toBe(true);
+  });
+
+  test("an open's cautions are read by own data property and checked against its declaration, and a refused list keeps the session", async () => {
+    const quiet: Caution = {
+      id: "quiet-plant",
+      sentence: "Nothing for {seconds} seconds.",
+      values: [{ name: "seconds", kind: "count" }],
+    };
+    const cautioned = { ...declared(callsOf()), cautions: [quiet] };
+    const openWith = async (answer: object, log: Recorded[] = []) => {
+      const record = await openContractSession(
+        implOf(async () => answer, log),
+        contextOf(),
+        cautioned,
+        onLate,
+      );
+      if (record.kind !== "opened") throw new Error(`the open answered ${record.kind}`);
+      return record;
+    };
+
+    const plain = await openWith({ handle: 1 });
+    expect("cautions" in plain).toBe(false);
+
+    const named = await openWith({ handle: 1, cautions: [{ id: "quiet-plant", values: { seconds: 4 } }] });
+    expect(named.cautions).toEqual({ kind: "named", named: [{ caution: quiet, values: { seconds: 4 } }] });
+    expect(named.cautions?.kind === "named" && named.cautions.named[0]?.caution).toBe(quiet);
+
+    const log: Recorded[] = [];
+    const refused = await openWith({ handle: 1, cautions: [{ id: randomUUID() }] }, log);
+    expect(refused.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions/0/id" }],
+    });
+    expect(log.map(({ name }) => name)).toEqual(["open"]);
+
+    let read = false;
+    const accessor = await openWith({
+      handle: 1,
+      get cautions() {
+        read = true;
+        return [];
+      },
+    });
+    expect(accessor.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }],
+    });
+    expect(read).toBe(false);
+
+    // A declaration that states no caution refuses any the open names.
+    const undeclared = await openContractSession(
+      implOf(async () => ({ handle: 1, cautions: [{ id: "quiet-plant" }] }), []),
+      contextOf(),
+      declared(callsOf()),
+      onLate,
+    );
+    expect(undeclared.kind === "opened" && undeclared.cautions).toEqual({
+      kind: "refused",
+      refusals: [{ rule: "open-answer-unreadable", pointer: "/cautions" }],
+    });
   });
 
   test("a package session states the object model its declaration states", async () => {
