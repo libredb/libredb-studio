@@ -758,7 +758,10 @@ describe("an agent run's drive on a provider package's engine", () => {
       statementLanguage: WRITTEN_DATA.name,
       agentExecution: true,
     });
-    expect(servedEngineRecord(STALE).grants).toMatchObject({ requestsStatementLanguage: true, statementLanguage: null });
+    expect(servedEngineRecord(STALE).grants).toMatchObject({
+      requestsStatementLanguage: true,
+      statementLanguage: null,
+    });
     const agentSentence = `Write every statement in ${WRITTEN_IN}.`;
     const planSentence = `Write it in ${WRITTEN_IN}.`;
 
