@@ -28,6 +28,7 @@ import {
   QUERY_LANGUAGE_TAB_TYPES,
 } from "@/lib/db/engine-catalog/projection";
 import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
@@ -55,6 +56,7 @@ const CLIENT_KEYS = [
   "editor",
   "languageConfirmation",
   "location",
+  "migrationDdl",
   "monitoring",
   "objectModel",
   "sqlGenerators",
@@ -210,7 +212,6 @@ function unfrozen(value: unknown): string[] {
 const FORBIDDEN_CONTAINER_KEYS = [
   "sqlText",
   "grammar",
-  "migrationDdl",
   "policy",
   "mcp",
   "safeguards",
@@ -337,6 +338,34 @@ describe("client engine facts", () => {
     expect(recordOf(catalog, "acmeclientnosql").client.sqlWriting).toBeNull();
   });
 
+  test("each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect(record.client.migrationDdl).toBe(BUNDLED_MIGRATION_DDL[id as keyof typeof BUNDLED_MIGRATION_DDL]);
+    }
+    const decline = { decline: `-- Acme: Cannot alter column "{name}". ${randomUUID()}` };
+    const declining = admittedManifest("acmeclientddl", (engine) => {
+      const ddl = (engine as Record<string, Record<string, unknown>>).migrationDdl;
+      ddl.modifyColumn = decline;
+      ddl.createTable = {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      };
+    });
+    const { catalog, manifests } = plantedCatalog(plantedTexts(), acmereadData("acmeclientql"));
+    const composed = composeServerCatalog([admittedFor("acme-client-ddl", declining)], [], STUDIO_GRANT_REGISTER);
+    const served = recordOf(composed, "acmeclientddl").client.migrationDdl;
+    expect(served).toStrictEqual(declining.engines[0].migrationDdl);
+    expect(served?.tableDdl === "written" && served.modifyColumn).toEqual(decline);
+    expect(served?.tableDdl === "written" && served.columnDef).toBe("columnDefStandard");
+    expect(served).not.toBe(declining.engines[0].migrationDdl);
+    expect(unfrozen(served)).toEqual([]);
+    expect(recordOf(catalog, "acmeclientplain").client.migrationDdl).toStrictEqual(
+      manifests.plain.engines[0].migrationDdl,
+    );
+    expect(recordOf(catalog, "acmeclientnosql").client.migrationDdl).toBeNull();
+  });
+
   test("an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels", () => {
     for (const [id, record] of LEGACY_ENGINES) {
       expect([id, record.client.monitoring]).toEqual([id, ENGINE_FACETS[id as keyof typeof ENGINE_FACETS].monitoring]);
@@ -424,6 +453,7 @@ describe("client engine facts", () => {
       queryEditor,
       sqlGenerators: null,
       sqlWriting: null,
+      migrationDdl: null,
       statementLanguageData: null,
       monitoring: declaration.facets.monitoring,
       objectModel: null,

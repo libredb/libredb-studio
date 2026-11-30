@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
  *
  * The body holds every engine the server serves, legacy or package alike and in the catalog's order, each with its id,
  * its client facts as its record holds them (declared data: display name, location, connection form and tables,
- * connection string, editor facts, SQL generator forms, SQL writing, its statement language's confirmation part, monitoring panels,
+ * connection string, editor facts, SQL generator forms, SQL writing, migration DDL, its statement language's confirmation part, monitoring panels,
  * its object model) and the grants the browser reads, each Studio's grant from the record, its declared SQL text but
  * its redaction where a register row reviewed the grammar it declares, and the agent rail's words of an engine granted
  * a statement language declared as data, composed by the server; then every id only refused packages name, with the

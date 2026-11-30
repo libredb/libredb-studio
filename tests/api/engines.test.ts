@@ -94,7 +94,6 @@ const FORBIDDEN_KEYS = [
   "request",
   "redaction",
   "grammarSha256",
-  "migrationDdl",
   "maintenanceSpecs",
   "seedOnly",
   "readsTrustMaterial",
@@ -360,7 +359,10 @@ describe("GET /api/engines", () => {
     const unserved = registerGrantKeys.filter((key) => !CLIENT_GRANT_KEYS.includes(key));
     expect(unserved.length).toBeGreaterThan(0);
     const forbidden = new Set([...FORBIDDEN_KEYS, ...unserved]);
-    const stray = keysOf(body).filter((at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)));
+    // A migration DDL's reasons are its declared refusal sentences, served with it, not a register row's reasons.
+    const stray = keysOf(body).filter(
+      (at) => forbidden.has(at.slice(at.lastIndexOf(".") + 1)) && !/\.client\.migrationDdl\.reasons$/.test(at),
+    );
     expect(stray).toEqual([]);
 
     // No agent, MCP or request-form sentence of a bundled declaration's language, nor any text of the planted one's,

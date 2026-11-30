@@ -331,7 +331,12 @@ describe("served client catalog", () => {
     expect(entry?.grants.agentExecution).toBe(true);
     expect(Object.keys(entry?.grants ?? {}).sort()).toEqual(CLIENT_GRANT_KEYS);
     const text = JSON.stringify(catalog);
-    expect([text.includes(marker), text.includes('"reasons"')]).toEqual([false, false]);
+    // A migration DDL's reasons are its declared refusal sentences, served with it; no other member is a reasons list.
+    const unserved = structuredClone(catalog);
+    for (const engine of unserved.engines) delete (engine.client as { migrationDdl?: unknown }).migrationDdl;
+    const withoutMigrationDdl = JSON.stringify(unserved);
+    expect(text.includes('"migrationDdl"')).toBe(true);
+    expect([text.includes(marker), withoutMigrationDdl.includes('"reasons"')]).toEqual([false, false]);
   });
 
   test("the login facts count the served engines agent mode executes on and the external engines, a package's included", () => {

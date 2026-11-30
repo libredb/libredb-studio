@@ -167,7 +167,7 @@ export const ENGINE_SQL_WRITING_MODULE = "src/lib/db/engine-catalog/sql-writing.
 
 /**
  * The generated migration DDL module in the repository: each engine's migration DDL, which
- * src/lib/db/migration-ddl/index.ts reads.
+ * src/lib/db/migration-ddl/index.ts composes and the legacy adapter's records serve as declared client facts.
  */
 export const ENGINE_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/migration-ddl.generated.ts";
 

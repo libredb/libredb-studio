@@ -3721,7 +3721,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a refused package's engine is unavailable naming every code that refused it, and a bundled id stays bundled",
         "a type a client sends that is an Object.prototype key is unknown, never an inherited member",
         "the catalog composes once: a second install is refused by name, and nothing installed answers the bundled catalog",
-        "the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts",
+        "the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar or generator row, and its connection form, connection string and migration DDL only as its declared client facts",
         "a package naming shared blocks gets their composed SQL writing",
         "composing a set that still conflicts, or an engine both served and unavailable, is a host defect",
         "a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field",
@@ -4399,6 +4399,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/client-engine-facts.test.ts": [
         "every legacy record's client facts equal the projection of its committed declaration",
+        "each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line",
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
         "an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels",

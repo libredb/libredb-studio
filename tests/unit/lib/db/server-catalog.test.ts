@@ -1197,12 +1197,14 @@ describe("one engine record for every engine", () => {
 });
 
 describe("what the catalog composes", () => {
-  test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts", () => {
+  test("the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar or generator row, and its connection form, connection string and migration DDL only as its declared client facts", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-keys", admittedManifest("acmekeys"))], [], STUDIO_GRANT_REGISTER),
     );
     const engine = servedRecord("acmekeys");
     expect(Object.keys(engine).sort()).toEqual(RECORD_KEYS);
+    // Its migration DDL is its declaration's, as declared data the browser composes, never a composed row.
+    expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);
     expect(Object.keys(engine.connection).sort()).toEqual([
       "connectionStringAccepted",
