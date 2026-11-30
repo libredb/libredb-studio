@@ -1502,6 +1502,23 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "/$defs/engineDeclaration/additionalProperties",
     ],
   },
+  "M-92": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's presentation is optional, its icon takes only the closed shape form, and its colour only an identity token",
+        "a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character",
+      ],
+      "tests/unit/lib/engine-presentation.test.ts": [
+        "the presentation colours are the theme's identity tokens, and each is drawn by a class Studio writes out whole",
+        "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair",
+        "an engine that declares only its icon or only its colour is drawn with the neutral one of the other",
+      ],
+      "tests/api/db/provider-meta.test.ts": [
+        "a package engine's declared labels are answered, and none where it declares none",
+      ],
+    },
+    schema: ["/$defs/engineDeclaration/properties/presentation", "/$defs/presentation"],
+  },
   "V-1": {
     tests: {
       "packages/provider-sdk/tests/values/tags.test.ts": [
@@ -3687,6 +3704,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the operations workflow reads a package engine's granted readings on its package's read-only metadata session, and refuses every other by name",
         "an agent-mode run in a package's own declared language is driven from its ledger, grounds and sends its statements through the package's read-only statement session",
       ],
+      "tests/api/db/provider-meta.test.ts": [
+        "a package engine's declared labels are answered, and none where it declares none",
+      ],
     },
   },
   "C-109": {
@@ -4112,10 +4132,35 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/executeCall/properties/sessions", "/$defs/executeSession"],
   },
+  "C-119": {
+    tests: {
+      "tests/components/icons/DeclaredIcon.test.tsx": [
+        "a declared icon is drawn from its shapes inside Studio's own frame and stroke, equal to a legacy mark of the same shapes",
+        "a key the shape form does not name never reaches the markup",
+      ],
+      "tests/unit/lib/engine-presentation.test.ts": [
+        "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair",
+      ],
+      "tests/api/db/provider-meta.test.ts": [
+        "a package engine's declared labels are answered, and none where it declares none",
+      ],
+      "vscode-extension/test/unit/backend-handlers.test.ts": [
+        "a package engine's open answer carries the labels its presentation declares, and null where it declares none",
+      ],
+      "tests/unit/lib/agent/engine-view.test.ts": [
+        "a package engine's inventory noun is its presentation's entity name where it states labels, and its first relation kind's otherwise",
+      ],
+      "vscode-extension/test/unit/tree/engine-icons.test.ts": [
+        "a bundled package's declared icon is written as its tree logo",
+      ],
+    },
+    schema: ["/$defs/presentationIcon", "/$defs/iconShape"],
+  },
   "C-116": {
     tests: {
       "tests/unit/lib/catalog/served-client-catalog.test.ts": [
         "a package manifest's grants reach no client: its served entry carries only Studio's client grants",
+        "a package engine's declared presentation is served as declared, and an engine that declares none is served null",
       ],
       "tests/unit/lib/query-generators-from-entry.test.ts": [
         "every bundled engine's SQL forms from its entry are its composed row",
@@ -4168,6 +4213,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/table-count.test.ts": ["a count is written only where the engine's entry offers it"],
       "tests/components/schema-explorer/SchemaExplorer.test.tsx": [
         "the published SchemaExplorer renders inside the catalog the library serves",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package record holds its declaration's presentation frozen, and a legacy record none",
       ],
     },
   },

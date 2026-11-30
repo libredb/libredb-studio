@@ -1,16 +1,21 @@
-import { listShowcaseDatabases } from "@/lib/db-showcase";
+import type { ShowcaseEntry } from "@/lib/catalog/login-showcase";
+import { presentationOf } from "@/lib/engine-presentation";
 
 interface DatabaseShowcaseProps {
   variant: "desktop" | "mobile";
+  /** The served engines in the showcase's order, composed by the page's server component (`loginCatalogFacts`). */
+  showcase: readonly ShowcaseEntry[];
 }
 
 /**
  * The login hero's engine list, on both surfaces.
  *
- * Every name, icon and accent colour comes from `DB_UI_CONFIG` through
- * `listShowcaseDatabases()`. Nothing here types an engine name: the defect issue #425
- * closes was two hand-written five-item arrays in `login-form.tsx` that stopped tracking
- * `DatabaseType` three providers ago, so adding a provider must be enough to publish it.
+ * The engines and their order come from the showcase the page's server component composes from the served records
+ * (`loginShowcaseOf` in src/lib/catalog/login-showcase.ts, in the order distribution/showcase-order.json states), and
+ * each name, icon and accent colour from `presentationOf` (src/lib/engine-presentation.ts): a bundled engine's
+ * `DB_UI_CONFIG` row, or the icon and colour a provider package declares. Nothing here types an engine name: the
+ * defect issue #425 closes was two hand-written five-item arrays in `login-form.tsx` that stopped tracking
+ * `DatabaseType` three providers ago, so serving an engine must be enough to publish it.
  *
  * The two variants need two different token families and this is one of the two easiest
  * places in the page to ship invisible text (`community-section.tsx` records the other):
@@ -29,11 +34,11 @@ interface DatabaseShowcaseProps {
  * WCAG AA floor for 12px type. `fg-tertiary` is 7.7:1 and is already the hero's own body
  * colour, so the block reads as one family rather than as an exception.
  */
-export function DatabaseShowcase({ variant }: DatabaseShowcaseProps) {
+export function DatabaseShowcase({ variant, showcase }: DatabaseShowcaseProps) {
   if (variant === "desktop") {
-    return <DesktopDatabases />;
+    return <DesktopDatabases showcase={showcase} />;
   }
-  return <MobileDatabases />;
+  return <MobileDatabases showcase={showcase} />;
 }
 
 /**
@@ -90,18 +95,18 @@ export function DatabaseShowcase({ variant }: DatabaseShowcaseProps) {
  * 800), so the next entry is the one that spends it. The control is in the same sweep: with the
  * last item hidden, forty-one entries need 784 of 800 on six rows, which is what main measures.
  */
-function DesktopDatabases() {
+function DesktopDatabases({ showcase }: { showcase: readonly ShowcaseEntry[] }) {
   return (
     <ul
       aria-label="Supported databases"
       data-testid="database-showcase-desktop"
       className="flex flex-wrap gap-x-1.5 gap-y-0.5 pointer-events-none select-none"
     >
-      {listShowcaseDatabases().map((db) => {
-        const Icon = db.icon;
+      {showcase.map((db) => {
+        const { icon: Icon, color } = presentationOf(db.id, db.label, db.presentation);
         return (
-          <li key={db.type} className="flex items-center gap-1.5 text-xs text-fg-tertiary">
-            <Icon className={`h-3.5 w-3.5 ${db.color}`} aria-hidden="true" />
+          <li key={db.id} className="flex items-center gap-1.5 text-xs text-fg-tertiary">
+            <Icon className={`h-3.5 w-3.5 ${color}`} aria-hidden="true" />
             {/*
               Label and marker share ONE span rather than sitting as two flex children. As
               flex children the gap between them was visual only - the item's text read
@@ -125,15 +130,15 @@ function DesktopDatabases() {
   );
 }
 
-function MobileDatabases() {
+function MobileDatabases({ showcase }: { showcase: readonly ShowcaseEntry[] }) {
   return (
     <ul
       aria-label="Supported databases"
       data-testid="database-showcase-mobile"
       className="flex flex-wrap justify-center gap-2 pointer-events-none select-none"
     >
-      {listShowcaseDatabases().map((db) => (
-        <li key={db.type} className="text-[10px] px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-medium">
+      {showcase.map((db) => (
+        <li key={db.id} className="text-[10px] px-2.5 py-1 rounded-full bg-muted text-muted-foreground font-medium">
           <span data-engine-label>{db.label}</span>
           {db.embedded && <span> (embedded)</span>}
         </li>

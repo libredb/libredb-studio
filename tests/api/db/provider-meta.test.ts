@@ -23,7 +23,15 @@ import type { DatabaseConnection } from "@/lib/types";
 import { declaredSessionModel, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { randomUUID } from "node:crypto";
-import { withCatalog } from "../../helpers/package-catalog";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import {
+  admittedFor,
+  admittedManifest,
+  plantedPresentation,
+  presenting,
+  withCatalog,
+} from "../../helpers/package-catalog";
 import {
   PLANTED_CAPABILITY_ENGINES,
   plantedCapabilitiesCatalog,
@@ -322,6 +330,44 @@ describe("POST /api/db/provider-meta", () => {
         supportsObjectTree: false,
       },
     });
+    expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
+  });
+
+  test("a package engine's declared labels are answered, and none where it declares none", async () => {
+    const presentation = plantedPresentation();
+    const catalog = composeServerCatalog(
+      [
+        admittedFor("acme-meta-labelled", admittedManifest("acmemetalabelled", presenting(presentation))),
+        admittedFor(
+          "acme-meta-colour",
+          admittedManifest("acmemetacolour", (engine) => (engine.presentation = { color: "hue-teal" })),
+        ),
+        admittedFor("acme-meta-bare", admittedManifest("acmemetabare")),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    const bodies = await withCatalog(catalog, async () => {
+      const answered = new Map<string, Record<string, unknown>>();
+      for (const id of ["acmemetalabelled", "acmemetacolour", "acmemetabare"]) {
+        clearRateLimitState();
+        const connection = { id: `conn-${id}`, name: "Acme", type: id, host: "acme.local", password: randomUUID() };
+        const res = await POST(
+          createMockRequest("/api/db/provider-meta", { method: "POST", body: { connection } }) as never,
+        );
+        expect([id, res.status]).toEqual([id, 200]);
+        answered.set(id, (await parseResponseJSON(res)) as Record<string, unknown>);
+      }
+      return answered;
+    });
+
+    const labelled = bodies.get("acmemetalabelled");
+    expect(labelled?.labels).toStrictEqual(presentation.labels);
+    expect(Object.keys(labelled ?? {}).sort()).toEqual(["capabilities", "engine", "labels", "objectModel"]);
+    // A presentation that states no labels, and none at all, answer today's body: no labels key.
+    for (const id of ["acmemetacolour", "acmemetabare"]) {
+      expect([id, Object.keys(bodies.get(id) ?? {}).sort()]).toEqual([id, ["capabilities", "engine", "objectModel"]]);
+    }
     expect(mockReadProviderDeclarations).not.toHaveBeenCalled();
   });
 

@@ -2963,6 +2963,32 @@ describe("a provider package's engine", () => {
     commitKeyword: "SETTLE",
     sessions: ["readOnly"],
   };
+  // A fourth package, whose presentation declares its labels, each marked at run time.
+  const marker = crypto.randomUUID().slice(0, 8);
+  const labels = {
+    entityName: `Thing ${marker}`,
+    entityNamePlural: `Things ${marker}`,
+    rowName: `Entry ${marker}`,
+    rowNamePlural: `Entries ${marker}`,
+    selectAction: `Read ${marker}`,
+    generateAction: `Generate ${marker}`,
+    analyzeAction: `Analyze ${marker}`,
+    vacuumAction: `Compact ${marker}`,
+    searchPlaceholder: `Search ${marker}`,
+    analyzeGlobalLabel: `Analyze ${marker}`,
+    analyzeGlobalTitle: `Not available ${marker}`,
+    analyzeGlobalDesc: `Nothing to analyze ${marker}.`,
+    vacuumGlobalLabel: `Compact ${marker}`,
+    vacuumGlobalTitle: `Not available ${marker}`,
+    vacuumGlobalDesc: `Nothing to compact ${marker}.`,
+  };
+  const labelled = {
+    name: "acme-handlers-labelled",
+    engine: "acmehandlerslabelled",
+    displayName: "Acme Handlers Labelled",
+    commitKeyword: "SETTLE",
+    presentation: { labels },
+  };
   const savedBundled = process.env.LIBREDB_BUNDLED_PROVIDERS_DIR;
   let scratch: string;
   // Every open of the editor's session through the real factory, by its connection's type.
@@ -2971,7 +2997,7 @@ describe("a provider package's engine", () => {
   before(async () => {
     // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
     scratch = realpathSync.native(mkdtempSync(path.join(tmpdir(), "libredb-handlers-planted-")));
-    writePlantedPackages(scratch, [planted, failing, readOnlyOnly]);
+    writePlantedPackages(scratch, [planted, failing, readOnlyOnly, labelled]);
     process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = scratch;
     forgetServerCatalog();
     forgetProvidersDirectory();
@@ -3052,6 +3078,17 @@ describe("a provider package's engine", () => {
       assert.equal(answered.commitKeyword, record.client.editor.executionUi.commitKeyword, type);
       assert.deepEqual(answered.spanGrammar, spanGrammarOf(resolveSqlGrammar(type)), type);
     }
+  });
+
+  it("a package engine's open answer carries the labels its presentation declares, and null where it declares none", async () => {
+    const handlers = realHandlers();
+    const declared = await handlers.openConnection({
+      connection: plantedWire("p-labelled", labelled.engine),
+      posture: POSTURE,
+    });
+    assert.deepEqual(declared.description.labels, labels);
+    const bare = await handlers.openConnection({ connection: plantedWire("p-bare"), posture: POSTURE });
+    assert.equal(bare.description.labels, null);
   });
 
   it("a provider package's engine is opened, its tree read and a statement run through its package session", async () => {

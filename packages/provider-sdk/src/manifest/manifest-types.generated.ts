@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "8f70944f5aafe74399b7ed882a874f20f0e449312eef3dbf414c2315cedb5b9d";
+export const MANIFEST_SCHEMA_SHA256 = "73ae7482e8b9a0a4486cb37e835aa2dd51112d1af9ab141dd7f3aebd4b0e7e80";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -128,7 +128,7 @@ export type ExecuteRequestField = "params" | "offset" | "readOnly";
 /** An engine's type-id: a lower-case letter, then up to 31 lower-case letters or digits. */
 export type EngineId = string;
 
-/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, among them, is left out where the engine has none. */
+/** One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, and the presentation, presentation, among them, is left out where the engine has none. */
 export interface EngineDeclaration {
   readonly id: EngineId;
   readonly displayName: string;
@@ -147,6 +147,7 @@ export interface EngineDeclaration {
   readonly safeguards: Safeguards;
   readonly objects?: ObjectModel;
   readonly grants?: EngineGrant;
+  readonly presentation?: Presentation;
 }
 
 /** The engine's grant (docs/providers/CONTRACT.md, M-84), in the grant register's row form: read only for a package of Studio's bundled providers directory, and absent where the package carries no grant, so every claim is read at its restrictive value. */
@@ -1792,3 +1793,183 @@ export interface ImageReference {
 
 /** The tag of a tagged value, the form a value JSON cannot carry takes when it crosses a JSON boundary: an object whose own keys are exactly $ (the tag) and v (its payload). The value and payload each tag carries are stated by the value codec, @libredb/provider-sdk/values. */
 export type ValueTag = "i64" | "bytes" | "ts" | "nf" | "obj";
+
+/** How Studio draws the engine (docs/providers/CONTRACT.md, clause M-92), each part optional: labels, the words its panels name the engine's objects and actions by; icon, its mark as shapes Studio draws itself; color, its identity colour. An absent part reads as Studio's default labels, neutral icon or neutral colour. */
+export interface Presentation {
+  readonly labels?: PresentationLabels;
+  readonly icon?: PresentationIcon;
+  readonly color?: IdentityColor;
+}
+
+/** The words Studio's panels name the engine's objects and actions by, in place of its default ones: the names of an object and a row, singular and plural; the actions on an object; the search field's placeholder; the maintenance cards' labels, titles and descriptions; and, each optional, the operation the vacuum action runs, the reindex card's words, and the sentences the slow query, session and table statistics panels show. Words people read, never a sentence a prompt says. */
+export interface PresentationLabels {
+  readonly entityName: LabelName;
+  readonly entityNamePlural: LabelName;
+  readonly rowName: LabelName;
+  readonly rowNamePlural: LabelName;
+  readonly selectAction: LabelAction;
+  readonly generateAction: LabelAction;
+  readonly analyzeAction: LabelAction;
+  readonly vacuumAction: LabelAction;
+  readonly vacuumActionOperation?: LabelMaintenanceType;
+  readonly searchPlaceholder: LabelPlaceholder;
+  readonly analyzeGlobalLabel: LabelAction;
+  readonly analyzeGlobalTitle: LabelTitle;
+  readonly analyzeGlobalDesc: LabelDescription;
+  readonly vacuumGlobalLabel: LabelAction;
+  readonly vacuumGlobalTitle: LabelTitle;
+  readonly vacuumGlobalDesc: LabelDescription;
+  readonly reindexGlobalLabel?: LabelAction;
+  readonly reindexGlobalTitle?: LabelTitle;
+  readonly reindexGlobalDesc?: LabelDescription;
+  readonly slowQueriesEmptyState?: LabelDescription;
+  readonly sessionsEmptyState?: LabelDescription;
+  readonly tableStatsCaption?: LabelDescription;
+}
+
+/** A name of an object or a row, such as Topic or Messages: up to 32 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelName = string;
+
+/** An action's or a maintenance card's label: up to 48 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelAction = string;
+
+/** The search field's placeholder: up to 80 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelPlaceholder = string;
+
+/** A maintenance card's title: up to 96 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelTitle = string;
+
+/** A sentence a card or a panel shows: up to 512 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type LabelDescription = string;
+
+/** The maintenance operation the vacuum action runs, where it is not vacuum. */
+export type LabelMaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
+
+/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read. */
+export interface PresentationIcon {
+  readonly shapes: readonly IconShape[];
+}
+
+/** One shape of a mark: an object whose one key names the shape. */
+export type IconShape = IconCircleShape | IconEllipseShape | IconRectShape | IconPathShape | IconPolylineShape;
+
+/** A circle. */
+export interface IconCircleShape {
+  readonly circle: IconCircle;
+}
+
+/** An ellipse. */
+export interface IconEllipseShape {
+  readonly ellipse: IconEllipse;
+}
+
+/** A rectangle. */
+export interface IconRectShape {
+  readonly rect: IconRect;
+}
+
+/** A path. */
+export interface IconPathShape {
+  readonly path: IconPath;
+}
+
+/** A polyline. */
+export interface IconPolylineShape {
+  readonly polyline: IconPolyline;
+}
+
+/** A circle: its centre and radius. */
+export interface IconCircle {
+  readonly cx: IconCoordinate;
+  readonly cy: IconCoordinate;
+  readonly r: IconCoordinate;
+  readonly fill?: IconFill;
+}
+
+/** An ellipse: its centre and its two radii. */
+export interface IconEllipse {
+  readonly cx: IconCoordinate;
+  readonly cy: IconCoordinate;
+  readonly rx: IconCoordinate;
+  readonly ry: IconCoordinate;
+  readonly fill?: IconFill;
+}
+
+/** A rectangle: its corner, its size and, optionally, its corners' radius. */
+export interface IconRect {
+  readonly x: IconCoordinate;
+  readonly y: IconCoordinate;
+  readonly width: IconCoordinate;
+  readonly height: IconCoordinate;
+  readonly rx?: IconCoordinate;
+  readonly fill?: IconFill;
+}
+
+/** A path: its data. */
+export interface IconPath {
+  readonly d: IconPathData;
+  readonly fill?: IconFill;
+}
+
+/** A polyline: its points. */
+export interface IconPolyline {
+  readonly points: IconPoints;
+  readonly fill?: IconFill;
+}
+
+/** A coordinate or a length on the mark's 24-unit grid, from 0 to 24. */
+export type IconCoordinate = number;
+
+/** A path's data in the SVG path grammar: up to 512 characters, beginning with a moveto, of the grammar's command letters (M, L, H, V, C, S, Q, T, A and Z, each in either case), digits, signs, dots, commas and spaces. */
+export type IconPathData = string;
+
+/** A polyline's points: up to 256 characters of digits, signs, dots, commas and spaces. */
+export type IconPoints = string;
+
+/** A shape's fill: none, its default, or the mark's colour. */
+export type IconFill = "none" | "currentColor";
+
+/** One of the identity colours of Studio's theme (src/styles/theme.css), each a hue's base or its -alt step. */
+export type IdentityColor =
+  | "hue-amber"
+  | "hue-amber-alt"
+  | "hue-blue"
+  | "hue-blue-alt"
+  | "hue-cyan"
+  | "hue-cyan-alt"
+  | "hue-emerald"
+  | "hue-emerald-alt"
+  | "hue-fuchsia"
+  | "hue-fuchsia-alt"
+  | "hue-green"
+  | "hue-green-alt"
+  | "hue-indigo"
+  | "hue-indigo-alt"
+  | "hue-lime"
+  | "hue-lime-alt"
+  | "hue-mauve"
+  | "hue-mist"
+  | "hue-neutral"
+  | "hue-orange"
+  | "hue-orange-alt"
+  | "hue-pink"
+  | "hue-pink-alt"
+  | "hue-purple"
+  | "hue-purple-alt"
+  | "hue-red"
+  | "hue-red-alt"
+  | "hue-rose"
+  | "hue-rose-alt"
+  | "hue-sky"
+  | "hue-sky-alt"
+  | "hue-slate"
+  | "hue-slate-alt"
+  | "hue-stone"
+  | "hue-taupe"
+  | "hue-teal"
+  | "hue-teal-alt"
+  | "hue-violet"
+  | "hue-violet-alt"
+  | "hue-yellow"
+  | "hue-yellow-alt"
+  | "hue-zinc";

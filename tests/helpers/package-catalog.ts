@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
-import type { ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type { Presentation, ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   type EngineGrants,
   STUDIO_GRANT_REGISTER,
@@ -71,6 +71,42 @@ export interface PlantedRelative {
   readonly product: string;
   readonly tested: readonly string[];
   readonly notes?: readonly string[];
+}
+
+/**
+ * A presentation a case declares on a planted engine (docs/providers/CONTRACT.md, clause M-92): every required label,
+ * each marked at run time so a case can tell it from Studio's defaults, a mark of a circle and a path, and `color`.
+ */
+export function plantedPresentation(color: Presentation["color"] = "hue-green"): Presentation {
+  const marker = randomUUID().slice(0, 8);
+  return {
+    labels: {
+      entityName: `Thing ${marker}`,
+      entityNamePlural: `Things ${marker}`,
+      rowName: `Entry ${marker}`,
+      rowNamePlural: `Entries ${marker}`,
+      selectAction: `Read ${marker}`,
+      generateAction: `Generate ${marker}`,
+      analyzeAction: `Analyze ${marker}`,
+      vacuumAction: `Compact ${marker}`,
+      searchPlaceholder: `Search ${marker}`,
+      analyzeGlobalLabel: `Analyze ${marker}`,
+      analyzeGlobalTitle: `Not available ${marker}`,
+      analyzeGlobalDesc: `Nothing to analyze ${marker}.`,
+      vacuumGlobalLabel: `Compact ${marker}`,
+      vacuumGlobalTitle: `Not available ${marker}`,
+      vacuumGlobalDesc: `Nothing to compact ${marker}.`,
+    },
+    icon: { shapes: [{ circle: { cx: 6, cy: 18, r: 1.5 } }, { path: { d: "M6 9a9 9 0 0 1 9 9" } }] },
+    color,
+  };
+}
+
+/** The edit stating a copy of `presentation` as an engine's presentation, for `admittedManifest`. */
+export function presenting(presentation: Presentation): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.presentation = structuredClone(presentation) as Record<string, unknown>;
+  };
 }
 
 /**

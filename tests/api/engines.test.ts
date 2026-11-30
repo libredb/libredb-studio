@@ -336,7 +336,7 @@ describe("GET /api/engines", () => {
     for (const engine of body.engines) {
       expect([engine.id, Object.keys(engine).sort()]).toEqual([
         engine.id,
-        ["agentRail", "client", "grants", "id", "relatives"],
+        ["agentRail", "client", "grants", "id", "presentation", "relatives"],
       ]);
       expect([engine.id, Object.keys(engine.grants).sort()]).toEqual([engine.id, CLIENT_GRANT_KEYS]);
     }

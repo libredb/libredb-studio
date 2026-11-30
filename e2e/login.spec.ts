@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
-import { listShowcaseDatabases } from "../src/lib/db-showcase";
 import { LIVE_CHANNELS, LIVE_PLATFORMS } from "../src/lib/distribution/channels.generated";
 import { DEPLOY_GROUP_LABELS, DEPLOY_GROUP_ORDER } from "../src/lib/distribution/deploy-groups";
 import { publishedRelativeNames } from "./helpers/published-relatives";
+import { publishedShowcase } from "./helpers/published-showcase";
 
 test.describe("Login Flow", () => {
   test.beforeEach(async ({ page }) => {
@@ -102,15 +102,15 @@ test.describe("Login Flow", () => {
 /**
  * The login hero's showcase blocks (issue #425).
  *
- * Every expectation below is derived from the same modules the page renders from -
- * `listShowcaseDatabases()` over `DB_UI_CONFIG` and the generated live-channel list - never
- * from a number or an engine name typed here. That is the whole point of the change these
+ * Every expectation below is derived from the same data the page renders from - the
+ * distribution's showcase order over the bundled engines and packages (`publishedShowcase`)
+ * and the generated live-channel list - never from a number or an engine name typed here. That is the whole point of the change these
  * tests guard: the previous copy hard-coded five engine names and one deploy channel, and
  * nothing failed when the product grew past them. A test that hard-coded the new answers
  * would rot the same way, so it asserts the derivation instead.
  *
- * Both modules are pure data with no server or DOM dependency, which is why the spec can
- * import them directly.
+ * Both are pure data with no server or DOM dependency, which is why the spec can read them
+ * directly.
  */
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
@@ -119,7 +119,7 @@ test.describe("Login showcase", () => {
     await page.goto("/login");
   });
 
-  test("hero lists every configured engine, by its accessible name", async ({ page }) => {
+  test("hero lists every served engine, by its accessible name", async ({ page }) => {
     // Addressed the way a screen reader addresses it: the list's accessible name comes
     // from the "Supported Databases" heading beside it, so this fails if the label is
     // dropped or the association broken, not merely if the markup moves.
@@ -130,10 +130,10 @@ test.describe("Login showcase", () => {
     // Matched per item as a pattern rather than a string, because the embedded provider's
     // item carries an "(embedded)" marker after its label: the hero claims the external
     // engines only, and this is the marker that tells a reader which pill the claim leaves
-    // out. The `embedded` flag comes from the same module the page renders from, so the
+    // out. The `embedded` flag comes from the same data the page renders from, so the
     // expectation still names no engine. Each label is escaped into the pattern, because a label
     // such as "InfluxDB (InfluxQL)" holds parentheses that a pattern would read as a group.
-    const expected = listShowcaseDatabases();
+    const expected = publishedShowcase();
     const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     await expect(engines.getByRole("listitem")).toHaveCount(expected.length);
     await expect(engines.getByRole("listitem")).toHaveText(
@@ -198,7 +198,7 @@ test.describe("Login showcase", () => {
     // same engine set - a count that drifts between them means one variant stopped deriving.
     const mobileEngines = page.getByTestId("database-showcase-mobile");
     await expect(mobileEngines).toBeVisible();
-    await expect(mobileEngines.getByRole("listitem")).toHaveCount(listShowcaseDatabases().length);
+    await expect(mobileEngines.getByRole("listitem")).toHaveCount(publishedShowcase().length);
 
     // The relatives line is the second half of that engine set, so it must survive the
     // collapse too - a mobile visitor is the one most likely to be evaluating on a phone.

@@ -68,6 +68,9 @@
  *   entries of its manifest's `compatibility` for the engine whose product is not its display name, in manifest order;
  *   none for a legacy engine, whose relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until
  *   it moves into its package;
+ * - `presentation`: how the engine's package declares Studio draws it, its labels, icon and colour
+ *   (docs/providers/CONTRACT.md, clause M-92), or null where it declares none and for a legacy engine, whose
+ *   presentation is Studio's rows (`DB_UI_CONFIG` in src/lib/db-ui-config.ts and its provider's labels);
  * - `offers`: what the engine offers each server path that tells a legacy engine from a package's today, one member
  *   per difference, each true for a legacy engine and false for a package's (`EngineOffers`).
  *
@@ -154,6 +157,7 @@ import type {
   CredentialWarning,
   FieldName,
   ObjectModel,
+  Presentation,
   ProviderManifest,
   StatementLanguageData,
   TlsMode,
@@ -405,6 +409,13 @@ export interface EngineRecord {
    * relatives are Studio's rows (`WIRE_COMPATIBLE_ENGINES` in ./compatibility) until it moves into its package.
    */
   readonly relatives: readonly DeclaredRelative[];
+  /**
+   * How the engine's package declares Studio draws it (docs/providers/CONTRACT.md, clause M-92): its declaration's
+   * `presentation` by reference, frozen with the admitted manifest, or null where it states none. A legacy engine's is
+   * null: a bundled engine's icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) and its labels its
+   * provider's, until it moves into its package.
+   */
+  readonly presentation: Presentation | null;
   readonly offers: EngineOffers;
 }
 

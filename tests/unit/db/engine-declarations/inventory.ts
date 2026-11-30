@@ -55,11 +55,6 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
       "core-owned: a cache of each engine's server facet, derived on first read from its agent language overlay, which holds the facts",
   },
   {
-    module: "src/lib/db-showcase.ts",
-    name: "SHOWCASE_RANK",
-    destination: "core-owned: the order the README shows engines in is Studio's presentation, not a fact of an engine",
-  },
-  {
     module: "src/lib/db-ui-config.ts",
     name: "DB_UI_CONFIG",
     destination: "planned segment: presentation, the icon as an SVG asset and the colour",

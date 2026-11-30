@@ -316,7 +316,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
               </p>
             </div>
 
-            <ConnectionSignature />
+            <ConnectionSignature showcase={catalog.showcase} />
 
             {/*
               The pills and the relatives line are ONE block with an 8px gap, not two
@@ -329,7 +329,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
               12px to 8px to close the overflow the relatives line later reopened.
             */}
             <div className="space-y-2">
-              <DatabaseShowcase variant="desktop" />
+              <DatabaseShowcase variant="desktop" showcase={catalog.showcase} />
               <WireCompatibleLine variant="desktop" names={catalog.wireCompatibleNames} />
             </div>
 
@@ -598,7 +598,7 @@ export default function LoginForm({ authProvider, passkey, catalog }: LoginFormP
             these tokens follow the viewer's theme, unlike the pinned-dark hero above.
           */}
           <div className="lg:hidden space-y-4">
-            <DatabaseShowcase variant="mobile" />
+            <DatabaseShowcase variant="mobile" showcase={catalog.showcase} />
             <WireCompatibleLine variant="mobile" names={catalog.wireCompatibleNames} />
             {/*
               The same three claims the desktop hero makes, joined into one line rather than

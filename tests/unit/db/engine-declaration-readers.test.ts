@@ -203,12 +203,6 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the engines whose generated claim request names a module language, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
   },
   {
-    path: "src/lib/db-showcase.ts",
-    members: ["id"],
-    reason:
-      "the showcase rank of each bundled engine, keyed by the bundled engines' ids, `BundledEngineId`, read as a type only",
-  },
-  {
     path: "src/lib/db-ui-config.ts",
     members: ["id"],
     reason:

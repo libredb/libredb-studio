@@ -13,7 +13,13 @@ import * as factory from "@/lib/db/factory";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseConnection, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { admittedFor, admittedManifest, type EditableEngine, withEngineRecord } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  plantedPresentation,
+  withEngineRecord,
+} from "../../../helpers/package-catalog";
 
 /** A connection of `type`, at an address no case connects to. */
 function connectionOf(type: string): DatabaseConnection {
@@ -167,6 +173,27 @@ describe("agentEngineDeclarations", () => {
     });
     expect(capabilities.explainFormat).toBeUndefined();
     expect(Object.hasOwn(capabilities, "explainFormat")).toBe(false);
+  });
+
+  test("a package engine's inventory noun is its presentation's entity name where it states labels, and its first relation kind's otherwise", async () => {
+    const presentation = plantedPresentation();
+    const labelled = packageEngine("acmeagentlabelled", (declared) => {
+      (declared as Record<string, unknown>).objects = structuredClone(MODEL);
+      (declared as Record<string, unknown>).presentation = structuredClone(presentation);
+    });
+    const view = await agentEngineDeclarations(labelled, connectionOf("acmeagentlabelled"), {});
+    expect<unknown>(view.labels).toEqual({
+      entityName: presentation.labels?.entityName,
+      entityNamePlural: presentation.labels?.entityNamePlural,
+    });
+
+    // A presentation that states no labels leaves the relation kind's noun.
+    const coloured = packageEngine("acmeagentcoloured", (declared) => {
+      (declared as Record<string, unknown>).objects = structuredClone(MODEL);
+      (declared as Record<string, unknown>).presentation = { color: "hue-teal" };
+    });
+    const relation = await agentEngineDeclarations(coloured, connectionOf("acmeagentcoloured"), {});
+    expect(relation.labels).toEqual({ entityName: "Item", entityNamePlural: "Items" });
   });
 
   test("a package model with no relation kind names its inventory rows objects", async () => {

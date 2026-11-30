@@ -493,6 +493,11 @@ A declared MCP description is at most the SDK's bound and names the engines it s
 Studio lists the engines its catalog serves, the external ones and then the embedded ones, each by display name, and a manifest states no place in that order.
 A new connection names no engine until the person chooses one.
 
+### M-92 (normative): An engine may state its presentation
+
+An engine may state `presentation`: its labels as bounded text, its icon as shapes of the closed form the schema defines, and its colour as one of Studio's identity tokens.
+An absent member, or an absent part of it, reads as Studio's neutral icon, neutral colour and default labels.
+
 ## Values
 
 A value crosses a JSON boundary, between a provider and the host or between two of the host's own hops, in one form: the value codec of `@libredb/provider-sdk/values`.
@@ -1238,7 +1243,7 @@ The set rules over every admitted package, engine id, fence alias, query dialect
 ### C-107 (normative): A connection of an engine no admitted package serves names why
 
 A connection of an engine only refused packages name in the lock, a package whose directory is missing among them, is refused as `PROVIDER_UNAVAILABLE`, 503, naming every refusal code and never the package, before any cache, tunnel or build.
-An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read, which answers from its record without opening one; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit, column profile and statement analysis requests, a query, a transaction or a multi-statement script of an engine whose execute does not serve the editor's statements (C-118) or naming a request field its record does not offer, and a multi-statement script of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
+An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read, which answers from its record, with the labels its presentation declares and none where it declares none, without opening one; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit, column profile and statement analysis requests, a query, a transaction or a multi-statement script of an engine whose execute does not serve the editor's statements (C-118) or naming a request field its record does not offer, and a multi-statement script of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
 `PROVIDER_UNAVAILABLE` and `PACKAGE_ENGINE_UNSUPPORTED` are core's error kinds, `provider-unavailable` and `package-engine-unsupported` (E-1).
 
 ### C-109 (normative): A package's open receives only the context core builds
@@ -1281,7 +1286,7 @@ A part the engine cannot read is answered as unavailable with the engine's sente
 
 ### C-116 (normative): The signed-in browser and the VS Code extension's Add Connection are served each admitted package's engine as declared data
 
-Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model and its statement language's confirmation part, and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
+Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model, presentation and its statement language's confirmation part, and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
 It never serves a package's name, version, digest or code, a register row, a manifest's `grants` included, a claim request, a grammar or SQL text, or a language's MCP or request parts or any agent text but those words.
 Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 
@@ -1297,11 +1302,15 @@ Execute serves the editor's statements and, where `honours` lists `readOnly`, th
 An engine whose execute does not serve the editor's statements is refused each of them before any open, and agent mode and MCP read it through its read-only statement session.
 That session opens beside the editor's on a connection of either session capacity class (C-66), and an agent run that sends statements reads its tree on it.
 
+### C-119 (normative): Studio draws a declared presentation itself
+
+Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke; it never renders text a package wrote as markup.
+It serves an engine's declared labels wherever it serves a legacy engine's: the connection's declarations, the VS Code backend and the agent's inventory noun.
+
 ## Not yet in this contract
 
 These chapters are added by the changes that bring their enforcers:
 
-- Presentation (an icon and a colour).
 - The API report of each SDK entry.
 
 ## Change notes

@@ -37,6 +37,20 @@ test.describe("Apache Kafka in the connection dialog", () => {
     ).toBeVisible();
   });
 
+  test("its picker option draws the icon and colour its package's presentation declares, not the neutral icon", async ({
+    page,
+  }) => {
+    const option = page.locator('[role="dialog"]').getByRole("button", { name: "Apache Kafka", exact: true });
+    await expect(option.locator("svg.lucide-database")).toHaveCount(0);
+    // The legacy mark the manifest states: five circles and four paths, in Studio's own 24-unit frame.
+    const mark = option.locator('svg[viewBox="0 0 24 24"]');
+    await expect(mark.locator("circle")).toHaveCount(5);
+    await expect(mark.locator("path")).toHaveCount(4);
+    // Chosen, the option draws its declared identity colour.
+    await option.click();
+    await expect(mark).toHaveClass(/(^|\s)text-hue-green(\s|$)/);
+  });
+
   test("selecting Apache Kafka prefills port 9092 and offers no connection string", async ({ page }) => {
     const dialog = page.locator('[role="dialog"]');
     await dialog.getByRole("button", { name: "Apache Kafka", exact: true }).click();

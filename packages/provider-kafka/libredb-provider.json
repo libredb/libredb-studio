@@ -1082,6 +1082,85 @@
           "decidesAlone": "A Kafka read request is parsed as one read of one topic or refused before anything is sent, and its topic may carry any SQL keyword (#1088, section 2).",
           "languageSha256": "Kafka: the provider's structural closed table: one read of a closed table of four metadata reads (the topic listing, the broker listing, one topic's partitions, one topic's earliest and end offsets), sent through an agent client that holds the Metadata request, with topic auto-creation off, and the ListOffsets request at the earliest and latest sentinels alone, so no fetch, produce, topic, config, ACL or group call, offset commit or timestamp lookup can be sent, and no internal topic is ever named. A record's key, value, headers and timestamp, a broker's host and port, configs, log directories and consumer groups are withheld: every answer is projected to names, counts and offsets (agent-metadata-read.ts), a request whose limit passes the row budget is refused before it is sent, and a result past the byte budget is refused, never truncated."
         }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Topic",
+          "entityNamePlural": "Topics",
+          "rowName": "Message",
+          "rowNamePlural": "Messages",
+          "selectAction": "Read Latest 50",
+          "generateAction": "Generate Read Request",
+          "analyzeAction": "Analyze Topic",
+          "vacuumAction": "Compact Topic",
+          "searchPlaceholder": "Search topics...",
+          "analyzeGlobalLabel": "Analyze",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "Kafka has no statistics to update.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Log compaction is a topic config the broker applies on its own schedule; Studio does not trigger it."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 4,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 12,
+                "r": 2.75
+              }
+            },
+            {
+              "circle": {
+                "cx": 8.5,
+                "cy": 20,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 16.5,
+                "cy": 7.5,
+                "r": 2
+              }
+            },
+            {
+              "circle": {
+                "cx": 16.5,
+                "cy": 16.5,
+                "r": 2
+              }
+            },
+            {
+              "path": {
+                "d": "M8.5 6v3.25"
+              }
+            },
+            {
+              "path": {
+                "d": "M8.5 14.75V18"
+              }
+            },
+            {
+              "path": {
+                "d": "m10.9 10.65 3.86-2.17"
+              }
+            },
+            {
+              "path": {
+                "d": "m10.9 13.35 3.86 2.17"
+              }
+            }
+          ]
+        },
+        "color": "hue-green"
       }
     }
   ],

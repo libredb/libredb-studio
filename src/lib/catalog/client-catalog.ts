@@ -26,6 +26,7 @@
 import type { EngineGrants } from "@/lib/db/claim-grants";
 import { ProviderUnavailableError, type TypeIdRefusal, UnknownProviderError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
+import type { ShowcaseEntry } from "./login-showcase";
 import {
   ABSENT_TYPE_SENTENCE,
   MALFORMED_TYPE_SENTENCE,
@@ -74,7 +75,7 @@ export interface ClientAgentRail {
 
 /**
  * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its agent
- * rail's words and its declared relatives.
+ * rail's words, its declared relatives and its declared presentation.
  */
 export interface ClientEngine {
   readonly id: string;
@@ -86,6 +87,12 @@ export interface ClientEngine {
    * (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package.
    */
   readonly relatives: EngineRecord["relatives"];
+  /**
+   * How the engine's package declares Studio draws it, as its record holds it (declared data, docs/providers/CONTRACT.md,
+   * clause C-116): its labels, its icon's shapes and its identity colour. Null where it declares none and for a bundled
+   * engine, whose icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) until it moves into its package.
+   */
+  readonly presentation: EngineRecord["presentation"];
   /**
    * Null where the engine is granted no statement language or a module language, whose words are Studio's code.
    * The published library's catalog (`LIBRARY_CATALOG` in src/workspace/library-catalog.ts) serves null for every
@@ -118,6 +125,11 @@ export interface LoginCatalogFacts {
    * relatives in catalog order.
    */
   readonly wireCompatibleNames: readonly string[];
+  /**
+   * Every served engine the login page's showcase draws, in the order distribution/showcase-order.json states, then
+   * each one it does not list in the picker's order (`loginShowcaseOf` in ./login-showcase).
+   */
+  readonly showcase: readonly ShowcaseEntry[];
 }
 
 /** Why `engineRefusal` refuses a value: one of the three FND-1 reasons, or an engine only refused packages name. */
