@@ -33,9 +33,10 @@ import type { QueryResult } from "@/lib/types";
  * a page bound to the statement on both dialects, so it runs on the legacy bridge's composed statement session
  * (`bridgedComposedStatements`, clause C-50), whose execute sends the provider's plain `query` the statement alone,
  * built as the provider's composed read (`providerComposedRead` in src/lib/api/session-target.ts).
- * `composedStatementOn` is the one opener of that session, read by this facade and by the data profile's reads
- * (`openProfileReads`, src/lib/api/profile-reads.ts, clause C-86), each of which builds its own context and reads its
- * own end of a call that answered no page.
+ * `composedStatementOn` is this facade's opener of that session, which builds its context and reads its end of a call
+ * that answered no page. The data profile's reads (`openProfileReads`, src/lib/api/profile-reads.ts, clause C-86) run
+ * on the editor's console target instead, whose composed read a legacy provider's target builds over the same session
+ * (`ConsoleTarget.composedRead`).
  *
  * The process's host core is read and the session built when this is called, synchronously, so a call made before the
  * install throws `HostCoreBootOrderError` before any promise and is never taken for a provider's failure. The call is
@@ -54,8 +55,11 @@ import type { QueryResult } from "@/lib/types";
  * target's statement form marked `composed` (`ConsoleTarget.statement` of `entryConsoleTarget` in
  * src/lib/api/session-target.ts), which sends it exactly as composed, every row within the page's 32 MiB as its page,
  * and refuses a non-zero offset before anything is sent; its body is the editor's, so a page the host cut by bytes is
- * answered short. The query route's plan statement is its first user; a facade that composes a statement for a
- * package's session reads that form's session and limits and answers its own result.
+ * answered short. The query route's plan statement is its first user, and the data profile's composed read its second:
+ * a package's console target builds that read over the same form (`ConsoleTarget.composedRead` of
+ * `entryConsoleTarget`), reading its session and limits and answering its own result, which refuses a page the host cut
+ * by bytes rather than answer a shorter aggregate. A facade that composes a statement for a package's session reads
+ * that form's session and limits and answers its own result.
  *
  * `runComposedSessionStatement` is that facade for the agent's composed statements on a provider package's engine
  * (clause M-69): plan mode's and agent mode's statistics availability probe and statistics read
@@ -110,16 +114,15 @@ export interface ComposedStatementOn {
 }
 
 /**
- * Runs `call.statement` on `provider`'s plain query path through `core`, exactly as composed: the one opener of the
- * composed statement session (`providerComposedRead`), read by both its facades, `runComposedStatement` and the
- * data profile's reads (`openProfileReads`, src/lib/api/profile-reads.ts; clause C-86). The session is built when
- * this is called, synchronously; the call is one host core execute of a fresh request of the statement and every row
- * as its page, on `call.context`.
+ * Runs `call.statement` on `provider`'s plain query path through `core`, exactly as composed: `runComposedStatement`'s
+ * opener of the composed statement session (`providerComposedRead`). The session is built when this is called,
+ * synchronously; the call is one host core execute of a fresh request of the statement and every row as its page, on
+ * `call.context`.
  *
  * @returns A promise of the provider's result by reference, the page record released in a `finally`; it rejects with
  * `call.end(record)` for a call that answered no page, and with the provider's error as the same object.
  */
-export function composedStatementOn(
+function composedStatementOn(
   core: HostCore,
   provider: DatabaseProvider,
   call: ComposedStatementOn,

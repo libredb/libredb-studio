@@ -9,9 +9,10 @@
  * and the editor's script (`providerConsoleTarget`), so this is the one module of the caller facades that builds a
  * bridged session (`bridgedConsole`, `bridgedMaintenance`, `bridgedScriptUnit`, `bridgedTransactionScriptUnit` and
  * `bridgedComposedStatements` in src/lib/provider-host/legacy-bridge.ts). The data profile's sample and a statement
- * Studio composed read a legacy provider alone, so their bridged sessions are built here as read forms of the provider
- * (`providerSampleRead` for `openProfileReads` in src/lib/api/profile-reads.ts, `providerComposedRead` for
- * `composedStatementOn` in src/lib/api/composed-statement.ts), not as targets. It also holds every builder of a target
+ * Studio composed are built here as read forms of a legacy provider too (`providerSampleRead` and `providerComposedRead`):
+ * a legacy provider's console target states the data profile's reads with them (`ConsoleTarget.composedRead`,
+ * `ConsoleTarget.sampleRead`), and the statistics read's facade reads the composed one alone (`composedStatementOn` in
+ * src/lib/api/composed-statement.ts). It also holds every builder of a target
  * from an entry (`TargetEntry`), a cache entry of the provider factory, the published library's cached session-backed
  * provider's among them, or the session of its own the library's other session-backed provider holds, by the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
  * factory module (src/lib/db/factory.ts), so the VS Code backend, which is handed the factory's functions and imports
@@ -27,12 +28,13 @@
  * settled, a statement and a unit of a script inside a transaction among its calls; a legacy provider's target marks
  * nothing, since its provider reports its own runs in flight (`hasRunsInFlight`), as it did before targets.
  *
- * A console target also states how a statement, a unit of a script inside a transaction and a unit of the editor's
- * script run on its session (`StatementForm`, `ScriptUnitForm`, `EditorScriptUnitForm`): through the legacy bridge for
- * a legacy provider, on the session itself for a provider package's, a statement Studio composed sent there as
- * composed, so `runEditorQuery`, the transaction calls, the
- * script inside a transaction and the editor's script (`openEditorScript` in src/lib/api/editor-script.ts) run on a
- * target and none of them forks on who serves the engine.
+ * A console target also states how a statement, a unit of a script inside a transaction, a unit of the editor's
+ * script and the data profile's reads run on its session (`StatementForm`, `ScriptUnitForm`, `EditorScriptUnitForm`,
+ * `TargetReadForm`), and the capabilities its session is read under: through the legacy bridge for a legacy provider,
+ * on the session itself for a provider package's, a statement Studio composed sent there as composed, so
+ * `runEditorQuery`, the transaction calls, the script inside a transaction, the editor's script (`openEditorScript` in
+ * src/lib/api/editor-script.ts) and the data profile's reads (`openProfileReads` in src/lib/api/profile-reads.ts) run
+ * on a target and none of them forks on who serves the engine.
  *
  * A caller that answers a provider package's failure by its record (`packageFailureAnswer` in ./package-errors), the
  * object routes and MCP's `inspect_schema`, answers so only what the package's own tree or source read raised: it
@@ -74,11 +76,11 @@ import {
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
 import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
-import { recordExplainSupport } from "@/lib/db/client-capabilities";
+import { recordCapabilities, recordExplainSupport } from "@/lib/db/client-capabilities";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import {
   DEFAULT_QUERY_TIMEOUT,
   type DatabaseProvider,
@@ -245,11 +247,34 @@ export interface EditorScriptUnitForm extends ScriptUnitForm {
   readonly cancelSent: () => boolean;
 }
 
+/** What a read of the data profile reads of the request: the statement, core's scrub of its connection and its route. */
+export type TargetReadRun = Pick<StatementRun, "statement" | "scrub" | "route">;
+
+/**
+ * How one read whose whole result its caller reads runs on a console target, the data profile's reads
+ * (`openProfileReads` in src/lib/api/profile-reads.ts): the session its execute is sent to, the statement and the page
+ * it is sent, the pump's limits, and the result read from the page its execute answered; the caller releases the
+ * record. No warning is answered: the profile's answer has no field for them.
+ */
+export interface TargetReadForm {
+  readonly session: ConsoleSession;
+  /** The statement the execute is sent: the run's own, or the one Studio wrote its page into (`hostPagedStatement`). */
+  readonly statement: string;
+  readonly page: PageBound;
+  readonly pumpLimits: (answer: ExecuteAnswer) => PumpLimits;
+  /**
+   * @throws {StudioByteBudgetRefusal} For a provider package's page the host cut by bytes.
+   * @throws {Error} When execute has not answered, a host defect, on a legacy provider's bridged session.
+   */
+  readonly answered: (record: PageRecord) => QueryResult;
+}
+
 /**
  * A session target of the console's calls: the cancel (`cancelEditorRun` in src/lib/api/editor-query.ts), the editor's
  * statement (`runEditorQuery`), the transaction calls and the script inside a transaction
- * (src/lib/api/editor-transaction.ts, `openTransactionScript` in src/lib/api/editor-script.ts), and the editor's script
- * (`openEditorScript`) with the end of its scope (`endEditorScope`).
+ * (src/lib/api/editor-transaction.ts, `openTransactionScript` in src/lib/api/editor-script.ts), the editor's script
+ * (`openEditorScript`) with the end of its scope (`endEditorScope`), and the data profile's reads (`openProfileReads`
+ * in src/lib/api/profile-reads.ts).
  */
 export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
   /** How the statement `run` names runs on the target, built when asked, once per statement. */
@@ -266,6 +291,23 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
    * legacy provider's is its capabilities'; a provider package's is composed from its engine's record.
    */
   explainSupport(): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">;
+  /**
+   * The capabilities the target's session is read under, read when asked: the data profile's gate, its statements and
+   * its names read them. A legacy provider's are its own; a provider package's are composed from its engine's record
+   * (`recordCapabilities` in src/lib/db/client-capabilities.ts), the answer provider-meta gives for it.
+   */
+  capabilities(): ProviderCapabilities;
+  /**
+   * How a read of `run`'s statement, one Studio composed, runs on the target, built when asked, once per read: sent
+   * exactly as composed, every row as its page, its whole result read by its caller.
+   */
+  composedRead(run: TargetReadRun): TargetReadForm;
+  /**
+   * How a read of at most `rows` rows of `run`'s statement runs on the target, built when asked, once per read: the
+   * statement asked a page of `rows`, one row past it read where the bound is written, so its caller keeps at most
+   * `rows`.
+   */
+  sampleRead(run: TargetReadRun, rows: number): TargetReadForm;
 }
 
 /**
@@ -280,7 +322,7 @@ export interface ReadForm {
 }
 
 /**
- * The data profile's sample read of `provider` (`openProfileReads` in src/lib/api/profile-reads.ts): one bridged
+ * The data profile's sample read of `provider` (`ConsoleTarget.sampleRead` of `providerConsoleTarget`): one bridged
  * console session of it, built when this is called with a page of `rows`, so the provider's prepare writes its own
  * bound, one row past the page; its legacy result answered by reference.
  */
@@ -290,9 +332,10 @@ export function providerSampleRead(provider: DatabaseProvider, rows: number): Re
 }
 
 /**
- * A read of `provider` of a statement Studio composed (`composedStatementOn` in src/lib/api/composed-statement.ts):
- * one composed statement session of it (`bridgedComposedStatements`), built when this is called, whose execute sends
- * the provider's plain `query` the statement alone.
+ * A read of `provider` of a statement Studio composed (`composedStatementOn` in src/lib/api/composed-statement.ts, and
+ * `ConsoleTarget.composedRead` of `providerConsoleTarget`): one composed statement session of it
+ * (`bridgedComposedStatements`), built when this is called, whose execute sends the provider's plain `query` the
+ * statement alone.
  */
 export function providerComposedRead(provider: DatabaseProvider): ReadForm {
   return bridgedComposedStatements(provider);
@@ -401,7 +444,11 @@ export function providerMaintenanceTarget(
  * `console.transaction`, so the host core refuses the unit's request before the call, not-sent, as it refuses that
  * request for every session that does not offer it. Each unit of the editor's script runs on the bridge's script unit
  * session (`bridgedScriptUnit`, clause C-50), the last one's last read bounded under the provider's own type, which is
- * its connection's, with the request's page options.
+ * its connection's, with the request's page options. The data profile's composed read runs on a composed statement
+ * session of its own (`providerComposedRead`), every row as its page, the provider's plain `query` sent the statement
+ * alone, and its sample on a bridged console session of its own asked its page (`providerSampleRead`), the provider's
+ * prepare writing its bound one row past it; each answers the provider's result by reference. Its capabilities are the
+ * provider's own, read when asked.
  */
 export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget {
   return {
@@ -440,6 +487,27 @@ export function providerConsoleTarget(provider: DatabaseProvider): ConsoleTarget
       page: unitPage(run),
     }),
     explainSupport: () => provider.getCapabilities(),
+    capabilities: () => provider.getCapabilities(),
+    composedRead: (run) => {
+      const form = providerComposedRead(provider);
+      return {
+        session: form.session,
+        statement: run.statement,
+        page: { unlimited: true },
+        pumpLimits: form.pumpLimits,
+        answered: () => form.answered(),
+      };
+    },
+    sampleRead: (run, rows) => {
+      const form = providerSampleRead(provider, rows);
+      return {
+        session: form.session,
+        statement: run.statement,
+        page: pageBound({ limit: rows }),
+        pumpLimits: form.pumpLimits,
+        answered: () => form.answered(),
+      };
+    },
   };
 }
 
@@ -578,6 +646,9 @@ function unitPage(open: TransactionScriptUnitOpen): PageBound {
 /** Studio's sentence for a unit of a script inside a transaction whose page the host cut by bytes. */
 const UNIT_OVER_PAGE_SENTENCE = `The unit's result is more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, and a script's answer has no field to say where a page ends, so Studio answers none of its rows.`;
 
+/** Studio's sentence for a read of the data profile whose page the host cut by bytes. */
+const PROFILE_OVER_PAGE_SENTENCE = `The data profile's read answered more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, so Studio answers no figure from it.`;
+
 /** Studio's sentence for a read-only statement whose page the host cut by bytes. */
 const READ_ONLY_OVER_PAGE_SENTENCE = `The statement's result is more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, so Studio answers none of its rows.`;
 
@@ -619,6 +690,26 @@ function packagePageResult(record: PageRecord, columns: readonly Column[], overP
 export function readOnlyPageResult(record: PageRecord, columns: readonly Column[]): QueryResult {
   const held = record.metadataColumns?.map((name) => ({ name }));
   return packagePageResult(record, held ?? columns, READ_ONLY_OVER_PAGE_SENTENCE);
+}
+
+/**
+ * `form`, a statement's form on a provider package's session, as a read of the data profile (`TargetReadForm`): its
+ * session, statement, page and pump limits, the first result's columns kept from the answer the pump reads, and its
+ * result the page's (`packagePageResult`), a page the host cut by bytes refused in the profile's sentence, never a
+ * shorter result, since a shorter aggregate would be a wrong figure.
+ */
+function packageReadForm(form: StatementForm): TargetReadForm {
+  let columns: readonly Column[] = [];
+  return {
+    session: form.session,
+    statement: form.statement,
+    page: form.page,
+    pumpLimits: (answer) => {
+      columns = answer.results[0]?.columns ?? [];
+      return form.pumpLimits(answer);
+    },
+    answered: (record) => packagePageResult(record, columns, PROFILE_OVER_PAGE_SENTENCE),
+  };
 }
 
 /**
@@ -671,8 +762,13 @@ function packageScriptUnit(
  * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
- * package its own words (`packageWarningsByGrant`), and the plan its engine's record supports
- * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers.
+ * package its own words (`packageWarningsByGrant`), the plan its engine's record supports
+ * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers, and the capabilities its
+ * record composes (`recordCapabilities`), provider-meta's answer too, calling nothing on the session. The data profile's
+ * composed read is the composed statement form (`composedStatement`), sent exactly as composed and never paged, and its
+ * sample the statement form of an unmarked run asked a page of its rows (`packageStatement`): the bound Studio wrote
+ * where the record states paging, the session's page otherwise, one row past the page either way; each answers the
+ * page's result (`packageReadForm`).
  */
 export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnection): ConsoleTarget {
   const { opened } = entry;
@@ -693,6 +789,10 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
       cancelSent: () => false,
     }),
     explainSupport: () => recordExplainSupport(entry.engine),
+    capabilities: () =>
+      recordCapabilities(entry.engine, declaredSessionModel(entry.engine), servedPackage(entry.engine).session),
+    composedRead: (run) => packageReadForm(composedStatement(entry, session, { ...run, options: {}, composed: true })),
+    sampleRead: (run, rows) => packageReadForm(packageStatement(entry, session, { ...run, options: { limit: rows } })),
   };
 }
 

@@ -1266,7 +1266,8 @@ export interface ProviderCapabilities {
    * Whether the column profiler may be offered for this SQL engine, read by `offersColumnProfiling`.
    *
    * An SQL engine declares false when a profile's full-column scans would bill a warehouse per click and cannot be
-   * cancelled; absent keeps the SQL rule.
+   * cancelled; absent keeps the SQL rule. The capabilities Studio composes from a provider package's record write false
+   * exactly where the record offers no column profile (`recordCapabilities` in ./client-capabilities).
    * Only `false` is accepted, so the field can withhold the profiler and never grant it to an engine the language
    * rule refuses.
    */

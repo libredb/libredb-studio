@@ -1484,6 +1484,15 @@ describe("cancelEditorRun", () => {
       explainSupport: () => {
         throw new Error("the cancel read a plan");
       },
+      capabilities: () => {
+        throw new Error("the cancel read the capabilities");
+      },
+      composedRead: () => {
+        throw new Error("the cancel read a composed read form");
+      },
+      sampleRead: () => {
+        throw new Error("the cancel read a sample read form");
+      },
     };
     const before = Date.now();
     expect(await cancelEditorRun(packaged, queryId, new AbortController().signal, "test")).toEqual({

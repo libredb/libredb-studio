@@ -15,13 +15,15 @@ import {
 import { offersColumnProfiling } from "@/lib/db/types";
 import { createErrorResponse } from "@/lib/api/errors";
 import { connectionTextScrub, type ProviderTextScrub, withheldProviderError } from "@/lib/db/operations/provider-text";
-import { legacyConnection, legacyProviderType, servedEngineRecord } from "@/lib/db/server-catalog";
+import { legacyProviderType } from "@/lib/db/server-catalog";
 import { resolveServedConnection } from "@/lib/seed/resolve-connection";
 import { guardRoute } from "@/lib/api/require-session";
 import { requestCatalog } from "@/lib/db/catalog-scope";
-import { editorProvider } from "@/lib/api/editor-provider";
-import { openWithinCall, queryTimeoutError } from "@/lib/api/editor-query";
+import { assertEditorFieldsOffered, editorTarget } from "@/lib/api/editor-provider";
+import { openWithinBudget, queryTimeoutError } from "@/lib/api/editor-query";
+import { type PackageAnswers, packageAnswers } from "@/lib/api/package-errors";
 import { openProfileReads, type ProfileReads } from "@/lib/api/profile-reads";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { jsonCommandAddress, outermostFieldPaths } from "@/lib/db/providers/document/mongodb/generators";
 import { objectSegment, quoteIdentifier, quoteObjectPath } from "@/lib/query-generators";
 import type { ColumnProfile } from "@/lib/export/data-profile";
@@ -31,18 +33,28 @@ import { type RecordedUnit, runRecorded } from "@/lib/query-events/recorded-run"
 /*
  * THE DATA PROFILE ON THE PROVIDER HOST CORE (docs/providers/CONTRACT.md, clause C-86).
  *
- * Every read this route sends is one host core execute through the profile's reads (`openProfileReads`,
- * src/lib/api/profile-reads.ts): each statement the route composes on a composed statement session, exactly as
- * written, and the SQL sample on the console session asking a page of five, each under a deadline of its own and the
- * request's signal. The route calls no provider statement member. The connection opens within its engine's connect
- * budget and while the request stays (`openWithinCall`), and a statement timeout the host cannot wait on is refused
- * before the open. A read past its deadline or a request that leaves answers a `TimeoutError` or a
+ * Every engine is served through one open, one gate and one set of reads. The route opens the editor's console target
+ * of the connection's record (`editorTarget` in src/lib/api/editor-provider.ts), within the connect budget the record
+ * states (`packageConnectBudget`) and while the request stays (`openWithinBudget`), and a statement timeout the host
+ * cannot wait on is refused before the open. Its gate, its statements and its names are read under the target's
+ * capabilities (`ConsoleTarget.capabilities`), and its names are quoted by the record's own forms. Every read it sends
+ * is one host core execute through the profile's reads (`openProfileReads`, src/lib/api/profile-reads.ts): each
+ * statement the route composes as the target's composed read, exactly as written, never paged, and the SQL sample as
+ * the target's sample read asking a page of five, each under a deadline of its own and the request's signal. The route
+ * calls no provider statement member. A read past its deadline or a request that leaves answers a `TimeoutError` or a
  * `QueryCancelledError`, so it ends the profile as `ENDS_PROFILE` ends it.
  *
- * The connection resolves for any engine the server serves (`resolveServedConnection`), and an engine whose record
- * offers no column profile, a provider package's, is refused by name before the open, outcome not-sent, 400
- * `FACET_NOT_OFFERED` (docs/providers/CONTRACT.md, clause C-107).
+ * The connection resolves for any engine the server serves (`resolveServedConnection`). An engine whose record offers
+ * no column profile is refused by name before the open, outcome not-sent, 400 `FACET_NOT_OFFERED`
+ * (docs/providers/CONTRACT.md, clause C-107), and so is a catalog its record does not offer
+ * (`assertEditorFieldsOffered`). Every failure of the open and of each read is the request's one answer of the engine's
+ * failures (`packageAnswers` in src/lib/api/package-errors.ts): a legacy record's and Studio's own as themselves, a
+ * provider package's in the words its register row grants, logged once, so a kind that ends the profile answers its own
+ * status and any other failure is one measure's refusal.
  */
+
+/** The label this route's failures and late failures are logged under. */
+const ROUTE = "api/db/profile";
 
 /** The most columns one profile reads: each one costs the engine a scan of the table. */
 const PROFILED_COLUMN_LIMIT = 20;
@@ -212,9 +224,10 @@ export async function POST(req: NextRequest) {
   const guard = await guardRoute({ route: "POST /api/db/profile", bucket: "query", request: req });
   if ("response" in guard) return guard.response;
 
-  // Core's scrub of the resolved connection, held out here for the `catch` below: before the connection resolves no
-  // provider ran.
+  // Core's scrub of the resolved connection and the request's record of a package's failures, held out here for the
+  // `catch` below: before the connection resolves no provider ran.
   let scrub: ProviderTextScrub | undefined;
+  let answers: PackageAnswers | undefined;
   try {
     // A body that is not a JSON object is a malformed request, refused before any connection resolves.
     const body = await readJsonObject(req);
@@ -223,11 +236,14 @@ export async function POST(req: NextRequest) {
     }
     const { tablePath, columns } = body;
 
-    // Any engine the server serves resolves, so a package's engine is refused below by its record's offer, by name,
-    // rather than at the resolve; core's scrub of any record's connection.
-    const { connection: named, engine } = await resolveServedConnection(body, guard.session);
-    const connectionScrub = connectionTextScrub(named, legacyProviderType(engine), "any");
+    // Any engine the server serves resolves, so an engine whose record offers no column profile is refused below by
+    // that offer, by name, rather than at the resolve; core's scrub of any record's connection.
+    const { connection, engine } = await resolveServedConnection(body, guard.session);
+    const providerType = legacyProviderType(engine);
+    const connectionScrub = connectionTextScrub(connection, providerType, "any");
     scrub = connectionScrub;
+    answers = packageAnswers(engine, connectionScrub, ROUTE);
+    const answering = answers;
 
     // The object's ADDRESS, one element per segment, and it is checked element by element
     // rather than by `Array.isArray` alone: an array is not a path if it holds anything but
@@ -247,30 +263,35 @@ export async function POST(req: NextRequest) {
     }
     // Every read waits on the connection's statement timeout, so one the host cannot wait on is refused before the
     // open, in the query route's sentence: inside a measure's refusal it would read as every column's.
-    const timeoutError = queryTimeoutError(named.queryTimeout);
+    const timeoutError = queryTimeoutError(connection.queryTimeout);
     if (timeoutError !== null) return NextResponse.json({ error: timeoutError }, { status: 400 });
-    // Before any open: the profile reads a legacy provider's capabilities and writes its statements with Studio's SQL
-    // generator row of the engine, which a package's engine has none of (`EngineOffers.columnProfile`).
+    // Before any open: the profile runs on the editor's session and writes its names with the forms the engine's record
+    // states, which a record offers exactly where Studio can serve it (`EngineOffers.columnProfile`).
     if (!engine.offers.columnProfile) {
       const refusal = new FacetNotOfferedError(
         "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.",
-        legacyProviderType(engine),
+        providerType,
         "console",
         "columnProfile",
       );
       markNotSent(refusal);
       throw refusal;
     }
-    const connection = legacyConnection(engine, named);
+    // A catalog the record does not offer is refused before the open, as the editor's statement routes refuse it; the
+    // profile asks no plan, no database and no unbounded page.
+    assertEditorFieldsOffered(engine, { body, explain: false, database: undefined, unlimited: false });
     const path = tablePath as string[];
     // The LABEL, for the response alone: the profiler names its export after it.
     const tableName = objectSegment(path);
 
-    // The open is waited for within its engine's connect budget and while the request stays: a wait that ends answers
-    // 504 or 499, not-sent, and the open goes on for the next request.
-    const provider = await openWithinCall(req.signal, connection.type, (wait) =>
-      editorProvider(guard.session, connection, requestCatalog(body), wait),
-    );
+    // The open is waited for within the connect budget the engine's record states and while the request stays: a wait
+    // that ends answers 504 or 499, not-sent, and the open goes on for the next request. A failure of the open is the
+    // engine's open's.
+    const target = await openWithinBudget(req.signal, packageConnectBudget(engine), (wait) =>
+      editorTarget(guard.session, connection, engine, requestCatalog(body), wait),
+    ).catch((error: unknown) => {
+      throw answering.answer("open", error);
+    });
     // One `profile` event per run: a profile reads aggregates of user data, so it is a SELECT whatever engine runs it.
     const profileUnit = (statement: string): RecordedUnit => ({
       source: "profile",
@@ -282,13 +303,13 @@ export async function POST(req: NextRequest) {
     });
 
     {
-      const capabilities = provider.getCapabilities();
+      const capabilities = target.capabilities();
 
       // A language this route writes no statement in is refused BEFORE anything is sent
       // (#1085). The branch below took every language that is not SQL for MongoDB and sent
       // it an `aggregate` document, which only MongoDB reads. The gate is the one both row
       // menus ask, over the dialect row of the engine's record as the menus read it from its catalog
-      // entry, so no menu offers what this refuses. The message names the provider's own
+      // entry, so no menu offers what this refuses. The message names the target's own
       // declared language and never the request's table or columns.
       if (!offersColumnProfiling(capabilities, engine.client.editor.dialect)) {
         // An engine that declines the profiler speaks a language this route writes, so the language sentence
@@ -296,14 +317,14 @@ export async function POST(req: NextRequest) {
         if (capabilities.supportsColumnProfiling === false) {
           throw new DatabaseConfigError(
             "This connection does not offer column profiling, so nothing was sent.",
-            provider.type,
+            providerType,
           );
         }
         const dialect = capabilities.queryDialect === undefined ? "" : ` in the ${capabilities.queryDialect} dialect`;
         throw new DatabaseConfigError(
           "Column profiling runs as SQL or as a MongoDB aggregate document, and this connection speaks " +
             `"${capabilities.queryLanguage}"${dialect}, so nothing was sent.`,
-          provider.type,
+          providerType,
         );
       }
 
@@ -318,7 +339,12 @@ export async function POST(req: NextRequest) {
 
       // The host core is read once here, before any read and outside every measure's refusal, so a profile run before
       // its install fails by name and sends nothing.
-      const reads = openProfileReads(provider, req.signal, "api/db/profile");
+      const reads = openProfileReads(target, {
+        caller: req.signal,
+        route: ROUTE,
+        scrub: connectionScrub,
+        answer: (error) => answering.answer("execute", error),
+      });
 
       if (!isSQL) {
         // MongoDB profiling. The database rides as its own key: the connected database is
@@ -382,10 +408,9 @@ export async function POST(req: NextRequest) {
       // SQL profiling
       // Quote the ADDRESS once for the target dialect, per segment and never by splitting a
       // string: two containers may hold one label, and a name may itself contain a dot.
-      // The names are quoted by the forms the record of the provider's own type states, `providerEngine`
-      // (`quoteObjectPath` reads its catalog entry).
-      const providerEngine = servedEngineRecord(provider.type);
-      const safeTable = quoteObjectPath(path, providerEngine, capabilities);
+      // The names are quoted by the forms the engine's record states (`quoteObjectPath` reads its catalog entry), which
+      // a record that offers the profile states as Studio's own or none.
+      const safeTable = quoteObjectPath(path, engine, capabilities);
 
       // The run is recorded with the quoted path as its statement, never the reads Studio built around it
       // (docs/GOVERNANCE.md#query-events).
@@ -404,19 +429,17 @@ export async function POST(req: NextRequest) {
               connectionScrub,
               safeTable,
               col,
-              quoteIdentifier(col, providerEngine, capabilities, { always: true }),
+              quoteIdentifier(col, engine, capabilities, { always: true }),
               totalRows,
             ),
           );
         }
 
-        // Sample values for the first five columns. The bound is the provider's own spelling, through
-        // the console session's page of five: `LIMIT 5` written here was a syntax error on Oracle,
-        // SQL Server and Db2. The provider is asked one row past the page, and five are kept.
+        // Sample values for the first five columns. The bound is the engine's own spelling, through
+        // the target's sample read of a page of five: `LIMIT 5` written here was a syntax error on Oracle,
+        // SQL Server and Db2. The engine is asked one row past the page, and five are kept.
         const topCols = profiled.slice(0, 5);
-        const safeCols = topCols
-          .map((c) => quoteIdentifier(c, providerEngine, capabilities, { always: true }))
-          .join(", ");
+        const safeCols = topCols.map((c) => quoteIdentifier(c, engine, capabilities, { always: true })).join(", ");
         try {
           const sampleRows = await reads.sample(`SELECT ${safeCols} FROM ${safeTable}`, 5);
           for (const profile of columnProfiles) {
@@ -441,6 +464,6 @@ export async function POST(req: NextRequest) {
       });
     }
   } catch (error) {
-    return createErrorResponse(error, { route: "api/db/profile", scrub });
+    return createErrorResponse(error, { route: ROUTE, scrub, logged: answers?.logged(error) === true });
   }
 }

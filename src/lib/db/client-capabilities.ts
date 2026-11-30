@@ -81,13 +81,11 @@ const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
  * - `supportsExternalQueryLimiting`: false, so Studio sends no external limit.
  * - `supportsConnectionString`: false, no connection string offered.
  * - `defaultPort`: null, no port stated.
- * - `supportsColumnProfiling`: false, since its absence keeps the language's rule; false withholds the profiler.
  */
 const NOT_OFFERED = Object.freeze({
   supportsExternalQueryLimiting: false,
   supportsConnectionString: false,
   defaultPort: null,
-  supportsColumnProfiling: false,
 } as const);
 
 /**
@@ -138,6 +136,10 @@ const NOT_OFFERED = Object.freeze({
  * - `supportsResultPagination`: true exactly where the record states the paging Studio writes (`EngineRecord.paging`,
  *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and absent
  *   otherwise. A legacy record states none: provider-meta answers a legacy engine its provider's own capabilities.
+ * - `supportsColumnProfiling`: absent exactly where the record offers the column profile (`offers.columnProfile`), so
+ *   the menus' gate keeps the language's rule (`offersColumnProfiling` in ./types), and false otherwise, which
+ *   withholds the profiler, so the menus and the route's refusal are one reading for an engine of any language. A
+ *   legacy record offers it, so the member is absent; provider-meta answers a legacy engine its provider's own.
  * - `NOT_OFFERED`'s members at its values.
  * - Every other member absent, which its reader reads as not offered: no blocking claim, implicit commit,
  *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
@@ -168,6 +170,7 @@ export function recordCapabilities(
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
     ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
+    ...(engine.offers.columnProfile ? {} : { supportsColumnProfiling: false as const }),
     schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
     ...writingFormMembers(engine, engine.client.sqlWriting?.forms),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),

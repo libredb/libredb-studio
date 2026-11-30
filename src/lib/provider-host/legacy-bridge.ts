@@ -4,8 +4,9 @@
  * the calling bundle, beside the accessor, and is built per call by the session target a facade runs on
  * (src/lib/api/session-target.ts: `providerConsoleTarget` for the cancel, the editor's statement and the end of a
  * script's scope in src/lib/api/editor-query.ts and the transaction calls in src/lib/api/editor-transaction.ts, built
- * per statement for a statement) or as a read form of the provider in the same module (`providerSampleRead`, which
- * `openProfileReads` in src/lib/api/profile-reads.ts reads); the bridge and the facades leave together, once every
+ * per statement for a statement, and the data profile's reads, which `openProfileReads` in
+ * src/lib/api/profile-reads.ts reads, built per read as read forms of the provider, `providerSampleRead` and
+ * `providerComposedRead`); the bridge and the facades leave together, once every
  * provider is a contract provider.
  *
  * Its calls are declared once: execute honours `params` and `offset` for every engine, so each provider answers both as
@@ -123,8 +124,9 @@
  *
  * A statement Studio composed, which must reach the provider exactly as composed, is served by
  * `bridgedComposedStatements`, a session of its own built per call by `providerComposedRead` in
- * src/lib/api/session-target.ts, which `composedStatementOn` in src/lib/api/composed-statement.ts reads, for plan
- * mode's statistics read and the data profile's reads: its calls offer
+ * src/lib/api/session-target.ts, which `composedStatementOn` in src/lib/api/composed-statement.ts reads for plan
+ * mode's statistics read, and a legacy provider's console target reads for the data profile's composed read
+ * (`ConsoleTarget.composedRead`): its calls offer
  * execute alone, honouring no request field, and its execute runs the plain `query` with the statement alone, never
  * `prepareQuery` or the probe, so no page bound is appended. It answers and limits its page as the read-only statement
  * session does, through the same result record, its page not applied.
@@ -893,8 +895,8 @@ const COMPOSED_STATEMENT_CALLS: Calls = executeAloneCalls([]);
  * exactly one argument, the request's statement, never `prepareQuery`, the probe, params, a run id or a scope, so no
  * page bound is appended to it. Its calls offer execute alone, honouring no request field, and it is no read-only
  * statement session. It reads no `type` and no monitoring row. Its one caller is `providerComposedRead` in
- * src/lib/api/session-target.ts, which `composedStatementOn` in src/lib/api/composed-statement.ts reads, the opener
- * both composed facades read: the statistics read's and the data profile's.
+ * src/lib/api/session-target.ts, which the statistics read's opener reads (`composedStatementOn` in
+ * src/lib/api/composed-statement.ts) and a legacy provider's console target reads for the data profile's composed read.
  */
 export function bridgedComposedStatements(provider: DatabaseProvider): BridgedComposedStatements {
   const record = resultRecord("composed statement");

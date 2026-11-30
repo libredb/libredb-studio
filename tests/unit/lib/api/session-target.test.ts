@@ -33,10 +33,12 @@ import {
   type SessionTarget,
 } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
+import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { StudioByteBudgetRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
-import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
+import { prepareHostPage } from "@/lib/db/host-paging";
+import { declaredSessionModel, type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import {
   DEFAULT_QUERY_TIMEOUT,
   type DatabaseProvider,
@@ -55,7 +57,7 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
-import { ownLanguagePlanFormat, withPlan } from "../../../helpers/package-catalog";
+import { ownLanguagePlanFormat, withHostPaging, withPlan } from "../../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** A declaration with vacuum on a row and whole, and analyze on a row. */
@@ -1010,6 +1012,210 @@ describe("the console target's run forms", () => {
       (read as PageRecord).release();
       expect(query.mock.calls).toEqual([["SELECT count(*) FROM t"]]);
       expect(prepareQuery).toHaveBeenCalledTimes(2);
+    });
+
+    test("a provider's console target states the data profile's composed read as its bridge's composed statement session and its sample as a bridged console session asked its page, each answering the provider's result by reference", async () => {
+      const result = resultOf([{ n: 1 }, { n: 2 }, { n: 3 }]);
+      const query = mock(async (..._args: unknown[]) => result);
+      const prepareQuery = mock(limited);
+      const provider = Object.assign(providerOf(), { prepareQuery, query });
+      const target = providerConsoleTarget(provider);
+      const run = { statement: "SELECT count(*) FROM t", scrub, route: ROUTE };
+
+      // The composed read: the bridge's composed statement session, a session of its own per read, which honours no
+      // field and sends the provider's plain query the statement alone.
+      const composed = target.composedRead(run);
+      expect(target.composedRead(run).session).not.toBe(composed.session);
+      expect(composed.session.calls.console.execute.honours).toEqual([]);
+      expect([composed.statement, composed.page]).toEqual([run.statement, { unlimited: true }]);
+      const read = await core.executeCall(
+        composed.session,
+        { statement: composed.statement, page: composed.page },
+        contextOf(),
+        composed.pumpLimits,
+        hostPorts(ROUTE),
+      );
+      expect(read.kind).toBe("page");
+      expect(composed.answered(read as PageRecord)).toBe(result);
+      (read as PageRecord).release();
+      expect(query.mock.calls).toEqual([["SELECT count(*) FROM t"]]);
+      expect(prepareQuery).not.toHaveBeenCalled();
+
+      // The sample: a bridged console session of its own, asked its page, the provider's prepare writing its bound one
+      // row past it (#1440).
+      query.mockClear();
+      const sampleRun = { ...run, statement: "SELECT n FROM t" };
+      const sample = target.sampleRead(sampleRun, 2);
+      expect(target.sampleRead(sampleRun, 2).session).not.toBe(sample.session);
+      expect([sample.statement, sample.page]).toEqual(["SELECT n FROM t", { limit: 2, offset: 0 }]);
+      const sampled = await core.executeCall(
+        sample.session,
+        { statement: sample.statement, page: sample.page },
+        contextOf(),
+        sample.pumpLimits,
+        hostPorts(ROUTE),
+      );
+      expect(sampled.kind).toBe("page");
+      expect(sample.answered(sampled as PageRecord)).toBe(result);
+      (sampled as PageRecord).release();
+      expect(prepareQuery.mock.calls.map((call) => call[1])).toEqual([{ limit: 2 }, { limit: 3, unlimited: false }]);
+      expect(query.mock.calls.map((call) => call[0])).toEqual(["SELECT n FROM t LIMIT 3 OFFSET 0"]);
+    });
+
+    /** A planted package engine's cache entry over a fake session whose execute records each request. */
+    function plantedEntryOf(record: EngineRecord, answer: (request: ExecuteRequest) => ExecuteAnswer) {
+      const requests: ExecuteRequest[] = [];
+      const session: ConsoleSession = {
+        calls: callsOf(false),
+        readOnlyStatements: false,
+        execute: async (request) => {
+          requests.push(request);
+          return answer(request);
+        },
+      };
+      const entry = {
+        opened: { form: "session", session, env: envReader([], () => undefined) },
+        engine: record,
+        running: 0,
+        lastUsed: 0,
+      } as unknown as CachedSession;
+      return { entry, session, requests, target: entryConsoleTarget(entry, connection) };
+    }
+
+    test("a provider package's console target states the data profile's composed read as the composed statement form and its sample as its statement asked a page, each answering the page's result and refusing a page the host cut by bytes", async () => {
+      const HOST_PAGED = plantedSqlEngine({ edit: withHostPaging() }).record;
+      const UNPAGED = plantedSqlEngine().record;
+      if (HOST_PAGED.paging === null) throw new Error("the planted engine states no paging");
+      expect(UNPAGED.paging).toBeNull();
+      const count = "SELECT COUNT(*) AS total FROM t";
+      const COUNTED: readonly Column[] = [{ name: "total", type: "int8" }];
+      // The page writer would bound the count were it a caller's statement; the composed read sends it as composed.
+      expect(prepareHostPage(HOST_PAGED.paging, count, { limit: 5 }).wasLimited).toBe(true);
+
+      for (const record of [HOST_PAGED, UNPAGED]) {
+        const planted = plantedEntryOf(record, () => ({
+          results: [rowsSource(COUNTED, [[BigInt(42)]])],
+          warnings: [],
+          executionTimeMs: 4,
+          pageApplied: false,
+        }));
+        const composed = planted.target.composedRead({ statement: count, scrub, route: ROUTE });
+        expect(composed.session).toBe(planted.session);
+        expect([composed.statement, composed.page]).toEqual([count, { unlimited: true }]);
+        // oxlint-disable-next-line no-await-in-loop -- each engine's read is answered before the next one runs.
+        const read = await core.executeCall(
+          composed.session,
+          { statement: composed.statement, page: composed.page },
+          contextOf(),
+          composed.pumpLimits,
+          hostPorts(ROUTE),
+        );
+        const limits = planted.target.composedRead({ statement: count, scrub, route: ROUTE });
+        expect(limits.pumpLimits({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false })).toEqual({
+          maxRows: Number.MAX_SAFE_INTEGER,
+          maxBytes: PAGE_MAX_BYTES,
+          batchMaxBytes: BATCH_MAX_BYTES,
+        });
+        // The legacy row form: a bigint count as its digits.
+        expect(composed.answered(read as PageRecord)).toEqual({
+          rows: [{ total: "42" }],
+          fields: ["total"],
+          columnTypes: { total: "int8" },
+          rowCount: 1,
+          executionTime: 4,
+        });
+        (read as PageRecord).release();
+        expect(planted.requests).toEqual([{ statement: count, page: { unlimited: true } }]);
+      }
+
+      // The sample: the bound Studio wrote for one row past the page, sent as every row, where the record states
+      // paging; the statement as written asked the page one row past it where it states none.
+      const sampleText = "SELECT n FROM t";
+      const sixRows = (): ExecuteAnswer => ({
+        results: [
+          rowsSource(
+            COLUMNS,
+            Array.from({ length: 6 }, (_, n) => [BigInt(n), `r${n}`]),
+          ),
+        ],
+        warnings: [],
+        executionTimeMs: 2,
+        pageApplied: false,
+      });
+      const written = plantedEntryOf(HOST_PAGED, sixRows);
+      const hostSample = written.target.sampleRead({ statement: sampleText, scrub, route: ROUTE }, 5);
+      expect([hostSample.statement, hostSample.page]).toEqual([
+        prepareHostPage(HOST_PAGED.paging, sampleText, { limit: 6, unlimited: false }).query,
+        { unlimited: true },
+      ]);
+      expect(hostSample.statement).not.toBe(sampleText);
+      const sessionPaged = plantedEntryOf(UNPAGED, sixRows);
+      const sessionSample = sessionPaged.target.sampleRead({ statement: sampleText, scrub, route: ROUTE }, 5);
+      expect([sessionSample.statement, sessionSample.page]).toEqual([sampleText, { limit: 6, offset: 0 }]);
+      const sampled = await core.executeCall(
+        sessionSample.session,
+        { statement: sessionSample.statement, page: sessionSample.page },
+        contextOf(),
+        sessionSample.pumpLimits,
+        hostPorts(ROUTE),
+      );
+      const rows = sessionSample.answered(sampled as PageRecord).rows;
+      (sampled as PageRecord).release();
+      expect(rows).toHaveLength(6);
+      expect(rows[0]).toEqual({ n: "0", label: "r0" });
+
+      // A page the host cut by bytes is refused in the profile's own sentence, never answered short.
+      const value = randomUUID();
+      const cutRecord = {
+        kind: "page",
+        page: { rows: [[BigInt(1), value]], bytes: PAGE_MAX_BYTES, end: "byte-limit" },
+        resultCount: 1,
+        pageApplied: false,
+        executionTimeMs: 1,
+        warnings: [],
+        sessionState: "idle",
+        release: () => undefined,
+      } as unknown as PageRecord;
+      for (const form of [
+        plantedEntryOf(UNPAGED, sixRows).target.composedRead({ statement: count, scrub, route: ROUTE }),
+        plantedEntryOf(HOST_PAGED, sixRows).target.sampleRead({ statement: sampleText, scrub, route: ROUTE }, 5),
+      ]) {
+        form.pumpLimits({ results: [rowsSource(COLUMNS, [])], warnings: [], executionTimeMs: 0, pageApplied: false });
+        let caught: unknown;
+        try {
+          form.answered(cutRecord);
+        } catch (error) {
+          caught = error;
+        }
+        expect(caught).toBeInstanceOf(StudioByteBudgetRefusal);
+        expect((caught as Error).message).toBe(
+          `The data profile's read answered more than the ${PAGE_MAX_BYTES} bytes one page of a result may hold, so Studio answers no figure from it.`,
+        );
+        expect(errorOutcome(caught)).toBe("unknown");
+        expect((caught as Error).message).not.toContain(value);
+      }
+    });
+
+    test("a console target answers its capabilities when asked: a provider's own, and a provider package's as its record composes them", () => {
+      const provider = providerOf();
+      const own = { queryLanguage: "sql", marker: randomUUID() };
+      const capabilities = mockOf(provider.getCapabilities);
+      capabilities.mockImplementation(() => own);
+      const target = providerConsoleTarget(provider);
+      const built = capabilities.mock.calls.length;
+      expect(target.capabilities()).toBe(own as never);
+      expect(capabilities.mock.calls.length).toBe(built + 1);
+
+      for (const record of [plantedSqlEngine().record, plantedSqlEngine({ edit: withPlan() }).record]) {
+        const untouched = plantedEntryOf(record, () => {
+          throw new Error("a capabilities read called the session");
+        });
+        expect(untouched.target.capabilities()).toStrictEqual(
+          recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session),
+        );
+        expect(untouched.requests).toEqual([]);
+        expect(untouched.entry.running).toBe(0);
+      }
     });
   });
 });
