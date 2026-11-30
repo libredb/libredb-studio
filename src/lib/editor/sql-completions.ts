@@ -6,14 +6,12 @@
  */
 
 import type * as Monaco from "monaco-editor";
-import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import { extractAliases, resolveAlias } from "@/lib/sql";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { type SqlGrammar } from "@libredb/provider-sdk/sql";
 import { readSqlSpan, type SqlSpanKind } from "@/lib/sql/spans";
 import { statementScope, type DerivedSource, type ScopeSource } from "./sql-scope";
 import type { ContainerSpelling } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Static constants
@@ -415,15 +413,17 @@ function blankSpans(sql: string, grammar: SqlGrammar, kinds: ReadonlySet<SqlSpan
  *
  * @param monaco  - The Monaco namespace (from `useMonaco()` or `beforeMount`)
  * @param schemaCompletionCache - Pre-computed schema data for table/column completions
+ * @param sqlText - The grammar row of the connected engine, the one its catalog entry composes (`sqlTextOf` in
+ *   src/lib/db/sql-grammar), or Studio's no-connection row: its grammar decides where code is and the dialect's own
+ *   words, and its completion readers how a name segment is quoted and a quoted qualifier read.
  * @returns An `IDisposable` that should be called on cleanup.
  */
 export function registerSQLCompletionProvider(
   monaco: typeof Monaco,
   schemaCompletionCache: SchemaCompletionCache,
-  databaseType?: DatabaseType,
+  sqlText: SqlGrammarSpec,
 ): Monaco.IDisposable {
-  const grammar = resolveSqlGrammar(databaseType);
-  const { completion } = sqlGrammarFor(databaseType);
+  const { grammar, completion } = sqlText;
   // The shared lists, then the dialect's own words (SF-042); the same lists on every dialect that declares none.
   const dialect = dialectItems(grammar);
   const keywordItems = [...KEYWORD_ITEMS, ...dialect.keywords];

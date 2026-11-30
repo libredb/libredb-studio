@@ -167,7 +167,7 @@ const COMPLETION_CACHES: readonly [string, SchemaCompletionCache][] = [
 /** `[label, insertText]` of every table (Class) and column (Field) suggestion at the end of `line`, sorted. */
 function completionRows(cache: SchemaCompletionCache, type: DatabaseType | undefined, line: string): string[][] {
   const monaco = createMockMonaco();
-  const disposable = registerSQLCompletionProvider(monaco, cache, type);
+  const disposable = registerSQLCompletionProvider(monaco, cache, sqlGrammarFor(type));
   const provider = monaco._getProvider();
   if (provider === null) throw new Error("registerSQLCompletionProvider registered no provider");
   const position = { lineNumber: 1, column: line.length + 1 } as Monaco.Position;

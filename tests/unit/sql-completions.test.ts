@@ -3,7 +3,7 @@ import { describe, test, expect } from "bun:test";
 import type * as Monaco from "monaco-editor";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import type { DatabaseType } from "@/lib/types";
-import { refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
+import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { containerSpellingOf, quoteIdentifier } from "@/lib/query-generators";
 import {
@@ -13,10 +13,22 @@ import {
   KEYWORD_ITEMS,
   FUNCTION_ITEMS,
   SNIPPET_ITEMS,
-  registerSQLCompletionProvider,
+  registerSQLCompletionProvider as registerWithRow,
   type SchemaCompletionCache,
 } from "@/lib/editor/sql-completions";
 import { generatorEngine } from "../helpers/generator-engine";
+
+/**
+ * Registers the source on a type's row of Studio's grammar table, the no-connection row where it names none, as the
+ * editor hands it the row its engine's catalog entry composes (`sqlTextOf`).
+ */
+function registerSQLCompletionProvider(
+  monaco: Parameters<typeof registerWithRow>[0],
+  cache: SchemaCompletionCache,
+  type?: DatabaseType,
+): ReturnType<typeof registerWithRow> {
+  return registerWithRow(monaco, cache, sqlGrammarFor(type));
+}
 
 // ---------------------------------------------------------------------------
 // Mock Monaco
@@ -805,17 +817,6 @@ describe("Completion addresses outside the default container (#1397)", () => {
     const line = "SELECT * FROM Cus";
     const customers = complete(line, "postgres").find((item) => item.label === "Customers")!;
     expect(applied(line, customers)).toBe('SELECT * FROM libredb_objects.app."Customers"');
-  });
-
-  test("a postgres type that is not a primitive string is refused as not text when the provider registers", () => {
-    // A String object from plain JavaScript is not a type id, so the grammar refuses it (FND-1) before any
-    // completion is registered, rather than reading PostgreSQL's quoting or the default under it.
-    const monaco = createMockMonaco();
-    const boxed = new String("postgres") as unknown as Parameters<typeof registerSQLCompletionProvider>[2];
-    const refusal = refusalThrownBy(() => registerSQLCompletionProvider(monaco, addressedCache(), boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
-    expect(monaco._getProvider()).toBeNull();
   });
 
   test("a schema qualifier and a dot offer that schema's tables, by their own name", () => {

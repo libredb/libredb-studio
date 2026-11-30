@@ -2,6 +2,7 @@ import type * as Monaco from "monaco-editor";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { ConsoleLanguage } from "@/lib/editor/console-language";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
+import type { SqlGrammarSpec } from "@/lib/db/sql-grammar/types";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
 
@@ -24,7 +25,17 @@ export interface EditorCompletionContext {
   readonly schemaCache: SchemaCompletionCache;
   /** The schema context as parsed, for a source that reads paths rather than the SQL cache's names. */
   readonly schemaObjects: readonly EditorSchemaObject[];
+  /**
+   * The connection's type as the editor was handed it. No completion source reads it: the SQL source reads `sqlText`.
+   * It stays a member of this published type until the library's next major (tests/unit/exports-database-type.test.ts).
+   */
   readonly databaseType?: DatabaseType;
+  /**
+   * The grammar row an SQL tab's completion reads, the one the connected engine's catalog entry composes (`sqlTextOf`
+   * in src/lib/db/sql-grammar), Studio's no-connection row with no connection open; null where the entry serves no SQL
+   * text, and for a tab in another language: the SQL source then registers nothing.
+   */
+  readonly sqlText: SqlGrammarSpec | null;
   readonly capabilities?: ProviderCapabilities;
 }
 
