@@ -29,7 +29,6 @@ import { connectionTextScrub, PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { openedSession } from "@/lib/provider-host/open-engine";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
-import { encodeValue } from "@libredb/provider-sdk/values";
 import { PAGE_MAX_BYTES } from "@libredb/provider-sdk/calls";
 import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
@@ -47,10 +46,12 @@ import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HostCoreBootOrderError, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import type { QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -694,7 +695,7 @@ describe("a provider package's read-only statement session", () => {
     expect(result).toEqual({
       rows: [
         { key: "alpha", value: 1 },
-        { key: "beta", value: encodeValue(BigInt(10)) },
+        { key: "beta", value: "10" },
       ],
       fields: ["key", "value"],
       columnTypes: { value: "text" },
@@ -735,6 +736,25 @@ describe("a provider package's read-only statement session", () => {
     );
     expect(bytes).toBeInstanceOf(StudioByteBudgetRefusal);
     expect(entry.running).toBe(0);
+  });
+
+  test("the read-only execute's rows on a provider package's session write the JSON a legacy provider's rows write", async () => {
+    const { target } = await packageSession(PKG, () => answerOf(TAGGED_COLUMNS, [taggedRow()]));
+    const result = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    const [row] = result.rows;
+    expect(Buffer.isBuffer(row?.blob)).toBe(true);
+    expect(row?.big).toBe("9223372036854775807");
+    expect(JSON.stringify(rowsWithNonFiniteWords(result.rows))).toBe(
+      JSON.stringify(rowsWithNonFiniteWords([legacyRow()])),
+    );
+
+    // The read budget counts the row as it counts a legacy provider's row of the same data.
+    const legacyBytes = measureRowBytes(legacyRow());
+    const over = await failure(() =>
+      runReadOnlyExecute(target, callOf({ type: PKG, budget: budgetOf({ maxResultBytes: legacyBytes - 1 }) })),
+    );
+    expect(over).toBeInstanceOf(StudioByteBudgetRefusal);
+    expect((over as Error).message).toBe(byteBudgetSentence(legacyBytes, legacyBytes - 1));
   });
 
   test("an estimating plan of every row on a provider package's session asks every row and answers a plan longer than the row budget whole", async () => {

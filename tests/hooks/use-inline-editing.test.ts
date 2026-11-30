@@ -7,6 +7,7 @@ import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
+import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
 
 import { useInlineEditing } from "@/hooks/use-inline-editing";
 import type { DatabaseConnection, QueryTab, QueryResult } from "@/lib/types";
@@ -760,6 +761,46 @@ describe("useInlineEditing", () => {
         ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (1.5) GROUP BY `id`", undefined],
       ]);
       expect(updateCalls().map((call) => call[0])).toEqual(["UPDATE users SET `name` = N'it''s' WHERE `id` = 1.5"]);
+    });
+
+    test("a package engine's binary key is refused as binary data and its key past 2^53 is carried as its digits", async () => {
+      const { catalog, engine } = plantedSqlEngine({ edit: declaring("placeholderQuestion") });
+      const columns = [{ name: "id" }, { name: "name" }];
+      /** The hook over the rows a browser holds of a package's page of one row keyed by `key`. */
+      const editKeyedBy = async (key: unknown) => {
+        const rows = packageBodyRows(columns, [[key, "Alice"]]);
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({ rows, fields: ["id", "name"], rowCount: 1, columnTypes: { id: "INTEGER" } }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await editKeyedBy(Uint8Array.of(0xde, 0xad, 0xbe, 0xef));
+      expect(updateCalls()).toHaveLength(0);
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description: expect.stringContaining("cannot address a row by id here: in 1 row you edited it is binary data"),
+      });
+
+      await editKeyedBy(BigInt(CELL_BIG_DIGITS));
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", [CELL_BIG_DIGITS]],
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", CELL_BIG_DIGITS]],
+      ]);
     });
 
     test("an engine whose entry states no SQL writing is refused the apply by name", async () => {

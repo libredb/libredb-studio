@@ -121,6 +121,9 @@ import {
 import { TEST_PASSWORD } from "../fakes/credentials";
 import { PACKAGE_ENGINE, plantedPackageCatalog } from "../fakes/package-catalog";
 import {
+  PLANTED_CELL_COLUMNS,
+  PLANTED_CELL_INSTANT,
+  PLANTED_CELLS_STATEMENT,
   PLANTED_CONTAINER,
   PLANTED_FAILURE_CUES,
   PLANTED_FAILURE_WORDS,
@@ -3132,6 +3135,35 @@ describe("a provider package's engine", () => {
       400,
       "Query cancellation is not supported for this database type",
       { code: "CANCEL_UNSUPPORTED" },
+    );
+  });
+
+  it("runQuery answers a package engine's binary, non-finite, 64-bit and instant cells in the form the results view reads", async () => {
+    const handlers = realHandlers();
+    await handlers.openConnection({ connection: plantedWire("p-cells"), posture: POSTURE });
+    const target = await handlers.runTarget({
+      connectionId: "p-cells",
+      text: PLANTED_CELLS_STATEMENT,
+      selection: { start: 0, end: 0 },
+      cursor: 0,
+    });
+    assert.ok(target.confirmation, "the gate asks about a statement of an engine whose grammar no row reviewed");
+    const page = await handlers.runQuery(
+      {
+        connectionId: "p-cells",
+        queryId: "q-cells",
+        statement: PLANTED_CELLS_STATEMENT,
+        confirmation: { token: target.confirmation.token },
+      },
+      idle,
+    );
+    assert.deepEqual(page.fields, [...PLANTED_CELL_COLUMNS]);
+    // The JSON-RPC text the child writes: each cell as a legacy provider's row of the same data is written, a blob as
+    // the Buffer's JSON, a non-finite number as its word, a 64-bit integer as its digits and an instant as its ISO text.
+    const blob = '{"type":"Buffer","data":[222,173,190,239]}';
+    assert.equal(
+      JSON.stringify(page.rows),
+      `[{"blob":${blob},"nan":"NaN","inf":"Infinity","ninf":"-Infinity","big":"9223372036854775807","at":"${PLANTED_CELL_INSTANT}","doc":{"$":"bytes","v":"3q2+7w=="},"nested":{"a":${blob},"b":["NaN","7"],"c":"${PLANTED_CELL_INSTANT}"}}]`,
     );
   });
 

@@ -6,8 +6,9 @@
 // the execute call, and `console.cancel` too where the package says so; where it states the statement sessions its
 // execute serves, its execute honours `readOnly` and states them. The entry answers by itself, with no hook a test
 // sets, so a forked child admits it as the unit leg's process does: every open answers a handle, every statement
-// `PLANTED_ROWS` under `PLANTED_COLUMNS`, every tree request one container and one object of the one kind its model
-// states, and every cancel that the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
+// `PLANTED_ROWS` under `PLANTED_COLUMNS` but `PLANTED_CELLS_STATEMENT`, which answers one row of every cell kind outside
+// plain JSON, every tree request one container and one object of the one kind its model states, and every cancel that
+// the run was not cancelled. A call whose cue (`PLANTED_FAILURE_CUES`) is a failure cue
 // rejects instead, in `PLANTED_FAILURE_WORDS`: with a kind raised as data, as the SDK's `providerError` builds it, or
 // with a plain `Error`.
 // The repository's own helpers (tests/helpers/provider-artifacts.ts, package-session-fixture.ts) read import.meta.dir
@@ -55,6 +56,32 @@ const PLANTED_COLUMNS = Object.freeze([{ name: "key" }, { name: "value", type: "
 
 /** The rows every planted statement answers. */
 export const PLANTED_ROWS = Object.freeze([Object.freeze(["alpha", "1"]), Object.freeze(["beta", "two"])]);
+
+/**
+ * The statement whose execute answers `PLANTED_CELL_COLUMNS` and one row of every cell kind outside plain JSON a package
+ * may answer: four bytes, NaN, both infinities, a bigint past 2^53, an instant, an object whose keys are exactly `$` and
+ * `v`, and an object nesting bytes, NaN, a bigint and an instant. Written in the entry as JavaScript, since its values
+ * have no JSON form.
+ */
+export const PLANTED_CELLS_STATEMENT = "planted-cells";
+
+/** The columns the cells statement answers, in its row's order. */
+export const PLANTED_CELL_COLUMNS = Object.freeze(["blob", "nan", "inf", "ninf", "big", "at", "doc", "nested"]);
+
+/** The instant of the cells statement's instant cells, as `toISOString` writes it. */
+export const PLANTED_CELL_INSTANT = "2026-11-30T12:00:00.000Z";
+
+/** The cells statement's row, as the entry's source writes it. */
+const PLANTED_CELL_ROW_SOURCE = [
+  "new Uint8Array([0xde, 0xad, 0xbe, 0xef])",
+  "NaN",
+  "Infinity",
+  "-Infinity",
+  "9223372036854775807n",
+  `new Date(${JSON.stringify(PLANTED_CELL_INSTANT)})`,
+  '{ $: "bytes", v: "3q2+7w==" }',
+  `{ a: new Uint8Array([0xde, 0xad, 0xbe, 0xef]), b: [NaN, 7n], c: new Date(${JSON.stringify(PLANTED_CELL_INSTANT)}) }`,
+].join(", ");
 
 /**
  * The values that make a planted call reject, each read from the call's cue: the connection's `user` field for the
@@ -167,6 +194,21 @@ function entryOf(manifest: Record<string, unknown>): string {
     "  const failed = failure(cue, kind);",
     "  return failed === undefined ? Promise.resolve(answer()) : Promise.reject(failed);",
     "}",
+    `const cellsStatement = ${JSON.stringify(PLANTED_CELLS_STATEMENT)};`,
+    `const cellColumns = ${JSON.stringify(PLANTED_CELL_COLUMNS.map((name) => ({ name })))};`,
+    `const cellRow = () => [${PLANTED_CELL_ROW_SOURCE}];`,
+    "function cellsSource() {",
+    "  let sent = false;",
+    "  return {",
+    "    columns: cellColumns,",
+    "    next: () => {",
+    "      const batch = sent ? [] : [cellRow()];",
+    "      sent = true;",
+    "      return Promise.resolve({ rows: batch, done: true });",
+    "    },",
+    "    close: () => Promise.resolve(),",
+    "  };",
+    "}",
     "function source() {",
     "  let at = 0;",
     "  return {",
@@ -200,7 +242,7 @@ function entryOf(manifest: Record<string, unknown>): string {
     "  console: {",
     "    execute: (_handle, request) =>",
     "      answering(request.statement, kinds.execute, () => ({",
-    "        results: [source()],",
+    "        results: [request.statement === cellsStatement ? cellsSource() : source()],",
     "        warnings: [],",
     "        executionTimeMs: 1,",
     "        pageApplied: false,",

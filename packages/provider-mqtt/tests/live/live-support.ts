@@ -11,10 +11,11 @@
  *   `{ error, code, statusCode, kind, outcome }` (`databaseErrorBody` in Studio's API error body module), where `kind`
  *   is the error kind of the provider error the package threw;
  * - `POST /api/db/query` answers a package engine's page as `{ rows, fields, rowCount, warnings?, pagination }`
- *   (`packagePageBody`), each row a record keyed by field, each cell the value codec's wire form (`encodeValue` of
- *   `@libredb/provider-sdk/values`): a JSON value arrives as itself, a null as null, and a bigint as
- *   `{ "$": "i64", "v": "<digits>" }`. MQTT's agent read answers names, counts, flags and null, so every cell it answers
- *   is plain JSON and a check compares cells as JSON;
+ *   (`packagePageBody`), each row a record keyed by field, each cell as a legacy provider's row of the same data is
+ *   written (`packageRows` in Studio's API package rows module): a JSON value arrives as itself, a null as null, a
+ *   bigint as its digits, bytes as `{ "type": "Buffer", "data": [...] }` and a non-finite number as its word. MQTT's
+ *   agent read answers names, counts, flags and null, so every cell it answers is plain JSON and a check compares cells
+ *   as JSON;
  * - MCP: `POST /api/mcp` with a bearer token, stateless, one JSON-RPC message per request answered as one
  *   event-stream message, its JSON on `data:` lines (`mcpMessage` below).
  *

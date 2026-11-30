@@ -51,9 +51,11 @@ import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledProviderPackages } from "../../../../scripts/bundled-providers";
 import { admittedFor, plantedPresentation, presenting, VALIDATOR } from "../../../helpers/package-catalog";
+import { CELL_BIG_DIGITS, legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 import { admitSessionPackages, setHooks } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 
@@ -222,11 +224,14 @@ interface Seen {
   readonly calls: { name: string; args: unknown[] }[];
 }
 
-/** A result source answering `rows` under two columns, in batches no larger than the pump asks for. */
-function source(rows: unknown[][]) {
+/** A result source answering `rows` under `columns`, two unless given, in batches no larger than the pump asks for. */
+function source(
+  rows: unknown[][],
+  columns: readonly { name: string; type?: string }[] = [{ name: "key" }, { name: "value", type: "text" }],
+) {
   let at = 0;
   return {
-    columns: [{ name: "key" }, { name: "value", type: "text" }],
+    columns,
     next: (limit: { maxRows: number }) => {
       const batch = rows.slice(at, at + limit.maxRows);
       at += batch.length;
@@ -606,6 +611,42 @@ describe("the published library's session-backed provider", () => {
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect(notSent(refused)).toBe(true);
     expect(names(seen)).toEqual([]);
+  });
+
+  test("query() answers a package engine's blob as a Buffer and its 64-bit integer as its digits, as the query route does, and queryReadOnly as a legacy provider's result", async () => {
+    hooksFor(FULL, {
+      execute: () =>
+        Promise.resolve({
+          results: [source([taggedRow()], TAGGED_COLUMNS)],
+          warnings: [],
+          executionTimeMs: 3,
+          pageApplied: false,
+        }),
+    });
+    try {
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await provider.connect();
+      const result = await provider.query("SELECT 1");
+      const [row] = result.rows as Record<string, unknown>[];
+      expect(Buffer.isBuffer(row?.blob)).toBe(true);
+      expect(row?.big).toBe(CELL_BIG_DIGITS);
+      // The query route's body: a legacy provider's row of the same data, a non-finite number written as its word.
+      expect(result.rows).toEqual(rowsWithNonFiniteWords([legacyRow()]));
+      expect(result.fields).toEqual(TAGGED_COLUMNS.map((column) => column.name));
+      await provider.disconnect();
+
+      // A read-only statement session answers a legacy provider's row itself, its non-finite numbers left numbers.
+      const readOnly = await createDatabaseProvider(connectionOf(FULL), {}, { readOnly: true, sendsStatements: true });
+      await readOnly.connect();
+      const budget = { statementTimeoutMs: 5_000, maxResultRows: 10, maxResultBytes: 1_000_000 };
+      const answered = await readOnly.queryReadOnly?.("SELECT 1", budget);
+      const [readOnlyRow] = (answered?.rows ?? []) as Record<string, unknown>[];
+      expect(Buffer.isBuffer(readOnlyRow?.blob)).toBe(true);
+      expect(answered?.rows).toEqual([legacyRow()]);
+      await readOnly.disconnect();
+    } finally {
+      hooksFor(FULL);
+    }
   });
 
   test("a provider built as a read-only statement session answers queryReadOnly on its own session, one built otherwise refuses it in the legacy words, and an engine that offers none has no such member", async () => {

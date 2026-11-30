@@ -17,7 +17,6 @@ import {
   rowsSource,
 } from "@libredb/provider-sdk/calls";
 import type { Calls } from "@libredb/provider-sdk/manifest";
-import { encodeValue } from "@libredb/provider-sdk/values";
 import { hostPorts } from "@/lib/api/editor-query";
 import {
   entryConsoleTarget,
@@ -30,6 +29,7 @@ import {
   providerMonitoringTarget,
   providerSampleRead,
   providerTreeTarget,
+  readOnlyPageResult,
   type SessionTarget,
 } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
@@ -45,6 +45,7 @@ import {
   type QueryPrepareOptions,
 } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import type { ConsoleSession, PageRecord } from "@/lib/provider-host/core/console";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { bridgedConsole, bridgedMaintenance } from "@/lib/provider-host/legacy-bridge";
@@ -53,6 +54,7 @@ import { splitExecutionUnits } from "@/lib/sql/statement-splitter";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
+import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
 
 /** A declaration with vacuum on a row and whole, and analyze on a row. */
 const DECLARED: Required<MaintenanceDeclaration> = {
@@ -546,8 +548,8 @@ describe("the console target's run forms", () => {
     expect(scrubbed.requests.map((request) => request.page)).toEqual([{ limit: 3, offset: 4 }]);
     expect(body).toEqual({
       rows: [
-        { n: encodeValue(BigInt(1)), label: "a" },
-        { n: encodeValue(BigInt(2)), label: "b" },
+        { n: "1", label: "a" },
+        { n: "2", label: "b" },
       ],
       fields: ["n", "label"],
       columnTypes: { n: "int8" },
@@ -621,7 +623,7 @@ describe("the console target's run forms", () => {
     expect(plain.query).not.toHaveBeenCalled();
   });
 
-  test("a package entry's transaction script unit is its session, every row for a unit but the last and the request's limit for the last, its result the page's rows keyed by column name in the value codec's wire form", async () => {
+  test("a package entry's transaction script unit is its session, every row for a unit but the last and the request's limit for the last, its result the page's rows keyed by column name in a legacy provider's row form", async () => {
     const [unit] = splitExecutionUnits("SELECT n, label FROM t", resolveSqlGrammar("postgres"));
     if (unit === undefined) throw new Error("the splitter answered no unit");
     const { target, session, requests } = packageEntryOf(() => ({
@@ -662,9 +664,9 @@ describe("the console target's run forms", () => {
     );
     expect(middle.answered(whole as PageRecord)).toEqual({
       rows: [
-        { n: encodeValue(BigInt(1)), label: "a" },
-        { n: encodeValue(BigInt(2)), label: "b" },
-        { n: encodeValue(BigInt(3)), label: "c" },
+        { n: "1", label: "a" },
+        { n: "2", label: "b" },
+        { n: "3", label: "c" },
       ],
       fields: ["n", "label"],
       columnTypes: { n: "int8" },
@@ -720,6 +722,44 @@ describe("the console target's run forms", () => {
     );
     expect(errorOutcome(caught)).toBe("unknown");
     expect((caught as Error).message).not.toContain(value);
+  });
+
+  test("a package entry's script unit and read-only page answer each cell as a legacy provider's row holds it", () => {
+    const [unit] = splitExecutionUnits("SELECT * FROM t", resolveSqlGrammar("postgres"));
+    if (unit === undefined) throw new Error("the splitter answered no unit");
+    const { target } = packageEntryOf(() => {
+      throw new Error("the form's answer reads the page record alone");
+    });
+    const form = target.transactionScriptUnit({ unit });
+    form.pumpLimits({
+      results: [rowsSource(TAGGED_COLUMNS, [])],
+      warnings: [],
+      executionTimeMs: 0,
+      pageApplied: false,
+    });
+    const record = {
+      kind: "page",
+      page: { rows: [taggedRow()], bytes: 1, end: "done" },
+      resultCount: 1,
+      rowCount: 1,
+      pageApplied: false,
+      executionTimeMs: 1,
+      warnings: [],
+      release: () => undefined,
+    } as PageRecord;
+    const legacyText = JSON.stringify(rowsWithNonFiniteWords([legacyRow()]));
+
+    for (const result of [form.answered(record) as QueryResult, readOnlyPageResult(record, TAGGED_COLUMNS)]) {
+      const [row] = result.rows;
+      // In process: a Buffer, the number, the digits and the Date, as a legacy provider's row holds them.
+      expect(Buffer.isBuffer(row?.blob)).toBe(true);
+      expect(row?.nan).toBeNaN();
+      expect(row?.big).toBe("9223372036854775807");
+      expect(row?.at).toBeInstanceOf(Date);
+      expect(row?.doc).toEqual({ $: "bytes", v: "3q2+7w==" });
+      // Through the JSON boundary a legacy result's rows pass, the legacy text.
+      expect(JSON.stringify(rowsWithNonFiniteWords(result.rows))).toBe(legacyText);
+    }
   });
 
   test("a console target answers the plan its session supports, a provider's read from its capabilities when asked and none for a provider package's session", () => {
@@ -832,8 +872,8 @@ describe("the console target's run forms", () => {
       );
       expect(middle.answered(whole as PageRecord)).toEqual({
         rows: [
-          { n: encodeValue(BigInt(1)), label: "a" },
-          { n: encodeValue(BigInt(2)), label: "b" },
+          { n: "1", label: "a" },
+          { n: "2", label: "b" },
         ],
         fields: ["n", "label"],
         columnTypes: { n: "int8" },

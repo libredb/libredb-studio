@@ -20,8 +20,9 @@
  * snapshot again, which must equal the first; and the broker's log since the first snapshot, searched for an automatic
  * topic creation and the adapter's sentinel group, each search paired with a control over the whole log.
  *
- * Studio's routes are a black box here: what each answers is written in ./live-support.ts. A row cell arrives in the
- * value codec's wire form, and every cell Kafka's read answers is plain JSON, so cells are compared as JSON.
+ * Studio's routes are a black box here: what each answers is written in ./live-support.ts. A row cell arrives as a
+ * legacy provider's row cell is written, and every cell Kafka's read answers is plain JSON, so cells are compared as
+ * JSON.
  *
  * HAND SETUP, from the repository root:
  *   docker compose -f database-compose.yml up -d kafka kafka-init

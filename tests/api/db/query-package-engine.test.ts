@@ -33,6 +33,7 @@ import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { languageDataSha256 } from "@/lib/db/language-digest";
 import { logger } from "@/lib/logger";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { installHostCore } from "@/lib/provider-host/instance";
@@ -48,6 +49,7 @@ import {
 import { ACME_LANGUAGE_DATA, withStatementLanguageData } from "../../helpers/package-catalog";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
+import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -268,11 +270,11 @@ interface Seen {
 
 const COLUMNS = [{ name: "key" }, { name: "value", type: "text" }];
 
-/** A result source answering `rows` under `COLUMNS`, in batches no larger than the pump asks for. */
-function source(rows: unknown[][]) {
+/** A result source answering `rows` under `columns`, in batches no larger than the pump asks for. */
+function source(rows: unknown[][], columns: readonly { name: string; type?: string }[] = COLUMNS) {
   let at = 0;
   return {
-    columns: COLUMNS,
+    columns,
     next: (limit: { maxRows: number }) => {
       const batch = rows.slice(at, at + limit.maxRows);
       at += batch.length;
@@ -405,6 +407,30 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     });
     expect(names(seen)).toEqual(["open", "execute"]);
     expect(seen.calls[1]?.args[1]).toEqual({ statement: "SELECT 1", page: { limit: 6, offset: 0 } });
+  });
+
+  test("a package engine's binary, non-finite, 64-bit and instant cells reach the grid, the exports and the agent in the form each reads", async () => {
+    hooksFor(REVIEWED, {
+      execute: () =>
+        Promise.resolve({
+          results: [source([taggedRow()], TAGGED_COLUMNS)],
+          warnings: [],
+          executionTimeMs: 3,
+          pageApplied: false,
+        }),
+    });
+    try {
+      const { status, body } = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1" });
+      expect(status).toBe(200);
+      // The text a legacy provider's rows of the same data are answered as, and that text spelled out, the one the
+      // VS Code results view's case reads.
+      expect(JSON.stringify(body.rows)).toBe(JSON.stringify(rowsWithNonFiniteWords([legacyRow()])));
+      expect(JSON.stringify(body.rows)).toBe(PACKAGE_BODY_ROWS_TEXT);
+      expect(body.fields).toEqual(TAGGED_COLUMNS.map((column) => column.name));
+      expect(body.rowCount).toBe(1);
+    } finally {
+      hooksFor(REVIEWED);
+    }
   });
 
   test("the query route runs one gate and one run for a legacy and a package engine, told apart only by the record's offers", async () => {
