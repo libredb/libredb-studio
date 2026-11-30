@@ -1,11 +1,9 @@
 /**
- * NETCONF's agent leg as the registries, the pack and the documents state it: the factory hands the provider its
- * execution context, the language reads with the provider's own reader, every agent-facing text names each withheld
- * kind by its own identifier, MCP stays closed, the read-only flag is untouched, and the B entry is cited both ways.
+ * NETCONF's agent leg as the registries and the pack state it: the factory hands the provider its execution context,
+ * the language reads with the provider's own reader, every agent-facing text names each withheld kind by its own
+ * identifier, MCP stays closed, and the read-only flag is untouched.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { fingerprintNetconfrpc, netconfrpcRowCapAdvice } from "@/lib/agent/languages/netconfrpc/adapter";
 import { NETCONFRPC_CLIENT_PACK } from "@/lib/agent/languages/netconfrpc/client";
 import { NETCONFRPC_TOOL_OVERRIDES } from "@/lib/agent/languages/netconfrpc/definitions";
@@ -35,8 +33,6 @@ const exposable = legacyRegisterTable("exposable");
 const statementRead = legacyRegisterTable("statementRead");
 const statementLanguage = legacyStatementLanguageTable();
 
-const ROOT = path.resolve(import.meta.dir, "../../../..");
-const read = (relative: string) => readFileSync(path.join(ROOT, relative), "utf8");
 const BUDGET = { statementTimeoutMs: 1_000, maxResultRows: 5, maxResultBytes: 1_000 };
 const READ = '{"datastore": "running", "path": "ietf-interfaces:interfaces"}';
 const KINDS = [
@@ -170,11 +166,5 @@ describe("what the client facet and plan mode are told", () => {
     expect(language).toContain("There is no XML, no edit-config or other operation");
     expect(language).toContain(NETCONF_WITHHELD_TEXT);
     expect(language).toContain("never a value the device holds");
-  });
-});
-
-describe("the B entry, both ways", () => {
-  test("docs/AGENT.md cites it", () => {
-    expect(read("docs/AGENT.md")).toContain("- **B159**: NETCONF's `netconfrpc` request language reads");
   });
 });

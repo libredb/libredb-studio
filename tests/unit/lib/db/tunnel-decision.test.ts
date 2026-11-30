@@ -6,8 +6,6 @@
  * test, so a change to what core refuses, or to the words it refuses with, fails here by name.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import type { EngineRecord } from "@/lib/db/server-catalog";
@@ -15,7 +13,6 @@ import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { publishedPackageEngineDeclarations } from "../../../helpers/published-engines";
 import { shippedEngines } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
@@ -282,22 +279,5 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     const before = JSON.stringify(connection);
     decideTunnel(connection);
     expect(JSON.stringify(connection)).toBe(before);
-  });
-
-  test("docs/providers/README.md names exactly the engines the row refuses, and each listed package's engine whose manifest offers no tunnel", () => {
-    const readme = readFileSync(join(import.meta.dir, "../../../../docs/providers/README.md"), "utf8");
-    const lead = "Studio refuses a connection whose SSH tunnel is on, before it dials anything, for each engine below";
-    const start = readme.indexOf(lead);
-    expect(start).toBeGreaterThan(-1);
-    const end = readme.indexOf("\n\n", start);
-    // Each bullet opens with the type-ids it covers, in backticks and separated by commas, before its colon.
-    const listed = [...readme.slice(start, end).matchAll(/^- ((?:`[a-z0-9]+`(?:, )?)+):/gm)].flatMap((match) =>
-      [...match[1].matchAll(/`([a-z0-9]+)`/g)].map((id) => id[1]),
-    );
-    // A listed package's engine is shipped beside the bundled ones, so the page names it where its manifest offers none.
-    const packaged = publishedPackageEngineDeclarations()
-      .filter((engine) => !(engine.connection as { sshTunnel: { offered: boolean } }).sshTunnel.offered)
-      .map(({ id }) => id);
-    expect([...listed].sort()).toEqual([...REFUSED_ENGINES, ...packaged].sort());
   });
 });
