@@ -199,7 +199,8 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": null,
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "kafkaread",

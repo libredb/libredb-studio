@@ -177,7 +177,8 @@
         "tablesAreDerivedGroupings": false,
         "agentWalkScope": { "mode": "none", "alsoWalk": [], "whenNoDefault": null },
         "schemaDiffScope": null,
-        "maskedNameKinds": []
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "sparkplugread",

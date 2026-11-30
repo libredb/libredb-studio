@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 3,
+    "parity.openGaps": 0,
     "coreSource.filesWithEngineInPath": 73,
     "contract.singleConsumerMembers": 27,
     "legacyForks.offersLegacyProvider": 17,
@@ -75,13 +75,10 @@
       "sparkplug"
     ],
     "nonEnginePackages.engineIdsNamed": [],
-    "parity.openGapIds": [
-      "kafka/agentForeignKeys",
-      "mqtt/agentForeignKeys",
-      "sparkplug/agentForeignKeys"
-    ],
+    "parity.openGapIds": [],
     "parity.closedGapIds": [
       "kafka/agentCredential",
+      "kafka/agentForeignKeys",
       "kafka/agentStatementSentence",
       "kafka/docLinks",
       "kafka/editorFormat",
@@ -93,6 +90,7 @@
       "kafka/showcase",
       "kafka/vscodeIcon",
       "mqtt/agentCredential",
+      "mqtt/agentForeignKeys",
       "mqtt/docLinks",
       "mqtt/editorFormat",
       "mqtt/icon",
@@ -102,6 +100,7 @@
       "mqtt/migrationDdl",
       "mqtt/showcase",
       "mqtt/vscodeIcon",
+      "sparkplug/agentForeignKeys",
       "sparkplug/agentStatementSentence",
       "sparkplug/agentUngroundedGuidance",
       "sparkplug/docLinks",

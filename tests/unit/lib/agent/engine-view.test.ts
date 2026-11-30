@@ -7,10 +7,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { agentEngineDeclarations } from "@/lib/agent/engine-view";
+import { renderErDiagram } from "@/lib/agent/er-diagram";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import * as db from "@/lib/db";
 import * as factory from "@/lib/db/factory";
-import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { DatabaseConnection, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
 import {
@@ -20,6 +21,7 @@ import {
   plantedPresentation,
   withEngineRecord,
 } from "../../../helpers/package-catalog";
+import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
 /** A connection of `type`, at an address no case connects to. */
 function connectionOf(type: string): DatabaseConnection {
@@ -206,6 +208,24 @@ describe("agentEngineDeclarations", () => {
     const silent = declaring("acmeagentsilent", {}, false);
     const hedged = (await agentEngineDeclarations(silent, connectionOf("acmeagentsilent"), {})).capabilities;
     expect(Object.hasOwn(hedged, "declaresForeignKeys")).toBe(false);
+  });
+
+  test("every package engine the distribution bundles states its foreign key claim, and its view and an empty relations block say it as its manifest states it", async () => {
+    const packaged = [...publishedServerCatalog().engines.values()].filter(({ offers }) => !offers.legacyProvider);
+    // Vacuity: the distribution bundles package engines.
+    expect(packaged.length).toBeGreaterThan(0);
+    const empty = { connectionId: "conn-1", fingerprint: "ctx-1", capturedAtMs: 1, objects: [] };
+    for (const engine of packaged) {
+      const claim = servedPackage(engine).manifest.engines.find(({ id }) => id === engine.id)?.objects
+        ?.declaresForeignKeys;
+      // A legacy provider always stated a claim (BaseDatabaseProvider's default is true), so a moved engine states one.
+      expect([engine.id, typeof claim]).toEqual([engine.id, "boolean"]);
+      const view = (await agentEngineDeclarations(engine, connectionOf(engine.id), {})).capabilities;
+      expect([engine.id, view.declaresForeignKeys]).toEqual([engine.id, claim]);
+      const block = renderErDiagram(empty, "minimal", { engineDeclaresForeignKeys: view.declaresForeignKeys });
+      const declaresNone = "None, and none could be: this engine does not declare foreign keys at all";
+      expect([engine.id, block.includes(declaresNone)]).toEqual([engine.id, claim === false]);
+    }
   });
 
   test("a package engine's inventory noun is its presentation's entity name where it states labels, and its first relation kind's otherwise", async () => {
