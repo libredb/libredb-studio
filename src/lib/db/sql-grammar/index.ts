@@ -18,6 +18,7 @@
  * `bun run engines:generate`.
  */
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
@@ -92,10 +93,15 @@ const ABSENT_READINGS: Readonly<Record<string, unknown>> = Object.freeze({
 
 /**
  * Whether `value`, the fact `fact` as a declaration states it, is the reading its absence has. Both are data the JSON
- * of a declaration holds, so their JSON text is compared: a list in its order, a record in its member order.
+ * of a declaration holds, so their canonical text is compared (src/lib/db/canonical-json.ts): a record whatever its
+ * member order, since the browser's catalog is that text parsed back with every record's members sorted, and a list in
+ * its order.
  */
 function atAbsentReading(fact: string, value: unknown): boolean {
-  return Object.hasOwn(ABSENT_READINGS, fact) && JSON.stringify(value) === JSON.stringify(ABSENT_READINGS[fact]);
+  return (
+    Object.hasOwn(ABSENT_READINGS, fact) &&
+    canonicalJsonText(value, "grammar fact") === canonicalJsonText(ABSENT_READINGS[fact], "grammar fact")
+  );
 }
 
 /** A declared script as the grammar reads it: its `terminatedStatements` left out where it is empty, frozen. */

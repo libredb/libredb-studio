@@ -17,6 +17,7 @@ import type { SqlTextEntry } from "@/lib/db/engine-catalog/projection";
 import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { REDIS_REDACTION_READER } from "@/lib/db/providers/keyvalue/redis-sql-grammar";
 import { POSTGRES_FORMAT_SEGMENT, POSTGRES_READ_QUOTED_QUALIFIER } from "@/lib/db/providers/sql/postgres-sql-grammar";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
 import {
   byCodeUnit,
@@ -153,6 +154,32 @@ describe("Studio's SQL grammar, composed from the declarations", () => {
       SQL_GRAMMAR_FUNCTIONS,
     );
     expect(Object.keys(snowflake.grammar)).toEqual([...Object.keys(SQL_GRAMMAR.snowflake.grammar)].reverse());
+  });
+
+  test("a fact at the reading its absence has is left out whatever order its members are stated in", () => {
+    // The browser's catalog is its canonical text parsed back, so every record in it arrives with its members sorted.
+    for (const id of IDS) {
+      const sorted = JSON.parse(canonicalJsonText(BUNDLED_SQL_TEXT[id], "SQL text")) as SqlTextEntry;
+      const composed = composeSqlGrammar(id, sorted, SQL_GRAMMAR_FUNCTIONS);
+      expect({ id, grammar: composed.grammar }).toEqual({ id, grammar: SQL_GRAMMAR[id].grammar });
+      expect({ id, words: Object.hasOwn(composed.grammar, "completionWords") }).toEqual({
+        id,
+        words: Object.hasOwn(SQL_GRAMMAR[id].grammar, "completionWords"),
+      });
+    }
+    // A record at its absent reading in another member order is left out, and one that states words is kept.
+    const reversed = composeSqlGrammar(
+      "postgres",
+      postgresWith({ completionWords: { functions: [], keywords: [] } as GrammarFacts["completionWords"] }),
+      SQL_GRAMMAR_FUNCTIONS,
+    );
+    expect(Object.hasOwn(reversed.grammar, "completionWords")).toBe(false);
+    const words = composeSqlGrammar(
+      "postgres",
+      postgresWith({ completionWords: { functions: ["NOW"], keywords: [] } as GrammarFacts["completionWords"] }),
+      SQL_GRAMMAR_FUNCTIONS,
+    );
+    expect(words.grammar.completionWords).toEqual({ functions: ["NOW"], keywords: [] });
   });
 
   test("each trailing limit clause is compiled once, when its row is composed", () => {
