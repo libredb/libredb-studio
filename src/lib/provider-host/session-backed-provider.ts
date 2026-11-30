@@ -1,9 +1,11 @@
 /**
- * The published library's session-backed provider: what the providers entry's `createDatabaseProvider`
- * (./library-admission, exported by src/exports/providers.ts) answers for an engine a provider package serves. It is an
- * object of the published `DatabaseProvider` shape (src/lib/db/types.ts) over ONE session of its own, built and not
- * connected, as the factory answers a legacy engine's provider built and not connected: the caller owns it, connects
- * it and disconnects it.
+ * The published library's session-backed providers: what the providers entry's `createDatabaseProvider` and
+ * `getOrCreateProvider` (./library-admission, exported by src/exports/providers.ts) answer for an engine a provider
+ * package serves. Each is an object of the published `DatabaseProvider` shape (src/lib/db/types.ts) whose members read
+ * one session through a hold (`SessionHold`): `createDatabaseProvider`'s holds ONE session of its own, built and not
+ * connected, as the factory answers a legacy engine's provider built and not connected, so the caller owns it,
+ * connects it and disconnects it; `getOrCreateProvider`'s reads the factory's cached session of the connection,
+ * connected, as the factory answers a legacy engine's cached provider connected.
  *
  * `sessionBackedProvider(connection, engine, execution)`, under Node:
  * 1. refuses an `execution` of `readOnly` with `sendsStatements` for an engine whose record does not offer
@@ -18,7 +20,7 @@
  *    nothing is built; a second library instance, or the other module format's copy, keeps the installed core;
  * 4. answers the provider, frozen.
  *
- * `connect()` opens the session through the factory's one-shot open of any record (`openEngineOnce` in
+ * Its `connect()` opens the session through the factory's one-shot open of any record (`openEngineOnce` in
  * src/lib/db/factory.ts), the one open function, under the engine's connect budget (`packageConnectBudget`); the
  * execution context reaches the package's open context (`packageOpenContext` in ./open-context), so `readOnly` with
  * `sendsStatements` opens a read-only statement session, `readOnly` alone a read-only session, and the file-access
@@ -83,9 +85,43 @@
  * (`ProviderWords` in src/lib/db/operations/provider-text.ts): through core's scrub where it is granted, and as
  * Studio's sentence, the words logged once, where it is not. Log lines name the route `library/<member>`.
  *
- * Like the factory's entry points, the provider holds no Studio session, listing or review: the embedder's code is the
- * caller, and it is in no cache, so no profile, owner removal or idle sweep applies to it. Nothing in Studio's server
- * imports this module.
+ * `cachedSessionBackedProvider(connection, engine, execution, wait)`, under Node:
+ * 1. refuses an `execution` that names `readOnly`, in the factory's words for a legacy engine's cached provider,
+ *    `DatabaseConfigError`, not-sent, before anything is opened: the editor cache holds writable sessions only;
+ * 2. installs the host core from the `library` composition root, as step 3 above, before it acquires the session, so a
+ *    core another root installed is refused before any cache entry is read or opened;
+ * 3. acquires the editor cache's session of the connection (`getOrCreateEditorSession` in src/lib/db/factory.ts), the
+ *    one open per key (clause C-44) under the engine's connect budget, through the tunnel pool where the connection's
+ *    tunnel is on: the factory's open check of the record and `execution` (`assertOpenableBeforeTunnel`), the key and
+ *    the tunnel are its. `wait` ends the caller's wait with its own reason, by reference, and the open goes on and
+ *    admits itself. A failed acquisition is answered as the open's failure (`packageFailureAnswer`), not-sent, its
+ *    credentials withheld, the overtaken open's `ConnectionError` and the deadline's `StudioTimeoutRefusal` as Studio's
+ *    own;
+ * 4. answers the provider, frozen, connected.
+ *
+ * Every caller whose connection frames the same key reads the one session, and each call answers a provider object of
+ * its own, holding its caller's connection, so a caller's statement timeout reaches its own statements. The provider
+ * holds the session while it is the cache's entry of its key, read before every member: the idle sweep, which keeps a
+ * session a member runs on, `removeProvider` and `clearProviderCache` close it as they close any entry, and the
+ * provider then answers not connected. `disconnect()` closes the session for every holder through the key-scoped
+ * removal (`removeProvider` with the entry's frame), which takes it out of the cache and closes the connection's pooled
+ * SSH tunnel once nothing else serves the connection; it runs only while the provider's own entry is the cache's or
+ * its own `connect()` is in flight, which it overtakes, as a removal overtakes the factory's opens (clause C-44), so a
+ * provider whose session already left never closes a session another caller acquired since. `connect()` on a provider
+ * whose session left the cache acquires the cache's session of the key again, failures answered as step 3 answers
+ * them, and does nothing while it is held; no member acquires by itself. `validate()` runs the cached open's check.
+ * `queryReadOnly`, where the record offers `readOnlyStatements`, answers the legacy providers' `QueryError` sentence,
+ * not-sent, since the cached session is no read-only statement session. `ProviderOptions` are not read.
+ *
+ * Where these answers differ from a legacy engine's cached provider: each call answers its own object, where a legacy
+ * engine's answers the same object while its entry lives; after `disconnect()` the cache no longer counts the
+ * connection and its pooled tunnel closes, where a legacy engine's entry stays cached, disconnected, until the next
+ * call replaces it; and an execution context that is not plain data is refused by the factory's open check, where a
+ * legacy engine's cached open reads only its fields.
+ *
+ * Like the factory's entry points, the providers hold no Studio session, listing or review: the embedder's code is the
+ * caller. `createDatabaseProvider`'s is in no cache, so no profile, owner removal or idle sweep applies to it. Nothing
+ * in Studio's server imports this module.
  */
 import { deadlineSignal, type KeyScanRequest } from "@libredb/provider-sdk/calls";
 import { cancelEditorRun, runEditorQuery } from "@/lib/api/editor-query";
@@ -123,8 +159,14 @@ import {
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { prepareHostPage } from "@/lib/db/host-paging";
-import { openEngineOnce } from "@/lib/db/factory";
-import { assertOpenable } from "@/lib/db/open-check";
+import {
+  type CachedSession,
+  findCachedEditorEntry,
+  getOrCreateEditorSession,
+  openEngineOnce,
+  removeProvider,
+} from "@/lib/db/factory";
+import { assertOpenable, assertOpenableBeforeTunnel } from "@/lib/db/open-check";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
 import { quoteTypeId } from "@/lib/db/type-id";
 import {
@@ -146,6 +188,7 @@ import { declaredSessionModel, type EngineRecord, servedPackage } from "@/lib/db
 import type {
   DatabaseConnection,
   DatabaseProvider,
+  EditorExecutionContext,
   KeyScanOptions,
   KeyScanPage,
   MonitoringOptions,
@@ -158,6 +201,7 @@ import type { ObjectsSession } from "./core/objects";
 import { HostDefectError } from "./access";
 import { teardownContractSession } from "./core/contract-session";
 import { createHostCore } from "./core/host-core";
+import type { OpenWait } from "./core/open-once";
 import { installHostCoreOf } from "./instance";
 import { packageConnectBudget } from "./open-context";
 import { openedSession } from "./open-engine";
@@ -167,6 +211,13 @@ const NOT_CONNECTED = "Provider is not connected. Call connect() first.";
 
 /** The legacy providers' sentence for a read-only statement on a provider not opened as a read-only statement session. */
 const NOT_READ_ONLY = "Read-only execution requires a provider opened under the agent read-only profile";
+
+/**
+ * The factory's sentence for an execution context of `getOrCreateProvider` that names `readOnly` (`openWritable` in
+ * src/lib/db/factory.ts), so a package engine's cached provider is refused in the words a legacy engine's is.
+ */
+const CACHED_READ_ONLY =
+  "getOrCreateProvider takes no readOnly in its execution context: it caches writable providers, so a read-only one would be served to every later request. Build a read-only provider with createDatabaseProvider instead.";
 
 /** Studio's sentence for a `connect()` a `disconnect()` overtook while its open was in flight. */
 const OVERTAKEN_OPEN =
@@ -206,6 +257,12 @@ function notSent<E extends Error>(error: E): E {
   markNotSent(error);
   return error;
 }
+
+/**
+ * The cautions each open session answered, by the session they were read from: read once per open, so a refused list
+ * is logged once, however many providers read the session.
+ */
+const CAUTIONS = new WeakMap<TargetEntry, QueryWarning[]>();
 
 /** `error`, a failure of `call` in `member`, answered as the routes answer it, its credentials withheld. */
 type Answered = (call: PackageCall, error: unknown, member: string) => unknown;
@@ -345,6 +402,100 @@ function ownSessionHold(
 }
 
 /**
+ * The cached session-backed provider of `connection`, of `engine`, a record a provider package serves, over the editor
+ * cache's session of the connection under `execution`, connected; `wait` ends the caller's wait for the first
+ * acquisition. See the module's docblock.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for an `execution` that names `readOnly`, and when the open check refuses
+ *   the connection.
+ * @throws {HostCoreBootOrderError} When another composition root installed the process's host core.
+ * @throws The open's failure as the routes answer it, not-sent, or `wait`'s reason by reference.
+ */
+export async function cachedSessionBackedProvider(
+  connection: DatabaseConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  wait?: OpenWait,
+): Promise<DatabaseProvider> {
+  await buildPhase(async () => {
+    // The cache holds writable sessions only, as the factory's cache holds writable providers.
+    if ((execution as ProviderExecutionContext).readOnly !== undefined) {
+      throw new DatabaseConfigError(CACHED_READ_ONLY, connection.type);
+    }
+  });
+  installHostCoreOf(createHostCore, "library");
+  const scrub = providerTextScrub(connection, "any");
+  const hold = await cachedSessionHold(connection, engine, execution, answeredBy(engine, scrub), wait);
+  return providerOver(connection, engine, scrub, hold, false);
+}
+
+/**
+ * The hold of the editor cache's session of `connection` under `execution`, acquired once before it is answered (with
+ * `wait`) and again by a `connect()` after the session left the cache. The session is held while it is the cache's
+ * entry of its key, read before every member (`findCachedEditorEntry` of the connection and the entry's frame), so a
+ * session the idle sweep, a removal or a cache close took out reads as not connected. `disconnect()` is the key-scoped
+ * removal (`removeProvider` with the entry's frame), run only while this hold's entry is the cache's or its own
+ * acquisition is in flight, so it never closes a session another caller acquired after this one's left. See the
+ * module's docblock.
+ */
+async function cachedSessionHold(
+  connection: DatabaseConnection,
+  engine: EngineRecord,
+  execution: EditorExecutionContext,
+  answered: Answered,
+  wait: OpenWait | undefined,
+): Promise<SessionHold> {
+  /** The entry this hold acquired last. */
+  let bound: CachedSession | null = null;
+  /** The `connect()` acquisition in flight, which every concurrent `connect()` shares. */
+  let acquiring: Promise<void> | null = null;
+
+  /** Acquires the cache's session, its failure answered as the open's under `member`, a caller's own wait as itself. */
+  const acquire = async (member: string, own: OpenWait | undefined): Promise<void> => {
+    try {
+      bound = await getOrCreateEditorSession(connection, engine, execution, own);
+    } catch (error) {
+      if (own !== undefined && own.signal.aborted && error === own.signal.reason) throw error;
+      throw answered("open", error, member);
+    }
+  };
+  await acquire("getOrCreateProvider", wait);
+  // One connection and one execution context name one key, so the first entry's frame is every later entry's.
+  const { frame } = bound as unknown as CachedSession;
+
+  /** The bound entry while it is the cache's, else null. */
+  const live = (): CachedSession | null =>
+    bound !== null && findCachedEditorEntry(connection.id, frame) === bound ? bound : null;
+
+  return {
+    entry: () => {
+      const current = live();
+      if (current === null) throw notSent(new DatabaseConfigError(NOT_CONNECTED));
+      return current;
+    },
+    held: live,
+    // The cache opens the tunnel, so the connection's tunnel is taken unopened.
+    validate: () => assertOpenableBeforeTunnel(engine, connection, execution),
+    connect: async () => {
+      if (live() !== null) return;
+      acquiring ??= acquire("connect", undefined).finally(() => {
+        acquiring = null;
+      });
+      await acquiring;
+    },
+    disconnect: async () => {
+      const inFlight = acquiring;
+      if (live() === null && inFlight === null) return;
+      // Nothing is awaited before the removal's synchronous part, which takes the entry out of the cache and
+      // overtakes an open in flight under the key.
+      await removeProvider(connection.id, { key: frame });
+      if (inFlight !== null) await Promise.allSettled([inFlight]);
+    },
+    isConnected: () => live() !== null,
+  };
+}
+
+/**
  * The provider of the published shape over `hold`'s session, of `connection` of `engine`; `readOnlyStatementSession`
  * says whether the session is a read-only statement session, which `queryReadOnly` runs on. See the module's docblock.
  */
@@ -363,9 +514,6 @@ function providerOver(
 
   /** `error`, a failure of `call`, answered as the routes answer it, its credentials withheld. */
   const answered = answeredBy(engine, scrub);
-
-  /** The cautions of the session they were read from: read once per open, so a refused list is logged once. */
-  let cautions: { readonly of: TargetEntry; readonly warnings: QueryWarning[] } | null = null;
 
   /** The held session, or the not-connected refusal. */
   const { entry } = hold;
@@ -644,11 +792,13 @@ function providerOver(
       async testConnectionWarnings() {
         const current = entry();
         // The cautions are the open's answer, so a refused list is logged under the open's route, once per open, as
-        // Test Connection logs it once per test.
-        if (cautions?.of !== current) {
-          cautions = { of: current, warnings: packageCautions(opened(current), scrub, route("connect")) };
+        // Test Connection logs it once per test, whichever provider of the session asks.
+        let warnings = CAUTIONS.get(current);
+        if (warnings === undefined) {
+          warnings = packageCautions(opened(current), scrub, route("connect"));
+          CAUTIONS.set(current, warnings);
         }
-        return scrubProviderWarnings(scrub, cautions.warnings);
+        return scrubProviderWarnings(scrub, warnings);
       },
     }),
     getCapabilities: () => recordCapabilities(engine, declaredSessionModel(engine), calls),

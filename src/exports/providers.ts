@@ -9,7 +9,10 @@
 // an explicit call (../lib/provider-host/library-admission). `createDatabaseProvider` answers the
 // factory's own provider for a legacy engine and, for a provider package's engine, a provider of the
 // same shape over a session of its own (../lib/provider-host/session-backed-provider);
-// `getOrCreateProvider` is the factory's own. `LibraryProvidersLockError` is what the admission
+// `getOrCreateProvider` answers the factory's own cached provider for a legacy engine and, for a
+// provider package's engine, a provider of the same shape over the factory's cached session of the
+// connection, which `removeProvider`, `clearProviderCache` and `getProviderCacheStats` act on as on a
+// legacy engine's cached provider. `LibraryProvidersLockError` is what the admission
 // throws for a bundled lock refused as a whole, so a host catches it by class.
 export {
   admitBundledProviders,

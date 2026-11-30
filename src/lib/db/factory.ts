@@ -1642,8 +1642,10 @@ export async function editorCacheKey(
  * ./connection-fingerprint), a type names one record, and an editor entry's key is its frame for a record that offers a
  * legacy provider and its package's name and its frame for a provider package's, so one connection id and one frame
  * name one key. For `cachedEditorConsoleTarget` in src/lib/api/editor-provider.ts, on which the transaction route rolls
- * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers); the package does not
- * re-export it.
+ * back a transaction whose owner's credential changed (docs/GOVERNANCE.md#per-user-providers), and for the published
+ * library's cached session-backed provider (`cachedSessionBackedProvider` in
+ * src/lib/provider-host/session-backed-provider.ts), which reads whether the entry it acquired is still the cache's
+ * before every member; the package does not re-export it.
  */
 export function findCachedEditorEntry(connectionId: string, frame: string): CachedSession | null {
   for (const entry of providerCache.values()) {

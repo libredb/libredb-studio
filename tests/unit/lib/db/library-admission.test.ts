@@ -4,8 +4,9 @@
  * directory once, through the server's own boot admission and composition, before they open an engine the bundled
  * records do not serve, and `admitBundledProviders` admits it on an explicit call; an open of a bundled engine never
  * admits, so a host that opens only bundled engines imports no package (the loader's registry stays empty). A legacy
- * engine's `createDatabaseProvider` answers the factory's own provider and a package engine's the session-backed one
- * (src/lib/provider-host/session-backed-provider.ts), and `getOrCreateProvider` refuses a package engine by name.
+ * engine's `createDatabaseProvider` and `getOrCreateProvider` answer the factory's own providers, and a package engine's
+ * the session-backed ones (src/lib/provider-host/session-backed-provider.ts): a provider over a session of its own, and
+ * a provider over the factory's cached session of the connection.
  *
  * This file runs under Bun, in one process: the loader's registry keeps every package the process admitted and the
  * server catalog's slot is the process's, so each case reads the state the case before it left, in order. The package
@@ -16,16 +17,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { admitted } from "@libredb/provider-loader";
-import {
-  DatabaseConfigError,
-  DatabaseError,
-  PackageEngineUnsupportedError,
-  ProviderUnavailableError,
-  UnknownProviderError,
-} from "@/lib/db/errors";
+import { DatabaseConfigError, DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
-import { clearProviderCache } from "@/lib/db/factory";
+import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
   serverCatalogBooting,
@@ -38,7 +33,7 @@ import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
 import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import type { DatabaseConnection } from "@/lib/types";
 import { packageRow } from "../../../helpers/package-catalog";
-import { type SessionPackage, sessionPackageFiles } from "../../../helpers/package-session-fixture";
+import { type SessionPackage, sessionPackageFiles, setHooks } from "../../../helpers/package-session-fixture";
 import {
   lockEntryOf,
   removeScratch,
@@ -206,14 +201,34 @@ describe("the published library's admission", () => {
     expect(listed.type).toBe("acmelisted" as never);
   });
 
-  test("a legacy engine's createDatabaseProvider answers the factory's own provider, and getOrCreateProvider refuses a package engine by name", async () => {
+  test("a legacy engine's createDatabaseProvider and getOrCreateProvider answer the factory's own providers, and a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
     // The catalog the case before installed serves the package's engine beside every legacy engine.
     const library = libraryAdmission(path.join(scratch, "listed"));
     const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
     expect(duckdb).toBeInstanceOf(BaseDatabaseProvider);
-    const refused = await rejection(() => library.getOrCreateProvider(connection("acmelisted")));
-    expect(refused).toBeInstanceOf(PackageEngineUnsupportedError);
-    expect((refused as PackageEngineUnsupportedError).typeId).toBe("acmelisted");
+    const cachedDuckdb = await library.getOrCreateProvider(connection("duckdb", { database: ":memory:" }));
+    expect(cachedDuckdb).toBeInstanceOf(BaseDatabaseProvider);
+    await removeProvider("library-duckdb");
+
+    const calls: string[] = [];
+    setHooks("acmelisted", {
+      open: () => {
+        calls.push("open");
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => {
+        calls.push("close");
+        return Promise.resolve();
+      },
+    });
+    const cached = await library.getOrCreateProvider(connection("acmelisted"));
+    expect(cached).not.toBeInstanceOf(BaseDatabaseProvider);
+    expect(cached.type).toBe("acmelisted" as never);
+    expect(cached.isConnected()).toBe(true);
+    expect(getProviderCacheStats().connections).toEqual(["library-acmelisted"]);
+    await removeProvider("library-acmelisted");
+    expect(calls).toEqual(["open", "close"]);
+    expect(cached.isConnected()).toBe(false);
   });
 
   test("a connection path inside the library's bundled providers directory is refused as reserved", async () => {
@@ -282,5 +297,25 @@ describe("the published library's admission", () => {
     const unavailable = await rejection(() => library.createDatabaseProvider(connection(pkg.engine)));
     expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
+  });
+
+  test("getOrCreateProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-mismatched-cached", engine: "acmemismatchedcached" };
+    const providers = path.join(scratch, "mismatched-cached");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    // A lock whose digest no artifact has: the package is refused at admission, and its engine is unavailable.
+    writeLock(providers, [{ ...lockEntryOf(providers, fixture), digest: UNMATCHED_DIGEST }]);
+    const library = libraryAdmission(providers);
+
+    const unknown = await rejection(() => library.getOrCreateProvider(connection("acmenamesnone")));
+    expect(unknown).toBeInstanceOf(UnknownProviderError);
+    expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    expect((await library.admitBundledProviders()).refused.map(({ name }) => name)).toEqual([pkg.name]);
+    const unavailable = await rejection(() => library.getOrCreateProvider(connection(pkg.engine)));
+    expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
+    expect((unavailable as DatabaseError).outcome).toBe("not-sent");
+    expect(getProviderCacheStats().size).toBe(0);
   });
 });

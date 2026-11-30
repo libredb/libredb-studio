@@ -12,8 +12,8 @@
  * Studio composed read a legacy provider alone, so their bridged sessions are built here as read forms of the provider
  * (`providerSampleRead` for `openProfileReads` in src/lib/api/profile-reads.ts, `providerComposedRead` for
  * `composedStatementOn` in src/lib/api/composed-statement.ts), not as targets. It also holds every builder of a target
- * from an entry (`TargetEntry`), a cache entry of the provider factory or the one session the published library's
- * session-backed provider holds, by the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
+ * from an entry (`TargetEntry`), a cache entry of the provider factory, the published library's cached session-backed
+ * provider's among them, or the session of its own the library's other session-backed provider holds, by the entry's form, so no facade and no route forks on who serves an engine. This module value-imports no provider
  * factory module (src/lib/db/factory.ts), so the VS Code backend, which is handed the factory's functions and imports
  * none of them, builds its targets here too; the builders that open through the factory live in
  * src/lib/api/editor-provider.ts and call these.
@@ -107,9 +107,10 @@ import type { DatabaseType, QueryResult, QueryWarning } from "@/lib/types";
 
 /**
  * What a builder of a target from an entry reads of it: what its open answered, its engine's record and its run marks.
- * An entry of the provider factory's caches (`CachedSession` in src/lib/db/factory.ts) is one; so is the one session
- * the published library's session-backed provider holds (src/lib/provider-host/session-backed-provider.ts), which is in
- * no cache, so it has no key, frame, connection id or owner to state.
+ * An entry of the provider factory's caches (`CachedSession` in src/lib/db/factory.ts) is one, the session the published
+ * library's cached session-backed provider reads among them; so is the session of its own the library's other
+ * session-backed provider holds (src/lib/provider-host/session-backed-provider.ts), which is in no cache, so it has no
+ * key, frame, connection id or owner to state.
  */
 export type TargetEntry = Pick<CachedSession, "opened" | "engine" | "lastUsed" | "running">;
 
