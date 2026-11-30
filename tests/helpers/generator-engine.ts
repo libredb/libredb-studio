@@ -71,7 +71,7 @@ export function plantedEngineId(): string {
 
 /** What provider-meta answers package engine `record`: its record's capabilities, composed as the route composes them. */
 export function composedCapabilities(record: EngineRecord): ProviderCapabilities {
-  return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session.calls);
+  return recordCapabilities(record, declaredSessionModel(record), servedPackage(record).session);
 }
 
 /** The two planted SQL package engines of `PlantedSqlEngines`, beside the bundled engines. */

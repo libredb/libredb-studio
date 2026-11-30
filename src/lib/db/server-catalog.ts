@@ -43,6 +43,9 @@
  *   compiled, composed once (`composeHostPaging` in ./host-paging) where its declaration states `sqlText.paging`, a
  *   register row reviewed the grammar it declares and its grants read its text as SQL, null otherwise and for every
  *   legacy engine, whose provider's own prepare writes its pages;
+ * - `schemaRefreshPattern`: the source of the pattern its declaration's `editor.schemaRefresh` states, after which a
+ *   statement re-reads the engine's object tree, null where it states none and for every legacy engine, whose
+ *   provider answers its own;
  * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
  *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
  *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
@@ -407,6 +410,13 @@ export interface EngineRecord {
    * unbounded page offer (`packageOffers` in ./server-catalog-compose). The browser is served none of it.
    */
   readonly paging: HostPaging | null;
+  /**
+   * The source of the pattern Studio re-reads the engine's object tree after a matching statement by, tested in any
+   * case (docs/providers/CONTRACT.md, clause M-96): its declaration's `editor.schemaRefresh` source, composed once by the
+   * composer, and null where it states none and for every legacy record, whose provider answers its own pattern.
+   * `recordCapabilities` (./client-capabilities) answers it as `schemaRefreshPattern`.
+   */
+  readonly schemaRefreshPattern: string | null;
   /**
    * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): for a legacy engine, its row of Studio's
    * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's

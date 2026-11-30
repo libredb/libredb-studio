@@ -252,6 +252,27 @@ describe("the manifest schema", () => {
     expect(optional.sort()).toEqual(["cautions", "grants", "objects", "presentation"]);
   });
 
+  test("an engine's SQL writing, editor, object model and icon shapes leave out only the members an engine may state alone", () => {
+    const defs = (SCHEMA as { $defs: Record<string, { properties: object; required?: string[] }> }).$defs;
+    const optional = (name: string) =>
+      Object.keys(defs[name].properties)
+        .filter((member) => !(defs[name].required ?? []).includes(member))
+        .sort();
+
+    expect(optional("sqlWriting")).toEqual(["forms"]);
+    expect(optional("editor")).toEqual(["schemaRefresh"]);
+    expect(optional("objectModel")).toEqual(["declaresForeignKeys", "keyScan"]);
+    expect(optional("iconCircle")).toEqual(["fill", "stroke"]);
+    expect(optional("iconEllipse")).toEqual(["fill", "stroke"]);
+    expect(optional("iconRect")).toEqual(["fill", "rx", "stroke"]);
+    expect(optional("iconPath")).toEqual(["fill", "stroke"]);
+    expect(optional("iconPolyline")).toEqual(["fill", "stroke"]);
+    // Inside each new member every fact is required.
+    for (const name of ["writingForms", "createTableForm", "autoIncrementKey", "schemaRefreshPattern"]) {
+      expect([name, optional(name)]).toEqual([name, []]);
+    }
+  });
+
   test("the statement language data's optional members are the members a declared language adds after M-8's amendment", () => {
     const defs = (SCHEMA as { $defs: Record<string, unknown> }).$defs;
     const seen = new Set<string>();

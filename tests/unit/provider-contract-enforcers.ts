@@ -1607,6 +1607,33 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/connectionStringUrlForm"],
   },
+  "M-96": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's schema refresh pattern is optional, compiles, and holds no group a runtime does not read",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's schema refresh pattern is its declared source, and null where it states none",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package engine's object tree is re-read after the statements its declared pattern matches, in any case, and after none where it states none",
+        "a record that declares each capability answers it, and one that declares none answers what its absence reads as",
+      ],
+    },
+    schema: ["/$defs/schemaRefreshPattern", "/$defs/editor/properties/schemaRefresh"],
+  },
+  "M-97": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an object model may state whether the engine declares foreign keys",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package engine's foreign key claim is its declared model's, and absent where its model states none",
+        "a record that declares each capability answers it, and one that declares none answers what its absence reads as",
+      ],
+    },
+    schema: ["/$defs/objectModel/properties/declaresForeignKeys"],
+  },
   "V-1": {
     tests: {
       "packages/provider-sdk/tests/values/tags.test.ts": [
@@ -2210,6 +2237,31 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/sqlText/properties/paging", "/$defs/hostPaging", "/$defs/statementEndPattern"],
+  },
+  "S-26": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not",
+        "a Create Table form's types and key clause are bounded spellings, and its key type is one of its types",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package engine's Create Table form, inline row edit and test data are its declared forms, and none where it states none",
+        "a record that declares each capability answers it, and one that declares none answers what its absence reads as",
+      ],
+      "tests/components/CreateTableModal.test.tsx": [
+        "a package engine's Create Table form writes the grammar its declaration states, under its declared SQL writing",
+      ],
+      "tests/components/DataImportModal.test.tsx": [
+        "a package engine that declares a Create Table form is offered an import into a new table",
+      ],
+      "tests/hooks/use-inline-editing.test.ts": [
+        "a package engine that declares its inline row edit is offered it, and its edit is written under its declared SQL writing with every key float64",
+      ],
+      "tests/unit/db/test-data-generation-capability.test.ts": [
+        "a package engine is offered Generate Test Data exactly where its declaration offers it and a kind of its model accepts row writes, and never where it states no SQL writing",
+      ],
+    },
+    schema: ["/$defs/writingForms", "/$defs/createTableForm", "/$defs/autoIncrementClause"],
   },
   "C-1": {
     tests: {
@@ -4348,7 +4400,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/components/icons/DeclaredIcon.test.tsx": [
         "a declared icon is drawn from its shapes inside Studio's own frame and stroke, equal to a legacy mark of the same shapes",
         "a key the shape form does not name never reaches the markup",
+        "a filled shape that states no stroke is drawn with none",
       ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a shape may state that it is not stroked, only where it is filled",
+      ],
+
       "tests/unit/lib/engine-presentation.test.ts": [
         "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair",
       ],
@@ -4363,9 +4420,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "vscode-extension/test/unit/tree/engine-icons.test.ts": [
         "a bundled package's declared icon is written as its tree logo",
+        "a declared shape that states no stroke is written with none in both themes",
       ],
     },
-    schema: ["/$defs/presentationIcon", "/$defs/iconShape"],
+    schema: ["/$defs/presentationIcon", "/$defs/iconShape", "/$defs/iconStroke"],
   },
   "C-120": {
     tests: {

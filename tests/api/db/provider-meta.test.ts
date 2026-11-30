@@ -302,9 +302,7 @@ describe("POST /api/db/provider-meta", () => {
         {
           engine: { id, displayName: engine.displayName },
           objectModel: model,
-          capabilities: JSON.parse(
-            JSON.stringify(recordCapabilities(engine, model, servedPackage(engine).session.calls)),
-          ),
+          capabilities: JSON.parse(JSON.stringify(recordCapabilities(engine, model, servedPackage(engine).session))),
         },
       ]);
     }

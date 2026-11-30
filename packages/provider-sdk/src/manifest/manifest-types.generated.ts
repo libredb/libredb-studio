@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "228521bcf5922df9b14239154a76a5916223acef32053ce4c603ad74c922eb05";
+export const MANIFEST_SCHEMA_SHA256 = "484119522cf982c1d2dd7d7e6faef306710fe117d01cf190d50a946a1237bdf0";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1088,7 +1088,7 @@ export type OperationName = string;
 /** One of core's engine-neutral readers of the operations a statement runs. names-no-operation: the language is a request language whose statements name no operation, so the reader names none. */
 export type OperationReaderKind = "names-no-operation";
 
-/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect and the language its tabs are written and rendered in. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
+/** The editor facts of the engine that are data: the keyword its open transaction is committed with, the consent card's deadline, the fence tags naming it, the explain format of its plans, its query dialect, the language its tabs are written and rendered in, and, where it states one, the pattern of the statements after which its object tree is re-read. The SQL text facts are sqlText, the SQL writing facts sqlWriting, the migration DDL facts migrationDdl and the SQL generator forms sqlGenerators. */
 export interface Editor {
   /** The one word that keeps an open transaction on the engine, which the notice Studio shows when a statement left a transaction open and it was rolled back names: a letter, then up to 31 letters, digits or underscores. */
   readonly commitKeyword: string;
@@ -1098,6 +1098,7 @@ export interface Editor {
   readonly explainFormat: ExplainFormat;
   readonly dialect: QueryDialectRow;
   readonly language: EditorLanguageFacts;
+  readonly schemaRefresh?: SchemaRefreshPattern;
 }
 
 /** The chip and the sentence the agent's consent card shows for an engine whose long read ends differently from the others, or null where the engine has none. chip: the label in the card's bounds row. sentence: the paragraph under the card's box. */
@@ -1387,7 +1388,7 @@ export interface CompletionReaders {
   readonly readQuotedQualifier: FunctionName | null;
 }
 
-/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, which is all a package's engine may name. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. */
+/** The engine's SQL writing facts: how a generated statement spells a literal, a name, a bind and a temporal literal for the engine, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where the engine has no SQL writing. One member per member of Studio's SQL writing row, each function named by a name of Studio's shared SQL writing functions for its slot, the SDK's SHARED_SQL_WRITING_FUNCTIONS, which is all a package's engine may name. escapeLiteral: the pure function that writes a text as the engine's whole quoted literal. unescapeLiteral: the pure function that reads a whole literal back to its text. quoteIdentifier: the pure function that quotes a name so its closing quote cannot end it. binaryLiteral, under export, writes bytes as a literal the engine accepts. forms, which an engine may leave out, states the Create Table form, the inline row edit and the test data Studio writes under this writing. */
 export type SqlWriting = {
   readonly escapeLiteral: FunctionName;
   readonly unescapeLiteral: FunctionName;
@@ -1400,6 +1401,7 @@ export type SqlWriting = {
   readonly export: ExportFacts;
   /** The pure function that writes the request inserting documents at an address, for an engine whose console text is a request rather than a statement; null where the test data generator writes an INSERT. */
   readonly insertDocuments: FunctionName | null;
+  readonly forms?: WritingForms;
 } | null;
 
 /** What the inline edit reads for the engine: the type names that make a key column date-time, exact decimal and float64, each read against the first word of the column's declared type, lower-cased and with its wrappers off. */
@@ -1450,6 +1452,37 @@ export interface DdlTypeSpellings {
   readonly boolean: SqlTypeSpelling;
   readonly timestamp: SqlTypeSpelling;
   readonly binary: SqlTypeSpelling;
+}
+
+/** The forms Studio writes for the engine under its SQL writing, each one's names, literals and binds written as the writing states: createTable, the grammar Studio's Create Table form writes, or null where it offers none; inlineRowEdit, whether the results grid offers its inline row edit; testData, whether the test data generator is offered. An engine that leaves the member out is offered none of the three, and one whose SQL writing is null has no place to state it. */
+export interface WritingForms {
+  readonly createTable: CreateTableForm;
+  readonly inlineRowEdit: FacetOffer;
+  readonly testData: FacetOffer;
+}
+
+/** The grammar Studio's Create Table form writes for the engine, or null where it offers none. autoIncrement: the auto-increment primary key's clause, or null where the engine cannot express one. columnConstraints: whether PRIMARY KEY and UNIQUE are column constraints the engine takes. keyType: the type of a key column that is not auto-increment, one of types. types: the types a column may be given, in the order the form lists them, the first an added column's default. */
+export type CreateTableForm = {
+  readonly autoIncrement: AutoIncrementKey;
+  readonly columnConstraints: boolean;
+  readonly keyType: SqlTypeSpelling;
+  readonly types: readonly SqlTypeSpelling[];
+} | null;
+
+/** An auto-increment primary key, or null where the engine cannot express one. clause: everything a key column's definition writes after its name, PRIMARY KEY included. sequence: whether the clause takes its values from a sequence the form creates first in the table's own container. */
+export type AutoIncrementKey = {
+  readonly clause: AutoIncrementClause;
+  readonly sequence: boolean;
+} | null;
+
+/** The clause an auto-increment key column's definition writes after its name, up to 96 characters, spelled as an SQL type is (sqlTypeSpelling): words separated by one space, the first opening with a letter, with at most one parenthesized argument list, so it fills one column's definition and never adds a column or ends its line or its statement. */
+export type AutoIncrementClause = string;
+
+/** A pattern Studio tests each statement that ran on the engine against, in any case, and re-reads the engine's object tree where it matches: its source as JavaScript's RegExp reads it, which must compile, and its one flag, i. It holds no inline modifier group and no named group, which not every runtime that compiles it reads. An engine that leaves the member out has its tree re-read after no statement. */
+export interface SchemaRefreshPattern {
+  readonly source: string;
+  /** i, so a statement's words match in any case. */
+  readonly flags: "i";
 }
 
 /** One SQL type as a CREATE TABLE writes it, verbatim, up to 64 characters: words separated by one space, the first opening with a letter, each of letters, digits or underscores, then at most one parenthesized argument list with its commas inside it, each argument such words, then words, so it fills one column's type, never adds a column and never ends its line or its statement. A type nested two deep is not admitted yet. */
@@ -1708,7 +1741,7 @@ export type InlineEditRefusal = {
   readonly reason: string;
 } | null;
 
-/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except a member added after M-8's amendment (docs/providers/CONTRACT.md), keyScan, whose absence reads as null. */
+/** The engine's object model, which an engine whose package offers objects.tree, objects.source or objects.keyScan, or whose maintenance specs or catalog capture name an object kind, states and every other engine may leave out: the container levels its tree draws, the object kinds its containers hold with what each kind's objects offer, the actions a row offers, how a container is addressed, named and walked, and the shape of its key scan. Every member is required, written as null, false or an empty list where the engine has none, except the members added after M-8's amendment (docs/providers/CONTRACT.md): keyScan, whose absence reads as null, and declaresForeignKeys, whose absence claims neither. */
 export interface ObjectModel {
   /** The engine's container levels, outermost first, exactly one of four lists: none where every object is addressed by its bare name, a lone schema, a lone catalog, or a catalog then the schema inside it. */
   readonly containerLevels: readonly ContainerLevel[];
@@ -1732,6 +1765,8 @@ export interface ObjectModel {
   readonly maskedNameKinds: readonly ObjectKindId[];
   /** The shape of the walk objects.keyScan pages through the engine's key space, stated exactly where the package offers objects.keyScan; null, or absent, where it does not. */
   readonly keyScan?: KeyScanShape | null;
+  /** Whether the engine declares foreign keys: false where it has none to declare, so a read that finds none says the engine declares none, and true where it declares them; left out where the engine claims neither. */
+  readonly declaresForeignKeys?: boolean;
 }
 
 /** The shape of an engine's key scan walk: the page sizes a request may ask for, the separator its key names nest by, and how its cursor, its pattern and its total are spelled. Each spelling is the one value an engine needs so far, widened by the engine that needs another (a glob pattern, an opaque cursor, a walk total), and the shape names no levels and no container database for the same reason. */
@@ -1918,7 +1953,7 @@ export type LabelDescription = string;
 /** The maintenance operation the vacuum action runs, where it is not vacuum. */
 export type LabelMaintenanceType = "vacuum" | "analyze" | "reindex" | "kill" | "optimize" | "check";
 
-/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read. */
+/** The engine's mark: up to 24 shapes Studio draws in order, inside its own 24-unit frame and with its own stroke, which a filled shape may state it is drawn without (docs/providers/CONTRACT.md, clause C-119). A shape is data, never markup: no other element, attribute or text is read. */
 export interface PresentationIcon {
   readonly shapes: readonly IconShape[];
 }
@@ -1957,6 +1992,7 @@ export interface IconCircle {
   readonly cy: IconCoordinate;
   readonly r: IconCoordinate;
   readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
 }
 
 /** An ellipse: its centre and its two radii. */
@@ -1966,6 +2002,7 @@ export interface IconEllipse {
   readonly rx: IconCoordinate;
   readonly ry: IconCoordinate;
   readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
 }
 
 /** A rectangle: its corner, its size and, optionally, its corners' radius. */
@@ -1976,18 +2013,21 @@ export interface IconRect {
   readonly height: IconCoordinate;
   readonly rx?: IconCoordinate;
   readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
 }
 
 /** A path: its data. */
 export interface IconPath {
   readonly d: IconPathData;
   readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
 }
 
 /** A polyline: its points. */
 export interface IconPolyline {
   readonly points: IconPoints;
   readonly fill?: IconFill;
+  readonly stroke?: IconStroke;
 }
 
 /** A coordinate or a length on the mark's 24-unit grid, from 0 to 24. */
@@ -1998,6 +2038,9 @@ export type IconPathData = string;
 
 /** A polyline's points: up to 256 characters of digits, signs, dots, commas and spaces. */
 export type IconPoints = string;
+
+/** A filled shape's stroke: none, so Studio draws it without its own stroke. Only a shape whose fill is the mark's colour states it, since an unfilled shape without a stroke draws nothing. */
+export type IconStroke = "none";
 
 /** A shape's fill: none, its default, or the mark's colour. */
 export type IconFill = "none" | "currentColor";

@@ -651,6 +651,8 @@ export function composeServerCatalog(
         // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
         // reviewed it and read its text as SQL (clause S-25).
         paging,
+        // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
+        schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),

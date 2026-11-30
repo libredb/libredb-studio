@@ -191,9 +191,12 @@
       "legacy": "KafkaProvider.getCapabilities in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@6db7f11c0 drew Format with the JSON formatter of Kafka's json tab: the Format button, the shortcut and the palette item formatted a read request.",
       "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on Kafka's json tab, and the command palette and the mobile header offer no Format.",
       "closingItem": "LP-06 slice A (#2812)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
     },
     {
       "id": "kafka/agentForeignKeys",
@@ -203,7 +206,7 @@
       "openedBy": "#2737",
       "foundIn": "#2812",
       "legacy": "KafkaProvider.getCapabilities in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@6db7f11c0 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@6db7f11c0 told a run whose inventory read no foreign key that the engine declares none at all.",
-      "now": "agentEngineDeclarations states no declaresForeignKeys for a package engine and Kafka's manifest has no member for it, so renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "now": "Kafka's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
       "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
       "state": "open",
       "closedBy": null,
@@ -372,9 +375,12 @@
       "legacy": "MqttProvider.getCapabilities in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@73be42bd4 drew Format with the JSON formatter of MQTT's json tab: the Format button, the shortcut and the palette item formatted the tab's text, though its editor query is refused and the Keys panel reads the broker.",
       "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on MQTT's json tab, and the command palette and the mobile header offer no Format.",
       "closingItem": "LP-06 slice A (#2812)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
     },
     {
       "id": "mqtt/agentForeignKeys",
@@ -384,7 +390,7 @@
       "openedBy": "#2768",
       "foundIn": "#2812",
       "legacy": "MqttProvider.getCapabilities in src/lib/db/providers/keyvalue/mqtt/index.ts@73be42bd4 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@73be42bd4 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@73be42bd4 told a run whose inventory read no foreign key that the engine declares none at all.",
-      "now": "agentEngineDeclarations states no declaresForeignKeys for a package engine and MQTT's manifest has no member for it, so renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "now": "MQTT's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
       "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
       "state": "open",
       "closedBy": null,
@@ -587,9 +593,12 @@
       "legacy": "SparkplugProvider.getCapabilities in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 states no supportsSqlFormat, so provider-meta answered none and QueryEditor in src/components/QueryEditor.tsx@b588b3b17 drew Format with the JSON formatter of Sparkplug B's json tab: the Format button, the shortcut and the palette item formatted a read request.",
       "now": "recordCapabilities in src/lib/db/client-capabilities.ts answers supportsSqlFormat false for a package engine (NOT_OFFERED), so QueryEditor draws no Format button and its shortcut does nothing on Sparkplug B's json tab, and the command palette and the mobile header offer no Format.",
       "closingItem": "LP-06 slice A (#2812)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2812",
+      "heldBy": {
+        "file": "tests/components/QueryEditor.test.tsx",
+        "test": "a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter"
+      }
     },
     {
       "id": "sparkplug/agentForeignKeys",
@@ -599,7 +608,7 @@
       "openedBy": "#2783",
       "foundIn": "#2812",
       "legacy": "SparkplugProvider.getCapabilities in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17 states declaresForeignKeys false, which agentEngineDeclarations in src/lib/agent/engine-view.ts@b588b3b17 handed on as the provider's own capabilities, so renderErDiagram in src/lib/agent/er-diagram.ts@b588b3b17 told a run whose inventory read no foreign key that the engine declares none at all.",
-      "now": "agentEngineDeclarations states no declaresForeignKeys for a package engine and Sparkplug B's manifest has no member for it, so renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
+      "now": "Sparkplug B's manifest states no declaresForeignKeys in its object model, so agentEngineDeclarations states none for it and renderErDiagram tells the run that no foreign key was read and that this is not the same as there being none.",
       "closingItem": "LP-06 follow-up: state declaresForeignKeys in the three manifests",
       "state": "open",
       "closedBy": null,

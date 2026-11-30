@@ -1,10 +1,14 @@
 import { describe, test, expect } from "bun:test";
+import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds, offersTestDataGeneration } from "@/lib/db/object-kinds";
 import { censusConnection } from "../../helpers/census-connection";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds } from "../../helpers/shipped-engines";
 import type { DatabaseType } from "@/lib/types";
+import { type EditableEngine, withWritingForms } from "../../helpers/package-catalog";
+import { PLANTED_TREE_MODEL } from "../../helpers/package-engine-capabilities";
+import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 /**
  * Where Generate Test Data is offered, read from every provider's own declaration (#1468).
@@ -47,5 +51,48 @@ describe("supportsTestDataGeneration (#1468)", () => {
     expect(offered).toEqual(expected);
     expect(expected.length).toBeGreaterThan(0);
     expect(expected.length).toBeLessThan(TYPES.length);
+  });
+
+  test("a package engine is offered Generate Test Data exactly where its declaration offers it and a kind of its model accepts row writes, and never where it states no SQL writing", () => {
+    /** The planted engine declaring `PLANTED_TREE_MODEL`, whose `item` kind accepts row writes, and `edit`. */
+    const offeredOnItem = (
+      edit: (engine: EditableEngine) => void,
+      model: ObjectModel = PLANTED_TREE_MODEL,
+      reviewed = true,
+    ) => {
+      const { capabilities } = plantedSqlEngine({
+        reviewed,
+        edit: (engine) => {
+          (engine as Record<string, unknown>).objects = structuredClone(model);
+          edit(engine);
+        },
+      });
+      return offersTestDataGeneration(capabilities, "item");
+    };
+    const forms = (testData: "offered" | "not-offered") =>
+      withWritingForms({ createTable: null, inlineRowEdit: "not-offered", testData });
+
+    expect(offeredOnItem(forms("offered"))).toBe(true);
+    expect(offeredOnItem(forms("not-offered"))).toBe(false);
+    expect(offeredOnItem(() => undefined)).toBe(false);
+    // A kind that takes no row writes is offered nothing, whatever the declaration offers.
+    const readOnly: ObjectModel = {
+      ...PLANTED_TREE_MODEL,
+      objectKinds: PLANTED_TREE_MODEL.objectKinds.map((kind) => ({ ...kind, acceptsRowWrites: false })),
+    };
+    expect(offeredOnItem(forms("offered"), readOnly)).toBe(false);
+    // An engine stating no SQL writing has no place to offer it, so its kinds are offered nothing.
+    expect(
+      offeredOnItem(
+        (engine) => {
+          const members = engine as Record<string, unknown>;
+          members.sqlText = null;
+          members.sqlWriting = null;
+          members.migrationDdl = null;
+        },
+        PLANTED_TREE_MODEL,
+        false,
+      ),
+    ).toBe(false);
   });
 });

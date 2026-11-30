@@ -39,13 +39,23 @@ function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
 }
 
 /**
+ * Whether the browser is served `record`'s SQL text: the record states SQL text and its grant says a register row
+ * reviewed the grammar it declares (docs/providers/CONTRACT.md, clause C-116). The one reading of it: the client
+ * catalog serves the text exactly here (`clientSqlTextOf`), and a record's capabilities withhold Format from an SQL
+ * engine exactly where it does not hold (`recordCapabilities` in src/lib/db/client-capabilities.ts), since the browser
+ * names the formatter's language from that text.
+ */
+export function servesSqlText(record: Pick<EngineRecord, "grants" | "sqlText">): boolean {
+  return record.grants.reviewedGrammar && record.sqlText !== null;
+}
+
+/**
  * The SQL text of `record` the browser reads: its declared SQL text, by reference, and the explain reading the gate
- * reads its grammar's explain claim with, where the record's grant says a register row reviewed the grammar it
- * declares (docs/providers/CONTRACT.md, clause C-116); null where no row reviewed it or the record states none, so the
- * browser never reads a statement under a grammar no row reviewed.
+ * reads its grammar's explain claim with, where the browser is served it (`servesSqlText`); null where no row reviewed
+ * it or the record states none, so the browser never reads a statement under a grammar no row reviewed.
  */
 function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
-  if (!record.grants.reviewedGrammar || record.sqlText === null) return null;
+  if (!servesSqlText(record) || record.sqlText === null) return null;
   return Object.freeze({ declared: record.sqlText, explainReading: record.explainReading });
 }
 

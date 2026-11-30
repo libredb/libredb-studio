@@ -16,6 +16,8 @@ import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table"
 import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
 import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
 import { generatorEngine } from "../helpers/generator-engine";
+import { withWritingForms } from "../helpers/package-catalog";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 
 /**
  * The engines whose providers declare a `createTable` grammar of their own, the only grammars that reach this form. An
@@ -167,6 +169,59 @@ describe("CreateTableModal", () => {
     });
     return { baseElement, sql: (baseElement.querySelector("pre") as HTMLElement).textContent || "" };
   }
+
+  test("a package engine's Create Table form writes the grammar its declaration states, under its declared SQL writing", () => {
+    // Under the engine's served entry, which states the planted SQL writing; the form reads its grammar from the
+    // capabilities provider-meta answers.
+    const planted = plantedSqlEngine({
+      edit: (engine) => {
+        withPlantedSqlWriting(engine);
+        withWritingForms()(engine);
+        // Studio's shared SQL forms write its names, as its declared identifier quoting says (S-20).
+        (engine as Record<string, unknown>).sqlGenerators = null;
+      },
+    });
+    const { capabilities } = planted;
+    const names: CreateTableNames = {
+      typed: (name) => quoteTypedName(name, planted.engine, capabilities),
+      container: (path) => quoteObjectPath(path, planted.engine, capabilities),
+    };
+    const { baseElement } = render(
+      <CreateTableModal
+        isOpen
+        capabilities={capabilities}
+        names={names}
+        onClose={mock(() => {})}
+        onTableCreated={mock(() => {})}
+      />,
+    );
+    act(() => {
+      fireEvent.change(baseElement.querySelector("#tableName") as HTMLInputElement, {
+        target: { value: "Acme Orders" },
+      });
+      fireEvent.change(baseElement.querySelector('input[placeholder="column_name"]') as HTMLInputElement, {
+        target: { value: "Order Id" },
+      });
+    });
+    // The declared auto-increment clause on the key, each name quoted as the engine's served entry quotes it.
+    const table = names.typed("Acme Orders");
+    const key = names.typed("Order Id");
+    expect(table).not.toBe("Acme Orders");
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toBe(
+      `CREATE TABLE ${table} (\n  ${key} ACME_SERIAL PRIMARY KEY\n);`,
+    );
+    // An added column starts on the first declared type.
+    act(() => {
+      fireEvent.click(within(baseElement).getByText("Add Column"));
+    });
+    const inputs = baseElement.querySelectorAll('input[placeholder="column_name"]');
+    act(() => {
+      fireEvent.change(inputs[inputs.length - 1] as HTMLInputElement, { target: { value: "Label Text" } });
+    });
+    expect((baseElement.querySelector("pre") as HTMLElement).textContent).toContain(
+      `${names.typed("Label Text")} ACME_INT`,
+    );
+  });
 
   test("table name input keeps case and special characters as typed", () => {
     const { baseElement } = render(<Modal isOpen onClose={mock(() => {})} onTableCreated={mock(() => {})} />);

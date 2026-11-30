@@ -112,6 +112,7 @@ import {
   withLoosestClaims,
   withDeclaredRelative,
   withHostPaging,
+  withSchemaRefresh,
   withStatementLanguageData,
   withUrlForm,
 } from "../../../helpers/package-catalog";
@@ -137,6 +138,7 @@ const RECORD_KEYS = [
   "paging",
   "presentation",
   "relatives",
+  "schemaRefreshPattern",
   "source",
   "sqlText",
   "sqlWriting",
@@ -2462,6 +2464,22 @@ describe("a package engine's register row", () => {
     expect(statedRecord.statementGrammar).not.toBeNull();
     expect(statedRecord.grants.reviewedGrammar).toBe(true);
     expect(statedRecord.grants.decidesAlone).toBe(true);
+  });
+
+  test("a package engine's schema refresh pattern is its declared source, and null where it states none", () => {
+    const source = "\\b(CREATE|DROP)\\s+ACME\\b";
+    const composed = composeServerCatalog(
+      [
+        admittedFor("acme-refreshed", admittedManifest("acmerefreshed", withSchemaRefresh(source))),
+        admittedFor("acme-unrefreshed", admittedManifest("acmeunrefreshed")),
+      ],
+      [],
+      STUDIO_GRANT_REGISTER,
+    );
+    expect(composed.engines.get("acmerefreshed")?.schemaRefreshPattern).toBe(source);
+    expect(composed.engines.get("acmeunrefreshed")?.schemaRefreshPattern).toBeNull();
+    // Every legacy record states none: its provider answers its own pattern.
+    for (const [id, record] of LEGACY_ENGINES) expect([id, record.schemaRefreshPattern]).toEqual([id, null]);
   });
 
   test("a package engine's host paging is its declared clause and endings under the grammar its register row reviewed, and null under any other", () => {

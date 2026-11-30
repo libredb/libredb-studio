@@ -126,7 +126,7 @@ describe("agentEngineDeclarations", () => {
     }
   });
 
-  test("a package engine's agent declarations are read from its admitted declaration: its model, query language, explain format and first relation kind's noun", async () => {
+  test("a package engine's agent declarations are read from its admitted declaration: its model, query language and first relation kind's noun", async () => {
     const engine = packageEngine("acmeagentview", (declared) => {
       (declared as Record<string, unknown>).objects = structuredClone(MODEL);
       declared.editor.explainFormat = "postgres-json";
@@ -146,7 +146,8 @@ describe("agentEngineDeclarations", () => {
           // Studio's form of the walk scope: a `whenNoDefault` the declaration writes as null is absent.
           agentWalkScope: { mode: "session-default", alsoWalk: [["shared"]] },
           queryLanguage: "json",
-          explainFormat: "postgres-json",
+          // The declared format is stated only beside an explain the record offers, which a package record does not.
+          supportsExplain: false,
         },
         labels: { entityName: "Item", entityNamePlural: "Items" },
       });
@@ -173,6 +174,38 @@ describe("agentEngineDeclarations", () => {
     });
     expect(capabilities.explainFormat).toBeUndefined();
     expect(Object.hasOwn(capabilities, "explainFormat")).toBe(false);
+  });
+
+  test("a package engine's view states what its record composes: the explain it offers and the foreign keys it declares", async () => {
+    const FORMAT = "postgres-json";
+    /** The package engine `id` declaring `MODEL` with `members`, its record's explain offered where `offered`. */
+    const declaring = (id: string, members: Record<string, unknown>, offered: boolean): EngineRecord => {
+      const engine = packageEngine(id, (declared) => {
+        (declared as Record<string, unknown>).objects = { ...structuredClone(MODEL), ...members };
+        declared.editor.explainFormat = FORMAT;
+      });
+      // The record's own editor facts and offer, as a composer that offers the explain writes them.
+      return {
+        ...engine,
+        client: { ...engine.client, editor: { ...engine.client.editor, explainFormat: FORMAT } },
+        offers: { ...engine.offers, explain: offered },
+      };
+    };
+
+    const offering = declaring("acmeagentexplain", { declaresForeignKeys: false }, true);
+    const view = (await agentEngineDeclarations(offering, connectionOf("acmeagentexplain"), {})).capabilities;
+    expect([view.supportsExplain, view.explainFormat, view.declaresForeignKeys]).toEqual([true, FORMAT, false]);
+
+    const withheld = declaring("acmeagentnoexplain", { declaresForeignKeys: true }, false);
+    const plain = (await agentEngineDeclarations(withheld, connectionOf("acmeagentnoexplain"), {})).capabilities;
+    expect(plain.supportsExplain).toBe(false);
+    expect(Object.hasOwn(plain, "explainFormat")).toBe(false);
+    expect(plain.declaresForeignKeys).toBe(true);
+
+    // A model that claims neither states no claim, the hedge's reading.
+    const silent = declaring("acmeagentsilent", {}, false);
+    const hedged = (await agentEngineDeclarations(silent, connectionOf("acmeagentsilent"), {})).capabilities;
+    expect(Object.hasOwn(hedged, "declaresForeignKeys")).toBe(false);
   });
 
   test("a package engine's inventory noun is its presentation's entity name where it states labels, and its first relation kind's otherwise", async () => {
@@ -213,7 +246,7 @@ describe("agentEngineDeclarations", () => {
     const bare = packageEngine("acmeagentbare", () => undefined);
     const view = await agentEngineDeclarations(bare, connectionOf("acmeagentbare"), {});
     expect(view).toEqual({
-      capabilities: { queryLanguage: "sql" },
+      capabilities: { queryLanguage: "sql", supportsExplain: false },
       labels: { entityName: "Object", entityNamePlural: "Objects" },
     });
 
@@ -230,9 +263,12 @@ describe("agentEngineDeclarations", () => {
     await expect(agentEngineDeclarations(unheldLanguage, connectionOf("acmeagentlang"), {})).rejects.toThrow(
       'The engine "acmeagentlang" declares the query language "acmeql", which LibreDB Studio holds no tab type for and admission refuses: a host defect.',
     );
-    const unheldFormat = packageEngine("acmeagentplan", (declared) => {
-      declared.editor.explainFormat = "acme-plan";
-    });
+    // The explain format is read from the record's editor facts, as provider-meta composes it.
+    const planned = packageEngine("acmeagentplan", () => undefined);
+    const unheldFormat: EngineRecord = {
+      ...planned,
+      client: { ...planned.client, editor: { ...planned.client.editor, explainFormat: "acme-plan" } },
+    };
     await expect(agentEngineDeclarations(unheldFormat, connectionOf("acmeagentplan"), {})).rejects.toThrow(
       'The engine "acmeagentplan" declares the explain format "acme-plan", which LibreDB Studio holds no explain strategy for and admission refuses: a host defect.',
     );

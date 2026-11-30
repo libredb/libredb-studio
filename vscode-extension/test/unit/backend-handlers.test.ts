@@ -3054,7 +3054,7 @@ describe("a provider package's engine", () => {
     const engine = servedEngineRecord(planted.engine);
     const handlers = realHandlers();
     const { description } = await handlers.openConnection({ connection: plantedWire("p-open"), posture: POSTURE });
-    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls);
+    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
     assert.deepEqual(description, {
       capabilities: { ...capabilities, supportsQueryCancel: false },
       labels: null,
@@ -3217,7 +3217,7 @@ describe("a provider package's engine", () => {
       cursor: text.length,
     });
     assert.ok(engine.statementGrammar);
-    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls);
+    const capabilities = recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session);
     const { statement, range } = runTarget({
       text,
       selection: { start: 0, end: 0 },

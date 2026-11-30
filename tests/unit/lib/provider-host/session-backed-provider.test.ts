@@ -416,7 +416,7 @@ describe("the published library's session-backed provider", () => {
     expect(names(seen)).toEqual([]);
     const engine = servedEngineRecord(FULL);
     expect(provider.getCapabilities()).toEqual(
-      recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls),
+      recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session),
     );
     expect(provider.getLabels()).toEqual(PRESENTATION.labels as never);
     expect(provider.prepareQuery("SELECT 1", { limit: 10, offset: 20 })).toEqual({
@@ -1067,7 +1067,7 @@ describe("the published library's cached session-backed provider", () => {
     expect(first.engineUser?.()).toBe("reader");
     const engine = servedEngineRecord(FULL);
     expect(first.getCapabilities()).toEqual(
-      recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session.calls),
+      recordCapabilities(engine, declaredSessionModel(engine), servedPackage(engine).session),
     );
     expect(first.getLabels()).toEqual(PRESENTATION.labels as never);
     for (const member of [
@@ -1733,7 +1733,9 @@ function expectMembersOffered(
 ): void {
   const { calls } = pkg.manifest;
   const engine = servedEngineRecord(declared.id);
-  expect(provider.getCapabilities()).toEqual(recordCapabilities(engine, declaredSessionModel(engine), calls));
+  expect(provider.getCapabilities()).toEqual(
+    recordCapabilities(engine, declaredSessionModel(engine), { ...servedPackage(engine).session, calls }),
+  );
   expect(provider.readObjectSource === undefined).toBe(calls.objects.source !== "offered");
   expect(provider.scanKeysPage === undefined).toBe(calls.objects.keyScan !== "offered");
   expect(provider.previewMaintenance === undefined).toBe(calls.maintenance.preview !== "offered");

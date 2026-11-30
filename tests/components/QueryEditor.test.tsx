@@ -3586,6 +3586,47 @@ describe("QueryEditor on a package SQL engine", () => {
     mockSelectedText = "SELECT 3;";
     expect(runSends()).toBe("SELECT 3;");
   });
+
+  test("a package SQL engine whose entry serves its grammar is offered Format, and one whose entry serves none is not", () => {
+    for (const reviewed of [true, false]) {
+      // The capabilities provider-meta answers the engine, beside its entry: the composed answer withholds Format
+      // exactly where the entry serves no grammar.
+      const { engine, catalog, capabilities } = plantedSqlEngine({ reviewed, edit: declaring });
+      const { queryByText, unmount } = render(
+        React.createElement(
+          QueryEditor,
+          createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType, capabilities }),
+        ),
+        { catalog },
+      );
+      expect([reviewed, queryByText("Format") !== null]).toEqual([reviewed, reviewed]);
+      expect([reviewed, capturedContextKeys.libredbCanFormatSql]).toEqual([reviewed, reviewed]);
+      unmount();
+    }
+  });
+
+  test("a package engine whose tab is JSON is offered Format, which writes its text with the JSON formatter", () => {
+    const { engine, catalog, capabilities } = plantedEditorEngine();
+    expect(capabilities.queryLanguage).toBe("json");
+    const onChange = mock(() => {});
+    const { queryByText, queryByTestId } = render(
+      React.createElement(
+        QueryEditor,
+        createDefaultProps({
+          onChange,
+          value: '{"topic":"acme","limit":5}',
+          language: "json",
+          databaseType: engine.id as DatabaseType,
+          capabilities,
+        }),
+      ),
+      { catalog },
+    );
+    fireEvent.click(queryByText("Format")!);
+    const editor = queryByTestId("mock-monaco-editor") as HTMLTextAreaElement;
+    expect(editor.value).toBe('{\n  "topic": "acme",\n  "limit": 5\n}');
+    expect(onChange).toHaveBeenCalled();
+  });
 });
 
 describe("QueryEditor completion addresses (#1397)", () => {

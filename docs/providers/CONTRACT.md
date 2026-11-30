@@ -515,6 +515,16 @@ A paste's `urlForm` is the schema's `connectionStringUrlForm`: Studio's own URL 
 Its fields and TLS modes are ones the engine declares, its paste's formats are exactly its schemes, each written `<scheme>://`, and it stands beside no URL TLS reader.
 A scheme a reader bundled with Studio claims, or another admitted package's form lists, refuses the package (C-106).
 
+### M-96 (normative): An engine may state the statements that refresh its object tree
+
+An engine states, in `editor.schemaRefresh`, a pattern Studio tests each statement that ran against, in any case, and re-reads the engine's object tree where it matches.
+It compiles as JavaScript's `RegExp` reads it and holds no inline modifier group and no named group.
+An engine that states none has its tree re-read after no statement.
+
+### M-97 (normative): An object model may state its foreign key claim
+
+An engine's object model (M-89) may state `declaresForeignKeys`: false where the engine has no foreign key to declare, true where it declares them, and absent where it claims neither.
+
 ## Values
 
 A value crosses a JSON boundary, between a provider and the host or between two of the host's own hops, in one form: the value codec of `@libredb/provider-sdk/values`.
@@ -680,7 +690,7 @@ No package's function runs in a browser (M-32), so a package's engine names no c
 ### S-11 (normative): The SQL writing segment
 
 An engine states, in `sqlWriting`, how a generated statement spells a literal, a name, a bind and a temporal literal for it, what its inline edit and its result export read, and how a document insert is written where its console text is a request, or null where it has no SQL writing.
-Every member is required: a function the engine lacks is null, and every other function is named as S-16 says.
+Every member is required but the forms Studio writes for it (S-26): a function the engine lacks is null, and every other function is named as S-16 says.
 
 ### S-12 (normative): The type names an inline edit and an export read
 
@@ -767,6 +777,12 @@ A language's Monaco registration, completion source and formatter, and a console
 An engine states, in `sqlText.paging`, the clause Studio writes a bounded page with and the statement ends it leaves unpaged, each end a pattern as S-5 bounds a clause pattern, closing with an unescaped `$`.
 Where a register row reviews the grammar the engine declares (S-8) and Studio reads its text as SQL, Studio writes each bounded page into a SELECT under that grammar; an engine that states none applies its own page (C-85).
 An engine that states paging under a grammar no register row reviews is still sent bounded pages, and applies or refuses each as C-85 states.
+
+### S-26 (normative): An engine may state the forms Studio writes for it
+
+An engine states, in `sqlWriting.forms`, the grammar Studio's Create Table form writes for it, or null, and whether its inline row edit and its test data generator are offered, each written under its SQL writing.
+A type and an auto-increment clause are bounded spellings as S-13 bounds a type, and the key type is one of the listed types.
+An engine that states none is offered none of the three.
 
 ## Calls
 
@@ -1335,7 +1351,7 @@ That session opens beside the editor's on a connection of either session capacit
 
 ### C-119 (normative): Studio draws a declared presentation itself
 
-Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke; it never renders text a package wrote as markup.
+Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke, which a filled shape may state it is drawn without; it never renders text a package wrote as markup.
 It serves an engine's declared labels wherever it serves a legacy engine's: the connection's declarations, the VS Code backend and the agent's inventory noun.
 
 ### C-120 (normative): Test Connection shows the cautions an open names

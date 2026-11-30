@@ -11,7 +11,9 @@ import {
   generateImportSQL,
   IMPORT_NO_SQL_WRITING,
   IMPORT_NO_TARGET,
+  offersNewTableImport,
 } from "@/components/DataImportModal";
+import { withWritingForms } from "../helpers/package-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import type { DetailedObject } from "@/lib/db/detailed-object";
 import { pathKey } from "@/lib/db/object-path";
@@ -261,6 +263,14 @@ describe("DataImportModal", () => {
       fireEvent.click(body.getByText("Review SQL"));
       fireEvent.click(body.getByText("Execute Import"));
       expect(onImport.mock.calls[0]?.[0]).toContain("(1, N'it''s')");
+    });
+
+    test("a package engine that declares a Create Table form is offered an import into a new table", () => {
+      expect(offersNewTableImport(plantedSqlEngine({ edit: withWritingForms() }).capabilities)).toBe(true);
+      // One that states none, or a form of null, writes only into a table it has.
+      expect(offersNewTableImport(plantedSqlEngine().capabilities)).toBe(false);
+      const formless = withWritingForms({ createTable: null, inlineRowEdit: "offered", testData: "offered" });
+      expect(offersNewTableImport(plantedSqlEngine({ edit: formless }).capabilities)).toBe(false);
     });
 
     test("an engine whose entry states no SQL writing is refused the import by name, before any statement is written", () => {
