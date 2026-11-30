@@ -3,8 +3,8 @@
  * src/lib/db/client-capabilities.ts), which `POST /api/db/provider-meta` answers the browser for a provider package's
  * engine: the editor and dialect facts the record states, the masking exemption Studio grants it, its declared object
  * model in the capability form, its cancel, transaction and object tree offers and its maintenance controls as its
- * session's declared calls and maintenance state them, Format as the SQL text the browser is served decides, and every
- * other member at the value its absence reads as.
+ * session's declared calls and maintenance state them, Format as the SQL text the browser is served decides, the column
+ * profile as its record's offer decides, and every other member at the value its absence reads as.
  *
  * The census holds the same function, applied to each legacy record, its provider's declared model and its bridged
  * session's calls and maintenance, to what provider-meta answers that engine today on every member it composes, so the function is
@@ -13,18 +13,23 @@
  * Every planted package engine is built in memory (tests/helpers/package-engine-capabilities.ts), its ids neutral.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { Calls, ObjectModel } from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import { clientCapabilities, recordCapabilities } from "@/lib/db/client-capabilities";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { declaredSessionModel, type EngineRecord, servedEngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import {
   declaredEntityOperations,
   maintenanceControl,
+  offersColumnProfiling,
   offersSessionTermination,
   type ProviderCapabilities,
 } from "@/lib/db/types";
+import { BUNDLED_EDITOR_LANGUAGES } from "@/lib/db/engine-catalog/query-editor.generated";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { shouldRefreshSchema } from "@/lib/query-generators";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
@@ -42,12 +47,15 @@ import {
   plantedCapabilitiesCatalog,
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
-import { composedCapabilities } from "../../helpers/generator-engine";
+import { composedCapabilities, plantedEngineId } from "../../helpers/generator-engine";
 import {
+  admittedFor,
   type EditableEngine,
   type EditableManifest,
   ownLanguagePlanFormat,
   PLANTED_CREATE_TABLE_FORM,
+  rawManifest,
+  VALIDATOR,
   withHostPaging,
   withPlan,
   withSchemaRefresh,
@@ -66,8 +74,9 @@ const CENSUS_CALLS = await readCensusSessionCalls();
  * session's declared maintenance, from a member only a package's declaration states (`declared`, absent on every legacy
  * record, whose declaration states none), the record's declared schema refresh pattern or the one matching nothing
  * (`refresh`), written not offered, left out, true exactly where the record states the paging Studio
- * writes (`paging`) and left out otherwise, or false exactly where an SQL record serves no SQL text to the browser and
- * left out otherwise (`format`).
+ * writes (`paging`) and left out otherwise, false exactly where an SQL record serves no SQL text to the browser and
+ * left out otherwise (`format`), or left out exactly where the record offers the column profile and false otherwise
+ * (`profile`).
  */
 type Source =
   | "record"
@@ -79,7 +88,8 @@ type Source =
   | "written"
   | "absent"
   | "paging"
-  | "format";
+  | "format"
+  | "profile";
 
 interface Classification {
   readonly source: Source;
@@ -110,6 +120,8 @@ const maintenance = (reason: string): Classification => ({ source: "maintenance"
 const declared = (reason: string): Classification => ({ source: "declared", perConnection: false, reason });
 /** A member false exactly where an SQL record serves no SQL text to the browser, and left out otherwise. */
 const format = (reason: string): Classification => ({ source: "format", perConnection: false, reason });
+/** A member left out exactly where the record offers the column profile, and false otherwise. */
+const profile = (reason: string): Classification => ({ source: "profile", perConnection: false, reason });
 
 /** The model reading every model member is composed by. */
 const MODEL_READING = "the declared object model, written where it states other than its absence reads as";
@@ -145,7 +157,9 @@ const CLASSIFICATION = {
     perConnection: false,
     reason: "the record's declared pattern, or one matching no text, which refreshes no tree, where it states none",
   },
-  supportsColumnProfiling: written("absence keeps the language rule, so false withholds the profiler"),
+  supportsColumnProfiling: profile(
+    "absent exactly where the record offers the column profile, so the language rule decides; false otherwise, which withholds the profiler, so no menu offers what the route refuses",
+  ),
   supportsSqlFormat: format(
     "false exactly where the record's query language is SQL and the browser is served none of its SQL text, so Format has no language to name; absent otherwise, so the tab's language decides",
   ),
@@ -200,8 +214,10 @@ const NOT_OFFERED = {
   supportsExternalQueryLimiting: false,
   supportsConnectionString: false,
   defaultPort: null,
-  supportsColumnProfiling: false,
 };
+
+/** The column profile member of a record that does not offer the profile: the profiler withheld. */
+const NO_PROFILE = { supportsColumnProfiling: false };
 
 /** The schema refresh pattern of a record that declares none: one matching no text. */
 const NO_REFRESH = { schemaRefreshPattern: "(?!)" };
@@ -288,6 +304,11 @@ function offeringMaintenance(manifest: EditableManifest): void {
   calls.maintenance = { ...calls.maintenance, run: "offered" };
 }
 
+/** An engine edit stating no SQL generator forms of its own, so Studio writes its names with its own. */
+function statingNoGeneratorForms(engine: EditableEngine): void {
+  (engine as Record<string, unknown>).sqlGenerators = null;
+}
+
 /** The words of `text`, for the test that no reason names an engine. */
 const wordsOf = (text: string) => new Set(text.split(/[^A-Za-z0-9_-]+/));
 
@@ -343,6 +364,74 @@ describe("record capabilities", () => {
     ).toBe(true);
   });
 
+  test("a package engine's capabilities leave the column profile to the language rule exactly where its record offers it, and withhold it otherwise, so no menu offers what the route refuses", () => {
+    const json = (row: boolean) => (engine: EditableEngine) => {
+      statingNoGeneratorForms(engine);
+      const held = BUNDLED_EDITOR_LANGUAGES.json;
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId: "json",
+        accent: held.accent,
+        console: held.console,
+      };
+      if (row) {
+        (engine.editor as Record<string, unknown>).dialect = {
+          name: "acmeprofiledialect",
+          offersColumnProfiling: true,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        };
+      }
+    };
+    // An engine stating no forms of its own whose execute honours readOnly and serves only the read-only statement
+    // session, composed as the server composes it.
+    const readOnlyOnly = () => {
+      const id = plantedEngineId();
+      const raw = rawManifest(id);
+      statingNoGeneratorForms(raw.engines[0] as EditableEngine);
+      ((raw.calls as Record<string, Record<string, unknown>>).console as Record<string, unknown>).execute = {
+        honours: ["readOnly"],
+        sessions: ["readOnly"],
+      };
+      const verdict = VALIDATOR.validate(raw);
+      if (!verdict.admitted) throw new Error(`the manifest of ${id} is refused: ${JSON.stringify(verdict.refusals)}`);
+      const pkg = admittedFor(`acme-caps-ro-${randomUUID()}`, verdict.manifest);
+      const served = composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER).engines.get(id) as EngineRecord;
+      return {
+        record: served,
+        capabilities: recordCapabilities(served, declaredSessionModel(served), servedPackage(served).session),
+      };
+    };
+    const offered = plantedSqlEngine({ edit: statingNoGeneratorForms });
+    expect(offered.record.offers.columnProfile).toBe(true);
+    expect(Object.hasOwn(offered.capabilities, "supportsColumnProfiling")).toBe(false);
+    expect(offersColumnProfiling(offered.capabilities, offered.record.client.editor.dialect)).toBe(true);
+
+    const withheld = [
+      ["own forms", plantedSqlEngine()],
+      ["read-only execute", readOnlyOnly()],
+      ["json", plantedSqlEngine({ reviewed: false, edit: json(false) })],
+      ["json with a row", plantedSqlEngine({ reviewed: false, edit: json(true) })],
+    ] as const;
+    for (const [name, planted] of withheld) {
+      expect([name, planted.record.offers.columnProfile]).toEqual([name, false]);
+      expect([name, planted.capabilities.supportsColumnProfiling]).toEqual([name, false]);
+      expect([name, offersColumnProfiling(planted.capabilities, planted.record.client.editor.dialect)]).toEqual([
+        name,
+        false,
+      ]);
+    }
+    // Vacuity: without the member, each JSON engine's language rule would offer the profiler.
+    for (const [name, planted] of withheld.slice(2)) {
+      const ruled: ProviderCapabilities = { ...planted.capabilities };
+      delete ruled.supportsColumnProfiling;
+      expect([name, offersColumnProfiling(ruled, planted.record.client.editor.dialect)]).toEqual([name, true]);
+    }
+  });
+
   test("a member a provider refines per connection is named, never an engine", () => {
     const engineIds = new Set([
       ...LEGACY_ENGINES.keys(),
@@ -375,6 +464,7 @@ describe("record capabilities", () => {
     expect(perConnection.filter(([, { source }]) => source === "record" || source === "model")).toEqual([]);
     // Every answer, legacy and planted, holds each member as its classification says.
     const paged = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const profiled = plantedSqlEngine({ edit: statingNoGeneratorForms });
     const answers: [string, ProviderCapabilities, EngineRecord][] = [
       ...legacyEngines().map(([id, engine, caps, session]): [string, ProviderCapabilities, EngineRecord] => [
         id,
@@ -387,6 +477,7 @@ describe("record capabilities", () => {
         engine,
       ]),
       [paged.id, composedCapabilities(paged), paged],
+      [profiled.record.id, profiled.capabilities, profiled.record],
     ];
     const misplaced: string[] = [];
     for (const [id, answer, engine] of answers) {
@@ -413,6 +504,9 @@ describe("record capabilities", () => {
               ? !Object.hasOwn(answer, member) || Object.keys(answer[member] ?? {}).length > 0
               : Object.hasOwn(answer, member);
           if (!held) misplaced.push(`${id}: ${member}`);
+        } else if (source === "profile") {
+          const held = engine.offers.columnProfile ? !Object.hasOwn(answer, member) : answer[member] === false;
+          if (!held) misplaced.push(`${id}: ${member}`);
         } else if (source === "paging") {
           const held = engine.paging === null ? !Object.hasOwn(answer, member) : answer[member] === true;
           if (!held) misplaced.push(`${id}: ${member}`);
@@ -426,6 +520,9 @@ describe("record capabilities", () => {
       }
     }
     expect(misplaced).toEqual([]);
+    // Vacuity: the column profile rule is read on both sides of the offer.
+    expect(answers.some(([, , engine]) => engine.offers.columnProfile && engine.source.package !== null)).toBe(true);
+    expect(answers.some(([, , engine]) => !engine.offers.columnProfile)).toBe(true);
     expect(Object.keys(NOT_OFFERED).sort()).toEqual(
       CLASSIFIED.filter(([, { source }]) => source === "written")
         .map(([member]) => member)
@@ -444,6 +541,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
@@ -562,7 +660,14 @@ describe("record capabilities", () => {
   test("a record that declares each capability answers it, and one that declares none answers what its absence reads as", () => {
     const declaring = plantedSqlEngine({ edit: declaringEach, editManifest: offeringMaintenance });
     const plain = plantedSqlEngine();
-    const absent = { queryLanguage: "sql", supportsExplain: false, ...NOT_OFFERED, ...NO_REFRESH, ...NO_CALLS };
+    const absent = {
+      queryLanguage: "sql",
+      supportsExplain: false,
+      ...NOT_OFFERED,
+      ...NO_PROFILE,
+      ...NO_REFRESH,
+      ...NO_CALLS,
+    };
     expect(declaring.capabilities).toStrictEqual({
       ...absent,
       supportsMaintenance: true,
@@ -759,6 +864,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
@@ -839,6 +945,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_PROFILE,
       ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,

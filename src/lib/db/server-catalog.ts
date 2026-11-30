@@ -132,8 +132,9 @@
  * package's engine on the record's read-only metadata session (`readOnlyMetadataSession`), and the statement tool of
  * the language its row grants sends its statements on the record's read-only statement session where it offers
  * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests and the column profile
- * resolve through `resolveServedConnection` too and refuse a package's engine by the record's offer (`objectEdit`,
- * `keyScan`, `columnProfile`); the statement analysis does too, refuses an engine whose record states no statement
+ * resolve through `resolveServedConnection` too and refuse an engine whose record does not offer them (`objectEdit`,
+ * `keyScan`, `columnProfile`), the column profile reading an engine that offers it on its editor session; the
+ * statement analysis does too, refuses an engine whose record states no statement
  * grammar, and answers a package's engine from its record, as provider-meta does, without any open; a package's engine
  * whose record offers `keyScan` is walked on its editor session through the host core.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
@@ -281,15 +282,15 @@ export interface EngineSource {
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
  * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
  * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements`, `testCautions`,
- * `unboundedPage` and `explain` (`packageOffers` in ./server-catalog-compose).
+ * `unboundedPage`, `explain` and `columnProfile` (`packageOffers` in ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
    * A legacy `DatabaseProvider` the provider factory builds (./factory): every request other than Test Connection, the
-   * query route, its cancel and a transaction, a multi-statement script, a disconnect, the object tree's and the
-   * object source's reads, the monitoring, health and maintenance requests, the provider metadata read, MCP's schema
-   * reads and its statement tools fenced by their language's own admission, agent mode and the requests that refuse a
-   * package's engine by another offer before any open reads one, through `legacyProviderEngine`.
+   * query route, its cancel and a transaction, a multi-statement script, the column profile, a disconnect, the object
+   * tree's and the object source's reads, the monitoring, health and maintenance requests, the provider metadata read,
+   * MCP's schema reads and its statement tools fenced by their language's own admission, agent mode and the requests
+   * that refuse a package's engine by another offer before any open reads one, through `legacyProviderEngine`.
    */
   readonly legacyProvider: boolean;
   /**
@@ -329,9 +330,12 @@ export interface EngineOffers {
    */
   readonly testCautions: boolean;
   /**
-   * A column profile (`POST /api/db/profile`), which reads a legacy provider's capabilities and writes its statements
-   * with Studio's SQL generator row of the engine; a package's engine has none (C-106), so the route refuses it by name
-   * before any open.
+   * A column profile (`POST /api/db/profile`), which runs on the engine's editor session and writes the names in its
+   * statements with the SQL generator forms of the engine's catalog entry. Every legacy record offers it; a provider
+   * package's record offers it exactly where its declaration's query language is SQL, its execute serves the editor's
+   * session and its declaration states no SQL generator forms of its own (`packageProfileOffer` in
+   * ./server-catalog-compose). The route refuses an engine whose record does not offer it by name before any open, and
+   * provider-meta withholds the profiler from it (`recordCapabilities` in ./client-capabilities).
    */
   readonly columnProfile: boolean;
   /**

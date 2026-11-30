@@ -1052,13 +1052,13 @@ describe("one engine record for every engine", () => {
     );
   });
 
-  test("a record states whether a provider built without connecting answers its per-connection facts and whether it offers a column profile: true for a legacy engine, false for a package's", () => {
+  test("a record states whether a provider built without connecting answers its per-connection facts: true for a legacy engine, false for a package's, and every legacy record offers a column profile", () => {
     installServerCatalog(
       composeServerCatalog([admittedFor("acme-readers", admittedManifest("acmereaders"))], [], STUDIO_GRANT_REGISTER),
     );
     const readers = ({ offers }: EngineRecord) => [offers.connectionDeclarations, offers.columnProfile];
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, readers(servedRecord(id))]).toEqual([id, [true, true]]);
-    expect(readers(servedRecord("acmereaders"))).toEqual([false, false]);
+    expect(servedRecord("acmereaders").offers.connectionDeclarations).toBe(false);
   });
 
   test("the declared session model reader answers a package's declared model, null without one, and refuses a legacy record as a host defect", () => {
@@ -2831,6 +2831,68 @@ describe("a package engine's register row", () => {
     expect(Object.isFrozen(servedRecord("acmeplanoffered").offers)).toBe(true);
     // Every legacy record offers it: its connected provider's capabilities decide.
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).offers.explain]).toEqual([id, true]);
+  });
+
+  test("a package engine is offered the column profile exactly where it speaks SQL, its execute serves the editor's session and it states no SQL generator forms of its own", () => {
+    // Studio writes the profile's names only with its own forms, so an engine whose forms name a function of its own
+    // is offered none; the SDK's minimal manifest states such forms.
+    const noForms = (engine: EditableEngine) => {
+      (engine as Record<string, unknown>).sqlGenerators = null;
+    };
+    // A JSON engine under Studio's held JSON editor language, with no dialect row or with a row of its own naming
+    // that offers the profiler to the menus' language rule.
+    const json = (row: boolean) => (engine: EditableEngine) => {
+      noForms(engine);
+      const held = BUNDLED_EDITOR_LANGUAGES.json;
+      (engine.editor as Record<string, unknown>).language = {
+        queryLanguage: "json",
+        monacoId: "json",
+        accent: held.accent,
+        console: held.console,
+      };
+      if (row) {
+        (engine.editor as Record<string, unknown>).dialect = {
+          name: "acmeprofilerow",
+          offersColumnProfiling: true,
+          offersCodeGeneration: false,
+          offersCountQuery: false,
+          offersSqlExport: false,
+          historyMask: null,
+          generators: null,
+        };
+      }
+    };
+    const offered = planPackage("acme-profile-offered", "acmeprofileoffered", [noForms]);
+    const offeredToo = planPackage("acme-profile-too", "acmeprofiletoo", [noForms]);
+    const ownForms = planPackage("acme-profile-forms", "acmeprofileforms", []);
+    const readOnly = planPackage("acme-profile-ro", "acmeprofilero", [noForms], ["readOnly"]);
+    const jsonBare = planPackage("acme-profile-json", "acmeprofilejson", [json(false)]);
+    const jsonRow = planPackage("acme-profile-jsonrow", "acmeprofilejsonrow", [json(true)]);
+    installServerCatalog(
+      composeServerCatalog(
+        [offered, offeredToo, ownForms, readOnly, jsonBare, jsonRow].map(({ pkg }) => pkg),
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const profiled = (id: string) => servedRecord(id).offers.columnProfile;
+    expect(
+      ["acmeprofileoffered", "acmeprofileforms", "acmeprofilero", "acmeprofilejson", "acmeprofilejsonrow"].map((id) => [
+        id,
+        profiled(id),
+      ]),
+    ).toEqual([
+      ["acmeprofileoffered", true],
+      ["acmeprofileforms", false],
+      ["acmeprofilero", false],
+      ["acmeprofilejson", false],
+      ["acmeprofilejsonrow", false],
+    ]);
+    // Two engines with the same facets share one frozen offers object.
+    expect(servedRecord("acmeprofileoffered").offers).toBe(servedRecord("acmeprofiletoo").offers);
+    expect(Object.isFrozen(servedRecord("acmeprofileoffered").offers)).toBe(true);
+    // Every legacy record offers it, as before.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, profiled(id)]).toEqual([id, true]);
   });
 
   test("a format whose statement only its own bundled provider reads is offered to no package engine", () => {
