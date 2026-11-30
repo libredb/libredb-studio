@@ -111,7 +111,10 @@ describe("copy of a provider package's cells", () => {
     );
     const copied = JSON.parse(jsonText(binaryCellsAsHex(row), 2)) as Record<string, unknown>;
     expect(copied.blob).toBe(CELL_BYTES_HEX);
-    const [legacy = {}] = JSON.parse(JSON.stringify(rowsWithNonFiniteWords([legacyRow()]))) as Record<string, unknown>[];
+    const [legacy = {}] = JSON.parse(JSON.stringify(rowsWithNonFiniteWords([legacyRow()]))) as Record<
+      string,
+      unknown
+    >[];
     expect(jsonText(binaryCellsAsHex(row), 2)).toBe(jsonText(binaryCellsAsHex(legacy), 2));
   });
 });
