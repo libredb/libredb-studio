@@ -161,6 +161,8 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     grants: legacyEngineGrants(id),
     statementGrammar: sqlGrammarFor(id).grammar,
     sqlText: BUNDLED_SQL_TEXT[id],
+    // A legacy engine states no host paging: its provider's own prepare writes its pages until it moves into its package.
+    paging: null,
     sqlWriting: sqlWritingFor(id),
     statementLanguageRow: statementLanguageRow(id, BUNDLED_STATEMENT_LANGUAGE_DATA[id], codeStatementLanguageRow(id)),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],

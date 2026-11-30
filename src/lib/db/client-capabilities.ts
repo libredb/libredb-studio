@@ -116,9 +116,12 @@ const NOT_OFFERED = Object.freeze({
  *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
  *   that narrows a call once the session opens is answered by the route that refuses the call (C-30, C-111). The model
  *   members are composed whatever the tree offer, since the body states one model.
+ * - `supportsResultPagination`: true exactly where the record states the paging Studio writes (`EngineRecord.paging`,
+ *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and absent
+ *   otherwise. A legacy record states none: provider-meta answers a legacy engine its provider's own capabilities.
  * - `NOT_OFFERED`'s members at its values.
- * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data, Load
- *   More, blocking claim, implicit commit, metadata-only reading, agent reading, catalog
+ * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data,
+ *   blocking claim, implicit commit, metadata-only reading, agent reading, catalog
  *   session or maintenance specification; `declaresForeignKeys` absent keeps the weaker claim. The record's grants, not
  *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
@@ -147,6 +150,7 @@ export function recordCapabilities(
     supportsExplain,
     ...(supportsExplain ? { explainFormat } : {}),
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
+    ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
     maintenanceOperations: [...NOT_OFFERED.maintenanceOperations],
     supportsQueryCancel: calls.console.cancel === "offered",

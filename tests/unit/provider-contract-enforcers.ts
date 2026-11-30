@@ -2153,6 +2153,15 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an unpaged ending whose closing $ is escaped is refused as pattern-end-escaped, and one closing on an escaped backslash is admitted",
         "a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here",
       ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's host paging is its declared clause and endings under the grammar its register row reviewed, and null under any other",
+        "a host-paged engine whose execute serves the editor offers the unbounded page",
+      ],
+      "tests/unit/db/host-paging.test.ts": [
+        "the host's page writer bounds a SELECT under the engine's grammar and leaves every other statement as written",
+        "a statement whose end matches an unpaged ending is left as written, its words inside a literal or before a comment read as the engine's grammar reads them",
+        "an engine's host paging holds only where a register row reviewed its grammar and Studio reads its text as SQL",
+      ],
     },
     schema: ["/$defs/sqlText/properties/paging", "/$defs/hostPaging", "/$defs/statementEndPattern"],
   },
@@ -3346,7 +3355,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "Studio's refusal of an offset is Studio's, and a provider's OffsetUnsupportedError is not",
       ],
       "tests/unit/db/operations/provider-text-census.test.ts": [
-        "only the legacy bridge's read-only paging and the accessor's refusal of a package session's offset construct a StudioOffsetRefusal, and no provider module does",
+        "only the legacy bridge's read-only paging, the accessor's refusal of a package session's offset and the host's page writer's refusal of an offset on a statement it did not bound construct a StudioOffsetRefusal, and no provider module does",
       ],
       "tests/unit/lib/api/read-only-execute.test.ts": [
         "a paged read-only execute sends its page through one host core execute call and answers whether the provider applied it",

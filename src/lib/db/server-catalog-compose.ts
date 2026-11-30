@@ -62,8 +62,11 @@
  * package's source, its digest and the session its declaration states, and the offers of an engine served through the
  * provider contract (`packageOffers`: a read-only statement session exactly where its package's console execute honours
  * `readOnly`, an SSH tunnel exactly where its composed grant takes one, the key scan exactly where its package offers
- * `objects.keyScan`, Test Connection's cautions exactly where its declaration states `cautions`, `PACKAGE_OFFERS`
- * otherwise). The
+ * `objects.keyScan`, Test Connection's cautions exactly where its declaration states `cautions`, the unbounded page
+ * exactly where Studio writes its pages for the editor, `PACKAGE_OFFERS` otherwise), and composes once whether Studio
+ * writes its pages (`composeHostPaging` in ./host-paging: where its declaration states `sqlText.paging`, its row reviewed
+ * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
+ * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -80,6 +83,8 @@ import { bundledReaderClaimsScheme } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
 import { languageDataSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
+import { composeHostPaging } from "./host-paging";
+import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
 import { statementLanguageRow } from "./statement-language-row";
 import { BUNDLED_FENCE_ALIASES } from "./engine-catalog/editor.generated";
@@ -131,25 +136,29 @@ const PACKAGE_OFFERS: EngineOffers = Object.freeze({
 /**
  * Every package engine's offers, keyed by whether its package's console execute honours `readOnly`, whether its composed
  * grant takes an SSH tunnel, whether its package offers `objects.keyScan`, whether its console execute serves the
- * editor's session and whether its declaration states cautions: `PACKAGE_OFFERS` with a read-only statement session,
- * an SSH tunnel, the key scan, the editor statement and Test Connection's cautions where each holds, each frozen once.
+ * editor's session, whether its declaration states cautions and whether Studio writes its pages for the editor:
+ * `PACKAGE_OFFERS` with a read-only statement session, an SSH tunnel, the key scan, the editor statement, Test
+ * Connection's cautions and the unbounded page where each holds, each frozen once.
  */
 const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
   [false, true].flatMap((readOnlyStatements) =>
     [false, true].flatMap((sshTunnel) =>
       [false, true].flatMap((keyScan) =>
         [false, true].flatMap((editorStatements) =>
-          [false, true].map((testCautions): [string, EngineOffers] => [
-            `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}`,
-            Object.freeze({
-              ...PACKAGE_OFFERS,
-              readOnlyStatements,
-              sshTunnel,
-              keyScan,
-              editorStatements,
-              testCautions,
-            }),
-          ]),
+          [false, true].flatMap((testCautions) =>
+            [false, true].map((unboundedPage): [string, EngineOffers] => [
+              `${readOnlyStatements}/${sshTunnel}/${keyScan}/${editorStatements}/${testCautions}/${unboundedPage}`,
+              Object.freeze({
+                ...PACKAGE_OFFERS,
+                readOnlyStatements,
+                sshTunnel,
+                keyScan,
+                editorStatements,
+                testCautions,
+                unboundedPage,
+              }),
+            ]),
+          ),
         ),
       ),
     ),
@@ -163,17 +172,24 @@ const PACKAGE_OFFERS_BY_FACET: ReadonlyMap<string, EngineOffers> = new Map(
  * offers a tunnel exactly where its grant takes it, whatever the grant's source (clause C-109), and the key scan where
  * its package offers `objects.keyScan` (clause C-117), a calls object that leaves the facet out offering none, and the
  * editor statement where its console execute serves the editor's session, an execute that states no statement sessions
- * serving it (clause C-118), and Test Connection's cautions where `cautionsDeclared`, its engine's declaration stating
- * `cautions` (clause C-120). Each answer is one of thirty-two frozen objects, so the engines with the same facets share
- * one offers object.
+ * serving it (clause C-118), Test Connection's cautions where `cautionsDeclared`, its engine's declaration stating
+ * `cautions` (clause C-120), and the unbounded page where `hostPaged`, its record stating that Studio writes its pages
+ * (`EngineRecord.paging`, clause S-25), and its execute serves the editor's session. Each answer is one of sixty-four
+ * frozen objects, so the engines with the same facets share one offers object.
  */
-function packageOffers(calls: Calls, tunnelGranted: boolean, cautionsDeclared: boolean): EngineOffers {
+function packageOffers(
+  calls: Calls,
+  tunnelGranted: boolean,
+  cautionsDeclared: boolean,
+  hostPaged: boolean,
+): EngineOffers {
   const { honours, sessions } = calls.console.execute;
   const readOnly = honours.includes("readOnly");
   const keyScan = calls.objects.keyScan === "offered";
   const editorStatements = sessions === undefined || sessions.includes("editor");
+  const unboundedPage = hostPaged && editorStatements;
   const offers = PACKAGE_OFFERS_BY_FACET.get(
-    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${cautionsDeclared}`,
+    `${readOnly}/${tunnelGranted}/${keyScan}/${editorStatements}/${cautionsDeclared}/${unboundedPage}`,
   );
   if (offers === undefined) throw new Error("every facet combination has a package offers object");
   return offers;
@@ -520,6 +536,18 @@ export function declaredLanguageDataRequest(engine: EngineDeclaration): Language
   };
 }
 
+/** The route the composition's log lines name. */
+const COMPOSE_ROUTE = "server-catalog";
+
+/**
+ * The line an engine that states `sqlText.paging` under a grammar no register row reviewed is logged with, once per
+ * engine record, when its record is composed: its session is still sent bounded pages, and applies or refuses each
+ * (docs/providers/CONTRACT.md, clauses S-25 and C-85). It names the package and the engine, never a text the package
+ * declares.
+ */
+const PAGING_NOT_HONOURED =
+  "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse";
+
 /**
  * The server's engine catalog of the admitted packages `admitted` and the refused packages `refused`, each admitted
  * engine granted its row of `register`.
@@ -554,6 +582,15 @@ export function composeServerCatalog(
     const fields = tables.fields[id];
     // Read once: the record's grants, and its tunnel offer, which follows the tunnel grant.
     const grants = packageEngineGrants(claim, register);
+    // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
+    // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
+    // clause S-8). An engine that states no SQL text has none (clause S-3).
+    const statementGrammar = engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar);
+    // Read once: that Studio writes the engine's pages, and its unbounded page offer, which follows it.
+    const paging = composeHostPaging(engine.sqlText?.paging, statementGrammar, grants);
+    if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
+      logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
+    }
     engines.set(
       id,
       Object.freeze({
@@ -599,10 +636,7 @@ export function composeServerCatalog(
         }),
         fieldRules: packageFieldRules(id, forms[id], fields),
         grants,
-        // The grammar the query route's confirmation gate and the query event log read the engine's statements under,
-        // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
-        // clause S-8). An engine that states no SQL text has none (clause S-3).
-        statementGrammar: engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar),
+        statementGrammar,
         // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
         // the browser where the grants above say a register row reviewed its grammar (clause C-116).
         sqlText:
@@ -614,6 +648,9 @@ export function composeServerCatalog(
                 updateTarget: engine.sqlText.updateTarget,
                 completion: engine.sqlText.completion,
               }),
+        // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
+        // reviewed it and read its text as SQL (clause S-25).
+        paging,
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),
@@ -630,7 +667,12 @@ export function composeServerCatalog(
         relatives: declaredRelatives(pkg.manifest, engine),
         // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
         presentation: engine.presentation ?? null,
-        offers: packageOffers(pkg.manifest.calls, grants.sshTunnel === null, engine.cautions !== undefined),
+        offers: packageOffers(
+          pkg.manifest.calls,
+          grants.sshTunnel === null,
+          engine.cautions !== undefined,
+          paging !== null,
+        ),
       }) as EngineRecord,
     );
   }

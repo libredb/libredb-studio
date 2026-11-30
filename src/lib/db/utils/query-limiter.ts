@@ -622,7 +622,7 @@ export function assertRowBounds(limit: unknown, offset: unknown, type?: Database
 }
 
 /**
- * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has.
+ * Adds a LIMIT to a SELECT statement, or updates the LIMIT it already has, under the grammar of the engine `type` names.
  *
  * `limit` and `offset` must each be a row bound (`isRowBound`): any other value throws a `QueryError`
  * (`assertRowBounds`) before anything else is done. A caller holding a request's page options checks them first, as
@@ -635,11 +635,36 @@ export function applyQueryLimit(
   options: Partial<QueryLimitOptions> = {},
   type?: DatabaseType,
 ): LimitedQueryResult {
-  assertRowBounds(limit, offset, type);
-  const { forceLimit = false } = options;
   // Resolved once and passed down, so the type it came from stops here: no reader
   // below this line ever sees a database type id.
-  const grammar = resolveSqlGrammar(type);
+  return limitUnderGrammar(sql, limit, offset, resolveSqlGrammar(type), options, type);
+}
+
+/**
+ * What `applyQueryLimit` answers, written under `grammar` itself, for a reader holding an engine record's grammar: the
+ * host's page writer (src/lib/db/host-paging.ts). Its `QueryError` names no engine type.
+ */
+export function applyLimitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions> = {},
+): LimitedQueryResult {
+  return limitUnderGrammar(sql, limit, offset, grammar, options, undefined);
+}
+
+/** The body of `applyQueryLimit` and `applyLimitUnderGrammar`; `type` is read only to name a `QueryError`. */
+function limitUnderGrammar(
+  sql: string,
+  limit: number,
+  offset: number,
+  grammar: SqlGrammar,
+  options: Partial<QueryLimitOptions>,
+  type: DatabaseType | undefined,
+): LimitedQueryResult {
+  assertRowBounds(limit, offset, type);
+  const { forceLimit = false } = options;
   const info = analyzeUnderGrammar(sql, grammar);
 
   // Not a SELECT: add no limit.
