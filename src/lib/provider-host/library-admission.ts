@@ -28,7 +28,8 @@
  *   admits, so a host that opens only bundled engines imports no package; it waits for an admission already in
  *   flight to settle, whatever its outcome, so the factory reads the enabled set against the catalog the admission leaves (one that names a package's engine
  *   is known only to that catalog), never mid-admission. After the admission a package's engine is served:
- *   `createDatabaseProvider` reads the engine's record (`servedEngineRecord`) and answers a record that offers a legacy
+ *   `createDatabaseProvider` reads the engine's record (`servedEngineRecord`, its refusals marked not-sent as the
+ *   factory's build marks them) and answers a record that offers a legacy
  *   provider the factory's own provider, and a package's record the session-backed provider, an object of the same
  *   published shape over a session of its own; `withOneShotTunnel` serves any record; and `getOrCreateProvider`, the
  *   factory's cache, answers a package's engine with `PackageEngineUnsupportedError`, since the factory caches no
@@ -48,6 +49,7 @@
  */
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { enabledProvidersListed } from "@/lib/db/enabled-providers";
+import { buildPhase } from "@/lib/db/errors";
 import {
   createDatabaseProvider as factoryCreateDatabaseProvider,
   getOrCreateProvider as factoryGetOrCreateProvider,
@@ -189,8 +191,9 @@ export function libraryAdmission(directory: string): LibraryAdmission {
     ): Promise<DatabaseProvider> => {
       await admitFor(connection.type);
       // The engine's record first, as the factory reads it: a type that names no engine, or an unavailable one, is
-      // refused by name. A record that offers a legacy provider is the factory's own; a package's is session-backed.
-      const engine = servedEngineRecord(connection.type);
+      // refused by name, not-sent, since a build sends nothing. A record that offers a legacy provider is the
+      // factory's own; a package's is session-backed.
+      const engine = await buildPhase(async () => servedEngineRecord(connection.type));
       if (offersLegacyProvider(engine, connection)) {
         return await factoryCreateDatabaseProvider(connection, options, execution);
       }

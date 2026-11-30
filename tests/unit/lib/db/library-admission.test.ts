@@ -16,7 +16,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import path from "node:path";
 import { admitted } from "@libredb/provider-loader";
-import { DatabaseConfigError, PackageEngineUnsupportedError, UnknownProviderError } from "@/lib/db/errors";
+import {
+  DatabaseConfigError,
+  DatabaseError,
+  PackageEngineUnsupportedError,
+  ProviderUnavailableError,
+  UnknownProviderError,
+} from "@/lib/db/errors";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
 import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { clearProviderCache } from "@/lib/db/factory";
@@ -37,6 +43,7 @@ import {
   lockEntryOf,
   removeScratch,
   scratchDirectory,
+  UNMATCHED_DIGEST,
   writeArtifact,
   writeLock,
 } from "../../../helpers/provider-artifacts";
@@ -256,5 +263,24 @@ describe("the published library's admission", () => {
     const answer = serverEngine("acmegranted");
     if (answer.kind !== "served") throw new Error(`acmegranted answered ${answer.kind}`);
     expect(answer.engine.grants.agentExecution).toBe(true);
+  });
+
+  test("createDatabaseProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, as a build sends nothing", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = { name: "@acme/provider-mismatched", engine: "acmemismatched" };
+    const providers = path.join(scratch, "mismatched");
+    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
+    writeArtifact(providers, fixture);
+    // A lock whose digest no artifact has: the package is refused at admission, and its engine is unavailable.
+    writeLock(providers, [{ ...lockEntryOf(providers, fixture), digest: UNMATCHED_DIGEST }]);
+    const library = libraryAdmission(providers);
+
+    const unknown = await rejection(() => library.createDatabaseProvider(connection("acmenamesnone")));
+    expect(unknown).toBeInstanceOf(UnknownProviderError);
+    expect((unknown as DatabaseError).outcome).toBe("not-sent");
+    expect((await library.admitBundledProviders()).refused.map(({ name }) => name)).toEqual([pkg.name]);
+    const unavailable = await rejection(() => library.createDatabaseProvider(connection(pkg.engine)));
+    expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
+    expect((unavailable as DatabaseError).outcome).toBe("not-sent");
   });
 });

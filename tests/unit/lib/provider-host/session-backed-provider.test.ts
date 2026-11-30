@@ -15,7 +15,7 @@
  * nothing awaits a timer, so every platform reaches the same step.
  */
 // oxlint-disable no-await-in-loop -- each member runs after the one before, so the recorded calls are read in order.
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -31,7 +31,9 @@ import {
   FacetNotOfferedError,
   PackageEngineUnsupportedError,
   QueryError,
+  StudioTimeoutRefusal,
 } from "@/lib/db/errors";
+import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { clearProviderCache } from "@/lib/db/factory";
 import {
   declaredSessionModel,
@@ -47,6 +49,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, HOST_CORE_KEY, HostCoreBootOrderError, installHostCore } from "@/lib/provider-host/instance";
 import { PACKAGE_SENTENCE_WITHHELD } from "@/lib/db/operations/provider-text";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
 import { supportsQueryCancel } from "@/lib/db/query-cancel";
 import type { DatabaseConnection } from "@/lib/types";
 import { bundledProviderPackages } from "../../../../scripts/bundled-providers";
@@ -522,6 +525,79 @@ describe("the published library's session-backed provider", () => {
     expect(notSent(failed)).toBe(true);
     expect(textsOf(failed)).not.toContain(failing.password as string);
     expect(unopened.isConnected()).toBe(false);
+  });
+
+  test("a connect its engine's connect budget ends is answered as Studio's deadline, not-sent, and logged as no failure of the package's", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    jest.useFakeTimers();
+    try {
+      for (const engine of [FULL, WORDS]) {
+        let called!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          called = resolve;
+        });
+        // An open that never answers: only the open's deadline ends it.
+        hooksFor(engine, {
+          open: () => {
+            called();
+            return new Promise(() => undefined);
+          },
+        });
+        const provider = await createDatabaseProvider(connectionOf(engine));
+        const connecting = rejection(() => provider.connect());
+        await reached;
+        const budget = packageConnectBudget(servedEngineRecord(engine));
+        jest.advanceTimersByTime(budget);
+        const expired = await connecting;
+        expect(expired).toBeInstanceOf(StudioTimeoutRefusal);
+        expect((expired as Error).message).toBe(openDeadlineSentence(budget));
+        expect(notSent(expired)).toBe(true);
+        expect(provider.isConnected()).toBe(false);
+      }
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+      error.mockRestore();
+    }
+  });
+
+  test("a disconnect while the open is in flight overtakes it: the session the package answers afterwards is closed, and connect is refused not-sent", async () => {
+    let called!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      called = resolve;
+    });
+    let release!: (answer: unknown) => void;
+    const answered = new Promise((resolve) => {
+      release = resolve;
+    });
+    let closed!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    const seen = hooksFor(FULL, {
+      open: () => {
+        called();
+        return answered;
+      },
+      close: () => {
+        closed();
+        return Promise.resolve();
+      },
+    });
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    const connecting = rejection(() => provider.connect());
+    await reached;
+    await provider.disconnect();
+    expect(provider.isConnected()).toBe(false);
+    const overtaken = await connecting;
+    expect(overtaken).toBeInstanceOf(ConnectionError);
+    expect(notSent(overtaken)).toBe(true);
+
+    // The package answers its session after the disconnect: the host closes it, and the provider stays unconnected.
+    release({ handle: { session: randomUUID() }, engineUser: "reader" });
+    await closing;
+    expect(names(seen)).toEqual(["open", "close"]);
+    expect(provider.isConnected()).toBe(false);
   });
 
   test("a connection the open check refuses is refused not-sent before the package's open is called", async () => {

@@ -24,9 +24,15 @@
  * `sendsStatements` opens a read-only statement session, `readOnly` alone a read-only session, and the file-access
  * posture, the owner and its pool share are handed as the open context states them. A second call while connected, or
  * while an open is in flight, answers that open. A failed open is answered as the open's failure, not-sent, and the
- * provider stays unconnected. `disconnect()` closes the session once under the teardown's deadlines
- * (`teardownContractSession`), which never rejects: a close that failed or was cut is logged by kind and code, as Test
- * Connection logs it, never its text. `ProviderOptions` are not read: a provider package's open reads none (the pool
+ * provider stays unconnected; an open the connect budget ended is answered as Studio's own wait, the factory's
+ * `StudioTimeoutRefusal` naming the budget (`openDeadlineSentence` in src/lib/db/connect-budget.ts), not-sent, as Test
+ * Connection and the factory's cached opens answer it, and logged as no failure of the package's. `disconnect()`
+ * closes the session once under the teardown's deadlines (`teardownContractSession`), which never rejects: a close that
+ * failed or was cut is logged by kind and code, as Test Connection logs it, never its text. A `disconnect()` while an
+ * open is in flight overtakes it, as a removal overtakes the factory's opens (clause C-44): it stops the open through
+ * the open's signal and resolves once the open settled; a session the package answers afterwards is closed (by the host
+ * core when the stop reached the open first, by this provider when the answer did), and every waiting `connect()` is
+ * refused with a `ConnectionError` naming the disconnect, not-sent. `ProviderOptions` are not read: a provider package's open reads none (the pool
  * is core's, TLS is the connection's `ssl`, the statement timeout the connection's `queryTimeout`).
  *
  * Each member reads through the caller facade Studio's route of that call reads through, on a target of the
@@ -103,12 +109,15 @@ import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import {
   buildPhase,
+  ConnectionError,
   DatabaseConfigError,
   FacetNotOfferedError,
   markNotSent,
   PackageEngineUnsupportedError,
   QueryError,
+  StudioTimeoutRefusal,
 } from "@/lib/db/errors";
+import { openDeadlineSentence } from "@/lib/db/connect-budget";
 import { openEngineOnce } from "@/lib/db/factory";
 import { assertOpenable } from "@/lib/db/open-check";
 import type { QueryCancelProvider } from "@/lib/db/query-cancel";
@@ -152,6 +161,10 @@ const NOT_CONNECTED = "Provider is not connected. Call connect() first.";
 
 /** The legacy providers' sentence for a read-only statement on a provider not opened as a read-only statement session. */
 const NOT_READ_ONLY = "Read-only execution requires a provider opened under the agent read-only profile";
+
+/** Studio's sentence for a `connect()` a `disconnect()` overtook while its open was in flight. */
+const OVERTAKEN_OPEN =
+  "The provider was disconnected while it was opening, so the session was closed and nothing was sent to the database. Connect again.";
 
 /** Studio's sentence for a provider built to send statements on a read-only session of a package that takes none. */
 const NO_READ_ONLY_EXECUTE =
@@ -215,8 +228,8 @@ export async function sessionBackedProvider(
   const scrub = providerTextScrub(connection, "any");
   /** The provider's one session, held while connected. */
   let held: TargetEntry | null = null;
-  /** The open in flight, which a second `connect()` answers. */
-  let opening: Promise<void> | null = null;
+  /** The open in flight: what a second `connect()` answers, and the stop a `disconnect()` overtakes it with. */
+  let opening: { readonly settled: Promise<void>; readonly stop: AbortController } | null = null;
 
   /** How a sentence the package writes in an answer of `member` reaches the host, as the routes answer it. */
   const words = (member: string): ProviderWords => ({ scrub, ownWords: engine.grants.ownWords, route: route(member) });
@@ -297,21 +310,42 @@ export async function sessionBackedProvider(
   const panel = <P extends Parameters<ProviderMonitoring["readPanel"]>[0]>(member: string, request: P) =>
     monitoringRead(member, (monitoring) => monitoring.readPanel(request));
 
-  const open = async (): Promise<void> => {
-    const now = Date.now();
-    const deadline = now + packageConnectBudget(engine);
+  /** Closes `current`'s session under the teardown's deadlines, logging a close that failed or was cut. */
+  const close = async (current: TargetEntry): Promise<void> => {
+    const session = opened(current);
+    const outcome = await teardownContractSession(session.session, session.env, session.socketEgress);
+    if (outcome.close !== "done") {
+      logger.warn("The published library's session of a provider package did not close", {
+        route: route("disconnect"),
+        close: outcome.close,
+        ...(outcome.close === "failed" && {
+          kind: errorKind(outcome.closeError),
+          code: errorCode(outcome.closeError),
+        }),
+      });
+    }
+  };
+
+  /** Opens the session under the engine's connect budget, or until `stop`, a `disconnect()`, overtakes the open. */
+  const open = async (stop: AbortSignal): Promise<void> => {
+    const budget = packageConnectBudget(engine);
+    const deadline = Date.now() + budget;
+    const signal = deadlineSignal(deadline, stop);
+    let current: TargetEntry;
     try {
-      const answer = await openEngineOnce(
-        connection,
-        engine,
-        execution,
-        { deadline, signal: deadlineSignal(deadline) },
-        {},
-      );
-      held = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
+      const answer = await openEngineOnce(connection, engine, execution, { deadline, signal }, {});
+      current = { opened: { form: "session", ...openedSession(answer) }, engine, lastUsed: Date.now(), running: 0 };
     } catch (error) {
+      // A stop the disconnect or the deadline caused is Studio's answer, no failure of the package's.
+      if (stop.aborted) throw notSent(new ConnectionError(OVERTAKEN_OPEN));
+      if (signal.aborted) throw notSent(new StudioTimeoutRefusal(openDeadlineSentence(budget)));
       throw answered("open", error, "connect");
     }
+    if (stop.aborted) {
+      await close(current);
+      throw notSent(new ConnectionError(OVERTAKEN_OPEN));
+    }
+    held = current;
   };
 
   const provider: DatabaseProvider & Partial<QueryCancelProvider> = {
@@ -320,27 +354,26 @@ export async function sessionBackedProvider(
     validate: () => assertOpenable(engine, connection, execution, "connect"),
     connect: async () => {
       if (held !== null) return;
-      opening ??= open().finally(() => {
-        opening = null;
-      });
-      await opening;
+      if (opening === null) {
+        const stop = new AbortController();
+        const settled = open(stop.signal).finally(() => {
+          opening = null;
+        });
+        opening = { settled, stop };
+      }
+      await opening.settled;
     },
     disconnect: async () => {
+      const inFlight = opening;
+      if (inFlight !== null) {
+        // The open is overtaken: it holds nothing once settled, and its connect() is refused.
+        inFlight.stop.abort();
+        await Promise.allSettled([inFlight.settled]);
+      }
       const current = held;
       if (current === null) return;
       held = null;
-      const session = opened(current);
-      const outcome = await teardownContractSession(session.session, session.env, session.socketEgress);
-      if (outcome.close !== "done") {
-        logger.warn("The published library's session of a provider package did not close", {
-          route: route("disconnect"),
-          close: outcome.close,
-          ...(outcome.close === "failed" && {
-            kind: errorKind(outcome.closeError),
-            code: errorCode(outcome.closeError),
-          }),
-        });
-      }
+      await close(current);
     },
     isConnected: () => held !== null,
     query: async (sql, params, queryId) => {
