@@ -1923,6 +1923,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "sqlText.completion names a segment formatter and a quoted qualifier reader exactly where the row has one",
         "every function a grammar row or a statement redaction holds is named by its engine's declaration",
       ],
+      "tests/unit/lib/provider-host/admission.test.ts": [
+        "a package naming a completion reader is refused as value-not-allowed at that slot",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a package engine that names a completion reader is refused at either slot as value-not-allowed by its pointer",
+      ],
     },
     schema: ["/$defs/updateTargetWords", "/$defs/completionReaders"],
   },
@@ -4296,6 +4302,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/sql-writing/from-entry.test.ts": [
         "every bundled engine's SQL writing from its entry is its row of Studio's SQL writing",
       ],
+      "tests/unit/db/sql-grammar/from-entry.test.ts": [
+        "every bundled engine's SQL text from its entry is its row of Studio's grammar table",
+      ],
+      "tests/components/QueryEditor.test.tsx": [
+        "a package SQL engine's tab reads its declared grammar: completion, Format and the statement at the cursor",
+      ],
       "tests/api/engines.test.ts": [
         "the engine catalog answers 401 without a session",
         "it lists every served engine and every unavailable id with its codes and no package name",
@@ -4344,6 +4356,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "a package record holds its declaration's presentation frozen, and a legacy record none",
+        "a record states its declaration's SQL text without the redaction: a package's from its manifest, a legacy engine's from its generated entry, and none where the declaration states none",
       ],
     },
   },
