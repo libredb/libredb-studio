@@ -10,6 +10,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import type { ConnectionFieldValues } from "@libredb/provider-sdk/calls";
 import { DEFAULT_TLS_PORT, resolveConnection, TUNNELLED_URL_REFUSAL } from "../../src/connection";
 import { LibSQLConfigError } from "../../src/errors";
 
@@ -87,5 +88,26 @@ describe("resolveConnection", () => {
         tunnelFarEnd: { host: farEnd, port: 8443 },
       }),
     ).toEqual({ host: "127.0.0.1", port: 40123, secure: true });
+  });
+
+  // A field of the wrong type is refused by name, never coerced: a numeric host or a text port never reaches the
+  // transport. The refusal is a config error naming the field and carrying no value of it.
+  test.each<[string, ConnectionFieldValues, string]>([
+    ["host", { host: 8080 }, "The libSQL connection's host is not text"],
+    ["user", { user: 1 }, "The libSQL connection's user is not text"],
+    ["password", { password: true }, "The libSQL connection's password is not text"],
+    ["connectionString", { connectionString: true }, "The libSQL connection's connectionString is not text"],
+    ["port", { port: "8080" }, "The libSQL connection's port is not a number"],
+  ])("refuses a %s of the wrong type by name, never coerced", (_name, connection, sentence) => {
+    let error: unknown;
+    try {
+      resolveConnection({ connection });
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(LibSQLConfigError);
+    expect((error as LibSQLConfigError).kind).toBe("config");
+    expect((error as LibSQLConfigError).message).toBe(sentence);
   });
 });
