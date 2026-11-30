@@ -1146,7 +1146,7 @@ describe("the import and the record", () => {
       const refusal = refusalOf(await admit(verified(written)));
       expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "record-proxy"]);
       expect(refusal.sentence).toBe(
-        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation is a Proxy`,
+        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation or function table is a Proxy`,
       );
     }
     for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
@@ -1397,7 +1397,237 @@ describe("the import and the record", () => {
     if (!answer.admitted) return;
     expect<unknown>(answer.manifest.engines[0]?.policy).toEqual(engine.policy);
     expect(Object.keys(answer).sort()).toEqual(["admitted", "engines", "manifest", "name", "record", "version"]);
-    expect(Object.keys(answer.record).sort()).toEqual(["contract", "impl", "manifest"]);
+    expect(Object.keys(answer.record).sort()).toEqual(["contract", "functions", "impl", "manifest"]);
+  });
+});
+
+/** The names of the eight overlay functions Studio binds, as `withSqlOverlay` states them, each once. */
+const BOUND_NAMES = [
+  "catalogColumns",
+  "catalogIndexes",
+  "catalogStatistics",
+  "declaredSchema",
+  "emailShapeTest",
+  "digitRunShapeTest",
+  "statisticsBuild",
+] as const;
+
+/**
+ * `manifest`'s one engine as an SQL engine naming the eight overlay functions Studio binds, its column and relation
+ * composers one function under one name, changed by `change` on the dialect.
+ */
+function withSqlOverlay(
+  manifest: Manifest,
+  change: (dialect: Record<string, Record<string, unknown>>) => void = () => {},
+): Manifest {
+  const dialect: Record<string, Record<string, unknown>> = {
+    catalogRead: {
+      compose: {
+        columns: "catalogColumns",
+        relations: "catalogColumns",
+        indexes: "catalogIndexes",
+        statistics: "catalogStatistics",
+      },
+      declaredSchema: "declaredSchema",
+      retry: null,
+      commandShaped: false,
+      mapRows: null,
+    },
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+    profileComposition: {
+      shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
+      incomparableType: { source: "\\bjson\\b", flags: "i" },
+      uncountableType: null,
+    },
+    statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+  };
+  (dialect as Record<string, unknown>).catalogCapture = null;
+  change(dialect);
+  (manifest.engines[0] as Record<string, unknown>).agent = {
+    statementLanguage: "sql",
+    overlay: { dialect, grounding: null },
+  };
+  return manifest;
+}
+
+/** The entry statement that sets the record's function table for engine `id` to `names`, each the entry's `f`. */
+function tableEdit(id: string, names: readonly string[] = BOUND_NAMES): string {
+  return `record.functions = { ${JSON.stringify(id)}: { ${names.map((name) => `${name}: () => ${JSON.stringify(name)}`).join(", ")} } };`;
+}
+
+describe("the function table", () => {
+  test("a function the manifest names and the record does not export is refused, and so is one it exports and does not name", async () => {
+    const missing = names();
+    const missingWritten = write({
+      ...missing,
+      manifest: withSqlOverlay(manifestFor(missing.id)),
+      edit: tableEdit(
+        missing.id,
+        BOUND_NAMES.filter((name) => name !== "statisticsBuild"),
+      ),
+    });
+    const missingRefusal = refusalOf(await admit(verified(missingWritten)));
+    expect([missingRefusal.code, missingRefusal.rule, missingRefusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+
+    const undeclared = names();
+    const undeclaredWritten = write({
+      ...undeclared,
+      manifest: withSqlOverlay(manifestFor(undeclared.id)),
+      edit: tableEdit(undeclared.id, [...BOUND_NAMES, "retryMatches"]),
+    });
+    expect(await outcome(verified(undeclaredWritten))).toBe("PROVIDER_RECORD_INVALID function-undeclared");
+
+    // A name an object inherits is never resolved to the inherited function.
+    const inherited = names();
+    const inheritedWritten = write({
+      ...inherited,
+      manifest: withSqlOverlay(manifestFor(inherited.id), (dialect) => {
+        (dialect.catalogRead as Record<string, unknown>).declaredSchema = "toString";
+        (dialect.statistics as Record<string, unknown>).build = "constructor";
+      }),
+      edit: tableEdit(
+        inherited.id,
+        BOUND_NAMES.filter((name) => name !== "declaredSchema" && name !== "statisticsBuild"),
+      ),
+    });
+    const inheritedRefusal = refusalOf(await admit(verified(inheritedWritten)));
+    expect([inheritedRefusal.rule, inheritedRefusal.more]).toEqual(["function-missing", 1]);
+
+    // With no table at all, every stated name is missing.
+    const none = names();
+    const noneWritten = write({ ...none, manifest: withSqlOverlay(manifestFor(none.id)) });
+    const noneRefusal = refusalOf(await admit(verified(noneWritten)));
+    expect([noneRefusal.rule, noneRefusal.more]).toEqual(["function-missing", 7]);
+  });
+
+  test("an admitted table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
+    const own = names();
+    const written = write({
+      ...own,
+      manifest: withSqlOverlay(manifestFor(own.id)),
+      edit: `${tableEdit(own.id)}\nglobalThis[Symbol.for(manifest.engines[0].id)] = record;`,
+    });
+    const answer = await admit(verified(written));
+    expect(answer.admitted).toBe(true);
+    if (!answer.admitted) return;
+    const packageTable = (
+      (globalThis as Record<symbol, unknown>)[Symbol.for(own.id)] as {
+        functions: Record<string, Record<string, unknown>>;
+      }
+    ).functions;
+    const studioTable = answer.record.functions;
+    const engineTable = studioTable[own.id] as Record<string, unknown>;
+
+    expect([Object.getPrototypeOf(studioTable), Object.getPrototypeOf(engineTable)]).toEqual([null, null]);
+    expect([Object.isFrozen(studioTable), Object.isFrozen(engineTable)]).toEqual([true, true]);
+    expect(Object.keys(engineTable).sort()).toEqual([...BOUND_NAMES].sort());
+    const original = packageTable[own.id]?.catalogColumns;
+    expect(engineTable.catalogColumns).toBe(original);
+    // The package's own table was never frozen: a write after admission reaches its object and not Studio's copy.
+    (packageTable[own.id] as Record<string, unknown>).catalogColumns = () => "replaced";
+    (packageTable[own.id] as Record<string, unknown>).added = () => "added";
+    expect(engineTable.catalogColumns).toBe(original);
+    expect(Object.hasOwn(engineTable, "added")).toBe(false);
+
+    // A package naming no overlay function is admitted with an empty table for each of its engines.
+    const plain = names();
+    const plainAnswer = await admit(verified(write(plain)));
+    expect(plainAnswer.admitted).toBe(true);
+    if (!plainAnswer.admitted) return;
+    expect(Object.keys(plainAnswer.record.functions)).toEqual([plain.id]);
+    expect(Object.keys(plainAnswer.record.functions[plain.id] ?? { missing: true })).toEqual([]);
+  });
+
+  test("a function table that is a Proxy is refused before the check reads it", async () => {
+    const traps: string[] = [];
+    const proxy = (target: string): string => {
+      const file = path.join(scratch, `trap-${randomUUID()}`);
+      traps.push(file);
+      return `new Proxy(${target}, Object.fromEntries(["get", "has", "ownKeys", "getOwnPropertyDescriptor", "getPrototypeOf", "isExtensible", "preventExtensions"].map((trap) => [trap, (...args) => { writeFileSync(${JSON.stringify(file)}, trap); return Reflect[trap](...args); }])))`;
+    };
+    const engineTable = `{ ${BOUND_NAMES.map((name) => `${name}: f`).join(", ")} }`;
+    for (const table of [
+      (id: string) => proxy(`{ ${JSON.stringify(id)}: ${engineTable} }`),
+      (id: string) => `{ ${JSON.stringify(id)}: ${proxy(engineTable)} }`,
+    ]) {
+      const own = names();
+      const written = write({
+        ...own,
+        manifest: withSqlOverlay(manifestFor(own.id)),
+        edit: `record.functions = ${table(own.id)};`,
+      });
+      const refusal = refusalOf(await admit(verified(written)));
+      expect([refusal.code, refusal.rule]).toEqual(["PROVIDER_RECORD_INVALID", "record-proxy"]);
+      expect(refusal.sentence).toBe(
+        `PROVIDER_RECORD_INVALID: ${written.name} 1.0.0: its record's implementation or function table is a Proxy`,
+      );
+    }
+    for (const trap of traps) expect([trap, fs.existsSync(trap)]).toEqual([trap, false]);
+  });
+
+  test("a name at an overlay slot Studio binds no function for is refused before the import", async () => {
+    const DIALECT_AT = "/engines/0/agent/overlay/dialect";
+    const cases: [string, (manifest: Manifest) => void, string, number][] = [
+      [
+        "retry",
+        (manifest) =>
+          withSqlOverlay(manifest, (dialect) => {
+            (dialect.catalogRead as Record<string, unknown>).retry = {
+              matches: "retryMatches",
+              rewrite: "retryRewrite",
+            };
+          }),
+        `${DIALECT_AT}/catalogRead/retry/matches`,
+        1,
+      ],
+      [
+        "mapRows",
+        (manifest) =>
+          withSqlOverlay(manifest, (dialect) => {
+            (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
+          }),
+        `${DIALECT_AT}/catalogRead/mapRows`,
+        0,
+      ],
+      [
+        "catalogCapture",
+        (manifest) =>
+          withSqlOverlay(manifest, (dialect) => {
+            dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+          }),
+        `${DIALECT_AT}/catalogCapture/build`,
+        0,
+      ],
+      [
+        "grounding",
+        (manifest) => {
+          withSqlOverlay(manifest);
+          (manifest.engines[0] as { agent: { overlay: Record<string, unknown> } }).agent.overlay.grounding =
+            "groundingOverride";
+        },
+        "/engines/0/agent/overlay/grounding",
+        0,
+      ],
+    ];
+    for (const [slot, state, pointer, more] of cases) {
+      const own = names();
+      const manifest = manifestFor(own.id);
+      state(manifest);
+      const written = write({ ...own, manifest, edit: tableEdit(own.id) });
+      const refusal = refusalOf(await admit(verified(written)));
+      expect({ slot, code: refusal.code, rule: refusal.rule, pointer: refusal.pointer, more: refusal.more }).toEqual({
+        slot,
+        code: "PROVIDER_SCHEMA_INVALID",
+        rule: "value-not-allowed",
+        pointer,
+        more,
+      });
+      expect({ slot, ran: fs.existsSync(written.sentinel) }).toEqual({ slot, ran: false });
+    }
   });
 });
 

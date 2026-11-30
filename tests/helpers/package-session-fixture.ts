@@ -12,6 +12,8 @@
  * same step is reached on every platform; no file mode, link or line ending is relied on.
  */
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
+import { readFunctionSlots } from "@libredb/provider-sdk/calls";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
@@ -111,7 +113,11 @@ export function declaredGrammarSha256(pkg: SessionPackage): string {
   return grammarSha256(sqlText.grammar);
 }
 
-/** The entry of `pkg`: a record whose every function calls its hook, offering exactly the calls `pkg` offers. */
+/**
+ * The entry of `pkg`: a record whose every function calls its hook, offering exactly the calls `pkg` offers, and
+ * exporting a function table of every name its engine's agent overlay states (`readFunctionSlots`), each calling the
+ * hook of its own name.
+ */
 function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string {
   const offered = new Set(pkg.offered ?? []);
   const hook = (name: string) => `(...args) => globalThis[KEY].${name}(...args)`;
@@ -131,9 +137,21 @@ function entryOf(pkg: SessionPackage, manifest: Record<string, unknown>): string
     `  maintenance: ${segment("maintenance")},`,
     `  monitoring: ${segment("monitoring")},`,
     "};",
-    'export default { contract: "0.1", manifest, impl };',
+    ...functionTableOf(pkg, manifest),
     "",
   ].join("\n");
+}
+
+/** The entry's export lines: the record, with a function table of the names its engine states where it states any. */
+function functionTableOf(pkg: SessionPackage, manifest: Record<string, unknown>): string[] {
+  const engine = (manifest.engines as EngineDeclaration[])[0];
+  const names = engine === undefined ? [] : [...new Set(readFunctionSlots(engine).names.map(({ name }) => name))];
+  if (names.length === 0) return ['export default { contract: "0.1", manifest, impl };'];
+  const table = names.map((name) => `${name}: (...args) => globalThis[KEY].${name}(...args)`).join(", ");
+  return [
+    `const functions = { ${JSON.stringify(pkg.engine)}: { ${table} } };`,
+    'export default { contract: "0.1", manifest, impl, functions };',
+  ];
 }
 
 /**

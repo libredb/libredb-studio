@@ -1,0 +1,37 @@
+/**
+ * The function table slots Studio calls a package's function for (docs/providers/CONTRACT.md, clauses M-32 and M-68):
+ * of the thirteen slots of an engine's agent overlay the SDK's function table serves (`FUNCTION_TABLE_SLOTS`), the
+ * eight `callPackageFunction` (./package-functions) binds: the four catalog composers, the schema fold, the two profile
+ * shape tests and the statistics builder, each a slot whose answer form the SDK states (`FUNCTION_ANSWER_FORMS`).
+ *
+ * A package engine that states a name at any other slot of the table, a retry, a row mapper, a capture builder or a
+ * grounding derivation, is refused at admission's step 3, before any of its code runs, as `PROVIDER_SCHEMA_INVALID`,
+ * `value-not-allowed` at the slot: Studio would never call that function, so the surface the manifest declares would be
+ * lost without a word. The engine that first states one binds its slot here.
+ *
+ * Pure and engine-neutral: it reads no declaration, only the names the SDK's reader of the slots answers for one
+ * (`readFunctionSlots`), and no table of Studio's keyed by engine id, so admission's import closure stays free of them.
+ */
+import type { AnsweredFunctionSlot, StatedFunctionName } from "@libredb/provider-sdk/calls";
+
+/** The slots Studio binds, in the order of the SDK's slots; each is typed as one whose answer form the SDK states. */
+export const BOUND_FUNCTION_SLOTS: readonly AnsweredFunctionSlot[] = Object.freeze([
+  "/agent/overlay/dialect/catalogRead/compose/columns",
+  "/agent/overlay/dialect/catalogRead/compose/relations",
+  "/agent/overlay/dialect/catalogRead/compose/indexes",
+  "/agent/overlay/dialect/catalogRead/compose/statistics",
+  "/agent/overlay/dialect/catalogRead/declaredSchema",
+  "/agent/overlay/dialect/profileComposition/shapeTests/email",
+  "/agent/overlay/dialect/profileComposition/shapeTests/digitRun",
+  "/agent/overlay/dialect/statistics/build",
+]);
+
+/**
+ * The JSON Pointer, relative to the engine, of every slot of the function table at which a name of `stated`, the names
+ * an engine states as `readFunctionSlots` answers them, is one Studio binds no function for, in their order; none where
+ * every name is at a bound slot.
+ */
+export function unboundFunctionPointers(stated: readonly StatedFunctionName[]): readonly string[] {
+  const bound: readonly string[] = BOUND_FUNCTION_SLOTS;
+  return stated.filter(({ slot }) => !bound.includes(slot)).map(({ slot }) => slot);
+}

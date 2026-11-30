@@ -82,7 +82,15 @@ export function plantedPackageCatalog(edit: (engine: Editable) => void = () => u
         digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
         directory: join(REPOSITORY_ROOT, "never-read", "acme-form"),
         manifest,
-        record: { contract: "0.1", manifest, impl: {} as ProviderImpl<unknown> },
+        record: {
+          contract: "0.1",
+          manifest,
+          impl: {} as ProviderImpl<unknown>,
+          // Studio's copy of a table that exports no function: an empty record per engine, as admission builds one.
+          functions: Object.freeze(
+            Object.fromEntries(manifest.engines.map((declared) => [declared.id, Object.freeze(Object.create(null))])),
+          ),
+        },
       },
     ],
     [],
