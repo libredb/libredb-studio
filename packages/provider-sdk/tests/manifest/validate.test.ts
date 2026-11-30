@@ -399,6 +399,27 @@ const maintenanceSpecsOf = (m: Json): Json[] => m.engines[0].facets.maintenanceS
 /** The pointer of the fixture's one engine's maintenance specs. */
 const MAINTENANCE_SPECS = "/engines/0/facets/maintenanceSpecs";
 
+/** Labels stating every member a presentation's labels require, each a short word. */
+function presentationLabels(): Json {
+  return {
+    entityName: "Topic",
+    entityNamePlural: "Topics",
+    rowName: "Message",
+    rowNamePlural: "Messages",
+    selectAction: "Read",
+    generateAction: "Generate Read Request",
+    analyzeAction: "Analyze Topic",
+    vacuumAction: "Compact Topic",
+    searchPlaceholder: "Search topics...",
+    analyzeGlobalLabel: "Analyze",
+    analyzeGlobalTitle: "Not available",
+    analyzeGlobalDesc: "No statistics to update.",
+    vacuumGlobalLabel: "Compact",
+    vacuumGlobalTitle: "Not available",
+    vacuumGlobalDesc: "Studio does not trigger it.",
+  };
+}
+
 /** A maintenance spec for `operation`, labelled `label` and placed as stated, with every optional member at its absence. */
 function maintenanceSpec(operation: string, label: string, perEntity: boolean, global: boolean, rest: Json = {}): Json {
   return {
@@ -2478,6 +2499,135 @@ describe("schema refusals", () => {
     const text = JSON.stringify([unknownClaim, missingClaim, unknownReason, noClaims, outsideEnum].map(refusalsFor));
     expect(text).not.toContain("everywhere");
     expect(text).not.toContain(marker);
+  });
+
+  test("an engine's presentation is optional, its icon takes only the closed shape form, and its colour only an identity token", () => {
+    const at = "/engines/0/presentation";
+    const presenting = (change: (presentation: Json) => void = () => {}) =>
+      manifest((m) => {
+        const presentation: Json = {
+          labels: presentationLabels(),
+          icon: {
+            shapes: [
+              { circle: { cx: 8.5, cy: 4, r: 2 } },
+              { ellipse: { cx: 9, cy: 12, rx: 5, ry: 2 } },
+              { rect: { x: 17.5, y: 3, width: 4, height: 5.5, rx: 1 } },
+              { path: { d: "M6 13.5a4.5 4.5 0 0 1 4.5 4.5", fill: "none" } },
+              { polyline: { points: "14 2 14 8 20 8" } },
+              { circle: { cx: 13.5, cy: 17, r: 1.6, fill: "currentColor" } },
+            ],
+          },
+          color: "hue-green",
+        };
+        change(presentation);
+        m.engines[0].presentation = presentation;
+      });
+    const shape = (index: number, value: Json) => presenting((p) => (p.icon.shapes[index] = value));
+    const engineOf = (m: Json): Json => m.engines[0];
+
+    expect("presentation" in engineOf(manifest())).toBe(false);
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(presenting())).toEqual([]);
+    expect(validator.validateEngine(engineOf(presenting())).admitted).toBe(true);
+    expect(refusalsFor(manifest((m) => (m.engines[0].presentation = {})))).toEqual([]);
+    expect(refusalsFor(presenting((p) => delete p.labels))).toEqual([]);
+    expect(refusalsFor(presenting((p) => (p.extra = true)))).toEqual([refusal("unknown-key", at, "extra")]);
+
+    const shapes = `${at}/icon/shapes`;
+    expect(refusalsFor(shape(0, { star: { cx: 1, cy: 1, r: 1 } }))).toEqual([refusal("no-variant", `${shapes}/0`)]);
+    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, onLoad: "x" } }))).toEqual([
+      refusal("no-variant", `${shapes}/0`),
+    ]);
+    expect(refusalsFor(shape(1, { circle: { cx: 1, cy: 1, r: 1 }, path: { d: "M0 0" } }))).toEqual([
+      refusal("no-variant", `${shapes}/1`),
+    ]);
+    expect(refusalsFor(shape(3, { path: { d: "M0 0<script>" } }))).toEqual([refusal("no-variant", `${shapes}/3`)]);
+    expect(refusalsFor(shape(3, { path: { d: "M1e2 0" } }))).toEqual([refusal("no-variant", `${shapes}/3`)]);
+    expect(refusalsFor(shape(3, { path: { d: "L1 1" } }))).toEqual([refusal("no-variant", `${shapes}/3`)]);
+    expect(refusalsFor(shape(3, { path: { d: `M${"1".repeat(512)}` } }))).toEqual([
+      refusal("no-variant", `${shapes}/3`),
+    ]);
+    expect(refusalsFor(shape(4, { polyline: { points: "1 1 x" } }))).toEqual([refusal("no-variant", `${shapes}/4`)]);
+    expect(refusalsFor(shape(0, { circle: { cx: 25, cy: 1, r: 1 } }))).toEqual([refusal("no-variant", `${shapes}/0`)]);
+    expect(refusalsFor(shape(0, { circle: { cx: -1, cy: 1, r: 1 } }))).toEqual([refusal("no-variant", `${shapes}/0`)]);
+    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, fill: "red" } }))).toEqual([
+      refusal("no-variant", `${shapes}/0`),
+    ]);
+    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, stroke: "none" } }))).toEqual([
+      refusal("no-variant", `${shapes}/0`),
+    ]);
+    expect(
+      refusalsFor(presenting((p) => (p.icon.shapes = Array.from({ length: 25 }, () => p.icon.shapes[0])))),
+    ).toEqual([refusal("too-many", shapes)]);
+    expect(refusalsFor(presenting((p) => (p.icon.shapes = [])))).toEqual([refusal("too-few", shapes)]);
+    expect(refusalsFor(presenting((p) => (p.icon.markup = "<svg/>")))).toEqual([
+      refusal("unknown-key", `${at}/icon`, "markup"),
+    ]);
+
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([
+      refusal("value-not-allowed", `${at}/color`),
+    ]);
+    expect(refusalsFor(presenting((p) => (p.color = "text-hue-green")))).toEqual([
+      refusal("value-not-allowed", `${at}/color`),
+    ]);
+    expect(refusalsFor(presenting((p) => (p.color = "hue-pink-alt")))).toEqual([]);
+  });
+
+  test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
+    const at = "/engines/0/presentation/labels";
+    const labelled = (change: (labels: Json) => void) =>
+      manifest((m) => {
+        const labels = presentationLabels();
+        change(labels);
+        m.engines[0].presentation = { labels };
+      });
+    const bounds: Readonly<Record<string, number>> = {
+      entityName: 32,
+      selectAction: 48,
+      searchPlaceholder: 80,
+      analyzeGlobalTitle: 96,
+      analyzeGlobalDesc: 512,
+      reindexGlobalLabel: 48,
+      reindexGlobalTitle: 96,
+      tableStatsCaption: 512,
+    };
+
+    expect(
+      refusalsFor(
+        labelled((labels) =>
+          Object.assign(labels, {
+            vacuumActionOperation: "optimize",
+            reindexGlobalLabel: "Reindex",
+            reindexGlobalTitle: "Rebuild",
+            reindexGlobalDesc: "Rebuilds every index.",
+            slowQueriesEmptyState: "No slow queries.",
+            sessionsEmptyState: "No sessions.",
+            tableStatsCaption: "Counts are estimates.",
+          }),
+        ),
+      ),
+    ).toEqual([]);
+    for (const [member, bound] of Object.entries(bounds)) {
+      expect(refusalsFor(labelled((labels) => (labels[member] = "a".repeat(bound))))).toEqual([]);
+      expect(refusalsFor(labelled((labels) => (labels[member] = "a".repeat(bound + 1))))).toEqual([
+        refusal("out-of-range", `${at}/${member}`),
+      ]);
+    }
+    expect(refusalsFor(labelled((labels) => (labels.entityName = "")))).toEqual([
+      refusal("out-of-range", `${at}/entityName`),
+    ]);
+    for (const character of ["\n", "\u2028", "\u202E", "\u200F"]) {
+      expect(refusalsFor(labelled((labels) => (labels.entityName = `Top${character}ic`)))).toEqual([
+        refusal("pattern-mismatch", `${at}/entityName`),
+      ]);
+    }
+    expect(refusalsFor(labelled((labels) => delete labels.rowName))).toEqual([refusal("missing-key", at, "rowName")]);
+    expect(refusalsFor(labelled((labels) => (labels.statementLanguage = randomUUID())))).toEqual([
+      refusal("unknown-key", at, "statementLanguage"),
+    ]);
+    expect(refusalsFor(labelled((labels) => (labels.vacuumActionOperation = "compact")))).toEqual([
+      refusal("value-not-allowed", `${at}/vacuumActionOperation`),
+    ]);
   });
 
   test("an SQL generator segment that is not an object or null is refused as wrong-type", () => {
