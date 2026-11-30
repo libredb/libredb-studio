@@ -64,6 +64,20 @@ function cases(): DialCase[] {
       tls: "verify-full",
       tunnelFarEnd: { host: "db.example.test", port: 443 },
     },
+    // A typed URL with no TLS mode stated is HTTPS, verified as require is.
+    { name: "URL with no TLS mode stated", connectionString: `libsql://localhost:${secure.port}`, egress: "loopback" },
+    // Through a tunnel the socket dials the host and port fields, the local forward, and the certificate is checked
+    // against the far end's name. The URL names the far end on port 443, where no listener of this run answers, so a
+    // dial of its authority past the tunnel would fail.
+    {
+      name: "URL through a tunnel",
+      host: "127.0.0.1",
+      port: secure.port,
+      connectionString: "libsql://localhost:443",
+      egress: "loopback",
+      tls: "verify-full",
+      tunnelFarEnd: { host: "localhost", port: 443 },
+    },
     // An IPv6 literal is checked against the certificate's IP SAN without its brackets, however the connection wrote
     // it: a URL's authority, whose hostname keeps the brackets, a bracketed host field, a bare one, or a tunnel's far
     // end.
@@ -179,6 +193,25 @@ describe("TLS verification per declared mode, on Bun and every listed Node", () 
       for (const name of named) {
         expect({ runtime, name, outcome: outcomes[name] }).toEqual({ runtime, name, outcome: { ok: true } });
       }
+    }
+  });
+
+  test("a typed URL with no TLS mode stated is HTTPS, verified against the runtime's trust store", () => {
+    for (const { runtime, outcomes } of untrusted) {
+      const refused = outcomes["URL with no TLS mode stated"];
+      expect({ runtime, ok: refused?.ok, kind: refused?.kind }).toEqual({ runtime, ok: false, kind: "connection" });
+      expect(refused?.message).toMatch(
+        /^Failed to connect to libSQL: libSQL request failed: TLS connection to localhost:\d+ failed \([A-Z_]+\)$/,
+      );
+    }
+    for (const { runtime, outcomes } of trusted) {
+      expect({ runtime, outcome: outcomes["URL with no TLS mode stated"] }).toEqual({ runtime, outcome: { ok: true } });
+    }
+  });
+
+  test("through a tunnel a typed URL's authority is not dialled, and its far end's name is checked", () => {
+    for (const { runtime, outcomes } of trusted) {
+      expect({ runtime, outcome: outcomes["URL through a tunnel"] }).toEqual({ runtime, outcome: { ok: true } });
     }
   });
 });
