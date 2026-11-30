@@ -69,6 +69,7 @@ import {
   sparkplugAgentShortBudgetSentence,
 } from "./agent-read";
 import { readSparkplugAgentStatement } from "./agent-statement";
+import { quietPlantCautions } from "./cautions";
 import { SPARKPLUG_AGENT_WITHHELD } from "./agent-surface";
 import { type SparkplugConnectionRead, sparkplugConnectionRead } from "./connection-options";
 import { SPARKPLUG_AGENT_MIN_STATEMENT_MS } from "./constants";
@@ -217,7 +218,9 @@ async function open(reader: SparkplugReader, ctx: OpenContext): Promise<OpenAnsw
   if (refusal !== undefined) throw toThrown(refusal);
   if (agentMode) return { handle: session, refine: AGENT_MODE_REFINEMENT };
   session.last = outcome;
-  return { handle: session };
+  // The quiet-plant caution where the window passed in silence (./cautions), which Test Connection shows.
+  const cautions = quietPlantCautions(outcome);
+  return cautions.length > 0 ? { handle: session, cautions } : { handle: session };
 }
 
 /** One read, its package failure thrown as the contract's kind and anything else as itself. */

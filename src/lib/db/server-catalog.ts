@@ -254,8 +254,9 @@ export interface EngineSource {
 /**
  * What an engine offers the server paths that tell a legacy engine from a package's engine today, one member per
  * difference, each true for a legacy engine, served by a legacy `DatabaseProvider`, and false for a package's engine,
- * served through the provider contract, except `readOnlyStatements`, which a package's engine offers where its package
- * takes a read-only execute.
+ * served through the provider contract, except the ones a package's engine offers where its package, its declaration or
+ * its grant states the fact: `readOnlyStatements`, `sshTunnel`, `keyScan`, `editorStatements` and `testCautions`
+ * (`packageOffers` in ./server-catalog-compose).
  */
 export interface EngineOffers {
   /**
@@ -281,7 +282,10 @@ export interface EngineOffers {
   readonly sshTunnel: boolean;
   /** Host files: the host path fields and the local file core admits for the connection. */
   readonly hostFiles: boolean;
-  /** Test Connection's connect warnings and test-only cautions. */
+  /**
+   * Test Connection's cautions: a legacy provider's connect warnings and test-only cautions, or the cautions a package's
+   * engine declares, which its open names (docs/providers/CONTRACT.md, clause C-120).
+   */
   readonly testCautions: boolean;
   /**
    * A column profile (`POST /api/db/profile`), which reads a legacy provider's capabilities and writes its statements

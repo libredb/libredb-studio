@@ -218,7 +218,7 @@ describe("the manifest schema", () => {
       .engineDeclaration;
     const optional = Object.keys(declaration.properties).filter((member) => !declaration.required.includes(member));
 
-    expect(optional.sort()).toEqual(["grants", "objects", "presentation"]);
+    expect(optional.sort()).toEqual(["cautions", "grants", "objects", "presentation"]);
   });
 
   test("the statement language data's optional members are the members a declared language adds after M-8's amendment", () => {

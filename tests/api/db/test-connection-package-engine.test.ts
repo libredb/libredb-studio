@@ -44,6 +44,9 @@ import { createMockRequest, parseResponseJSON } from "../../helpers/mock-next";
 import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { removeScratch } from "../../helpers/provider-artifacts";
+import { createMockProvider } from "../../helpers/mock-provider";
+import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
+import type { DatabaseProvider } from "@/lib/db/types";
 import { connectionFieldRefusal, engineConnectionForm } from "@/lib/db-ui-config";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
@@ -91,6 +94,8 @@ const recorded = (name: string) => async (): Promise<never> => {
   factoryCalls.push(name);
   throw new Error(`the factory's ${name} was reached`);
 };
+/** The provider the stood-in factory lends as the open handle of a single-writer file, where a case sets one. */
+let lent: DatabaseProvider | null = null;
 /** The engine id of each record the one-shot tunnel scope was entered for. */
 const tunnelled: string[] = [];
 /** The id of each engine record the one-shot open opened. */
@@ -105,7 +110,7 @@ mock.module("@/lib/db/factory", () => ({
   createDatabaseProvider: recorded("createDatabaseProvider"),
   findOpenSingleWriterProvider: () => {
     factoryCalls.push("findOpenSingleWriterProvider");
-    return null;
+    return lent;
   },
   isSingleWriterFileOpen: () => {
     factoryCalls.push("isSingleWriterFileOpen");
@@ -171,6 +176,26 @@ function healthyHooks(): typeof hooks {
   };
 }
 
+/** A credential of a connection, written into a caution sentence the scrub case's engine declares. */
+const declaredSecret = randomUUID();
+/** Studio's caution in place of a package's cautions it refused (src/lib/api/test-connection.ts). */
+const CHECKS_DID_NOT_FINISH =
+  "The extra checks Test Connection runs for this connection did not finish, so a caution they would give may be missing.";
+
+/** Declares the cautions the caution cases' engines state: a count with its one-count sentence, a fixed one, a leaky one. */
+function withCautions(engine: EditableEngine): void {
+  engine.cautions = [
+    {
+      id: "quiet-plant",
+      sentence: "The broker sent nothing for {seconds} seconds.",
+      sentenceOne: "The broker sent nothing for {seconds} second.",
+      values: [{ name: "seconds", kind: "count" }],
+    },
+    { id: "empty-map", sentence: "No register map is declared." },
+    { id: "leaky", sentence: `The server named ${declaredSecret} in its greeting.` },
+  ] as unknown as Record<string, unknown>;
+}
+
 beforeAll(() => {
   installHostCore(createHostCore(), "test");
   const tested = admittedFor("acme-tested", admittedManifest("acmetested", withFieldRules));
@@ -179,16 +204,26 @@ beforeAll(() => {
   const reach = admittedFor("acme-reach", admittedManifest("acmetestreach", readOnlyClaims));
   const unreached = admittedFor("acme-unreached", admittedManifest("acmetestunreached", readOnlyClaims));
   const tunnel = admittedFor("acme-tunnel", admittedManifest("acmetesttunnel"));
+  const cautioned = admittedFor("acme-cautioned", admittedManifest("acmetestcautioned", withCautions));
+  // A single-writer engine that declares cautions: its request and its row both grant the single-writer file.
+  const borrowing = admittedFor(
+    "acme-borrowing",
+    admittedManifest("acmetestborrowing", (engine) => {
+      withCautions(engine);
+      engine.policy = { ...engine.policy, singleWriterFile: true };
+    }),
+  );
   const register = parseGrantRegister(
     [
       packageRow(words, "acmetestwords", { ownWords: "scrubbed" }),
       packageRow(reach, "acmetestreach", { writeReach: "none" }),
       packageRow(tunnel, "acmetesttunnel", { sshTunnel: null }),
+      packageRow(borrowing, "acmetestborrowing", { singleWriterFile: true }),
     ],
     LEGACY_ENGINE_IDS,
   );
   const composed = composeServerCatalog(
-    [tested, brief, words, reach, unreached, tunnel].map(withHookImpl),
+    [tested, brief, words, reach, unreached, tunnel, cautioned, borrowing].map(withHookImpl),
     [{ name: "acme-gone", version: "1.0.0", engines: ["acmetestgone"], code: "PROVIDER_LOAD_FAILED" }],
     register,
   );
@@ -210,6 +245,7 @@ beforeEach(() => {
   tunnelDials.length = 0;
   opens.length = 0;
   openOverride = undefined;
+  lent = null;
   seen.length = 0;
   hooks = healthyHooks();
   mockGetSession.mockImplementation(async () => ({ role: "admin", username: "admin" }));
@@ -692,5 +728,139 @@ describe("POST /api/db/test-connection for a provider package's engine", () => {
       health.mockRestore();
       error.mockRestore();
     }
+  });
+});
+
+describe("Test Connection's cautions for a provider package's engine", () => {
+  const CAUTIONED = { type: "acmetestcautioned", host: "db.local" };
+  /** Hooks of a healthy package whose open names `cautions`. */
+  const naming = (cautions: unknown): typeof hooks => ({
+    ...healthyHooks(),
+    open: () => Promise.resolve({ handle: { session: randomUUID() }, cautions }),
+  });
+  /** The `logger.error` lines a case's run wrote for a refused open answer. */
+  const refusedLines = (error: ReturnType<typeof spyOn<typeof logger, "error">>) =>
+    error.mock.calls.filter(([line]) => line === "A provider package's open answered what the provider host refused");
+
+  test("a package engine's declared caution named by its open is shown with its values, and an undeclared one answers Studio's did-not-finish caution", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooks = naming([{ id: "empty-map" }, { id: "quiet-plant", values: { seconds: 3 } }]);
+      const named = await routeAnswer(CAUTIONED);
+      expect(named.status).toBe(200);
+      expect([named.body.success, named.body.message, typeof named.body.latency]).toEqual([
+        true,
+        "Connection successful",
+        "number",
+      ]);
+      expect(named.body.warnings).toEqual([
+        { message: "No register map is declared." },
+        { message: "The broker sent nothing for 3 seconds." },
+      ]);
+      expect(seen).toEqual(["open", "health", "close"]);
+
+      // In the answer's order, and the one-count sentence for exactly one.
+      hooks = naming([{ id: "quiet-plant", values: { seconds: 1 } }, { id: "empty-map" }]);
+      expect((await routeAnswer(CAUTIONED)).body.warnings).toEqual([
+        { message: "The broker sent nothing for 1 second." },
+        { message: "No register map is declared." },
+      ]);
+
+      // A degraded success carries them too.
+      hooks = { ...naming([{ id: "empty-map" }]), health: () => Promise.reject(new Error(randomUUID())) };
+      const degraded = await routeAnswer(CAUTIONED);
+      expect([degraded.status, degraded.body.degraded, degraded.body.warnings]).toEqual([
+        200,
+        true,
+        [{ message: "No register map is declared." }],
+      ]);
+      expect(refusedLines(error)).toEqual([]);
+
+      // Each refusal is the package's defect: logged once, naming the rule, and answered with Studio's caution.
+      const undeclared = randomUUID();
+      for (const cautions of [
+        [{ id: undeclared }],
+        // Its only fault is the undeclared id: its values are the ones quiet-plant declares.
+        [{ id: undeclared, values: { seconds: 3 } }],
+        [{ id: "quiet-plant" }],
+        [{ id: "quiet-plant", values: { seconds: -1 } }],
+        [{ id: "quiet-plant", values: { seconds: 1.5 } }],
+      ]) {
+        error.mockClear();
+        seen.length = 0;
+        hooks = naming(cautions);
+        const refused = await routeAnswer(CAUTIONED);
+        expect([refused.status, refused.body.success, refused.body.message, refused.body.warnings]).toEqual([
+          200,
+          true,
+          "Connection successful",
+          [{ message: CHECKS_DID_NOT_FINISH }],
+        ]);
+        expect(seen).toEqual(["open", "health", "close"]);
+        const [line, ...more] = refusedLines(error);
+        expect(more).toEqual([]);
+        if (line === undefined) throw new Error("the refused cautions were not logged");
+        expect((line[1] as Error).message).toStartWith(PACKAGE_DEFECT_PREFIX);
+        expect(line[2]).toMatchObject({ rules: ["open-answer-unreadable"] });
+        expect(JSON.stringify(refused.body)).not.toContain(undeclared);
+        expect(JSON.stringify(error.mock.calls)).not.toContain(undeclared);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a package engine's cautions are read only from the session the test opened, never from a borrowed handle", async () => {
+    const borrowed = createMockProvider();
+    const read = mock(() => [{ message: "a fact the editor's own session learned" }]);
+    (borrowed as DatabaseProvider & { connectWarnings?: () => unknown[] }).connectWarnings = read;
+    lent = borrowed;
+    hooks = naming([{ id: "empty-map" }]);
+
+    const { status, body } = await routeAnswer({ type: "acmetestborrowing", host: "db.local" });
+
+    expect([status, body.success, body.message]).toEqual([200, true, "Connection successful"]);
+    expect("warnings" in body).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+    expect(seen).toEqual([]);
+    expect(factoryCalls).toEqual(["findOpenSingleWriterProvider"]);
+
+    // Nothing lent: the test opens its own session and shows the cautions its open named.
+    lent = null;
+    factoryCalls.length = 0;
+    const opened = await routeAnswer({ type: "acmetestborrowing", host: "db.local" });
+    expect(opened.body.warnings).toEqual([{ message: "No register map is declared." }]);
+    expect(seen).toEqual(["open", "health", "close"]);
+  });
+
+  test("a package engine that declares no caution is answered as before, whatever its open answers", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      hooks = naming([{ id: "empty-map" }]);
+      const { status, body } = await routeAnswer(VALID);
+      expect(status).toBe(200);
+      expect(Object.keys(body).sort()).toEqual(["latency", "message", "success"]);
+      expect([body.success, body.message]).toEqual([true, "Connection successful"]);
+      expect(refusedLines(error)).toEqual([]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a package engine's caution passes core's scrub of the connection", async () => {
+    hooks = naming([{ id: "leaky" }, { id: "empty-map" }]);
+    const withheld = await routeAnswer({ ...CAUTIONED, password: declaredSecret });
+    expect(withheld.body.warnings).toEqual([
+      { message: PROVIDER_TEXT_WITHHELD },
+      { message: "No register map is declared." },
+    ]);
+    expect(JSON.stringify(withheld.body)).not.toContain(declaredSecret);
+
+    // The same sentence on a connection whose credential it does not hold is shown as declared.
+    const shown = await routeAnswer({ ...CAUTIONED, password: randomUUID() });
+    expect(shown.body.warnings).toEqual([
+      { message: `The server named ${declaredSecret} in its greeting.` },
+      { message: "No register map is declared." },
+    ]);
   });
 });

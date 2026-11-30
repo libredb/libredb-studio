@@ -819,6 +819,37 @@ describe("one engine record for every engine", () => {
     for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
   });
 
+  test("a package engine offers Test Connection's cautions exactly where its declaration states one", () => {
+    const cautions = [{ id: "quiet-plant", sentence: "The plant was quiet." }];
+    const stating = (engine: EditableEngine) => {
+      engine.cautions = cautions as unknown as Record<string, unknown>;
+    };
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-caution", admittedManifest("acmecaution", stating)),
+          admittedFor("acme-caution-two", admittedManifest("acmecautiontwo", stating)),
+          admittedFor("acme-plain", admittedManifest("acmeplain")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const offered = (id: string) => servedRecord(id).offers.testCautions;
+    expect(["acmecaution", "acmecautiontwo", "acmeplain"].map(offered)).toEqual([true, true, false]);
+    // The member is the only offer the declaration changes, and engines with the same facets share one offers object.
+    expect({ ...servedRecord("acmecaution").offers, testCautions: false }).toEqual(servedRecord("acmeplain").offers);
+    expect(servedRecord("acmecaution").offers).toBe(servedRecord("acmecautiontwo").offers);
+    expect(Object.isFrozen(servedRecord("acmecaution").offers)).toBe(true);
+    // The declared session holds the declaration's cautions, which the host core reads an open's against.
+    const session = servedRecord("acmecaution").source.package?.session;
+    expect(session?.cautions).toEqual(cautions);
+    expect(session?.cautions).toBe(servedRecord("acmecaution").source.package?.manifest.engines[0]?.cautions);
+    expect("cautions" in (servedRecord("acmeplain").source.package?.session ?? {})).toBe(false);
+    // Every legacy record offers them, as before: they are its provider's connectWarnings and test-only probes.
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, offered(id)]).toEqual([id, true]);
+  });
+
   test("a package engine offers the editor statement exactly where its execute serves the editor's session", () => {
     /** A package of the engine `id` whose execute honours `honours` and states `sessions` where one is given, admitted. */
     const packageOf = (name: string, id: string, honours: readonly string[], sessions?: readonly string[]) => {

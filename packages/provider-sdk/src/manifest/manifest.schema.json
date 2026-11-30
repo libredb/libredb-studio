@@ -290,7 +290,7 @@
       "pattern": "^[a-z][a-z0-9]{0,31}$"
     },
     "engineDeclaration": {
-      "description": "One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, and the presentation, presentation, among them, is left out where the engine has none.",
+      "description": "One engine the package serves. Every fact is required, written as null, false or an empty list where the engine has none, so no fact is left out by omission; only the object model, objects, is left out, by an engine whose package does not offer objects.tree and whose maintenance specs and catalog capture name no object kind, and a member added after M-8's amendment (docs/providers/CONTRACT.md), the grant, grants, the presentation, presentation, and the cautions, cautions, among them, is left out where the engine has none.",
       "type": "object",
       "properties": {
         "id": {
@@ -348,6 +348,15 @@
         },
         "presentation": {
           "$ref": "#/$defs/presentation"
+        },
+        "cautions": {
+          "description": "The cautions Test Connection may show beside a successful open of the engine (docs/providers/CONTRACT.md, clause M-93), each a sentence in the package's own words that its open names by id: one to 16, absent where the engine has none.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/caution"
+          }
         }
       },
       "required": [
@@ -367,6 +376,56 @@
         "mcp",
         "safeguards"
       ],
+      "additionalProperties": false
+    },
+    "caution": {
+      "description": "One caution an engine declares (docs/providers/CONTRACT.md, clause M-93): id, the name its open answers it by, unique within the engine; sentence, the caution in the package's own words, with a slot {name} for each value it declares and no other brace; sentenceOne, the sentence Studio shows instead where the caution's one value is a count of exactly one, holding that value's slot, stated only for a caution whose values are exactly one count; values, the named values an open answers with the caution, each with a slot in sentence.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        },
+        "sentence": {
+          "$ref": "#/$defs/cautionSentence"
+        },
+        "sentenceOne": {
+          "$ref": "#/$defs/cautionSentence"
+        },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/cautionValue"
+          }
+        }
+      },
+      "required": ["id", "sentence"],
+      "additionalProperties": false
+    },
+    "cautionSentence": {
+      "description": "A caution's words as Studio shows them: up to 600 UTF-16 code units, a brace only in a slot {name}, a value's name, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "pattern": "^(?:[^{}\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]|\\{[a-z][a-z0-9]{0,31}\\})*$"
+    },
+    "cautionValue": {
+      "description": "A value a caution's open answers: name, the slot it fills; kind, count, an integer from 0 to 2147483647 (2^31 - 1) that Studio writes in decimal digits with no grouping.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[a-z][a-z0-9]*$"
+        },
+        "kind": {
+          "const": "count"
+        }
+      },
+      "required": ["name", "kind"],
       "additionalProperties": false
     },
     "engineGrant": {

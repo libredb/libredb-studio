@@ -277,6 +277,7 @@ describe("POST /api/db/test-connection", () => {
       testConnectionWarnings?: () => Promise<QueryWarning[]>;
     };
     const lending = borrowedProvider as typeof borrowedProvider & {
+      connectWarnings?: () => QueryWarning[];
       testConnectionWarnings?: () => Promise<QueryWarning[]>;
     };
     const CHECKS_DID_NOT_FINISH =
@@ -301,6 +302,7 @@ describe("POST /api/db/test-connection", () => {
       logged.mockRestore();
       delete probing.connectWarnings;
       delete probing.testConnectionWarnings;
+      delete lending.connectWarnings;
       delete lending.testConnectionWarnings;
     });
 
@@ -484,6 +486,27 @@ describe("POST /api/db/test-connection", () => {
 
       expect(data.success).toBe(true);
       expect(probe).not.toHaveBeenCalled();
+      expect("warnings" in data).toBe(false);
+    });
+
+    test("connectWarnings() is never read on a borrowed provider", async () => {
+      // A borrowed handle's connect was the editor's, not this test's, so what it learned is not a caution about the
+      // connection under test (docs/providers/CONTRACT.md, clause C-120).
+      mockFindOpenSingleWriterProvider.mockImplementation(() => borrowedProvider);
+      const read = mock(() => [connectCaution]);
+      lending.connectWarnings = read;
+
+      const data = await parseResponseJSON<{ success: boolean; warnings?: unknown[] }>(
+        await POST(
+          createMockRequest("/api/db/test-connection", {
+            method: "POST",
+            body: { ...validConnection, type: "libredb", database: "/data/sample.libredb" },
+          }) as never,
+        ),
+      );
+
+      expect(data.success).toBe(true);
+      expect(read).not.toHaveBeenCalled();
       expect("warnings" in data).toBe(false);
     });
 

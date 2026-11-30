@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 11,
+    "parity.openGaps": 10,
     "coreSource.filesWithEngineInPath": 73,
     "contract.singleConsumerMembers": 27,
     "legacyForks.offersLegacyProvider": 17,
@@ -84,7 +84,6 @@
       "sparkplug/icon",
       "sparkplug/labels",
       "sparkplug/libraryStatements",
-      "sparkplug/testCautions",
       "sparkplug/treeClickRequest",
       "sparkplug/vscodeIcon"
     ],
@@ -100,7 +99,8 @@
       "mqtt/showcase",
       "mqtt/vscodeIcon",
       "sparkplug/docLinks",
-      "sparkplug/showcase"
+      "sparkplug/showcase",
+      "sparkplug/testCautions"
     ],
     "coreSource.filesWithEngineInPathList": [
       "scripts/generate-etcd-descriptor.mjs",

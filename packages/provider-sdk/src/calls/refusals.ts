@@ -1,6 +1,6 @@
 /**
  * What the host refuses of a call or of its answer (docs/providers/CONTRACT.md, clauses C-9, C-10, C-15, C-17, C-27,
- * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, M-62 and M-89).
+ * C-57, C-62, C-67, C-71, C-78, C-112, C-115, C-117, C-120, M-62 and M-89).
  *
  * One vocabulary for every such refusal, each naming its rule and a JSON Pointer rooted at the thing it names, stated
  * beside each rule. No refusal and no sentence carries a value of a request, a refinement or a row: a sentence names
@@ -179,6 +179,15 @@ export const CALL_REFUSAL_RULES = Object.freeze([
    * answer.
    */
   "key-scan-answer-unreadable",
+  /**
+   * An open answer's `cautions` the host reads that are not the cautions the engine's declaration states (clause C-120):
+   * no own data list, or one longer than the declared cautions (the pointer `/cautions`); an item that is a hole, an
+   * accessor or no plain record, a key other than `id` and `values` (`name` the key), an `id` that is missing, an
+   * accessor, no text, no declared caution's or one an earlier item named; `values` where the caution declares none,
+   * or missing or no plain record where it declares some, a key it does not declare (`name` the key), or a declared
+   * value that is missing, an accessor or not an integer from 0 to 2^31 - 1; the pointer is into the open answer.
+   */
+  "open-answer-unreadable",
 ] as const);
 
 export type CallRefusalRule = (typeof CALL_REFUSAL_RULES)[number];
@@ -343,6 +352,10 @@ export function callRefusalSentence(refusal: CallRefusal): string {
         at,
         refusal.name === undefined ? undefined : name,
       );
+    case "open-answer-unreadable":
+      return refusal.name === undefined
+        ? `The open answer value at ${at} is missing, an accessor, or not a caution or a value the engine's declaration states there, so Test Connection shows that its checks did not finish.`
+        : `The open answer has the key ${name} at ${at}, which the engine's declaration does not state there, so Test Connection shows that its checks did not finish.`;
   }
 }
 

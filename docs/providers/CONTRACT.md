@@ -498,6 +498,11 @@ A new connection names no engine until the person chooses one.
 An engine may state `presentation`: its labels as bounded text, its icon as shapes of the closed form the schema defines, and its colour as one of Studio's identity tokens.
 An absent member, or an absent part of it, reads as Studio's neutral icon, neutral colour and default labels.
 
+### M-93 (normative): An engine may state its cautions
+
+An engine may state `cautions`: each a sentence in its own words with named count values.
+Studio shows only a declared sentence, with the values an open answered, and only to the person who tested the connection.
+
 ## Values
 
 A value crosses a JSON boundary, between a provider and the host or between two of the host's own hops, in one form: the value codec of `@libredb/provider-sdk/values`.
@@ -1268,7 +1273,7 @@ The host core's execute, cancel, end of a scope, transaction, tree, source, key 
 
 ### C-112 (normative): The client receives no words a package wrote unless a register row grants them
 
-Where no register row grants an engine its own words (M-84), a package's error, from its open, its health read, its execute, its transaction calls, its cancel, its tree read, its source read, its key scan, a monitoring panel or pool statistics read, or a maintenance run or preview, reaches the client only as Studio's sentence naming its code, its warnings only as Studio's sentence naming their count, and the sentences of its tree, source, key scan page, monitoring panel, maintenance run and maintenance preview answers only as Studio's sentence.
+Where no register row grants an engine its own words (M-84), a package's error, from its open, its health read, its execute, its transaction calls, its cancel, its tree read, its source read, its key scan, a monitoring panel or pool statistics read, or a maintenance run or preview, reaches the client only as Studio's sentence naming its code, its warnings only as Studio's sentence naming their count, and the sentences of its tree, source, key scan page, monitoring panel, maintenance run and maintenance preview answers only as Studio's sentence, while a caution sentence its declaration states is declared data, not a package's words (C-120).
 The package's own words then go only to the server's log, each error, warning and sentence logged once through core's scrub of the connection, and a refusal of what the package answered is the package's defect on every grant, logged naming the rule and the pointer and answered naming the rule, with the pointer only where a row grants the package's words and then through core's scrub: a malformed batch or row, a refinement its open answered that the host refuses, an execute answer member that `checkExecuteAnswer` refuses as `execute-answer-unreadable` (its result list, its first result's columns or row count, its execution time, its warning list or a warning, each list at most its member's `ANSWER_LIST_MAX` long and read up to its first hole), a read-only execute answer outside its declaration's `metadataOnly` (M-62) as `metadata-only-answer-unreadable`, a tree answer that `checkTreeAnswer` refuses as `tree-answer-unreadable`, a source answer that `checkSourceAnswer` refuses as `source-answer-unreadable`, a key scan page that `checkKeyScanAnswer` refuses as `key-scan-answer-unreadable`, a transaction answer, or the session state a statement sent inside a transaction answered, that `checkTransactionAnswer` or `checkTransactionStatement` refuses as `transaction-answer-unreadable`, or a monitoring panel, pool statistics, health, maintenance run, maintenance preview, cancel or end of scope answer that its SDK check refuses (`panel-answer-unreadable`, `pool-stats-answer-unreadable`, `health-answer-unreadable`, `maintenance-run-answer-unreadable`, `maintenance-preview-answer-unreadable`, `cancel-answer-unreadable`, `end-scope-answer-unreadable`).
 A package's open that fails is answered not-sent, as the error of the kind it raised (E-9) or else as a connection error, in Studio's sentence naming its code where no row grants its words and in its own words through core's scrub where one does.
 
@@ -1306,6 +1311,11 @@ That session opens beside the editor's on a connection of either session capacit
 
 Studio draws a declared icon itself, from its shapes, inside its own frame and with its own stroke; it never renders text a package wrote as markup.
 It serves an engine's declared labels wherever it serves a legacy engine's: the connection's declarations, the VS Code backend and the agent's inventory noun.
+
+### C-120 (normative): Test Connection shows the cautions an open names
+
+Test Connection offers an engine's cautions exactly where its declaration states one, read from the open of a session the test opened, never a borrowed one, in the order the open named them.
+An open answer that names an undeclared caution, or a value its declaration does not state, is the package's defect, logged naming the rule, and Test Connection shows Studio's caution that a check did not finish in its place.
 
 ## Not yet in this contract
 

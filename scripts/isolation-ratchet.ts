@@ -668,6 +668,24 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     reason:
       "each legacy provider's getCapabilities() states a key scan: EtcdProvider's ETCD_KEY_SCAN, FirestoreProvider's FIRESTORE_KEY_SCAN, NetconfProvider's NETCONF_KEY_SCAN, OpcuaProvider's OPCUA_CAPABILITIES.keyScan (OPCUA_KEY_SCAN), OxiaProvider's OXIA_KEY_SCAN, RedisProvider's inline keyScan and S3Provider's S3_KEY_SCAN",
   },
+  {
+    member: "engines[].cautions",
+    engines: ["modbus", "rabbitmq"],
+    reason:
+      "each legacy provider's connectWarnings() states a fixed caution sentence, which this member carries when it moves: ModbusProvider's empty register map caution and RabbitMQProvider's AMQP_PORT_EMPTY_CAUTION",
+  },
+  {
+    member: "engines[].cautions[].values",
+    engines: ["kubernetes"],
+    reason:
+      "KubernetesProvider's connectWarnings() states the count of discovery entries left out (connect-warnings.ts), a caution with one count value",
+  },
+  {
+    member: "engines[].cautions[].sentenceOne",
+    engines: ["kubernetes"],
+    reason:
+      "KubernetesProvider's connectWarnings() words its count of discovery entries left out apart for exactly one (entry, it is) and for any other count (entries, they are), which a one-count sentence states",
+  },
 ];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */

@@ -20,7 +20,7 @@
  * for Test Connection's one open (`openEngineOnce`), and inside `connectPhase` for the editor's cached open that
  * connects (`getOrCreateEditorSession`), which mark its errors not-sent.
  */
-import type { EnvReader, SocketEgress } from "@libredb/provider-sdk/calls";
+import type { EnvReader, OpenCautionsCheck, SocketEgress } from "@libredb/provider-sdk/calls";
 import { errorCode, errorKind } from "@/lib/db/error-record";
 import { assertOpenable, type OpenPurpose } from "@/lib/db/open-check";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
@@ -54,7 +54,7 @@ export interface EngineOpen {
 
 /**
  * An opened session of a package's engine, the package's declared environment and the socket egress service its calls
- * are given, and the engine user its open answered.
+ * are given, and the engine user and the cautions its open answered.
  */
 export interface OpenedPackageSession {
   readonly session: ContractSession;
@@ -66,6 +66,12 @@ export interface OpenedPackageSession {
    * (docs/providers/CONTRACT.md, clause C-67); absent where the open answered none. The maintenance audit names it.
    */
   readonly engineUser?: string;
+  /**
+   * The cautions the package's open answered, checked against the engine's declared ones at open (docs/providers/
+   * CONTRACT.md, clause C-120): named, or the refusals; absent where the open answered none. Only Test Connection reads
+   * them.
+   */
+  readonly cautions?: OpenCautionsCheck;
 }
 
 /** What `openEngine` answers: a legacy provider, not connected, or a package's connected session. */
@@ -114,6 +120,7 @@ async function openPackageEngine(
     env,
     socketEgress: ctx.socketEgress,
     ...(record.engineUser !== undefined && { engineUser: record.engineUser }),
+    ...(record.cautions !== undefined && { cautions: record.cautions }),
   };
 }
 
@@ -172,7 +179,7 @@ export function openedProvider(opened: OpenedEngine): DatabaseProvider {
 
 /**
  * The package's session `opened` holds, with its declared environment, its socket egress service and the engine user
- * its open answered.
+ * and the cautions its open answered.
  *
  * @throws {Error} A host defect, when `opened` is a legacy provider: a caller that reads a package's session of it.
  */
@@ -187,5 +194,6 @@ export function openedSession(opened: OpenedEngine): OpenedPackageSession {
     env: opened.env,
     socketEgress: opened.socketEgress,
     ...(opened.engineUser !== undefined && { engineUser: opened.engineUser }),
+    ...(opened.cautions !== undefined && { cautions: opened.cautions }),
   };
 }

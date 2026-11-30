@@ -316,11 +316,14 @@
       "openedBy": "#2783",
       "foundIn": null,
       "legacy": "SparkplugProvider.connectWarnings in src/lib/db/providers/industrial/sparkplug/index.ts@b588b3b17: the quiet-plant caution when the broker sent nothing for 3 seconds.",
-      "now": "A package engine's record offers no testCautions, so Test Connection answers Connection successful with no caution.",
+      "now": "The package declares the quiet-plant caution in the legacy words with a seconds count, its editor open names it where its read saw no message, and Test Connection shows it beside Connection successful.",
       "closingItem": "m9-05 (#2780)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2780",
+      "heldBy": {
+        "file": "packages/provider-sparkplug/tests/unit/cautions.test.ts",
+        "test": "a window that saw no message answers the quiet-plant caution with its seconds, in the legacy words"
+      }
     },
     {
       "id": "sparkplug/treeClickRequest",

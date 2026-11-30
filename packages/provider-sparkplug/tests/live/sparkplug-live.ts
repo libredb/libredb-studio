@@ -12,7 +12,9 @@
  * unnameable, a stored certificate that says its value may be stale, an empty Group against a named one; the tree's
  * groups and edge nodes; the four requests this version refuses, refused by name; the served engine against the
  * manifest; the broker's digest against the one the fixture pins; and a port with nothing on it answered as a
- * connection failure, not an empty read. The package writes nothing to a broker, so nothing is left to restore.
+ * connection failure, not an empty read. A thirteenth, the quiet-plant caution: Test Connection on a group no edge node
+ * publishes under answers success with the legacy provider's caution, and on the publishing group none. The package
+ * writes nothing to a broker, so nothing is left to restore.
  *
  * Studio's routes are a black box here: what each answers is written in ./live-support.ts.
  *
@@ -90,6 +92,16 @@ const notices = (page: Page): string =>
   (page.warnings ?? []).map((one) => (typeof one === "string" ? one : (one.message ?? ""))).join(" ");
 const valueOf = (rows: Row[], metric: string, device: string | null = null): unknown =>
   rows.find((row) => row.metric === metric && (row.device ?? null) === device)?.value;
+
+/** The legacy provider's quiet-plant caution for a window of `seconds`, its template as it stood at b588b3b17. */
+function legacyQuietPlant(seconds: number): string {
+  return (
+    `The broker accepted the connection and sent nothing for ${seconds} ${seconds === 1 ? "second" : "seconds"}: ` +
+    "no birth certificate and no data message arrived on the subscribed filters. An edge node republishes its " +
+    "birth on every reconnect and on every rebirth request, so a window this quiet is either an idle plant or " +
+    "a group that no edge node publishes under."
+  );
+}
 
 function same(got: unknown, want: unknown, what: string): void {
   must(got === want, `${what}: expected ${JSON.stringify(want)}, read ${JSON.stringify(got)}`);
@@ -248,6 +260,33 @@ async function main(): Promise<void> {
       );
       return `${failure.status} ${failure.kind ?? ""}`;
     });
+
+    await check(
+      "13. a group no edge node publishes under answers success with the quiet-plant caution, and the publishing group none",
+      async () => {
+        interface Tested {
+          readonly success: boolean;
+          readonly message: string;
+          readonly warnings?: readonly { readonly message: string }[];
+        }
+        const test = async (group: string): Promise<Tested> =>
+          answered<Tested>(
+            "POST /api/db/test-connection",
+            await studio.post("/api/db/test-connection", { connection: connection(group) }),
+          );
+        const quiet = await test("NobodyPublishesHere");
+        must(quiet.success && quiet.message === "Connection successful", `the quiet group answered ${quiet.message}`);
+        must(quiet.warnings?.length === 1, `the quiet group answered ${quiet.warnings?.length ?? 0} cautions, not one`);
+        const caution = quiet.warnings[0]?.message ?? "";
+        const seconds = /sent nothing for (\d+) seconds?:/.exec(caution)?.[1];
+        must(seconds !== undefined, `the caution names no window: ${caution}`);
+        same(caution, legacyQuietPlant(Number(seconds)), "the quiet-plant caution");
+        const busy = await test("SekoyaPlant");
+        must(busy.success && busy.message === "Connection successful", `the publishing group answered ${busy.message}`);
+        must(busy.warnings === undefined, `the publishing group answered cautions: ${JSON.stringify(busy.warnings)}`);
+        return `${seconds} seconds of silence, and none on the publishing group`;
+      },
+    );
   } finally {
     for (const group of ["", "AnkaraPlant"]) {
       // oxlint-disable-next-line no-await-in-loop -- each connection is closed in turn
