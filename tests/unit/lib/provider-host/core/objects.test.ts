@@ -430,6 +430,78 @@ describe("treeCall", () => {
     expect(late).toEqual([]);
   });
 
+  test("on a session that withholds its inventory, a tree answer that lists a container or an object, or counts one, is refused as tree-answer-unreadable at its first entry, and an empty answer is answered", async () => {
+    const { ports, late } = portsOf();
+    const container = [marker()];
+    const detail = (name: string) => ({ path: [...container, name], columns: [], indexes: [], foreignKeys: [] });
+    // Each answer is well formed: only the session's withholding refuses it, and never by a value it holds.
+    const listing: [TreeRequest, TreeAnswer, string][] = [
+      [
+        { action: "containers" },
+        {
+          containers: [
+            { path: [marker()], name: marker(), level: 0 },
+            { path: [marker()], name: marker(), level: 0 },
+          ],
+        },
+        "/containers/0",
+      ],
+      [
+        { action: "list", container, kind: "table" },
+        { objects: [{ path: [...container, marker()], name: marker(), kind: "table" }] },
+        "/objects/0",
+      ],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 2 } } }, "/counts/view"],
+      [
+        { action: "describeMany", container, kind: "table", limit: 5 },
+        { details: [detail(marker()), detail(marker())] },
+        "/details/0",
+      ],
+    ];
+    const empty: [TreeRequest, TreeAnswer][] = [
+      [{ action: "containers" }, { containers: [] }],
+      [{ action: "containers", parent: container }, { containers: [] }],
+      [{ action: "list", container, kind: "table" }, { objects: [] }],
+      [{ action: "count", container }, { counts: { table: { count: 0 }, view: { count: 0 } } }],
+      [{ action: "describeMany", container, kind: "table", limit: 5 }, { details: [] }],
+    ];
+    const withholding = (answer: TreeAnswer) => {
+      const fx = sessionOf(async () => answer);
+      const session: ObjectsSession = {
+        ...fx.session,
+        objectModel: { ...modelOf(), agentWalkScope: { mode: "none", alsoWalk: [], whenNoDefault: null } },
+        withholdsInventory: true,
+      };
+      return { ...fx, session };
+    };
+
+    for (const [request, answer, pointer] of listing) {
+      const fx = withholding(answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each record is its own call's.
+      const record = await treeCall(fx.session, request, contextOf(), ports);
+      expect(record, request.action).toEqual({
+        kind: "refused",
+        called: true,
+        refusals: [{ rule: "tree-answer-unreadable", pointer }],
+      });
+      expect(fx.reads).toHaveLength(1);
+      for (const part of JSON.stringify(answer).match(/[0-9a-f-]{36}/g) ?? []) {
+        expect(JSON.stringify(record)).not.toContain(part);
+      }
+      // Every other session answers the same answer by reference.
+      const other = sessionOf(async () => answer);
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      expect(await treeCall(other.session, request, contextOf(), ports)).toEqual({ kind: "answered", answer });
+    }
+    for (const [request, answer] of empty) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time.
+      const record = await treeCall(withholding(answer).session, request, contextOf(), ports);
+      if (record.kind !== "answered") throw new Error(`An answer was expected, not ${record.kind}.`);
+      expect(record.answer).toBe(answer);
+    }
+    expect(late).toEqual([]);
+  });
+
   test("a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference", async () => {
     const { ports } = portsOf();
     const objects = [{ path: ["app", marker()], name: marker(), kind: "table" }];

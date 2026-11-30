@@ -29,7 +29,9 @@
  *    `readOnly` and `sendsStatements` (clause C-78). A session that offers `objects.tree`, `objects.source` or
  *    `objects.keyScan` states the object model the engine's admitted declaration states, by reference, which the host
  *    core holds every tree, source and key scan call to (clauses M-89, C-115 and C-117); one that offers none of them
- *    states none, since nothing reads it. A read-only
+ *    states none, since nothing reads it. A session opened under a `readOnly` policy that offers `objects.tree`, on an
+ *    engine whose object model states an agent walk scope of `none`, withholds its inventory (`withholdsInventory`),
+ *    and the host core refuses a tree answer of it that lists or counts an entry (clause C-62). A read-only
  *    statement session states the metadata-only operations the declaration states, by reference, which the host core
  *    holds every read-only execute answer to (clause M-62); any other session, and one whose declaration states none,
  *    states none.
@@ -224,7 +226,8 @@ function narrowed(
  * exactly when `calls` offers it, each calling the package's function as a method of the object that holds it, and
  * `objectModel`, the declaration's, where the declaration states one and `calls` offers `objects.tree`,
  * `objects.source` or `objects.keyScan`, and `metadataOnly`, the declaration's, where it states some and the session is a read-only
- * statement session.
+ * statement session, and `withholdsInventory` where `readOnly`, the open's policy, is true, `calls` offers
+ * `objects.tree` and the model states an agent walk scope of `none`.
  */
 function bindSession(
   impl: ProviderImpl<unknown>,
@@ -235,6 +238,7 @@ function bindSession(
   objectModel: ObjectModel | undefined,
   metadataOnly: readonly MetadataOnlyOperation[] | undefined,
   readOnlyStatements: boolean,
+  readOnly: boolean,
 ): ContractSession {
   const { console: consoleImpl, objects, maintenance: maintenanceImpl, monitoring } = impl;
   const offered = (refusals: readonly CallRefusal[]) => refusals.length === 0;
@@ -259,6 +263,9 @@ function bindSession(
     ...(offered(checkObjectsFacet(calls, "tree")) && {
       tree: (request, ctx) => objects?.tree?.(handle, request, ctx),
     }),
+    ...(readOnly &&
+      offered(checkObjectsFacet(calls, "tree")) &&
+      objectModel?.agentWalkScope?.mode === "none" && { withholdsInventory: true as const }),
     ...(offered(checkObjectsFacet(calls, "source")) && {
       source: (request, ctx) => objects?.source?.(handle, request, ctx),
     }),
@@ -376,6 +383,7 @@ export async function openContractSession(
     declared.objectModel,
     declared.metadataOnly,
     ctx.policy.readOnly && ctx.policy.sendsStatements,
+    ctx.policy.readOnly,
   );
   return {
     kind: "opened",
