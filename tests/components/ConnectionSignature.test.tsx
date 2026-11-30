@@ -1,10 +1,20 @@
 import "../setup-dom";
 import React from "react";
-import { ConnectionSignature, SIGNATURE_URIS } from "@/components/login/connection-signature";
+import { ConnectionSignature, signatureUris } from "@/components/login/connection-signature";
+import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
 import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
+import { getDBConfig } from "@/lib/db-ui-config";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+
+/** The showcase the login page's server component hands the form: the published catalog's, packages included. */
+installServerCatalog(publishedServerCatalog());
+const SHOWCASE = loginCatalogFacts().showcase;
+forgetServerCatalog();
+const SIGNATURE_URIS = signatureUris(SHOWCASE);
 
 /** The real `matchMedia` happy-dom installed, kept so the stub below can be handed back. */
 const realMatchMedia = window.matchMedia;
@@ -72,13 +82,36 @@ describe("ConnectionSignature", () => {
     Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: realMatchMedia });
   });
 
+  test("the signature cycles the showcase engines that state a scheme, each with its catalog form's default port", () => {
+    // The engines in the showcase's order that state a scheme, each URI as the bundled tables wrote it before the
+    // showcase was composed from the served records: the scheme and the default port of each bundled engine.
+    const bundled = SHOWCASE.filter(
+      ({ id }) => ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES] !== undefined,
+    );
+    expect(bundled.length).toBeGreaterThan(0);
+    expect(SIGNATURE_URIS).toEqual(
+      bundled.map(({ id }) => ({
+        type: id,
+        scheme: `${ENGINE_URI_SCHEMES[id as keyof typeof ENGINE_URI_SCHEMES]}://`,
+        rest: `user@db.internal:${getDBConfig(id as Parameters<typeof getDBConfig>[0]).defaultPort}/app`,
+      })),
+    );
+    // A planted entry that states a scheme joins the rotation in its place, its port read from its own entry.
+    const planted = { ...SHOWCASE[0], id: "acmesig", scheme: "acmesig", port: 7001 };
+    expect(signatureUris([planted, ...SHOWCASE])[0]).toEqual({
+      type: "acmesig",
+      scheme: "acmesig://",
+      rest: "user@db.internal:7001/app",
+    });
+  });
+
   test("shows only schemes parseConnectionString accepts, one per engine that has one", () => {
     // The line is the evidence behind the engine count on the login hero, so it may only
     // show URIs the product honours. SQLite is a file, LibreDB is embedded and Druid is
     // plain HTTP - a scheme invented for any of them would be a claim the parser rejects.
     expect(SIGNATURE_URIS.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
     for (const uri of SIGNATURE_URIS) {
-      expect(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
+      expect<string | undefined>(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
     }
   });
 
@@ -86,7 +119,7 @@ describe("ConnectionSignature", () => {
     // The visible line rewrites itself, so it is aria-hidden; the static list is what a
     // screen reader gets, and it has to carry the whole set rather than the current frame.
     stubReducedMotion(true);
-    const { container, getByTestId } = render(<ConnectionSignature />);
+    const { container, getByTestId } = render(<ConnectionSignature showcase={SHOWCASE} />);
 
     expect(getByTestId("connection-signature").getAttribute("aria-hidden")).toBe("true");
     const announced = Array.from(container.querySelectorAll("ul.sr-only li")).map((li) => li.textContent);
@@ -110,13 +143,13 @@ describe("ConnectionSignature", () => {
     const cycle = captureIntervals();
     try {
       stubReducedMotion(true);
-      const reduced = render(<ConnectionSignature />);
+      const reduced = render(<ConnectionSignature showcase={SHOWCASE} />);
       expect(reduced.getByTestId("connection-signature").textContent).toContain(SIGNATURE_URIS[0].scheme);
       expect(cycle.scheduled).toHaveLength(0);
       cleanup();
 
       stubReducedMotion(false);
-      const moving = render(<ConnectionSignature />);
+      const moving = render(<ConnectionSignature showcase={SHOWCASE} />);
       expect(cycle.scheduled).toHaveLength(1);
       act(() => {
         cycle.scheduled[0].handler();
@@ -143,7 +176,7 @@ describe("ConnectionSignature", () => {
      * another and `toContain` would then answer for the wrong frame.
      */
     stubReducedMotion(false);
-    const { getByTestId } = render(<ConnectionSignature />);
+    const { getByTestId } = render(<ConnectionSignature showcase={SHOWCASE} />);
     const uriText = (uri: (typeof SIGNATURE_URIS)[number]) => `${uri.scheme}${uri.rest}`;
     expect(getByTestId("connection-signature").textContent).toBe(uriText(SIGNATURE_URIS[0]));
 

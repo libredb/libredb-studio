@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement, type SVGAttributes } from "react";
@@ -7,6 +7,7 @@ import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import { writeEngineIcons, writeShippedEngineIcons } from "../../../scripts/engine-icons";
 import { EngineIcons, readEngineIndex } from "../../../src/host/tree/icons";
+import { writePlantedPackages } from "../../fakes/planted-package";
 import { Uri } from "../../fakes/vscode";
 
 /** A logo drawn the way src/components/icons/db-icons.tsx draws them: currentColor strokes and fills. */
@@ -21,6 +22,20 @@ function Mark(props: SVGAttributes<SVGSVGElement>) {
 function freshDir(): string {
   return mkdtempSync(join(tmpdir(), "engine-icons-"));
 }
+
+/** An extension root whose dist/providers holds `packages`, as the build's bundled providers step writes it. */
+function extensionRootWith(packages: Parameters<typeof writePlantedPackages>[1]): string {
+  const root = freshDir();
+  const providers = join(root, "dist", "providers");
+  mkdirSync(providers, { recursive: true });
+  writePlantedPackages(providers, packages);
+  return root;
+}
+
+/** A declared mark: a circle and a path, the circle filled in the mark's colour. */
+const DECLARED_ICON = {
+  shapes: [{ circle: { cx: 6, cy: 18, r: 1.5, fill: "currentColor" } }, { path: { d: "M6 9a9 9 0 0 1 9 9" } }],
+};
 
 describe("engine-icons", () => {
   it("writes a light and a dark logo per source with the theme colour, and the label index", () => {
@@ -70,7 +85,7 @@ describe("engine-icons", () => {
   });
 
   it("writes every shipped type's logos and labels into media/engines", () => {
-    const dir = freshDir();
+    const dir = extensionRootWith([]);
     writeShippedEngineIcons(dir);
     const out = join(dir, "media", "engines");
     assert.equal(readdirSync(out).length, 2 * SHIPPED_DATABASE_TYPES.length + 1);
@@ -88,9 +103,68 @@ describe("engine-icons", () => {
   });
 
   it("writes the labels the host reads", () => {
-    const dir = freshDir();
+    const dir = extensionRootWith([]);
     writeShippedEngineIcons(dir);
     const index = readEngineIndex(readFileSync(join(dir, "media", "engines", "index.json"), "utf8"));
     assert.equal(new EngineIcons(Uri.file(dir), index, { current: () => undefined }).label("mongodb"), "MongoDB");
+  });
+
+  it("a bundled package's declared icon is written as its tree logo", () => {
+    const dir = extensionRootWith([
+      {
+        name: "acme-icons-drawn",
+        engine: "acmeiconsdrawn",
+        displayName: "Acme Icons Drawn",
+        commitKeyword: "COMMIT",
+        presentation: { icon: DECLARED_ICON, color: "hue-teal" },
+      },
+      // A package whose engine declares no icon keeps the neutral codicon: no file and no index entry.
+      { name: "acme-icons-bare", engine: "acmeiconsbare", displayName: "Acme Icons Bare", commitKeyword: "COMMIT" },
+    ]);
+    writeShippedEngineIcons(dir);
+    const out = join(dir, "media", "engines");
+    const index = JSON.parse(readFileSync(join(out, "index.json"), "utf8")) as Record<string, { label: string }>;
+    assert.deepEqual(index.acmeiconsdrawn, { label: "Acme Icons Drawn" });
+    assert.equal(Object.hasOwn(index, "acmeiconsbare"), false);
+    assert.equal(existsSync(join(out, "acmeiconsbare.light.svg")), false);
+    assert.equal(Object.keys(index).length, SHIPPED_DATABASE_TYPES.length + 1);
+
+    const light = readFileSync(join(out, "acmeiconsdrawn.light.svg"), "utf8");
+    assert.equal(
+      light,
+      '<svg viewBox="0 0 24 24" fill="none" stroke="#424242" stroke-width="1.5" stroke-linecap="round" ' +
+        'stroke-linejoin="round" width="16" height="16"><circle cx="6" cy="18" r="1.5" fill="#424242"></circle>' +
+        '<path d="M6 9a9 9 0 0 1 9 9"></path></svg>',
+    );
+    const dark = readFileSync(join(out, "acmeiconsdrawn.dark.svg"), "utf8");
+    assert.equal(dark, light.replaceAll("#424242", "#C5C5C5"));
+    const icons = new EngineIcons(Uri.file(dir), readEngineIndex(readFileSync(join(out, "index.json"), "utf8")), {
+      current: () => undefined,
+    });
+    assert.equal(icons.label("acmeiconsdrawn"), "Acme Icons Drawn");
+  });
+
+  it("a bundled providers directory the build did not write, or a manifest the validator refuses, is refused by name", () => {
+    const missing = freshDir();
+    assert.throws(
+      () => writeShippedEngineIcons(missing),
+      /engine-icons: the bundled providers directory .* holds no providers\.lock\.json/,
+    );
+    assert.ok(!existsSync(join(missing, "media", "engines")));
+
+    const refused = extensionRootWith([
+      {
+        name: "acme-icons-refused",
+        engine: "acmeiconsrefused",
+        displayName: "Acme Icons Refused",
+        commitKeyword: "COMMIT",
+        presentation: { icon: { shapes: [{ star: { cx: 1, cy: 1, r: 1 } }] } },
+      },
+    ]);
+    assert.throws(
+      () => writeShippedEngineIcons(refused),
+      /engine-icons: the bundled package acme-icons-refused 1\.0\.0's manifest is refused: .*no-variant/,
+    );
+    assert.ok(!existsSync(join(refused, "media", "engines")));
   });
 });

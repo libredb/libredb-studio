@@ -38,6 +38,8 @@
  * - `source`: the legacy identity (./identity), with no digest and no package;
  * - `relatives`: none, one frozen empty list shared by every legacy record: a bundled engine's relatives are Studio's
  *   rows (`WIRE_COMPATIBLE_ENGINES` in src/lib/db/compatibility.ts) until it moves into its package;
+ * - `presentation`: null: a bundled engine's icon and colour are its `DB_UI_CONFIG` row (src/lib/db-ui-config.ts) and
+ *   its labels its provider's, until it moves into its package;
  * - `offers`: `LEGACY_OFFERS`, every offer a legacy provider makes today, the per-connection declarations among them.
  * The records are kept in one `Map`, typed read-only and keyed in the engine catalog's order, each record and every
  * plain object and array it holds frozen; a compiled pattern and a bound check are Studio's shared objects, held by
@@ -182,6 +184,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
       objectModel: null,
     }),
     relatives: NO_RELATIVES,
+    presentation: null,
     offers: LEGACY_OFFERS,
   });
 }

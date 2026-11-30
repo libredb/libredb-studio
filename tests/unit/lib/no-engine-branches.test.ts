@@ -288,7 +288,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason: DISPLAY_ORDER,
   },
-  { path: "src/lib/db-showcase.ts", declaration: "SHOWCASE_RANK", count: 1, reason: DISPLAY_ORDER },
   {
     path: "src/lib/db-ui-config.ts",
     declaration: "DB_UI_CONFIG",

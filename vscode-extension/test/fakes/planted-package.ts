@@ -43,6 +43,8 @@ export interface PlantedPackage {
    * manifest's execute is the minimal manifest's.
    */
   readonly sessions?: readonly string[];
+  /** The engine's presentation, written as its declaration's `presentation` only where set. */
+  readonly presentation?: Readonly<Record<string, unknown>>;
 }
 
 /** The planted package's version. */
@@ -133,6 +135,8 @@ function manifestOf(pkg: PlantedPackage): Record<string, unknown> {
   for (const panel of Object.keys(panels)) panels[panel] = "not-offered";
   (engine as Record<string, unknown>).objects = OBJECT_MODEL;
   (engine.editor as Record<string, unknown>).commitKeyword = pkg.commitKeyword;
+  if (pkg.presentation !== undefined)
+    (engine as Record<string, unknown>).presentation = structuredClone(pkg.presentation);
   return manifest;
 }
 

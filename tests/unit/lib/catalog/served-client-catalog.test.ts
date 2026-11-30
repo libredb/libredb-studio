@@ -9,6 +9,8 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
@@ -16,6 +18,7 @@ import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
 import type { ClientAgentRail } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { loginShowcaseOf, readShowcaseOrder, SHOWCASE_ORDER_FILE } from "@/lib/catalog/login-showcase";
 import {
   ClientCatalogBootUnfinishedError,
   ClientCatalogOrderError,
@@ -42,11 +45,18 @@ import {
   admittedFor,
   admittedManifest,
   packageRow,
+  plantedPresentation,
+  presenting,
   withDeclaredRelative,
   withEngineRecord,
 } from "../../../helpers/package-catalog";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
+
+/** The showcase order the distribution states. */
+const SHOWCASE_ORDER = readShowcaseOrder(
+  JSON.parse(readFileSync(path.join(import.meta.dir, "..", "..", "..", "..", SHOWCASE_ORDER_FILE), "utf8")),
+);
 
 /** The grants of an engine the browser reads, each Studio's grant from the engine's record. */
 const CLIENT_GRANT_KEYS = [
@@ -103,12 +113,13 @@ describe("served client catalog", () => {
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
-      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id", "relatives"]);
+      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id", "presentation", "relatives"]);
       const rail = engine.id === first ? null : rails.get(engine.id);
       expect(rail).not.toBeUndefined();
       expect(engine.agentRail).toBe(rail as ClientAgentRail | null);
       expect(engine.client).toBe(record.client);
       expect(engine.relatives).toBe(record.relatives);
+      expect(engine.presentation).toBe(record.presentation);
       expect(Object.keys(engine.grants).sort()).toEqual(CLIENT_GRANT_KEYS);
       for (const key of CLIENT_GRANT_KEYS) {
         expect<unknown[]>([engine.id, key, engine.grants[key as keyof typeof engine.grants]]).toEqual([
@@ -280,6 +291,7 @@ describe("served client catalog", () => {
       databaseEngines: EXTERNAL_DATABASE_TYPES.length,
       agentExecutionEngines: legacyRegisterEngines("agentExecution").length,
       wireCompatibleNames: WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
+      showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
     expect(bundled.databaseEngines).toBeGreaterThan(0);
     expect(bundled.agentExecutionEngines).toBeGreaterThan(0);
@@ -295,7 +307,29 @@ describe("served client catalog", () => {
       databaseEngines: bundled.databaseEngines + 1,
       agentExecutionEngines: bundled.agentExecutionEngines + 1,
       wireCompatibleNames: bundled.wireCompatibleNames,
+      showcase: loginShowcaseOf(servedEngines().values(), SHOWCASE_ORDER),
     });
+  });
+
+  test("a package engine's declared presentation is served as declared, and an engine that declares none is served null", () => {
+    const presentation = plantedPresentation();
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-cat-pres", admittedManifest("acmecatpres", presenting(presentation))),
+          admittedFor("acme-cat-bare", admittedManifest("acmecatbare")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    // The body GET /api/engines answers, parsed as the browser parses it.
+    const served = JSON.parse(servedClientCatalog().text) as ReturnType<typeof servedClientCatalog>["catalog"];
+    const presentationOf = (id: string) => served.engines.find((engine) => engine.id === id)?.presentation;
+
+    expect(presentationOf("acmecatpres")).toEqual(presentation);
+    expect(presentationOf("acmecatbare")).toBeNull();
+    for (const id of LEGACY_ENGINE_IDS) expect([id, presentationOf(id)]).toEqual([id, null]);
   });
 
   test("the login facts name the bundled relatives, then each served engine's declared relatives in catalog order", () => {

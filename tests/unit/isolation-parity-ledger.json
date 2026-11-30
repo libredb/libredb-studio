@@ -31,11 +31,14 @@
       "openedBy": "#2737",
       "foundIn": "#2777",
       "legacy": "KafkaProvider.getLabels in src/lib/db/providers/stream/kafka/index.ts@6db7f11c0: Topic, Read Latest 50, Generate Read Request, Search topics..., Analyze Topic, Compact Topic.",
-      "now": "provider-meta answers a package engine with no labels and the VS Code backend's declarationsOf answers labels null, so Studio draws its default words.",
+      "now": "Kafka's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
     },
     {
       "id": "kafka/agentStatementSentence",
@@ -59,11 +62,14 @@
       "openedBy": "#2737",
       "foundIn": "#2777",
       "legacy": "DB_UI_CONFIG.kafka in src/lib/db-ui-config.ts@6db7f11c0: KafkaIcon in text-hue-green.",
-      "now": "enginePresentation draws PACKAGE_ENGINE_ICON (Database) in PACKAGE_ENGINE_COLOR (text-fg-secondary).",
+      "now": "enginePresentation draws the icon Kafka's manifest declares, KafkaIcon's shapes, in text-hue-green.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
     },
     {
       "id": "kafka/vscodeIcon",
@@ -73,11 +79,14 @@
       "openedBy": "#2737",
       "foundIn": "#2777",
       "legacy": "media/engines/kafka.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@6db7f11c0 from DB_UI_CONFIG.kafka.",
-      "now": "EngineIcons.iconPath draws the neutral codicon NEUTRAL_ENGINE_ICON (database), since media/engines/index.json holds no Kafka row.",
+      "now": "The VSIX build writes media/engines/kafka.light.svg and .dark.svg from the icon Kafka's bundled manifest declares.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
     },
     {
       "id": "kafka/showcase",
@@ -87,11 +96,14 @@
       "openedBy": "#2737",
       "foundIn": "#2777",
       "legacy": "SHOWCASE_RANK.kafka, rank 20, in src/lib/db-showcase.ts@6db7f11c0.",
-      "now": "listShowcaseDatabases lists DB_UI_CONFIG's keys only, so Kafka is not on the login page.",
+      "now": "distribution/showcase-order.json lists kafka at its legacy place, 20, and the login showcase lists every served engine in that order.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
     },
     {
       "id": "kafka/libraryStatements",
@@ -132,11 +144,14 @@
       "openedBy": "#2768",
       "foundIn": null,
       "legacy": "MQTT_LABELS in src/lib/db/providers/keyvalue/mqtt/labels.ts@73be42bd4: Topic, Message, Read, Filter topics, and the not-available maintenance texts.",
-      "now": "provider-meta answers a package engine with no labels and the VS Code backend's declarationsOf answers labels null, so Studio draws its default words.",
+      "now": "MQTT's manifest states its legacy labels as presentation.labels, which provider-meta and the VS Code backend's declarationsOf answer.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/api/db/provider-meta.test.ts",
+        "test": "a package engine's declared labels are answered, and none where it declares none"
+      }
     },
     {
       "id": "mqtt/icon",
@@ -146,11 +161,14 @@
       "openedBy": "#2768",
       "foundIn": "#2777",
       "legacy": "DB_UI_CONFIG.mqtt in src/lib/db-ui-config.ts@73be42bd4: MqttIcon in text-hue-pink-alt.",
-      "now": "enginePresentation draws PACKAGE_ENGINE_ICON (Database) in PACKAGE_ENGINE_COLOR (text-fg-secondary).",
+      "now": "enginePresentation draws the icon MQTT's manifest declares, MqttIcon's shapes, in text-hue-pink-alt.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/lib/engine-presentation.test.ts",
+        "test": "a package engine's declared icon and colour are drawn, and an engine that declares none is drawn with the neutral pair"
+      }
     },
     {
       "id": "mqtt/vscodeIcon",
@@ -160,11 +178,14 @@
       "openedBy": "#2768",
       "foundIn": "#2777",
       "legacy": "media/engines/mqtt.light.svg and .dark.svg, rendered by writeEngineIcons in vscode-extension/scripts/engine-icons.tsx@73be42bd4 from DB_UI_CONFIG.mqtt.",
-      "now": "EngineIcons.iconPath draws the neutral codicon NEUTRAL_ENGINE_ICON (database), since media/engines/index.json holds no MQTT row.",
+      "now": "The VSIX build writes media/engines/mqtt.light.svg and .dark.svg from the icon MQTT's bundled manifest declares.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "vscode-extension/test/unit/tree/engine-icons.test.ts",
+        "test": "a bundled package's declared icon is written as its tree logo"
+      }
     },
     {
       "id": "mqtt/showcase",
@@ -174,11 +195,14 @@
       "openedBy": "#2768",
       "foundIn": "#2777",
       "legacy": "SHOWCASE_RANK.mqtt, rank 27, in src/lib/db-showcase.ts@73be42bd4.",
-      "now": "listShowcaseDatabases lists DB_UI_CONFIG's keys only, so MQTT is not on the login page.",
+      "now": "distribution/showcase-order.json lists mqtt at its place, 28, among the 43 shipped engines, and the login showcase lists every served engine in that order.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
     },
     {
       "id": "mqtt/libraryStatements",
@@ -275,11 +299,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "SHOWCASE_RANK.sparkplug, rank 40, in src/lib/db-showcase.ts@b588b3b17.",
-      "now": "listShowcaseDatabases lists DB_UI_CONFIG's keys only, so Sparkplug B is not on the login page.",
+      "now": "distribution/showcase-order.json lists sparkplug at its place, 42, among the 43 shipped engines, and the login showcase lists every served engine in that order.",
       "closingItem": "m9-04 (#2779)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2779",
+      "heldBy": {
+        "file": "tests/unit/login-showcase.test.ts",
+        "test": "the showcase lists every served engine in the distribution's order, a package engine included, and an unlisted one after them by display name"
+      }
     },
     {
       "id": "sparkplug/testCautions",

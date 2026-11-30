@@ -359,7 +359,7 @@ Expanding a connection first reads the current backend's list through `BackendCa
 Otherwise the expand calls `BackendClient.ensureOpen`, which reads the profile and its secrets through `ProfileConnectionSource.read` (asking in a masked box for any secret this machine lacks), sends `connection/open`, and records the answered `ProviderDescription` in `OpenConnections`.
 Secrets typed into a box are stored only after the open succeeds (`SourcedConnection.opened`).
 In the child, `openConnection` opens the editor's session through `getOrCreateEditorSession`, stores the connection in `ConnectionRegistry`, and answers the capabilities and labels plus `supportsQueryCancel`, the editor language and the commit keyword of the engine's record.
-Where the record offers per-connection declarations, a legacy engine's, the capabilities and labels are its provider's; otherwise they are the record's own (`recordCapabilities`) with no labels, as `POST /api/db/provider-meta` answers a package engine.
+Where the record offers per-connection declarations, a legacy engine's, the capabilities and labels are its provider's; otherwise they are the record's own (`recordCapabilities`) with the labels its presentation declares and none where it declares none, as `POST /api/db/provider-meta` answers a package engine.
 
 ```mermaid
 sequenceDiagram

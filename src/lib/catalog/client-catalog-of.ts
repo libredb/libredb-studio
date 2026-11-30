@@ -41,8 +41,8 @@ function clientGrantsOf(record: EngineRecord, gateHoldsGrammar: (id: string) => 
 
 /**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
- * and its grants the browser reads, its agent rail words and its declared relatives by reference, then each
- * unavailable id with its codes.
+ * and its grants the browser reads, its agent rail words, and its declared relatives and presentation by reference,
+ * then each unavailable id with its codes.
  * `gateHoldsGrammar` is the browser's confirmation gate's test of whether Studio's grammar table holds a grammar for an
  * id (`gateHoldsGrammar` in src/lib/sql/dangerous-query.ts), which every caller passes, so the served exempt forms
  * follow the gate's reading. `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of
@@ -64,6 +64,7 @@ export function clientCatalogOf(
             grants: clientGrantsOf(record, gateHoldsGrammar),
             agentRail: agentRailOf(record),
             relatives: record.relatives,
+            presentation: record.presentation,
           }),
       ),
     ),

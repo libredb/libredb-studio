@@ -6,7 +6,8 @@
  *   served engine, legacy or package alike and in the catalog's order, with its id, its client facts as its record
  *   holds them (`EngineRecord.client`, declared data) and the grants the browser reads, each Studio's grant from the
  *   record, the exempt forms only where the browser's gate reads them (`ClientEngineGrants` in ./client-catalog),
- *   and its declared relatives as its record holds them (`EngineRecord.relatives`, declared data);
+ *   and its declared relatives and presentation as its record holds them (`EngineRecord.relatives` and
+ *   `EngineRecord.presentation`, declared data);
  *   then every id only refused packages name, with the codes they were refused with and no package name. Each served
  *   engine granted a statement language declared as data carries its agent rail's words (`ClientAgentRail`), the
  *   reads arm of the language's client facet filled with the per-statement bounds agent mode runs under, and its plan
@@ -26,7 +27,9 @@
  *   whose location is external, the count on which Studio grants agent execution, both read from the served records,
  *   and the wire-compatible products' names: the bundled rows of `WIRE_COMPATIBLE_ENGINES`
  *   (src/lib/db/compatibility.ts), which no record holds, then each served record's declared relatives in catalog
- *   order.
+ *   order; and the showcase, every served engine in the order distribution/showcase-order.json states
+ *   (`loginShowcaseOf` in ./login-showcase), the file imported here so the server's bundle carries it and read once
+ *   when this module loads.
  *
  * Each is composed once per installed catalog, keyed by the Map of served records (`servedEngines`), so a catalog
  * installed later is never answered from an earlier composition and nothing is composed at load. Both read the boot's
@@ -40,6 +43,7 @@ import { clientPacksOf, composeDeclaredLanguages } from "@/lib/agent/languages/d
 import { agentRailOf } from "@/lib/agent/posture";
 import type { ClientCatalog, LoginCatalogFacts } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { loginShowcaseOf, readShowcaseOrder } from "@/lib/catalog/login-showcase";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { WIRE_COMPATIBLE_ENGINES } from "@/lib/db/compatibility";
 import {
@@ -51,6 +55,10 @@ import {
 } from "@/lib/db/server-catalog";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
+import showcaseOrder from "../../../distribution/showcase-order.json";
+
+/** The showcase order the distribution states, read once: a malformed file stops the module's load by name. */
+const SHOWCASE_ORDER = readShowcaseOrder(showcaseOrder);
 
 /** A read of the client catalog or the login page's facts while boot has begun and not installed the catalog. */
 export class ClientCatalogOrderError extends Error {
@@ -135,8 +143,9 @@ export function servedClientCatalog(): ServedClientCatalog {
 
 /**
  * The login page's engine facts of the served records, composed once per installed catalog: the external engines and
- * the engines Studio grants agent execution on, counted, and the wire-compatible products' names, the bundled rows of
- * `WIRE_COMPATIBLE_ENGINES` and then each served record's declared relatives in catalog order.
+ * the engines Studio grants agent execution on, counted, the wire-compatible products' names, the bundled rows of
+ * `WIRE_COMPATIBLE_ENGINES` and then each served record's declared relatives in catalog order, and the showcase of the
+ * served records in the distribution's order (`loginShowcaseOf`).
  *
  * @throws {ClientCatalogOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {ClientCatalogBootUnfinishedError} After a boot that ended by an error before it installed the catalog.
@@ -151,6 +160,7 @@ export function loginCatalogFacts(): LoginCatalogFacts {
         ...WIRE_COMPATIBLE_ENGINES.map(({ name }) => name),
         ...records.flatMap(({ relatives }) => relatives.map(({ product }) => product)),
       ]),
+      showcase: loginShowcaseOf(records, SHOWCASE_ORDER),
     });
   });
 }

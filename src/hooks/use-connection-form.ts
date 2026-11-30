@@ -1540,7 +1540,8 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   /**
    * The engine picker's entries: every engine the page's catalog serves, in the picker's order (`inPickerOrder`,
    * docs/providers/CONTRACT.md, clause M-91), each with its location, which the dialog groups by, and its presentation
-   * (`enginePresentation`), a provider package's engine with the neutral icon and colour.
+   * (`enginePresentation`), a provider package's engine with the icon and colour its presentation declares, or the
+   * neutral icon and colour where it declares none.
    */
   const dbTypes = useMemo(
     () =>

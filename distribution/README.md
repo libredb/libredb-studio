@@ -26,3 +26,5 @@ a channel, `last_bump_pr` maintenance - lives in
 Keep this README a pointer; do not duplicate that content here.
 
 [`bundled-providers.json`](bundled-providers.json) lists the provider packages every server payload bundles in its `providers/`: [docs/DISTRIBUTION.md, "Bundled providers directory"](../docs/DISTRIBUTION.md#bundled-providers-directory).
+
+[`showcase-order.json`](showcase-order.json) lists every shipped engine id once, in the order the login page's showcase draws them: [docs/ui/login-page.md, "Changing the engine and channel lists"](../docs/ui/login-page.md#changing-the-engine-and-channel-lists).

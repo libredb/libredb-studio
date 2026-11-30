@@ -587,6 +587,8 @@ export function composeServerCatalog(
         maintenance: engine.facets.maintenance,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
+        // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
+        presentation: engine.presentation ?? null,
         offers: packageOffers(pkg.manifest.calls, grants.sshTunnel === null),
       }) as EngineRecord,
     );

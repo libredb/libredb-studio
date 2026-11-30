@@ -11,7 +11,7 @@
  *
  * Server tier: it reads the provider factory and the record's package, so no client module imports it.
  */
-import type { EngineDeclaration, ObjectModel } from "@libredb/provider-sdk/manifest";
+import type { EngineDeclaration, ObjectModel, PresentationLabels } from "@libredb/provider-sdk/manifest";
 import type { ProviderExecutionContext } from "@/lib/db/types";
 import { readProviderDeclarations } from "@/lib/db";
 import { heldExplainFormat, heldQueryLanguage } from "@/lib/db/client-capabilities";
@@ -60,7 +60,8 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  *   `readProviderDeclarations` answers, read under `execution` without connecting;
  * - any other record: its package's admitted declaration of the engine. The object model's members where it states
  *   one (none where it states none, so the grounding walk finds no kind to read); the query language and the explain
- *   format of its editor facts; the noun of its first relation kind as the inventory's words, and "Object" where its
+ *   format of its editor facts; as the inventory's words, the entity name its presentation's labels state
+ *   (docs/providers/CONTRACT.md, clause C-119), else the noun of its first relation kind, and "Object" where its
  *   model states no relation kind. It states no query dialect in Studio's registry form, no foreign key declaration
  *   and no statement language or statistics caption, so those are absent, the reading a reader has for an unknown.
  *
@@ -93,7 +94,7 @@ export async function agentEngineDeclarations(
       queryLanguage: heldQueryLanguage(engine, declaration.editor.language.queryLanguage),
       ...(explainFormat === undefined ? {} : { explainFormat }),
     },
-    labels: relationNoun(model),
+    labels: inventoryNoun(declaration.presentation?.labels, model),
   };
 }
 
@@ -122,8 +123,12 @@ function modelMembers(model: ObjectModel): Omit<AgentEngineCapabilities, "queryL
   };
 }
 
-/** The words of the first relation kind `model` states, or "Object" where it states none. */
-function relationNoun(model: ObjectModel | undefined): AgentEngineLabels {
+/**
+ * The inventory's words of a package engine: the entity name `labels` states, where its presentation states labels,
+ * else the words of the first relation kind `model` states, or "Object" where it states none.
+ */
+function inventoryNoun(labels: PresentationLabels | undefined, model: ObjectModel | undefined): AgentEngineLabels {
+  if (labels !== undefined) return { entityName: labels.entityName, entityNamePlural: labels.entityNamePlural };
   const relation = model?.objectKinds.find((kind) => kind.role === "relation");
   return relation === undefined ? OBJECT_NOUN : { entityName: relation.label, entityNamePlural: relation.labelPlural };
 }

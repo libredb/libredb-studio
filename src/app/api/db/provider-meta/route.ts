@@ -22,8 +22,9 @@ export const dynamic = "force-dynamic";
  * `{ engine: { id, displayName }, objectModel, capabilities }`: the object model its declared session states, null
  * where it states none (`declaredSessionModel`), and the capabilities `recordCapabilities` composes from its record,
  * that model and its session's declared calls: its cancel, transaction and object tree offers as those calls state
- * them, and every other member its record does not state at the value under which its reader offers nothing, with no
- * labels (docs/providers/CONTRACT.md, clause C-107). That body is read without opening a session, after
+ * them, and every other member its record does not state at the value under which its reader offers nothing, with the
+ * labels its presentation declares and none where it declares none (docs/providers/CONTRACT.md, clauses C-107 and
+ * C-119): a `labels` member only where the record's presentation states labels. That body is read without opening a session, after
  * core's open check refuses by name, not-sent, a connection it could never open. The browser reads a package's engine,
  * its client facts and the grants it reads, from `GET /api/engines` (src/app/api/engines/route.ts), not from this body.
  */
@@ -60,10 +61,12 @@ export async function POST(req: NextRequest) {
       // before anything of the engine is answered, as a legacy record's declarations read refuses it.
       assertOpenable(engine, named, editorExecutionContext(guard.session, named), "declarations");
       const objectModel = declaredSessionModel(engine);
+      const labels = engine.presentation?.labels;
       return NextResponse.json({
         engine: { id: engine.id, displayName: engine.displayName },
         objectModel,
         capabilities: recordCapabilities(engine, objectModel, servedPackage(engine).session.calls),
+        ...(labels === undefined ? {} : { labels }),
       });
     }
     const connection = legacyConnection(engine, named);

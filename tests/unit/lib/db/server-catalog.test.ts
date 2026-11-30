@@ -100,6 +100,8 @@ import {
   type EditableEngine,
   generatedDigest,
   packageRow,
+  plantedPresentation,
+  presenting,
   rawManifest,
   VALIDATOR,
   withFieldRules,
@@ -127,6 +129,7 @@ const RECORD_KEYS = [
   "id",
   "maintenance",
   "offers",
+  "presentation",
   "relatives",
   "source",
   "sqlWriting",
@@ -888,6 +891,32 @@ describe("one engine record for every engine", () => {
       expect([id, servedRecord(id).relatives]).toEqual([id, []]);
       expect(Object.isFrozen(servedRecord(id).relatives)).toBe(true);
     }
+  });
+
+  test("a package record holds its declaration's presentation frozen, and a legacy record none", () => {
+    const presentation = plantedPresentation("hue-pink-alt");
+    installServerCatalog(
+      composeServerCatalog(
+        [
+          admittedFor("acme-pres", admittedManifest("acmepresone", presenting(presentation))),
+          admittedFor("acme-plain", admittedManifest("acmepresnone")),
+        ],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+
+    const declared = servedRecord("acmepresone").presentation;
+    expect(declared).toEqual(presentation);
+    const pending: unknown[] = [declared];
+    while (pending.length > 0) {
+      const next = pending.pop();
+      if (typeof next !== "object" || next === null) continue;
+      expect(Object.isFrozen(next)).toBe(true);
+      pending.push(...Object.values(next));
+    }
+    expect(servedRecord("acmepresnone").presentation).toBeNull();
+    for (const id of SHIPPED_DATABASE_TYPES) expect([id, servedRecord(id).presentation]).toEqual([id, null]);
   });
 
   test("the composed catalog holds every legacy record by identity, then the admitted engines", () => {

@@ -39,7 +39,6 @@ import { servedEngine } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { UnknownProviderError } from "@/lib/db/errors";
-import { SHOWCASE_DATABASE_ORDER, SHOWCASE_RANK, listShowcaseDatabases } from "@/lib/db-showcase";
 import { readAmqpPort, readPathPrefix } from "@/lib/db/providers/stream/rabbitmq/connection-options";
 import { AMQP_PORT_SHAPE } from "@/lib/db/providers/stream/rabbitmq/errors";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
@@ -440,9 +439,16 @@ describe("db-ui-config", () => {
       );
     });
 
-    test("every provider carries a distinct colour class", () => {
-      const colors = ALL_TYPES.map((type) => getDBConfig(type).color);
-      expect(new Set(colors).size).toBe(colors.length);
+    test("every engine, a legacy row or an in-repo package's presentation, carries a distinct colour", () => {
+      // A package engine's colour is the identity token its presentation declares, drawn as `text-<token>`
+      // (IDENTITY_COLOR_CLASSES in src/lib/engine-presentation.ts).
+      const declared = shippedEngines().flatMap(({ layout, declaration }) => {
+        const color = declaration.presentation?.color;
+        return layout === "package" && color !== undefined ? [`text-${color}`] : [];
+      });
+      expect(declared.length).toBeGreaterThan(0);
+      const colors = [...ALL_TYPES.map((type) => getDBConfig(type).color), ...declared];
+      expect(colors.filter((color, index) => colors.indexOf(color) !== index)).toEqual([]);
     });
   });
 
@@ -1461,134 +1467,6 @@ describe("a declared character range", () => {
     };
     expect(connectionFieldRefusal(rangeOnly, named("A B"))).toBeUndefined();
     expect(connectionFieldRefusal(rangeOnly, named("A"))).toBe(RANGE);
-  });
-});
-
-describe("db-showcase", () => {
-  describe("SHOWCASE_RANK", () => {
-    test("assigns every database type a distinct rank covering 0..N-1", () => {
-      // A stable sort silently preserves insertion order when two keys compare equal,
-      // so a duplicated rank would swap two engines without ever failing a type check.
-      // Asserting the ranks are a bijection onto 0..N-1 is what rules that out.
-      const ranks = ALL_TYPES.map((type) => SHOWCASE_RANK[type]);
-      expect([...ranks].sort((a, b) => a - b)).toEqual(ALL_TYPES.map((_, index) => index));
-    });
-  });
-
-  describe("SHOWCASE_DATABASE_ORDER", () => {
-    test("renders every configured engine exactly once", () => {
-      expect([...SHOWCASE_DATABASE_ORDER].sort()).toEqual([...ALL_TYPES].sort());
-    });
-
-    test("includes the embedded libredb provider", () => {
-      // Decided in issue #425 step 2: libredb is a shipped, user-selectable provider
-      // with its own doc and icon, so hiding it on the page that says "Supported
-      // Databases" would contradict the connection picker one click later.
-      expect(SHOWCASE_DATABASE_ORDER).toContain("libredb");
-    });
-
-    test("orders the engines by recognisability, best known first", () => {
-      expect([...SHOWCASE_DATABASE_ORDER]).toEqual([
-        "postgres",
-        "mysql",
-        "sqlite",
-        // Immediately after SQLite: the two file-based engines read together, and
-        // DuckDB is the best-known name of the analytical group.
-        "duckdb",
-        "mongodb",
-        "redis",
-        "oracle",
-        "mssql",
-        // Right after SQL Server (#786): a mainstream relational engine, read beside Oracle and
-        // SQL Server rather than among the search and analytical engines.
-        "db2",
-        "elasticsearch",
-        "opensearch",
-        "cassandra",
-        // Behind Cassandra and ahead of the analytical stores: the best-known graph database, and the
-        // only one on this page.
-        "neo4j",
-        "couchbase",
-        "clickhouse",
-        "druid",
-        "trino",
-        // Behind Trino and ahead of libSQL (#1085): a name every cloud-native evaluator knows,
-        // met as the metrics store beside their databases rather than as one of them.
-        "prometheus",
-        // Directly after Prometheus (InfluxDB spec R28): the two time-series stores read together, one InfluxDB
-        // connection type per query language.
-        "influxdb",
-        "influxdb3",
-        // Behind the time-series stores and ahead of libSQL (#1089), for the reason the two before it sit where they do: the store
-        // a Kubernetes control plane keeps its state in, met beside the databases rather than as one of them.
-        "etcd",
-        // Behind etcd and ahead of libSQL (vector-family spec 10.3): the vector databases a team runs beside its
-        // databases, met beside them rather than as one of them, as the three before them are; Milvus first,
-        // the one of the two an evaluator is more likely to have met.
-        "milvus",
-        "qdrant",
-        // Behind Qdrant and ahead of libSQL (SB3-1.2 R19): the store an Apache Pulsar cluster keeps its metadata
-        // in, met beside the databases rather than as one of them.
-        "oxia",
-        // Behind Oxia and ahead of libSQL (design 7.2): the cloud data warehouse a team runs beside its databases,
-        // the newest name on this page, so only libSQL and the embedded store move (the Milvus, Qdrant, Oxia precedent).
-        "databend",
-        // Behind Databend and ahead of libSQL: the object store a team keeps its files in beside its
-        // databases, the newest name on this page, so only libSQL and the embedded store move (the Milvus, Qdrant, Oxia
-        // and Databend precedent).
-        "s3",
-        // Behind S3 and ahead of libSQL: the platform a cloud-native team runs its databases on, met beside the
-        // databases rather than as one of them, and the newest name on this page.
-        "kubernetes",
-        // Behind Kubernetes and ahead of libSQL: the cloud data warehouse a team runs beside its databases, so only libSQL
-        // and the embedded store move, as they did for Databend.
-        "bigquery",
-        // Behind BigQuery and ahead of libSQL: the document database a Google Cloud team runs beside its databases,
-        // so only libSQL and the embedded store move, as they did for BigQuery.
-        "firestore",
-        // Behind Firestore and ahead of libSQL (#1656): the message broker a team runs beside its databases, so only
-        // libSQL and the embedded store move, as they did for Firestore.
-        "rabbitmq",
-        // Behind RabbitMQ and ahead of libSQL: the third cloud data warehouse, so only libSQL and the embedded store
-        // move, as they did for RabbitMQ.
-        "snowflake",
-        // Behind Snowflake and ahead of libSQL: the open-source engine a data team runs its lakehouse SQL on, so only
-        // libSQL, the embedded store and OPC UA move.
-        "spark",
-        // Behind Spark and ahead of libSQL (#1566): the third vector database on the page, and the newest name.
-        "weaviate",
-        "libsql",
-        "libredb",
-        // Last (rank 37), behind the embedded store: an industrial address space is the least recognisable
-        // name on a page of databases, so no existing engine moves for it (#1677).
-        "opcua",
-        "mtconnect",
-        // Last, behind the address space and the agent: a device's registers are named only by a map
-        // the user writes, which is the narrowest name of the three (#1723).
-        "modbus",
-        // network engineers rather than by the readers a page of databases is written for (#1724).
-        "netconf",
-        "snmp",
-      ]);
-    });
-  });
-
-  describe("listShowcaseDatabases", () => {
-    test("carries the label, icon and colour straight from DB_UI_CONFIG", () => {
-      const entries = listShowcaseDatabases();
-      expect(entries.map((entry) => entry.type)).toEqual([...SHOWCASE_DATABASE_ORDER]);
-      for (const entry of entries) {
-        const config = getDBConfig(entry.type);
-        expect(entry.label).toBe(config.label);
-        expect(entry.icon).toBe(config.icon);
-        expect(entry.color).toBe(config.color);
-      }
-    });
-
-    test("returns a fresh array each call, so a caller cannot mutate the shared order", () => {
-      expect(listShowcaseDatabases()).not.toBe(listShowcaseDatabases());
-      expect(listShowcaseDatabases()).toEqual(listShowcaseDatabases());
-    });
   });
 });
 
