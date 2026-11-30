@@ -6,20 +6,27 @@ import {
 } from "@/lib/agent/execution-policy";
 import type { AgentRunEvent } from "@/lib/agent/types";
 import { accessAgentRun } from "@/lib/api/agent-run-access";
-import { openWithinCall } from "@/lib/api/editor-query";
+import { readOnlyStatementSession } from "@/lib/api/editor-provider";
+import { openWithinBudget, openWithinCall } from "@/lib/api/editor-query";
+import { isPackageFailure, packageFailureAnswer } from "@/lib/api/package-errors";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
-import { providerReadOnlyTarget } from "@/lib/api/session-target";
+import { providerReadOnlyTarget, type ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { createErrorResponse } from "@/lib/api/errors";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { catalogSessionConnection } from "@/lib/db/catalog-scope";
-import { StudioProfileRefusal } from "@/lib/db/errors";
 import { acquireExecutionProfileProvider } from "@/lib/db/factory";
-import { providerTextScrub, withScrubbedWarnings } from "@/lib/db/operations/provider-text";
+import {
+  connectionTextScrub,
+  type ProviderTextScrub,
+  providerTextScrub,
+  withScrubbedWarnings,
+} from "@/lib/db/operations/provider-text";
 import { RunReadAllowance } from "@/lib/db/read-allowance";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
-import { legacyConnection } from "@/lib/db/server-catalog";
-import { resolveServedConnection } from "@/lib/seed/resolve-connection";
+import { type EngineConnection, type EngineRecord, legacyConnection } from "@/lib/db/server-catalog";
+import { packageConnectBudget } from "@/lib/provider-host/open-context";
+import { resolveServedConnection, SeedConnectionError } from "@/lib/seed/resolve-connection";
 import type { DatabaseConnection } from "@/lib/types";
 
 /**
@@ -53,21 +60,28 @@ import type { DatabaseConnection } from "@/lib/types";
  *  - **The connection is the run's own**, resolved server-side from the persisted
  *    `connectionId` under the persisted actor through the served resolve, the same
  *    authority a drive authorizes against. A caller cannot name a different database for
- *    a statement another database approved. An engine whose record offers no execution
- *    profiles, a provider package's, is refused by name before anything opens, since the
- *    replay runs only on a provider bundled with Studio: no workflow variant a package's
- *    language has auto-executes, so no package run's answer is ever handed over.
+ *    a statement another database approved. A run recorded with a database on an engine
+ *    whose record offers no catalog session, a provider package's, is refused by name
+ *    before anything opens, as the drive refuses it.
  *  - **A run answers once** (`ANSWER_ALREADY_RECORDED` in `tools.ts`), so "the
  *    answer" is unambiguous and needs no id in the path.
  *
- * The open waits within the engine's connect budget and the request's signal (`openWithinCall`): a client that leaves
- * while the provider opens is answered 499 and one whose open outlasts the budget 504, both not-sent, and nothing is
- * read. The replay goes through the host core's read-only execute (`runReadOnlyExecute`) on a read-only statement
+ * The replay runs on a read-only statement session of the run's connection, never on the editor's session or the
+ * metadata session. For an engine whose record offers execution profiles, a legacy engine's, that is the provider the
+ * factory acquires under the hand-over profile, in the run's database, and its open waits within the engine's connect
+ * budget and the request's signal (`openWithinCall`). For a provider package's engine it is the package's read-only
+ * statement session (`packageReplayStatements`), opened through the package under the read-only statement policy as
+ * the run's actor, as the seed's agent credential where the seed states one, and refused by name, not-sent, before any
+ * open where the provider factory opens none, a package that takes no read-only execute among them; its open waits
+ * within the connect budget the engine's record states and the request's signal (`openWithinBudget`). Either way a
+ * client that leaves while the session opens is answered 499 and one whose open outlasts the budget 504, both not-sent,
+ * and nothing is read. The replay goes through the host core's read-only execute (`runReadOnlyExecute`) on that
  * session, whose open refuses a provider without a read-only statement path, so its rows and bytes are held to the
  * hand-over budget again before the response is written, whatever the provider does, and a row larger than one page of
- * the host's is refused. It runs under the request's signal: a client that leaves while the statement runs is answered
- * 499, outcome unknown, the session offers no cancel so the statement runs on, and its later failure is logged by kind
- * and code.
+ * the host's is refused. A package's cells are answered in a legacy provider's row form, its warnings and its failure in
+ * the words its record grants. It runs under the request's signal: a client that leaves while the statement runs is
+ * answered 499, outcome unknown, the session offers no cancel so the statement runs on, and its later failure is logged
+ * by kind and code.
  *
  * What it does NOT do is record a ledger event. The run may already have finished,
  * and a finished ledger does not accept appends; the replay is the editor's action on
@@ -112,50 +126,71 @@ export async function POST(req: Request, context?: HandoverParams) {
     );
   }
 
-  let connection: DatabaseConnection;
+  let engine: EngineRecord;
+  let connection: EngineConnection;
+  /** The legacy provider's connection, in the run's database: set exactly where the record offers execution profiles. */
+  let legacy: DatabaseConnection | undefined;
   try {
     const resolved = await resolveServedConnection(
       { connectionId: record.connectionId },
       { role: record.actor.role, username: record.actor.sessionId },
     );
-    // Answered as the acquisition's refusal of an engine with no read-only statement path is.
-    if (!resolved.engine.offers.executionProfiles) {
-      throw new StudioProfileRefusal(
-        `The hand-over replays a statement only on a provider bundled with Studio, and ${resolved.engine.displayName} is served by a provider package, so the hand-over runs nothing.`,
-        "PROFILE_UNSUPPORTED_BY_PROVIDER",
+    engine = resolved.engine;
+    connection = resolved.connection;
+    // A run recorded with a database on an engine whose record offers no catalog session (a provider package serves the
+    // engine it was recorded on) has no such session, so its connection no longer resolves: refused by name before
+    // anything opens, in the sentence the drive refuses it with.
+    if (record.catalog !== undefined && !engine.offers.catalog) {
+      throw new SeedConnectionError(
+        `This run reads the database "${record.catalog}" of connection "${record.connectionId}", and its engine, ${engine.displayName}, offers no catalog session in this LibreDB Studio, so the run's connection no longer resolves.`,
+        409,
       );
     }
-    const legacy = legacyConnection(resolved.engine, resolved.connection);
-    // In the database the run read, on a server-level connection (#1530): the run drafted the
-    // statement against that database's objects, so it runs there and nowhere else.
-    connection = record.catalog === undefined ? legacy : catalogSessionConnection(legacy, record.catalog);
+    if (engine.offers.executionProfiles) {
+      const named = legacyConnection(engine, resolved.connection);
+      // In the database the run read, on a server-level connection (#1530): the run drafted the
+      // statement against that database's objects, so it runs there and nowhere else.
+      legacy = record.catalog === undefined ? named : catalogSessionConnection(named, record.catalog);
+    }
   } catch (error) {
     return createErrorResponse(error, { route: ROUTE });
   }
 
   // From here a provider is built and asked, so its text, in a failure's response and log line and in a result's
   // warnings, passes core's scrub of this connection's credential first; a failure whose text is withheld keeps its
-  // own status, code, kind and outcome (`createErrorResponse`).
-  const scrub = providerTextScrub(connection, "profiled");
+  // own status, code, kind and outcome (`createErrorResponse`). A provider package's read-only statement session opens
+  // as the seed's agent credential where the seed states one and as the connection's own login otherwise, so its scrub
+  // reads every secret of the connection (`"any"`), and names no provider type, since a package's engine has none.
+  const scrub =
+    legacy === undefined ? connectionTextScrub(connection, undefined, "any") : providerTextScrub(legacy, "profiled");
+  /** Whether the failure answered was a provider package's, logged once where it was answered. */
+  const failure: { logged: boolean; answered?: unknown } = { logged: false };
   try {
+    const profiled = legacy;
     // The run's own actor decides the file-access posture, as it decided the connection above: SQLite
     // opens only for a trusted requester, on this profile as in the editor. The request waits for the open within its
     // engine's connect budget and its own signal, so a client that leaves is answered at once while the open goes on.
-    const provider = await openWithinCall(req.signal, connection.type, (wait) =>
-      acquireExecutionProfileProvider(
-        connection,
-        AGENT_HANDOVER_PROFILE,
-        {},
-        editorExecutionContext({ role: record.actor.role }, connection),
-        wait,
-      ),
-    );
+    const target =
+      profiled === undefined
+        ? await packageReplayStatements(req.signal, record.actor.role, connection, engine, scrub, failure)
+        : providerReadOnlyTarget(
+            await openWithinCall(req.signal, profiled.type, (wait) =>
+              acquireExecutionProfileProvider(
+                profiled,
+                AGENT_HANDOVER_PROFILE,
+                {},
+                editorExecutionContext({ role: record.actor.role }, profiled),
+                wait,
+              ),
+            ),
+          );
     // A read allowance of this request's own: the run has ended, and the replay is the editor's read, not the run's.
     // Through the host core's read-only execute, whose session's open refuses a provider without a read-only statement
     // path, so `query()` is never the fallback; it holds the answer to the hand-over budget before any of it is written
     // into the response, stops waiting at the budget's timeout, the ceiling stated beside it, and answers at once a
-    // client that leaves.
-    const result = await runReadOnlyExecute(providerReadOnlyTarget(provider), {
+    // client that leaves. A provider package's failure of the statement is answered as a `QueryError` in the words its
+    // record grants and logged there once (`packageAnswered`).
+    const result = await runReadOnlyExecute(target, {
       type: connection.type,
       statement: answer.sql,
       budget: {
@@ -164,6 +199,9 @@ export async function POST(req: Request, context?: HandoverParams) {
       },
       caller: req.signal,
       route: ROUTE,
+      packageAnswered: (answered) => {
+        failure.answered = answered;
+      },
     });
     logger.info("Agent hand-over replayed in the editor", {
       route: ROUTE,
@@ -184,6 +222,39 @@ export async function POST(req: Request, context?: HandoverParams) {
       result: { ...withScrubbedWarnings(scrub, result), rows: rowsWithNonFiniteWords(result.rows) },
     });
   } catch (error) {
-    return createErrorResponse(error, { route: ROUTE, scrub });
+    return createErrorResponse(error, {
+      route: ROUTE,
+      scrub,
+      logged: failure.logged || (failure.answered !== undefined && error === failure.answered),
+    });
+  }
+}
+
+/**
+ * The read-only statement session's target of `connection`'s engine `engine`, a provider package's, that the replay
+ * runs on (`readOnlyStatementSession` in src/lib/api/editor-provider.ts): opened through the package under the read-only
+ * statement policy as the run's actor `role`, as the seed's agent credential where the seed states one, and refused by
+ * name, not-sent, before any open for an engine the provider factory opens none for. The open is waited for within the
+ * connect budget the engine's record states (`packageConnectBudget`) and while the request stays (`openWithinBudget`):
+ * a wait that ends answers 504 or 499, not-sent. A failed open sent nothing: Studio's refusal is answered as Studio's
+ * own, and the package's own failure as a not-sent error of the kind it raised or else a not-sent `ConnectionError`,
+ * logged once (`packageFailureAnswer`), which `failure.logged` records for the route's answer.
+ */
+async function packageReplayStatements(
+  caller: AbortSignal,
+  role: string,
+  connection: EngineConnection,
+  engine: EngineRecord,
+  scrub: ProviderTextScrub,
+  failure: { logged: boolean },
+): Promise<ReadOnlyStatementTarget> {
+  try {
+    const opened = await openWithinBudget(caller, packageConnectBudget(engine), (wait) =>
+      readOnlyStatementSession({ role }, connection, engine, wait),
+    );
+    return opened.statements;
+  } catch (error) {
+    failure.logged = isPackageFailure(engine, error);
+    throw packageFailureAnswer(engine, "open", error, scrub, ROUTE);
   }
 }

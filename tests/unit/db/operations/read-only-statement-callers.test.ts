@@ -571,9 +571,9 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       [`${AGENT_TOOLS} in runStatement`, `${HANDOVER_ROUTE} in POST`, `${MCP_STATEMENT} in executeOpened`].sort(),
     );
     // A provider package's read-only statement session is opened by the factory under the read-only statement policy,
-    // through one builder, which agent mode's drive, in the sessions it hands a run, and MCP's statement target alone
-    // call; that builder and the published library's session-backed provider, over the session it opened under that
-    // policy, alone read an entry as a facade target.
+    // through one builder, which agent mode's drive, in the sessions it hands a run, the hand-over route's replay on a
+    // package engine and MCP's statement target alone call; that builder and the published library's session-backed
+    // provider, over the session it opened under that policy, alone read an entry as a facade target.
     expect(callsOutsideProviders(PACKAGE_SESSION_OPENER).map((call) => `${call.file} in ${call.declaration}`)).toEqual([
       `${EDITOR_PROVIDER} in ${PACKAGE_SESSION_BUILDER}`,
     ]);
@@ -584,6 +584,7 @@ describe("the agent's statements and the hand-over replay on the host core", () 
     ).toEqual(
       [
         `${join("src", "lib", "agent", "runtime.ts")} in readOnlyStatements`,
+        `${HANDOVER_ROUTE} in packageReplayStatements`,
         `${join("src", "lib", "mcp", "context.ts")} in statementTarget`,
       ].sort(),
     );
