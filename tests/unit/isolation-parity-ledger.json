@@ -973,6 +973,150 @@
       "legacy": "LibSQLProvider's agentReadFailure in src/lib/db/providers/sql/libsql/index.ts@e840ad020 refused an agent or MCP read that did not answer in time with the budget's statement time: Read-only execution exceeded the time budget: no answer within <statementTimeoutMs>ms.",
       "now": "The refusal names the time the call was given, from its start to its deadline: Read-only execution exceeded the time budget: no answer within <ms>ms. Its kind, a time budget refusal, is unchanged.",
       "why": "A package's call is handed its deadline, not the budget, so the time it can name is its own."
+    },
+    {
+      "id": "libsql/providerMetaDefaultPort",
+      "engine": "libsql",
+      "surface": "providerMetaDefaultPort",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider.getCapabilities in src/lib/db/providers/sql/libsql/index.ts@e840ad020: defaultPort 8080, supportsConnectionString true, and supportsExternalQueryLimiting true from BaseDatabaseProvider's default, agentCredential token, containerLevels [] and containerPathShapes exact, answered by POST /api/db/provider-meta as its capabilities alone, and by the library's getCapabilities() with no supportsQueryCancel member.",
+      "now": "defaultPort null, supportsConnectionString false and supportsExternalQueryLimiting false, from recordCapabilities in src/lib/db/client-capabilities.ts, which writes no agentCredential and leaves out the model members whose value is the one their absence reads as (containerLevels [] and containerPathShapes exact); POST /api/db/provider-meta also answers engine (id and displayName) and the declared objectModel beside the capabilities, and the library's getCapabilities() answers supportsQueryCancel false.",
+      "why": "The connection dialog fills the port from the catalog (formOf in src/hooks/use-connection-form.ts), not from provider-meta, and no Studio code reads supportsConnectionString or supportsExternalQueryLimiting; the agent credential is the record's grant (grants.agentCredential), and provider-meta answers a provider package's engine its record and declared session, whose console offers no cancel."
+    },
+    {
+      "id": "libsql/egressLinkLocal",
+      "engine": "libsql",
+      "surface": "egressLinkLocal",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts), as the legacy socket dialers apply it; with DB_HTTP_BLOCK_PRIVATE_HOSTS on both refuse them."
+    },
+    {
+      "id": "libsql/stringPort",
+      "engine": "libsql",
+      "surface": "stringPort",
+      "openedBy": "#2819",
+      "legacy": "LibSQLHranaTransport in src/lib/db/providers/sql/libsql/hrana-transport.ts@e840ad020 read the port through validatePort, which takes a string of digits, so a string port such as 8080 connected.",
+      "now": "A wrong-typed connection field is refused by name before any request: The libSQL connection's port is not a number, and for host, user, password and connectionString The libSQL connection's <field> is not text.",
+      "why": "The package reads the declared connection fields by type (textField and portField in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "libsql/connectionErrorFields",
+      "engine": "libsql",
+      "surface": "connectionErrorFields",
+      "openedBy": "#2819",
+      "legacy": "ConnectionError raised by LibSQLProvider's describeConnectFailure and mapLibSQLError in src/lib/db/providers/sql/libsql/index.ts@e840ad020 carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone, Failed to connect to libSQL: followed by the transport's words.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "libsql/openRefusalWording",
+      "engine": "libsql",
+      "surface": "openRefusalWording",
+      "openedBy": "#2819",
+      "legacy": "assertReadOnlyHonoured and assertOwnerPoolHonoured in src/lib/db/open-check.ts@e840ad020 named libSQL's provider: readOnly: true is refused for libsql: its provider does not enforce a read-only mode, and an owner without a pool size is told the size is the most connections the owner's provider may open.",
+      "now": "readOnly: true is refused for libsql: its provider package's engine does not enforce a read-only mode in this LibreDB Studio, and the pool size is the most connections the owner's session may open; the rest of each sentence is unchanged.",
+      "why": "Both sentences read the record's offers, and a provider package's engine is served by a session, not by a provider of Studio's."
+    },
+    {
+      "id": "libsql/mcpProvenance",
+      "engine": "libsql",
+      "surface": "mcpProvenance",
+      "openedBy": "#2819",
+      "legacy": "MCP's untrusted-data notice named the libSQL provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@e840ad020 for the legacy provider.",
+      "now": "The notice names the libSQL provider, from the provider package @libredb/provider-libsql and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "libsql/enginesCatalog",
+      "engine": "libsql",
+      "surface": "enginesCatalog",
+      "openedBy": "#2819",
+      "legacy": "libSQL's row of GET /api/engines from src/lib/db/engine-declarations/libsql.json@e840ad020, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "libsql/refusalLogLevel",
+      "engine": "libsql",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2819",
+      "legacy": "A libSQL statement the server refused was a QueryError, logged at WARN as Query error by the QueryError arm in src/lib/api/error-body.ts@e840ad020.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "libsql/seedUndeclaredField",
+      "engine": "libsql",
+      "surface": "seedUndeclaredField",
+      "openedBy": "#2819",
+      "legacy": "SeedConfigSchema in src/lib/seed/types.ts@e840ad020 loaded a libSQL seed entry carrying a field libSQL never read, such as database, schema, role or authMethod, and the provider ignored the field.",
+      "now": "The seed file is refused as a whole (OperatorSourceError invalid, from src/lib/seed/sources/config-text.ts) with Seed connection \"<id>\": <field> is refused: the libsql engine's provider package declares no such connection field, so its provider would never read it. Remove <field> from this connection. No connection of that file is seeded until the field is removed.",
+      "why": "A provider package's seed entry admits only the fields its engine declares (undeclaredMemberRefusal in src/lib/seed/types.ts), so a field the package would never read is refused by name rather than dropped unseen."
+    },
+    {
+      "id": "libsql/tunnelledUrl",
+      "engine": "libsql",
+      "surface": "tunnelledUrl",
+      "openedBy": "#2819",
+      "legacy": "resolveConnection in src/lib/db/providers/sql/libsql/index.ts@e840ad020 took the host and port it dialled from a libsql:// URL whenever one was given.",
+      "now": "With an SSH tunnel configured the package dials the tunnel, the URL supplying its token and TLS mode; a URL whose host is not the Host field is refused by name before anything is sent, and a URL beside a tunnel with no Host field stays refused before any open (resolveConnection in the package's connection.ts).",
+      "why": "The tunnel forwards to the connection's host and port fields, so the forward is the one route to the server the connection names."
+    },
+    {
+      "id": "libsql/libraryCachedProviderIdentity",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020 answered libSQL's cached provider as the same object to every call while its cache entry lived, a call with another statement timeout replacing the entry.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "libsql/libraryCachedProviderDisconnect",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020: disconnect() on libSQL's cached provider left its entry cached and disconnected until the next call replaced it, and its pooled SSH tunnel open.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection, and closes the pooled SSH tunnel once nothing else serves the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "libsql/libraryCachedProviderContext",
+      "engine": "libsql",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2819",
+      "legacy": "getOrCreateProvider in src/lib/provider-host/library-admission.ts@e840ad020 read only the execution context's fields for libSQL, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent, as createDatabaseProvider refuses it.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "libsql/libraryMaintenanceRefusal",
+      "engine": "libsql",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2819",
+      "legacy": "LibSQLProvider.runMaintenance in src/lib/db/providers/sql/libsql/index.ts@f4b581dfe refused a maintenance type other than check and reindex, such as vacuum, called through the library's provider, with a QueryError: libSQL servers do not accept VACUUM: only REINDEX and PRAGMA integrity_check are allowed.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for: \"vacuum\" is not a maintenance operation LibreDB Studio offers on libSQL, which offers reindex, check; no connection was opened and nothing was run. A library host that caught QueryError there no longer does.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list as POST /api/db/maintenance refuses it (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts), so the web route and the library answer one sentence."
+    },
+    {
+      "id": "libsql/explainAnalyzeConfirmation",
+      "engine": "libsql",
+      "surface": "explainAnalyzeConfirmation",
+      "openedBy": "#2819",
+      "legacy": "The confirmation gate read libSQL's grammar's explain claim as declared (explainReading in src/lib/provider-host/legacy-adapter/records.ts@f4b581dfe), so EXPLAIN ANALYZE DELETE under confirmation ask was sent without a confirmation, and sqld answered a syntax error (400 QUERY_ERROR).",
+      "now": "The gate asks first: 428 CONFIRMATION_REQUIRED, nothing sent until the user confirms.",
+      "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
+    },
+    {
+      "id": "libsql/emptyHostBesideUrl",
+      "engine": "libsql",
+      "surface": "emptyHostBesideUrl",
+      "openedBy": "#2819",
+      "legacy": "resolveConnection in src/lib/db/providers/sql/libsql/index.ts@f4b581dfe read a libsql:// URL's host over the host field, and the open check held no legacy record's host (assertHostAndPort in src/lib/db/open-check.ts@f4b581dfe), so a connection sending host as the empty text beside a connectionString connected through the URL.",
+      "now": "Such a connection is refused before any request, 400 config, not-sent: Invalid host: expected a hostname, an IPv4 address or an IPv6 address. The connection form sends no host in connection string mode; an API caller or a hand-written seed that sends the empty text meets the refusal.",
+      "why": "The open check holds a provider package's host field, when it is set, to core's host rule (assertHostAndPort in src/lib/db/open-check.ts), the same for every package engine."
     }
   ]
 }
