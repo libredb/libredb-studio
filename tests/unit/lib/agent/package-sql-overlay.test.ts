@@ -22,7 +22,8 @@ import { identifierBacktickDoubled, literalDoubleAndBackslash } from "@/lib/db/s
 import { PackageFunctionError } from "@/lib/provider-host/package-functions";
 import type { ColumnSchema } from "@/lib/types";
 import { withCatalog } from "../../../helpers/package-catalog";
-import { PLANTED_ESTIMATE_PREFIX, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
+import { PLANTED_ESTIMATE_PREFIX } from "../../../helpers/planted-sql-agent";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /** The planted overlay's dialect, as its manifest states it, for an edit. */
 function dialectOf(engine: Record<string, Record<string, unknown>>): Record<string, unknown> {

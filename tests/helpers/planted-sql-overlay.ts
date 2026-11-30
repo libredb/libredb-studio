@@ -51,6 +51,7 @@ import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { plantedEngineId } from "./generator-engine";
 import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
+import { plantedSqlAgent } from "./planted-sql-agent";
 
 /** The functions the planted overlay names, by the names its manifest states. */
 export interface PlantedOverlayFunctions {
@@ -63,9 +64,6 @@ export interface PlantedOverlayFunctions {
   readonly digitRunShapeTest: AgentDigitRunShapeTest;
   readonly statisticsBuild: AgentStatisticsBuilder;
 }
-
-/** The estimating prefix the plant declares: a prefix no bundled engine states. */
-export const PLANTED_ESTIMATE_PREFIX = "EXPLAIN ACMEPLAN";
 
 /** A composer of the plant: one read of a planted catalog table, narrowed by the selector's table. */
 function plantedComposer(table: string): AgentCatalogComposer {
@@ -115,38 +113,6 @@ export interface PlantedSqlOverlay {
   readonly calls: { readonly name: keyof PlantedOverlayFunctions; readonly args: readonly unknown[] }[];
 }
 
-/** The agent segment stating the planted dialect, with `probe` and `limitNote`, requesting the SQL language. */
-function plantedAgent(probe: string | null, limitNote: string): Record<string, unknown> {
-  return {
-    statementLanguage: "sql",
-    overlay: {
-      dialect: {
-        catalogRead: {
-          compose: {
-            columns: "catalogColumns",
-            relations: "catalogRelations",
-            indexes: "catalogIndexes",
-            statistics: "catalogStatistics",
-          },
-          declaredSchema: "declaredSchema",
-          retry: null,
-          commandShaped: false,
-          mapRows: null,
-        },
-        planEstimate: { kind: "prefix", prefix: PLANTED_ESTIMATE_PREFIX },
-        profileComposition: {
-          shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
-          incomparableType: { source: "\\bacmeblob\\b", flags: "i" },
-          uncountableType: null,
-        },
-        statistics: { probe, build: "statisticsBuild", limitNote },
-        catalogCapture: null,
-      },
-      grounding: null,
-    },
-  };
-}
-
 /** The planted SQL overlay engine `options` describe, beside Studio's own engines. */
 export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): PlantedSqlOverlay {
   const id = plantedEngineId();
@@ -158,7 +124,7 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
   const manifest = admittedManifest(
     id,
     (engine) => {
-      engine.agent = plantedAgent(probe, limitNote);
+      engine.agent = plantedSqlAgent(probe, limitNote);
       options.edit?.(engine);
     },
     honours,
