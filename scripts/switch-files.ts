@@ -89,11 +89,6 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
     "tests/fixtures/agent/sql-surface/golden-sql-agent-surface",
     "tests/fixtures/agent/engine-dialect/golden-engine-dialect",
   ].map((module) => ({ path: `${module}.json`, writer: `bun ${module}.ts > ${module}.json` })),
-  {
-    path: "tests/unit/db/libsql/golden-agent-dialect.json",
-    writer:
-      "bun tests/fixtures/agent/engine-dialect/golden-engine-dialect.ts libsql > tests/unit/db/libsql/golden-agent-dialect.json",
-  },
 ];
 
 /** The per-package floor: the files every package switch edits to ship one more bundled provider. */

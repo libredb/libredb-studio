@@ -29,7 +29,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
     "tlsServerName",
   ] as const),
   libredb: Object.freeze(["database"] as const),
-  libsql: Object.freeze(["host", "port", "user", "password", "connectionString"] as const),
   milvus: Object.freeze(["host", "port", "user", "password", "database"] as const),
   modbus: Object.freeze(["host", "port", "registerMap"] as const),
   mongodb: Object.freeze(["host", "port", "user", "password", "database", "connectionString", "authSource"] as const),
@@ -99,7 +98,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
   influxdb3: null,
   kubernetes: null,
   libredb: null,
-  libsql: null,
   milvus: null,
   modbus: Object.freeze({
     fields: Object.freeze(["registerMap"] as const),
@@ -170,7 +168,6 @@ export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFie
     user: "Kubernetes connections take no user name: basic authentication is refused. Clear User, and put a bearer token under Token or a client certificate under SSL / TLS. Nothing was sent.",
   }),
   libredb: Object.freeze({}),
-  libsql: Object.freeze({}),
   milvus: Object.freeze({}),
   modbus: Object.freeze({}),
   mongodb: Object.freeze({}),

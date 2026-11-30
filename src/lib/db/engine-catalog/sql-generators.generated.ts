@@ -32,7 +32,6 @@ export const BUNDLED_SQL_GENERATORS: Readonly<Record<BundledEngineId, SqlGenerat
   influxdb3: null,
   kubernetes: null,
   libredb: null,
-  libsql: null,
   milvus: null,
   modbus: null,
   mongodb: null,

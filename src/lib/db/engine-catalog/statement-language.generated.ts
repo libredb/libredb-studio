@@ -20,7 +20,6 @@ export const BUNDLED_STATEMENT_LANGUAGE_DATA = Object.freeze<Record<BundledEngin
   influxdb3: null,
   kubernetes: null,
   libredb: null,
-  libsql: null,
   milvus: null,
   modbus: null,
   mongodb: null,

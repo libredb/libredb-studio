@@ -10,7 +10,9 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "live:libsql": "bun tests/live/libsql-live.ts",
+    "live:mcp-read": "bun tests/live/libsql-mcp-read.ts"
   },
   "devDependencies": {
     "esbuild": "0.28.2",
