@@ -44,6 +44,7 @@ The rule reads the specifiers written in a module, so a computed `import()` or a
 A package never imports an `@/` path or a path out of its own directory, so it depends on no other package's internals and on none of Studio's, and moving it to a repository of its own changes no import.
 Studio's own code, under `src/`, `bin/`, `scripts/`, `tests/`, `e2e/` and `vscode-extension/src/`, reaches a package only by its name, never by a path into `packages/`, so what Studio sees of a package is what its `exports` publish.
 Studio's own code never imports a provider package, by name or by path, so a provider's code reaches Studio only through admission; `@libredb/provider-sdk` and `@libredb/provider-loader` are the two `@libredb/provider-` names it imports.
+The published library's composed module, `.lib-build/library-bundled-packages.mjs`, is a git-ignored build output outside Studio's code directories: the library's stage step writes it from its lock's data, and it imports a staged artifact by its path in the staging directory, never `packages/` or a package name, and only for a package the stage step admitted (scripts/library-providers.ts).
 Nor does it import a driver a provider package declares in its `dependencies`, `optionalDependencies` or `peerDependencies`, unless `CORE_IMPORTED_DRIVERS` in `scripts/check-build-output.ts` names that importer, so a driver leaves Studio with its engine.
 A package never imports or declares another provider package: only `@libredb/provider-sdk`, and `@libredb/provider-kit` in its tests and its `devDependencies`.
 A root file that imports a package by name needs the package in the root `devDependencies` as `"workspace:*"`, or knip reports it as unlisted.
@@ -71,6 +72,7 @@ Every `exports` entry is therefore one path string; a conditional-exports object
 A package is never a root `dependencies`, `peerDependencies` or `optionalDependencies` entry, since a consumer's install would look for it on the registry; the root may list it under `devDependencies`.
 Every `dependencies` and `peerDependencies` name of a package is also a root `dependencies` or `peerDependencies` name, because the bundled package's drivers are the library's own.
 A provider package is the exception to that rule: nothing under `src/` imports one, so the library bundles no provider package's source, and a provider package ships as its own packed artifact with its driver inside.
+The library's build imports each carried artifact's entry by its path in `dist/providers/`, from the module its stage step wrote (`docs/TOOLCHAIN.md`, `build:lib`).
 `bun run lib:load` enforces all of this on the packed package (`docs/TOOLCHAIN.md`, "The packed library loads (`lib:load`)").
 
 ## The SDK tarball

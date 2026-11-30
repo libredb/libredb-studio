@@ -97,14 +97,16 @@ import {
 import { STUDIO_HELD_NAMES } from "@/lib/db/studio-held-names";
 import { logger } from "@/lib/logger";
 import * as admission from "./admission";
+import { PROVIDER_IMPORT_DEADLINE_MS } from "./admission-record";
+import { logAdmitted, logLateSettle, logRefusal } from "./admission-log";
 import { recordPackageDirectories } from "./package-directories";
-import { manifestGrantRows } from "./manifest-grants";
+import { withManifestGrants } from "./manifest-grants";
 import { catalogConflictRefusal, type LockRefusal, type PackageRefusal } from "./provider-refusals";
 import { bundledProvidersDirectory, providersDirectory } from "./providers-dir";
 import * as providersLock from "./providers-lock";
 
-/** How long the import of one package's entry may take, in milliseconds. */
-export const PROVIDER_IMPORT_DEADLINE_MS = 10_000;
+/** How long the import of one package's entry may take, in milliseconds (./admission-record). */
+export { PROVIDER_IMPORT_DEADLINE_MS };
 
 /** The route every boot admission log line names. */
 const ROUTE = "provider-boot";
@@ -115,34 +117,6 @@ const LOOSENED = "An operator grant loosens a claim of a provider package";
 /** The line an operator package whose manifest states grants is named with, once per package, with the advice. */
 const MANIFEST_GRANTS_NOT_READ =
   "A provider package's manifest grants are not read: a package of the operator's providers directory is granted by its lock entry, written with providers lock --grants";
-
-/**
- * `register` with the grants `answer`'s manifest states, a package of Studio's bundled providers directory, as its
- * package rows keyed by `pkg`'s verified name, version and digest.
- *
- * @throws {Error} Naming the package and its version and listing the register's refusal lines, with the register's
- * error as its cause, where the register's code rules refuse a row: the bundled directory is LibreDB's own build.
- */
-function withManifestGrants(
-  register: GrantRegister,
-  pkg: providersLock.VerifiedPackage,
-  answer: admission.AdmittedPackage,
-): GrantRegister {
-  try {
-    return register.withPackageRows(
-      manifestGrantRows({ name: pkg.name, version: pkg.version, digest: pkg.digest }, answer.manifest),
-    );
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    throw new Error(
-      [
-        `The bundled provider package ${pkg.name} ${pkg.version} states a grant the grant register refuses:`,
-        ...error.message.split("\n").slice(1),
-      ].join("\n"),
-      { cause: error },
-    );
-  }
-}
 
 /** The grants of `pkg`'s lock entry, each as the grant register's package row of its name, version and digest. */
 function lockRows(pkg: providersLock.VerifiedPackage): RegisterPackageRow[] {
@@ -179,23 +153,6 @@ export type BootAdmission =
        */
       readonly register: GrantRegister;
     };
-
-/** The settle the loader reports for an import that settled after its deadline. */
-type LateSettle = Parameters<admission.AdmissionOptions["onLateSettle"]>[0];
-
-/** Logs a refused package once, by its sentence; the value its entry threw, when there is one, as the logged error. */
-function logRefusal(refusal: PackageRefusal, cause?: unknown): void {
-  if (cause === undefined) logger.warn(refusal.sentence, { route: ROUTE });
-  else logger.error(refusal.sentence, cause, { route: ROUTE });
-}
-
-/** Logs an import of `pkg` that settled after its deadline: the package stays refused and is never registered. */
-function logLateSettle(pkg: providersLock.VerifiedPackage, settle: LateSettle): void {
-  const context = { route: ROUTE, package: `${pkg.name} ${pkg.version}`, outcome: settle.outcome };
-  const line = "A provider package's entry settled after its import deadline; the package stays refused";
-  if (settle.outcome === "rejected") logger.error(line, settle.cause, context);
-  else logger.warn(line, context);
-}
 
 /** The package a refusal names, as the composer reads it, with the engine ids its lock entry names. */
 function refusedOf(refusal: PackageRefusal, engines: readonly string[]): RefusedForCatalog {
@@ -243,7 +200,7 @@ export async function bootAdmission(
         verified.push({ directory, pkg });
         continue;
       }
-      logRefusal(pkg.refusal);
+      logRefusal(ROUTE, pkg.refusal);
       refused.push(refusedOf(pkg.refusal, catalogEngines(directory, pkg.engines)));
     }
   }
@@ -274,15 +231,21 @@ export async function bootAdmission(
         validator,
         heldNames: STUDIO_HELD_NAMES,
         deadlineMs,
-        onLateSettle: (settle) => logLateSettle(pkg, settle),
+        onLateSettle: (settle) => logLateSettle(ROUTE, pkg, settle),
       });
       if (answer.admitted) {
         // A bundled package's grants are its manifest's, read once its manifest is validated, before the set rules.
-        if (directory === "bundled") granted = withManifestGrants(granted, pkg, answer);
+        if (directory === "bundled") {
+          granted = withManifestGrants(
+            granted,
+            { name: pkg.name, version: pkg.version, digest: pkg.digest },
+            answer.manifest,
+          );
+        }
         admittedPackages.push({ directory, pkg, answer });
         continue;
       }
-      logRefusal(answer.refusal, answer.cause);
+      logRefusal(ROUTE, answer.refusal, answer.cause);
       refused.push(refusedOf(answer.refusal, catalogEngines(directory, pkg.engines)));
     }
   }
@@ -308,16 +271,11 @@ export async function bootAdmission(
     const refusal =
       conflict === undefined ? admission.registerAdmission(answer) : catalogConflictRefusal(answer, conflict.rule);
     if (refusal !== undefined) {
-      logRefusal(refusal);
+      logRefusal(ROUTE, refusal);
       refused.push(refusedOf(refusal, catalogEngines(directory, pkg.engines)));
       continue;
     }
-    logger.info("A provider package was admitted", {
-      route: ROUTE,
-      package: `${answer.name} ${answer.version}`,
-      engines: answer.engines.join(","),
-      directory,
-    });
+    logAdmitted(ROUTE, answer, answer.engines, directory);
     if (directory === "operator") {
       if (answer.manifest.engines.some((engine) => engine.grants !== undefined)) {
         logger.warn(MANIFEST_GRANTS_NOT_READ, { route: ROUTE, package: `${answer.name} ${answer.version}` });

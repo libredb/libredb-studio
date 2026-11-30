@@ -7,13 +7,21 @@
  * name a test sets on `globalThis[Symbol.for("libredb-test.<engine id>")]`, so a test decides at run time what the
  * package answers and reads what it received.
  *
+ * `composedSessionPackage` writes the same entry into a scratch directory and answers the package as the published
+ * library's build composes it (src/lib/provider-host/composed-admission.ts), its `load` importing the written file by
+ * its file URL, for the tests of the library's admission.
+ *
  * Each package has its own name and engine id, since the loader's registry keeps every package a process admitted; a
  * test file runs in its own process. Paths are the real paths of the scratch directory (`scratchDirectory`), so the
  * same step is reached on every platform; no file mode, link or line ending is relied on.
  */
+import * as fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { readFunctionSlots } from "@libredb/provider-sdk/calls";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
+import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { MANIFEST_FILE_NAME } from "@/lib/provider-host/provider-artifact";
@@ -22,7 +30,7 @@ import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "@/lib/provider-host/
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import { type EngineRecord, installServerCatalog, serverEngine } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import { type EditableEngine, packageRow, rawManifest, VALIDATOR } from "./package-catalog";
+import { type EditableEngine, generatedDigest, packageRow, rawManifest, VALIDATOR } from "./package-catalog";
 import { FIXTURE_ENTRY, lockEntryOf, writeArtifact, writeLock } from "./provider-artifacts";
 
 /** The calls a package can offer, by their contract names. */
@@ -163,6 +171,45 @@ export function sessionPackageFiles(pkg: SessionPackage): Readonly<Record<string
   return {
     [MANIFEST_FILE_NAME]: `${JSON.stringify(manifest, null, 2)}\n`,
     [FIXTURE_ENTRY]: entryOf(pkg, manifest),
+  };
+}
+
+/** A composed package of the session fixture, and how many times its `load` ran. */
+export interface ComposedSessionPackage {
+  readonly row: ComposedPackage;
+  readonly loads: () => number;
+}
+
+/**
+ * Writes `pkg`'s entry into `directory` and answers its composed row: version 1.0.0, a digest generated at run time,
+ * its engine id, its manifest's JSON value, or `composedEdit`'s change of it where a case composes a manifest other
+ * than its entry's, and a `load` that imports the written entry by its file URL and counts its calls.
+ */
+export function composedSessionPackage(
+  directory: string,
+  pkg: SessionPackage,
+  composedEdit?: (engine: EditableEngine) => void,
+): ComposedSessionPackage {
+  const manifest = manifestOf(pkg);
+  const file = path.join(directory, `${pkg.engine}.mjs`);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(file, entryOf(pkg, manifest));
+  const composed = structuredClone(manifest);
+  composedEdit?.((composed.engines as EditableEngine[])[0] as EditableEngine);
+  let loads = 0;
+  return {
+    row: {
+      name: pkg.name,
+      version: "1.0.0",
+      digest: generatedDigest(),
+      engines: [pkg.engine],
+      manifest: composed,
+      load: () => {
+        loads += 1;
+        return import(pathToFileURL(file).href);
+      },
+    },
+    loads: () => loads,
   };
 }
 

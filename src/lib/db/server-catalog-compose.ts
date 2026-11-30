@@ -1,8 +1,9 @@
 /**
  * The composition of the server's engine catalog (./server-catalog; docs/providers/CONTRACT.md, clause C-106) from the
- * provider packages boot admitted and the ones it refused. Only the boot (src/lib/provider-host/boot.ts) and tests
- * import it, so the published library carries none of it; the VS Code backend carries it through that boot, which its
- * start runs over Studio's bundled providers directory.
+ * provider packages boot admitted and the ones it refused. The boot (src/lib/provider-host/boot.ts), the published
+ * library's admission of the packages its build composed (src/lib/provider-host/composed-admission.ts and
+ * library-admission.ts) and tests import it; the VS Code backend carries it through that boot, which its start runs
+ * over Studio's bundled providers directory.
  *
  * `catalogConflicts(admitted, register)` reads the rules across the whole set that admitting each package on its own
  * cannot see, over Studio's bundled catalog, every admitted declaration and each one's row of `register`, which boot

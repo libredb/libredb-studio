@@ -1,25 +1,26 @@
 /**
  * The published library's admission (src/lib/provider-host/library-admission.ts): the providers entry's
- * `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` admit the library's bundled providers
- * directory once, through the server's own boot admission and composition, before they open an engine the bundled
- * records do not serve, and `admitBundledProviders` admits it on an explicit call; an open of a bundled engine never
- * admits, so a host that opens only bundled engines imports no package (the loader's registry stays empty). A legacy
- * engine's `createDatabaseProvider` and `getOrCreateProvider` answer the factory's own providers, and a package engine's
- * the session-backed ones (src/lib/provider-host/session-backed-provider.ts): a provider over a session of its own, and
- * a provider over the factory's cached session of the connection.
+ * `createDatabaseProvider`, `getOrCreateProvider` and `withOneShotTunnel` admit the packages the library's build
+ * composed once, through the composed admission (src/lib/provider-host/composed-admission.ts) and the server's own
+ * composition, before they open an engine the bundled records do not serve, and `admitBundledProviders` admits them on
+ * an explicit call; an open of a bundled engine never admits, so a host that opens only bundled engines reads no
+ * composed list and imports no package. A legacy engine's `createDatabaseProvider` and `getOrCreateProvider` answer the
+ * factory's own providers, and a package engine's the session-backed ones
+ * (src/lib/provider-host/session-backed-provider.ts): a provider over a session of its own, and a provider over the
+ * factory's cached session of the connection.
  *
- * This file runs under Bun, in one process: the loader's registry keeps every package the process admitted and the
- * server catalog's slot is the process's, so each case reads the state the case before it left, in order. The package
- * is the session fixture's (tests/helpers/package-session-fixture.ts), written into a scratch providers directory
- * under the system's temporary directory by its real path; no file mode or line ending is relied on. The packed
- * library's admission under Node, in both formats, is scripts/check-lib-load.mjs's admission step.
+ * This file runs under Bun, in one process: the server catalog's slot is the process's, so each case reads the state
+ * the case before it left, in order. Each package is the session fixture's (tests/helpers/package-session-fixture.ts),
+ * its entry written under the system's temporary directory by its real path and handed to the admission as a composed
+ * row whose `load` imports it; no file mode or line ending is relied on. The packed library's admission under Node, in
+ * both formats and by a bundling host, is scripts/check-lib-load.mjs's admission step.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import * as fs from "node:fs";
 import path from "node:path";
-import { admitted } from "@libredb/provider-loader";
-import { DatabaseConfigError, DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
+import ts from "typescript";
+import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
-import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
@@ -28,21 +29,15 @@ import {
   serverCatalogInstalled,
   serverEngine,
 } from "@/lib/db/server-catalog";
-import { LibraryProvidersLockError, libraryAdmission } from "@/lib/provider-host/library-admission";
-import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
-import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
+import type { ComposedPackage } from "@/lib/provider-host/composed-admission";
+import { libraryAdmission } from "@/lib/provider-host/library-admission";
 import type { DatabaseConnection } from "@/lib/types";
 import { packageRow } from "../../../helpers/package-catalog";
-import { type SessionPackage, sessionPackageFiles, setHooks } from "../../../helpers/package-session-fixture";
-import {
-  lockEntryOf,
-  removeScratch,
-  scratchDirectory,
-  UNMATCHED_DIGEST,
-  writeArtifact,
-  writeLock,
-} from "../../../helpers/provider-artifacts";
+import { composedSessionPackage, type SessionPackage, setHooks } from "../../../helpers/package-session-fixture";
+import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
+import { valueImportClosure } from "../../../helpers/value-import-closure";
 
+const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 const scratch = scratchDirectory("libredb-library-admission-test-");
 
 afterAll(async () => {
@@ -78,35 +73,44 @@ async function rejection(run: () => Promise<unknown>): Promise<unknown> {
   throw new Error("the call resolved");
 }
 
+/** A composed list answering `rows`, and how many times the admission read it. */
+function composedList(rows: readonly ComposedPackage[]): {
+  read: () => Promise<readonly ComposedPackage[]>;
+  reads: () => number;
+} {
+  let reads = 0;
+  return {
+    read: async () => {
+      reads += 1;
+      return rows;
+    },
+    reads: () => reads,
+  };
+}
+
 describe("the published library's admission", () => {
-  test("the library admits its bundled packages on the first open of one of their engines, and never before", async () => {
+  test("the library admits the packages its build composed on the first open of one of their engines, and never before", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-opened", engine: "acmeopened" };
-    const providers = path.join(scratch, "providers");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    writeLock(providers, [lockEntryOf(providers, fixture)]);
-    const library = libraryAdmission(providers);
-    const summary = {
-      admitted: [{ name: "@acme/provider-opened", version: "1.0.0", engines: ["acmeopened"] }],
-      refused: [],
-    };
+    const composed = composedSessionPackage(scratch, pkg);
+    const list = composedList([composed.row]);
+    const library = libraryAdmission(list.read);
 
-    // A bundled engine opens through the factory and admits nothing: no package is imported, no catalog installed.
+    // A bundled engine opens through the factory and admits nothing: no list is read, no package is imported.
     const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
     expect(duckdb.getCapabilities()).toBeDefined();
     expect(await library.withOneShotTunnel(connection("duckdb", { database: ":memory:" }), async () => "ran")).toBe(
       "ran",
     );
-    expect(admitted()).toEqual([]);
+    expect([list.reads(), composed.loads()]).toEqual([0, 0]);
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverEngine("acmeopened").kind).toBe("refused");
 
-    // A type the bundled records do not serve admits the directory once, then is refused as the factory refuses it.
+    // A type the bundled records do not serve reads the list once and admits, then is refused as the factory refuses it.
     expect(await rejection(() => library.createDatabaseProvider(connection("acmeunknown")))).toBeInstanceOf(
       UnknownProviderError,
     );
-    expect(admitted().map(({ name }) => name)).toEqual(["@acme/provider-opened"]);
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
     expect(serverCatalogInstalled()).toBe(true);
     expect(serverEngine("acmeopened").kind).toBe("served");
 
@@ -115,25 +119,25 @@ describe("the published library's admission", () => {
     const opened = await library.createDatabaseProvider(connection("acmeopened"));
     expect([opened.type, opened.isConnected()]).toEqual(["acmeopened" as never, false]);
     expect(await library.withOneShotTunnel(connection("acmeopened"), async () => "ran")).toBe("ran");
-    // An explicit call admits nothing more and answers the same summary.
-    expect(await library.admitBundledProviders()).toEqual(summary);
-    expect(Object.isFrozen(await library.admitBundledProviders())).toBe(true);
-    expect(admitted()).toHaveLength(1);
+    // An explicit call admits nothing more and answers the same frozen summary.
+    const summary = await library.admitBundledProviders();
+    expect(summary).toEqual({
+      admitted: [
+        { name: "@acme/provider-opened", version: "1.0.0", digest: composed.row.digest, engines: ["acmeopened"] },
+      ],
+      refused: [],
+    });
+    expect(Object.isFrozen(summary)).toBe(true);
+    expect(await library.admitBundledProviders()).toBe(summary);
+    expect([list.reads(), composed.loads()]).toEqual([1, 1]);
   });
 
-  test("a library bundled providers lock refused as a whole is thrown by name, and leaves no boot begun or unfinished", async () => {
+  test("an admission that cannot read its composed list is answered as it is thrown, and leaves no boot begun or unfinished", async () => {
     forgetServerCatalog();
-    const directory = path.join(scratch, "absent");
-    const library = libraryAdmission(directory);
+    const thrown = new Error("the composed list could not be read");
+    const library = libraryAdmission(() => Promise.reject(thrown));
     const error = await rejection(() => library.createDatabaseProvider(connection("acmeabsent")));
-    expect(error).toBeInstanceOf(LibraryProvidersLockError);
-    const lockError = error as LibraryProvidersLockError;
-    expect(lockError.name).toBe("LibraryProvidersLockError");
-    expect(lockError.refusal.rule).toBe("directory-missing");
-    expect(lockError.message).toBe(
-      `${lockError.refusal.sentence}. The published library's bundled providers directory is written by its build: reinstall the package.`,
-    );
-    expect(lockError.message).toContain(directory);
+    expect(error).toBe(thrown);
     // The failure is the instance's own answer: the process's catalog boot is left as no boot had begun.
     expect(serverCatalogInstalled()).toBe(false);
     expect(serverCatalogBooting()).toBe(false);
@@ -151,11 +155,7 @@ describe("the published library's admission", () => {
   test("a bundled engine's open beside an admission in flight reads the enabled set the admission leaves, never a pending boot", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-raced", engine: "acmeraced" };
-    const providers = path.join(scratch, "raced");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    writeLock(providers, [lockEntryOf(providers, fixture)]);
-    const library = libraryAdmission(providers);
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
     // The enabled set names the package's engine, which only the admission's catalog knows: the bundled open waits for
     // the admission it races, and the package's open answers its session-backed provider.
     const [raced, duckdb] = await withEnabledProviders("duckdb,acmeraced", () =>
@@ -173,18 +173,14 @@ describe("the published library's admission", () => {
   test("a bundled engine's first open admits the library's packages when the enabled set names an engine only they serve", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-listed", engine: "acmelisted" };
-    const providers = path.join(scratch, "listed");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    writeLock(providers, [lockEntryOf(providers, fixture)]);
-    const library = libraryAdmission(providers);
-    const before = admitted().length;
+    const composed = composedSessionPackage(scratch, pkg);
+    const library = libraryAdmission(composedList([composed.row]).read);
 
     // The enabled set naming only bundled engines admits nothing on a bundled open.
     await withEnabledProviders("duckdb", () =>
       library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
     );
-    expect(admitted()).toHaveLength(before);
+    expect(composed.loads()).toBe(0);
     expect(serverCatalogInstalled()).toBe(false);
 
     // Naming the package's engine, the bundled open admits first, so the set is read against the catalog that knows it.
@@ -192,8 +188,7 @@ describe("the published library's admission", () => {
       library.createDatabaseProvider(connection("duckdb", { database: ":memory:" })),
     );
     expect(duckdb.getCapabilities()).toBeDefined();
-    expect(admitted().map(({ name }) => name)).toContain("@acme/provider-listed");
-    expect(admitted()).toHaveLength(before + 1);
+    expect(composed.loads()).toBe(1);
     expect(serverCatalogInstalled()).toBe(true);
     const listed = await withEnabledProviders("duckdb,acmelisted", () =>
       library.createDatabaseProvider(connection("acmelisted")),
@@ -203,7 +198,7 @@ describe("the published library's admission", () => {
 
   test("a legacy engine's createDatabaseProvider and getOrCreateProvider answer the factory's own providers, and a package engine's getOrCreateProvider answers a cached session-backed provider", async () => {
     // The catalog the case before installed serves the package's engine beside every legacy engine.
-    const library = libraryAdmission(path.join(scratch, "listed"));
+    const library = libraryAdmission(composedList([]).read);
     const duckdb = await library.createDatabaseProvider(connection("duckdb", { database: ":memory:" }));
     expect(duckdb).toBeInstanceOf(BaseDatabaseProvider);
     const cachedDuckdb = await library.getOrCreateProvider(connection("duckdb", { database: ":memory:" }));
@@ -231,34 +226,7 @@ describe("the published library's admission", () => {
     expect(cached.isConnected()).toBe(false);
   });
 
-  test("a connection path inside the library's bundled providers directory is refused as reserved", async () => {
-    forgetServerCatalog();
-    const pkg: SessionPackage = { name: "@acme/provider-reserved", engine: "acmereserved" };
-    const providers = path.join(scratch, "reserved");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    writeLock(providers, [lockEntryOf(providers, fixture)]);
-    const library = libraryAdmission(providers);
-    const before = admitted().length;
-
-    // No variable names the library's directory, yet a bundled file engine's database named at its lock is refused.
-    try {
-      for (const database of [path.join(providers, LOCK_FILE_NAME), path.join(providers, "inside.duckdb")]) {
-        const refused = await rejection(() =>
-          library.createDatabaseProvider(connection("duckdb", { database }), {}, { allowExternalFileAccess: true }),
-        );
-        expect(refused).toBeInstanceOf(DatabaseConfigError);
-        expect((refused as Error).message).toContain(RESERVED_PROVIDERS_PATH);
-      }
-      // A bundled open never admits, the refused one included.
-      expect(admitted()).toHaveLength(before);
-      expect(serverCatalogInstalled()).toBe(false);
-    } finally {
-      forgetProvidersDirectory();
-    }
-  });
-
-  test("a bundled package's manifest grant is its engine's grant in the library", async () => {
+  test("a composed package's manifest grant is its engine's grant, keyed by its composed digest", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = {
       name: "@acme/provider-granted",
@@ -270,30 +238,55 @@ describe("the published library's admission", () => {
         (engine as Record<string, unknown>).grants = { grants };
       },
     };
-    const providers = path.join(scratch, "granted");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    writeLock(providers, [lockEntryOf(providers, fixture)]);
-    await libraryAdmission(providers).admitBundledProviders();
+    const composed = composedSessionPackage(scratch, pkg);
+    await libraryAdmission(composedList([composed.row]).read).admitBundledProviders();
     const answer = serverEngine("acmegranted");
     if (answer.kind !== "served") throw new Error(`acmegranted answered ${answer.kind}`);
     expect(answer.engine.grants.agentExecution).toBe(true);
+    expect(answer.engine.source.digest).toBe(composed.row.digest);
+    expect(answer.engine.source.package?.directory).toBeNull();
+  });
+
+  test("a composed package stating a grant the register refuses rejects the admission by name", async () => {
+    forgetServerCatalog();
+    const pkg: SessionPackage = {
+      name: "@acme/provider-overgranted",
+      engine: "acmeovergranted",
+      edit: (engine) => {
+        const { grants } = packageRow(
+          { name: "@acme/provider-overgranted", version: "1.0.0", digest: "" },
+          "acmeovergranted",
+          { statementLanguage: "acmeql" },
+        );
+        (engine as Record<string, unknown>).grants = { grants };
+      },
+    };
+    const library = libraryAdmission(composedList([composedSessionPackage(scratch, pkg).row]).read);
+    const error = await rejection(() => library.admitBundledProviders());
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message.split("\n")[0]).toBe(
+      "The bundled provider package @acme/provider-overgranted 1.0.0 states a grant the grant register refuses:",
+    );
+    expect(serverCatalogInstalled()).toBe(false);
+    expect(serverCatalogBooting()).toBe(false);
+    expect(serverCatalogBootUnfinished()).toBe(false);
   });
 
   test("createDatabaseProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, as a build sends nothing", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-mismatched", engine: "acmemismatched" };
-    const providers = path.join(scratch, "mismatched");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    // A lock whose digest no artifact has: the package is refused at admission, and its engine is unavailable.
-    writeLock(providers, [{ ...lockEntryOf(providers, fixture), digest: UNMATCHED_DIGEST }]);
-    const library = libraryAdmission(providers);
+    // A composed manifest other than its entry's: the package is refused at admission, and its engine is unavailable.
+    const composed = composedSessionPackage(scratch, pkg, (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Mismatched";
+    });
+    const library = libraryAdmission(composedList([composed.row]).read);
 
     const unknown = await rejection(() => library.createDatabaseProvider(connection("acmenamesnone")));
     expect(unknown).toBeInstanceOf(UnknownProviderError);
     expect((unknown as DatabaseError).outcome).toBe("not-sent");
-    expect((await library.admitBundledProviders()).refused.map(({ name }) => name)).toEqual([pkg.name]);
+    expect((await library.admitBundledProviders()).refused).toEqual([
+      { name: pkg.name, version: "1.0.0", code: "PROVIDER_RECORD_INVALID" },
+    ]);
     const unavailable = await rejection(() => library.createDatabaseProvider(connection(pkg.engine)));
     expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
@@ -302,12 +295,11 @@ describe("the published library's admission", () => {
   test("getOrCreateProvider refuses a type that names no engine, and an engine whose package was refused at admission, by name and not-sent, before any open", async () => {
     forgetServerCatalog();
     const pkg: SessionPackage = { name: "@acme/provider-mismatched-cached", engine: "acmemismatchedcached" };
-    const providers = path.join(scratch, "mismatched-cached");
-    const fixture = { name: pkg.name, version: "1.0.0", engines: [pkg.engine], files: sessionPackageFiles(pkg) };
-    writeArtifact(providers, fixture);
-    // A lock whose digest no artifact has: the package is refused at admission, and its engine is unavailable.
-    writeLock(providers, [{ ...lockEntryOf(providers, fixture), digest: UNMATCHED_DIGEST }]);
-    const library = libraryAdmission(providers);
+    // A composed manifest other than its entry's: the package is refused at admission, and its engine is unavailable.
+    const composed = composedSessionPackage(scratch, pkg, (engine) => {
+      (engine as Record<string, unknown>).displayName = "Acme Mismatched";
+    });
+    const library = libraryAdmission(composedList([composed.row]).read);
 
     const unknown = await rejection(() => library.getOrCreateProvider(connection("acmenamesnone")));
     expect(unknown).toBeInstanceOf(UnknownProviderError);
@@ -317,5 +309,60 @@ describe("the published library's admission", () => {
     expect(unavailable).toBeInstanceOf(ProviderUnavailableError);
     expect((unavailable as DatabaseError).outcome).toBe("not-sent");
     expect(getProviderCacheStats().size).toBe(0);
+  });
+});
+
+describe("the providers entry's reach", () => {
+  test("the providers entry reaches no provider loader, lock reader, artifact reader, anchor file or boot admission", () => {
+    const { modules, packages } = valueImportClosure("src/exports/providers.ts");
+    const reached = (name: string): boolean => [...modules, ...packages].some((module) => module.includes(name));
+    expect(
+      [
+        "src/lib/provider-host/boot.ts",
+        "src/lib/provider-host/admission.ts",
+        "src/lib/provider-host/providers-lock.ts",
+        "src/lib/provider-host/provider-artifact.ts",
+        "src/lib/provider-host/provider-closure.ts",
+        "src/lib/provider-host/package-directories.ts",
+        "src/lib/provider-host/library-providers-directory",
+        "@libredb/provider-loader",
+      ].filter(reached),
+    ).toEqual([]);
+    // Controls on the walk: the entry reaches the composed admission and the record half it shares with boot, and
+    // boot's own closure holds the loader and the lock reader.
+    expect(modules).toContain("src/lib/provider-host/composed-admission.ts");
+    expect(modules).toContain("src/lib/provider-host/admission-record.ts");
+    const boot = valueImportClosure("src/lib/provider-host/boot.ts");
+    expect(boot.modules).toContain("src/lib/provider-host/providers-lock.ts");
+    expect(boot.packages).toContain("@libredb/provider-loader");
+  });
+
+  test("the providers entry exports exactly its published names", () => {
+    const file = path.join(REPOSITORY_ROOT, "src", "exports", "providers.ts");
+    const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const names = source.statements
+      .filter(ts.isExportDeclaration)
+      .flatMap((declaration) => {
+        const clause = declaration.exportClause;
+        if (clause === undefined || !ts.isNamedExports(clause)) throw new Error("an export * names no published name");
+        return clause.elements.map((element) => element.name.text);
+      })
+      .sort();
+    expect(source.statements.filter((statement) => !ts.isExportDeclaration(statement))).toEqual([]);
+    expect(names).toEqual(
+      [
+        "admitBundledProviders",
+        "createDatabaseProvider",
+        "getOrCreateProvider",
+        "LibraryAdmissionSummary",
+        "withOneShotTunnel",
+        "removeProvider",
+        "clearProviderCache",
+        "getProviderCacheStats",
+        "createLLMProvider",
+        "getDefaultProvider",
+        "resetDefaultProvider",
+      ].sort(),
+    );
   });
 });

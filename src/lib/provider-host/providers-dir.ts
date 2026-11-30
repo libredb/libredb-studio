@@ -17,15 +17,14 @@
  * storage location (`src/instrumentation.ts`); in the VS Code backend, the bundled one at its boot
  * (`admitBundledProvidersAtBoot` in ./boot) and the operator's, which that boot never reads, at the first reservation
  * check; and in the published package, each at the first reservation check, where neither is set: the published
- * library's bundled directory, the dist's `providers/` (./library-providers-directory.cjs), is named by no variable, so
- * its open guard reserves it before its first open (`reserveBundledProvidersDirectory`). The value is trimmed;
+ * library reads no providers directory, since it admits the packages its build composed (./library-admission). The
+ * value is trimmed;
  * unset, empty or blank is no providers directory; a relative value is resolved against the working directory at that moment, so an operator sets an absolute one (a standalone
  * Next.js server changes into its own directory before it boots). The outcome lives on `globalThis` under a registered
  * symbol, not in a module-level variable, because Next.js bundles the instrumentation apart from the route handlers, so
  * one server process holds this module twice (`src/lib/data-dir.ts` keeps the storage location the same way).
  *
- * Each directory, the published library's included, everything in it and its lock are reserved: no connection's
- * database file or host path may name them
+ * Each directory, everything in it and its lock are reserved: no connection's database file or host path may name them
  * (`providersDirectoryCheck`, read by `src/lib/db/provider-files.ts`), as Studio's own storage files are reserved.
  */
 import * as fs from "node:fs";
@@ -36,12 +35,10 @@ import { LOCK_FILE_NAME } from "./providers-lock-format";
 
 const DIRECTORY_KEY = Symbol.for("libredb-studio.providers-directory");
 const BUNDLED_DIRECTORY_KEY = Symbol.for("libredb-studio.bundled-providers-directory");
-const LIBRARY_DIRECTORIES_KEY = Symbol.for("libredb-studio.library-providers-directories");
 
 type DirectoryHolder = {
   [DIRECTORY_KEY]?: { readonly directory: string | null };
   [BUNDLED_DIRECTORY_KEY]?: { readonly directory: string | null };
-  [LIBRARY_DIRECTORIES_KEY]?: Set<string>;
 };
 
 /** A variable's value trimmed and resolved against the working directory, or null when it is unset, empty or blank. */
@@ -98,26 +95,12 @@ export function bundledProvidersDirectory(): string | null {
 }
 
 /**
- * Reserves `directory`, a bundled providers directory no variable names, resolved against the working directory, for
- * the life of the process: the published library's (`libraryProvidersDirectory`, the dist's `providers/`), which its
- * open guard reserves before its first open (src/lib/provider-host/library-admission.ts). `providersDirectoryCheck`
- * reserves it, everything in it and its lock as it reserves the bundled providers directory. A directory reserved
- * already changes nothing; the set has no order, so a host that also sets `LIBREDB_BUNDLED_PROVIDERS_DIR` keeps both.
- */
-export function reserveBundledProvidersDirectory(directory: string): void {
-  const holder = globalThis as DirectoryHolder;
-  holder[LIBRARY_DIRECTORIES_KEY] ??= new Set();
-  holder[LIBRARY_DIRECTORIES_KEY].add(path.resolve(directory));
-}
-
-/**
- * Test seam: forgets this process's providers directory, bundled providers directory and every directory reserved by
- * `reserveBundledProvidersDirectory`, so the next read of each takes it as a new process would.
+ * Test seam: forgets this process's providers directory and bundled providers directory, so the next read of each
+ * takes it as a new process would.
  */
 export function forgetProvidersDirectory(): void {
   delete (globalThis as DirectoryHolder)[DIRECTORY_KEY];
   delete (globalThis as DirectoryHolder)[BUNDLED_DIRECTORY_KEY];
-  delete (globalThis as DirectoryHolder)[LIBRARY_DIRECTORIES_KEY];
 }
 
 /** The codes that mean "nothing at this path": Bun raises ENOTDIR for a path below a file where Node answers none. */
@@ -142,8 +125,8 @@ function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined):
 }
 
 /**
- * The check of a connection's path against the providers directory, the bundled providers directory and each directory
- * `reserveBundledProvidersDirectory` reserved: with none of them, nothing is reserved. Otherwise `candidate`, resolved
+ * The check of a connection's path against the providers directory and the bundled providers directory: with neither,
+ * nothing is reserved. Otherwise `candidate`, resolved
  * against the working directory and canonicalized (`canonicalize`, `canonicalPath` by default), is reserved when, for
  * any of them:
  *
@@ -163,8 +146,7 @@ function sameFile(a: fs.BigIntStats | undefined, b: fs.BigIntStats | undefined):
 export function providersDirectoryCheck(
   canonicalize: (file: string) => string = canonicalPath,
 ): (candidate: string) => boolean {
-  const reserved = (globalThis as DirectoryHolder)[LIBRARY_DIRECTORIES_KEY] ?? [];
-  const checks = [bundledProvidersDirectory(), providersDirectory(), ...reserved]
+  const checks = [bundledProvidersDirectory(), providersDirectory()]
     .filter((directory): directory is string => directory !== null)
     .map((directory) => directoryCheck(directory, canonicalize));
   return (candidate) => checks.some((isReserved) => isReserved(candidate));
