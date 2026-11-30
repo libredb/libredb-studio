@@ -17,6 +17,12 @@
  * calls the hook the case sets. The SSH tunnel module is stood in for. Nothing awaits a timer: every wait settles on a
  * promise a hook resolves. Paths are the scratch directory's real paths, so the same step is reached on every
  * platform; no file mode, link or line ending is relied on. Every password is generated at run time.
+ *
+ * One package's engine opens a local file, granted by its row: Studio's storage location and both providers
+ * directories are taken under a scratch directory by its real path, the providers directory being the one the packages
+ * were admitted from (tests/helpers/reserved-file-paths.ts), so each reserved path reaches the same step on every
+ * platform; the path through a regular file is `ENOTDIR` on POSIX only and is not listed on Windows, where the
+ * filesystem reports it absent.
  */
 // oxlint-disable no-await-in-loop -- each refusal is read after the one before, so its hooks read one open at a time.
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
@@ -43,9 +49,10 @@ import { installHostCore } from "@/lib/provider-host/instance";
 import { readOnlyStatementSession } from "@/lib/api/editor-provider";
 import { runReadOnlyExecute } from "@/lib/api/read-only-execute";
 import { PROVIDER_TEXT_WITHHELD, scrubProviderText } from "@/lib/db/operations/provider-text";
-import { type EditableEngine, plantedAgentCredential } from "../helpers/package-catalog";
+import { type EditableEngine, opensLocalFile, plantedAgentCredential } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
+import { type ReservedScratch, reservedFileCases, takeReservedScratch } from "../helpers/reserved-file-paths";
 
 /** A package that honours readOnly, granted agent execution by a row that requires no read roots. */
 const MAIN = "acmerosmain";
@@ -80,6 +87,8 @@ const NO_USER_FIELD = "acmerosnouserfield";
 const REFUSES_USER = "acmerosrefusesuser";
 /** PAIR's grant with an SSH tunnel granted by its register row. */
 const PAIR_TUNNEL = "acmerospairtunnel";
+/** One that honours readOnly and opens a local file, granted agent execution and the file by its register row. */
+const FILED = "acmerosfiled";
 
 const REVIEWED = Object.freeze({ agentExecution: true, readRootsRequired: false });
 const PAIR_FORM = plantedAgentCredential("pair");
@@ -122,6 +131,7 @@ mock.module("@/lib/ssh/tunnel", () => ({
 
 const providers = scratchDirectory("studio-factory-package-read-only-session-");
 let engines: Map<string, EngineRecord>;
+let reserved: ReservedScratch;
 
 beforeAll(async () => {
   engines = await admitSessionPackages(
@@ -152,6 +162,7 @@ beforeAll(async () => {
         edit: pairWithFields(["host", "port", "password", "database"]),
       },
       { name: "acme-ros-pairtunnel", engine: PAIR_TUNNEL, honours: ["readOnly"], edit: PAIR_FORM.edit },
+      { name: "acme-ros-filed", engine: FILED, honours: ["readOnly"], edit: opensLocalFile },
       {
         name: "acme-ros-refusesuser",
         engine: REFUSES_USER,
@@ -177,12 +188,15 @@ beforeAll(async () => {
       [NO_USER_FIELD]: { ...REVIEWED, ...PAIR_FORM.row },
       [REFUSES_USER]: { ...REVIEWED, ...PAIR_FORM.row },
       [PAIR_TUNNEL]: { ...REVIEWED, ...PAIR_FORM.row, sshTunnel: null },
+      [FILED]: { ...REVIEWED, opensLocalFile: true },
     },
   );
   installHostCore(createHostCore(), "test");
+  reserved = takeReservedScratch("studio-factory-package-read-only-reserved-", providers);
 });
 afterAll(async () => {
   await clearProviderCache();
+  reserved.restore();
   removeScratch(providers);
 });
 
@@ -1040,5 +1054,35 @@ describe("the seed's agent credential on a provider package's read-only sessions
       "AGENT_CREDENTIAL_UNRESOLVABLE",
       UNDECLARED("conn-agent", "user"),
     ]);
+  });
+});
+
+describe("the local file of a provider package's read-only sessions", () => {
+  test("a package engine granted a local file is refused a reserved path before its open, by each of core's sentences", async () => {
+    await clearProviderCache();
+    const kinds = [
+      ["the read-only statement session", getOrCreateReadOnlyStatementSession],
+      ["the read-only metadata session", getOrCreateReadOnlyMetadataSession],
+    ] as const;
+    const found: string[] = [];
+    for (const { label, fields, sentence } of reservedFileCases(reserved)) {
+      for (const [kind, open] of kinds) {
+        const recorder = record(FILED);
+        const connection = { id: `conn-${randomUUID()}`, name: "F", type: FILED, ...fields } as EngineConnection;
+        const error = await open(connection, engineOf(FILED), ADMIN).then(
+          () => null,
+          (failure: unknown) => failure,
+        );
+        const answer =
+          error instanceof DatabaseConfigError
+            ? `${error.message} | ${errorOutcome(error)} | ${String(error.provider)}`
+            : String(error);
+        if (answer !== `${sentence} | not-sent | undefined`) found.push(`${label}, ${kind}: ${answer}`);
+        if (names(recorder).length > 0) found.push(`${label}, ${kind}: the package saw ${names(recorder).join(", ")}`);
+        if (getExecutionProfileCacheStats().size > 0) found.push(`${label}, ${kind}: an entry was cached`);
+      }
+    }
+    expect(found).toEqual([]);
+    await clearProviderCache();
   });
 });

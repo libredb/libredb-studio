@@ -37,6 +37,8 @@ describe("a provider package in the backend child's bundled directory", () => {
   let session: BackendSession;
   // The real path, so the lock's read reaches the same step on macOS, whose temporary directory is a link.
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "libredb-it-planted-")));
+  // The connection's file lies outside the bundled directory, since core refuses a path in a providers directory.
+  const data = realpathSync.native(mkdtempSync(join(tmpdir(), "libredb-it-planted-data-")));
 
   before(async () => {
     runtime = await backendRuntime();
@@ -55,6 +57,7 @@ describe("a provider package in the backend child's bundled directory", () => {
     assert.equal(await session.connection.sendRequest(METHODS.shutdown), null);
     session.connection.sendNotification("exit");
     rmSync(dir, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true });
   });
 
   it("a planted package in the backend's bundled directory is admitted, listed, opened and queried", async () => {
@@ -84,7 +87,7 @@ describe("a provider package in the backend child's bundled directory", () => {
       user: "app",
       password: randomUUID(),
       // Absolute: a record with no register row is granted the restrictive file rule.
-      database: join(dir, "planted.db"),
+      database: join(data, "planted.db"),
       createdAt: new Date(0).toISOString(),
     } as WireConnection;
     const opened = await session.connection.sendRequest<OpenResult>(METHODS.openConnection, {

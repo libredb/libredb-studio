@@ -55,7 +55,10 @@
  *
  * The record's open refuses further after the check: a legacy build admits the connection's file and host paths and
  * reads trust material (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), and a package's open
- * context refuses a value form or a TLS mode it cannot hand on (src/lib/provider-host/open-context.ts).
+ * context refuses a value form or a TLS mode it cannot hand on, then, where the record's grant opens a local file,
+ * admits the file the connection names exactly as a legacy build does, refusing by name one of Studio's own storage
+ * files, a path in a providers directory and a path it cannot check (`admittedFile` in ./provider-files), and hands the
+ * package the admitted file (src/lib/provider-host/open-context.ts).
  */
 import { storageLocation } from "@/lib/data-dir";
 import { requiredSecretOf } from "./connection-field-rules";

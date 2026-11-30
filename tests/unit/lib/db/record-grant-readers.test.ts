@@ -221,8 +221,8 @@ describe("the db and open readers of a grant", () => {
       expect(providerOwner(withoutRow, "owner")).toBe("owner");
       expect(await keySplitsOnDeny(withoutRow)).toBe(true);
       expect(await keyFramesOwner(withoutRow)).toBe(true);
-      // No register row names a reason for one session; a package's connection names no file Studio admits, so its
-      // database is never read as in memory, whatever the restrictive value of the local file claim.
+      // No register row names a reason for one session, and the in-memory name is read for a connection of a legacy
+      // provider's record only, so a package's database is never read as in memory, whatever the local file claim.
       expect(sessionCapacity(withoutRow)).toBe("several");
     });
   });

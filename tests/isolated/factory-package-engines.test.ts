@@ -15,10 +15,17 @@
  * entry's form. The package here is an in-memory record whose functions call the hooks a case sets, and the legacy
  * engine beside it is SQLite on an anonymous in-memory database. The cut of a close that never settles is read under
  * fake timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
+ *
+ * Three planted engines open a local file: one whose register row grants it, one that declares it with no row, and one
+ * that declares none with no row, whose claim reads its restrictive value. Their reserved paths are Studio's storage
+ * location and providers directories taken under a scratch directory by its real path
+ * (tests/helpers/reserved-file-paths.ts), so each refusal reaches the same step on every platform; the path through a
+ * regular file is `ENOTDIR` on POSIX only and is not listed on Windows, where the filesystem reports it absent.
  */
 // oxlint-disable no-await-in-loop -- each entry point runs after the one before, so the cache is read after each.
 import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { CLEANUP_DEADLINE_MS, type OpenContext, type ProviderImpl } from "@libredb/provider-sdk/calls";
 import { DatabaseConfigError, PackageEngineUnsupportedError, ProviderUnavailableError } from "@/lib/db/errors";
 import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
@@ -58,7 +65,16 @@ import { installHostCore } from "@/lib/provider-host/instance";
 import { openedProvider, openedSession } from "@/lib/provider-host/open-engine";
 import { closeProviderCaches, resetShutdownHooks } from "@/lib/shutdown";
 import type { DatabaseConnection } from "@/lib/types";
-import { admittedFor, admittedManifest, packageRow, withEngineRecord } from "../helpers/package-catalog";
+import { errorOutcome } from "@/lib/db/error-record";
+import { RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import {
+  admittedFor,
+  admittedManifest,
+  opensLocalFile,
+  packageRow,
+  withEngineRecord,
+} from "../helpers/package-catalog";
+import { type ReservedScratch, reservedFileCases, takeReservedScratch } from "../helpers/reserved-file-paths";
 
 /** The far end of each dial of the stood-in tunnel module, and each of its tunnels' closes, in order. */
 const tunnelEvents: string[] = [];
@@ -110,11 +126,17 @@ function packageHooks(closes = true): typeof hooks {
   };
 }
 
+let scratch: ReservedScratch;
+
 beforeAll(() => {
+  scratch = takeReservedScratch("libredb-factory-package-engines-");
   installHostCore(createHostCore(), "test");
   const cached = admittedFor("acme-cached", admittedManifest("acmecached"));
   const one = admittedFor("acme-one", admittedManifest("acmeone"));
   const tunnelled = admittedFor("acme-tunnelled", admittedManifest("acmetunnelled"));
+  const filed = admittedFor("acme-filed", admittedManifest("acmefiled", opensLocalFile));
+  const filedNoRow = admittedFor("acme-filednorow", admittedManifest("acmefilednorow", opensLocalFile));
+  const serverNoRow = admittedFor("acme-servernorow", admittedManifest("acmeservernorow"));
   // The one-session package's record names a reason its connections serve one session, as a register row would.
   installServerCatalog(
     withEngineRecord(
@@ -124,10 +146,17 @@ beforeAll(() => {
           { ...cached, record: { ...cached.record, impl: hookImpl() } },
           { ...one, record: { ...one.record, impl: hookImpl() } },
           { ...tunnelled, record: { ...tunnelled.record, impl: hookImpl() } },
+          { ...filed, record: { ...filed.record, impl: hookImpl() } },
+          { ...filedNoRow, record: { ...filedNoRow.record, impl: hookImpl() } },
+          { ...serverNoRow, record: { ...serverNoRow.record, impl: hookImpl() } },
         ],
         [{ name: "acme-factory-gone", version: "1.0.0", engines: ["acmefactorygone"], code: "PROVIDER_LOAD_FAILED" }],
-        // The tunnelled package's row grants its engine the SSH tunnel its declaration offers.
-        STUDIO_GRANT_REGISTER.withPackageRows([packageRow(tunnelled, "acmetunnelled", { sshTunnel: null })]),
+        // The tunnelled package's row grants its engine the SSH tunnel its declaration offers, and the filed package's
+        // grants its engine the local file its declaration opens.
+        STUDIO_GRANT_REGISTER.withPackageRows([
+          packageRow(tunnelled, "acmetunnelled", { sshTunnel: null }),
+          packageRow(filed, "acmefiled", { opensLocalFile: true }),
+        ]),
       ),
       "acmeone",
       (engine) => ({ ...engine, grants: Object.freeze({ ...engine.grants, servesOneSession: "one handle per file" }) }),
@@ -137,6 +166,7 @@ beforeAll(() => {
 afterAll(async () => {
   await clearProviderCache();
   forgetServerCatalog();
+  scratch.restore();
 });
 
 /** A connection of `type` with no id and a tunnel that is on. */
@@ -687,6 +717,95 @@ describe("the factory's metadata session of a provider package's engine", () => 
       expect(await getOrCreateMetadataSession(connection, engine, ADMIN)).toBe(entry);
       expect(seen).toEqual(["open"]);
     }
+    await clearProviderCache();
+  });
+});
+
+describe("the local file of a provider package's engine", () => {
+  /** A connection of `type` with a fresh id and `fields`. */
+  const fileConnection = (type: string, fields: Readonly<Record<string, unknown>>) =>
+    ({ id: `conn-${randomUUID()}`, name: "F", type, ...fields }) as unknown as EngineConnection;
+  const within = () => ({ deadline: Date.now() + 1_000, signal: new AbortController().signal });
+
+  /** The session kinds of this file, each opening `connection` of `engine`. */
+  const sessionKinds: readonly (readonly [
+    string,
+    (connection: EngineConnection, engine: EngineRecord) => Promise<unknown>,
+  ])[] = [
+    ["the editor's session", (connection, engine) => getOrCreateEditorSession(connection, engine, ADMIN)],
+    ["the metadata session", (connection, engine) => getOrCreateMetadataSession(connection, engine, ADMIN)],
+    ["Test Connection's one open", (connection, engine) => openEngineOnce(connection, engine, ADMIN, within(), {})],
+  ];
+
+  /** Every way `open` of `engine` failed to refuse `fields` by `sentence`, not-sent and naming no provider, before the open. */
+  async function mismatches(type: string, fields: Readonly<Record<string, unknown>>, sentence: string, label: string) {
+    const found: string[] = [];
+    for (const [kind, open] of sessionKinds) {
+      hooks = packageHooks();
+      seen.length = 0;
+      const error = await open(fileConnection(type, fields), engineOf(type)).then(
+        () => null,
+        (failure: unknown) => failure,
+      );
+      const answer =
+        error instanceof DatabaseConfigError
+          ? `${error.message} | ${errorOutcome(error)} | ${String(error.provider)}`
+          : String(error);
+      const expected = `${sentence} | not-sent | undefined`;
+      if (answer !== expected) found.push(`${type}, ${label}, ${kind}: ${answer}`);
+      if (seen.length > 0) found.push(`${type}, ${label}, ${kind}: the package saw ${seen.join(", ")}`);
+      if (getProviderCacheStats().size > 0) found.push(`${type}, ${label}, ${kind}: an entry was cached`);
+    }
+    return found;
+  }
+
+  test("a package engine granted a local file is refused a reserved path before its open, by each of core's sentences", async () => {
+    await clearProviderCache();
+    const found: string[] = [];
+    for (const { label, fields, sentence } of reservedFileCases(scratch)) {
+      found.push(...(await mismatches("acmefiled", fields, sentence, label)));
+    }
+    expect(found).toEqual([]);
+
+    // A file core admits reaches the open as `admittedFile`, and `database` as the connection holds it.
+    hooks = packageHooks();
+    const contexts: OpenContext[] = [];
+    const open = hooks.open as (...args: unknown[]) => Promise<unknown>;
+    hooks.open = (...args) => {
+      contexts.push(args[0] as OpenContext);
+      return open(...args);
+    };
+    const file = path.join(scratch.directory, "acme.db");
+    await getOrCreateEditorSession(fileConnection("acmefiled", { database: file }), engineOf("acmefiled"), ADMIN);
+    expect(contexts.map((ctx) => [ctx.admittedFile, ctx.connection.database])).toEqual([[file, file]]);
+    await clearProviderCache();
+  });
+
+  test("a package engine with no register row is admitted and refused as a granted one, whatever it declares", async () => {
+    await clearProviderCache();
+    const found: string[] = [];
+    for (const type of ["acmefilednorow", "acmeservernorow"]) {
+      found.push(
+        ...(await mismatches(type, { database: scratch.storageFile }, RESERVED_STORAGE_PATH, "the storage file")),
+      );
+    }
+    expect(found).toEqual([]);
+
+    const contexts: OpenContext[] = [];
+    const file = path.join(scratch.directory, "acme.db");
+    for (const type of ["acmefilednorow", "acmeservernorow"]) {
+      hooks = packageHooks();
+      const open = hooks.open as (...args: unknown[]) => Promise<unknown>;
+      hooks.open = (...args) => {
+        contexts.push(args[0] as OpenContext);
+        return open(...args);
+      };
+      await getOrCreateEditorSession(fileConnection(type, { database: file }), engineOf(type), ADMIN);
+    }
+    expect(contexts.map((ctx) => [ctx.engine, ctx.admittedFile])).toEqual([
+      ["acmefilednorow", file],
+      ["acmeservernorow", file],
+    ]);
     await clearProviderCache();
   });
 });

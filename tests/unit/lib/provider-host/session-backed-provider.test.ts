@@ -45,6 +45,8 @@ import {
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { openDeadlineSentence } from "@/lib/db/connect-budget";
+import { RESERVED_PROVIDERS_PATH, RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
+import { LOCK_FILE_NAME } from "@/lib/provider-host/providers-lock-format";
 import { prepareHostPage } from "@/lib/db/host-paging";
 import { evictIdleProviders } from "@/lib/db/factory";
 import {
@@ -81,6 +83,7 @@ import {
   setHooks,
 } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
+import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -685,6 +688,28 @@ describe("the published library's session-backed provider", () => {
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect(notSent(refused)).toBe(true);
     expect(names(seen)).toEqual([]);
+  });
+
+  test("a package engine granted a local file is refused a reserved path at connect, not-sent, before its package's open is called", async () => {
+    // BARE has no register row, so its local file claim reads its restrictive value: granted.
+    const reserved = takeReservedScratch("libredb-session-backed-reserved-", providers);
+    try {
+      for (const [database, sentence] of [
+        [reserved.storageFile, RESERVED_STORAGE_PATH],
+        [path.join(providers, LOCK_FILE_NAME), RESERVED_PROVIDERS_PATH],
+      ] as const) {
+        const seen = hooksFor(BARE);
+        const provider = await createDatabaseProvider(connectionOf(BARE, { database }));
+        const refused = await rejection(() => provider.connect());
+        expect(refused).toBeInstanceOf(DatabaseConfigError);
+        expect((refused as Error).message).toBe(sentence);
+        expect(notSent(refused)).toBe(true);
+        expect(names(seen)).toEqual([]);
+        expect(provider.isConnected()).toBe(false);
+      }
+    } finally {
+      reserved.restore();
+    }
   });
 
   test("query() answers a package engine's blob as a Buffer and its 64-bit integer as its digits, as the query route does, and queryReadOnly as a legacy provider's result", async () => {

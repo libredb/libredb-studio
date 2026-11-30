@@ -309,7 +309,13 @@ export interface EngineOffers {
   readonly unboundedPage: boolean;
   /** An SSH tunnel core opens for the connection. */
   readonly sshTunnel: boolean;
-  /** Host files: the host path fields and the local file core admits for the connection. */
+  /**
+   * Host files, a legacy provider's offer: the host path fields a connection may set, which the open check refuses
+   * where this is false (`assertHostFilesOffered` in ./open-check), and whether MCP's connection list shows a one-field
+   * connection's `database` cut to its file name (`databaseIsHostFile` in src/lib/mcp/tools/list-connections.ts). The
+   * local file a connection names is admitted by the record's `grants.opensLocalFile` on either source, not by this
+   * offer (`admittedFile` in ./provider-files).
+   */
   readonly hostFiles: boolean;
   /**
    * Test Connection's cautions: a legacy provider's connect warnings and test-only cautions, or the cautions a package's

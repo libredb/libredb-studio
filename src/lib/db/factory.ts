@@ -1670,7 +1670,8 @@ export function findCachedEditorEntry(connectionId: string, frame: string): Cach
  * `frameCacheKey` answers, and opened through the package's own `open` within the engine's connect budget
  * (`openPackageEntry`).
  *
- * @throws {DatabaseConfigError} Not-sent, for a package's connection with no id or one a check refuses.
+ * @throws {DatabaseConfigError} Not-sent, for a package's connection with no id, one a check refuses or one naming a
+ *   local file core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
  * @throws {StudioTimeoutRefusal} Not-sent, when the engine's connect budget ended the open.
  * @throws {ConnectionError} Not-sent, when a removal or a cache close overtook the open.
  * @throws A legacy provider's error as `getOrCreateProvider` raises it, or the package's error by reference, marked
@@ -2115,7 +2116,8 @@ async function openCachedSession(
  * the stop is closed by the host core. Every failure is marked not-sent (`buildPhase`), as `createDatabaseProvider`
  * marks a build's: nothing was sent.
  *
- * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection.
+ * @throws {DatabaseConfigError} Not-sent, when the open check refuses the connection, or, for a provider package's
+ *   record, when it names a local file core does not admit (`packageOpenContext` in src/lib/provider-host/open-context.ts).
  * @throws A provider constructor's or the package's error by reference, marked not-sent; a stop answers the signal's
  *   reason.
  */
