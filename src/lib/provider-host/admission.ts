@@ -74,30 +74,27 @@
  * boot hands in. The function table's names are bound to the package's exports by the SDK's check, and Studio calls one
  * only through `callPackageFunction` (./package-functions), by the name the manifest states at a slot it binds.
  *
+ * The steps that read no file, the manifest's value in steps 1 to 3, the names of step 4 but the registry's, and steps 10
+ * to 13, are ./admission-record's.
+ *
  * A host defect is thrown, never answered as a refusal: a validator for another contract than `HOST_CONTRACT`, a
  * loader option out of its range (the loader's TypeError), and a filesystem error without an errno code.
  */
 import { createHash } from "node:crypto";
 import * as path from "node:path";
-import { types } from "node:util";
 import { admitted, type LateSettle, loadPackage, registerAdmitted } from "@libredb/provider-loader";
+import type { ManifestValidator, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import {
-  checkProviderModule,
-  PROVIDER_CONTRACT,
-  type ProviderFunction,
-  type ProviderFunctions,
-  type ProviderImpl,
-  readFunctionSlots,
-} from "@libredb/provider-sdk/calls";
-import {
-  compileManifestValidator,
-  type ManifestValidator,
-  type ProviderManifest,
-} from "@libredb/provider-sdk/manifest";
-import { unboundFunctionPointers } from "./bound-function-slots";
-import { type HeldNames, unheldNamePointers } from "./held-names";
-import { unsharedSqlWritingPointers } from "./sql-writing-names";
-import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "./legacy-adapter/identity";
+  type AdmittedProviderRecord,
+  admitManifestValue,
+  admitRecord,
+  checkServedNames,
+  HOST_CONTRACT,
+  isObject,
+  ownData,
+  Refused,
+} from "./admission-record";
+import type { HeldNames } from "./held-names";
 import {
   type ArtifactFile,
   decodeJson,
@@ -108,23 +105,10 @@ import {
 } from "./provider-artifact";
 import { packageRefusal } from "./lock-refusals";
 import { closureOutside } from "./provider-closure";
-import {
-  admissionRefusal,
-  admittedCollisionRefusal,
-  bundledEngineRefusal,
-  contractRefusal,
-  definitionRefusal,
-  type PackageName,
-  type PackageRefusal,
-  schemaRefusal,
-} from "./provider-refusals";
+import { admissionRefusal, admittedCollisionRefusal, type PackageName, type PackageRefusal } from "./provider-refusals";
 import type { VerifiedPackage } from "./providers-lock";
 
-/** The provider contract this Studio serves: the SDK's `PROVIDER_CONTRACT` and its schema's, held equal by a test. */
-export const HOST_CONTRACT = "0.1";
-
-/** The envelope's form of a contract, `MAJOR.MINOR`. */
-const CONTRACT_FORM = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
+export { type AdmittedProviderRecord, HOST_CONTRACT, hostManifestValidator } from "./admission-record";
 
 /** A TypeScript file by its extension, in any letter case, a declaration file among them. */
 const TYPESCRIPT_FILE = /\.(?:[mc]?ts|tsx)$/i;
@@ -147,18 +131,6 @@ export function declaresNativePackages(runtime: object): boolean {
   return Object.hasOwn(runtime, "native");
 }
 
-/** The implementation's segments, each read by its descriptor and frozen once admitted. */
-const IMPL_SEGMENTS = ["console", "objects", "maintenance", "monitoring"] as const;
-
-/**
- * The manifest validator boot compiles once for every package, from the bytes of the SDK's `manifest.schema.json`.
- *
- * @throws {ManifestSchemaDigestError} For any bytes but the schema the SDK was built with.
- */
-export function hostManifestValidator(schemaBytes: Uint8Array): ManifestValidator {
-  return compileManifestValidator(schemaBytes);
-}
-
 /** What admission needs besides the package. */
 export interface AdmissionOptions {
   /** From `hostManifestValidator`, compiled once per boot. */
@@ -169,19 +141,6 @@ export interface AdmissionOptions {
   readonly deadlineMs: number;
   /** The loader's port for an import that settles after its refusal. */
   readonly onLateSettle: (settle: LateSettle) => void;
-}
-
-/** Studio's record of an admitted package, the one registered. */
-export interface AdmittedProviderRecord {
-  readonly contract: typeof PROVIDER_CONTRACT;
-  readonly manifest: ProviderManifest;
-  /** The implementation `checkProviderModule` proved, the one every session of the package opens on. */
-  readonly impl: ProviderImpl<unknown>;
-  /**
-   * Studio's own copy of the package's function table: for each engine the manifest declares, the functions its table
-   * exports by the names the manifest states, an empty record for an engine that names none (step 13).
-   */
-  readonly functions: ProviderFunctions;
 }
 
 /** A package admitted, or refused with its first refusal. */
@@ -202,26 +161,6 @@ export type PackageAdmission =
       /** The value the entry threw, on `import-threw` only, for the host's log; never in the sentence. */
       readonly cause?: unknown;
     };
-
-/** Thrown inside admission to answer a refusal. */
-class Refused {
-  constructor(
-    readonly refusal: PackageRefusal,
-    readonly cause?: unknown,
-  ) {}
-}
-
-/** `value` frozen with every object and array it holds, by an iterative walk, so no depth exhausts the stack. */
-function deepFreeze<T>(value: T): T {
-  const pending: unknown[] = [value];
-  while (pending.length > 0) {
-    const next = pending.pop();
-    if (typeof next !== "object" || next === null || Object.isFrozen(next)) continue;
-    Object.freeze(next);
-    for (const member of Object.values(next)) pending.push(member);
-  }
-  return value;
-}
 
 /**
  * The bytes of the listed file `file` of `pkg` within `cap`, its SHA-256 the listing's; `over-cap` when it is longer
@@ -245,11 +184,6 @@ function readListed(pkg: VerifiedPackage, file: ArtifactFile, cap: number): Buff
   return read.bytes;
 }
 
-/** Whether `value` is a JSON object: not null, not an array. */
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /** The listed file at `relative`, or undefined. */
 function listed(pkg: VerifiedPackage, relative: string): ArtifactFile | undefined {
   return pkg.files.find((file) => file.path === relative);
@@ -266,32 +200,7 @@ function admitManifest(pkg: VerifiedPackage, validator: ManifestValidator, heldN
   if (bytes === undefined || bytes === "over-cap") {
     throw new Refused(packageRefusal(pkg, { code: "PROVIDER_DIGEST_MISMATCH", rule: "digest-differs" }));
   }
-  const value = decodeJson(bytes)?.value;
-  if (!isObject(value)) throw new Refused(schemaRefusal(pkg, "wrong-type", "", 0));
-  const contract = Object.hasOwn(value, "contract") ? value.contract : undefined;
-  if (typeof contract === "string" && CONTRACT_FORM.test(contract) && contract !== HOST_CONTRACT) {
-    throw new Refused(contractRefusal(pkg, HOST_CONTRACT));
-  }
-  const verdict = validator.validate(value);
-  if (!verdict.admitted) {
-    const [first] = verdict.refusals;
-    if (first === undefined)
-      throw new Error("admitPackage: the manifest validator refused a manifest without a refusal");
-    if (first.code === "PROVIDER_CONTRACT_UNSUPPORTED") throw new Refused(contractRefusal(pkg, HOST_CONTRACT));
-    throw new Refused(schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1));
-  }
-  // Per engine, its unheld names, its SQL writing names outside Studio's shared functions, then its names at a slot of
-  // the function table Studio binds no function for.
-  const unheld = verdict.manifest.engines.flatMap((engine, index) =>
-    [
-      ...unheldNamePointers(engine, heldNames),
-      ...unsharedSqlWritingPointers(engine),
-      ...unboundFunctionPointers(readFunctionSlots(engine).names),
-    ].map((pointer) => `/engines/${index}${pointer}`),
-  );
-  const [pointer] = unheld;
-  if (pointer !== undefined) throw new Refused(schemaRefusal(pkg, "value-not-allowed", pointer, unheld.length - 1));
-  return deepFreeze(verdict.manifest);
+  return admitManifestValue(pkg, decodeJson(bytes)?.value, validator, heldNames);
 }
 
 /** The engine ids of the records admitted so far in this process; only admission registers, so each is Studio's. */
@@ -305,13 +214,7 @@ function registeredEngineIds(): Set<string> {
 
 /** Refuses an engine id or a package name already served. */
 function checkServed(pkg: VerifiedPackage, manifest: ProviderManifest): void {
-  const ids = manifest.engines.map((engine) => engine.id);
-  const legacy: readonly string[] = LEGACY_ENGINE_IDS;
-  if (ids.some((id) => legacy.includes(id))) throw new Refused(bundledEngineRefusal(pkg));
-  if (pkg.name === LEGACY_SOURCE_NAME) throw new Refused(admittedCollisionRefusal(pkg, "legacy-package"));
-  if (ids.some((id) => Object.hasOwn(Object.prototype, id))) {
-    throw new Refused(admittedCollisionRefusal(pkg, "inherited-name"));
-  }
+  checkServedNames(pkg, manifest);
   const collision = registeredCollision(pkg, manifest);
   if (collision !== undefined) throw new Refused(collision);
 }
@@ -374,92 +277,6 @@ function checkTypeScript(pkg: VerifiedPackage): void {
   }
 }
 
-/** The value of the own data property `key` of `target`, or undefined for an accessor or none; no getter is called. */
-function ownData(target: object, key: string): { readonly value: unknown } | undefined {
-  const descriptor = Object.getOwnPropertyDescriptor(target, key);
-  return descriptor !== undefined && "value" in descriptor ? { value: descriptor.value } : undefined;
-}
-
-/**
- * Whether `actual`, read from a package's record, equals `expected`, the JSON value of its manifest file: for a
- * primitive by `Object.is`; for an array, an array no Proxy with `Array.prototype` as its prototype, exactly the
- * indices and `length` as own keys, and the file's `length`, so a trailing hole is a difference; for an object, no Proxy, of prototype `Object.prototype` or null, with exactly the
- * file's keys as own keys, symbols counted; every member a data property equal again. The walk follows `expected`, so
- * it ends however `actual` is built, and no getter or trap runs.
- */
-function equalsFile(expected: unknown, actual: unknown): boolean {
-  const pending: [unknown, unknown][] = [[expected, actual]];
-  for (let pair = pending.pop(); pair !== undefined; pair = pending.pop()) {
-    const [want, got] = pair;
-    if (typeof want !== "object" || want === null) {
-      if (!Object.is(want, got)) return false;
-      continue;
-    }
-    if (typeof got !== "object" || got === null || types.isProxy(got)) return false;
-    const prototype = Object.getPrototypeOf(got);
-    const wantArray = Array.isArray(want);
-    if (wantArray ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return false;
-    if (Array.isArray(got) !== wantArray) return false;
-    const keys = Object.keys(want);
-    if (Reflect.ownKeys(got).length !== keys.length + (wantArray ? 1 : 0)) return false;
-    if (wantArray && (got as unknown[]).length !== (want as unknown[]).length) return false;
-    for (const key of keys) {
-      const member = ownData(got, key);
-      if (member === undefined) return false;
-      pending.push([(want as Record<string, unknown>)[key], member.value]);
-    }
-  }
-  return true;
-}
-
-/** Whether `value` is an object that is a Proxy. */
-function isProxyObject(value: unknown): boolean {
-  return typeof value === "object" && value !== null && types.isProxy(value);
-}
-
-/**
- * The record's implementation, refused when it or a segment is a Proxy, or when the function table or an engine's
- * table in it is; undefined when it is no data object. An engine's table is read under each engine id the manifest
- * declares, the only keys under the table the SDK's check reads further.
- */
-function checkRecordProxies(pkg: VerifiedPackage, record: object, manifest: ProviderManifest): object | undefined {
-  const impl = ownData(record, "impl")?.value;
-  const table = ownData(record, "functions")?.value;
-  const proxied =
-    isProxyObject(impl) ||
-    (typeof impl === "object" &&
-      impl !== null &&
-      IMPL_SEGMENTS.some((segment) => isProxyObject(ownData(impl, segment)?.value))) ||
-    isProxyObject(table) ||
-    (typeof table === "object" &&
-      table !== null &&
-      manifest.engines.some((engine) => isProxyObject(ownData(table, engine.id)?.value)));
-  if (proxied) throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_RECORD_INVALID", rule: "record-proxy" }));
-  return typeof impl === "object" && impl !== null ? impl : undefined;
-}
-
-/**
- * Studio's own copy of the function table `checkProviderModule` admitted: for each engine `manifest` declares, a frozen
- * null-prototype record of each own data property of its table, every one a function the manifest names, and an empty
- * one where the record has no table or no table for the engine.
- */
-function functionTableCopy(record: object, manifest: ProviderManifest): ProviderFunctions {
-  const table = ownData(record, "functions")?.value;
-  const copy: Record<string, ProviderFunctions[string]> = Object.create(null);
-  for (const engine of manifest.engines) {
-    const engineTable = typeof table === "object" && table !== null ? ownData(table, engine.id)?.value : undefined;
-    const functions: Record<string, ProviderFunction> = Object.create(null);
-    if (typeof engineTable === "object" && engineTable !== null) {
-      for (const name of Object.keys(engineTable)) {
-        // The SDK's check admitted every key of the engine's table as a name the manifest states and a function.
-        functions[name] = ownData(engineTable, name)?.value as ProviderFunction;
-      }
-    }
-    copy[engine.id] = Object.freeze(functions);
-  }
-  return Object.freeze(copy);
-}
-
 /** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
 async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<AdmittedProviderRecord> {
   const manifest = admitManifest(pkg, options.validator, options.heldNames);
@@ -482,26 +299,7 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
   if (!loaded.loaded) {
     throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_LOAD_FAILED", rule: loaded.reason }), loaded.cause);
   }
-  const { record } = loaded;
-  if (!equalsFile(manifest, ownData(record, "manifest")?.value)) {
-    throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_RECORD_INVALID", rule: "manifest-differs" }));
-  }
-  const impl = checkRecordProxies(pkg, record, manifest);
-  const refusals = checkProviderModule(record);
-  const [first] = refusals;
-  if (first !== undefined) throw new Refused(definitionRefusal(pkg, first.rule, refusals.length - 1));
-  // The SDK's check admitted the implementation and each segment present as data records.
-  for (const segment of IMPL_SEGMENTS) {
-    const value = ownData(impl as object, segment)?.value;
-    if (value !== undefined) Object.freeze(value);
-  }
-  return Object.freeze({
-    contract: PROVIDER_CONTRACT,
-    manifest,
-    // `checkProviderModule` proved it a `ProviderImpl` above: the one place its type is read.
-    impl: Object.freeze(impl as ProviderImpl<unknown>),
-    functions: functionTableCopy(record, manifest),
-  });
+  return admitRecord(pkg, manifest, loaded.record);
 }
 
 /**
