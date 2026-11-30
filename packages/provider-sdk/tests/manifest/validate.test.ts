@@ -5437,6 +5437,14 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-unspoken", DIALECT)]);
   });
 
+  test("a dialect beside no SQL writing is refused as agent-dialect-without-sql-writing", () => {
+    // Migration DDL is stated only beside SQL writing too, so the case states none.
+    const changed = dialected((m) => Object.assign(m.engines[0], { sqlWriting: null, migrationDdl: null }));
+
+    expect(refusalsFor(changed)).toEqual([refusal("agent-dialect-without-sql-writing", DIALECT)]);
+    expect(refusalsFor(dialected(() => undefined))).toEqual([]);
+  });
+
   test("a statistics reading without a catalog read is refused as statistics-without-catalog-read", () => {
     const changed = dialected((m) => (sqlDialectOf(m).catalogRead = null));
     const composesNone = dialected((m) =>

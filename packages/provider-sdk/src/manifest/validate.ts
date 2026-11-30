@@ -126,6 +126,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "agent-overlay-unspoken",
   "agent-dialect-missing",
   "agent-dialect-unspoken",
+  "agent-dialect-without-sql-writing",
   "statement-language-name-differs",
   "statement-language-data-sql",
   "confirmation-operations-unread",
@@ -1018,8 +1019,8 @@ function sqlDialectRefusals(dialect: NonNullable<SqlDialect>, at: string): Schem
 
 /**
  * The rules of an engine's agent overlay the schema cannot state, at pointers under `at`: an overlay is stated exactly
- * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's, and an SQL
- * dialect is held to its own rules.
+ * where the engine speaks a statement language, a dialect exactly where that language is the SQL family's and only
+ * beside an `sqlWriting`, whose literal writer each composer is handed, and an SQL dialect is held to its own rules.
  */
 function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const { statementLanguage, overlay } = engine.agent;
@@ -1031,6 +1032,7 @@ function agentOverlayRuleRefusals(engine: EngineDeclaration, at: string): Schema
     return dialect === null ? [] : [schemaRefusal("agent-dialect-unspoken", `${pointer}/dialect`)];
   }
   if (dialect === null) return [schemaRefusal("agent-dialect-missing", `${pointer}/dialect`)];
+  if (engine.sqlWriting === null) return [schemaRefusal("agent-dialect-without-sql-writing", `${pointer}/dialect`)];
   return sqlDialectRefusals(dialect, `${pointer}/dialect`);
 }
 
@@ -2111,6 +2113,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The dialect at ${at} is null for an engine of the SQL family, whose dialect-bound members the provider contract requires.`;
     case "agent-dialect-unspoken":
       return `The dialect at ${at} is stated for an engine whose family has no member bound to its dialect.`;
+    case "agent-dialect-without-sql-writing":
+      return `The dialect at ${at} stands beside no SQL writing, whose literal writer each of its composers is handed.`;
     case "statement-language-name-differs":
       return `The statement language data's name at ${at} is not the statement language the engine's agent segment names.`;
     case "statement-language-data-sql":
