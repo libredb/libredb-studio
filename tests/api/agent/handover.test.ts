@@ -124,6 +124,13 @@ const realConnectBudgetFor = realConnectBudget.connectBudgetFor;
 const realOpenDeadlineSentence = realConnectBudget.openDeadlineSentence;
 let budgetOverride: number | undefined;
 
+/**
+ * The real provider factory, taken before the module is replaced: the acquisition of a legacy engine's provider is
+ * stood in for, and a provider package's read-only statement session is the factory's own, whose opener refuses a
+ * package that takes no read-only execute before anything opens.
+ */
+const realFactory = { ...(await import("@/lib/db/factory")) };
+
 const mockStatus = mock(async (runId: string) => {
   const record = runs.get(runId);
   return record === undefined ? null : { record, cancellationRequested: false };
@@ -177,7 +184,7 @@ function installMocks(): void {
       }
     },
   }));
-  mock.module("@/lib/db/factory", () => ({ acquireExecutionProfileProvider: mockAcquire }));
+  mock.module("@/lib/db/factory", () => ({ ...realFactory, acquireExecutionProfileProvider: mockAcquire }));
   mock.module("@/lib/db/connect-budget", () => ({
     openDeadlineSentence: realOpenDeadlineSentence,
     connectBudgetFor: (type: DatabaseType) => budgetOverride ?? realConnectBudgetFor(type),
@@ -860,7 +867,7 @@ describe("a replay whose provider's text carries the connection's credential", (
 describe("the hand-over on a provider package's engine", () => {
   type RefusalBody = { error: string; code?: string; kind?: string; outcome?: string };
 
-  test("a hand-over of a run on a package engine is refused by name before any session opens", async () => {
+  test("a hand-over of a run on a package engine that takes no read-only execute is refused by name before any session opens", async () => {
     // The route's log of an unhandled refusal is silenced; the answer is what the case reads.
     const error = spyOn(logger, "error").mockImplementation(() => undefined);
     try {
@@ -886,8 +893,9 @@ describe("the hand-over on a provider package's engine", () => {
             displayName: servedEngineRecord(engine).displayName,
           };
         });
+        // The provider factory's opener of the package's read-only statement session refuses it, in its sentence.
         expect(body.error, engine).toBe(
-          `The hand-over replays a statement only on a provider bundled with Studio, and ${displayName} is served by a provider package, so the hand-over runs nothing.`,
+          `The provider package of ${displayName} takes no read-only execute (it does not list readOnly among the request fields it honours), so Studio opens no read-only statement session on it.`,
         );
         expect({ status: res.status, code: body.code, kind: body.kind, outcome: body.outcome }, engine).toEqual({
           status: legacyRes.status,

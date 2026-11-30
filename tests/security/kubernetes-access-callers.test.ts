@@ -283,7 +283,7 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
   },
   getOrCreateReadOnlyStatementSession: {
     "src/lib/api/editor-provider.ts":
-      "readOnlyStatementSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive and MCP's statementTarget, both listed under readOnlyStatementSession here",
+      "readOnlyStatementSession opens for the connection its caller hands it, and every caller reached it through a reviewed path first: agent mode's drive, the hand-over route and MCP's statementTarget, each listed under readOnlyStatementSession here",
   },
   getOrCreateReadOnlyMetadataSession: {
     "src/lib/api/editor-provider.ts":
@@ -357,6 +357,8 @@ const REVIEWED_CALLERS: Readonly<Record<string, Readonly<Record<string, string>>
       "metadataTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",
   },
   readOnlyStatementSession: {
+    "src/app/api/agent/runs/[runId]/handover/route.ts":
+      "opens the run's recorded connectionId only after resolving it through resolveServedConnection under the run's actor, and agent mode is held while the review is on",
     "src/lib/agent/runtime.ts": AGENT_RUNTIME,
     "src/lib/mcp/context.ts":
       "statementTarget opens only a seed MCP found in its own getManagedConnections list, which never holds a reviewed connection; MCP is held while the review is on",

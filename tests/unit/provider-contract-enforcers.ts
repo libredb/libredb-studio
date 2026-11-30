@@ -2805,6 +2805,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/api/agent/handover.test.ts": [
         "refuses to replay on an engine the review record does not list, naming it, and never calls queryReadOnly",
       ],
+      "tests/api/agent/handover-package-engine.test.ts": [
+        "an auto-executed answer of a package engine is replayed on its read-only statement session, and a request never names the statement",
+      ],
       "tests/unit/lib/provider-host/host-rules.test.ts": [
         "the host never falls back from the protected read path to the plain one: a read-only statement session without queryReadOnly is refused at its open, a plain statement on one is refused before the call, and query() is never called",
       ],

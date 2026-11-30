@@ -493,7 +493,8 @@ read-WRITE session whose only protection is a syntactic read of the statement �
 text was refused where the run proved it and executed where the user saw it: a `SELECT` invoking a
 VOLATILE function that performs an `INSERT` is refused by the read-only transaction (SQLSTATE 25006)
 and performed by a read-write one, and no reading of the SQL can tell the two apart. The replay now
-runs through `provider.queryReadOnly` under its own execution profile (`agent-handover`), so the
+runs through `provider.queryReadOnly` under its own execution profile (`agent-handover`), and on a
+provider package's engine as a read-only execute on the package's read-only statement session, so the
 same database-native control applies to it. Its request carries no SQL at all — the statement comes
 from the run's own `answer-composed` event and the connection from the run's persisted
 `connectionId` — so it is not a general endpoint for running a statement read-only, and nothing a
