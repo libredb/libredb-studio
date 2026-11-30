@@ -656,6 +656,34 @@ describe("the health and overview reads", () => {
     expect(panels[0]?.ctx.signal.aborted).toBe(true);
   });
 
+  test("a single panel read answers the panel's member, and a panel the session does not offer is refused before the call", async () => {
+    const provider = providerOf(2_000);
+    const tables: never[] = [];
+    mockOf(provider.getTableStats).mockImplementation(async () => tables);
+    const s3 = createMockProvider({ type: "s3" });
+    const caller = new AbortController();
+    const panels: MonitoringPanelRequest[] = [];
+    const [answered, refused] = await withCore(
+      (real) => ({
+        ...real,
+        panelCall: (session, request, ctx, ports) => {
+          panels.push(request);
+          return real.panelCall(session, request, ctx, ports);
+        },
+      }),
+      async () => [
+        await monitoringOf(provider, caller.signal, ROUTE).readPanel({ panel: "tables", schema: "public" }),
+        await failure(() => monitoringOf(s3, caller.signal, ROUTE).readPanel({ panel: "tables" })),
+      ],
+    );
+    expect(answered).toBe(tables as never);
+    expect(mockOf(provider.getTableStats).mock.calls).toEqual([[{ schema: "public" }]]);
+    expect(refused).toBeInstanceOf(FacetNotOfferedError);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(mockOf(s3.getTableStats)).not.toHaveBeenCalled();
+    expect(panels).toEqual([{ panel: "tables", schema: "public" }]);
+  });
+
   test("an overview answer whose form is not the overview panel's fails by name", async () => {
     const provider = providerOf();
     const wrong = await withCore(
