@@ -1,5 +1,4 @@
 import { describe, test, expect } from "bun:test";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
 import {
   type BlockCommentGrammar,
@@ -8,7 +7,9 @@ import {
   hashRunIsAmbiguous,
 } from "@libredb/provider-sdk/sql";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../../helpers/engine-census";
 import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * The one place a database type becomes a set of grammar facts (#292).
@@ -371,109 +372,17 @@ describe("hashRunIsAmbiguous", () => {
  * database type to the answer, so no reader grows a type test of its own.
  */
 /**
- * The two maps below are the real checklist for a new provider, in the shape this
- * repo already uses for the other type-keyed tables (`PICKER_COVERAGE`,
- * `MODIFIED_COLUMN_COVERAGE`): a `Record<DatabaseType, …>` the compiler refuses to
- * accept until the new id is listed.
+ * The two census keys read below, `grammarCoverage` and `sqlTextCoverage` in each legacy engine's census module
+ * (tests/helpers/engine-census/), are the real checklist for a new provider: every legacy engine has exactly one module
+ * and every module states both, so the census refuses an engine until it is decided.
  *
- * When this table was written, neither table in `grammar.ts` could enforce this on its own - `SQL_GRAMMARS` was a
+ * When these were written, neither table in `grammar.ts` could enforce this on its own - `SQL_GRAMMARS` was a
  * `Partial<Record<…>>` because "absent" was a meaningful answer, and the non-SQL set
  * was a set. So a provider added without touching that file silently inherited the
  * compatibility grammar and was silently declared to write SQL, and nothing failed.
  * Deciding is mandatory; deciding "leave it at the default" is a fine decision.
  */
-const GRAMMAR_COVERAGE: Record<BundledEngineId, "established" | "default"> = {
-  postgres: "established",
-  mysql: "established",
-  sqlite: "established",
-  // Re-measured over Hrana rather than inherited from the row above: all four facts
-  // answered the same way on sqld 0.24.33 (#, brackets, nesting, q'…'), which is why
-  // its declaration states SQLite's grammar facts.
-  libsql: "established",
-  // Five facts probed 2026-08-27 against DuckDB v1.5.5 through `@duckdb/node-api`,
-  // and NOT inherited from either neighbour: the SQLite row's `[…]` reading is wrong
-  // here (a list literal, not a name quote) and DuckDB's declaration states its own
-  // facts even though the five values coincide. See the SQL grammar section of docs/providers/duckdb.md for the
-  // statement behind each one.
-  duckdb: "established",
-  oracle: "established",
-  // Probed 2026-10-03 on Db2 LUW 12.1.0.0 through db2-node 1.0.22 (#786); see the db2 block above
-  // and the SQL grammar section of docs/providers/db2.md for the statement behind each fact.
-  db2: "established",
-  mssql: "established",
-  clickhouse: "established",
-  // Established by live probe rather than from a document: their SQL surface is an
-  // HTTP endpoint, so the grammar was asked directly (2026-08-19, Elasticsearch 9.1.4
-  // and OpenSearch 3.8.0). They disagree about `#` (a line comment on OpenSearch, not
-  // in Elasticsearch's grammar at all) and about `[…]` (an identifier quote on
-  // OpenSearch, meaningless on Elasticsearch), which is why one provider
-  // implementation still needs two rows.
-  elasticsearch: "established",
-  opensearch: "established",
-  // Established the same way, and for the same reason: the coordinator IS the source.
-  // Probed 2026-08-20 against Trino 476 - see the SQL grammar section of
-  // docs/providers/trino.md for the statement behind each of the four facts.
-  trino: "established",
-  // All four facts probed 2026-08-20 against Apache Cassandra 5.0.9 over the native
-  // protocol, before any provider code existed. See the SQL grammar section of
-  // docs/providers/cassandra.md for the statement behind each one - and for the fifth fact this
-  // record cannot hold: CQL has a THIRD comment form, `//`, and a line comment there
-  // must be closed by a newline (at end of input it is a syntax error), which the
-  // provider's own `prepareQuery` handles because no field here can express it.
-  cassandra: "established",
-  // Read off the SQL++ lexer (`n1ql.nex`) and probed 2026-10-28 on Couchbase Server 8.0.2 Community over
-  // `POST /query/service`; see the couchbase block below and the SQL grammar section of
-  // docs/providers/couchbase.md for the statement behind each fact.
-  couchbase: "established",
-  // Read off Druid's Calcite parser (`Parser.jj` at druid-37.0.0) and probed 2026-10-28 on apache/druid:37.0.0 over
-  // `POST /druid/v2/sql`; see the SQL grammar section of docs/providers/druid.md and `druid-grammar.test.ts` for
-  // the statement behind each fact.
-  druid: "established",
-  libredb: "default",
-  // Not SQL at all - see SQL_TEXT_COVERAGE below.
-  mongodb: "default",
-  redis: "default",
-  // PromQL, not SQL (#1085): no SQL grammar is established for it, and none is read.
-  prometheus: "default",
-  // An etcdctl command, not SQL (#1089): no SQL grammar is established for it, and none is read.
-  etcd: "default",
-  // Cypher, not SQL: the graph lexer reads it, so no SQL grammar is established for it, and none is read.
-  neo4j: "default",
-  // A Milvus console request, not SQL (vector-family spec 5.4): no SQL grammar is established for it, and none is read.
-  milvus: "default",
-  // A Qdrant console request, not SQL (vector-family spec 6.4): no SQL grammar is established for it, and none is read.
-  qdrant: "default",
-  weaviate: "default",
-  // InfluxQL, not SQL: the provider's own lexer reads it, so no SQL grammar is established for it, and none is read.
-  influxdb: "default",
-  // Five facts probed on InfluxDB 3.12.0 Core through `POST /api/v3/query_sql`, the route the provider
-  // sends on; see the influxdb3 block below and the SQL grammar section of docs/providers/influxdb3.md for the
-  // statement behind each one.
-  influxdb3: "established",
-  // One `oxia client` read command, not SQL (SB2-4.3): no SQL grammar is established for it, and none is read.
-  oxia: "default",
-  // Read off Databend's own lexer (`token.rs`) and parser, and the trailing clause measured on the pinned image (L3);
-  // see the databend block below and the SQL grammar section of docs/providers/databend.md for the source behind
-  // each fact.
-  databend: "established",
-  bigquery: "established",
-  // The Snowflake grammar row lands with the gate and the explain format, which flip this to established.
-  snowflake: "established",
-  spark: "established",
-  s3: "default",
-  // One kubectl statement, not SQL: no SQL grammar is established for it, and none is read.
-  kubernetes: "default",
-  firestore: "default",
-  rabbitmq: "default",
-  // One JSON read request naming node ids, not SQL: no SQL grammar is established for it (#1677).
-  opcua: "default",
-  // One request line in a URL grammar, not SQL: no SQL grammar is established for it (#1722).
-  mtconnect: "default",
-  // One JSON read request, not SQL: no SQL grammar is established for it (#1723).
-  modbus: "default",
-  netconf: "default",
-  snmp: "default",
-};
+const LEGACY_TYPES: readonly DatabaseType[] = legacyEngineIds();
 
 /**
  * Db2 LUW, every fact probed 2026-10-03 on DB2/LINUXX8664 12.1.0.0 through db2-node 1.0.22, the
@@ -650,7 +559,7 @@ describe("backslashAlwaysEscapes", () => {
   });
 
   test.each(
-    (Object.keys(GRAMMAR_COVERAGE) as DatabaseType[]).filter(
+    LEGACY_TYPES.filter(
       (type) =>
         type !== "databend" && type !== "bigquery" && type !== "snowflake" && type !== "spark" && type !== "couchbase",
     ),
@@ -680,15 +589,14 @@ describe("dollarTags and doubleQuoteBackslashEscapes", () => {
     expect(resolveSqlGrammar("elasticsearch").singleQuoteBackslashEscapes).toBe(false);
   });
 
-  test.each(
-    (Object.keys(GRAMMAR_COVERAGE) as DatabaseType[]).filter(
-      (type) => type !== "snowflake" && type !== "druid" && type !== "elasticsearch",
-    ),
-  )("%s declares neither", (type) => {
-    expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
-    expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
-    expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();
-  });
+  test.each(LEGACY_TYPES.filter((type) => type !== "snowflake" && type !== "druid" && type !== "elasticsearch"))(
+    "%s declares neither",
+    (type) => {
+      expect(resolveSqlGrammar(type).dollarTags).toBeUndefined();
+      expect(resolveSqlGrammar(type).doubleQuoteBackslashEscapes).toBeUndefined();
+      expect(resolveSqlGrammar(type).singleQuoteBackslashEscapes).toBeUndefined();
+    },
+  );
 
   test("the compatibility default declares no single-quote reading", () => {
     expect(DEFAULT_SQL_GRAMMAR.singleQuoteBackslashEscapes).toBeUndefined();
@@ -708,9 +616,7 @@ describe("the reader facts Spark's row declares", () => {
   });
 
   test.each(
-    (Object.keys(GRAMMAR_COVERAGE) as DatabaseType[]).filter(
-      (type) => type !== "spark" && type !== "couchbase" && type !== "druid" && type !== "cassandra",
-    ),
+    LEGACY_TYPES.filter((type) => type !== "spark" && type !== "couchbase" && type !== "druid" && type !== "cassandra"),
   )("%s declares none of the four", (type) => {
     expect(resolveSqlGrammar(type).rawStrings).toBeUndefined();
     expect(resolveSqlGrammar(type).hintsAreCode).toBeUndefined();
@@ -752,100 +658,35 @@ describe("the reader facts Spark's row declares", () => {
 });
 
 describe("every database type has a recorded grammar decision", () => {
-  test.each(Object.entries(GRAMMAR_COVERAGE))("%s is %s", (type, expected) => {
-    const isDefault = Bun.deepEquals(resolveSqlGrammar(type as DatabaseType), DEFAULT_SQL_GRAMMAR);
-
-    expect(isDefault ? "default" : "established").toBe(expected);
+  test("some legacy engines have an established grammar and some keep the default", () => {
+    const established = LEGACY_TYPES.filter((type) => censusOf(type).grammarCoverage === "established");
+    expect(established.length).toBeGreaterThan(0);
+    expect(established.length).toBeLessThan(LEGACY_TYPES.length);
   });
+
+  test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).grammarCoverage] as const))(
+    "%s is %s",
+    (type, expected) => {
+      const isDefault = Bun.deepEquals(resolveSqlGrammar(type), DEFAULT_SQL_GRAMMAR);
+
+      expect(isDefault ? "default" : "established").toBe(expected);
+    },
+  );
 });
 
-const SQL_TEXT_COVERAGE: Record<BundledEngineId, boolean> = {
-  postgres: true,
-  mysql: true,
-  sqlite: true,
-  libsql: true,
-  // SQL, and the statement text IS what the editor sends: the provider extends
-  // SQLBaseProvider and hands the text to `runAndReadAll`.
-  duckdb: true,
-  oracle: true,
-  // SQL, and the statement text IS what the editor sends to the driver (#786).
-  db2: true,
-  mssql: true,
-  clickhouse: true,
-  couchbase: true,
-  druid: true,
-  libredb: true,
-  // SQL, measured: both answer a POSTed statement with columns and positional rows,
-  // and both providers extend SQLBaseProvider. Answering false here would switch the
-  // confirmation gate's SQL reading off for text that is SQL.
-  elasticsearch: true,
-  opensearch: true,
-  // SQL, and nothing but: the editor text is what goes to `POST /v1/statement`, and
-  // the provider extends SQLBaseProvider.
-  trino: true,
-  // CQL is SQL-SHAPED and the answer here is about SHAPE, not about vocabulary. What
-  // the editor holds is a statement built of SELECT/INSERT/UPDATE/DELETE keywords,
-  // `'…'` literals with doubled quotes, `"…"` quoted names and `--` / `/* */`
-  // comments - so the confirmation gate's span reader reads it correctly, and it is
-  // exactly that reading which finds a write hidden behind a comment. The keywords
-  // CQL LACKS (JOIN, OFFSET, EXPLAIN, subqueries - each measured as a syntax error on
-  // 5.0.9) are a smaller vocabulary, not a different notation; answering false here
-  // would switch the SQL checks off for text that is SQL, which is the mirror of the
-  // defect #297 fixed.
-  cassandra: true,
-  mongodb: false,
-  redis: false,
-  // A PromQL expression is not SQL text: its strings escape with a backslash, which a SQL span
-  // reader cannot follow (#1085).
-  prometheus: false,
-  // An etcdctl command line is not SQL text: `commands.ts` reads its words by the shell's rules and a txn
-  // body by etcdctl's, neither of which a SQL span reader follows (#1089).
-  etcd: false,
-  // A Cypher statement is not SQL text: its strings escape with a backslash, `//` opens a comment and a
-  // backtick quotes a name, none of which a SQL span reader follows (Neo4j spec 5.5).
-  neo4j: false,
-  // A Milvus console request is a route line and one JSON body, not SQL text: its strings escape with a backslash,
-  // which a SQL span reader cannot follow (vector-family spec 5.4).
-  milvus: false,
-  // A Qdrant console request is a request line and one JSON body, not SQL text: its strings escape with a
-  // backslash and `//` opens a comment, which a SQL span reader cannot follow (vector-family spec 6.4).
-  qdrant: false,
-  weaviate: false,
-  // An InfluxQL statement is not SQL text: its strings escape with a backslash, `/.../` is a regex where the parser
-  // asks for one, and a `--` comment ends at a lone `\r`, none of which a SQL span reader follows (SPEC 5.7).
-  influxdb: false,
-  // SQL under the DataFusion grammar row: the provider extends SQLBaseProvider, so the SQL gate reads its text.
-  influxdb3: true,
-  // An `oxia client` read command is words split by POSIX shell rules, not SQL text: its quoting is the shell's,
-  // which a SQL span reader would report as unreadable (SB2-4.3).
-  oxia: false,
-  // SQL, and the statement text IS what the editor sends to `POST /v1/query`; the provider extends SQLBaseProvider.
-  databend: true,
-  bigquery: true,
-  // SQL, and the statement text IS what the provider submits; it extends SQLBaseProvider.
-  snowflake: true,
-  spark: true,
-  // AWS CLI words split by POSIX shell rules, not SQL text.
-  s3: false,
-  // A kubectl statement is words split by POSIX shell rules, not SQL text.
-  kubernetes: false,
-  // A JavaScript-shaped query chain, not SQL text.
-  firestore: false,
-  rabbitmq: false,
-  // A read request is a JSON document, not SQL text.
-  opcua: false,
-  // A request line is a URL, not SQL text.
-  mtconnect: false,
-  // A read request is JSON, not SQL text.
-  modbus: false,
-  netconf: false,
-  snmp: false,
-};
-
 describe("readsSqlText", () => {
-  test.each(Object.entries(SQL_TEXT_COVERAGE))("%s writes SQL: %s", (type, expected) => {
-    expect(readsSqlText(type as DatabaseType)).toBe(expected);
+  test("some legacy engines write SQL text and some do not", () => {
+    const writing = LEGACY_TYPES.filter((type) => censusOf(type).sqlTextCoverage);
+    expect(writing.length).toBeGreaterThan(0);
+    expect(writing.length).toBeLessThan(LEGACY_TYPES.length);
   });
+
+  test.each(LEGACY_TYPES.map((type) => [type, censusOf(type).sqlTextCoverage] as const))(
+    "%s writes SQL: %s",
+    (type, expected) => {
+      expect(readsSqlText(type)).toBe(expected);
+    },
+  );
 
   test("a call that names no dialect is read as SQL", () => {
     // The compatibility default once more. A caller that named nothing was reading

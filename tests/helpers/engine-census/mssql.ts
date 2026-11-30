@@ -16,4 +16,18 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  // COUNT answers an int on SQL Server and overflows past 2,147,483,647 rows.
+  tableCount: 'SELECT COUNT_BIG(*) AS row_count\nFROM c0.c1.[Order"Items];',
+  migrationColumnGrammar: ["ADD [extra] integer;", "DROP COLUMN [old];"],
+  foreignKeyGrammar: "key-follows-in-an-alter",
+  modifiedColumn: "has-own-branch",
+  transactionWrapper: "BEGIN TRANSACTION;",
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/mssql.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/sql/mssql.ts"],
 } satisfies EngineCensus;

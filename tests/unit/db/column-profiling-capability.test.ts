@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { offersColumnProfiling, type ProviderCapabilities } from "@/lib/db/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 
 /**
  * `supportsColumnProfiling` across every shipped provider.
@@ -25,13 +25,13 @@ describe("supportsColumnProfiling across the shipped providers", () => {
   });
 
   test("snowflake declares false and is not offered the profiler", async () => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.snowflake)).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection("snowflake"))).getCapabilities();
     expect(capabilities.supportsColumnProfiling).toBe(false);
     expect(offersColumnProfiling(capabilities, null)).toBe(false);
   });
 
   test("spark declares false and is not offered the profiler", async () => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.spark)).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection("spark"))).getCapabilities();
     expect(capabilities.supportsColumnProfiling).toBe(false);
     expect(offersColumnProfiling(capabilities, null)).toBe(false);
   });

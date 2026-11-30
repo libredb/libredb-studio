@@ -23,4 +23,25 @@ export const census = {
   agentCredentialRefusal:
     "a password field and no user field: the Oxia provider refuses any user, so a pair cannot open",
   sendsStatementsToModel: false,
+  // One `oxia client` read command (SB2-4.3): the dialect's record withholds the action, and Oxia has no count.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store either (SB2-4.3): a key holds opaque bytes, and the columns a read shows are a record's fixed
+  // shape, which nothing declares.
+  modifiedColumn: { reason: "has no schema, so there is no column definition to change" },
+  transactionWrapper: false, // an `oxia client` read command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // One `oxia client` read command, not SQL (SB2-4.3): no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // An `oxia client` read command is words split by POSIX shell rules, not SQL text: its quoting is the shell's,
+  // which a SQL span reader would report as unreadable (SB2-4.3).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: v1 reads only, whatever `readOnly` says
+  // (DECISIONS O1), which docs/providers/oxia.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

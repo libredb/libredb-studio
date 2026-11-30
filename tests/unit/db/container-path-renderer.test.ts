@@ -2,6 +2,8 @@ import { describe, test, expect } from "bun:test";
 import * as fs from "fs";
 import * as path from "path";
 import ts from "typescript";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * The container-path sentence has one producer under `src/lib/db/providers`.
@@ -98,38 +100,13 @@ function renderingLines(file: string, source: string): string[] {
  * A floor (`>= 14`) stood here first, and a floor cannot see the thing it exists to notice:
  * an engine that stops reaching the renderer takes the count DOWN, and a floor still passes
  * for the full population minus one. Naming the files makes a departure fail with the file
- * in the message, and a new file arriving as a deliberate edit here rather than as a silent
- * count change.
+ * in the message, and a new file arriving as a deliberate edit to its engine's census module
+ * (`containerPathCaller`, tests/helpers/engine-census/) rather than as a silent count change.
  */
-const ENGINES = [
-  "src/lib/db/providers/document/couchbase/objects.ts",
-  // One level, the agent's devices, and the check runs in `deviceOf` (#1722).
-  "src/lib/db/providers/industrial/mtconnect/index.ts",
-  "src/lib/db/providers/industrial/modbus/index.ts",
-  "src/lib/db/providers/document/mongodb/index.ts",
-  "src/lib/db/providers/embedded/libredb.ts",
-  "src/lib/db/providers/keyvalue/redis.ts",
-  "src/lib/db/providers/sql/bigquery/index.ts",
-  "src/lib/db/providers/platform/kubernetes/objects.ts",
-  "src/lib/db/providers/sql/cassandra/objects.ts",
-  "src/lib/db/providers/sql/clickhouse/objects.ts",
-  "src/lib/db/providers/sql/databend/index.ts",
-  "src/lib/db/providers/sql/db2/objects.ts",
-  "src/lib/db/providers/sql/druid/objects.ts",
-  "src/lib/db/providers/sql/duckdb/objects.ts",
-  "src/lib/db/providers/sql/libsql/objects.ts",
-  "src/lib/db/providers/sql/snowflake/index.ts",
-  "src/lib/db/providers/sql/spark/index.ts",
-  "src/lib/db/providers/sql/mssql.ts",
-  "src/lib/db/providers/sql/mysql.ts",
-  "src/lib/db/providers/sql/oracle/index.ts",
-  "src/lib/db/providers/sql/postgres.ts",
-  "src/lib/db/providers/sql/sqlite.ts",
-  "src/lib/db/providers/sql/trino/objects.ts",
-  "src/lib/db/providers/stream/rabbitmq/objects.ts",
-  "src/lib/db/providers/timeseries/influxdb/influxql-provider.ts",
-  "src/lib/db/providers/vector/milvus/index.ts",
-];
+const ENGINES: readonly string[] = legacyEngineIds().flatMap((type) => {
+  const caller = censusOf(type).containerPathCaller;
+  return caller === null ? [] : [caller];
+});
 
 describe("the container-path sentence has one producer under providers/", () => {
   const files = sourceFiles(PROVIDERS);
@@ -154,6 +131,7 @@ describe("the container-path sentence has one producer under providers/", () => 
     // `acceptedContainerShapes()` (#1147). A new provider that hand-rolls its own message
     // fails the test above; one that reaches the renderer without a descriptor fails here.
     const callers = files.filter((file) => fs.readFileSync(file, "utf8").includes("assertContainerPathShape("));
+    expect(ENGINES.length).toBeGreaterThan(0);
     expect(callers.map(repoRelative).sort()).toEqual([...ENGINES].sort());
 
     for (const file of callers) {

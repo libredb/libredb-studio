@@ -6,7 +6,7 @@ import { CONNECTION_FORM_URI_MODE, CONNECTION_STRING_ACCEPTED, SHIPPED_DATABASE_
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { DB_UI_CONFIG } from "@/lib/db-ui-config";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { shippedEngines } from "../../helpers/shipped-engines";
 
 /**
@@ -94,7 +94,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
 
   test("sqlite: the record accepts the string although the provider's flag still says false", async () => {
     // If the flag is corrected to true, this fails: drop sqlite from CENSUS_EXCEPTIONS, and the census covers it.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.sqlite);
+    const provider = await createDatabaseProvider(censusConnection("sqlite"));
     expect(provider.getCapabilities().supportsConnectionString).toBe(false);
     expect(CONNECTION_STRING_ACCEPTED.sqlite).toBe(true);
   });
@@ -120,7 +120,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
   test("mssql: the record refuses the string although the provider's flag says true", async () => {
     // The flag is true for the form's paste, which splits the URI into fields (docs/providers/mssql.md 4.4). If the
     // provider starts reading the string, drop mssql from CENSUS_EXCEPTIONS and set the record to true.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mssql);
+    const provider = await createDatabaseProvider(censusConnection("mssql"));
     expect(provider.getCapabilities().supportsConnectionString).toBe(true);
     expect(CONNECTION_STRING_ACCEPTED.mssql).toBe(false);
   });
@@ -139,7 +139,7 @@ describe("CONNECTION_STRING_ACCEPTED against each provider's own declaration (Sp
     ).rejects.toThrow("Host is required for SQL Server");
     // With its fields set, the provider is built from them, and the string is not among the fields it receives.
     const provider = await createDatabaseProvider({
-      ...CENSUS_CONNECTION.mssql,
+      ...censusConnection("mssql"),
       connectionString: "mssql://db.example/app",
     });
     expect(Object.hasOwn(provider.config, "connectionString")).toBe(false);

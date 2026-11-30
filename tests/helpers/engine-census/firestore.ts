@@ -24,4 +24,24 @@ export const census = {
   agentCredentialRefusal:
     "a password field and no user field: the service-account key is the whole credential, and a user is ignored",
   sendsStatementsToModel: false,
+  // One aggregation statement of the console's subset, which the user runs from the tab it is written into.
+  tableCount: 'db.collection("Order\\"Items").count()',
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // A document store (Firestore spec 3.3): documents carry their own fields, so there is no column definition.
+  modifiedColumn: {
+    reason: "A document store keeps no schema, so there is no column definition to change.",
+  },
+  transactionWrapper: false, // one read-only query chain, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  grammarCoverage: "default",
+  // A JavaScript-shaped query chain, not SQL text.
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: this version reads only, whatever `readOnly` says,
+  // which docs/providers/firestore.md names under "Object edit (#789)".
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

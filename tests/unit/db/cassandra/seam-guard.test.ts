@@ -24,7 +24,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { QueryError } from "@/lib/db/errors";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const PROVIDER_DIR = join(ROOT, "src", "lib", "db", "providers", "sql", "cassandra");
@@ -131,7 +131,7 @@ describe("the Cassandra driver stays behind one file", () => {
  * `tests/integration/db/cassandra-provider.test.ts`.
  */
 describe("Cassandra refuses page two, and says so in its capabilities", () => {
-  const provider = async () => await createDatabaseProvider(CENSUS_CONNECTION.cassandra);
+  const provider = async () => await createDatabaseProvider(censusConnection("cassandra"));
 
   test("a bound can be injected, and the first page still gets one", async () => {
     const caps = (await provider()).getCapabilities();

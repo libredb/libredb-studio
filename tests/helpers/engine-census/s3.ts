@@ -25,4 +25,22 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // One AWS CLI subset read command: the dialect's record withholds the action, and a bucket has no row count.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store: an object is bytes under a key, and the columns a listing shows are its fixed shape.
+  modifiedColumn: { reason: "with no schema, so there is no column definition to change" },
+  transactionWrapper: false, // one AWS CLI subset command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  grammarCoverage: "default",
+  // AWS CLI words split by POSIX shell rules, not SQL text.
+  sqlTextCoverage: false,
+  // No kind declares acceptsRowWrites or acceptsSourceEdits: v1 reads only, whatever readOnly says, which
+  // docs/providers/s3.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: { treeClickPath: ["app/orders"] },
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

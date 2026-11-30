@@ -16,4 +16,19 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: "no password field: a file opened by path has no principal",
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "Order""Items";',
+  migrationColumnGrammar: ['ADD COLUMN "extra" integer;', 'Cannot drop column "old" directly.'],
+  foreignKeyGrammar: {
+    distinguishingClause: "A foreign key is declarable only as a CREATE TABLE constraint;",
+  },
+  modifiedColumn: "has-own-branch",
+  transactionWrapper: false, // runs its own transaction (module docstring)
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/sqlite.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/sql/sqlite.ts"],
 } satisfies EngineCensus;

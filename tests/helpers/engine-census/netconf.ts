@@ -19,4 +19,27 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: {
+    reason:
+      "A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
+  },
+  transactionWrapper: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  grammarCoverage: "default",
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: the provider builds four read
+  // operations and a close, and no function in it can build an `<edit-config>`, a `<commit>` or a
+  // `<lock>` at all (#1724), which docs/providers/netconf.md names under "Object edit (#789)".
+  editableKinds: [],
+  // No cancel either, and the reason is the protocol's: RFC 6241 has no operation that stops a
+  // read in flight, and this provider holds one request per session, so there is nothing to
+  // cancel and nothing to cancel it with. A read is bounded instead, by the session's deadline
+  // and the framing's byte cap (#1724).
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

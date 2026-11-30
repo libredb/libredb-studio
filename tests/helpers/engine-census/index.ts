@@ -92,6 +92,76 @@ export interface EngineCensus {
    * vocabulary row declares `safetyAnalysis: false` (tests/unit/db/destructive-commands.test.ts, #1089 E10).
    */
   readonly sendsStatementsToModel: boolean;
+  /**
+   * What `generateCountQuery` writes on the census path (`c0`, `c1`, ... then `Order"Items`) from the provider's own
+   * capabilities, or null where the engine offers no count (tests/unit/lib/table-count.test.ts).
+   */
+  readonly tableCount: string | null;
+  /**
+   * The ADD COLUMN and DROP COLUMN fragments a migration writes, or null where the engine writes no table DDL
+   * (tests/unit/schema-diff/migration-dialects.test.ts).
+   */
+  readonly migrationColumnGrammar: readonly [string, string] | null;
+  /**
+   * Where a created table's foreign key goes (tests/unit/schema-diff/migration-generator.test.ts): inside CREATE TABLE
+   * as a table constraint, with the clause of the reason an existing table's key is declined that no other engine
+   * shares; a trailing ALTER; or nowhere, for an engine with no foreign key.
+   */
+  readonly foreignKeyGrammar:
+    | { readonly distinguishingClause: string }
+    | "key-follows-in-an-alter"
+    | "engine-has-no-foreign-key";
+  /**
+   * What a migration does with a modified column (tests/unit/schema-diff/migration-generator.test.ts): its own branch,
+   * the PostgreSQL branch measured correct for the engine, or a comment with this reason, labelled with the
+   * declaration's `displayName`.
+   */
+  readonly modifiedColumn: { readonly reason: string } | "has-own-branch" | "postgres-branch-measured";
+  /**
+   * The statement that opens a migration's transaction, or false for none
+   * (tests/unit/schema-diff/migration-generator.test.ts). Where none is emitted the value applies an established fact
+   * (the engine's migration DDL refusal, its `sqlText.readsSqlText: false`, or its provider doc) to the wrapper
+   * fallback rather than asserting a fresh one, so none of them needs a live probe; what none of them means is "the
+   * wrapper bracketed nothing".
+   */
+  readonly transactionWrapper: "BEGIN;" | "BEGIN TRANSACTION;" | false;
+  /** Whether the engine's SQL grammar row is its own or the compatibility default (tests/unit/sql/grammar.test.ts). */
+  readonly grammarCoverage: "established" | "default";
+  /** Whether the engine's statements are SQL text (tests/unit/sql/grammar.test.ts, `readsSqlText`). */
+  readonly sqlTextCoverage: boolean;
+  /**
+   * The kinds an unconnected provider declares editable (tests/helpers/object-edit-expectation.ts, #789 Phase 3); an
+   * empty array commits the engine as an abstainer, and its comment says which absence it is.
+   */
+  readonly editableKinds: readonly string[];
+  /** Whether the provider can cancel a running statement (`supportsQueryCancel`, tests/isolated/factory.test.ts). */
+  readonly cancelsStatements: boolean;
+  /**
+   * Whether the provider's guard calls take core's egress decision as an argument
+   * (tests/security/provider-egress-decision.test.ts, FND-2 slice 2b).
+   */
+  readonly egressGuarded: boolean;
+  /**
+   * The engine's own inputs to the pagination census (tests/unit/db/result-pagination-capability.test.ts): the
+   * statement it pages where the SQL statement names no list it could page, the reason it declines a page its
+   * `prepareQuery` would serve, and the path its tree click hands the generator where it is not the
+   * container-and-object pair.
+   */
+  readonly resultPaginationCase: {
+    readonly pagedStatement?: string;
+    readonly declined?: string;
+    readonly treeClickPath?: readonly string[];
+  };
+  /**
+   * The provider file that reaches the shared container-path renderer, or null where none does
+   * (tests/unit/db/container-path-renderer.test.ts).
+   */
+  readonly containerPathCaller: string | null;
+  /**
+   * The files that raise the provider's row or byte budget refusal with the shared constructor, empty where it has no
+   * `queryReadOnly` (tests/unit/db/operations/budget-sentences.test.ts, D367).
+   */
+  readonly budgetSentenceFiles: readonly string[];
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -109,6 +179,19 @@ const KEYS = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: true,
   sendsStatementsToModel: true,
+  tableCount: true,
+  migrationColumnGrammar: true,
+  foreignKeyGrammar: true,
+  modifiedColumn: true,
+  transactionWrapper: true,
+  grammarCoverage: true,
+  sqlTextCoverage: true,
+  editableKinds: true,
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: true,
+  containerPathCaller: true,
+  budgetSentenceFiles: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

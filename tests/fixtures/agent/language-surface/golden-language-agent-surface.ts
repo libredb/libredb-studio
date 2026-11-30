@@ -67,7 +67,7 @@ import type {
   WorkloadProfileReading,
 } from "@/lib/db/types";
 import type { DatabaseType, QueryResult } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import {
   answersProse,
   callsTool,
@@ -650,7 +650,7 @@ const ordersCollection = (indexes: AgentInventoryObject["indexes"] = []): AgentI
 
 const captured = (objects: readonly AgentInventoryObject[]): AgentRunEvent => {
   const snapshot: AgentContextSnapshot = {
-    connectionId: CENSUS_CONNECTION.mongodb.id,
+    connectionId: censusConnection("mongodb").id,
     fingerprint: "ctx_golden",
     capturedAtMs: 0,
     objects,

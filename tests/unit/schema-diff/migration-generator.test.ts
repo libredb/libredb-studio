@@ -7,6 +7,9 @@ import type { StoredObject } from "@/lib/db/detailed-object";
 import type { ColumnDiff, SchemaDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { censusOf } from "../../helpers/engine-census";
+import { shippedEngines } from "../../helpers/shipped-engines";
+import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
 // Helpers
@@ -18,6 +21,16 @@ function databendReason(opening: string): string {
   if (matches.length !== 1) throw new Error(`${matches.length} Databend reasons start with "${opening}"`);
   return matches[0];
 }
+
+/** The legacy engines with their committed declarations, which the census tables below read beside their modules. */
+const LEGACY = shippedEngines().filter(({ layout }) => layout === "legacy");
+
+/** Whether a declaration refuses table DDL, which refuses the whole table rather than one statement of it. */
+const refusesTableDdl = (declaration: EngineDeclaration): boolean => declaration.migrationDdl?.tableDdl === "refused";
+
+/** Whether a declaration writes a CREATE TABLE: it writes table DDL, and its CREATE TABLE form is not refused. */
+const writesCreateTable = (declaration: EngineDeclaration): boolean =>
+  declaration.migrationDdl?.tableDdl === "written" && declaration.migrationDdl.createTable.kind === "written";
 
 const DATABEND_COLUMN_MODIFICATION_REASON = databendReason("Databend has ALTER TABLE ... MODIFY COLUMN");
 const DATABEND_INDEX_REFUSAL = databendReason("Databend: Cannot generate index DDL.");
@@ -1060,79 +1073,32 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
   }
 
   /**
-   * Total by construction, in the same spirit as `MODIFIED_COLUMN_COVERAGE` below. The
-   * implementation's map is a `Partial<Record<DatabaseType, ...>>`, so a third id added there
-   * typechecks either way and introduces no line of its own - both arms are already covered by these
-   * two dialects, and a per-line coverage gate structurally cannot see an arm that adds no line. This
-   * total `Record` is the mechanism that does notice: a new `DatabaseType` fails typecheck here until
-   * it is classified. The two other states are asserted too, so that moving an EXISTING id into the
-   * implementation's map is red as well: `"key-follows-in-an-alter"` means the key is emitted as a
-   * trailing `ADD CONSTRAINT` statement instead, and `"engine-has-no-foreign-key"` is `cassandra`,
-   * whose whole `CREATE TABLE` is declined ahead of any constraint.
+   * Each legacy engine's `foreignKeyGrammar` in its census module (tests/helpers/engine-census/), and every legacy
+   * engine has exactly one, so a new engine is classified before it is censused. The implementation's map is a
+   * `Partial<Record<DatabaseType, ...>>`, so an id added there introduces no line of its own, and a per-line coverage
+   * gate structurally cannot see an arm that adds no line; this census is the mechanism that does notice. The two other
+   * states are asserted too, so that moving an EXISTING id into the implementation's map is red as well:
+   * `"key-follows-in-an-alter"` means the key is emitted as a trailing `ADD CONSTRAINT` statement instead, and
+   * `"engine-has-no-foreign-key"` is an engine with no foreign key, such as `cassandra`, whose whole `CREATE TABLE` is
+   * declined ahead of any constraint.
    *
-   * `distinguishingClause` is the half of each reason that the two ids do NOT share: pinning only the
-   * common "recreate the table and copy the rows" tail would stay green if the two reasons were
-   * swapped between the two ids, which is exactly the confusion the wording exists to prevent.
+   * `distinguishingClause` is the half of each reason that the grammar ids do NOT share: pinning only the
+   * common "recreate the table and copy the rows" tail would stay green if two reasons were
+   * swapped between two ids, which is exactly the confusion the wording exists to prevent. The reason's label is the
+   * engine's declared `displayName`.
    */
-  const GRAMMAR: Record<
-    BundledEngineId,
-    { label: string; distinguishingClause: string } | "key-follows-in-an-alter" | "engine-has-no-foreign-key"
-  > = {
-    sqlite: {
-      label: "SQLite",
-      distinguishingClause: "A foreign key is declarable only as a CREATE TABLE constraint;",
-    },
-    libsql: { label: "libSQL", distinguishingClause: "SQLite declares one only in CREATE TABLE;" },
-    // Not an inheritance from the two SQLite ids but a measurement of its own: DuckDB
-    // v1.5.5 accepts the table constraint and reports it back through
-    // `duckdb_constraints()`, and answers the trailing ALTER with "Not implemented
-    // Error: No support for that ALTER TABLE option yet!".
-    duckdb: { label: "DuckDB", distinguishingClause: "ALTER TABLE cannot add one yet;" },
-    postgres: "key-follows-in-an-alter",
-    mysql: "key-follows-in-an-alter",
-    oracle: "key-follows-in-an-alter",
-    // Measured on Db2 LUW 12.1.0.0 (#786): the trailing `ALTER TABLE … ADD CONSTRAINT … FOREIGN
-    // KEY … REFERENCES …` this arm emits runs.
-    db2: "key-follows-in-an-alter",
-    mssql: "key-follows-in-an-alter",
-    clickhouse: "engine-has-no-foreign-key",
-    couchbase: "engine-has-no-foreign-key",
-    druid: "engine-has-no-foreign-key",
-    trino: "engine-has-no-foreign-key",
-    elasticsearch: "engine-has-no-foreign-key",
-    opensearch: "engine-has-no-foreign-key",
-    cassandra: "engine-has-no-foreign-key",
-    mongodb: "engine-has-no-foreign-key",
-    redis: "engine-has-no-foreign-key",
-    libredb: "engine-has-no-foreign-key",
-    prometheus: "engine-has-no-foreign-key",
-    etcd: "engine-has-no-foreign-key",
-    neo4j: "engine-has-no-foreign-key",
-    milvus: "engine-has-no-foreign-key",
-    qdrant: "engine-has-no-foreign-key",
-    weaviate: "engine-has-no-foreign-key",
-    influxdb: "engine-has-no-foreign-key",
-    influxdb3: "engine-has-no-foreign-key",
-    oxia: "engine-has-no-foreign-key",
-    // Constraints are CHECK only in Databend's grammar, and nothing declares or reports a foreign key (design 2.4).
-    databend: "engine-has-no-foreign-key",
-    bigquery: "engine-has-no-foreign-key",
-    // Snowflake parses FOREIGN KEY in ALTER TABLE and records it, unenforced on a standard table.
-    snowflake: "key-follows-in-an-alter",
-    spark: "engine-has-no-foreign-key",
-    s3: "engine-has-no-foreign-key",
-    kubernetes: "engine-has-no-foreign-key",
-    firestore: "engine-has-no-foreign-key",
-    rabbitmq: "engine-has-no-foreign-key",
-    opcua: "engine-has-no-foreign-key",
-    mtconnect: "engine-has-no-foreign-key",
-    modbus: "engine-has-no-foreign-key",
-    netconf: "engine-has-no-foreign-key",
-    snmp: "engine-has-no-foreign-key",
-  };
+  const GRAMMAR = LEGACY.map(({ id, declaration }) => ({
+    dialect: id as DatabaseType,
+    label: declaration.displayName,
+    entry: censusOf(id).foreignKeyGrammar,
+  }));
 
-  for (const [dialectId, entry] of Object.entries(GRAMMAR)) {
-    const dialect = dialectId as DatabaseType;
+  test("some legacy engines keep the key inside CREATE TABLE and some follow it with an ALTER, so both arms are read", () => {
+    expect(GRAMMAR.some(({ entry }) => typeof entry === "object")).toBe(true);
+    expect(GRAMMAR.some(({ entry }) => entry === "key-follows-in-an-alter")).toBe(true);
+  });
+
+  for (const { dialect, label, entry } of GRAMMAR) {
     if (entry === "engine-has-no-foreign-key") continue;
     if (entry === "key-follows-in-an-alter") {
       // The counter-arm, and the reason a third id cannot be added to the implementation's map
@@ -1149,7 +1115,7 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
       });
       continue;
     }
-    const { label, distinguishingClause } = entry;
+    const { distinguishingClause } = entry;
     test(`${dialect}: a created table carries the key as a table constraint, not a following ALTER`, () => {
       const sql = generateMigrationSQL(addedTableWithForeignKey(), dialect);
 
@@ -1183,133 +1149,16 @@ describe("generateMigrationSQL: SQLite's grammar declares a foreign key only ins
 });
 
 /**
- * Exhaustive by construction, in the spirit of `PICKER_COVERAGE` in
- * `tests/unit/lib/db/connection-form.test.ts`: a new `DatabaseType` fails typecheck here until it is
- * classified, so it cannot silently re-inherit the generator's PostgreSQL branch — which is the whole
- * of #269. `"has-own-branch"` means the modified-column chain answers that id in its own dialect.
+ * Each legacy engine's `modifiedColumn` in its census module (tests/helpers/engine-census/), and every legacy engine
+ * has exactly one, so a new engine is classified before it is censused and cannot silently re-inherit the generator's
+ * PostgreSQL branch, which is the whole of #269. `"has-own-branch"` means the modified-column chain answers that id in
+ * its own dialect.
  */
-const MODIFIED_COLUMN_COVERAGE: Record<
-  BundledEngineId,
-  { label: string; reason: string } | "has-own-branch" | "postgres-branch-measured"
-> = {
-  postgres: "has-own-branch",
-  mysql: "has-own-branch",
-  sqlite: "has-own-branch",
-  // NOT "has-own-branch": libSQL accepts DROP COLUMN and RENAME COLUMN (measured on
-  // sqld 0.24.33), so it takes the generic branch for those and only the column
-  // MODIFICATION is inexpressible - which is what `libsql/migration-ddl.ts` `NO_COLUMN_MODIFICATION` records.
-  libsql: {
-    label: "libSQL",
-    reason: "SQLite cannot retype a column; recreate the table and copy the rows.",
-  },
-  // The third answer, and DuckDB is the first id to need it: the PostgreSQL branch is
-  // reached AND every statement it emits was measured running on v1.5.5 - `ALTER
-  // COLUMN "a" TYPE BIGINT`, `SET NOT NULL`, `DROP NOT NULL`, `SET DEFAULT 1` and
-  // `DROP DEFAULT` all answered OK. So this is not the silent inheritance #269 closed;
-  // it is a measured decision that the shared arm is correct here, and the test below
-  // pins the DDL rather than a comment.
-  duckdb: "postgres-branch-measured",
-  oracle: "has-own-branch",
-  // Db2 spells a retype `ALTER COLUMN … SET DATA TYPE`, which the PostgreSQL branch does not emit,
-  // and the change can leave the table REORG-pending, so the migration names it rather than
-  // carrying it (#786).
-  db2: { label: "Db2 LUW", reason: "may leave the table REORG-pending; write the change by hand." },
-  mssql: "has-own-branch",
-  clickhouse: "has-own-branch",
-  couchbase: { label: "Couchbase", reason: "schemaless JSON documents" },
-  druid: { label: "Apache Druid", reason: "no ALTER TABLE" },
-  // Measured on Trino 476 and NOT an "unsupported" guess: the PostgreSQL branch's own
-  // text is a SYNTAX error here (`ALTER TABLE ... ALTER COLUMN id TYPE varchar` ->
-  // "line 1:50: mismatched input 'TYPE'. Expecting: '.', 'DROP', 'SET'"), and Trino's
-  // own spelling then hands the question to the catalog, which answered "This
-  // connector does not support setting column types". So there is no one statement a
-  // portable migration could carry.
-  trino: { label: "Trino", reason: "the connector" },
-  // Neither grammar has ALTER at all (measured on Elasticsearch 9.1.4 and OpenSearch
-  // 3.8.0), and a mapping's existing field cannot be retyped even outside SQL, so the
-  // comment sends the user to a reindex rather than to a statement.
-  elasticsearch: { label: "Elasticsearch", reason: "reindexing into an index" },
-  opensearch: { label: "OpenSearch", reason: "reindexing into an index" },
-  // Measured on Cassandra 5.0.9, and the reason is the engine's own sentence:
-  // `ALTER TABLE probe.customers ALTER name TYPE blob` answers "Altering column types
-  // is no longer supported". The PostgreSQL branch's text would not even parse
-  // (`ALTER COLUMN` is not in CQL's grammar), so nothing portable can be emitted.
-  cassandra: { label: "Apache Cassandra", reason: "no longer supports altering a column's type" },
-  mongodb: { label: "MongoDB", reason: "schemaless" },
-  redis: { label: "Redis", reason: "no column definitions" },
-  libredb: { label: "LibreDB", reason: "JSON command grammar" },
-  // Not a table store (#1085): a metric is what scrapes and rules write, not a declared table.
-  prometheus: { label: "Prometheus", reason: "written by scrapes and recording rules" },
-  // Not a table store (#1089): a key-prefix group holds keys whose values are bytes.
-  etcd: { label: "etcd", reason: "not rows with declared columns" },
-  // Not a table store: a label groups nodes whose properties are not declared columns.
-  neo4j: { label: "Neo4j", reason: "not declared columns" },
-  // Not a table store either (vector-family spec 5.3): a collection's schema is declared through Milvus's own collection
-  // API, and the columns the object browser shows are its fields, which no SQL statement alters.
-  milvus: { label: "Milvus", reason: "Milvus's own collection API" },
-  // Not a table store either (vector-family spec 6.3): a collection holds points whose payloads are schemaless, and
-  // the columns the object browser shows are its vectors, its payload indexes and a sample of its payload keys.
-  qdrant: { label: "Qdrant", reason: "payloads are schemaless" },
-  weaviate: { label: "Weaviate", reason: "declared through Weaviate's own schema API" },
-  // Not a table store either: a measurement's tags and fields come from the points written to it.
-  influxdb: { label: "InfluxDB (InfluxQL)", reason: "created by the points written to it" },
-  // A table's tags and fields come from the line protocol written to it, and the 3.x SQL takes no DDL.
-  influxdb3: { label: "InfluxDB 3 (SQL)", reason: "InfluxDB 3's SQL takes no DDL" },
-  // Not a table store either (SB2-4.3): a key holds opaque bytes, and the columns a read shows are a record's fixed
-  // shape, which nothing declares.
-  oxia: { label: "Oxia", reason: "has no schema, so there is no column definition to change" },
-  // Measured (probe L8), and NOT a claim that Databend cannot modify a column: `MODIFY COLUMN` changes type,
-  // nullability and comment with the data kept. The MySQL spelling this generator writes fails `NOT NULL` on an
-  // empty table (1058) and drops a default it does not restate, and the PostgreSQL spelling is a parse error (1005).
-  databend: { label: "Databend", reason: "Databend has ALTER TABLE ... MODIFY COLUMN" },
-  bigquery: {
-    label: "BigQuery",
-    reason: "BigQuery widens a column with ALTER COLUMN ... SET DATA TYPE only along its coercion rules",
-  },
-  // Its own arm: ALTER COLUMN ... SET DATA TYPE, the nullability, and a default only dropped (the snowflake block).
-  snowflake: "has-own-branch",
-  spark: { label: "Apache Spark", reason: "the catalog and the table format" },
-  // Not a table store: an object is bytes under a key, and the columns a listing shows are its fixed shape.
-  s3: { label: "S3-compatible object storage", reason: "with no schema, so there is no column definition to change" },
-  kubernetes: { label: "Kubernetes", reason: "and Studio writes none, so there is no column definition to change" },
-  // A document store (Firestore spec 3.3): documents carry their own fields, so there is no column definition.
-  firestore: {
-    label: "Firestore",
-    reason: "A document store keeps no schema, so there is no column definition to change.",
-  },
-  // Not a table store (#1656): a stream holds messages, and the columns a read shows are the fixed shape of a message.
-  rabbitmq: {
-    label: "RabbitMQ",
-    reason: "A stream holds messages, not rows with declared columns, so there is no column definition to change.",
-  },
-  // Not a table store either (#1677): a node has ATTRIBUTES defined by its type in the server's own
-  // model, and this provider has no code that can write one.
-  modbus: {
-    label: "Modbus",
-    reason:
-      "A Modbus register has no column definition anywhere: the device holds 16-bit words and single bits with no name, no type and no unit, and what gives them meaning is the register map the user wrote, so there is nothing a client could change here.",
-  },
-  mtconnect: {
-    label: "MTConnect",
-    reason:
-      "An MTConnect data item's shape is declared in the agent's own device model, not in columns a client can change, and every request this provider sends is a GET, so there is no column definition to change.",
-  },
-  netconf: {
-    label: "NETCONF",
-    reason:
-      "A NETCONF node's shape is declared in the device's YANG module, which the device serves and a client reads, and this provider builds four read operations and a close, and nothing else, so there is no column definition here for anything to change.",
-  },
-  opcua: {
-    label: "OPC UA",
-    reason:
-      "An OPC UA node has attributes defined by its type in the server's own model, not columns, and this provider has no code that can write to a server, so there is no column definition to change.",
-  },
-  snmp: {
-    label: "SNMP",
-    reason:
-      "An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
-  },
-};
+const MODIFIED_COLUMN_COVERAGE = LEGACY.map(({ id, declaration }) => ({
+  dialect: id as DatabaseType,
+  declaration,
+  expected: censusOf(id).modifiedColumn,
+}));
 
 /**
  * DuckDB is the one id that reaches the PostgreSQL arm on purpose and is refused on the
@@ -1463,8 +1312,8 @@ describe("generateMigrationSQL: duckdb", () => {
   });
 
   /*
-    The wrapper's half of the same measurement, and the reason `duckdb` reads `"wrapped"` in
-    TRANSACTION_WRAPPER_COVERAGE below while twelve other ids read `"unwrapped"` (#284).
+    The wrapper's half of the same measurement, and the reason `duckdb`'s census module reads `"BEGIN;"` as its
+    `transactionWrapper`, read by TRANSACTION_WRAPPER_COVERAGE below (#284).
 
     Accepting `BEGIN;` and running a transaction are two different things, and only a pair of
     arms tells them apart: the same generated `CREATE TABLE` is run twice, and the engine has
@@ -1607,43 +1456,24 @@ describe("generateMigrationSQL: databend", () => {
 });
 
 describe("generateMigrationSQL: dialects that cannot modify a column", () => {
-  for (const [dialect, expected] of Object.entries(MODIFIED_COLUMN_COVERAGE)) {
+  test("some legacy engines cannot modify a column, some of them write no table DDL at all, and some can", () => {
+    const cannot = MODIFIED_COLUMN_COVERAGE.filter(({ expected }) => typeof expected === "object");
+    expect(cannot.some(({ declaration }) => refusesTableDdl(declaration))).toBe(true);
+    expect(cannot.some(({ declaration }) => !refusesTableDdl(declaration))).toBe(true);
+    expect(cannot.length).toBeLessThan(MODIFIED_COLUMN_COVERAGE.length);
+  });
+
+  for (const { dialect, declaration, expected } of MODIFIED_COLUMN_COVERAGE) {
     if (typeof expected === "string") continue;
+    const label = declaration.displayName;
 
     test(`${dialect}: modified column emits a comment naming the limitation, never PostgreSQL DDL`, () => {
-      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect as DatabaseType);
-      if (
-        [
-          "couchbase",
-          "druid",
-          "elasticsearch",
-          "opensearch",
-          "mongodb",
-          "redis",
-          "libredb",
-          "prometheus",
-          "etcd",
-          "neo4j",
-          "milvus",
-          "qdrant",
-          "weaviate",
-          "influxdb",
-          "influxdb3",
-          "oxia",
-          "s3",
-          "kubernetes",
-          "firestore",
-          "rabbitmq",
-          "opcua",
-          "mtconnect",
-          "modbus",
-          "netconf",
-          "snmp",
-        ].includes(dialect)
-      ) {
-        expect(sql).toContain(`-- ${expected.label}: Cannot generate table DDL.`);
+      const sql = generateMigrationSQL(makeModifiedTableDiff(), dialect);
+      // An engine whose declaration refuses table DDL refuses the whole table; the others refuse the column.
+      if (refusesTableDdl(declaration)) {
+        expect(sql).toContain(`-- ${label}: Cannot generate table DDL.`);
       } else {
-        expect(sql).toContain(`-- ${expected.label}: Cannot alter column "name".`);
+        expect(sql).toContain(`-- ${label}: Cannot alter column "name".`);
       }
       expect(sql).toContain(expected.reason);
       // Statements only: Db2's reason names its own `ALTER COLUMN … SET DATA TYPE` in the comment,
@@ -1660,66 +1490,16 @@ describe("generateMigrationSQL: dialects that cannot modify a column", () => {
 });
 
 /**
- * Exhaustive by construction, same spirit as `MODIFIED_COLUMN_COVERAGE` above: a new
- * `DatabaseType` fails typecheck here until it is classified, so it cannot silently
- * inherit the wrapper meant for PostgreSQL and MySQL (#284).
+ * Each legacy engine's `transactionWrapper` in its census module (tests/helpers/engine-census/), and every legacy
+ * engine has exactly one, so a new engine cannot silently inherit the wrapper meant for PostgreSQL and MySQL (#284).
  *
  * Each wrapped dialect names its exact opening statement; false means no wrapper.
  */
-const TRANSACTION_WRAPPER_COVERAGE: Record<BundledEngineId, "BEGIN;" | "BEGIN TRANSACTION;" | false> = {
-  postgres: "BEGIN;",
-  mysql: "BEGIN;",
-  // Measured live via @duckdb/node-api 1.5.5-r.4 (DuckDB v1.5.5, in-process, no server
-  // needed): `BEGIN;` opens a real transaction around DDL, so a `CREATE TABLE` issued
-  // inside one is undone by `ROLLBACK;` and kept by `COMMIT;`. Both arms are EXECUTED in
-  // the "generateMigrationSQL: duckdb" describe block above, which is where that
-  // measurement is pinned; this line only classifies it.
-  duckdb: "BEGIN;",
-  mssql: "BEGIN TRANSACTION;",
-  oracle: false, // DDL commits implicitly; BEGIN starts a PL/SQL block.
-  db2: false, // no standalone `BEGIN;`: BEGIN opens a compound SQL block, the Oracle reason (#786)
-  sqlite: false, // runs its own transaction (module docstring)
-  libsql: false, // SQLite fork, same reasoning, plus its own Hrana-stream note (module docstring)
-  cassandra: false, // CQL has no BEGIN/COMMIT — measured on 5.0.9 (module docstring)
-  // The remaining twenty-four each have a recorded reason for having no `BEGIN;` to emit, in the
-  // engine's migration DDL module (its `refusal`, or a const such as `NO_COLUMN_MODIFICATION`), in
-  // each engine's declaration (`sqlText.readsSqlText: false`) or in the provider doc named on the line: this
-  // table applies those established facts to the wrapper fallback rather than asserting fresh ones,
-  // so none of the twenty-four needs a new live probe. What none of them means is "the wrapper
-  // bracketed nothing": see the added-table fixture below.
-  mongodb: false, // not SQL text at all (`readsSqlText: false`); wrapping non-SQL in SQL statements is wrong regardless of Mongo's own transaction API
-  redis: false, // same: command-line grammar, not SQL (`readsSqlText: false`)
-  libredb: false, // "a JSON command grammar, not SQL DDL" (the libredb module's `refusal`, in its own words)
-  couchbase: false, // has transactions, but spells them `BEGIN TRANSACTION` + a txid every later statement must carry — not something a flat file expresses (docs/providers/couchbase.md §13)
-  druid: false, // "Druid SQL has no ALTER TABLE" and no transaction concept at all (the druid module's `refusal`)
-  clickhouse: false, // ClickHouse's transaction support is experimental and setting-gated, not a safe default; today's code wraps it anyway, which this fixes
-  elasticsearch: false, // `BEGIN` is not in the grammar (the measured statement list in `elasticsearch-migration-ddl.ts`; docs/providers/elasticsearch.md §9)
-  opensearch: false, // same, measured separately on OpenSearch 3.8.0 (docs/providers/opensearch.md §9)
-  trino: false, // connector-dependent at best; no portable BEGIN/COMMIT (`trino/migration-ddl.ts` `NO_COLUMN_MODIFICATION`)
-  prometheus: false, // not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  etcd: false, // an etcdctl command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  neo4j: false, // a Cypher statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  milvus: false, // a Milvus console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  qdrant: false, // a Qdrant console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  weaviate: false, // a Weaviate console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  influxdb: false, // an InfluxQL statement, not SQL text at all (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  influxdb3: false, // SQL, but the 3.x planner takes no DDL, so there is no table DDL to wrap (the module's `tableDdl: "refused"`)
-  oxia: false, // an `oxia client` read command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  databend: false, // a DDL statement commits the open transaction, so BEGIN; brackets nothing, the Oracle reason (module docstring)
-  bigquery: false, // the provider declares no transactions
-  snowflake: false, // DDL commits implicitly, and each statement runs in its own session
-  spark: false, // no transaction spans two statements (supportsTransactions: false)
-  s3: false, // one AWS CLI subset command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  kubernetes: false, // one kubectl statement, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  firestore: false, // one read-only query chain, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  rabbitmq: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  opcua: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  // No wrapper: every request this provider sends is a GET, so there is no statement to wrap (#1722).
-  mtconnect: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  modbus: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  netconf: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
-  snmp: false, // a Get is not SQL text and there is no table DDL to wrap
-};
+const TRANSACTION_WRAPPER_COVERAGE = LEGACY.map(({ id, declaration }) => ({
+  dialect: id as DatabaseType,
+  declaration,
+  expected: censusOf(id).transactionWrapper,
+}));
 
 // Both creation and modification paths must use the same wrapper policy.
 const WRAPPER_FIXTURES = [
@@ -1728,43 +1508,20 @@ const WRAPPER_FIXTURES = [
 ] as const;
 
 describe("generateMigrationSQL: transaction wrapper by dialect", () => {
-  for (const [dialect, expected] of Object.entries(TRANSACTION_WRAPPER_COVERAGE)) {
+  test("some legacy engines take a wrapper and some do not, and some of each write a CREATE TABLE", () => {
+    const creating = TRANSACTION_WRAPPER_COVERAGE.filter(({ declaration }) => writesCreateTable(declaration));
+    expect(creating.some(({ expected }) => expected !== false)).toBe(true);
+    expect(creating.some(({ expected }) => expected === false)).toBe(true);
+  });
+
+  for (const { dialect, declaration, expected } of TRANSACTION_WRAPPER_COVERAGE) {
     for (const fixture of WRAPPER_FIXTURES) {
       test(`${dialect}: ${expected ? `wraps DDL in ${expected}/COMMIT;` : "emits no transaction wrapper"} for ${fixture.label}`, () => {
-        const sql = generateMigrationSQL(fixture.makeDiff(), dialect as DatabaseType);
+        const sql = generateMigrationSQL(fixture.makeDiff(), dialect);
         // Non-vacuity guard: on the added-table fixture the wrapper assertion below is
-        // about text that brackets a real statement, not an empty run of comments.
-        if (
-          fixture.emitsCreateTable &&
-          ![
-            "cassandra",
-            "mongodb",
-            "redis",
-            "libredb",
-            "couchbase",
-            "druid",
-            "elasticsearch",
-            "opensearch",
-            "prometheus",
-            "etcd",
-            "neo4j",
-            "milvus",
-            "qdrant",
-            "weaviate",
-            "influxdb",
-            "influxdb3",
-            "oxia",
-            "s3",
-            "kubernetes",
-            "firestore",
-            "rabbitmq",
-            "opcua",
-            "mtconnect",
-            "modbus",
-            "netconf",
-            "snmp",
-          ].includes(dialect)
-        ) {
+        // about text that brackets a real statement, not an empty run of comments. An engine whose declaration
+        // refuses table DDL, or writes table DDL but refuses CREATE TABLE, writes none.
+        if (fixture.emitsCreateTable && writesCreateTable(declaration)) {
           expect(sql).toMatch(/^CREATE TABLE /m);
         }
         if (expected) {
@@ -2322,9 +2079,9 @@ describe("generateMigrationSQL: spark", () => {
 
 describe("generateMigrationSQL: the NETCONF reason counts the operations rather than quoting a number", () => {
   /*
-   * THE NUMBER IS A FACT HERE TOO, and the table above pins it as a phrase.
+   * THE NUMBER IS A FACT HERE TOO, and the census above pins it as a phrase.
    *
-   * `MODIFIED_COLUMN_COVERAGE` holds this reason as written text, so it answers "is this sentence
+   * NETCONF's census module holds this reason as written text (`modifiedColumn`), so it answers "is this sentence
    * present" and never "is this sentence true". The sentence said "five read operations" until
    * 1723 measured the module; the gate was green throughout, because the text matched itself.
    *

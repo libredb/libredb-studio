@@ -23,4 +23,23 @@ export const census = {
   agentCredentialRefusal:
     "a password field and no user field: the community is the whole credential, and a user is ignored",
   sendsStatementsToModel: false,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: {
+    reason:
+      "An SNMP object's type is declared in the MIB module the device was built with, not in columns a client can change, and this provider's valve refuses any PDU that is not a Get, GetNext or GetBulk, so there is no column definition to change.",
+  },
+  transactionWrapper: false, // a Get is not SQL text and there is no table DDL to wrap
+  grammarCoverage: "default",
+  sqlTextCoverage: false,
+  editableKinds: [],
+  // No cancel either, and the reason is UDP's: a Get is one datagram out and one back, with
+  // nothing in RFC 3416 that stops one in flight. A read is bounded instead, by the walk's
+  // budget and by what one datagram can carry (#1721).
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

@@ -16,4 +16,28 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM c0.c1."Order""Items"',
+  migrationColumnGrammar: ['ADD COLUMN "extra" integer;', 'DROP COLUMN "old";'],
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Measured on Trino 476 and NOT an "unsupported" guess: the PostgreSQL branch's own
+  // text is a SYNTAX error here (`ALTER TABLE ... ALTER COLUMN id TYPE varchar` ->
+  // "line 1:50: mismatched input 'TYPE'. Expecting: '.', 'DROP', 'SET'"), and Trino's
+  // own spelling then hands the question to the catalog, which answered "This
+  // connector does not support setting column types". So there is no one statement a
+  // portable migration could carry.
+  modifiedColumn: { reason: "the connector" },
+  transactionWrapper: false, // connector-dependent at best; no portable BEGIN/COMMIT (`trino/migration-ddl.ts` `NO_COLUMN_MODIFICATION`)
+  // Established the same way, and for the same reason: the coordinator IS the source.
+  // Probed 2026-08-20 against Trino 476 - see the SQL grammar section of
+  // docs/providers/trino.md for the statement behind each of the four facts.
+  grammarCoverage: "established",
+  // SQL, and nothing but: the editor text is what goes to `POST /v1/statement`, and
+  // the provider extends SQLBaseProvider.
+  sqlTextCoverage: true,
+  editableKinds: ["function"],
+  cancelsStatements: true,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/trino/objects.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

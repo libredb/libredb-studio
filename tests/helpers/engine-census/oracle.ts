@@ -26,4 +26,17 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: 'SELECT COUNT(*) AS row_count\nFROM "c0"."Order""Items"',
+  migrationColumnGrammar: ['ADD ("extra" integer);', 'DROP COLUMN "old";'],
+  foreignKeyGrammar: "key-follows-in-an-alter",
+  modifiedColumn: "has-own-branch",
+  transactionWrapper: false, // DDL commits implicitly; BEGIN starts a PL/SQL block.
+  grammarCoverage: "established",
+  sqlTextCoverage: true,
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/sql/oracle/index.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/sql/oracle/agent-read.ts"],
 } satisfies EngineCensus;

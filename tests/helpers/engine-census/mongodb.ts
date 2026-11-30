@@ -16,4 +16,20 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  // The database rides as its own key (#843), or the count answers for the connected
+  // database's same-named collection.
+  tableCount: '{\n  "database": "c0",\n  "collection": "Order\\"Items",\n  "operation": "count",\n  "filter": {}\n}',
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "schemaless" },
+  transactionWrapper: false, // not SQL text at all (`readsSqlText: false`); wrapping non-SQL in SQL statements is wrong regardless of Mongo's own transaction API
+  // Not SQL at all: see `sqlTextCoverage`.
+  grammarCoverage: "default",
+  sqlTextCoverage: false,
+  editableKinds: [],
+  cancelsStatements: false,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/document/mongodb/index.ts",
+  budgetSentenceFiles: ["src/lib/db/providers/document/mongodb/agent-read.ts"],
 } satisfies EngineCensus;

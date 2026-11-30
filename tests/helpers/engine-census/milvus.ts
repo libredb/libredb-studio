@@ -19,4 +19,24 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // A Milvus console request (vector-family spec 5.7): the dialect's record withholds the action; a count is the documented count(*) request.
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store either (vector-family spec 5.3): a collection's schema is declared through Milvus's own collection
+  // API, and the columns the object browser shows are its fields, which no SQL statement alters.
+  modifiedColumn: { reason: "Milvus's own collection API" },
+  transactionWrapper: false, // a Milvus console request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // A Milvus console request, not SQL (vector-family spec 5.4): no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // A Milvus console request is a route line and one JSON body, not SQL text: its strings escape with a backslash,
+  // which a SQL span reader cannot follow (vector-family spec 5.4).
+  sqlTextCoverage: false,
+  // No kind declares `acceptsRowWrites` or `acceptsSourceEdits`: v1 writes no data (vector-family spec 5.7), which docs/providers/milvus.md names.
+  editableKinds: [],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/vector/milvus/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

@@ -22,4 +22,24 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: null,
   sendsStatementsToModel: false,
+  // An etcdctl command line (#1089): the dialect is declared and a key-prefix group is a derived grouping,
+  // either of which withholds the action (`offersCountQuery`).
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  // Not a table store (#1089): a key-prefix group holds keys whose values are bytes.
+  modifiedColumn: { reason: "not rows with declared columns" },
+  transactionWrapper: false, // an etcdctl command, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // An etcdctl command, not SQL (#1089): no SQL grammar is established for it, and none is read.
+  grammarCoverage: "default",
+  // An etcdctl command line is not SQL text: `commands.ts` reads its words by the shell's rules and a txn
+  // body by etcdctl's, neither of which a SQL span reader follows (#1089).
+  sqlTextCoverage: false,
+  // A key's value, edited through one guarded Txn (#1089 4.5), measured on etcd v3.7.2.
+  editableKinds: ["key"],
+  cancelsStatements: true,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: null,
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

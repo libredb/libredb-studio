@@ -6,7 +6,7 @@ import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import type { ObjectReadRange } from "@/lib/db/types";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { generateSelectQuery, generateTableQuery, shouldRefreshSchema } from "@/lib/query-generators";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { generatorEngine } from "../../helpers/generator-engine";
 
 /**
@@ -16,7 +16,7 @@ import { generatorEngine } from "../../helpers/generator-engine";
  */
 
 /** The real provider's declaration: its constructor validates and opens nothing (#1089 3.1). */
-const CAPABILITIES = new EtcdProvider(CENSUS_CONNECTION.etcd).getCapabilities();
+const CAPABILITIES = new EtcdProvider(censusConnection("etcd")).getCapabilities();
 
 /** The bounds the provider parses a command under (keyvalue/etcd/index.ts `parseLimits`), at a 30 s query timeout. */
 const LIMITS: EtcdParseLimits = {

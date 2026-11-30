@@ -20,7 +20,7 @@ import { type EtcdCommand, type EtcdParseLimits, parseEtcdCommand } from "@/lib/
 import { ETCD_READ_BOUNDS } from "@/lib/db/providers/keyvalue/etcd/execute";
 import { assessCommand } from "@/lib/db/providers/keyvalue/etcd/guard";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredLevels } from "@/lib/db/object-kinds";
@@ -2123,7 +2123,7 @@ describe("PromQL tree click (#1085)", () => {
 // ============================================================================
 
 /** The real provider's declaration: its constructor validates and opens nothing (#1089 3.1). */
-const etcdCaps = new EtcdProvider(CENSUS_CONNECTION.etcd).getCapabilities();
+const etcdCaps = new EtcdProvider(censusConnection("etcd")).getCapabilities();
 
 /** The bounds the provider parses a command under (keyvalue/etcd/index.ts `parseLimits`), at a 30 s query timeout. */
 const ETCD_PARSE_LIMITS: EtcdParseLimits = {
@@ -2599,7 +2599,7 @@ describe("the module's exports, for a PromQL connection (#1085)", () => {
 // ============================================================================
 
 /** The real provider's declaration: its constructor validates and opens nothing. */
-const neo4jCaps = new Neo4jProvider(CENSUS_CONNECTION.neo4j).getCapabilities();
+const neo4jCaps = new Neo4jProvider(censusConnection("neo4j")).getCapabilities();
 const graphPath = (kind: GraphKindId, name: string): string[] => ["neo4j", graphObjectSegment(kind, name)];
 
 describe("Cypher tree click and Generate Query (Neo4j spec 6.5)", () => {
@@ -2747,7 +2747,7 @@ describe("the influxql arms", () => {
   let influxCaps: ProviderCapabilities;
 
   beforeAll(async () => {
-    influxCaps = (await createDatabaseProvider(CENSUS_CONNECTION.influxdb)).getCapabilities();
+    influxCaps = (await createDatabaseProvider(censusConnection("influxdb"))).getCapabilities();
   });
 
   test("the InfluxDB (InfluxQL) provider declares the influxql language these arms read", () => {

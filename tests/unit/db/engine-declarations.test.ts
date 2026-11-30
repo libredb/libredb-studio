@@ -224,7 +224,7 @@ import { CONNECTION_FIELDS as FIELD_CLASSES } from "@/lib/storage/secret-fields"
 import type { DatabaseConnection, DatabaseType, HostPathField, QueryTab } from "@/lib/types";
 import { BUNDLED_FENCE_TAGS } from "../../helpers/bundled-fence-tags";
 import { readCensusCapabilities } from "../../helpers/census-capabilities";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { SPAN_STATEMENTS } from "./sql-grammar/fixtures";
 import {
   DECLARED_SLOTS,
@@ -3281,7 +3281,7 @@ describe("the census", () => {
     const ambient = process.env[FIRESTORE_EMULATOR_VARIABLE];
     process.env[FIRESTORE_EMULATOR_VARIABLE] = "127.0.0.1:1";
     try {
-      const inProcess = (await createDatabaseProvider(CENSUS_CONNECTION.firestore)).getCapabilities();
+      const inProcess = (await createDatabaseProvider(censusConnection("firestore"))).getCapabilities();
       const census = await readCensusCapabilities();
 
       // Vacuity: the variable changes what the provider declares when it is read in this process.

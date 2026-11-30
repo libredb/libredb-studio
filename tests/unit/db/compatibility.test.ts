@@ -729,8 +729,8 @@ describe("the legacy rows' server level without a database", () => {
 
   test("a PostgreSQL provider given a database, or a connection string, opens no catalog sessions", async () => {
     // The other half of the measurement: the record is about the missing database, not about the engine.
-    const withDatabase = { ...CENSUS_CONNECTION.postgres, connectionString: undefined };
-    const withString = { ...CENSUS_CONNECTION.postgres, database: undefined, connectionString: "postgres://h/app" };
+    const withDatabase = { ...censusConnection("postgres"), connectionString: undefined };
+    const withString = { ...censusConnection("postgres"), database: undefined, connectionString: "postgres://h/app" };
     const providers = await Promise.all(
       [withDatabase, withString].map((connection) => createDatabaseProvider(connection)),
     );

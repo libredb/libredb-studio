@@ -16,4 +16,17 @@ export const census = {
   readOnlyEnforcedBefore: false,
   agentCredentialRefusal: null,
   sendsStatementsToModel: true,
+  tableCount: null,
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: { reason: "no column definitions" },
+  transactionWrapper: false, // command-line grammar, not SQL (`readsSqlText: false`)
+  grammarCoverage: "default",
+  sqlTextCoverage: false,
+  editableKinds: ["function"],
+  cancelsStatements: false,
+  egressGuarded: false,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/keyvalue/redis.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;

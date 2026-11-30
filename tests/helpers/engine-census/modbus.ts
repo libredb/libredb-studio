@@ -29,4 +29,31 @@ export const census = {
   readOnlyEnforcedBefore: true,
   agentCredentialRefusal: "no password field: Modbus TCP defines no authentication",
   sendsStatementsToModel: false,
+  // No count statement: Modbus has no request that counts anything, and the tree's counts are the
+  // register map's own, which the provider already holds (#1723).
+  tableCount: null,
+  // No migration dialect: a register's meaning is the device vendor's, and no client writes it (#1723).
+  migrationColumnGrammar: null,
+  foreignKeyGrammar: "engine-has-no-foreign-key",
+  modifiedColumn: {
+    reason:
+      "A Modbus register has no column definition anywhere: the device holds 16-bit words and single bits with no name, no type and no unit, and what gives them meaning is the register map the user wrote, so there is nothing a client could change here.",
+  },
+  transactionWrapper: false, // one JSON read request, not SQL text (`readsSqlText: false`), and no table DDL to wrap (the module's `tableDdl: "refused"`)
+  // One JSON read request, not SQL: no SQL grammar is established for it (#1723).
+  grammarCoverage: "default",
+  // A read request is JSON, not SQL text.
+  sqlTextCoverage: false,
+  // No kind declares a write of any sort, and the absence is structural: the encoder names four
+  // read function codes and device identification, and there is no code that can build a write.
+  // A point is also not a thing to edit - what names it is the user's own register map (#1723).
+  editableKinds: [],
+  // No cancel either, and for a reason of its own: a read is one exchange at a time on a
+  // connection this provider does not hold open, and Modbus has no request that stops one in
+  // flight - the five requests MB-S1 allows are four reads and the identification read (#1723).
+  cancelsStatements: false,
+  egressGuarded: true,
+  resultPaginationCase: {},
+  containerPathCaller: "src/lib/db/providers/industrial/modbus/index.ts",
+  budgetSentenceFiles: [],
 } satisfies EngineCensus;
