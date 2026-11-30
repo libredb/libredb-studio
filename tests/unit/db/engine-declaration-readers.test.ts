@@ -192,9 +192,9 @@ const STATEMENT_LANGUAGE_MEMBERS = ["statementLanguageData"] as const;
 const DECLARATION_READERS: readonly DeclarationReader[] = [
   {
     path: "src/lib/agent/engine-view.ts",
-    members: ["objects", "editor.explainFormat", "editor.language"],
+    members: ["objects", "editor.language"],
     reason:
-      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks, the query language and explain format its prose and plans name, and its first relation kind's noun; none a claim, and each name held to Studio's tables",
+      "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
   },
   {
     path: "src/lib/agent/languages/pack.ts",

@@ -15,7 +15,8 @@
  *   facts.
  *
  * The held-name guards below are Studio's one set for a declared query language and explain format read outside
- * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads them too. A declared query
+ * admission; the agent's view of a package engine (src/lib/agent/engine-view.ts) reads the query language's, and
+ * takes its explain answer from `recordCapabilities` itself. A declared query
  * dialect is the engine's own name (docs/providers/CONTRACT.md, clause M-50), answered as the text it states.
  */
 import type {
@@ -374,7 +375,7 @@ function dialectMember(dialect: string | null): Pick<ProviderCapabilities, "quer
  *
  * @throws {Error} A host defect, naming the engine and the format, when Studio holds no explain strategy for it.
  */
-export function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
+function heldExplainFormat(engine: EngineRecord, format: string | null): ProviderCapabilities["explainFormat"] {
   if (format === null) return undefined;
   const held = EXPLAIN_FORMATS.find((candidate) => candidate === format);
   if (held !== undefined) return held;
