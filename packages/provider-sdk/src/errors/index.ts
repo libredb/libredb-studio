@@ -184,6 +184,27 @@ export const PROVIDER_NOT_SENT_KINDS = [
   "refused-before-send",
 ] as const satisfies readonly ProviderErrorKind[];
 
+/**
+ * Why a provider refused an execution profile, as a package states it on an `execution-profile` error's record: the
+ * provider-facing subset of Studio's deny codes, in the order Studio's own type states them. Studio answers a stated
+ * code as its execution profile refusal of that code, so an agent run's reason and repair sentence follow it, and a
+ * refusal that states none as one whose provider implements no read-only statement path. The codes only Studio's own
+ * code writes (an engine not on Studio's review record, a provider with no read-only path, a credential or seed
+ * check) are not in the set.
+ */
+export const PROVIDER_PROFILE_DENY_CODES = Object.freeze([
+  /** The target, a database or a mode the connection names, cannot be held read-only by the provider. */
+  "PROFILE_UNSUPPORTED_TARGET",
+  /** The principal the profile would run as holds privileges no read-only boundary can contain, such as a write. */
+  "PROFILE_PRIVILEGES_TOO_BROAD",
+  /** The principal the profile would run as lacks a privilege the read-only boundary itself needs. */
+  "PROFILE_PRIVILEGES_TOO_NARROW",
+  /** The server does not enforce authorization, so no principal on it is held read-only. */
+  "PROFILE_SERVER_UNENFORCED",
+] as const);
+
+export type ProviderProfileDenyCode = (typeof PROVIDER_PROFILE_DENY_CODES)[number];
+
 /** What a package states of its error beside the kind: its words, and the members the record may carry. */
 export interface ProviderErrorDetails {
   /** The error's message, which Studio's client receives only as the engine's register row grants (clause C-112). */
@@ -194,6 +215,11 @@ export interface ProviderErrorDetails {
   readonly engineCode?: string;
   /** The SQLSTATE the engine reported, matching `SQLSTATE_PATTERN`. */
   readonly sqlState?: string;
+  /**
+   * Why the provider refused an execution profile, one of `PROVIDER_PROFILE_DENY_CODES`, stated only on kind
+   * `execution-profile`. Where it is absent, Studio answers the refusal as `PROFILE_UNSUPPORTED_BY_PROVIDER`.
+   */
+  readonly reasonCode?: ProviderProfileDenyCode;
 }
 
 /** The record a provider error carries under `PROVIDER_ERROR_KEY`, frozen, each absent member left out. */
@@ -202,9 +228,11 @@ export interface ProviderErrorRecord {
   readonly outcome?: "not-sent";
   readonly engineCode?: string;
   readonly sqlState?: string;
+  /** The stated deny code, only on kind `execution-profile`. */
+  readonly reasonCode?: ProviderProfileDenyCode;
 }
 
-const DETAIL_MEMBERS: readonly string[] = ["message", "outcome", "engineCode", "sqlState"];
+const DETAIL_MEMBERS: readonly string[] = ["message", "outcome", "engineCode", "sqlState", "reasonCode"];
 
 /** A refusal of `providerError`'s input naming `member`, never its value. */
 function refused(member: string, rule: string): TypeError {
@@ -225,7 +253,8 @@ function isPlainObject(value: unknown): value is Record<PropertyKey, unknown> {
  * @throws {TypeError} Naming the member, never its value or a key the caller chose, for a kind outside
  * `PROVIDER_ERROR_KINDS`, details that are not a plain object or hold a member the record does not define, a message
  * that is no string, an outcome other than `not-sent` or on a kind outside `PROVIDER_NOT_SENT_KINDS`, an engine code
- * outside `ENGINE_CODE_PATTERN` and a SQLSTATE outside `SQLSTATE_PATTERN`.
+ * outside `ENGINE_CODE_PATTERN`, a SQLSTATE outside `SQLSTATE_PATTERN`, and a reason code outside
+ * `PROVIDER_PROFILE_DENY_CODES` or on a kind other than `execution-profile`.
  */
 export function providerError(kind: ProviderErrorKind, details: ProviderErrorDetails): Error {
   if (!(PROVIDER_ERROR_KINDS as readonly unknown[]).includes(kind)) {
@@ -233,9 +262,9 @@ export function providerError(kind: ProviderErrorKind, details: ProviderErrorDet
   }
   if (!isPlainObject(details)) throw refused("details", "is not a plain object");
   if (Reflect.ownKeys(details).some((key) => typeof key !== "string" || !DETAIL_MEMBERS.includes(key))) {
-    throw refused("details", "hold a member other than message, outcome, engineCode and sqlState");
+    throw refused("details", "hold a member other than message, outcome, engineCode, sqlState and reasonCode");
   }
-  const { message, outcome, engineCode, sqlState } = details;
+  const { message, outcome, engineCode, sqlState, reasonCode } = details;
   if (typeof message !== "string") throw refused("message", "is not a string");
   if (outcome !== undefined) {
     if (outcome !== "not-sent") throw refused("outcome", "is not not-sent");
@@ -249,11 +278,18 @@ export function providerError(kind: ProviderErrorKind, details: ProviderErrorDet
   if (sqlState !== undefined && !(typeof sqlState === "string" && SQLSTATE_PATTERN.test(sqlState))) {
     throw refused("sqlState", "does not match SQLSTATE_PATTERN");
   }
+  if (reasonCode !== undefined) {
+    if (!(PROVIDER_PROFILE_DENY_CODES as readonly unknown[]).includes(reasonCode)) {
+      throw refused("reasonCode", "is not one of PROVIDER_PROFILE_DENY_CODES");
+    }
+    if (kind !== "execution-profile") throw refused("reasonCode", "is stated on a kind other than execution-profile");
+  }
   const record: ProviderErrorRecord = Object.freeze({
     kind,
     ...(outcome === undefined ? {} : { outcome }),
     ...(engineCode === undefined ? {} : { engineCode }),
     ...(sqlState === undefined ? {} : { sqlState }),
+    ...(reasonCode === undefined ? {} : { reasonCode }),
   });
   const error = new Error(message);
   Object.defineProperty(error, PROVIDER_ERROR_KEY, {
