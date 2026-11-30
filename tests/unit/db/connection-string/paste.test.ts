@@ -23,6 +23,7 @@ import {
 import type { ConnectionStringPaste } from "@/lib/db/connection-string/types";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseType } from "@/lib/types";
+import { withUrlForm } from "../../../helpers/package-catalog";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
@@ -236,6 +237,29 @@ describe("the Paste URL box's formats", () => {
     const text = pasteFormatsText(client.engines);
     expect(text).not.toContain("acmepaste");
     expect(text).toBe(pasteFormatsText(LEGACY_ENGINES.values()));
+  });
+});
+
+describe("the Paste URL box's declared formats", () => {
+  test("a served engine whose paste states a URL form names its formats, in the picker's order", () => {
+    const { client } = plantedClientCatalog(["acmeurlform"], [], {
+      acmeurlform: withUrlForm({
+        schemes: [
+          ["acmeurlform", 7443, null],
+          ["acmeurlform+tls", 7443, null],
+        ],
+      }),
+    });
+    const ordered = inPickerOrder(client.engines);
+    const at = ordered.findIndex(({ id }) => id === "acmeurlform");
+    const before = pasteFormatsText(ordered.slice(0, at));
+    const after = pasteFormatsText(ordered.slice(at + 1));
+
+    expect(at).toBeGreaterThan(-1);
+    expect(before).not.toBe("");
+    expect(pasteFormatsText(client.engines)).toBe(
+      [before, "acmeurlform://, acmeurlform+tls://", after].filter((part) => part !== "").join(", "),
+    );
   });
 });
 

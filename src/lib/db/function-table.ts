@@ -49,6 +49,18 @@ export function boundFunction<Bound>(id: string, table: FunctionTable<Bound>, na
 }
 
 /**
+ * The function `table` holds for engine `id` under `name` where the table holds a row for the engine, or undefined where
+ * it holds none. A held row that lacks the name is refused by name (`boundFunction`): the row is Studio's own, so a name
+ * it lacks is a defect, never a reason to bind nothing. The one by-row rule of a composition from a catalog entry
+ * (docs/providers/CONTRACT.md, clause M-32): the connection form's `catalogBinding` (src/lib/db/connection-form.ts) and
+ * the served paste's `composeServedPaste` (src/lib/db/connection-string/index.ts) both bind through it, so a provider
+ * package's engine, which no table holds a row for, binds no function.
+ */
+export function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound | undefined {
+  return Object.hasOwn(table, id) ? boundFunction(id, table, name) : undefined;
+}
+
+/**
  * The table of one slot kind whose every function is named by the slot's own `name`: each engine of `functions` mapped
  * to its function, held under `name` alone, both levels frozen.
  *

@@ -52,7 +52,7 @@ import {
   snowflakeHostHint,
   snowflakeHostIdentity,
 } from "@/lib/db/providers/sql/snowflake/account-host";
-import { boundFunction, type FunctionTable } from "@/lib/db/function-table";
+import { boundFunction, type FunctionTable, heldRowFunction } from "@/lib/db/function-table";
 import { typeIdRow } from "@/lib/db/type-id";
 import type { DatabaseType, SSLMode } from "@/lib/types";
 
@@ -305,16 +305,6 @@ function strictBinding(id: DatabaseType, functions: ConnectionFormFunctions): Fo
     hostIdentity: (name) => boundFunction(id, functions.hostIdentities, name),
     importer: (name) => boundFunction(id, functions.importers, name),
   };
-}
-
-/**
- * The function `table` holds for engine `id` under `name` where the table holds a row for the engine, or undefined where
- * it holds none. A held row that lacks the name is refused by name (`boundFunction`): the row is Studio's own, so a name
- * it lacks is a defect, never a reason to bind nothing.
- */
-function heldRowFunction<Bound>(id: string, table: FunctionTable<Bound>, name: string): Bound | undefined {
-  // A table is keyed by engine ids of the closed union, so an id it holds as an own key is one of them.
-  return Object.hasOwn(table, id) ? boundFunction(id as DatabaseType, table, name) : undefined;
 }
 
 /**
