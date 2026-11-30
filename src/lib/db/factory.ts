@@ -62,7 +62,7 @@ import { decideTunnel, type TunnelDecision } from "./tunnel-decision";
 import { supportsQueryCancel } from "./query-cancel";
 import { egressDecision } from "./egress-decision";
 import { registerOwnerRemoval } from "./owner-removal";
-import { sessionCapacity } from "./session-capacity";
+import { type SessionCapacity, sessionCapacity } from "./session-capacity";
 import { assertStatementsReviewed } from "./statement-review";
 import { clientCapabilities } from "./client-capabilities";
 import { IDLE_TIMEOUT_MS, SWEEP_INTERVAL_MS } from "./idle-sweep";
@@ -1419,7 +1419,8 @@ async function openWritable(
   const owner = providerOwner(connection, execution.owner);
   // Which session serves the call (docs/providers/CONTRACT.md, clause C-66): the host's class, from Studio's records and
   // the connection alone, decides whether a tree, monitoring or health read, or a kill, shares the editor's session.
-  const session = reads === "tree" && sessionCapacity(connection) === "several" ? METADATA_SESSION : EDITOR_SESSION;
+  const session =
+    reads === "tree" && sessionCapacity(connection, connection.type) === "several" ? METADATA_SESSION : EDITOR_SESSION;
   const frame = await editorCacheKey(connection, execution);
   const cacheKey = session.key(frame);
   // The metadata session's pool size, shared or owned: the caller's other pool options stand, and the owner's share is
@@ -1694,8 +1695,10 @@ export async function getOrCreateEditorSession(
  *
  * - A record that offers a legacy provider: `getOrCreateMetadataProvider`'s body (`openWritable`), whose checks, key,
  *   pool, entry and refusals are that entry point's own.
- * - A provider package's record whose connection serves one session (`sessionCapacity`, from its register row): the
- *   editor's session, as `getOrCreateEditorSession` answers it.
+ * - A provider package's record whose connection serves one session (`sessionCapacity`, from its register row, or an
+ *   in-memory database where its record grants a local file): the editor's session, as `getOrCreateEditorSession`
+ *   answers it. The class is read first, so a name the file admission refuses is refused there by the admission's
+ *   sentence, not-sent and naming no provider (`packageSessionCapacity`).
  * - Every other provider package's record: a session of its own, opened through its package as the editor's is
  *   (`openPackageEntry`), cached in the metadata cache under the editor's key with the metadata frame, its entry's
  *   frame the editor's, so every removal that names the editor's entry names it too, and opened with a pool of at most
@@ -1716,8 +1719,24 @@ export async function getOrCreateMetadataSession(
   wait?: OpenWait,
 ): Promise<CachedSession> {
   if (offersLegacyProvider(engine, connection)) return openWritable(connection, {}, execution, wait, "tree");
-  if (sessionCapacity(connection) === "one") return getOrCreateEditorSession(connection, engine, execution, wait);
+  if (packageSessionCapacity(connection) === "one")
+    return getOrCreateEditorSession(connection, engine, execution, wait);
   return openPackageEntry(connection, engine, execution, wait, PACKAGE_METADATA_PLACE);
+}
+
+/**
+ * The session capacity class of a provider package's connection (`sessionCapacity`), read in the package form: a
+ * refusal of the name it reads names no provider, and is marked not-sent, since nothing reached the package.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a name the file admission refuses.
+ */
+function packageSessionCapacity(connection: EngineConnection): SessionCapacity {
+  try {
+    return sessionCapacity(connection, undefined);
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
 }
 
 /** Where a provider package's session is cached and opened: its cache, its opens in flight, its key and its pool. */

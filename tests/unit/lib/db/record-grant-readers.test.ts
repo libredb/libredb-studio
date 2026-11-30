@@ -116,11 +116,11 @@ describe("the db and open readers of a grant", () => {
     expect(await keyFramesOwner(sqliteFile)).toBe(true);
     expect(providerFields("sqlite")).not.toContain("port");
     expect(ADMITTED_FILE in admittedFileConnection(sqliteFile)).toBe(true);
-    expect(namesInMemoryDatabase(sqliteMemory)).toBe(true);
+    expect(namesInMemoryDatabase(sqliteMemory, sqliteMemory.type)).toBe(true);
     expect(ADMITTED_HOST_PATHS in admittedHostPathConnection({ ...postgres, clientCertificatePath: certificate })).toBe(
       false,
     );
-    expect(sessionCapacity(postgres)).toBe("several");
+    expect(sessionCapacity(postgres, postgres.type)).toBe("several");
 
     const catalog = craftedCatalog({
       postgres: {
@@ -142,13 +142,13 @@ describe("the db and open readers of a grant", () => {
       expect(providerFields("sqlite")).toEqual(expect.arrayContaining(["host", "port"]));
       // A file the record does not grant is no file: the connection itself, and `:memory:` no in-memory database.
       expect(admittedFileConnection(sqliteFile)).toBe(sqliteFile);
-      expect(namesInMemoryDatabase(sqliteMemory)).toBe(false);
+      expect(namesInMemoryDatabase(sqliteMemory, sqliteMemory.type)).toBe(false);
       const admitted = admittedHostPathConnection({
         ...postgres,
         clientCertificatePath: certificate,
       }) as WithAdmittedHostPaths;
       expect(admitted[ADMITTED_HOST_PATHS]).toEqual({ clientCertificatePath: certificate });
-      expect(sessionCapacity(postgres)).toBe("one");
+      expect(sessionCapacity(postgres, postgres.type)).toBe("one");
     });
     expect(serverCatalogInstalled()).toBe(false);
   });
@@ -166,9 +166,9 @@ describe("the db and open readers of a grant", () => {
       providerCacheKey: () => providerCacheKey(gone, true, "owner"),
       providerOwner: () => providerOwner(gone, "owner"),
       admittedFileConnection: () => admittedFileConnection(gone),
-      namesInMemoryDatabase: () => namesInMemoryDatabase(gone),
+      namesInMemoryDatabase: () => namesInMemoryDatabase(gone, undefined),
       admittedHostPathConnection: () => admittedHostPathConnection(gone),
-      sessionCapacity: () => sessionCapacity(gone),
+      sessionCapacity: () => sessionCapacity(gone, undefined),
     };
     await withCatalog(catalog, async () => {
       const errors = await Promise.all(
@@ -211,7 +211,7 @@ describe("the db and open readers of a grant", () => {
       expect(await keyFramesOwner(withRow)).toBe(false);
       expect(admittedFileConnection(withRow)).toBe(withRow);
       expect(admittedHostPathConnection(withRow)).toBe(withRow);
-      expect(sessionCapacity(withRow)).toBe("one");
+      expect(sessionCapacity(withRow, undefined)).toBe("one");
 
       // No row: each claim's restrictive value.
       expect(catalogChoice(withoutRow, DECLARING)).toBe("engine-not-recorded");
@@ -221,9 +221,8 @@ describe("the db and open readers of a grant", () => {
       expect(providerOwner(withoutRow, "owner")).toBe("owner");
       expect(await keySplitsOnDeny(withoutRow)).toBe(true);
       expect(await keyFramesOwner(withoutRow)).toBe(true);
-      // No register row names a reason for one session, and the in-memory name is read for a connection of a legacy
-      // provider's record only, so a package's database is never read as in memory, whatever the local file claim.
-      expect(sessionCapacity(withoutRow)).toBe("several");
+      // No register row names a reason for one session, and the connection names no database, so none is in memory.
+      expect(sessionCapacity(withoutRow, undefined)).toBe("several");
     });
   });
 });
