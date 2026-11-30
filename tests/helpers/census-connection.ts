@@ -33,14 +33,13 @@ export const CENSUS_CONNECTION: Readonly<Record<string, DatabaseConnection>> = O
 );
 
 /**
- * The census connection of `type`, for a caller that holds a `DatabaseType`: the published union also keeps the id of
- * an engine a provider package serves, which has no row here.
+ * The census connection of `type`, the one way a test reads a single engine's census connection: a literal read of
+ * the record above answers undefined once its engine has moved out, where this refuses it by name.
+ * tests/unit/engine-census-modules.test.ts holds that no test reads the record by a literal engine id.
  *
- * @throws {Error} Naming `type`, where the bundled catalog serves no engine of that id.
+ * @throws {Error} Naming `type`, where no census module states it (`censusOf`): the published union also keeps the
+ * id of an engine a provider package serves, which has none.
  */
 export function censusConnection(type: DatabaseType): DatabaseConnection {
-  if (!Object.hasOwn(CENSUS_CONNECTION, type)) {
-    throw new Error(`${type} has no census connection: the bundled catalog serves no engine of that id.`);
-  }
-  return CENSUS_CONNECTION[type];
+  return censusOf(type).connection;
 }

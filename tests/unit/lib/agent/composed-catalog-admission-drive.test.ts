@@ -120,7 +120,7 @@ const { createCanonicalOperationRegistry } = await import("@/lib/db/operations/d
 const { createTargetScope } = await import("@/lib/db/operations/policy");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { createLocalWorld } = await import("@workflow/world-local");
-const { CENSUS_CONNECTION } = await import("../../../helpers/census-connection");
+const { censusConnection } = await import("../../../helpers/census-connection");
 const { answersProse, callsTool, modelOver, scriptedModel } = await import(
   "../../../isolated/fixtures/agent-scripted-model"
 );
@@ -131,7 +131,7 @@ afterAll(() => {
   for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const connection = CENSUS_CONNECTION.duckdb;
+const connection = censusConnection("duckdb");
 
 /** The engine's catalog answer, or one row for any other statement. */
 function engineAnswer(sql: string): QueryResult {

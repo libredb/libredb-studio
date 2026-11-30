@@ -35,7 +35,7 @@ import {
   type PrometheusTsdbStatus,
 } from "@/lib/db/providers/timeseries/prometheus/transport";
 import { captureVmBody } from "../../../helpers/prometheus-fixtures";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus/index";
 
 /**
@@ -569,7 +569,7 @@ describe("the readers", () => {
 
 describe("the Tables caption and the storage refusal", () => {
   test("the provider declares a table stats caption", () => {
-    const caption = new PrometheusProvider(CENSUS_CONNECTION.prometheus).getLabels().tableStatsCaption;
+    const caption = new PrometheusProvider(censusConnection("prometheus")).getLabels().tableStatsCaption;
     expect(caption).toBeDefined();
   });
 

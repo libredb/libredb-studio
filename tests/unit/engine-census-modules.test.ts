@@ -6,13 +6,19 @@
  * loader's refusals by name.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { DatabaseType } from "@/lib/types";
+import { censusConnection } from "../helpers/census-connection";
 import { censusOf, ENGINE_CENSUS_KEYS, loadEngineCensus } from "../helpers/engine-census";
 import { legacyEngineIds, packageEngineIds } from "../helpers/shipped-engines";
 
 const DIRECTORY = path.resolve(import.meta.dir, "..", "helpers", "engine-census");
+const TESTS = path.resolve(import.meta.dir, "..");
+
+/** A read of the census connection record by a literal engine id, as `.<id>` or `["<id>"]`. */
+const LITERAL_READ = new RegExp(`${"CENSUS_CONNECTION"}(?:\\.[A-Za-z_$]|\\[["'\`])`);
 
 /** The engine ids the directory holds a module for: every `.ts` file but the loader. */
 const moduleIds = (directory: string): string[] =>
@@ -51,5 +57,17 @@ describe("the loader refuses by name", () => {
     await expect(loadEngineCensus(copy, legacyEngineIds())).rejects.toThrow(
       /planted\.ts .*planted.*not a legacy engine/,
     );
+  });
+});
+
+describe("a census connection is read through the accessor", () => {
+  test("censusConnection refuses an id with no census module by name, and no test reads the record by a literal engine id", () => {
+    expect(() => censusConnection("planted" as DatabaseType)).toThrow(/planted has no census module/);
+    // A literal read left behind when its engine moves out would answer undefined, not a refusal by name.
+    const literal = readdirSync(TESTS, { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.tsx?$/.test(file))
+      .map((file) => file.replaceAll("\\", "/"))
+      .filter((file) => LITERAL_READ.test(readFileSync(path.join(TESTS, file), "utf8")));
+    expect(literal).toEqual([]);
   });
 });

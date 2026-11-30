@@ -113,10 +113,10 @@ function notPlainRecords(): ReadonlyArray<[string, DatabaseConnection]> {
     port = 1;
     createdAt = new Date(0);
   }
-  const inherited = Object.assign(Object.create({ readOnly: true }) as object, CENSUS_CONNECTION.etcd);
-  const accessor: DatabaseConnection = { ...CENSUS_CONNECTION.etcd };
+  const inherited = Object.assign(Object.create({ readOnly: true }) as object, censusConnection("etcd"));
+  const accessor: DatabaseConnection = { ...censusConnection("etcd") };
   Object.defineProperty(accessor, "readOnly", { get: () => true, enumerable: true });
-  const hidden: DatabaseConnection = { ...CENSUS_CONNECTION.etcd };
+  const hidden: DatabaseConnection = { ...censusConnection("etcd") };
   Object.defineProperty(hidden, "readOnly", { value: true, enumerable: false });
   return [
     ["a class instance", new Connection() as unknown as DatabaseConnection],

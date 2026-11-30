@@ -9,7 +9,7 @@ import { TablesTab } from "@/components/monitoring/tabs/TablesTab";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { toTableStats } from "@/lib/db/providers/keyvalue/etcd/monitoring";
 import type { MonitoringData, ProviderCapabilities, ProviderLabels } from "@/lib/db/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { TABLE_LABELS } from "../../fixtures/provider-labels";
 import {
   SYNTHETIC_ENTITY_CAPABILITIES,
@@ -1009,7 +1009,7 @@ describe("a provider that declares what its list holds", () => {
   // Overview alone, so the cards count the groups listed, under etcd's caption. The labels and the
   // capabilities are the ones the provider answers /api/db/provider-meta with, read unconnected.
   test("etcd's Tables cards render under its tableStatsCaption, titled Listed", () => {
-    const etcd = new EtcdProvider(CENSUS_CONNECTION.etcd);
+    const etcd = new EtcdProvider(censusConnection("etcd"));
     const base = makeData();
     const data = {
       ...base,

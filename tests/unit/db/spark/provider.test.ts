@@ -36,7 +36,7 @@ import { logger } from "@/lib/logger";
 import { type DatabaseConnection, TUNNEL_FAR_END, type TunnelFarEnd, type WithTunnelFarEnd } from "@/lib/types";
 import { type SparkFakeAnswer, type SparkFakeServer, startSparkFake } from "../../../helpers/spark-connect-server";
 import { columnsStream, int64Batch } from "../../../helpers/spark-ipc";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { IMPORT_NO_TARGET, importRefusal } from "@/components/DataImportModal";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
@@ -3450,7 +3450,7 @@ describe("SparkProvider: a read whose connection closes under it", () => {
   );
 });
 
-const capabilities = new SparkProvider(CENSUS_CONNECTION.spark).getCapabilities();
+const capabilities = new SparkProvider(censusConnection("spark")).getCapabilities();
 
 describe("the capabilities, the import refusal and the grammar", () => {
   test("the import dialog refuses Spark with its no-target refusal, and no object kind takes row writes", () => {

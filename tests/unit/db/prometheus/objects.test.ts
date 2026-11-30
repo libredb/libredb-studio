@@ -63,7 +63,7 @@ import {
 } from "@/lib/db/providers/timeseries/prometheus/transport";
 import { assertObjectSurface } from "../../../helpers/object-surface-conformance";
 import { capture, captureBody, captureVm, captureVmBody } from "../../../helpers/prometheus-fixtures";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { PrometheusProvider } from "@/lib/db/providers/timeseries/prometheus/index";
 
 const ENGINE: ObjectPathShapeEngine = { code: "prometheus", label: "A Prometheus", attachedSegment: "required" };
@@ -1689,7 +1689,7 @@ function objectsOver(answers: Partial<ObjectsTransport>): PrometheusObjects {
     transport,
     now: () => Date.parse("2026-09-23T12:00:00.000Z"),
     // The declaration the provider hands its object surface in connect().
-    capabilities: new PrometheusProvider(CENSUS_CONNECTION.prometheus).getCapabilities(),
+    capabilities: new PrometheusProvider(censusConnection("prometheus")).getCapabilities(),
     engine: { code: "prometheus", label: "A Prometheus", attachedSegment: "required" },
     queryOptions: () => ({ timeoutMs: 30_000, seriesLimit: 500 }),
   });

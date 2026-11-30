@@ -145,7 +145,7 @@ const { admitDeclaredRequest } = await import("@libredb/provider-sdk/manifest");
 const { createTargetScope } = await import("@/lib/db/operations/policy");
 const { createHostCore } = await import("@/lib/provider-host/core/host-core");
 const { forgetHostCore, installHostCore } = await import("@/lib/provider-host/instance");
-const { CENSUS_CONNECTION } = await import("../../../helpers/census-connection");
+const { censusConnection } = await import("../../../helpers/census-connection");
 const { clearProviderCache, createDatabaseProvider } = await import("@/lib/db/factory");
 const { admitSessionPackages, setHooks } = await import("../../../helpers/package-session-fixture");
 const { removeScratch, scratchDirectory } = await import("../../../helpers/provider-artifacts");
@@ -346,7 +346,7 @@ describe("a data-declared language in the language registries", () => {
     pinMcpTestEnvironment();
     const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-acmeread-"));
     // The factory's MTConnect provider, never connected, with only its read-only statement answered here.
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mtconnect as DatabaseConnection);
+    const provider = await createDatabaseProvider(censusConnection("mtconnect") as DatabaseConnection);
     const queryReadOnly = spyOn(provider, "queryReadOnly").mockImplementation(
       async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),
     );
@@ -444,7 +444,7 @@ describe("a data-declared language in the language registries", () => {
 
 /** A run on an MTConnect connection granted `acmeread`, whose provider answers one row. */
 async function harness() {
-  const connection = CENSUS_CONNECTION.mtconnect as DatabaseConnection;
+  const connection = censusConnection("mtconnect") as DatabaseConnection;
   const real = await createDatabaseProvider(connection);
   const queryReadOnly = mock(
     async (): Promise<QueryResult> => ({ rows: [{ name: "t" }], fields: ["name"], rowCount: 1, executionTime: 1 }),

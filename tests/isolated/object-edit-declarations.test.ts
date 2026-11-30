@@ -49,7 +49,7 @@ import {
   EXPECTED_EDITABLE_KINDS,
   EXPECTED_EDIT_ABSTAINERS,
 } from "../helpers/object-edit-expectation";
-import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 
 /**
  * The flavour a MariaDB server is measured as, which is the derived fact the provider stores
@@ -86,7 +86,7 @@ const EXPECTED_PAIRS: readonly string[] = EXPECTED_EDITABLE_KINDS.map(([type, ki
  * censusing six kinds and calling the MariaDB branch clean.
  */
 async function mariadbKinds(): Promise<readonly ObjectKindSpec[]> {
-  const provider = await createDatabaseProvider(CENSUS_CONNECTION.mysql);
+  const provider = await createDatabaseProvider(censusConnection("mysql"));
   (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
   return declaredKinds(provider.getCapabilities());
 }
@@ -207,7 +207,7 @@ describe("the fleet census of object edit declarations", () => {
   test("the MariaDB branch is censused separately, because an unconnected mysql provider answers the MySQL six", async () => {
     // `objectKindsFor(undefined)` structurally excludes MariaDB's `package` and `sequence`, so a
     // census that read only unconnected providers could not see them at all.
-    const unconnected = declaredKinds((await createDatabaseProvider(CENSUS_CONNECTION.mysql)).getCapabilities());
+    const unconnected = declaredKinds((await createDatabaseProvider(censusConnection("mysql"))).getCapabilities());
     const mariadb = await mariadbKinds();
     // The control: the branch really did resolve a different kind set, so the assertion below is
     // a fact about MariaDB's own kinds and not a value the unconnected read would have given.

@@ -49,7 +49,7 @@ const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/sta
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
 const { resolveSqlGrammar } = await import("@/lib/sql/grammar");
-const { CENSUS_CONNECTION } = await import("../../helpers/census-connection");
+const { censusConnection } = await import("../../helpers/census-connection");
 const { installStandInVocabulary, STAND_IN_TYPE } = await import("../../helpers/stand-in-vocabulary");
 
 let remove: (() => void) | undefined;
@@ -161,7 +161,7 @@ describe("the readers of the verdict", () => {
   });
 
   test("confirmationVerdict and analyzeStatement confirm each planted claim", async () => {
-    const capabilities = (await createDatabaseProvider(CENSUS_CONNECTION.trino)).getCapabilities();
+    const capabilities = (await createDatabaseProvider(censusConnection("trino"))).getCapabilities();
     const analyze = (text: string) =>
       analyzeStatement({
         text,

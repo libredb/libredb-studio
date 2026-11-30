@@ -21,7 +21,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { trustMaterial } from "@/lib/db/trust-material";
 import type { ProviderExecutionContext, TrustMaterial } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
-import { CENSUS_CONNECTION } from "../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
 import { setExtraCaCerts } from "../helpers/extra-ca-certs";
 import { markersReachableFrom, pathsToObject } from "../helpers/reachable-markers";
 
@@ -85,13 +85,13 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
     const callers: TrustMaterial = Object.freeze({ certificates: Object.freeze([block()]) });
     const context = { readOnly: false, trust: callers } as ProviderExecutionContext;
 
-    const db2 = await createDatabaseProvider(CENSUS_CONNECTION.db2, {}, context);
+    const db2 = await createDatabaseProvider(censusConnection("db2"), {}, context);
     expect(pathsToObject(db2, trustMaterial())).not.toEqual([]);
     expect(pathsToObject(db2, callers)).toEqual([]);
     expect(markersReachableFrom(db2, callers.certificates)).toEqual([]);
 
     // etcd keeps its whole build context, so a copied caller's field would sit there.
-    const etcd = await createDatabaseProvider(CENSUS_CONNECTION.etcd, {}, context);
+    const etcd = await createDatabaseProvider(censusConnection("etcd"), {}, context);
     expect(pathsToObject(etcd, trustMaterial())).toEqual([]);
     expect(pathsToObject(etcd, callers)).toEqual([]);
   });
@@ -100,7 +100,7 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
     setExtraCaCerts(join(dir, "absent.crt"));
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const failure = await createDatabaseProvider(CENSUS_CONNECTION.db2).then(
+      const failure = await createDatabaseProvider(censusConnection("db2")).then(
         () => null,
         (error: unknown) => error,
       );
@@ -108,7 +108,7 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
       expect((failure as Error).message).toBe("Invalid NODE_EXTRA_CA_CERTS: the file cannot be read (ENOENT)");
       expect(log.mock.calls.flat().join("\n")).not.toContain("[DB] Creating");
 
-      const postgres = await createDatabaseProvider(CENSUS_CONNECTION.postgres);
+      const postgres = await createDatabaseProvider(censusConnection("postgres"));
       expect(postgres).toBeDefined();
       expect(log.mock.calls.flat().join("\n")).toContain("[DB] Creating postgres provider");
     } finally {
@@ -117,11 +117,11 @@ describe("the operator's CA bundle reaches only the providers whose TLS does not
   });
 
   test("the bundle is read once: a later Db2 build holds the same material", async () => {
-    const first = await createDatabaseProvider(CENSUS_CONNECTION.db2);
+    const first = await createDatabaseProvider(censusConnection("db2"));
     const material = trustMaterial();
     // A direct write, not the helper: the file changes and the variable does not.
     writeFileSync(file, `${block()}\n`);
-    const second = await createDatabaseProvider(CENSUS_CONNECTION.db2);
+    const second = await createDatabaseProvider(censusConnection("db2"));
     expect(pathsToObject(first, material)).not.toEqual([]);
     expect(pathsToObject(second, material)).not.toEqual([]);
     expect(trustMaterial()).toBe(material);

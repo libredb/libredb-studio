@@ -18,7 +18,8 @@
  * Nothing is skipped or read twice: an id in both layouts, a declaration file whose id is not a catalog row, a catalog
  * row with no declaration file (a stale generated catalog), a provider package with no readable manifest or no engines
  * array, an engine with no string id, a legacy engine with no register row or with a row that has no grants member,
- * and a package engine with no grants are each thrown by name. Every call reads the files again; nothing is cached, so a planted root reads as written.
+ * and a package engine with no grants are each thrown by name. Every call reads the files again; nothing is cached,
+ * so a planted root reads as written.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";

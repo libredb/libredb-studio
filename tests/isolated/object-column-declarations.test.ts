@@ -67,7 +67,7 @@ import { createDatabaseProvider } from "@/lib/db/factory";
 import { declaredKinds, findKind, kindHasColumns } from "@/lib/db/object-kinds";
 import type { ObjectKindSpec } from "@/lib/db/types";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusConnection } from "../helpers/census-connection";
 import { censusOf } from "../helpers/engine-census";
 
 /**
@@ -148,7 +148,7 @@ async function censusKinds(): Promise<readonly CensusRow[]> {
  * six kinds and calling the MariaDB branch clean.
  */
 async function mariadbKinds(): Promise<readonly ObjectKindSpec[]> {
-  const provider = await createDatabaseProvider(CENSUS_CONNECTION.mysql);
+  const provider = await createDatabaseProvider(censusConnection("mysql"));
   (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
   return declaredKinds(provider.getCapabilities());
 }
@@ -252,7 +252,7 @@ describe("the fleet census of object column declarations", () => {
   });
 
   test("the MariaDB branch declares one more, which an unconnected provider cannot show", async () => {
-    const unconnected = declaredKinds((await createDatabaseProvider(CENSUS_CONNECTION.mysql)).getCapabilities());
+    const unconnected = declaredKinds((await createDatabaseProvider(censusConnection("mysql"))).getCapabilities());
     const mariadb = await mariadbKinds();
 
     // The control: the branch really did resolve a different kind set, so the assertion below is a

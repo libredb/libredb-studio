@@ -173,7 +173,7 @@ async function censusKinds(): Promise<readonly CensusRow[]> {
  * default answers, and every caller below fails by name rather than quietly censusing six kinds.
  */
 async function mariadbKinds(): Promise<readonly CensusRow[]> {
-  const provider = await createDatabaseProvider(CENSUS_CONNECTION.mysql);
+  const provider = await createDatabaseProvider(censusConnection("mysql"));
   (provider as unknown as { measuredFlavour: "mysql" | "mariadb" }).measuredFlavour = MARIADB_FLAVOUR;
   return declaredKinds(provider.getCapabilities()).map((kind) => ({
     type: "mysql" as const,
@@ -212,7 +212,7 @@ describe("the fleet census of object source declarations", () => {
   });
 
   test("the MariaDB branch declares two more, which an unconnected provider cannot show", async () => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mysql);
+    const provider = await createDatabaseProvider(censusConnection("mysql"));
     const unconnectedTriples = declaredKinds(provider.getCapabilities()).map((kind) => triple("mysql", kind));
     const mariadbRows = await mariadbKinds();
     const mariadbTriples = mariadbRows.map((row) => triple(row.type, row.kind));

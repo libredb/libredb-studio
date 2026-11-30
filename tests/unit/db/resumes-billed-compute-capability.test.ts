@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../helpers/census-connection";
 
 /**
  * `resumesBilledCompute` across every shipped provider.
@@ -42,7 +42,7 @@ describe("resumesBilledCompute across the shipped providers", () => {
   });
 
   test("databend declares it when its connection names a Warehouse, read from an unconnected provider", async () => {
-    const provider = await createDatabaseProvider({ ...CENSUS_CONNECTION.databend, warehouse: "census-wh" });
+    const provider = await createDatabaseProvider({ ...censusConnection("databend"), warehouse: "census-wh" });
     expect(provider.getCapabilities().resumesBilledCompute).toBe(true);
     expect(provider.isConnected()).toBe(false);
   });

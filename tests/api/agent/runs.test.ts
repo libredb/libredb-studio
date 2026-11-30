@@ -34,7 +34,7 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusConnection } from "../../helpers/census-connection";
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import {
@@ -1942,7 +1942,7 @@ describe("POST /api/agent/runs on a server-level connection (#1530)", () => {
 
   test("a provider that declares catalog sessions on an engine Studio's record does not hold is not read: a catalog is refused by name", async () => {
     const clickhouse: DatabaseConnection = {
-      ...CENSUS_CONNECTION.clickhouse,
+      ...censusConnection("clickhouse"),
       id: SERVER.id,
       name: SERVER.name,
       database: "",

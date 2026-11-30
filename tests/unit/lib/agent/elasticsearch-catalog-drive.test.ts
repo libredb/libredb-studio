@@ -20,7 +20,7 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import { createLocalWorld } from "@workflow/world-local";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { answersProse, callsTool, modelOver, scriptedModel } from "../../../isolated/fixtures/agent-scripted-model";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -62,7 +62,7 @@ afterAll(() => {
   for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const connection = CENSUS_CONNECTION.elasticsearch;
+const connection = censusConnection("elasticsearch");
 
 /** One agent-mode drive of `turns` on Elasticsearch, and every statement it sent through `queryReadOnly`. */
 async function drive(

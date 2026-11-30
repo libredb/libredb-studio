@@ -42,7 +42,7 @@ import { typeIdRefusal } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { getExplainStrategy } from "@/lib/explain";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import {
@@ -708,7 +708,7 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
 
   test("influxdb3 declares no EXPLAIN strategy, and its estimating plan is DataFusion's plain EXPLAIN", async () => {
     const provider = await createDatabaseProvider(
-      CENSUS_CONNECTION.influxdb3,
+      censusConnection("influxdb3"),
       {},
       executionContextFor("agent-read-only"),
     );
@@ -719,7 +719,11 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
   });
 
   test("mssql declares no EXPLAIN, and its estimating plan is the session mode", async () => {
-    const provider = await createDatabaseProvider(CENSUS_CONNECTION.mssql, {}, executionContextFor("agent-read-only"));
+    const provider = await createDatabaseProvider(
+      censusConnection("mssql"),
+      {},
+      executionContextFor("agent-read-only"),
+    );
     expect(provider.getCapabilities().supportsExplain).toBe(false);
     expect(provider.getCapabilities().explainFormat).toBeUndefined();
     expect(composeEstimatingExplain("mssql", "SELECT 1")).toEqual({ sql: "SELECT 1", mode: "estimate-plan" });
