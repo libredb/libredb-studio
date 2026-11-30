@@ -31,6 +31,7 @@ import {
   type Opening,
   opened,
   openContext,
+  reasonCodeOf,
   refusalOf,
   rejection,
 } from "../helpers/served";
@@ -131,19 +132,22 @@ describe("LibSQLProvider agent read-only profile", () => {
     const refused = await rejection(libsqlProviderImpl().open(openContext(server.port, agentOpening())));
 
     expect(refusalOf(refused).kind).toBe("execution-profile");
-    expect((refused as Error & { cause?: { reasonCode?: string } }).cause?.reasonCode).toBe(
-      "PROFILE_SERVER_UNENFORCED",
-    );
+    expect(reasonCodeOf(refused)).toBe("PROFILE_SERVER_UNENFORCED");
     expect(refusalOf(refused).message).toContain("so the server does not hold the token to them");
   });
 
   test("refuses a user name and password, and a connection with no token, before sending anything", async () => {
-    for (const connection of [{ user: "admin", password: randomUUID() }, { password: undefined }]) {
+    const cases = [
+      { connection: { user: "admin", password: randomUUID() }, reasonCode: "PROFILE_PRIVILEGES_TOO_BROAD" },
+      { connection: { password: undefined }, reasonCode: "PROFILE_SERVER_UNENFORCED" },
+    ];
+    for (const { connection, reasonCode } of cases) {
       server.received.length = 0;
       // oxlint-disable-next-line no-await-in-loop -- each credential's refusal before the next is opened.
       const refused = await rejection(opened(server.port, agentOpening({ connection })));
 
       expect(refusalOf(refused).kind).toBe("execution-profile");
+      expect(reasonCodeOf(refused)).toBe(reasonCode);
       expect(server.received).toEqual([]);
     }
   });
@@ -174,9 +178,7 @@ describe("LibSQLProvider agent read-only profile", () => {
         libsqlProviderImpl().open(openContext(server.port, agentOpening({ connection: { password } }))),
       );
 
-      expect((refused as Error & { cause?: { reasonCode?: string } }).cause?.reasonCode).toBe(
-        "PROFILE_PRIVILEGES_TOO_BROAD",
-      );
+      expect(reasonCodeOf(refused)).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
       expect(refusalOf(refused).message).toBe(
         'The libSQL token is not a read-only token (a JWT whose claims carry "a": "ro"), so it can write, and the agent read-only profile is refused: use a read-only token',
       );
@@ -192,9 +194,7 @@ describe("LibSQLProvider agent read-only profile", () => {
         libsqlProviderImpl().open(openContext(server.port, agentOpening({ connection: { password } }))),
       );
 
-      expect((refused as Error & { cause?: { reasonCode?: string } }).cause?.reasonCode).toBe(
-        "PROFILE_PRIVILEGES_TOO_BROAD",
-      );
+      expect(reasonCodeOf(refused)).toBe("PROFILE_PRIVILEGES_TOO_BROAD");
       expect(refusalOf(refused).message).toContain("so it can write, and the agent read-only profile is refused");
       expect(server.received).toEqual([]);
     }
@@ -224,9 +224,7 @@ describe("LibSQLProvider agent read-only profile", () => {
 
     const refused = await rejection(libsqlProviderImpl().open(openContext(server.port, agentOpening())));
 
-    expect((refused as Error & { cause?: { reasonCode?: string } }).cause?.reasonCode).toBe(
-      "PROFILE_UNSUPPORTED_TARGET",
-    );
+    expect(reasonCodeOf(refused)).toBe("PROFILE_UNSUPPORTED_TARGET");
   });
 
   test("refuses a 403 whose body is not the server's authorization refusal", async () => {
@@ -234,9 +232,7 @@ describe("LibSQLProvider agent read-only profile", () => {
 
     const refused = await rejection(libsqlProviderImpl().open(openContext(server.port, agentOpening())));
 
-    expect((refused as Error & { cause?: { reasonCode?: string } }).cause?.reasonCode).toBe(
-      "PROFILE_UNSUPPORTED_TARGET",
-    );
+    expect(reasonCodeOf(refused)).toBe("PROFILE_UNSUPPORTED_TARGET");
   });
 
   test("an editor session opens unproven, and the host never sends it a read-only execute", async () => {

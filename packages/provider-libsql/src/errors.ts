@@ -8,7 +8,7 @@
  * refusals the execution profile's and the read budget's kinds. The words are the module's own, the legacy provider's
  * sentences unchanged, and none holds the connection's credential.
  */
-import { type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
 
 /** The contract kinds the package raises. */
 export type LibSQLErrorKind = Extract<
@@ -69,14 +69,14 @@ export class LibSQLQueryError extends LibSQLError {
 /**
  * Why the agent read-only profile was refused, the legacy provider's three reasons: the credential grants more than a
  * read (`PROFILE_PRIVILEGES_TOO_BROAD`), the server holds no credential to its claims (`PROFILE_SERVER_UNENFORCED`), or
- * the server answered the proof in a way no read-only refusal is (`PROFILE_UNSUPPORTED_TARGET`). The error record
- * Studio reads carries the kind alone, so the reason stays on the package's own error, which the record's `cause`
- * holds.
+ * the server answered the proof in a way no read-only refusal is (`PROFILE_UNSUPPORTED_TARGET`). Each is one of the
+ * SDK's `PROVIDER_PROFILE_DENY_CODES`, and the error record Studio reads states it as its `reasonCode` (`toThrown`), so
+ * an agent run and MCP are told the reason the package refused the profile for.
  */
-export type LibSQLProfileReason =
-  | "PROFILE_PRIVILEGES_TOO_BROAD"
-  | "PROFILE_SERVER_UNENFORCED"
-  | "PROFILE_UNSUPPORTED_TARGET";
+export type LibSQLProfileReason = Extract<
+  ProviderProfileDenyCode,
+  "PROFILE_PRIVILEGES_TOO_BROAD" | "PROFILE_SERVER_UNENFORCED" | "PROFILE_UNSUPPORTED_TARGET"
+>;
 
 /** The agent read-only profile refused at open: the contract's `execution-profile` kind. */
 export class LibSQLProfileError extends LibSQLError {
@@ -98,14 +98,18 @@ export class LibSQLBudgetRefusal extends LibSQLError {
 }
 
 /**
- * A failure as the record throws it: a `LibSQLError` as `providerError`'s value of its kind and words,
- * carrying the failure as its `cause` (installed as the `Error` constructor's `cause` option installs it: writable,
- * configurable and not enumerable, since `providerError`'s details hold no cause), and anything else as itself, so a
- * refusal of the egress service or a defect of ours surfaces as itself and is never dressed up as the server's answer.
+ * A failure as the record throws it: a `LibSQLError` as `providerError`'s value of its kind and words, a
+ * `LibSQLProfileError`'s with its reason as the record's `reasonCode`, carrying the failure as its `cause` (installed
+ * as the `Error` constructor's `cause` option installs it: writable, configurable and not enumerable, since
+ * `providerError`'s details hold no cause), and anything else as itself, so a refusal of the egress service or a defect
+ * of ours surfaces as itself and is never dressed up as the server's answer.
  */
 export function toThrown(error: unknown): unknown {
   if (!(error instanceof LibSQLError)) return error;
-  const thrown = providerError(error.kind, { message: error.message });
+  const thrown =
+    error instanceof LibSQLProfileError
+      ? providerError(error.kind, { message: error.message, reasonCode: error.reasonCode })
+      : providerError(error.kind, { message: error.message });
   Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
   return thrown;
 }

@@ -142,3 +142,8 @@ export function refusalOf(error: unknown): { readonly kind: unknown; readonly me
   const record = recordOf(error) as { readonly kind?: unknown } | undefined;
   return { kind: record?.kind, message: (error as Error).message };
 }
+
+/** The deny code a refused execution profile's record states, as the host reads it; undefined where none. */
+export function reasonCodeOf(error: unknown): unknown {
+  return (recordOf(error) as { readonly reasonCode?: unknown } | undefined)?.reasonCode;
+}
