@@ -49,6 +49,10 @@ function disagreements(form: AgentRequestForm, corpus: readonly string[]): strin
 }
 
 describe("Sparkplug B's agent read request census", () => {
+  // Both tests walk the whole corpus, over 19,000 requests, through the declared form and the reader. This one walks
+  // it twice (the form and a drifted copy): 1.0 s idle, 1.1 s under coverage, 1.2 to 1.6 s beside an 8-job unit run,
+  // and 5,570 ms on CI under coverage (run 46373927942), past bun's 5,000 ms default, so 60 s is about eleven times the
+  // slowest recorded run.
   test("the declared request form and the package's reader answer every request of the corpus alike", () => {
     const corpus = sparkplugreadCorpus();
     expect(corpus.length).toBeGreaterThan(19_000);
@@ -67,8 +71,10 @@ describe("Sparkplug B's agent read request census", () => {
     const named = disagreements(drifted, corpus);
     expect(named.length).toBeGreaterThan(0);
     for (const line of named) expect(line).toContain("Drifted.");
-  });
+  }, 60_000);
 
+  // 0.7 s idle, 0.8 s under coverage, 0.9 to 1.2 s beside an 8-job unit run and 3,936 ms on CI in the same run, so it
+  // takes the same 60 s.
   test("sparkplugread's declared form answers the provider reader's verdict, code and sentence on every census request", () => {
     const form = declaredForm(manifestJson as unknown as ProviderManifest);
     const corpus = sparkplugreadCorpus();
@@ -100,5 +106,5 @@ describe("Sparkplug B's agent read request census", () => {
       message:
         "The request is longer than 4096 characters, the most an agent read takes: shorten it. Nothing was sent.",
     });
-  });
+  }, 60_000);
 });
