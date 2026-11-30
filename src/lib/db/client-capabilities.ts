@@ -25,6 +25,7 @@ import type {
   KindRowAction as DeclaredRowAction,
   ObjectKind,
   ObjectModel,
+  WritingForms,
 } from "@libredb/provider-sdk/manifest";
 import { servesSqlText } from "@/lib/catalog/client-catalog-of";
 import { studioMaintenance } from "@/lib/db/engine-facets/maintenance";
@@ -67,8 +68,8 @@ export function clientCapabilities(type: DatabaseType, capabilities: ProviderCap
 }
 
 /**
- * The schema refresh pattern of an engine whose record states no refresh rule: a pattern that matches no text, so Studio
- * refreshes no tree on a statement of it (`shouldRefreshSchema` in src/lib/query-generators.ts).
+ * The schema refresh pattern of an engine whose record states no refresh pattern: a pattern that matches no text, so
+ * Studio refreshes no tree on a statement of it (`shouldRefreshSchema` in src/lib/query-generators.ts).
  */
 const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
 
@@ -79,14 +80,12 @@ const NO_SCHEMA_REFRESH_PATTERN = "(?!)";
  * - `supportsExternalQueryLimiting`: false, so Studio sends no external limit.
  * - `supportsConnectionString`: false, no connection string offered.
  * - `defaultPort`: null, no port stated.
- * - `schemaRefreshPattern`: `NO_SCHEMA_REFRESH_PATTERN`, no tree refreshed on a statement.
  * - `supportsColumnProfiling`: false, since its absence keeps the language's rule; false withholds the profiler.
  */
 const NOT_OFFERED = Object.freeze({
   supportsExternalQueryLimiting: false,
   supportsConnectionString: false,
   defaultPort: null,
-  schemaRefreshPattern: NO_SCHEMA_REFRESH_PATTERN,
   supportsColumnProfiling: false,
 } as const);
 
@@ -108,8 +107,11 @@ const NOT_OFFERED = Object.freeze({
  *   false, null, `exact`), and left out otherwise; within a level, a kind, a row action and the walk scope the same,
  *   member by member, so `declaredObjectModel` (src/lib/provider-host/legacy-object-model.ts) reads it back as `model`.
  * - `keyScan`: the model's key scan shape (`capabilityKeyScan`), absent where the model states none, null or absent.
- *   It is the one model member the legacy projection does not read back: a legacy walk's shape is its provider's, and
- *   a legacy record's walk stays on its provider.
+ *   It is a model member the legacy projection does not read back: a legacy walk's shape is its provider's, and a
+ *   legacy record's walk stays on its provider.
+ * - `declaresForeignKeys`: the model's claim (clause M-89), absent where it states none, which keeps the weaker claim
+ *   that no foreign key could be read. The legacy projection does not read it back either: a legacy engine's claim is
+ *   its provider's.
  * - The session's declared calls: `supportsQueryCancel` and `supportsTransactions` as booleans, true exactly where
  *   `console.cancel` and `console.transaction` are offered, and `supportsObjectTree` false where `objects.tree` is not
  *   offered, absent where it is. Each is the pre-connect answer, as provider-meta answers every engine; a refinement
@@ -125,14 +127,19 @@ const NOT_OFFERED = Object.freeze({
  *   SQL text (`servesSqlText` in src/lib/catalog/client-catalog-of.ts), since the editor names the formatter's
  *   language from that text, and absent otherwise, so the tab's language decides: a reviewed SQL engine formats with
  *   its grammar's formatter language, and a JSON engine with the JSON formatter.
+ * - `createTable`, `supportsInlineRowEdit` and `supportsTestDataGeneration`: the forms the record's SQL writing states
+ *   (`client.sqlWriting.forms`, docs/providers/CONTRACT.md, clause S-26), the Create Table form in Studio's form and
+ *   the two offers as booleans (`writingFormMembers`); absent where the record states no forms or no SQL writing, which
+ *   their readers read as no Create action, no inline edit and no test data. A legacy record states none: provider-meta
+ *   answers a legacy engine its provider's own.
+ * - `schemaRefreshPattern`: the record's declared pattern (`EngineRecord.schemaRefreshPattern`, clause M-96), or
+ *   `NO_SCHEMA_REFRESH_PATTERN` where it states none, so no tree is refreshed on a statement.
  * - `supportsResultPagination`: true exactly where the record states the paging Studio writes (`EngineRecord.paging`,
  *   docs/providers/CONTRACT.md, clause S-25), so the grid offers Load More for a page Studio bounded, and absent
  *   otherwise. A legacy record states none: provider-meta answers a legacy engine its provider's own capabilities.
  * - `NOT_OFFERED`'s members at its values.
- * - Every other member absent, which its reader reads as not offered: no Create action, inline edit, test data,
- *   blocking claim, implicit commit, metadata-only reading, agent reading or catalog session; `declaresForeignKeys`
- *   absent keeps the weaker claim. The record's grants, not
- *   this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
+ * - Every other member absent, which its reader reads as not offered: no blocking claim, implicit commit,
+ *   metadata-only reading, agent reading or catalog session. The record's grants, not this answer, are read for its write reach, file access posture, single writer, agent credential and billed compute,
  *   and none of an engine's SQL writing facts is stated here: the browser reads them from its catalog entry
  *   (`sqlWritingOf` in src/lib/db/sql-writing/index.ts).
  *
@@ -163,6 +170,8 @@ export function recordCapabilities(
     ...(exemption === null ? {} : { maskingExemptColumns: exemption }),
     ...(engine.paging === null ? {} : { supportsResultPagination: true }),
     ...NOT_OFFERED,
+    schemaRefreshPattern: engine.schemaRefreshPattern ?? NO_SCHEMA_REFRESH_PATTERN,
+    ...writingFormMembers(engine.client.sqlWriting?.forms),
     ...(queryLanguage === "sql" && !servesSqlText(engine) ? { supportsSqlFormat: false } : {}),
     ...maintenanceMembers(session),
     supportsQueryCancel: calls.console.cancel === "offered",
@@ -184,6 +193,41 @@ function maintenanceMembers(
     supportsMaintenance,
     maintenanceOperations,
     ...(Object.keys(maintenanceOperationSpecs ?? {}).length === 0 ? {} : { maintenanceOperationSpecs }),
+  };
+}
+
+/**
+ * The members `forms`, the forms an engine's SQL writing states, answers: the Create Table form in Studio's form
+ * (`CreateTableSpec`), its auto-increment key left out where the form states none and `sequence` written only where
+ * true, and the inline row edit and test data offers as booleans; none where the engine states no forms, or no SQL
+ * writing; see `recordCapabilities`.
+ */
+function writingFormMembers(
+  forms: WritingForms | undefined,
+): Pick<ProviderCapabilities, "createTable" | "supportsInlineRowEdit" | "supportsTestDataGeneration"> {
+  if (forms === undefined) return {};
+  const form = forms.createTable;
+  const [first, ...rest] = form?.types ?? [];
+  return {
+    ...(form === null || first === undefined
+      ? {}
+      : {
+          createTable: Object.freeze({
+            ...(form.autoIncrement === null
+              ? {}
+              : {
+                  autoIncrement: Object.freeze({
+                    clause: form.autoIncrement.clause,
+                    ...(form.autoIncrement.sequence ? { sequence: true as const } : {}),
+                  }),
+                }),
+            columnConstraints: form.columnConstraints,
+            keyType: form.keyType,
+            types: Object.freeze([first, ...rest] as const),
+          }),
+        }),
+    supportsInlineRowEdit: forms.inlineRowEdit === "offered",
+    supportsTestDataGeneration: forms.testData === "offered",
   };
 }
 
@@ -210,6 +254,7 @@ function capabilityModel(engine: EngineRecord, model: ObjectModel): Partial<Prov
       ? {}
       : { machineRedaction: Object.freeze({ maskedNameKinds: Object.freeze([...model.maskedNameKinds]) }) }),
     ...(keyScan === null ? {} : { keyScan: capabilityKeyScan(keyScan) }),
+    ...(model.declaresForeignKeys === undefined ? {} : { declaresForeignKeys: model.declaresForeignKeys }),
   };
 }
 

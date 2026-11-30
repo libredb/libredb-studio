@@ -165,6 +165,8 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     sqlText: BUNDLED_SQL_TEXT[id],
     // A legacy engine states no host paging: its provider's own prepare writes its pages until it moves into its package.
     paging: null,
+    // A legacy engine states no schema refresh pattern: provider-meta answers its provider's own until it moves.
+    schemaRefreshPattern: null,
     sqlWriting: sqlWritingFor(id),
     statementLanguageRow: statementLanguageRow(id, BUNDLED_STATEMENT_LANGUAGE_DATA[id], codeStatementLanguageRow(id)),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],

@@ -43,7 +43,14 @@ import {
   plantedRecord,
 } from "../../helpers/package-engine-capabilities";
 import { composedCapabilities } from "../../helpers/generator-engine";
-import { type EditableEngine, type EditableManifest, withHostPaging } from "../../helpers/package-catalog";
+import {
+  type EditableEngine,
+  type EditableManifest,
+  PLANTED_CREATE_TABLE_FORM,
+  withHostPaging,
+  withSchemaRefresh,
+  withWritingForms,
+} from "../../helpers/package-catalog";
 import { plantedSqlEngine } from "../../helpers/planted-sql-engine";
 
 /** Every shipped engine's capabilities as its provider declares them before it connects. */
@@ -54,11 +61,23 @@ const CENSUS_CALLS = await readCensusSessionCalls();
 
 /**
  * How the composer answers a member: from the record, from the model, from the session's declared calls, from the
- * session's declared maintenance, written not offered, left out, true exactly where the record states the paging Studio
+ * session's declared maintenance, from a member only a package's declaration states (`declared`, absent on every legacy
+ * record, whose declaration states none), the record's declared schema refresh pattern or the one matching nothing
+ * (`refresh`), written not offered, left out, true exactly where the record states the paging Studio
  * writes (`paging`) and left out otherwise, or false exactly where an SQL record serves no SQL text to the browser and
  * left out otherwise (`format`).
  */
-type Source = "record" | "model" | "calls" | "maintenance" | "written" | "absent" | "paging" | "format";
+type Source =
+  | "record"
+  | "model"
+  | "calls"
+  | "maintenance"
+  | "declared"
+  | "refresh"
+  | "written"
+  | "absent"
+  | "paging"
+  | "format";
 
 interface Classification {
   readonly source: Source;
@@ -81,6 +100,12 @@ const absent = (reason: string, perConnection = false): Classification => ({ sou
 const paging = (reason: string): Classification => ({ source: "paging", perConnection: false, reason });
 /** A member of the session's declared maintenance, which a refinement may narrow once it connects. */
 const maintenance = (reason: string): Classification => ({ source: "maintenance", perConnection: true, reason });
+/**
+ * A member only a package's declaration states, compared on planted records and held at its absence on every legacy
+ * record: no legacy declaration states a member a package states alone, and a legacy engine is answered its
+ * provider's own.
+ */
+const declared = (reason: string): Classification => ({ source: "declared", perConnection: false, reason });
 /** A member false exactly where an SQL record serves no SQL text to the browser, and left out otherwise. */
 const format = (reason: string): Classification => ({ source: "format", perConnection: false, reason });
 
@@ -113,7 +138,11 @@ const CLASSIFICATION = {
   maintenanceOperations: maintenance("the session's declared operations in order, none where it offers no run"),
   supportsConnectionString: written("required; false offers no connection string"),
   defaultPort: written("required; null states no port"),
-  schemaRefreshPattern: written("required; a pattern matching no text refreshes no tree"),
+  schemaRefreshPattern: {
+    source: "refresh",
+    perConnection: false,
+    reason: "the record's declared pattern, or one matching no text, which refreshes no tree, where it states none",
+  },
   supportsColumnProfiling: written("absence keeps the language rule, so false withholds the profiler"),
   supportsSqlFormat: format(
     "false exactly where the record's query language is SQL and the browser is served none of its SQL text, so Format has no language to name; absent otherwise, so the tab's language decides",
@@ -121,17 +150,17 @@ const CLASSIFICATION = {
   supportsQueryCancel: calls("the session's declared console cancel, written as a boolean"),
   supportsTransactions: calls("the session's declared console transaction, written as a boolean"),
   supportsObjectTree: calls("the session's declared object tree, false where it is not offered and absent where it is"),
-  createTable: absent("absence offers no Create action"),
-  supportsInlineRowEdit: absent("absence offers no inline edit"),
+  createTable: declared("the declared Create Table form in Studio's form; absence offers no Create action"),
+  supportsInlineRowEdit: declared("the declared inline row edit offer; absence offers no inline edit"),
   inlineEditRefusedColumns: absent("absence refuses no column, and no inline edit is offered"),
-  supportsTestDataGeneration: absent("absence offers no test data"),
+  supportsTestDataGeneration: declared("the declared test data offer; absence offers no test data"),
   supportsResultPagination: paging(
     "true exactly where the record states the paging Studio writes, absent otherwise: a legacy record states none, since its provider's own prepare pages it and provider-meta answers it from that provider",
   ),
   blocksServerWhileRunning: absent("absence claims no blocking; answered per connection", true),
   implicitCommitStatements: absent("absence names none beyond the universal three"),
   implicitCommitExceptions: absent("absence names none"),
-  declaresForeignKeys: absent("absence keeps the hedge, the weaker claim"),
+  declaresForeignKeys: declared("the declared model's claim; absence keeps the hedge, the weaker claim"),
   maintenanceOperationSpecs: maintenance("one specification per declared spec, absent where the session states none"),
   catalogSessions: absent("absence declares no catalog sessions; answered per connection", true),
   keyScan: model(
@@ -169,9 +198,11 @@ const NOT_OFFERED = {
   supportsExternalQueryLimiting: false,
   supportsConnectionString: false,
   defaultPort: null,
-  schemaRefreshPattern: "(?!)",
   supportsColumnProfiling: false,
 };
+
+/** The schema refresh pattern of a record that declares none: one matching no text. */
+const NO_REFRESH = { schemaRefreshPattern: "(?!)" };
 
 /** The maintenance members of a session that declares no maintenance, or offers no run. */
 const NO_MAINTENANCE = { supportsMaintenance: false, maintenanceOperations: [] };
@@ -229,9 +260,24 @@ const PLANTED_MAINTENANCE_SPECS = {
   kill: { label: "End Acme session", perEntity: false, global: false },
 };
 
-/** An engine edit stating each capability a declaration may state: its maintenance, `PLANTED_MAINTENANCE`. */
+/** The schema refresh pattern the planted engines declare, matched in any case. */
+const PLANTED_REFRESH = "\\b(CREATE|DROP)\\s+ACME\\b";
+
+/** An object model stating nothing but `members`, every other member at its absence. */
+function claimingModel(members: Record<string, unknown>): Record<string, unknown> {
+  return { ...structuredClone(PLANTED_BARE_MODEL), ...members };
+}
+
+/**
+ * An engine edit stating each capability a declaration may state: its maintenance, `PLANTED_MAINTENANCE`; its forms,
+ * `PLANTED_CREATE_TABLE_FORM` with both offers; its schema refresh pattern, `PLANTED_REFRESH`; and a model that
+ * claims no foreign key.
+ */
 function declaringEach(engine: EditableEngine): void {
   engine.facets = { ...engine.facets, ...structuredClone(PLANTED_MAINTENANCE) };
+  withWritingForms()(engine);
+  withSchemaRefresh(PLANTED_REFRESH)(engine);
+  engine.objects = claimingModel({ declaresForeignKeys: false });
 }
 
 /** A manifest edit offering the maintenance run a declared maintenance needs. */
@@ -349,6 +395,10 @@ describe("record capabilities", () => {
           }
         } else if (source === "absent" && Object.hasOwn(answer, member)) {
           misplaced.push(`${id}: ${member}`);
+        } else if (source === "declared") {
+          if (engine.source.package === null && Object.hasOwn(answer, member)) misplaced.push(`${id}: ${member}`);
+        } else if (source === "refresh") {
+          if (answer[member] !== (engine.schemaRefreshPattern ?? "(?!)")) misplaced.push(`${id}: ${member}`);
         } else if (source === "format") {
           const withheld = answer.queryLanguage === "sql" && !servesSqlText(engine);
           const held = withheld ? answer[member] === false : !Object.hasOwn(answer, member);
@@ -392,6 +442,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
       ...NO_CONSOLE_CALLS,
@@ -509,16 +560,100 @@ describe("record capabilities", () => {
   test("a record that declares each capability answers it, and one that declares none answers what its absence reads as", () => {
     const declaring = plantedSqlEngine({ edit: declaringEach, editManifest: offeringMaintenance });
     const plain = plantedSqlEngine();
-    const absent = { queryLanguage: "sql", supportsExplain: false, ...NOT_OFFERED, ...NO_CALLS };
+    const absent = { queryLanguage: "sql", supportsExplain: false, ...NOT_OFFERED, ...NO_REFRESH, ...NO_CALLS };
     expect(declaring.capabilities).toStrictEqual({
       ...absent,
       supportsMaintenance: true,
       maintenanceOperations: ["compact", "kill"],
       maintenanceOperationSpecs: PLANTED_MAINTENANCE_SPECS,
+      createTable: {
+        autoIncrement: { clause: "ACME_SERIAL PRIMARY KEY" },
+        columnConstraints: true,
+        keyType: "ACME_INT",
+        types: ["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"],
+      },
+      supportsInlineRowEdit: true,
+      supportsTestDataGeneration: true,
+      schemaRefreshPattern: PLANTED_REFRESH,
+      declaresForeignKeys: false,
     } as ProviderCapabilities);
     // A reviewed SQL engine is served its SQL text, so Format is left to the tab's language; a declaration stating no
     // maintenance offers none.
     expect(plain.capabilities).toStrictEqual({ ...absent, ...NO_MAINTENANCE } as ProviderCapabilities);
+  });
+
+  test("a package engine's Create Table form, inline row edit and test data are its declared forms, and none where it states none", () => {
+    const answerOf = (edit: (engine: EditableEngine) => void) => plantedSqlEngine({ edit }).capabilities;
+    const sequenced = answerOf(
+      withWritingForms({
+        createTable: {
+          ...PLANTED_CREATE_TABLE_FORM,
+          autoIncrement: { clause: "ACME_SERIAL PRIMARY KEY", sequence: true },
+        },
+        inlineRowEdit: "offered",
+        testData: "not-offered",
+      }),
+    );
+    expect(sequenced.createTable?.autoIncrement).toStrictEqual({ clause: "ACME_SERIAL PRIMARY KEY", sequence: true });
+    expect([sequenced.supportsInlineRowEdit, sequenced.supportsTestDataGeneration]).toEqual([true, false]);
+    // A form stating no auto-increment key offers none, and two offers withheld answer false.
+    const keyless = answerOf(
+      withWritingForms({
+        createTable: { ...PLANTED_CREATE_TABLE_FORM, autoIncrement: null },
+        inlineRowEdit: "not-offered",
+        testData: "offered",
+      }),
+    );
+    expect(keyless.createTable).toStrictEqual({
+      columnConstraints: true,
+      keyType: "ACME_INT",
+      types: ["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"],
+    });
+    expect([keyless.supportsInlineRowEdit, keyless.supportsTestDataGeneration]).toEqual([false, true]);
+    // A form stating null, no forms, and no SQL writing at all: no Create action and neither offer.
+    const formless = answerOf(withWritingForms({ createTable: null, inlineRowEdit: "offered", testData: "offered" }));
+    expect(Object.hasOwn(formless, "createTable")).toBe(false);
+    for (const answer of [
+      plantedSqlEngine().capabilities,
+      plantedAnswer(plantedCapabilitiesCatalog(), "acmecapsnosql"),
+    ]) {
+      for (const member of ["createTable", "supportsInlineRowEdit", "supportsTestDataGeneration"] as const) {
+        expect([member, Object.hasOwn(answer, member)]).toEqual([member, false]);
+      }
+    }
+  });
+
+  test("a package engine's object tree is re-read after the statements its declared pattern matches, in any case, and after none where it states none", () => {
+    const declaring = plantedSqlEngine({ edit: withSchemaRefresh(PLANTED_REFRESH) });
+    expect(declaring.record.schemaRefreshPattern).toBe(PLANTED_REFRESH);
+    const pattern = declaring.capabilities.schemaRefreshPattern;
+    expect(pattern).toBe(PLANTED_REFRESH);
+    for (const statement of ["CREATE ACME t", "drop acme t", "  Create  Acme x"]) {
+      expect([statement, shouldRefreshSchema(statement, pattern)]).toEqual([statement, true]);
+    }
+    for (const statement of ["CREATE TABLE t", "SELECT 1", "ACME"]) {
+      expect([statement, shouldRefreshSchema(statement, pattern)]).toEqual([statement, false]);
+    }
+    const none = plantedSqlEngine();
+    expect(none.record.schemaRefreshPattern).toBeNull();
+    expect(none.capabilities.schemaRefreshPattern).toBe("(?!)");
+    // Every legacy record states none: provider-meta answers a legacy engine its provider's own pattern.
+    expect([...LEGACY_ENGINES.values()].filter((engine) => engine.schemaRefreshPattern !== null)).toEqual([]);
+  });
+
+  test("a package engine's foreign key claim is its declared model's, and absent where its model states none", () => {
+    const claiming = (members: Record<string, unknown>) =>
+      plantedSqlEngine({
+        edit: (engine) => {
+          engine.objects = claimingModel(members);
+        },
+      }).capabilities;
+    expect(claiming({ declaresForeignKeys: false }).declaresForeignKeys).toBe(false);
+    expect(claiming({ declaresForeignKeys: true }).declaresForeignKeys).toBe(true);
+    expect(Object.hasOwn(claiming({}), "declaresForeignKeys")).toBe(false);
+    expect(Object.hasOwn(plantedSqlEngine().capabilities, "declaresForeignKeys")).toBe(false);
+    // The legacy projection reads the model back without the claim, which stays a legacy provider's.
+    expect(declaredObjectModel(claiming({ declaresForeignKeys: false }))).toStrictEqual(PLANTED_BARE_MODEL);
   });
 
   test("a package engine's maintenance controls are its session's declared maintenance, offered only where its package offers the run", () => {
@@ -603,6 +738,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
       ...NO_CONSOLE_CALLS,
@@ -657,6 +793,7 @@ describe("record capabilities", () => {
       queryLanguage: "sql",
       supportsExplain: false,
       ...NOT_OFFERED,
+      ...NO_REFRESH,
       ...NO_FORMAT,
       ...NO_MAINTENANCE,
       supportsObjectTree: false,

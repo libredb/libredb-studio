@@ -5,6 +5,7 @@ import "../helpers/mock-navigation";
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { type EditableEngine, withWritingForms } from "../helpers/package-catalog";
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
@@ -761,6 +762,46 @@ describe("useInlineEditing", () => {
         ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (1.5) GROUP BY `id`", undefined],
       ]);
       expect(updateCalls().map((call) => call[0])).toEqual(["UPDATE users SET `name` = N'it''s' WHERE `id` = 1.5"]);
+    });
+
+    test("a package engine that declares its inline row edit is offered it, and its edit is written under its declared SQL writing with every key float64", async () => {
+      const offering = (inlineRowEdit: "offered" | "not-offered") =>
+        plantedSqlEngine({
+          edit: (engine) => {
+            declaring(null)(engine);
+            withWritingForms({ createTable: null, inlineRowEdit, testData: "not-offered" })(engine as EditableEngine);
+          },
+        });
+      // The grid offers the edit exactly where provider-meta's answer says so (`canEditRows` in the shell).
+      expect(offering("not-offered").capabilities.supportsInlineRowEdit).toBe(false);
+      const { catalog, engine, capabilities } = offering("offered");
+      expect(capabilities.supportsInlineRowEdit).toBe(true);
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab({
+              result: makeResult({
+                rows: [{ id: 2, name: "Alice", email: "alice@test.com" }],
+                columnTypes: { id: "INTEGER", name: "TEXT" },
+              }),
+            }),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange({ newValue: "it's" }));
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      // Every key float64, an INTEGER key among them, so the key is written as its declared numeric literal.
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (2) GROUP BY `id`", undefined],
+      ]);
+      expect(updateCalls().map((call) => call[0])).toEqual(["UPDATE users SET `name` = N'it''s' WHERE `id` = 2"]);
     });
 
     test("a package engine's binary key is refused as binary data and its key past 2^53 is carried as its digits", async () => {

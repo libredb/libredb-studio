@@ -173,6 +173,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "caution-sentence-one-unslotted",
   "migration-decline-fill-unknown",
   "migration-ddl-without-sql-writing",
+  "create-table-key-type-unlisted",
+  "icon-stroke-unfilled",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -1677,7 +1679,47 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...safeguardRuleRefusals(engine, at));
   refusals.push(...objectModelRuleRefusals(engine, at));
   refusals.push(...cautionRuleRefusals(engine, at));
+  refusals.push(...writingFormRuleRefusals(engine, at));
+  refusals.push(...schemaRefreshRuleRefusals(engine, at));
+  refusals.push(...iconStrokeRuleRefusals(engine, at));
   return refusals;
+}
+
+/**
+ * The rule of an engine's Create Table form the schema cannot state, at its pointer under `at`: the key type is one of
+ * the types the form lists, compared as written, since the form's dropdown offers exactly those.
+ */
+function writingFormRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const form = engine.sqlWriting?.forms?.createTable ?? null;
+  if (form === null || form.types.includes(form.keyType)) return [];
+  return [schemaRefusal("create-table-key-type-unlisted", `${at}/sqlWriting/forms/createTable/keyType`)];
+}
+
+/**
+ * The rules of an engine's schema refresh pattern the schema cannot state, at its source's pointer under `at`: it
+ * compiles with its flag and holds no group `portablePattern` refuses (`clausePatternRefusal`), since the browser
+ * compiles it.
+ */
+function schemaRefreshRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const pattern = engine.editor.schemaRefresh;
+  if (pattern === undefined) return [];
+  return clausePatternRefusal(pattern.source, pattern.flags, `${at}/editor/schemaRefresh/source`);
+}
+
+/**
+ * The rule of an engine's icon shapes the schema cannot state, at each refused stroke's pointer under `at`: a shape
+ * that states it is not stroked is filled with the mark's colour, since an unfilled shape without a stroke draws
+ * nothing.
+ */
+function iconStrokeRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const shapes = engine.presentation?.icon?.shapes ?? [];
+  return shapes.flatMap((shape, index) =>
+    Object.entries(shape).flatMap(([kind, drawn]: [string, { fill?: string; stroke?: string }]) =>
+      drawn.stroke === "none" && drawn.fill !== "currentColor"
+        ? [schemaRefusal("icon-stroke-unfilled", `${at}/presentation/icon/shapes/${index}/${kind}/stroke`)]
+        : [],
+    ),
+  );
 }
 
 /**
@@ -2151,5 +2193,9 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The declined change at ${at} names a fill Studio does not fill into a line at that slot.`;
     case "migration-ddl-without-sql-writing":
       return `The written migration DDL at ${at} stands beside no SQL writing, whose identifier quoting quotes every name the migration writes.`;
+    case "create-table-key-type-unlisted":
+      return `The Create Table form's key type at ${at} is not one of the types the form lists.`;
+    case "icon-stroke-unfilled":
+      return `The icon shape at ${at} states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`;
   }
 }

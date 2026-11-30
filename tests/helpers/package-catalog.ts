@@ -165,6 +165,55 @@ export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine:
   };
 }
 
+/** A Create Table form as a case declares it, in the manifest's form. */
+export interface PlantedCreateTableForm {
+  readonly autoIncrement: { readonly clause: string; readonly sequence: boolean } | null;
+  readonly columnConstraints: boolean;
+  readonly keyType: string;
+  readonly types: readonly string[];
+}
+
+/**
+ * A Create Table form a case declares (docs/providers/CONTRACT.md, clause S-26): types, a key type and an auto-increment
+ * clause of neutral words no engine of Studio's writes, so a test can tell the declared grammar from any other.
+ */
+export const PLANTED_CREATE_TABLE_FORM: PlantedCreateTableForm = Object.freeze({
+  autoIncrement: Object.freeze({ clause: "ACME_SERIAL PRIMARY KEY", sequence: false }),
+  columnConstraints: true,
+  keyType: "ACME_INT",
+  types: Object.freeze(["ACME_INT", "ACME_TEXT", "ACME_DECIMAL(12, 2)"]),
+});
+
+/** The forms a case declares under an engine's SQL writing: a Create Table form or null, and the two offers. */
+export interface PlantedWritingForms {
+  readonly createTable: PlantedCreateTableForm | null;
+  readonly inlineRowEdit: "offered" | "not-offered";
+  readonly testData: "offered" | "not-offered";
+}
+
+/**
+ * An engine edit that states `sqlWriting.forms` (clause S-26): `forms`, by default `PLANTED_CREATE_TABLE_FORM` with the
+ * inline row edit and the test data generator both offered.
+ */
+export function withWritingForms(
+  forms: PlantedWritingForms = {
+    createTable: PLANTED_CREATE_TABLE_FORM,
+    inlineRowEdit: "offered",
+    testData: "offered",
+  },
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlWriting.forms = structuredClone(forms) as unknown as Record<string, unknown>;
+  };
+}
+
+/** An engine edit that states `editor.schemaRefresh` (clause M-96): `source`, matched in any case. */
+export function withSchemaRefresh(source: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.editor.schemaRefresh = { source, flags: "i" };
+  };
+}
+
 /** A digest of a package's files in the lock's form, `sha256:` and 64 hex characters, generated at run time. */
 export function generatedDigest(): string {
   return `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;

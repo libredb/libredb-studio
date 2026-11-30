@@ -533,6 +533,16 @@ const agentOf = (m: Json): Json => m.engines[0].agent;
 /** The SQL dialect of the fixture's one engine's agent overlay. */
 const sqlDialectOf = (m: Json): Json => m.engines[0].agent.overlay.dialect;
 
+/** A Create Table form, every member written out: an auto-increment key clause, column constraints and five types. */
+function createTableForm(): Json {
+  return {
+    autoIncrement: { clause: "PRIMARY KEY AUTOINCREMENT", sequence: false },
+    columnConstraints: true,
+    keyType: "INTEGER",
+    types: ["INTEGER", "TEXT", "REAL", "BLOB", "NUMERIC(10, 2)"],
+  };
+}
+
 /** The pointer of the fixture's one engine's agent overlay. */
 const OVERLAY = "/engines/0/agent/overlay";
 
@@ -2161,6 +2171,160 @@ describe("schema refusals", () => {
     );
   });
 
+  test("an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not", () => {
+    const FORMS = `${SQL_WRITING}/forms`;
+    const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
+    const every = (): Json => ({ createTable: createTableForm(), inlineRowEdit: "offered", testData: "offered" });
+
+    expect("forms" in sqlWritingOf(manifest())).toBe(false);
+    expect(refusalsFor(stating(every()))).toEqual([]);
+    expect(validator.validateEngine(stating(every()).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({ createTable: null, inlineRowEdit: "not-offered", testData: "not-offered" }))).toEqual(
+      [],
+    );
+    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), autoIncrement: null } }))).toEqual(
+      [],
+    );
+    for (const member of ["createTable", "inlineRowEdit", "testData"]) {
+      const forms = every();
+      delete forms[member];
+      expect(refusalsFor(stating(forms))).toEqual([refusal("missing-key", FORMS, member)]);
+    }
+    for (const member of ["autoIncrement", "columnConstraints", "keyType", "types"]) {
+      const form = createTableForm();
+      delete form[member];
+      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
+        refusal("missing-key", `${FORMS}/createTable`, member),
+      ]);
+    }
+    for (const member of ["clause", "sequence"]) {
+      const form = createTableForm();
+      delete form.autoIncrement[member];
+      expect(refusalsFor(stating({ ...every(), createTable: form }))).toEqual([
+        refusal("missing-key", `${FORMS}/createTable/autoIncrement`, member),
+      ]);
+    }
+    expect(refusalsFor(stating({ ...every(), bogus: 1 }))).toEqual([refusal("unknown-key", FORMS, "bogus")]);
+    expect(refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), bogus: 1 } }))).toEqual([
+      refusal("unknown-key", `${FORMS}/createTable`, "bogus"),
+    ]);
+    for (const member of ["inlineRowEdit", "testData"]) {
+      expect(refusalsFor(stating({ ...every(), [member]: "yes" }))).toEqual([
+        refusal("value-not-allowed", `${FORMS}/${member}`),
+      ]);
+    }
+    expect(refusalsFor(stating({ ...every(), createTable: "CREATE TABLE" }))).toEqual([
+      refusal("wrong-type", `${FORMS}/createTable`),
+    ]);
+    expect(
+      refusalsFor(stating({ ...every(), createTable: { ...createTableForm(), columnConstraints: "yes" } })),
+    ).toEqual([refusal("wrong-type", `${FORMS}/createTable/columnConstraints`)]);
+    // An engine stating no SQL writing has no place to state the forms its writing would write,
+    // and refuses table DDL, since it has no identifier quoting to write a migration with.
+    const unwritten = manifest((m) => {
+      m.engines[0].sqlWriting = null;
+      m.engines[0].migrationDdl = refusedMigrationDdl();
+    });
+    expect(refusalsFor(unwritten)).toEqual([]);
+  });
+
+  test("a Create Table form's types and key clause are bounded spellings, and its key type is one of its types", () => {
+    const FORM = `${SQL_WRITING}/forms/createTable`;
+    const stating = (change: (form: Json) => void) =>
+      manifest((m) => {
+        const form = createTableForm();
+        change(form);
+        sqlWritingOf(m).forms = { createTable: form, inlineRowEdit: "offered", testData: "offered" };
+      });
+    // A quote, a semicolon, a comment opener, a line break, a line or paragraph separator, and a second argument list.
+    const ESCAPES = ["TEXT'", 'TEXT"', "TEXT;", "TEXT -- x", "TEXT /* x", "TEXT\nDROP", "TEXT\u2028", "TEXT\u2029"];
+    for (const spelling of [...ESCAPES, "NUMERIC(10)(2)", "NUMERIC(10, (2))", " TEXT", "TEXT  NOT"]) {
+      expect(refusalsFor(stating((form) => (form.types[0] = spelling)))).toEqual([
+        refusal("pattern-mismatch", `${FORM}/types/0`),
+      ]);
+      expect(refusalsFor(stating((form) => (form.autoIncrement.clause = spelling)))).toEqual([
+        refusal("pattern-mismatch", `${FORM}/autoIncrement/clause`),
+      ]);
+    }
+    expect(refusalsFor(stating((form) => (form.types[0] = `T${"A".repeat(64)}`)))).toEqual([
+      refusal("out-of-range", `${FORM}/types/0`),
+    ]);
+    const clause = `GENERATED ALWAYS AS IDENTITY ${"A".repeat(96 - "GENERATED ALWAYS AS IDENTITY ".length)}`;
+    expect(refusalsFor(stating((form) => (form.autoIncrement.clause = clause)))).toEqual([]);
+    expect(refusalsFor(stating((form) => (form.autoIncrement.clause = `${clause}A`)))).toEqual([
+      refusal("out-of-range", `${FORM}/autoIncrement/clause`),
+    ]);
+    // The key type is one of the listed types, read as written.
+    for (const keyType of ["BIGINT", "integer"]) {
+      expect(refusalsFor(stating((form) => (form.keyType = keyType)))).toEqual([
+        refusal("create-table-key-type-unlisted", `${FORM}/keyType`),
+      ]);
+    }
+    expect(refusalsFor(stating((form) => (form.keyType = "TEXT")))).toEqual([]);
+    expect(refusalsFor(stating((form) => (form.types = [...form.types, "TEXT"])))).toEqual([
+      refusal("duplicate", `${FORM}/types/${createTableForm().types.length}`),
+    ]);
+    // The code rules read only a manifest the schema admits.
+    expect(refusalsFor(stating((form) => (form.types = [])))).toEqual([refusal("too-few", `${FORM}/types`)]);
+    const many = Array.from({ length: 33 }, (_, index) => `T${index}`);
+    expect(refusalsFor(stating((form) => Object.assign(form, { types: many, keyType: "T0" })))).toEqual([
+      refusal("too-many", `${FORM}/types`),
+    ]);
+    expect(refusalsFor(stating((form) => Object.assign(form, { types: many.slice(0, 32), keyType: "T0" })))).toEqual(
+      [],
+    );
+    expect(refusalSentence(refusal("create-table-key-type-unlisted", `${FORM}/keyType`))).toBe(
+      `The Create Table form's key type at ${FORM}/keyType is not one of the types the form lists.`,
+    );
+  });
+
+  test("an engine's schema refresh pattern is optional, compiles, and holds no group a runtime does not read", () => {
+    const AT = "/engines/0/editor/schemaRefresh";
+    const refreshing = (pattern: Json) => manifest((m) => (editorOf(m).schemaRefresh = pattern));
+
+    expect("schemaRefresh" in editorOf(manifest())).toBe(false);
+    expect(refusalsFor(refreshing({ source: "(CREATE|DROP|ALTER)\\b", flags: "i" }))).toEqual([]);
+    expect(validator.validateEngine(refreshing({ source: "^\\s*CREATE\\b", flags: "i" }).engines[0]).admitted).toBe(
+      true,
+    );
+    for (const flags of ["", "iu", "g", "im"]) {
+      expect(refusalsFor(refreshing({ source: "CREATE", flags }))).toEqual([
+        refusal("value-not-allowed", `${AT}/flags`),
+      ]);
+    }
+    expect(refusalsFor(refreshing({ source: "(CREATE", flags: "i" }))).toEqual([
+      refusal("pattern-invalid", `${AT}/source`),
+    ]);
+    for (const source of ["(?<verb>CREATE)\\b", "(?i:CREATE)\\b", "(?-i:CREATE)\\b"]) {
+      expect(refusalsFor(refreshing({ source, flags: "i" }))).toEqual([
+        refusal("pattern-not-portable", `${AT}/source`),
+      ]);
+    }
+    // A lookbehind and an escaped or bracketed parenthesis are read by every runtime.
+    for (const source of ["(?<=^|;)\\s*CREATE", "\\(?<CREATE", "[(?<]CREATE"]) {
+      expect(refusalsFor(refreshing({ source, flags: "i" }))).toEqual([]);
+    }
+    expect(refusalsFor(refreshing({ source: "", flags: "i" }))).toEqual([refusal("out-of-range", `${AT}/source`)]);
+    expect(refusalsFor(refreshing({ source: "C".repeat(513), flags: "i" }))).toEqual([
+      refusal("out-of-range", `${AT}/source`),
+    ]);
+    expect(refusalsFor(refreshing({ source: "C".repeat(512), flags: "i" }))).toEqual([]);
+    expect(refusalsFor(refreshing({ source: "CREATE" }))).toEqual([refusal("missing-key", AT, "flags")]);
+    expect(refusalsFor(refreshing({ source: "CREATE", flags: "i", bogus: 1 }))).toEqual([
+      refusal("unknown-key", AT, "bogus"),
+    ]);
+  });
+
+  test("an object model may state whether the engine declares foreign keys", () => {
+    for (const claim of [true, false]) {
+      expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = claim)))).toEqual([]);
+    }
+    expect("declaresForeignKeys" in objectsOf(modelled())).toBe(false);
+    expect(refusalsFor(modelled((m) => (objectsOf(m).declaresForeignKeys = "no")))).toEqual([
+      refusal("wrong-type", `${OBJECTS}/declaresForeignKeys`),
+    ]);
+  });
+
   test("a keyword that is not one upper-case word is refused as pattern-mismatch, and an empty keyword sequence as too-few", () => {
     for (const word of ["drop", "DROP TABLE", "1DROP", "", `D${"A".repeat(64)}`]) {
       const changed = manifest((m) => (grammarOf(m).confirmForms = [[word]]));
@@ -2927,7 +3091,7 @@ describe("schema refusals", () => {
     expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, fill: "red" } }))).toEqual([
       refusal("no-variant", `${shapes}/0`),
     ]);
-    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, stroke: "none" } }))).toEqual([
+    expect(refusalsFor(shape(0, { circle: { cx: 1, cy: 1, r: 1, stroke: "red" } }))).toEqual([
       refusal("no-variant", `${shapes}/0`),
     ]);
     expect(
@@ -2946,6 +3110,41 @@ describe("schema refusals", () => {
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "hue-pink-alt")))).toEqual([]);
     expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([]);
+  });
+
+  test("a shape may state that it is not stroked, only where it is filled", () => {
+    const shapes = "/engines/0/presentation/icon/shapes";
+    const SHAPES: readonly [string, Json][] = [
+      ["circle", { cx: 8.5, cy: 4, r: 2 }],
+      ["ellipse", { cx: 9, cy: 12, rx: 5, ry: 2 }],
+      ["rect", { x: 17.5, y: 3, width: 4, height: 5.5 }],
+      ["path", { d: "M6 13.5a4.5 4.5 0 0 1 4.5 4.5" }],
+      ["polyline", { points: "14 2 14 8 20 8" }],
+    ];
+    const drawing = (members: Json) =>
+      manifest((m) => {
+        m.engines[0].presentation = {
+          icon: { shapes: SHAPES.map(([kind, shape]) => ({ [kind]: { ...shape, ...members } })) },
+        };
+      });
+
+    expect(refusalsFor(drawing({ fill: "currentColor", stroke: "none" }))).toEqual([]);
+    expect(validator.validateEngine(drawing({ fill: "currentColor", stroke: "none" }).engines[0]).admitted).toBe(true);
+    // Unfilled, by default or by its own fill, a shape that is not stroked would draw nothing.
+    for (const members of [{ stroke: "none" }, { fill: "none", stroke: "none" }]) {
+      expect(refusalsFor(drawing(members))).toEqual(
+        SHAPES.map(([kind], index) => refusal("icon-stroke-unfilled", `${shapes}/${index}/${kind}/stroke`)),
+      );
+    }
+    expect(refusalSentence(refusal("icon-stroke-unfilled", `${shapes}/0/circle/stroke`))).toBe(
+      `The icon shape at ${shapes}/0/circle/stroke states that it is not stroked but is not filled with the mark's colour, so it would draw nothing.`,
+    );
+    // The one value is none: any other text is no form of the shape.
+    for (const stroke of ["currentColor", "red", "", "url(#acme)"]) {
+      expect(refusalsFor(drawing({ fill: "currentColor", stroke }))).toEqual(
+        SHAPES.map((_, index) => refusal("no-variant", `${shapes}/${index}`)),
+      );
+    }
   });
 
   test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
