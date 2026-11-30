@@ -1806,4 +1806,16 @@ describe("POST /api/db/query asks a provider package's engine for a plan", () =>
     expect([two.status, two.body.error]).toEqual([400, "Only a single statement can be explained"]);
     expect(names(flat)).toEqual([]);
   });
+
+  test("a package engine's plan is built under its own grammar, so a write a flat reading hides behind a nested comment is refused", async () => {
+    // Under the nesting grammar the whole comment ends at the second `*/` and the statement is the DELETE;
+    // a flat reading ends it at the first and would see a SELECT, which the analyze form would run.
+    const hidden = "/* a /* b */ SELECT 1 */ DELETE FROM t";
+    for (const mode of ["estimate", "analyze"] as const) {
+      const seen = hooksFor(PLAN_NESTING);
+      const { status, body } = await post({ connection: connectionOf(PLAN_NESTING), sql: hidden, explain: { mode } });
+      expect([mode, status, body.error]).toEqual([mode, 400, "Only SELECT statements can be explained"]);
+      expect(executeRequests(seen)).toEqual([]);
+    }
+  });
 });
