@@ -1,11 +1,11 @@
 import "../setup-dom";
 
-import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
+import { describe, test, expect, beforeEach, afterEach, mock, spyOn } from "bun:test";
 import { useEffect, useRef } from "react";
 import { act } from "@testing-library/react";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog, renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { withSaslMechanismField } from "../helpers/package-catalog";
+import { withSaslMechanismField, withUrlForm } from "../helpers/package-catalog";
 import { plantedClientCatalog, withGrants } from "../helpers/planted-client-catalog";
 import { mockGlobalFetch, restoreGlobalFetch } from "../helpers/mock-fetch";
 
@@ -3455,6 +3455,48 @@ describe("useConnectionForm", () => {
     const [body] = testConnectionBodies(fetchMock);
     expect(body.type).toBe(planted);
     expect("sshTunnel" in body).toBe(false);
+  });
+
+  // ── A paste a package engine's declared URL form claims (docs/providers/CONTRACT.md, clause M-95) ──
+
+  test("a paste a package engine's declared form claims is read in the browser and sent nowhere", () => {
+    const fetchMock = mockGlobalFetch({});
+    const onTestConnection = mock(() => {});
+    const planted = "acmeurlform";
+    const catalog = plantedClientCatalog([planted], [], {
+      [planted]: withUrlForm({ schemes: [[planted, 7443, "require"]], queryParameter: "ticket" }),
+    }).client;
+    const marker = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const methods = ["log", "info", "warn", "error", "debug"] as const;
+    const spies = methods.map((method) => spyOn(console, method));
+    try {
+      const { result } = renderHook(() => useConnectionForm({ ...defaultProps, onTestConnection }), { catalog });
+      act(() => result.current.setPasteInput(`${planted}://ignored:${other}@db.example.test?ticket=${marker}`));
+      act(() => result.current.handlePasteConnectionString());
+
+      expect(result.current.type).toBe(planted);
+      expect(result.current.host).toBe("db.example.test");
+      expect(result.current.port).toBe("7443");
+      expect(result.current.sslMode).toBe("require");
+      expect(result.current.fieldValues.password).toBe(marker);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(onTestConnection).not.toHaveBeenCalled();
+      const shown = [
+        result.current.host,
+        result.current.port,
+        result.current.name,
+        result.current.connectionString,
+        result.current.pasteInput,
+        result.current.testResult?.message ?? "",
+      ];
+      for (const text of shown) expect(text).not.toContain(marker);
+      const logged = JSON.stringify(spies.flatMap((spy) => spy.mock.calls));
+      expect(logged).not.toContain(marker);
+      expect(logged).not.toContain(other);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 
   // ── buildConnection with the Elasticsearch API key pair ─────────────────

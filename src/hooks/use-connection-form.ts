@@ -33,8 +33,9 @@ import {
   savedFieldValue,
 } from "@/lib/db/connection-fields";
 import { connectionFormLayout } from "@/lib/db/connection-field-layout";
+import { servedPasteRows } from "@/lib/db/connection-string";
 import type { ImportedContext, ImportedField, ImportedSsl } from "@/lib/connection-import";
-import { databendNotAppliedNotice, parseConnectionString } from "@/lib/connection-string-parser";
+import { databendNotAppliedNotice, parsePaste } from "@/lib/connection-string-parser";
 import { pasteFormatsText } from "@/lib/connection-paste-formats";
 import { parseHostUri, tlsModeAfterScheme, withDeclaredTls, type HostUriResult } from "@/lib/connection-host-uri";
 import { newLocalId } from "@/lib/ids";
@@ -538,6 +539,11 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   const engineCatalog = useEngineCatalog();
   /** The formats the Paste URL box reads, from the page's catalog, for its hint and its refusal alike. */
   const pasteFormats = useMemo(() => pasteFormatsText(engineCatalog.engines), [engineCatalog]);
+  /**
+   * The paste rows of the page's catalog (`servedPasteRows`): Studio's bundled readers and the URL forms the served
+   * engines declare, read here in the browser, so a pasted connection string reaches no server before Test or Save.
+   */
+  const pasteRows = useMemo(() => servedPasteRows(engineCatalog.engines), [engineCatalog]);
   /**
    * Engine `id`'s form, composed from its entry in the page's catalog (`engineConnectionForm`): every read of an engine's
    * form below, for a bundled engine and a provider package's engine alike.
@@ -1296,7 +1302,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
     const trimmed = pasteInput.trim();
     if (!trimmed) return;
 
-    const parsed = parseConnectionString(trimmed);
+    const parsed = parsePaste(trimmed, pasteRows);
     if (!parsed) {
       setTestResult({
         tone: "error",
@@ -1444,6 +1450,7 @@ export function useConnectionForm({ isOpen, onConnect, editConnection, onTestCon
   }, [
     pasteInput,
     pasteFormats,
+    pasteRows,
     name,
     type,
     host,

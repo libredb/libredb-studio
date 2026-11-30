@@ -356,7 +356,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/hooks/use-connection-form-package-engine.test.ts": [
         "a package engine's dialog binds no named function",
         "Test and Save refuse a value in a field whose rule names a check, with core's sentence naming the field, and send nothing",
-        "a package engine's declared paste is never read and its formats never named",
+        "a package engine's paste that names a reader is never read and its formats never named",
       ],
       "tests/components/ConnectionModal-package-form.test.tsx": [
         "the Host box draws the declared static hint and no derived one, and no import is offered",
@@ -482,7 +482,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "ENGINE_URI_SCHEMES is the scheme of each declaration that states one",
       ],
       "tests/components/ConnectionSignature.test.tsx": [
-        "shows only schemes parseConnectionString accepts, one per engine that has one",
+        "shows one scheme per engine that has one",
       ],
     },
     schema: ["/$defs/connectionStringOffer/properties/scheme"],

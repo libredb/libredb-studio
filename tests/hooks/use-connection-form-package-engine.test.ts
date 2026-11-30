@@ -3,7 +3,7 @@
  * engine's entry in the page's engine catalog by the real composer (src/lib/db/connection-form.ts), so what is held
  * here is what a browser runs. The planted engine (`withDialogFacts` in tests/helpers/package-catalog.ts) names, by the
  * very names Studio's form table binds for its own engines, a check, a Host hint, a Host identity, an import and a
- * paste, and Studio binds none of them for it (docs/providers/CONTRACT.md, clause M-32).
+ * paste reader, and Studio binds none of them for it (docs/providers/CONTRACT.md, clause M-32).
  */
 import "../setup-dom";
 
@@ -164,7 +164,7 @@ describe("a provider package's engine in the connection form hook", () => {
     expect(result.current.fieldValues.authMethod).toBe("password");
   });
 
-  test("a package engine's declared paste is never read and its formats never named", () => {
+  test("a package engine's paste that names a reader is never read and its formats never named", () => {
     const { result } = renderForm();
     act(() => result.current.setPasteInput("acmeform://acme.example:7443/main"));
     act(() => result.current.handlePasteConnectionString());

@@ -2,19 +2,24 @@ import "../setup-dom";
 import React from "react";
 import { ConnectionSignature, signatureUris } from "@/components/login/connection-signature";
 import { loginCatalogFacts } from "@/lib/catalog/served-client-catalog";
-import { ENGINE_URI_SCHEMES, parseConnectionString } from "@/lib/connection-string-parser";
+import { ENGINE_URI_SCHEMES, parsePaste } from "@/lib/connection-string-parser";
+import { servedPasteRows } from "@/lib/db/connection-string";
 import { getDBConfig } from "@/lib/db-ui-config";
 import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
-import { publishedServerCatalog } from "../helpers/planted-client-catalog";
+import { withUrlForm } from "../helpers/package-catalog";
+import { plantedClientCatalog, publishedServerCatalog } from "../helpers/planted-client-catalog";
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 
 /** The showcase the login page's server component hands the form: the published catalog's, packages included. */
-installServerCatalog(publishedServerCatalog());
+const PUBLISHED = publishedServerCatalog();
+installServerCatalog(PUBLISHED);
 const SHOWCASE = loginCatalogFacts().showcase;
 forgetServerCatalog();
 const SIGNATURE_URIS = signatureUris(SHOWCASE);
+/** The paste rows the dialog walks over the published catalog. */
+const PUBLISHED_PASTE_ROWS = servedPasteRows(PUBLISHED.engines.values());
 
 /** The real `matchMedia` happy-dom installed, kept so the stub below can be handed back. */
 const realMatchMedia = window.matchMedia;
@@ -131,13 +136,32 @@ describe("ConnectionSignature", () => {
     }
   });
 
-  test("shows only schemes parseConnectionString accepts, one per engine that has one", () => {
+  test("shows one scheme per engine that has one", () => {
     // The line is the evidence behind the engine count on the login hero, so it may only
-    // show URIs the product honours. SQLite is a file, LibreDB is embedded and Druid is
-    // plain HTTP - a scheme invented for any of them would be a claim the parser rejects.
+    // show URIs the product honours, and the next test reads each through the dialog's paste
+    // reader. SQLite is a file, LibreDB is embedded and Druid is plain HTTP - a scheme
+    // invented for any of them would be a claim the parser rejects.
     expect(SIGNATURE_URIS.length).toBe(Object.keys(ENGINE_URI_SCHEMES).length);
+  });
+
+  test("every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included", () => {
     for (const uri of SIGNATURE_URIS) {
-      expect<string | undefined>(parseConnectionString(`${uri.scheme}${uri.rest}`)?.type).toBe(uri.type);
+      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, PUBLISHED_PASTE_ROWS)?.type).toBe(uri.type);
+    }
+    // A planted engine stating a scheme, a default port and a URL form joins the rotation, and the dialog reads its URI.
+    const planted = "acmesigform";
+    const { server } = plantedClientCatalog([planted], [], {
+      [planted]: withUrlForm({ schemes: [[planted, 7001, null]], user: true, database: true }),
+    });
+    installServerCatalog(server);
+    const showcase = loginCatalogFacts().showcase;
+    forgetServerCatalog();
+    const uris = signatureUris(showcase);
+    const own = uris.find(({ type }) => type === planted);
+    expect(own).toEqual({ type: planted, scheme: `${planted}://`, rest: "user@db.internal:7000/app" });
+    const rows = servedPasteRows(server.engines.values());
+    for (const uri of uris) {
+      expect<string | undefined>(parsePaste(`${uri.scheme}${uri.rest}`, rows)?.type).toBe(uri.type);
     }
   });
 
