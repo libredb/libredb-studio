@@ -250,7 +250,7 @@ import { logger } from "@/lib/logger";
 import { mockSchema } from "../fixtures/schemas";
 import { mockMySQLConnection, mockPostgresConnection } from "../fixtures/connections";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
-import { MIGRATION_DDL_NOT_HELD_REFUSAL } from "@/lib/db/migration-ddl";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import path from "node:path";
 
@@ -2537,19 +2537,24 @@ describe("SchemaDiff", () => {
       await waitFor(() => expect(getByTestId("schema-diff-migration-copy").textContent).toContain("Copied"));
     });
 
-    // Studio composes no migration DDL for a provider package's engine (docs/providers/CONTRACT.md, C-106), so the
-    // view says so in the place the migration would stand, and the generator is never asked for one.
-    test("a package engine's migration is refused by name, and no migration is generated for it", () => {
+    // A provider package's engine is written from its served entry as a bundled engine is
+    // (docs/providers/CONTRACT.md, S-19): the generator receives the catalog's served engine and its text is shown.
+    test("a package engine's migration is generated from its served entry", () => {
       const packageId = "acmediff";
       const connection = { ...mockPostgresConnection, id: "pkg-1", type: packageId } as unknown as DatabaseConnection;
-      const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, {
-        catalog: plantedClientCatalog([packageId]).client,
-      });
+      const catalog = plantedClientCatalog([packageId]).client;
+      const { getByText, container } = render(<SchemaDiff schema={mockSchema} connection={connection} />, { catalog });
       changeTarget("snap-1");
       fireEvent.click(getByText("SQL Migration"));
 
-      expect(container.querySelector("pre")?.textContent).toBe(MIGRATION_DDL_NOT_HELD_REFUSAL);
-      expect(mockGenerateMigrationSQL).not.toHaveBeenCalled();
+      expect(container.querySelector("pre")?.textContent).toBe(
+        "CREATE TABLE new_table (\n  id integer\n);\nDROP TABLE old_table;",
+      );
+      const served = catalog.engines.find((engine) => engine.id === packageId);
+      expect(served).toBeDefined();
+      const engines = (mockGenerateMigrationSQL.mock.calls as unknown[][]).map((call) => call[1]);
+      expect(engines.length).toBeGreaterThan(0);
+      expect(engines.every((engine) => engine === served)).toBe(true);
     });
 
     test("has no copy button while the diff view is showing", () => {
@@ -2557,17 +2562,18 @@ describe("SchemaDiff", () => {
       expect(queryByTestId("schema-diff-migration-copy")).toBeNull();
     });
 
-    test("generateMigrationSQL receives correct dialect", () => {
+    test("the generator receives the connection's served engine", () => {
       renderWithDiff();
-      if (mockGenerateMigrationSQL.mock.calls.length > 0) {
-        const dialect = (mockGenerateMigrationSQL.mock.calls as unknown[][])[0][1];
-        expect(dialect).toBe("postgres");
-      }
+      const calls = mockGenerateMigrationSQL.mock.calls as unknown[][];
+      expect(calls.length).toBeGreaterThan(0);
+      const engine = calls[0][1] as ClientEngine;
+      expect(engine.id).toBe(mockPostgresConnection.type);
+      expect(engine.client.migrationDdl).not.toBeNull();
     });
 
-    // With no connection the panel hands the generator no dialect, and the migration DDL registry
-    // answers with its no-connection row. What the user sees is unchanged: the generator is mocked in
-    // this file, so the real one runs in a fresh process on the diff and dialect the panel passed.
+    // With no connection the panel hands the generator no engine, and the generator writes Studio's
+    // no-connection migration DDL. What the user sees is unchanged: the generator is mocked in
+    // this file, so the real one runs in a fresh process on the diff the panel passed.
     test("defaults to postgres dialect when connection is null", () => {
       renderDiff({ connection: null });
       changeTarget("snap-1");

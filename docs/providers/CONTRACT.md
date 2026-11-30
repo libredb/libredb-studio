@@ -12,7 +12,7 @@ The SDK package `@libredb/provider-sdk`, under [`packages/provider-sdk`](../../p
 - [`codec.ts`](../../packages/provider-sdk/src/values/codec.ts), the value codec, exported from `@libredb/provider-sdk/values`.
 - [`errors/index.ts`](../../packages/provider-sdk/src/errors/index.ts), the error record's shape and vocabularies, the kinds a provider may raise and the driver error row contract, exported from `@libredb/provider-sdk/errors`.
 - [`calls/index.ts`](../../packages/provider-sdk/src/calls/index.ts), the call and context types, `defineProvider`, `checkProviderModule` and `envReader`, the host's checks of a call, `checkExecuteRequest`, `checkConsoleFacet`, `checkRefinement` and `sessionCalls`, `freezeContext` and `freezeData`, the byte budgets `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES` with `encodedRowBytes`, `rowsSource` and `pumpPage`, and a call's deadline, `deadlineSignal`, `checkCallStart` and `awaitWithin`, and the host's default connect budget, `DEFAULT_CONNECT_BUDGET_MS`, exported from `@libredb/provider-sdk/calls`.
-- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, and the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, exported from `@libredb/provider-sdk/sql`.
+- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, the vocabulary of its shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, and the fills of a declined change, `MIGRATION_DECLINE_FILLS`, exported from `@libredb/provider-sdk/sql`.
 - The helpers a provider computes its answers with as Studio does: `uniqueFieldNames`, `unionFields`, `uniquelyKeyedRows`, `numberedRepeatBase`, `UNNAMED_FIELD` and `keyRowsByPosition`, exported from `@libredb/provider-sdk/rows`; `comparePaths`, from `@libredb/provider-sdk/objects`; a function under each name of `SHARED_SQL_WRITING_FUNCTIONS`, and `binaryText`, from `@libredb/provider-sdk/sql`; and the request a provider dials HTTP with, `httpOrigin`, `endpointUrl` and `createTextTransport`, with the pieces a transport factory is built from, from `@libredb/provider-sdk/net`.
 - [`testing/index.ts`](../../packages/provider-sdk/src/testing/index.ts), `serve`, `readFrame`, `roundTripRefusals` and the frame refusals, exported from `@libredb/provider-sdk/testing` only.
 
@@ -190,7 +190,7 @@ An engine declares at most one `no-secret` warning, and each warning reads only 
 ### M-31 (normative): A function is named, never carried
 
 The manifest holds no code: where an engine has a function, its declaration names it and the package exports it.
-A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16) and at a completion reader, which it states as null (S-9).
+A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16, S-19) and at a completion reader, which it states as null (S-9).
 
 ### M-32 (informative): How a package's named functions are found and called
 
@@ -717,20 +717,24 @@ An engine Studio still serves through its legacy adapter may name its own functi
 An engine states, in `migrationDdl`, what the schema diff's migration writes for it, in one of two forms, every member required, or null where it has no migration DDL, and a value neither form admits is one `no-variant` refusal at the segment:
 
 - refused: the one line the migration writes in place of any statement, no transaction wrapper, and the reason the line gives;
-- written: its transaction wrapper or none, its CREATE TABLE form, written by a key writer and a foreign key writer or refused by a named function that writes the line for the quoted table, its nine statement writers, and every refusal sentence its writers print.
+- written: its transaction wrapper or none, its CREATE TABLE form, written by a key slot and a foreign key slot or refused by a slot that writes the line for the quoted table, its column definition function, its eight statement slots, and every refusal sentence its writers print.
+
+A slot is a function name or a declined change (S-19), and a written form stands only beside an `sqlWriting`, whose `quoteIdentifier` quotes every name the migration writes.
 
 ### S-18 (normative): Text a migration writes from a declaration stays on its line
 
 Nothing a declaration states becomes a second statement of the migration:
 
-- the refusal is one comment line, `-- ` and text with no line break, up to 1024 characters;
+- the refusal is one comment line, `-- ` and text with no line break, control or direction character, up to 1024 characters;
+- a declined change is one comment line, `-- ` and text with no line break, control or direction character, up to 1024 characters, a brace only in a fill, `{name}`;
 - each transaction wrapper statement is words separated by one space, ending in its one semicolon, up to 64 characters;
 - each reason is one line of 1 to 1024 characters, named once.
 
-### S-19 (informative): Where a migration DDL function runs
+### S-19 (normative): The migration DDL functions and declined changes an engine states
 
-Studio runs every migration DDL function in the browser, in the schema diff panel, which shows and copies the migration text and never runs it.
-How a package's migration DDL functions are called is decided with the first package that fills a slot.
+A slot of `migrationDdl` names one of Studio's shared migration DDL functions, the SDK's `SHARED_MIGRATION_DDL_FUNCTIONS`, or states a declined change, whose line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's `MIGRATION_DECLINE_FILLS` names for its slot with every line break made a space.
+An engine Studio still serves through its legacy adapter may name its own function instead, bound in Studio's table under its engine; a package's engine names only shared functions, and the validator refuses any other name by its slot and a fill its slot does not take.
+Studio writes the migration in the browser, in the schema diff panel, from the engine's catalog entry and with no package code, shows and copies its text and never runs it.
 
 ### S-20 (normative): The SQL generator segment
 
@@ -1222,7 +1226,7 @@ The SDK's validator then applies the schema and its code rules, a refusal being 
 ### C-99 (normative): Admission binds no package's named function to code
 
 Admission reads a package's function names for their form only and binds none of them to code, so an engine Studio does not ship is never refused because a table of Studio's lacks its id.
-A name in `sqlWriting` is read against Studio's shared SQL writing functions instead (S-16).
+A name in `sqlWriting` or `migrationDdl` is read against Studio's shared functions instead (S-16, S-19).
 
 ### C-100 (normative): A package serves no engine another serves, in Studio's catalog or in this process
 
@@ -1264,7 +1268,7 @@ Only the packages the catalog's set rules keep (C-106) are registered, each refu
 ### C-106 (normative): The server's engine catalog is Studio's bundled catalog and the admitted packages' engines, composed once
 
 A package never shadows a bundled engine: the server's engine catalog, composed once at boot, answers a bundled engine first, then an admitted package's engine, then an engine only refused packages name; the VS Code backend serves the bundled catalog and the admitted packages of the providers directory its extension ships, composed once when the backend starts, and the published library serves the bundled catalog and the packages its build carries, the packages admitted under Node when the library first opens one of their engines.
-A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing its declaration states in shared names (S-16), and no migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
+A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing and the migration DDL its declaration states in shared names and declared lines (S-16, S-19), and no generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
 The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name, MCP statement tool name and paste URL scheme, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
 
 ### C-107 (normative): A connection of an engine no admitted package serves names why
@@ -1313,7 +1317,7 @@ A part the engine cannot read is answered as unavailable with the engine's sente
 
 ### C-116 (normative): The signed-in browser and the VS Code extension's Add Connection are served each admitted package's engine as declared data
 
-Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model, presentation and its statement language's confirmation part, its declared SQL text apart from its redaction where a register row reviews the grammar it declares (S-8), and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
+Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, migration DDL, monitoring panels, object model, presentation and its statement language's confirmation part, its declared SQL text apart from its redaction where a register row reviews the grammar it declares (S-8), and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
 It never serves a package's name, version, digest or code, a register row, a manifest's `grants` included, a claim request, a redaction, a grammar or SQL text no register row reviews, or a language's MCP or request parts or any agent text but those words.
 Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 

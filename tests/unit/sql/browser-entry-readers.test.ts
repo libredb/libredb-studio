@@ -13,11 +13,10 @@
  * and bridge, which read Studio's own table for its own engines.
  *
  * Every browser writer of a literal, a name or a bind reads the engine's SQL writing from its catalog entry
- * (`sqlWritingOf` in src/lib/db/sql-writing), so a package engine's import, pivot statement, test data and inline edit
- * are written under its declared SQL writing. The by-type SQL writing accessors (src/lib/sql/values.ts,
- * `quoteIdentifier` of src/lib/sql/identifier.ts) keep their legacy callers: the providers, the agent's table profile
- * and composed SQL primitives (LP-07), and the schema diff's migration generator, which imports the by-type quoting
- * under an alias (LP-10).
+ * (`sqlWritingOf` in src/lib/db/sql-writing), so a package engine's import, pivot statement, test data, inline edit and
+ * schema diff migration are written under its declared SQL writing. The by-type SQL writing accessors
+ * (src/lib/sql/values.ts, `quoteIdentifier` of src/lib/sql/identifier.ts) keep their legacy callers: the providers and
+ * the agent's table profile and composed SQL primitives (LP-07).
  *
  * Each module is read as source: its value imports by Bun's transpiler, so a type-only import, which loads nothing, is
  * passed over (tests/helpers/value-import-closure.ts), and its import declarations by the TypeScript parser, by the
@@ -93,6 +92,7 @@ const SQL_WRITERS = [
   "src/components/PivotTable.tsx",
   "src/components/TestDataGenerator.tsx",
   "src/hooks/use-inline-editing.ts",
+  "src/lib/schema-diff/migration-generator.ts",
 ];
 
 /** What of a by-type SQL writing lookup `module` reaches: the values module by value, and each lookup it imports. */
@@ -122,10 +122,8 @@ describe("the browser's readers of statement text", () => {
     for (const writer of SQL_WRITERS) {
       expect([writer, byTypeWritingReads(writer)]).toEqual([writer, []]);
     }
-    // Control: the migration generator imports the by-type quoting under an alias, and the reading finds it (LP-10).
-    expect(byTypeWritingReads("src/lib/schema-diff/migration-generator.ts")).toEqual([
-      "@/lib/sql/identifier :: quoteIdentifier",
-    ]);
+    // Control: the agent's table profile imports the by-type quoting, and the reading finds it (LP-07).
+    expect(byTypeWritingReads("src/lib/agent/table-profile.ts")).toEqual(["@/lib/sql/identifier :: quoteIdentifier"]);
   });
 
   test("statement analysis loads no capability ladder", () => {

@@ -30,7 +30,8 @@
  *   UI modules, the record's own connection tables, the fence aliases the generated alias table maps to it in its
  *   declaration's order, the generated query editor records, its declaration's SQL generator forms as projected into
  *   `BUNDLED_SQL_GENERATORS`, by reference, its declaration's SQL writing as projected into `BUNDLED_SQL_WRITING`,
- *   by reference, its declaration's statement language data as projected,
+ *   by reference, its declaration's migration DDL as projected into `BUNDLED_MIGRATION_DDL`, by reference, its
+ *   declaration's statement language data as projected,
  *   no object model (no bundled declaration states one), its engine facets row's editor binding (`ENGINE_FACETS`),
  *   the query language, query dialect and explain format no generated module holds by engine, and its engine facets
  *   row's monitoring panels, the panels its bridged session reads, both of which the facets census holds equal to its
@@ -68,6 +69,7 @@ import {
 } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
 import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
+import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
@@ -184,6 +186,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
       queryEditor: BUNDLED_QUERY_EDITOR,
       sqlGenerators: BUNDLED_SQL_GENERATORS[id],
       sqlWriting: BUNDLED_SQL_WRITING[id],
+      migrationDdl: BUNDLED_MIGRATION_DDL[id],
       statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
       monitoring: ENGINE_FACETS[id].monitoring,
       objectModel: null,

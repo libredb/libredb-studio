@@ -72,7 +72,7 @@ import {
   type SqlTextEntry,
   type SqlWritingEntry,
 } from "@/lib/db/engine-catalog/projection";
-import { composeMigrationDdl, MIGRATION_DDL_FUNCTIONS, migrationDdlFor } from "@/lib/db/migration-ddl";
+import { composeMigrationDdl, MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";
 import {
   composeSqlEngineGenerators,
   GeneratorRefusedError,
@@ -419,9 +419,8 @@ describe("each projection of the admitted declarations, built with and without a
     expect(Object.hasOwn(removed, FIXTURE.id)).toBe(false);
     expect(Object.keys(removed)).toEqual([...SHIPPED_DATABASE_TYPES]);
     expect(renderMigrationDdl(removed)).toBe(readFileSync(path.join(ROOT, ENGINE_MIGRATION_DDL_MODULE), "utf8"));
-    // Nothing is kept on purpose: the migration DDL composed from the committed module refuses the fixture's id by
-    // name.
-    expect(() => migrationDdlFor(FIXTURE.id)).toThrow(unknownTypeSentence(FIXTURE.id));
+    // Nothing is kept on purpose: the migration DDL composed from the committed module holds no row of the fixture's id.
+    expect(Object.hasOwn(MIGRATION_DDL, FIXTURE.id)).toBe(false);
   });
 
   test("the migration DDL is the same whatever order the declarations are admitted in", () => {

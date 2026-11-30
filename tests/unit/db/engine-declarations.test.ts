@@ -534,7 +534,9 @@ function schemaFunctionPaths(name: string, at = ""): string[] {
   const members = Object.entries(definition?.properties ?? {}).flatMap(([member, schema]) => {
     const path = at === "" ? member : `${at}.${member}`;
     const refs = schemaRefs([schema, ...(schema.oneOf ?? [])]);
-    if (refs.includes("functionName")) return [path];
+    // A member that names a function, alone or as one branch of a slot such as a migration DDL slot's.
+    const slotRefs = refs.flatMap((ref) => schemaRefs((SCHEMA.$defs[ref] as SchemaMember | undefined)?.oneOf ?? []));
+    if (refs.includes("functionName") || slotRefs.includes("functionName")) return [path];
     return refs.flatMap((ref) => schemaFunctionPaths(ref, path));
   });
   // A definition that is itself a union, such as migrationDdl or createTable, states its members in its branches, at
@@ -609,7 +611,7 @@ function sqlWritingBinding(type: DatabaseType, path: string, name: string): unkn
 const MIGRATION_DDL_FUNCTION_PATHS = schemaFunctionPaths("migrationDdl");
 
 /** The slot kind of Studio's migration DDL function table that binds the name a declaration states at each path. */
-const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, keyof MigrationDdlFunctions>> = {
+const MIGRATION_DDL_SLOT_KINDS: Readonly<Record<string, Exclude<keyof MigrationDdlFunctions, "shared">>> = {
   "createTable.primaryKey": "createTablePrimaryKeys",
   "createTable.foreignKey": "createTableForeignKeys",
   "createTable.createTableRefusal": "createTableRefusals",

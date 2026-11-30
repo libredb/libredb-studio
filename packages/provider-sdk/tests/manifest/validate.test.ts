@@ -278,11 +278,36 @@ const WRITTEN_MIGRATION_DDL_MEMBERS = [
   "reasons",
 ] as const;
 
-/** A migration DDL segment that writes table DDL, its wrapper BEGIN; and COMMIT; and its CREATE TABLE written. */
+/**
+ * A migration DDL segment that writes table DDL, its wrapper BEGIN; and COMMIT; and its CREATE TABLE written, every slot
+ * naming Studio's standard shared function.
+ */
 function writtenMigrationDdl(): Json {
   return {
     tableDdl: "written",
     transactionWrapper: { begin: "BEGIN;", commit: "COMMIT;" },
+    createTable: {
+      kind: "written",
+      primaryKey: "createTablePrimaryKeyStandard",
+      foreignKey: "createTableForeignKeyStandard",
+    },
+    columnDef: "columnDefStandard",
+    createIndex: "createIndexStandard",
+    dropIndex: "dropIndexStandard",
+    addForeignKey: "addForeignKeyStandard",
+    dropForeignKey: "dropForeignKeyStandard",
+    addColumn: "addColumnStandard",
+    dropColumn: "dropColumnStandard",
+    modifyColumn: "modifyColumnStandard",
+    dropTable: "dropTableStandard",
+    reasons: [],
+  };
+}
+
+/** A written migration DDL segment as a bundled engine's declaration states it, each function named by its slot. */
+function ownNamedMigrationDdl(): Json {
+  return {
+    ...writtenMigrationDdl(),
     createTable: { kind: "written", primaryKey: "createTablePrimaryKey", foreignKey: "createTableForeignKey" },
     columnDef: "columnDef",
     createIndex: "createIndex",
@@ -293,8 +318,12 @@ function writtenMigrationDdl(): Json {
     dropColumn: "dropColumn",
     modifyColumn: "modifyColumn",
     dropTable: "dropTable",
-    reasons: [],
   };
+}
+
+/** A declined change at a migration DDL slot, the one comment line Studio writes in the statement's place. */
+function declined(line: string): Json {
+  return { decline: line };
 }
 
 /** A migration DDL segment that refuses table DDL, with its one comment line and the reason the line gives. */
@@ -2375,7 +2404,7 @@ describe("schema refusals", () => {
     const createTableRefused = manifest((m) => {
       Object.assign(migrationDdlOf(m), {
         transactionWrapper: null,
-        createTable: { kind: "refused", createTableRefusal: "createTableRefusal" },
+        createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table here.") },
         reasons: [
           "Each table needs a primary key.",
           "An index is written by its own statement.",
@@ -2404,8 +2433,12 @@ describe("schema refusals", () => {
       "-- ",
       "-- ExampleDB.\nDROP TABLE t;",
       "-- ExampleDB.\r",
-      "-- ExampleDB. DROP TABLE t;",
-      "-- ExampleDB. ",
+      "-- ExampleDB.\u2028DROP TABLE t;",
+      "-- ExampleDB.\u2029",
+      "-- ExampleDB.\u0085",
+      "-- ExampleDB.\u000b",
+      "-- ExampleDB. \u202eLBT PORD",
+      "-- ExampleDB. \u2066isolated\u2069",
       `-- ${"a".repeat(1022)}`,
     ]) {
       expect(refusalsFor(refusing(line))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
@@ -2475,6 +2508,7 @@ describe("schema refusals", () => {
       { ...written, refusal: refused.refusal },
       { ...written, dropTable: "Drop_table" },
       { ...written, dropTable: null },
+      { ...written, columnDef: declined("-- ExampleDB: Cannot define a column.") },
       { ...written, tableDdl: "refused" },
       { ...refused, tableDdl: "written" },
       { ...written, tableDdl: "partial" },
@@ -2488,7 +2522,7 @@ describe("schema refusals", () => {
     }
     expect(refusalsFor(segment(written))).toEqual([]);
     expect(refusalsFor(segment(refused))).toEqual([]);
-    expect(refusalsFor(segment({ ...written, dropTable: "dropTable2" }))).toEqual([]);
+    expect(refusalsFor(segment({ ...written, dropTable: declined("-- ExampleDB: Cannot drop a table.") }))).toEqual([]);
   });
 
   test("a create table of no listed kind, or with a member of the other kind, is one no-variant refusal at the segment", () => {
@@ -2505,10 +2539,221 @@ describe("schema refusals", () => {
     ]) {
       expect(refusalsFor(creating(createTable))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
     }
-    expect(refusalsFor(creating({ kind: "refused", createTableRefusal: "createTableRefusal" }))).toEqual([]);
     expect(
-      refusalsFor(creating({ kind: "written", primaryKey: "primaryKey", foreignKey: "createTableForeignKey" })),
+      refusalsFor(creating({ kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table.") })),
     ).toEqual([]);
+    expect(
+      refusalsFor(
+        creating({
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "createTableForeignKeyInside",
+        }),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a migration slot that is a declined change is admitted at every slot but columnDef", () => {
+    const writtenDeclines = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: declined("-- ExampleDB: Cannot declare a primary key."),
+          foreignKey: declined("-- ExampleDB: Cannot declare a foreign key."),
+        },
+        createIndex: declined("-- ExampleDB: Cannot create an index."),
+        dropIndex: declined("-- ExampleDB: Cannot drop an index."),
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key."),
+        addColumn: declined("-- ExampleDB: Cannot add a column."),
+        dropColumn: declined('-- ExampleDB: Cannot drop column "{name}"; {name} stays.'),
+        modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}".'),
+        dropTable: declined("-- ExampleDB: Cannot drop a table."),
+      }),
+    );
+    const refusedDeclines = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: { kind: "refused", createTableRefusal: declined("-- ExampleDB: Cannot create a table.") },
+        createIndex: declined("-- ExampleDB: Cannot create an index."),
+        dropIndex: declined("-- ExampleDB: Cannot drop an index."),
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key."),
+        addColumn: declined("-- ExampleDB: Cannot add a column."),
+        dropColumn: declined("-- ExampleDB: Cannot drop a column."),
+        modifyColumn: declined("-- ExampleDB: Cannot alter a column."),
+        dropTable: declined("-- ExampleDB: Cannot drop a table."),
+      }),
+    );
+    const mixed = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        transactionWrapper: null,
+        createTable: {
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "createTableForeignKeyInside",
+        },
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {column}. Recreate the table."),
+        dropForeignKey: declined("-- ExampleDB: Cannot drop a foreign key directly. Requires table recreation."),
+        modifyColumn: declined('-- ExampleDB: Cannot alter column "{name}". Recreate the table.'),
+        reasons: ["Recreate the table.", "Requires table recreation."],
+      }),
+    );
+    const longest = manifest((m) => (migrationDdlOf(m).dropTable = declined(`-- ${"a".repeat(1021)}`)));
+
+    for (const admitted of [writtenDeclines, refusedDeclines, mixed, longest]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    // The legacy shape, every slot named by its own name, is still a form the schema admits for a declaration.
+    const legacy = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    expect(validator.validateEngine(legacy.engines[0]).admitted).toBe(true);
+  });
+
+  test("a declined change that is not one comment line with braces only in fills is one no-variant refusal at the segment", () => {
+    const declining = (value: unknown) => manifest((m) => (migrationDdlOf(m).dropTable = value));
+    for (const line of [
+      "ExampleDB: Cannot drop a table.",
+      "--ExampleDB: Cannot drop a table.",
+      "-- ",
+      `-- ${"a".repeat(1022)}`,
+      "-- ExampleDB.\nDROP TABLE t;",
+      "-- ExampleDB.\r",
+      "-- ExampleDB.\u2028DROP TABLE t;",
+      "-- ExampleDB.\u2029",
+      "-- ExampleDB.\u0007",
+      "-- ExampleDB.\u0085",
+      "-- ExampleDB. \u202eLBT PORD",
+      "-- ExampleDB. \u200f",
+      "-- ExampleDB { drop",
+      "-- ExampleDB } drop",
+      "-- ExampleDB {}",
+      "-- ExampleDB {Name}",
+      "-- ExampleDB {1name}",
+      "-- ExampleDB {name",
+      `-- ExampleDB {${"a".repeat(33)}}`,
+    ]) {
+      expect([line, refusalsFor(declining(declined(line)))]).toEqual([line, [refusal("no-variant", MIGRATION_DDL)]]);
+    }
+    for (const value of [{}, { decline: "-- ExampleDB.", note: "n" }, { line: "-- ExampleDB." }, { decline: null }]) {
+      expect(refusalsFor(declining(value))).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    }
+    // columnDef writes a fragment of the column list, never a line of its own, so it takes no declined change.
+    expect(
+      refusalsFor(manifest((m) => (migrationDdlOf(m).columnDef = declined("-- ExampleDB: Cannot define a column.")))),
+    ).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    expect(refusalsFor(declining(declined(`-- ExampleDB {${"a".repeat(32)}}`)))).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropTable`),
+    ]);
+  });
+
+  test("a migration slot names a shared form or states a decline, and any other name is refused at its slot", () => {
+    const naming = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: "createTablePrimaryKeyStandard",
+          foreignKey: "addForeignKeyStandard",
+        },
+        columnDef: "columnDef",
+        addColumn: `acme${randomUUID().replaceAll("-", "")}`,
+        dropTable: "toString",
+      }),
+    );
+    expect(refusalsFor(naming)).toEqual([
+      refusal("value-not-allowed", `${MIGRATION_DDL}/addColumn`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/columnDef`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/foreignKey`),
+      refusal("value-not-allowed", `${MIGRATION_DDL}/dropTable`),
+    ]);
+    // A refused CREATE TABLE lists no shared function, so its slot admits only a declined change.
+    const refusalNamed = manifest(
+      (m) => (migrationDdlOf(m).createTable = { kind: "refused", createTableRefusal: "createTableRefusal" }),
+    );
+    expect(refusalsFor(refusalNamed)).toEqual([
+      refusal("value-not-allowed", `${MIGRATION_DDL}/createTable/createTableRefusal`),
+    ]);
+    // Every slot named by its own name: one refusal per slot.
+    const ownNamed = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    expect(refusalsFor(ownNamed)).toEqual(
+      [
+        "addColumn",
+        "addForeignKey",
+        "columnDef",
+        "createIndex",
+        "createTable/foreignKey",
+        "createTable/primaryKey",
+        "dropColumn",
+        "dropForeignKey",
+        "dropIndex",
+        "dropTable",
+        "modifyColumn",
+      ].map((slot) => refusal("value-not-allowed", `${MIGRATION_DDL}/${slot}`)),
+    );
+    expect(refusalsFor(manifest())).toEqual([]);
+  });
+
+  test("a declared engine may name its own migration function, which only a package's manifest is refused", () => {
+    const ownNamed = manifest((m) => (m.engines[0].migrationDdl = ownNamedMigrationDdl()));
+    const refusalNamed = manifest(
+      (m) => (migrationDdlOf(m).createTable = { kind: "refused", createTableRefusal: "createTableRefusal" }),
+    );
+    expect(validator.validateEngine(ownNamed.engines[0]).admitted).toBe(true);
+    expect(validator.validateEngine(refusalNamed.engines[0]).admitted).toBe(true);
+    expect(refusalsFor(ownNamed)).not.toEqual([]);
+    expect(refusalsFor(refusalNamed)).not.toEqual([]);
+  });
+
+  test("a declined change naming a fill its slot does not take is refused at the slot", () => {
+    const filling = manifest((m) =>
+      Object.assign(migrationDdlOf(m), {
+        createTable: {
+          kind: "written",
+          primaryKey: declined("-- ExampleDB: Cannot declare a key on {column}."),
+          foreignKey: "createTableForeignKeyStandard",
+        },
+        addForeignKey: declined("-- ExampleDB: Cannot add a foreign key on {name}."),
+        dropColumn: declined("-- ExampleDB: Cannot drop {column}, {name} stays."),
+        modifyColumn: declined("-- ExampleDB: Cannot alter {name}; {name} stays."),
+      }),
+    );
+    expect(refusalsFor(filling)).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/addForeignKey`),
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/createTable/primaryKey`),
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/dropColumn`),
+    ]);
+    expect(validator.validateEngine(filling.engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("migration-decline-fill-unknown", "/migrationDdl/addForeignKey"),
+        refusal("migration-decline-fill-unknown", "/migrationDdl/createTable/primaryKey"),
+        refusal("migration-decline-fill-unknown", "/migrationDdl/dropColumn"),
+      ],
+    });
+    const refusedCreate = manifest(
+      (m) =>
+        (migrationDdlOf(m).createTable = {
+          kind: "refused",
+          createTableRefusal: declined("-- ExampleDB: Cannot create {name}."),
+        }),
+    );
+    expect(refusalsFor(refusedCreate)).toEqual([
+      refusal("migration-decline-fill-unknown", `${MIGRATION_DDL}/createTable/createTableRefusal`),
+    ]);
+  });
+
+  test("a written migration DDL beside no SQL writing is refused at the segment", () => {
+    const written = manifest((m) => (m.engines[0].sqlWriting = null));
+    const refused = manifest((m) => {
+      m.engines[0].sqlWriting = null;
+      m.engines[0].migrationDdl = refusedMigrationDdl();
+    });
+    expect(refusalsFor(written)).toEqual([refusal("migration-ddl-without-sql-writing", MIGRATION_DDL)]);
+    expect(validator.validateEngine(written.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("migration-ddl-without-sql-writing", "/migrationDdl")],
+    });
+    expect(refusalsFor(refused)).toEqual([]);
+    expect(validator.validateEngine(refused.engines[0]).admitted).toBe(true);
   });
 
   test("a DDL type or a bare spelling that is more than one type at the top level is refused as pattern-mismatch", () => {
@@ -2577,8 +2822,9 @@ describe("schema refusals", () => {
 
     expect(refusalsFor(all)).toEqual([]);
     expect(validator.validateEngine(all.engines[0]).admitted).toBe(true);
-    for (const member of members) {
-      const alone = stating([member]);
+    // A written migration DDL quotes its names with the engine's SQL writing, so SQL writing goes null with it.
+    for (const nullMembers of [["sqlText"], ["migrationDdl"], ["sqlWriting", "migrationDdl"]]) {
+      const alone = stating(nullMembers);
       expect(refusalsFor(alone)).toEqual([]);
       expect(validator.validateEngine(alone.engines[0]).admitted).toBe(true);
     }

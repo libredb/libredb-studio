@@ -33,7 +33,6 @@ import { logger } from "@/lib/logger";
 import { useAllConnections } from "@/hooks/use-all-connections";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
-import { MIGRATION_DDL_NOT_HELD_REFUSAL, migrationDdlHeld } from "@/lib/db/migration-ddl";
 import type { SchemaDiff as SchemaDiffType, TableDiff } from "@/lib/schema-diff/types";
 import { SnapshotTimeline } from "@/components/SnapshotTimeline";
 import { UnavailableTypeMarker } from "@/components/connection-type-label";
@@ -900,11 +899,9 @@ export function SchemaDiff({ schema, connection }: SchemaDiffProps) {
     if (!diff || !diff.hasChanges) return "";
     // An empty type counted as no connection before; the no-connection dialect is NO_CONNECTION_MIGRATION_DDL's.
     const type = connection?.type || undefined;
-    if (type === undefined) return generateMigrationSQL(diff, undefined);
-    // A provider package's engine has no migration DDL row (C-106): its migration is refused by name, never generated.
-    return migrationDdlHeld(servedEngine(engineCatalog, type).id)
-      ? generateMigrationSQL(diff, type)
-      : MIGRATION_DDL_NOT_HELD_REFUSAL;
+    // Every engine, bundled or a provider package's, is written from its served entry (docs/providers/CONTRACT.md,
+    // S-19); a type no served engine names is refused by `servedEngine`.
+    return generateMigrationSQL(diff, type === undefined ? undefined : servedEngine(engineCatalog, type));
   }, [diff, connection, engineCatalog]);
 
   // Get all connections for cross-connection comparison

@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "9c1de64cce50a6e285db5b2878554ad933c0eb0b4ca056c9880086499cdffb41";
+export const MANIFEST_SCHEMA_SHA256 = "228521bcf5922df9b14239154a76a5916223acef32053ce4c603ad74c922eb05";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -335,7 +335,7 @@ export interface Connection {
   readonly connectBudgetMs: ConnectBudget;
 }
 
-/** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting the name of one of Studio's shared SQL writing functions: a lower-case letter, then up to 63 letters or digits. */
+/** The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits. */
 export type FunctionName = string;
 
 /** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, then pass check. A rule states at least one of them. */
@@ -1514,7 +1514,7 @@ export type CreateTableKey = {
 /** Whole SQL comment lines, each -- and a space, then text with no line break, then a line feed, up to 1024 characters in all, so the text written above a statement never becomes one. */
 export type CommentLines = string;
 
-/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each function named by the slot it fills. */
+/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
 /** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement, no transaction wrapper, and the reasons the line gives. */
@@ -1526,20 +1526,20 @@ export interface MigrationDdlRefused {
   readonly reasons: DdlReasons;
 }
 
-/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and the pure function that writes each statement from names the migration has already quoted. columnDef: one column's definition. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
+/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, always a function. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
 export interface MigrationDdlWritten {
   readonly tableDdl: "written";
   readonly transactionWrapper: TransactionWrapper;
   readonly createTable: CreateTable;
   readonly columnDef: FunctionName;
-  readonly createIndex: FunctionName;
-  readonly dropIndex: FunctionName;
-  readonly addForeignKey: FunctionName;
-  readonly dropForeignKey: FunctionName;
-  readonly addColumn: FunctionName;
-  readonly dropColumn: FunctionName;
-  readonly modifyColumn: FunctionName;
-  readonly dropTable: FunctionName;
+  readonly createIndex: MigrationSlot;
+  readonly dropIndex: MigrationSlot;
+  readonly addForeignKey: MigrationSlot;
+  readonly dropForeignKey: MigrationSlot;
+  readonly addColumn: MigrationSlot;
+  readonly dropColumn: MigrationSlot;
+  readonly modifyColumn: MigrationSlot;
+  readonly dropTable: MigrationSlot;
   readonly reasons: DdlReasons;
 }
 
@@ -1552,24 +1552,35 @@ export type TransactionWrapper = {
 /** One statement of a transaction wrapper, up to 64 characters: words of letters separated by one space, ending in its one semicolon, so it is one statement on its line and never a second. */
 export type WrapperStatement = string;
 
-/** How the migration writes a CREATE TABLE for the engine: written, with the pure functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or refused, with the pure function that writes the line in its place for the quoted table. */
+/** How the migration writes a CREATE TABLE for the engine: written, with the functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or the declined change written after the statement in their place, or refused, with the declined change written in place of the statement. */
 export type CreateTable = CreateTableRefused | CreateTableWritten;
 
-/** A CREATE TABLE the engine refuses: createTableRefusal names the pure function that writes the line in its place for the quoted table. */
+/** A CREATE TABLE the engine refuses: createTableRefusal is the declined change whose line stands in its place, or in a bundled engine's declaration the name of the function that writes that line for the quoted table. */
 export interface CreateTableRefused {
   readonly kind: "refused";
-  readonly createTableRefusal: FunctionName;
+  readonly createTableRefusal: MigrationSlot;
 }
 
-/** A CREATE TABLE the engine writes: primaryKey names the pure function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table. */
+/** A CREATE TABLE the engine writes: primaryKey names the function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table, or either states the declined change written after the statement in its place. */
 export interface CreateTableWritten {
   readonly kind: "written";
-  readonly primaryKey: FunctionName;
-  readonly foreignKey: FunctionName;
+  readonly primaryKey: MigrationSlot;
+  readonly foreignKey: MigrationSlot;
 }
 
-/** The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no line break, up to 1024 characters, so it is never a statement. */
+/** The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C), up to 1024 characters, so it is never a statement. */
 export type MigrationRefusal = string;
+
+/** One slot of a migration DDL: the name of one of Studio's shared migration DDL functions for the slot, or in a bundled engine's declaration of a function Studio holds for that engine, or a declined change. */
+export type MigrationSlot = FunctionName | MigrationDecline;
+
+/** A change the engine declines: decline, the one comment line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's MIGRATION_DECLINE_FILLS names for its slot with every line break made a space. */
+export interface MigrationDecline {
+  readonly decline: MigrationDeclineLine;
+}
+
+/** A declined change's line: one SQL comment line, -- and a space, then text up to 1024 characters in all, a brace only in a fill {name}, a lower-case letter then up to 31 lower-case letters or digits, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). */
+export type MigrationDeclineLine = string;
 
 /** Every refusal sentence the engine's migration DDL can print, each once, in the row's order; an empty list where it prints none. */
 export type DdlReasons = readonly DdlReason[];

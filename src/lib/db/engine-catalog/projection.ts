@@ -86,12 +86,12 @@
  * The client facts answer, per engine, what the browser reads of it (`ClientFactsEntry`): its display name and
  * location, its connection form and the connection tables a browser reads, its connection string, its editor facts,
  * the query dialect row, tab type editor and editor language its tabs open with, its explain format, its SQL generator
- * forms and SQL writing as its declaration states them, its statement language data's name and confirmation part only,
- * its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
+ * forms, SQL writing and migration DDL as its declaration states them, its statement language data's name and
+ * confirmation part only, its monitoring panels, and its object model or null. `clientFactsOf` composes one entry from a `ClientFactsSource`, the one composer
  * of a legacy engine's record's client facts (src/lib/provider-host/legacy-adapter/records.ts, from the generated
  * modules and its engine facets row) and of a package engine's (`composeServerCatalog` in ../server-catalog-compose,
  * through `projectClientFacts`), refusing by name a dialect, tab type or editor language its keyed records lack. No
- * grant, claim request, grammar, SQL text, migration DDL or language agent part is read into it.
+ * grant, claim request, grammar, SQL text or language agent part is read into it.
  *
  * Every member a projection reads is one a declaration authors (scripts/generate-engine-catalog.ts,
  * `AUTHORED_MEMBERS`), so none reads anything the declaration generator writes but `agent.overlay`, which it writes
@@ -881,6 +881,7 @@ export interface ClientFactsSource {
   readonly queryEditor: QueryEditorFacts;
   readonly sqlGenerators: SqlGeneratorsEntry;
   readonly sqlWriting: SqlWritingEntry | null;
+  readonly migrationDdl: MigrationDdlEntry | null;
   readonly statementLanguageData: StatementLanguageEntry;
   /** The monitoring panels the engine offers, each stated as offered or not. */
   readonly monitoring: MonitoringPanels;
@@ -911,12 +912,16 @@ export interface LanguageConfirmationEntry {
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
  *   (docs/providers/CONTRACT.md, clause S-16);
+ * - `migrationDdl`: the migration DDL its declaration states, each function as its name and each declined change as
+ *   its line, null where it states none. The schema diff composes its row once per entry (`migrationDdlOf`,
+ *   src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared functions, which the manifest
+ *   validator holds it to (docs/providers/CONTRACT.md, clause S-19);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
  * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's
  *   engine facets row, a package's declared `facets.monitoring`);
  * - `objectModel`: the object model its declaration states, or null.
- * It holds no claim request, no grant, no grammar, no SQL text or migration DDL, and no function.
+ * It holds no claim request, no grant, no grammar, no SQL text, and no function.
  */
 export interface ClientFactsEntry {
   readonly displayName: string;
@@ -943,6 +948,7 @@ export interface ClientFactsEntry {
   };
   readonly sqlGenerators: SqlGeneratorsEntry;
   readonly sqlWriting: SqlWritingEntry | null;
+  readonly migrationDdl: MigrationDdlEntry | null;
   readonly languageConfirmation: LanguageConfirmationEntry | null;
   readonly monitoring: MonitoringPanels;
   readonly objectModel: ObjectModel | null;
@@ -1018,6 +1024,7 @@ export function clientFactsOf(source: ClientFactsSource): ClientFactsEntry {
     }),
     sqlGenerators: source.sqlGenerators,
     sqlWriting: source.sqlWriting,
+    migrationDdl: source.migrationDdl,
     languageConfirmation:
       statementLanguageData === null
         ? null
@@ -1043,7 +1050,7 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
   const queryEditor = projectQueryEditorFacts(ordered);
   const languageData = projectStatementLanguageData(ordered);
   const sqlGenerators = projectSqlGenerators(ordered);
-  return recordOf(ordered, ({ id, editor, sqlWriting, objects, facets }) =>
+  return recordOf(ordered, ({ id, editor, sqlWriting, migrationDdl, objects, facets }) =>
     clientFactsOf({
       id,
       catalog: catalog[id],
@@ -1065,6 +1072,7 @@ export function projectClientFacts(declarations: readonly ClientDeclaration[]): 
       queryEditor,
       sqlGenerators: sqlGenerators[id],
       sqlWriting: sqlWriting === null ? null : frozenCopy<SqlWritingEntry>(sqlWriting),
+      migrationDdl: migrationDdl === null ? null : frozenCopy<MigrationDdlEntry>(migrationDdl),
       statementLanguageData: languageData[id],
       monitoring: facets.monitoring,
       objectModel: objects === undefined ? null : frozenCopy(objects),

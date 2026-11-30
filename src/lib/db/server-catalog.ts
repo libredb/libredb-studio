@@ -69,7 +69,7 @@
  *   row's list and a package engine's declared one, which the maintenance routes read before any open;
  * - `client`: the engine's client facts, what the browser reads of it, every member declared data
  *   (`ClientFactsEntry` in ./engine-catalog/projection): its display name, location, connection form, connection
- *   tables, connection string, editor facts, explain format, its SQL generator forms, its SQL writing, its statement language's
+ *   tables, connection string, editor facts, explain format, its SQL generator forms, its SQL writing, its migration DDL, its statement language's
  *   confirmation part, its monitoring panels and its object model, composed by one composer (`clientFactsOf`) for a
  *   legacy engine from Studio's generated modules and its engine facets row and for a package engine from its
  *   declaration (`projectClientFacts`). It holds no grant, claim request, grammar, SQL text or language agent part;
@@ -363,9 +363,9 @@ export interface EngineOffers {
 
 /**
  * Studio's record of one engine the server serves, legacy or package alike; see the module's docblock for each
- * member. It holds the connection form, the connection string, the SQL generator forms and the SQL writing's names only
- * as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, the declared SQL text only as
- * `sqlText` states, and no migration DDL.
+ * member. It holds the connection form, the connection string, the SQL generator forms, the SQL writing's names and the
+ * migration DDL only as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, the
+ * declared SQL text only as `sqlText` states, and no composed migration DDL row, which only the browser composes.
  */
 export interface EngineRecord {
   readonly id: EngineId;

@@ -225,8 +225,8 @@ export const REGISTRIES: readonly Listed[] = [
     reason: DEFAULT_ENGINE,
   },
   {
-    path: "src/lib/db/migration-ddl/index.ts",
-    declaration: "migrationDialectHeader",
+    path: "src/lib/schema-diff/migration-generator.ts",
+    declaration: "generateMigrationSQL",
     count: 1,
     reason: DEFAULT_ENGINE,
   },

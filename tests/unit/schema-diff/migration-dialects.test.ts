@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { generateMigrationSQL } from "@/lib/schema-diff/migration-generator";
+import { generateMigrationSQL } from "../../helpers/bundled-migration";
 import type { SchemaDiff, TableDiff } from "@/lib/schema-diff/types";
 import type { DatabaseType } from "@/lib/types";
 import { censusOf } from "../../helpers/engine-census";

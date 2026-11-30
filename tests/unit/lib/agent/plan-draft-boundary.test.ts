@@ -199,11 +199,12 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     expect(outside).toEqual([]);
     expect(valueSpecifiers(fs.readFileSync(path.join(ROOT, "src/lib/db/canonical-json.ts"), "utf8"))).toEqual([]);
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
-    // The entry re-exports the shared SQL writing vocabulary and the functions it names beside the grammar facts, a
-    // module that imports nothing.
+    // The entry re-exports the shared SQL writing vocabulary and the functions it names, and the shared migration DDL
+    // vocabulary, beside the grammar facts, each a module that imports nothing.
     expect(sdkFiles.sort()).toEqual([
       `${SDK_SQL_SOURCE}grammar.ts`,
       `${SDK_SQL_SOURCE}index.ts`,
+      `${SDK_SQL_SOURCE}migration-ddl.ts`,
       `${SDK_SQL_SOURCE}sql-writing.ts`,
     ]);
     for (const file of sdkFiles) {

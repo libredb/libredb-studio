@@ -2050,6 +2050,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a create table of no listed kind, or with a member of the other kind, is one no-variant refusal at the segment",
         "an engine declaration's migration DDL is refused at its own pointer under validateEngine",
         "an engine declaration may state sqlText, sqlWriting and migrationDdl as null",
+        "a migration slot that is a declined change is admitted at every slot but columnDef",
+        "a written migration DDL beside no SQL writing is refused at the segment",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "migrationDdl states the row's table DDL, its refusal line, its transaction wrapper and its reasons in order",
@@ -2062,7 +2064,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/migration-ddl/golden.test.ts": ["migration DDL golden files"],
     },
-    schema: ["/$defs/migrationDdl", "/$defs/migrationDdlRefused", "/$defs/migrationDdlWritten", "/$defs/createTable"],
+    schema: [
+      "/$defs/migrationDdl",
+      "/$defs/migrationDdlRefused",
+      "/$defs/migrationDdlWritten",
+      "/$defs/createTable",
+      "/$defs/migrationSlot",
+    ],
   },
   "S-18": {
     tests: {
@@ -2070,10 +2078,45 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a migration DDL refusal that is not one comment line is one no-variant refusal at the segment",
         "a migration DDL reason that is not one line, or is listed twice, is one no-variant refusal at the segment",
         "a transaction wrapper statement that is not words ending in one semicolon is one no-variant refusal at the segment",
+        "a declined change that is not one comment line with braces only in fills is one no-variant refusal at the segment",
       ],
       "tests/unit/db/migration-ddl/golden.test.ts": ["migration DDL golden files"],
     },
-    schema: ["/$defs/migrationRefusal", "/$defs/wrapperStatement", "/$defs/transactionWrapper", "/$defs/ddlReason"],
+    schema: [
+      "/$defs/migrationRefusal",
+      "/$defs/wrapperStatement",
+      "/$defs/transactionWrapper",
+      "/$defs/ddlReason",
+      "/$defs/migrationDeclineLine",
+    ],
+  },
+  "S-19": {
+    tests: {
+      "packages/provider-sdk/tests/sql/migration-ddl.test.ts": [
+        "SHARED_MIGRATION_DDL_FUNCTIONS lists every function slot of migrationDdl, each name once in the functionName form and none a slot's own name",
+        "MIGRATION_DECLINE_FILLS lists every slot of migrationDdl but columnDef, and each fill once in the slot form",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a migration slot names a shared form or states a decline, and any other name is refused at its slot",
+        "a declared engine may name its own migration function, which only a package's manifest is refused",
+        "a declined change naming a fill its slot does not take is refused at the slot",
+      ],
+      "tests/unit/db/migration-ddl/compose.test.ts": [
+        "a shared function is bound by its vocabulary name, never by an engine",
+        "a declined change writes its line in the statement's place, after the statement at a CREATE TABLE key and as the one line of a column change",
+        "a fill is replaced once with its line breaks made spaces, whatever the name holds",
+        "a name that is neither shared at its slot nor the engine's own is refused by name",
+      ],
+      "tests/unit/db/migration-ddl/from-entry.test.ts": [
+        "a package engine's migration DDL in shared names and declined changes is composed from its entry",
+      ],
+      "tests/unit/schema-diff/migration-generator.test.ts": [
+        "a package engine naming every standard function writes the standard migration under its own id",
+        "a package engine's declared key inside CREATE TABLE and declined changes are written where its statements would stand",
+      ],
+      "tests/components/SchemaDiff.test.tsx": ["a package engine's migration is generated from its served entry"],
+    },
+    schema: ["/$defs/migrationDecline"],
   },
   "S-20": {
     tests: {
@@ -3570,8 +3613,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-99": {
     tests: {
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted",
+        "a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted",
         "a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot",
+        "a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot",
         "admission reads no table of Studio's keyed by engine id",
       ],
     },
@@ -3686,6 +3730,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "vscode-extension/test/integration/planted-package.test.ts": [
         "a planted package in the backend's bundled directory is admitted, listed, opened and queried",
       ],
+      "tests/components/SchemaDiff.test.tsx": ["a package engine's migration is generated from its served entry"],
       "tests/unit/lib/query-generators-from-entry.test.ts": ["an entry with no generator offers none, by name"],
       "tests/unit/lib/export/result-export.test.ts": [
         "an engine whose entry states no SQL writing writes every format but SQL, and refuses the SQL forms by name",
@@ -3705,7 +3750,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a refused package's engine is unavailable naming every code that refused it, and a bundled id stays bundled",
         "a type a client sends that is an Object.prototype key is unknown, never an inherited member",
         "the catalog composes once: a second install is refused by name, and nothing installed answers the bundled catalog",
-        "the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar, migration DDL or generator row, and its connection form and connection string only as its declared client facts",
+        "the composed catalog holds no engine knowledge the declaration did not state: only its SQL writing in shared names, no grammar or generator row, and its connection form, connection string and migration DDL only as its declared client facts",
         "a package naming shared blocks gets their composed SQL writing",
         "composing a set that still conflicts, or an engine both served and unavailable, is a host defect",
         "a field rule naming a check refuses a value with core's sentence naming the field, and passes an empty field",
@@ -4383,6 +4428,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/client-engine-facts.test.ts": [
         "every legacy record's client facts equal the projection of its committed declaration",
+        "each engine's client facts hold its declared migration DDL, a function as its name and a declined change as its line",
         "a package record's client facts are its declaration's projection",
         "the client facts hold no grammar, no claim request and no language part but the confirmation part",
         "an engine's served monitoring panels are the panels its session reads: a legacy engine's facets row, a package's declared panels",

@@ -1271,8 +1271,16 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     try {
       const { directory } = scratch;
       const text = plantedDeclarationText("acmedecl");
-      const stating = (nullMembers: readonly string[]) => {
+      const stating = (nullMembers: readonly string[], refusedMigration = false) => {
         const declaration = JSON.parse(text);
+        if (refusedMigration) {
+          declaration.migrationDdl = {
+            tableDdl: "refused",
+            refusal: "-- Acme: Cannot generate table DDL.",
+            transactionWrapper: null,
+            reasons: [],
+          };
+        }
         for (const member of nullMembers) declaration[member] = null;
         writeFileSync(path.join(directory, "acmedecl.json"), JSON.stringify(declaration));
       };
@@ -1280,7 +1288,8 @@ describe("the engine catalog, projected from the admitted declarations", () => {
         `acmedecl.json, the declaration of the bundled engine "acmedecl", states ${member} as null: a bundled engine states every SQL-family member until it moves into its package, since Studio's generated SQL text, SQL writing and migration DDL modules hold a row for each`;
 
       for (const member of ["sqlText", "sqlWriting", "migrationDdl"]) {
-        stating([member]);
+        // A written migration DDL stands only beside an SQL writing, so SQL writing is stated null beside a refused one.
+        stating([member], member === "sqlWriting");
         expect(() => authoredDeclarations(directory)).toThrow(refusal(member));
         expect(() => admittedDeclarations(directory)).toThrow(refusal(member));
       }
