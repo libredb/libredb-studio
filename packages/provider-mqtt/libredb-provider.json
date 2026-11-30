@@ -786,6 +786,52 @@
           "decidesAlone": "The provider has no console and no code that can write to a broker (#1635).",
           "languageSha256": "MQTT: the provider's structural closed table: one read of a closed table of two, the window read, one subscription to the whole filter # for one window, and the topic read, one subscription to the one topic the request names in full, each a fresh session written by an encoder of five packets (CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT) with no function that writes a PUBLISH and a CONNECT with no Will parameter, every outbound byte re-checked by the valve, so no PUBLISH, Will, shared or exclusive subscription, wildcard below the root or filter of the model's own can be sent. Topic names, payloads, user properties, correlation data, response topics and content types are withheld: every answer is projected to counts and flags (agent-read.ts), with the window it listened for, its stop reason and that a topic not seen may still exist; a time budget that cannot hold a whole window is refused before anything is sent, and a result past the byte budget is refused, never truncated."
         }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Topic",
+          "entityNamePlural": "Topics",
+          "rowName": "Message",
+          "rowNamePlural": "Messages",
+          "selectAction": "Read",
+          "generateAction": "Not available",
+          "analyzeAction": "Not available",
+          "vacuumAction": "Not available",
+          "searchPlaceholder": "Filter topics",
+          "analyzeGlobalLabel": "Not available",
+          "analyzeGlobalTitle": "MQTT publishes no statistics to collect",
+          "analyzeGlobalDesc": "A broker keeps no catalog and no statistics a client can read. What this connection knows is what a subscription delivered, and nothing more.",
+          "vacuumGlobalLabel": "Not available",
+          "vacuumGlobalTitle": "This connection writes nothing",
+          "vacuumGlobalDesc": "Maintenance would be a write, and this provider has no code that can write to a broker: its encoder produces CONNECT, SUBSCRIBE, UNSUBSCRIBE, PINGREQ and DISCONNECT, and nothing else."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "circle": {
+                "cx": 6,
+                "cy": 18,
+                "r": 1.5
+              }
+            },
+            {
+              "path": {
+                "d": "M6 13.5a4.5 4.5 0 0 1 4.5 4.5"
+              }
+            },
+            {
+              "path": {
+                "d": "M6 9a9 9 0 0 1 9 9"
+              }
+            },
+            {
+              "path": {
+                "d": "M6 4.5A13.5 13.5 0 0 1 19.5 18"
+              }
+            }
+          ]
+        },
+        "color": "hue-pink-alt"
       }
     }
   ],
