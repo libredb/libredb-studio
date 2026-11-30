@@ -224,7 +224,11 @@ export type ConnectionFieldValues = { readonly [Field in FieldName]?: Connection
 export interface OpenPolicy {
   /** Open the session under an execution profile's read-only boundary. */
   readonly readOnly: boolean;
-  /** Whether the session will be sent statements under that boundary, so a provider that proves it at open does. */
+  /**
+   * Whether the session will be sent the statements a model or a caller wrote under that boundary, so a provider that
+   * proves it at open does. A session opened with `readOnly` and not this is sent no statement but one the engine's own
+   * SQL dialect composed (clause M-69).
+   */
   readonly sendsStatements: boolean;
   /** Whether a statement may reach files and the network beyond the database's own. */
   readonly allowExternalFileAccess: boolean;

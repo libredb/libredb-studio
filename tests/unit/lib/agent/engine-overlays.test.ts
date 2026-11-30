@@ -372,9 +372,14 @@ describe("engineServerDialect", () => {
     };
 
     await withCatalog(composeServerCatalog([rowed, bare], [], register), () => {
-      // Studio holds no code overlay of a package's engine: its facet is its family's own, its dialect none.
+      // Studio holds no code overlay of a package's engine: its facet is its family's own, its dialect the one composed
+      // from its record where its row grants the SQL language (clause M-67), and none otherwise.
       expect(engineServerOverlay("acmerowed")).toEqual({});
-      expect(engineServerDialect("acmerowed")).toEqual(engineServerDialect("spark"));
+      expect(engineServerDialect("acmerowed").planEstimate).toEqual(
+        rowed.manifest.engines[0]?.agent.overlay?.dialect?.planEstimate ?? "unsupported",
+      );
+      expect(engineServerDialect("acmerowed").catalogRead).not.toBe("unsupported");
+      expect(engineServerDialect("acmebare")).toEqual(engineServerDialect("spark"));
       expect(runServerPack(undefined, "acmerowed")).toBe(sql.server);
       expect(runServerPack(undefined, "acmebare")).toBe(sql.server);
       // A legacy engine still reads its own overlay with a catalog installed.

@@ -42,7 +42,7 @@ import {
   type AgentEstimatingExplain,
 } from "./composed-sql-primitives";
 import { engineServerDialect, everyEngineServerDialect } from "./languages/engines/server";
-import type { DatabaseType } from "@/lib/types";
+import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
 
 /**
  * The statement that answers "does this database hold any statistics at all?", or
@@ -94,7 +94,7 @@ export function composeStatisticsAvailabilityProbe(dialect: string): string | nu
  * `query-optimization` and `database-assessment` workflows on it and no run could
  * complete one.
  */
-export function composeCatalogRead(dialect: DatabaseType, selector: AgentCatalogSelector): string {
+export function composeCatalogRead(dialect: string, selector: AgentCatalogSelector): string {
   const catalogRead = engineServerDialect(dialect).catalogRead;
   if (catalogRead === "unsupported") {
     throw new AgentComposedSqlError(
@@ -119,7 +119,7 @@ export function composeCatalogRead(dialect: DatabaseType, selector: AgentCatalog
  * engine that declares it `"unsupported"` is one whose estimating plan nobody has verified,
  * and it is refused rather than guessed at.
  */
-export function composeEstimatingExplain(dialect: DatabaseType, sql: string): AgentEstimatingExplain {
+export function composeEstimatingExplain(dialect: string, sql: string): AgentEstimatingExplain {
   const statement = typeof sql === "string" ? sql.trim() : "";
   if (statement.length === 0) {
     throw new AgentComposedSqlError("there is no statement to explain", "INVALID_STATEMENT");
@@ -141,12 +141,12 @@ export function composeEstimatingExplain(dialect: DatabaseType, sql: string): Ag
  * Whether this dialect has a verified catalog composition for every kind. The manifest's `sql-catalog` mirror is
  * pinned to it, and its `sql-composers` mirror to it together with `composesEstimatingExplainFor`.
  */
-export function composesCatalogFor(dialect: DatabaseType): boolean {
+export function composesCatalogFor(dialect: string): boolean {
   return engineServerDialect(dialect).catalogRead !== "unsupported";
 }
 
 /** Whether this dialect has a verified estimating plan, as a prefix or as a session mode. */
-export function composesEstimatingExplainFor(dialect: DatabaseType): boolean {
+export function composesEstimatingExplainFor(dialect: string): boolean {
   return engineServerDialect(dialect).planEstimate !== "unsupported";
 }
 
@@ -190,17 +190,21 @@ function tokenPattern(token: string, next: string | undefined): string {
   return `${escaped}${isWord(token) && (next === undefined || isWord(next)) ? "\\s+" : "\\s*"}`;
 }
 
-let restatedPrefix: RegExp | undefined;
+/** The strip of each installed catalog, by the catalog's served engines it was built from. */
+const RESTATED_PREFIXES = new WeakMap<ReadonlyMap<string, EngineRecord>, RegExp>();
 
 /**
- * The strip, built once from every engine's declared estimating prefix (`planEstimate.prefix` in
- * `languages/sql/engines/<id>.ts`), so the composer keeps no prefix of its own. Anchored and case-insensitive. Each
- * prefix's first word may stand alone, and the rest of it is an optional tail, because a model that repeats a full
- * prefix is the most common shape of the mistake. A tail is stripped on every engine, not only on the one that
- * declares it: a model that wrote another engine's prefix asked for the same thing.
+ * The strip, built once per installed catalog from every engine's declared estimating prefix (`planEstimate.prefix` in
+ * `languages/sql/engines/<id>.ts`, and a provider package engine's dialect as its record composes it), so the composer
+ * keeps no prefix of its own. Anchored and case-insensitive. Each prefix's first word may stand alone, and the rest of
+ * it is an optional tail, because a model that repeats a full prefix is the most common shape of the mistake. A tail is
+ * stripped on every engine, not only on the one that declares it: a model that wrote another engine's prefix asked for
+ * the same thing.
  */
 function restatedEstimatingPrefix(): RegExp {
-  if (restatedPrefix !== undefined) return restatedPrefix;
+  const served = servedEngines();
+  const built = RESTATED_PREFIXES.get(served);
+  if (built !== undefined) return built;
   const tails = new Map<string, Set<string>>();
   for (const dialect of everyEngineServerDialect()) {
     const estimate = dialect.planEstimate;
@@ -214,6 +218,7 @@ function restatedEstimatingPrefix(): RegExp {
     const tail = keywordTails.size === 0 ? "" : `(?:${[...keywordTails].join("|")})?`;
     return `${tokenPattern(keyword, undefined)}${tail}`;
   });
-  restatedPrefix = new RegExp(`^(?:${forms.join("|")})(?!ANALYZE\\b)`, "i");
-  return restatedPrefix;
+  const strip = new RegExp(`^(?:${forms.join("|")})(?!ANALYZE\\b)`, "i");
+  RESTATED_PREFIXES.set(served, strip);
+  return strip;
 }

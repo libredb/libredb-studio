@@ -1903,8 +1903,8 @@ export async function getOrCreateReadOnlyStatementSession(
  * C-66 and C-109), the cache's entry: the session agent mode's grounding walk and curated readings and MCP's
  * `inspect_schema` read a package engine on without sending a statement (`readOnlyMetadataSession` in
  * src/lib/api/editor-provider.ts, the one caller). It is opened through the package's own `open` as the editor's
- * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that sends no
- * statement, `readOnly` without `sendsStatements` (`packageOpenContext` in src/lib/provider-host/open-context.ts), so
+ * session is (`openPackageEntry`), with the editor's checks and key, under the read-only policy that does not send the
+ * model's statements, `readOnly` without `sendsStatements` (`packageOpenContext` in src/lib/provider-host/open-context.ts), so
  * the package may answer these reads less than it answers the editor, and the session takes no read-only execute.
  * It is cached in the profiled cache (`PACKAGE_READ_ONLY_METADATA_PLACE`), beside the editor's, the metadata and the
  * read-only statement sessions and never answered for any of them, counted by `getExecutionProfileCacheStats`,
@@ -1915,8 +1915,9 @@ export async function getOrCreateReadOnlyStatementSession(
  * beside the editor's session, as the execution-profile acquisition opens a legacy one-session engine's own provider
  * beside the editor's (C-66).
  *
- * It gates no statement review or read roots, since the session is sent no statement, as the execution-profile
- * acquisition gates none for a profile that sends none. It opens as the seed's agent credential where the connection
+ * It gates no statement review or read roots, since the session is sent no statement a model or a caller wrote, only
+ * the statements the engine's own dialect composed (clause M-69), as the execution-profile acquisition gates none for
+ * the operations profile, whose session a bundled engine's composed statistics read is sent on. It opens as the seed's agent credential where the connection
  * states one, as the read-only statement session does (`agentSessionConnection`). Each connection it cannot open one
  * for is refused by name before any cache read or open, every refusal marked not-sent, in this order:
  * 1. a record that offers a legacy provider, a host defect: a legacy record's agent and MCP reads go through the

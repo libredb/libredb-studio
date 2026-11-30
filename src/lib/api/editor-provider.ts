@@ -19,7 +19,9 @@ import {
 } from "@/lib/db/server-catalog";
 import type { DatabaseProvider } from "@/lib/db/types";
 import {
+  type ComposedStatementsTarget,
   type ConsoleTarget,
+  entryComposedStatementsTarget,
   entryConsoleTarget,
   entryMonitoringTarget,
   entryReadOnlyTarget,
@@ -192,10 +194,12 @@ export async function readOnlyStatementSession(
 /**
  * The read-only metadata session of `connection`'s engine `engine`, a provider package's (docs/providers/CONTRACT.md,
  * clauses C-66 and C-109): the entry `getOrCreateReadOnlyMetadataSession` answers (src/lib/db/factory.ts), opened
- * through the package under the read-only policy that sends no statement and the session's editor posture as
- * `editorProvider` opens the editor's provider, with the same owner, as the seed's agent credential where the
- * connection states one, refused by name before any open where the factory opens none. It answers the tree target (`entryTreeTarget` in ./session-target) and the monitoring target
- * (`entryMonitoringTarget`) of that one entry, so agent mode's grounding walk and its curated readings, and MCP's
+ * through the package under the read-only policy that does not send the model's statements and the session's editor
+ * posture as `editorProvider` opens the editor's provider, with the same owner, as the seed's agent credential where the
+ * connection states one, refused by name before any open where the factory opens none. It answers the tree target
+ * (`entryTreeTarget` in ./session-target), the monitoring target (`entryMonitoringTarget`) and the composed statements
+ * target (`entryComposedStatementsTarget`, under core's scrub of every secret of the connection) of that one entry, so
+ * agent mode's grounding walk, its curated readings and its composed statistics statements (clause M-69), and MCP's
  * `inspect_schema` (`metadataTarget` in src/lib/mcp/context.ts), read a package engine on one session opened once,
  * never on the editor's, on a connection of either session capacity class. `wait` is a caller's own wait for the open,
  * handed to the factory as it is.
@@ -205,14 +209,22 @@ export async function readOnlyMetadataSession(
   connection: EngineConnection,
   engine: EngineRecord,
   wait?: OpenWait,
-): Promise<{ readonly tree: TreeTarget; readonly monitoring: MonitoringTarget }> {
+): Promise<{
+  readonly tree: TreeTarget;
+  readonly monitoring: MonitoringTarget;
+  readonly composed: ComposedStatementsTarget;
+}> {
   const entry = await getOrCreateReadOnlyMetadataSession(
     connection,
     engine,
     editorExecutionContext(session, connection),
     wait,
   );
-  return { tree: entryTreeTarget(entry, connection), monitoring: entryMonitoringTarget(entry, connection) };
+  return {
+    tree: entryTreeTarget(entry, connection),
+    monitoring: entryMonitoringTarget(entry, connection),
+    composed: entryComposedStatementsTarget(entry, connection, connectionTextScrub(connection, undefined, "any")),
+  };
 }
 
 /**

@@ -748,6 +748,42 @@ export function entryReadOnlyTarget(
   };
 }
 
+/** The brand only `entryComposedStatementsTarget` gives a target; no value of it exists at run time. */
+declare const COMPOSED_STATEMENTS_BRAND: unique symbol;
+
+/**
+ * The target a statement Studio composed for the agent is sent to on a provider package's engine
+ * (`runComposedSessionStatement` in src/lib/api/composed-statement.ts, docs/providers/CONTRACT.md, clauses M-69 and
+ * C-66): the console target of its read-only metadata session, the session opened under the read-only policy that does
+ * not send the model's statements, with its engine's record and core's scrub of its connection. Branded, and built only
+ * by `entryComposedStatementsTarget` over that session's entry, so an editor's console target is not one.
+ */
+export interface ComposedStatementsTarget {
+  readonly [COMPOSED_STATEMENTS_BRAND]: true;
+  readonly console: ConsoleTarget;
+  readonly engine: EngineRecord;
+  readonly scrub: ProviderTextScrub;
+}
+
+/**
+ * The composed statements target of `entry`, a provider package's read-only metadata session opened for `connection` by
+ * the provider factory (`getOrCreateReadOnlyMetadataSession`): its console target (`entryConsoleTarget`), the entry's
+ * engine record, and `scrub`, core's scrub of the connection. Its one caller is `readOnlyMetadataSession` in
+ * src/lib/api/editor-provider.ts, whose entry is always a provider package's (a census holds the caller).
+ */
+export function entryComposedStatementsTarget(
+  entry: TargetEntry,
+  connection: EngineConnection,
+  scrub: ProviderTextScrub,
+): ComposedStatementsTarget {
+  const target: Omit<ComposedStatementsTarget, typeof COMPOSED_STATEMENTS_BRAND> = {
+    console: entryConsoleTarget(entry, connection),
+    engine: entry.engine,
+    scrub,
+  };
+  return target as ComposedStatementsTarget;
+}
+
 /**
  * `call`, one host core call on `target`'s session, counted on the target's entry from its start until it ended
  * (`started`, `ended`), `undefined` for a call that threw; its record, or its error as the same object.

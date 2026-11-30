@@ -449,7 +449,8 @@ export interface EngineRecord {
    * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's
    * `sqlWriting` by `composeSharedSqlWriting`, each function the shared one its vocabulary name names, so it equals a
    * legacy engine's composition of the same names; null for a package whose declaration states `sqlWriting` as null.
-   * No server reader reads it yet: the readers that read SQL writing by type move to it with the engine catalog.
+   * Agent mode's table profile quotes with its identifier writer, and a package dialect's composers are handed its
+   * literal writer; the other readers that read SQL writing by type move to it with the engine catalog.
    */
   readonly sqlWriting: SqlWritingSpec | null;
   /**

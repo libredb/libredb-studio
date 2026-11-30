@@ -39,21 +39,21 @@
  * (`readStatisticsForGrounding`): the same audited, budgeted, policy-gated path as
  * every catalog read, under the profile the run grounds under: the read-only profile
  * where the inventory is a composed catalog read, and the operations profile where it
- * is the provider's own, so a plan run on such an engine never asks for the read-only
- * profile at all. There is no second path to an engine here.
+ * is the provider's own, or a provider package engine's read-only metadata session, so a
+ * plan run on such an engine never asks for the read-only profile at all. There is no
+ * second path to an engine here.
  */
 
 import type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-sdk/agent";
 import { composeStatisticsAvailabilityProbe } from "./composed-sql";
 import { AgentComposedSqlError } from "./composed-sql-primitives";
-import { type AgentToolContext, legacyRunType, readStatisticsForGrounding } from "./tools";
+import { type AgentToolContext, readStatisticsForGrounding } from "./tools";
 import { addressableObjects } from "./inventory-objects";
 import { engineServerDialect } from "./languages/engines/server";
 import { fenceUntrustedContent } from "./untrusted-content";
 import type { AgentInventory } from "./types";
 import { engineAuthor } from "@/lib/db/operations/provider-text";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
-import type { DatabaseType } from "@/lib/types";
 
 /** Why a run has no statistics. All four are states the run continues from. */
 export type AgentStatisticsUnavailableCode =
@@ -77,7 +77,8 @@ export type { AgentColumnEstimate, AgentTableEstimate } from "@libredb/provider-
 export type AgentSchemaStatistics =
   | {
       readonly kind: "read";
-      readonly dialect: DatabaseType;
+      /** The run's engine id, whose dialect read the statistics. */
+      readonly dialect: string;
       /** Keyed by the same qualified name the inventory uses, so the two join. */
       readonly byTable: ReadonlyMap<string, AgentTableEstimate>;
     }
@@ -146,9 +147,7 @@ export async function readSchemaStatistics(context: AgentToolContext): Promise<A
   const artifact = context.artifacts.get(outcome.artifact.correlationId, nowMs);
   if (artifact === undefined) return unavailable("STATISTICS_RESULT_UNAVAILABLE");
 
-  // Read: the statistics read is a legacy provider's statement path (`readStatisticsForGrounding`), so the run's
-  // engine is a legacy engine here.
-  return { kind: "read", dialect: legacyRunType(context), byTable: statistics.build(artifact.value.rows) };
+  return { kind: "read", dialect, byTable: statistics.build(artifact.value.rows) };
 }
 
 // ============================================================================

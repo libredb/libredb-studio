@@ -30,8 +30,8 @@
  */
 
 import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
-import { quoteIdentifier } from "@/lib/sql/identifier";
-import type { ColumnSchema, DatabaseType } from "@/lib/types";
+import { servedEngineRecord } from "@/lib/db/server-catalog";
+import type { ColumnSchema } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
 import { engineServerDialect } from "./languages/engines/server";
 import type { AgentInventoryObject } from "./types";
@@ -236,8 +236,8 @@ function assertProfileTable(value: string): string {
 }
 
 /**
- * The resolved address, one quoted identifier per SEGMENT, each in the DIALECT's own quote:
- * `"` on PostgreSQL and SQLite, `[…]` on SQL Server (`quoteIdentifier`).
+ * The resolved address, one quoted identifier per SEGMENT, each in the engine's own quote, its record's identifier
+ * writer (`quoteIdentifier`): `"` on PostgreSQL and SQLite, `[…]` on SQL Server.
  *
  * A schema and a table was enough while a resolution produced at most those two, and it is
  * not any more: an address is as deep as the object read made it, and joining its leading
@@ -246,11 +246,28 @@ function assertProfileTable(value: string): string {
  * segment is the only shape that cannot invent one. An empty address composes nothing: there
  * is no name in it to profile.
  */
-function quoteTarget(dialect: DatabaseType, segments: readonly string[]): string {
+function quoteTarget(quoteIdentifier: (name: string) => string, segments: readonly string[]): string {
   if (segments.length === 0) {
     throw new AgentComposedSqlError("a profile needs one table name of a usable length", "INVALID_SELECTOR");
   }
-  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment), dialect)).join(".");
+  return segments.map((segment) => quoteIdentifier(assertProfileTable(segment))).join(".");
+}
+
+/**
+ * The identifier writer of engine `dialect`'s record (`EngineRecord.sqlWriting`, docs/providers/CONTRACT.md, clause
+ * S-16): a bundled engine's row of Studio's SQL writing by reference, a provider package's composed from its declaration.
+ *
+ * @throws {Error} A host defect, for an engine with a profile composition and no SQL writing, which the SDK's validator
+ *   refuses for a package (clause M-68) and no bundled overlay states.
+ */
+function identifierWriter(dialect: string): (name: string) => string {
+  const writing = servedEngineRecord(dialect).sqlWriting;
+  if (writing === null) {
+    throw new Error(
+      `composeTableProfile: the engine ${dialect} composes a profile and states no SQL writing: a host defect`,
+    );
+  }
+  return writing.quoteIdentifier;
 }
 
 /**
@@ -298,7 +315,7 @@ const isCountable = (column: ColumnSchema, composition: AgentProfileComposition)
  * the row count is a profile, a smaller one than was asked for.
  */
 export function composeTableProfile(
-  dialect: DatabaseType,
+  dialect: string,
   selector: { readonly segments: readonly string[]; readonly depth: AgentProfileDepth },
   columns: readonly ColumnSchema[],
 ): string {
@@ -312,13 +329,14 @@ export function composeTableProfile(
   if (columns.length === 0) {
     throw new AgentComposedSqlError("that table has no columns to profile", "INVALID_SELECTOR");
   }
+  const quoteIdentifier = identifierWriter(dialect);
 
   const parts = ["count(*) AS row_count"];
   columns.forEach((column, index) => {
     // A type the engine refuses to count contributes NOTHING: one such column in the
     // projection fails the single aggregate and takes the whole table's profile with it.
     if (!isCountable(column, composition)) return;
-    const quoted = quoteIdentifier(column.name, dialect);
+    const quoted = quoteIdentifier(column.name);
     parts.push(`count(${quoted}) AS ${alias("present", index)}`);
     // A type with no equality operator is skipped rather than counted: its absence
     // reads as "the engine did not report this", which is exactly true.
@@ -334,7 +352,7 @@ export function composeTableProfile(
     }
   });
 
-  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(dialect, selector.segments)}`;
+  return `SELECT ${parts.join(", ")} FROM ${quoteTarget(quoteIdentifier, selector.segments)}`;
 }
 
 // ─── reading the result back ────────────────────────────────────────────────

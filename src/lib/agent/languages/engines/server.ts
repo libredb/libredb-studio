@@ -6,8 +6,8 @@
  * member `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names, which `runServerPack` lays over the family pack. The type allows no
  * other member, since every other consumer reads the family pack and an override of it would reach no reader.
  *
- * `engineServerDialect` is total over the served engines: one with no statement language or no overlay (a provider
- * package's) or whose family has no dialect answers `NO_SERVER_DIALECT`, every member `"unsupported"`, as grounding and
+ * `engineServerDialect` is total over the served engines: a package engine granted SQL reads its record's dialect
+ * (`packageServerDialect`, M-67); any other with no overlay dialect answers `NO_SERVER_DIALECT`, as grounding and
  * statistics need. Each reader reads the engine's record first (`servedEngineRecord`), so an id the catalog serves no
  * record of, `toString` included, is refused as the catalog refuses it (FND-1).
  *
@@ -63,6 +63,7 @@ import { ORACLE_SERVER_OVERLAY } from "../sql/engines/oracle";
 import { POSTGRES_SERVER_OVERLAY } from "../sql/engines/postgres";
 import { SQLITE_SERVER_OVERLAY } from "../sql/engines/sqlite";
 import { TRINO_SERVER_OVERLAY } from "../sql/engines/trino";
+import { packageServerDialect, servedPackageDialects } from "../../package-dialect";
 import { engineFamily } from "./client";
 
 const SERVER_OVERLAYS: AgentEngineServerOverlays = Object.freeze({
@@ -131,16 +132,14 @@ export function engineServerOverlay(id: string): EngineServerOverlay {
   return Object.hasOwn(SERVER_OVERLAYS, id) ? SERVER_OVERLAYS[id as AgentEngineType] : NO_SERVER_OVERLAY;
 }
 
-/** The server dialect of engine `id`: its overlay's own frozen `dialect`, or `NO_SERVER_DIALECT`. */
+/** Engine `id`'s dialect: its overlay's own, a package engine's from its record, or `NO_SERVER_DIALECT`. */
 export function engineServerDialect(id: string): AgentEngineServerDialect {
-  return engineServerOverlay(id).dialect ?? NO_SERVER_DIALECT;
+  return engineServerOverlay(id).dialect ?? packageServerDialect(servedEngineRecord(id)) ?? NO_SERVER_DIALECT;
 }
-
-/** Every registered engine's server dialect, in registry order: what a rule derived across engines reads. */
+/** Every engine's dialect, the registry's then each served package engine's: what a rule across engines reads. */
 export function everyEngineServerDialect(): readonly AgentEngineServerDialect[] {
-  return Object.values(SERVER_OVERLAYS).flatMap((overlay: EngineServerOverlay) =>
-    overlay.dialect === undefined ? [] : [overlay.dialect],
-  );
+  const registered = Object.values(SERVER_OVERLAYS).flatMap((overlay: EngineServerOverlay) => overlay.dialect ?? []);
+  return [...registered, ...servedPackageDialects()];
 }
 
 /** The server facet of one engine, as `runServerPack` answers it. */
