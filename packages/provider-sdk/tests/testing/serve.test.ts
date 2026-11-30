@@ -1967,6 +1967,48 @@ describe("serve", () => {
     expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
   });
 
+  test("serve carries an open answer's cautions, and refuses the ones the host would refuse, closing the session", async () => {
+    const fx = fixture();
+    const manifest = structuredClone(fx.module.manifest) as Json;
+    manifest.engines[0].cautions = [
+      {
+        id: "quiet-plant",
+        sentence: "Nothing for {seconds} seconds.",
+        sentenceOne: "Nothing for {seconds} second.",
+        values: [{ name: "seconds", kind: "count" }],
+      },
+      { id: "empty-map", sentence: "No register map is declared." },
+    ];
+    const impl = serve(defineProvider(manifest, fx.module.impl));
+    const cautions = [{ id: "empty-map" }, { id: "quiet-plant", values: { seconds: 3 } }];
+    fx.answers.open = () => ({ handle: fx.handle, cautions });
+
+    const opened = await impl.open(openContext());
+
+    expect(opened.cautions).toEqual(cautions);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open"]);
+
+    const undeclared = marker();
+    fx.answers.open = () => ({ handle: fx.handle, cautions: [{ id: undeclared }] });
+    const refused = await failure(() => impl.open(openContext()));
+    expect(refused).toBeInstanceOf(CallRefusalError);
+    expect((refused as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions/0/id" },
+    ]);
+    expect((refused as Error).message).not.toContain(undeclared);
+    expect(fx.seen.map((item) => item.call)).toEqual(["open", "open", "close"]);
+
+    // The fixture's engine declares no caution, so any caution its open names is refused.
+    const plain = fixture();
+    const plainServed = served(plain);
+    plain.answers.open = () => ({ handle: plain.handle, cautions: [{ id: "empty-map" }] });
+    const undeclaredList = await failure(() => plainServed.impl.open(openContext()));
+    expect((undeclaredList as CallRefusalError).refusals).toEqual([
+      { rule: "open-answer-unreadable", pointer: "/cautions" },
+    ]);
+    expect(plain.seen.map((item) => item.call)).toEqual(["open", "close"]);
+  });
+
   test("a refinement open answers narrows the served session's calls", async () => {
     const fx = fixture();
     const { impl } = served(fx);

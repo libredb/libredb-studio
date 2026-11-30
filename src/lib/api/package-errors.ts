@@ -134,6 +134,7 @@ const REFUSAL_AUTHOR: Readonly<Record<CallRefusalRule, "studio" | "package">> = 
   "end-scope-answer-unreadable": "package",
   "metadata-only-answer-unreadable": "package",
   "key-scan-answer-unreadable": "package",
+  "open-answer-unreadable": "package",
 });
 
 /** The words that open the message of the error logged for a refusal of what a provider package answered. */

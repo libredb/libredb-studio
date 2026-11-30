@@ -322,8 +322,8 @@ export interface Refinement {
 
 /**
  * What `open` answers: the session handle, which the host never reads, the server's version where it reports one, a
- * refinement where the session answers less than the manifest declares, and the engine principal the session acts as
- * where the provider can name one.
+ * refinement where the session answers less than the manifest declares, the engine principal the session acts as
+ * where the provider can name one, and the cautions that apply to the connection where its engine declares any.
  */
 export interface OpenAnswer<Handle> {
   readonly handle: Handle;
@@ -334,6 +334,20 @@ export interface OpenAnswer<Handle> {
    * row names.
    */
   readonly engineUser?: string;
+  /**
+   * The cautions of the engine's declaration that apply to the connection, each named by its id with the counts its
+   * declaration states, in the order Studio shows them (docs/providers/CONTRACT.md, clauses M-93 and C-120). Only Test
+   * Connection reads them, showing each declared sentence with its counts; an open for any other caller may answer them,
+   * and nothing reads them there.
+   */
+  readonly cautions?: readonly OpenCaution[];
+}
+
+/** One caution an open names: the id of a caution its engine declares, and a count for each value that caution states. */
+export interface OpenCaution {
+  readonly id: string;
+  /** Each value the caution declares, by its name: an integer from 0 to 2^31 - 1; absent where it declares none. */
+  readonly values?: Readonly<Record<string, number>>;
 }
 
 /** The page the host asks for, its bound resolved by the host: a limit and an offset, or every row. */

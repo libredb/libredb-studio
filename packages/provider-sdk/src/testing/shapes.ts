@@ -1066,6 +1066,7 @@ const openAnswer = record<OpenAnswerFrame>({
   serverVersion: optional(text),
   refine: optional(anyValue),
   engineUser: optional(text),
+  cautions: optional(anyValue),
 });
 
 const executeRequest = record<ExecuteRequest>({

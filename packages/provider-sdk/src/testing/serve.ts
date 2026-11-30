@@ -33,6 +33,8 @@
  * every key scan request to the key scan shape it states (`checkKeyScanRequest`, clause C-117),
  * reads `open`'s refinement with `sessionCalls` and `sessionMaintenance`, the latter against the maintenance of the
  * engine the open context names, which it refuses before any frame when the module's manifest does not declare it,
+ * reads the cautions `open` answers against the ones that engine declares (`checkOpenCautions`, clause C-120), throwing
+ * a refused list as a `CallRefusalError`, where Studio keeps the session and shows that a check did not finish,
  * and closes what an answer it refuses handed over: the session through the provider's `close`, under a cleanup
  * context of its own (`cleanupContext`), never the open's, which may have aborted, and each source through its own,
  * every close run and no failure lost.
@@ -58,6 +60,7 @@
  */
 import type {
   Calls,
+  Caution,
   KeyScanShape,
   MonitoringPanels,
   ObjectModel,
@@ -65,6 +68,7 @@ import type {
 } from "../manifest/manifest-types.generated";
 import { cleanupContext, refuseCallStart } from "../calls/deadline";
 import { checkProviderModule, ProviderDefinitionError } from "../calls/define-provider";
+import { checkOpenCautions } from "../calls/cautions";
 import { freezeContext, freezeData } from "../calls/freeze";
 import { isPlainRecord, pointerTo, readOwn } from "../calls/records";
 import {
@@ -184,6 +188,13 @@ function engineMaintenance(manifest: ProviderManifest): ReadonlyMap<string, Engi
 /** The monitoring panels each engine of `manifest` declares, by its id. */
 function enginePanels(manifest: ProviderManifest): ReadonlyMap<string, MonitoringPanels> {
   return new Map(manifest.engines.map((engine) => [engine.id, engine.facets.monitoring]));
+}
+
+/** The cautions each engine of `manifest` declares, by its id; an engine that declares none has no entry. */
+function engineCautions(manifest: ProviderManifest): ReadonlyMap<string, readonly Caution[]> {
+  return new Map(
+    manifest.engines.flatMap((engine) => (engine.cautions === undefined ? [] : [[engine.id, engine.cautions]])),
+  );
 }
 
 /** The object model each engine of `manifest` states, by its id; an engine that states none has no entry. */
@@ -317,6 +328,7 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
   const engines = engineMaintenance(manifest);
   const panels = enginePanels(manifest);
   const objectModels = engineObjectModels(manifest);
+  const cautions = engineCautions(manifest);
   const impl = module.impl;
   const consoleImpl = impl.console;
   const objectsImpl = impl.objects;
@@ -616,6 +628,10 @@ export function serve(module: ProviderModule, options: ServeOptions = {}): Provi
       );
       const received = cross("open", "to-host", { session: id, answer: encodeValue(framed) });
       const decoded = receive("open", "answer", received.answer, answer, ["handle"]) as Record<string, unknown>;
+      if (Object.hasOwn(decoded, "cautions")) {
+        const check = checkOpenCautions(cautions.get(ctx.engine), decoded.cautions);
+        if (check.kind === "refused") throw new CallRefusalError(check.refusals);
+      }
       const refine = decoded.refine as OpenAnswer<unknown>["refine"];
       const calls = sessionCalls(declared, refine);
       const maintenance = sessionMaintenance(engine, refine);

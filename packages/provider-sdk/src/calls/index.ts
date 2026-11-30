@@ -40,7 +40,9 @@
  * `declareMetadataOnly`, the statement of a set of projections without their readers, and the host's hold of a
  * package's read-only answer to its declaration's `safeguards.metadataOnly` by the same kind rules,
  * `checkMetadataOnlyColumns`, which answers the stated operation an answer's first result's columns are, and
- * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds.
+ * `checkMetadataOnlyRows`, which reads a page's cells against that operation's kinds; and an open's cautions (clauses
+ * M-93 and C-120): `checkOpenCautions`, which reads the cautions an open answered against the ones its engine declares,
+ * and `cautionText`, which writes a named caution's declared sentence with its counts.
  */
 export {
   checkProviderModule,
@@ -75,6 +77,7 @@ export {
   checkSourceAnswer,
   checkTreeAnswer,
 } from "./answers";
+export { cautionText, checkOpenCautions, type NamedCaution, type OpenCautionsCheck } from "./cautions";
 export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export { freezeContext, freezeData } from "./freeze";
