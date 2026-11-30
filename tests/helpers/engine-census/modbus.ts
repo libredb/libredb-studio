@@ -56,4 +56,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/industrial/modbus/index.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

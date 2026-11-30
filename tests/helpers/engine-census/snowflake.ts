@@ -58,4 +58,8 @@ export const census = {
   },
   containerPathCaller: "src/lib/db/providers/sql/snowflake/index.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: "pair-dollar-plain-quote",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

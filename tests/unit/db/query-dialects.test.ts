@@ -18,6 +18,13 @@ function makeCaps(overrides: Partial<ProviderCapabilities> = {}): ProviderCapabi
   };
 }
 
+/** The dialect rows the legacy engine declarations state (`editor.dialect`), in declaration order. */
+function legacyDialects() {
+  return shippedEngines()
+    .filter(({ layout }) => layout === "legacy")
+    .flatMap(({ declaration }) => (declaration.editor.dialect === null ? [] : [declaration.editor.dialect]));
+}
+
 /** A declaration a host may hand `StudioWorkspace` that no shipped provider makes: the union does not allow it. */
 function hostDeclaring(dialect: string): ProviderCapabilities {
   return makeCaps({ queryDialect: dialect as ProviderCapabilities["queryDialect"] });
@@ -25,178 +32,18 @@ function hostDeclaring(dialect: string): ProviderCapabilities {
 
 describe("QUERY_DIALECTS", () => {
   test("holds one record per dialect a legacy declaration states, and nothing else", () => {
-    const stated = shippedEngines()
-      .filter(({ layout }) => layout === "legacy")
-      .flatMap(({ declaration }) => (declaration.editor.dialect === null ? [] : [declaration.editor.dialect.name]));
+    const stated = legacyDialects().map(({ name }) => name);
     expect(stated.length).toBeGreaterThan(0);
     expect(Object.keys(QUERY_DIALECTS).sort()).toEqual([...new Set(stated)].sort());
   });
 
-  test("each record holds the answers the per-dialect arms gave before the registry", () => {
-    // The values the golden file of the base commit records (tests/fixtures/dialect-registry).
-    expect(QUERY_DIALECTS).toEqual({
-      libredb: {
-        tabType: "libredb",
-        offersColumnProfiling: false,
-        offersCodeGeneration: true,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      redis: {
-        tabType: "redis",
-        offersColumnProfiling: false,
-        offersCodeGeneration: true,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      etcd: {
-        tabType: "etcd",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      milvus: {
-        tabType: "milvus",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      qdrant: {
-        tabType: "qdrant",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      weaviate: {
-        tabType: "weaviate",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      // Oxia (SB2-4.4): records of a fixed shape, no profile, model or count statement, and no SQL export.
-      oxia: {
-        tabType: "oxia",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      // S3: listings and fields of a fixed shape, no profile, model or count statement, and no
-      // SQL export.
-      s3: {
-        tabType: "s3",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      // Kubernetes: the API server's own columns, so no profile, model or count statement, and no SQL export; history
-      // masks the four credential flags the console refuses.
-      kubectl: {
-        tabType: "kubectl",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: {
-          credentialFlags: [
-            "--token",
-            "--password",
-            "--client-key",
-            "--client-certificate",
-            "--from-literal",
-            "--docker-password",
-          ],
-        },
-        generators: null,
-      },
-      // Firestore: sampled field paths and documents, so no profile, model or SQL export; Generate Count Query writes a
-      // count() statement into a tab.
-      firestore: {
-        tabType: "firestore",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: true,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      // A stream's columns are the fixed shape of a read result: no profile, model, count or SQL export.
-      rabbitmq: {
-        tabType: "rabbitmq",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: false,
-        historyMask: null,
-        generators: null,
-      },
-      opcua: {
-        tabType: "opcua",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      mtconnect: {
-        tabType: "mtconnect",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      modbus: {
-        tabType: "modbus",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      netconf: {
-        tabType: "netconf",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-      snmp: {
-        tabType: "snmp",
-        offersColumnProfiling: false,
-        offersCodeGeneration: false,
-        offersCountQuery: false,
-        offersSqlExport: true,
-        historyMask: null,
-        generators: null,
-      },
-    });
+  test("each record holds the answers its legacy declaration states, its tab type the dialect's name", () => {
+    // Read from the committed declaration files, never from the generated module the registry is.
+    const declared = Object.fromEntries(
+      legacyDialects().map(({ name, ...answers }) => [name, { tabType: name, ...answers }]),
+    );
+    expect(Object.keys(declared).length).toBeGreaterThan(0);
+    expect(QUERY_DIALECTS as Readonly<Record<string, unknown>>).toEqual(declared);
   });
 
   test("is frozen, so no reader can change another reader's answer at run time", () => {
@@ -209,12 +56,12 @@ describe("QUERY_DIALECTS", () => {
     }
   });
 
-  test("a record may decline the SQL export formats, and only milvus's, qdrant's, weaviate's, oxia's, s3's, rabbitmq's, kubectl's and firestore's do, so every other shipped engine keeps both", () => {
+  test("a record may decline the SQL export formats, and only the records whose legacy declaration declines them do, so every other shipped engine keeps both", () => {
     // `bun run typecheck` is the assertion for the field: this literal compiles only while `DialectSpec` declares
     // `offersSqlExport`, and bun strips types, so no runtime expect on it could fail. What a declining record does
     // to the menus is pinned by the export gate's own tests.
     const declining: DialectSpec = {
-      tabType: "rabbitmq",
+      tabType: "sql",
       offersColumnProfiling: false,
       offersCodeGeneration: false,
       offersCountQuery: false,
@@ -223,27 +70,13 @@ describe("QUERY_DIALECTS", () => {
       generators: null,
     };
     void declining;
+    const declined = new Set(legacyDialects().flatMap(({ name, offersSqlExport }) => (offersSqlExport ? [] : [name])));
+    // Vacuity: some records decline and some keep both, so the loop reads both answers.
+    expect(declined.size).toBeGreaterThan(0);
+    expect(declined.size).toBeLessThan(Object.keys(QUERY_DIALECTS).length);
     for (const [dialect, spec] of Object.entries(QUERY_DIALECTS)) {
-      if (
-        dialect === "milvus" ||
-        dialect === "qdrant" ||
-        dialect === "weaviate" ||
-        dialect === "oxia" ||
-        dialect === "s3" ||
-        dialect === "rabbitmq" ||
-        dialect === "kubectl" ||
-        dialect === "firestore"
-      )
-        continue;
-      expect(spec.offersSqlExport, `the ${dialect} record declines the SQL export formats`).toBe(true);
+      expect([dialect, spec.offersSqlExport]).toEqual([dialect, !declined.has(dialect)]);
     }
-    expect(QUERY_DIALECTS.milvus.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.qdrant.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.oxia.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.s3.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.rabbitmq.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.kubectl.offersSqlExport).toBe(false);
-    expect(QUERY_DIALECTS.firestore.offersSqlExport).toBe(false);
   });
 });
 

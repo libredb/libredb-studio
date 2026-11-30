@@ -16,9 +16,10 @@ import { summarizeWriteReach } from "@/lib/db/write-reach";
 import { resolveTabType } from "@/lib/editor/tab-language";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { MTConnectProvider } from "@/lib/db/providers/industrial/mtconnect";
-import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
-import { CENSUS_CONNECTION } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 import {
   MTCONNECT_ABSENT_SURFACES,
   MTCONNECT_DEFAULT_PORT,
@@ -194,13 +195,17 @@ describe("the declaration is a closed set", () => {
 describe("the key-space walk is declared by the providers with an unbounded keyspace", () => {
   test("MTConnect declares none, and the providers that do are counted from the real declarations", async () => {
     const declaring: string[] = [];
-    for (const type of SHIPPED_DATABASE_TYPES) {
-      const provider = await createDatabaseProvider(CENSUS_CONNECTION[type]);
+    for (const type of legacyEngineIds()) {
+      const provider = await createDatabaseProvider(censusConnection(type));
       if (provider.getCapabilities().keyScan !== undefined) declaring.push(type);
     }
     // Named rather than counted: a count alone would hold while one engine replaced another, and
-    // the sentence in `capabilities.ts` is an argument about WHICH keyspaces are unbounded.
-    expect(declaring.sort()).toEqual(["etcd", "firestore", "netconf", "opcua", "oxia", "redis", "s3"]);
+    // the sentence in `capabilities.ts` is an argument about WHICH keyspaces are unbounded. Each
+    // legacy engine's census module names it (`keyScan`, tests/helpers/engine-census/).
+    const expected = legacyEngineIds().filter((type) => censusOf(type).keyScan);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected.length).toBeLessThan(legacyEngineIds().length);
+    expect(declaring.sort()).toEqual([...expected].sort());
     expect(declaring).not.toContain("mtconnect");
   });
 });

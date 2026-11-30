@@ -16,8 +16,9 @@
  * connection, whose catalog level some engines add), and the agent execution profile (`readOnly`, under which an engine
  * may draw no tree). A variant an engine refuses to build, by a `DatabaseConfigError` naming the connection it does
  * not open, is not one it serves, and is left out; any other failure fails the census. Which engines' models differ
- * between variants, and which engines each variant skips, are pinned by engine id, so a variant that drops out of reach
- * fails by name rather than silently. Two variants are measured only at connect, so no census reaches them: the
+ * between variants, and which engines each variant skips, are pinned in each legacy engine's census module
+ * (`objectModelVariants`, tests/helpers/engine-census/), so a variant that drops out of reach fails by name rather than
+ * silently. Two variants are measured only at connect, so no census reaches them: the
  * routine kinds' source edits postgres grants once its routine guard is measured, and the two kinds mysql adds once a
  * server is measured as MariaDB; each is a flag or a kind of the shapes the reached variants already state.
  *
@@ -71,6 +72,8 @@ import type {
 import type { DatabaseType } from "@/lib/types";
 import { bridgedConsole, bridgedObjectModel } from "@/lib/provider-host/legacy-bridge";
 import { censusConnection } from "../../helpers/census-connection";
+import { censusOf, type ObjectModelVariant, type ObjectModelVariantReach } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import {
   CAPABILITY_MODEL_MEMBERS,
   declaredObjectModel,
@@ -208,14 +211,24 @@ describe("the object model of every shipped engine", () => {
       ]),
     );
 
+    // Each legacy engine's census module states what each variant does to it (`objectModelVariants`,
+    // tests/helpers/engine-census/); every engine builds the census variant.
+    const stated = (variant: string, reach: ObjectModelVariantReach) =>
+      variant === "census"
+        ? []
+        : legacyEngineIds().filter(
+            (type) => censusOf(type).objectModelVariants[variant as ObjectModelVariant] === reach,
+          );
+
     // A variant that drops out of reach, or an engine whose model starts or stops depending on its connection, fails
     // here by name, so the census never reads fewer models than it says.
-    expect(differing).toEqual({ "server level": ["postgres"], "agent profile": [] });
-    expect(refused).toEqual({
-      census: [],
-      "server level": ["bigquery", "couchbase", "db2", "duckdb", "mssql", "mysql", "sqlite"],
-      "agent profile": [],
-    });
+    expect(differing).toEqual(Object.fromEntries(Object.keys(differing).map((v) => [v, stated(v, "differs")])));
+    expect(refused).toEqual(Object.fromEntries(Object.keys(VARIANTS).map((v) => [v, stated(v, "refused")])));
+  });
+
+  test("the census modules state a variant model that differs, one that is refused and one that is the same, so the pins read every side", () => {
+    const states = legacyEngineIds().flatMap((type) => Object.values(censusOf(type).objectModelVariants));
+    expect(new Set(states)).toEqual(new Set<ObjectModelVariantReach>(["same", "differs", "refused"]));
   });
 
   test("each shipped provider's bridged session states the projection of its capabilities' object model, under each connection variant", () => {

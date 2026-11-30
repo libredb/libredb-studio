@@ -1,3 +1,4 @@
+import { MSSQL_CREATE_TABLE } from "@/lib/db/providers/sql/mssql-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -30,4 +31,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/mssql.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/mssql.ts"],
+  createTable: MSSQL_CREATE_TABLE,
+  scriptReadingClass: "go-batches",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

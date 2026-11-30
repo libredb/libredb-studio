@@ -32,4 +32,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/bigquery/index.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

@@ -37,4 +37,8 @@ export const census = {
   },
   containerPathCaller: "src/lib/db/providers/sql/spark/index.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: "raw-strings",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

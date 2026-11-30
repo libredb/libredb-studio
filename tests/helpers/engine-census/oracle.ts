@@ -1,3 +1,4 @@
+import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -39,4 +40,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/oracle/index.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/oracle/agent-read.ts"],
+  createTable: ORACLE_CREATE_TABLE,
+  scriptReadingClass: "pl-sql-units",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

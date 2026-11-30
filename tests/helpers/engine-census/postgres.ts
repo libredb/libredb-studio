@@ -1,3 +1,4 @@
+import { POSTGRES_CREATE_TABLE } from "@/lib/db/providers/sql/postgres-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -29,4 +30,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/postgres.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/postgres.ts"],
+  createTable: POSTGRES_CREATE_TABLE,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "differs", "agent profile": "same" },
 } satisfies EngineCensus;
