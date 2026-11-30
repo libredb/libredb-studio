@@ -83,7 +83,8 @@ The manifest's `calls` state what the package offers:
 - `health`.
 
 No key scan, cancel, end of scope, transaction, maintenance or pool statistics are offered.
-The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the manifest's `presentation` states the labels, icon and colour Studio drew for Sparkplug B before it moved into this package.
+The manifest's `editor.dialect.generators` states both request templates with no object member and the path segments `group` 0, `edgeNode` 1 and `device` 2, so a tree click and Generate Query write the read request of the clicked group, edge node and device, each left out where its segment is absent or empty, as Sparkplug B's generators wrote it before it moved into this package.
+The manifest's `presentation` states the labels, icon and colour Studio drew for Sparkplug B before that move.
 
 ### The tree
 
