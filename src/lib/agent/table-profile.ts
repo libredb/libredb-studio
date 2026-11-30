@@ -29,6 +29,7 @@
  *    grammars (B26; see `PROFILE_SHAPES`).
  */
 
+import type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
 import { quoteIdentifier } from "@/lib/sql/identifier";
 import type { ColumnSchema, DatabaseType } from "@/lib/types";
 import { AgentComposedSqlError, MAX_CATALOG_SELECTOR_LENGTH } from "./composed-sql-primitives";
@@ -130,49 +131,10 @@ export const DIGIT_RUN_LENGTH = 9;
 /**
  * How one engine composes a profile: the server dialect member `profileComposition`, which each SQL engine's overlay
  * in `languages/sql/engines/` supplies or declares `"unsupported"`. The core passes the shapes' own constants into the
- * shape tests, so an overlay needs nothing from this module but its types.
+ * shape tests, so an overlay needs nothing from this module but its types. The SDK's type
+ * (`@libredb/provider-sdk/agent`), so a provider package's shape tests are typed by the same declaration.
  */
-export interface AgentProfileComposition {
-  /** The shape tests, each over an already-quoted column reference, in this engine's spelling (see `PROFILE_SHAPES`). */
-  readonly shapeTests: {
-    readonly email: (quotedColumn: string, likePattern: string) => string;
-    readonly digitRun: (quotedColumn: string, runLength: number) => string;
-  };
-  /**
-   * Types with no equality operator, so `count(DISTINCT …)` refuses them.
-   *
-   * PostgreSQL answers `could not identify an equality operator for type json` — and
-   * because one unsupported column aborts the WHOLE aggregate, a single `json` column
-   * would have failed distribution and pattern profiling for the entire table. Found
-   * by review on #345.
-   *
-   * An exclusion rather than an allowlist of comparable types, deliberately: the
-   * comparable set is open (every domain, every enum, every extension type), so an
-   * allowlist would refuse to count things it simply had not heard of. This list is
-   * the closed set that genuinely has no default equality.
-   */
-  readonly incomparableType: RegExp;
-  /**
-   * Types the engine refuses to COUNT at all, so the column is left out whole.
-   *
-   * Stronger than `incomparableType`, and therefore its own set: an incomparable type
-   * still has a presence count and only loses its distinct count, while a column of one
-   * of these types cannot be projected at all. SQL Server answers
-   * "Operand data type text is invalid for count operator" (Msg 8117) for a plain
-   * `count([col])` on `text`, `ntext` and `image` - measured on 2022 CU26, one probe
-   * column per type. Because the whole profile is ONE aggregate over one scan, a single
-   * such column would fail the statement and with it every other column's statistics, so
-   * the column contributes no presence, no distinct count and no shape test. That reads
-   * back as "the engine was not asked about this column", which is exactly true: a
-   * column the composer left out is absent from the profile rather than reported as
-   * empty (see `readTableProfile`).
-   *
-   * Only SQL Server has such a set. PostgreSQL and SQLite count presence for every type
-   * this module has met, including the ones they refuse to count DISTINCT, so an entry
-   * for them would be an assertion nothing measured.
-   */
-  readonly uncountableType?: RegExp;
-}
+export type { AgentProfileComposition } from "@libredb/provider-sdk/agent";
 
 /** One value shape, and how each engine spells the test for it. */
 interface ProfileShape {

@@ -1,14 +1,19 @@
 /**
- * One implementation: the row helpers and the shared SQL writing functions core exports and binds are the SDK's own,
- * by identity, so Studio and a provider package built on the same SDK version compute one answer, and core's
- * `keyRowsByPosition` adds only its error class to the SDK's rule.
+ * One implementation: the row helpers, the shared SQL writing functions core exports and binds, and the composed
+ * statement primitives and catalog cell readers of agent mode are the SDK's own, by identity, so Studio and a provider
+ * package built on the same SDK version compute one answer, and core's `keyRowsByPosition` adds only its error class to
+ * the SDK's rule.
  */
 import { describe, expect, test } from "bun:test";
+import * as sdkAgent from "@libredb/provider-sdk/agent";
 import * as sdkRows from "@libredb/provider-sdk/rows";
 import * as sdkSql from "@libredb/provider-sdk/sql";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
+import * as catalogRows from "@/lib/agent/catalog-rows";
+import * as primitives from "@/lib/agent/composed-sql-primitives";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
+import { quoteLiteral } from "@/lib/sql/values";
 import * as objectPath from "@/lib/db/object-path";
 import { SQL_WRITING_FUNCTIONS } from "@/lib/db/sql-writing";
 import * as exportShared from "@/lib/db/sql-writing/export-shared";
@@ -93,5 +98,24 @@ describe("core's shared helpers are the SDK's", () => {
     // Counted, so an empty vocabulary cannot pass.
     expect(checked).toBe(23);
     expect(exportShared.binaryText).toBe(sdkSql.binaryText);
+  });
+
+  test("core's composed statement primitives and catalog cell readers are the SDK's", () => {
+    for (const name of ["AgentComposedSqlError", "MAX_CATALOG_SELECTOR_LENGTH", "assertSelector"]) {
+      const same = (primitives as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
+      expect({ name, same }).toEqual({ name, same: true });
+    }
+    for (const name of ["numeric", "qualified", "text", "truthy"]) {
+      const same = (catalogRows as Record<string, unknown>)[name] === (sdkAgent as Record<string, unknown>)[name];
+      expect({ name, same }).toEqual({ name, same: true });
+    }
+    // Core's by-type equalsClause writes the clause the SDK's writes with the literal writer core's row names.
+    const provider = SHIPPED_DATABASE_TYPES[0];
+    expect(provider).toBeDefined();
+    const writer = (value: string): string => quoteLiteral(value, provider);
+    expect(primitives.equalsClause("name", " o'k ", "table", provider)).toBe(
+      sdkAgent.equalsClause("name", " o'k ", "table", writer),
+    );
+    expect(primitives.equalsClause("name", undefined, "table", provider)).toBe("");
   });
 });
