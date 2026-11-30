@@ -1543,6 +1543,20 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/engineDeclaration/properties/cautions", "/$defs/caution", "/$defs/cautionValue"],
   },
+  "M-94": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an agent walk scope of none reads no container, and is refused beside a container it names, a rule for when no default is marked, a schema diff that reads the agent walk, or a model with no kind the tree lists",
+      ],
+      "packages/provider-sparkplug/tests/unit/manifest.test.ts": [
+        "the manifest states an agent walk scope of none, since every read-only session answers no container and no object",
+      ],
+      "packages/provider-sparkplug/tests/integration/agent-provider.test.ts": [
+        "under a readOnly policy the tree answers no container and no object, and describe and source are refused",
+      ],
+    },
+    schema: ["/$defs/agentWalkScope"],
+  },
   "V-1": {
     tests: {
       "packages/provider-sdk/tests/values/tags.test.ts": [
@@ -2988,6 +3002,10 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/provider-host/core/objects.test.ts": [
         "a malformed tree answer is refused at the core as the package's defect",
         "a bridged session's tree answer is held to the same form, and a well-formed one is answered by reference",
+        "on a session that withholds its inventory, a tree answer that lists a container or an object, or counts one, is refused as tree-answer-unreadable at its first entry, and an empty answer is answered",
+      ],
+      "tests/unit/lib/provider-host/core/contract-session.test.ts": [
+        "a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does",
       ],
       "tests/unit/lib/api/object-tree.test.ts": [
         "a tree answer the core refuses as tree-answer-unreadable is answered as a host defect naming the rule, with no check of the facade's own",
@@ -4201,6 +4219,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a package engine that declares no caution is answered as before, whatever its open answers",
       ],
       "tests/api/db/test-connection.test.ts": ["connectWarnings() is never read on a borrowed provider"],
+    },
+  },
+  "C-121": {
+    tests: {
+      "tests/unit/lib/agent/context-snapshot.test.ts": [
+        "an engine whose object model states an agent walk scope of none reads nothing on either path, and is told the engine withholds its inventory",
+      ],
+      "tests/isolated/agent-package-engine-drive.test.ts": [
+        "a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text",
+      ],
     },
   },
   "C-116": {

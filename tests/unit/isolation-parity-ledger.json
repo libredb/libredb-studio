@@ -396,11 +396,14 @@
       "openedBy": "#2783",
       "foundIn": null,
       "legacy": "SPARKPLUGREAD_GROUNDING.ungrounded in src/lib/agent/languages/sparkplugread/server.ts@b588b3b17: not one edge node name, why no group, edge node or device is listed, and how a read names one, after the capture's no-inventory sentence.",
-      "now": "The declared object model opens the read-only session, whose top-level listing is empty with the withheld reason, so an agent or plan run is told nothing could be listed and why, and not the language's ungrounded guidance.",
+      "now": "Sparkplug B's manifest states an agent walk scope of none, so an agent or plan run opens no session to ground and is told Studio's withheld sentence followed by sparkplugread's ungrounded text in agent mode and Studio's planning note in plan mode, as before the move.",
       "closingItem": "m9-09 (#2784)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2784",
+      "heldBy": {
+        "file": "tests/isolated/agent-package-engine-drive.test.ts",
+        "test": "a run on a package engine whose object model states an agent walk scope of none grounds nothing: its package never opens, and the run is told Studio's withheld sentence and its language's ungrounded text"
+      }
     }
   ],
   "answerChanges": [
@@ -583,6 +586,15 @@
       "legacy": "DB_UI_CONFIG.sparkplug in src/lib/db-ui-config.ts@b588b3b17: SparkplugIcon in text-hue-olive.",
       "now": "The mark draws text-hue-olive, a theme token since #2779.",
       "why": "The legacy class named a token no stylesheet declared, so the legacy mark drew its surrounding text colour."
+    },
+    {
+      "id": "sparkplug/agentGroundingDetail",
+      "engine": "sparkplug",
+      "surface": "agentGroundingDetail",
+      "openedBy": "#2784",
+      "legacy": "captureFromProvider in src/lib/agent/context-snapshot.ts@b588b3b17: This server has no inventory to read for a sparkplug connection: the provider declares no object kinds, so there is nothing to list.",
+      "now": "This server reads no inventory for a sparkplug connection: the engine withholds its object names from agent mode, so nothing is listed.",
+      "why": "The package declares two kinds, so the legacy sentence would be false of it; the words after it are unchanged."
     }
   ]
 }
