@@ -3111,7 +3111,7 @@
       "pattern": "^--[a-z][a-z0-9-]{0,62}$"
     },
     "sqlText": {
-      "description": "The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text.",
+      "description": "The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages, and, where the engine states them, the statements Studio's read-only SQL statement tool runs on it. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text.",
       "type": ["object", "null"],
       "properties": {
         "readsSqlText": {
@@ -3132,6 +3132,9 @@
         },
         "paging": {
           "$ref": "#/$defs/hostPaging"
+        },
+        "readQueryForms": {
+          "$ref": "#/$defs/readQueryForms"
         }
       },
       "required": ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"],
@@ -3416,6 +3419,21 @@
         }
       },
       "required": ["source", "flags"],
+      "additionalProperties": false
+    },
+    "readQueryForms": {
+      "description": "What run_read_query, Studio's read-only SQL statement tool on MCP, tells a caller about the engine's SQL: statements, the statements the engine runs among those the tool's fence admits (a SELECT or WITH, VALUES, TABLE, and EXPLAIN without ANALYZE). An engine states it only beside sqlText.paging, whose clause gives the tool its paging words, and Studio serves the tool on the engine only where it writes the engine's pages. Absent where the engine states none, which the tool does not serve.",
+      "type": "object",
+      "properties": {
+        "statements": {
+          "description": "The statements, as the words that close Studio's sentence \"On this engine run_read_query runs one read-only statement: \", with no closing full stop: one line of 1 to 256 UTF-16 code units with no control character (U+0000 to U+001F, U+007F to U+009F), no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C). It reaches an MCP client as written.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]*$"
+        }
+      },
+      "required": ["statements"],
       "additionalProperties": false
     },
     "sqlKeyword": {

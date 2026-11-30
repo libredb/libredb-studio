@@ -2276,6 +2276,15 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/writingForms", "/$defs/createTableForm", "/$defs/autoIncrementClause"],
   },
+  "S-27": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's read query forms are optional and hold its statements as one bounded line",
+        "read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer",
+      ],
+    },
+    schema: ["/$defs/sqlText/properties/readQueryForms", "/$defs/readQueryForms"],
+  },
   "C-1": {
     tests: {
       "packages/provider-sdk/tests/calls/define-provider.test.ts": [

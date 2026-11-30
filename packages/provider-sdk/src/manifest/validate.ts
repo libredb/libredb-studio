@@ -85,6 +85,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "pattern-invalid",
   "pattern-not-portable",
   "pattern-end-escaped",
+  "read-query-forms-without-paging",
   "char-range-inverted",
   "host-reader-without-host",
   "scheme-without-paste",
@@ -557,6 +558,16 @@ function clausePatternRefusals(engine: EngineDeclaration, at: string): SchemaRef
     endingPatternRefusal(source, flags, `${at}/sqlText/paging/unpagedEndings/${index}/source`),
   );
   return [...clauses, ...endings];
+}
+
+/**
+ * The rule of an engine's read query forms the schema cannot state (docs/providers/CONTRACT.md, clause S-27), at its
+ * pointer under `at`: they stand only beside `sqlText.paging`, whose clause gives `run_read_query` its paging words, so
+ * forms stated without it could never be served.
+ */
+function readQueryFormsRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  if (engine.sqlText?.readQueryForms === undefined || engine.sqlText.paging !== undefined) return [];
+  return [schemaRefusal("read-query-forms-without-paging", `${at}/sqlText/readQueryForms`)];
 }
 
 /**
@@ -1669,6 +1680,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...tlsModeRuleRefusals(connection, at, vocabularies.tlsModes));
   refusals.push(...editorRuleRefusals(engine, at, vocabularies));
   refusals.push(...clausePatternRefusals(engine, at));
+  refusals.push(...readQueryFormsRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
   refusals.push(...migrationDdlRuleRefusals(engine, at));
   refusals.push(...maintenanceRuleRefusals(engine, at));
@@ -2017,6 +2029,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The pattern at ${at} holds an inline modifier group or a named group, which not every runtime that compiles it reads.`;
     case "pattern-end-escaped":
       return `The pattern at ${at} closes with an escaped $, which matches a dollar sign and never a statement's end.`;
+    case "read-query-forms-without-paging":
+      return `The read query forms at ${at} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`;
     case "char-range-inverted":
       return `The character range at ${at} has a minimum greater than its maximum.`;
     case "host-reader-without-host":

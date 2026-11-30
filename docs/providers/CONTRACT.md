@@ -785,6 +785,10 @@ An engine states, in `sqlWriting.forms`, the grammar Studio's Create Table form 
 A type and an auto-increment clause are bounded spellings as S-13 bounds a type, and the key type is one of the listed types.
 An engine that states none is offered none of the three.
 
+### S-27 (normative): An engine may state the statements `run_read_query` runs on it
+
+An engine states, in `sqlText.readQueryForms`, the statements it runs among those the tool's fence admits, as one line the tool's refusals say as written, and states it only beside `sqlText.paging` (S-25), whose clause gives the tool its paging words.
+
 ## Calls
 
 The host calls a provider's implementation in its own process, as async functions, and every request and answer is data in the value codec's domain except the session handle `open` answers, which is the package's own and which the host never reads (C-22).

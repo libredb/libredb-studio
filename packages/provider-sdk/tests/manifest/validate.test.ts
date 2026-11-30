@@ -2171,6 +2171,52 @@ describe("schema refusals", () => {
     );
   });
 
+  test("an engine's read query forms are optional and hold its statements as one bounded line", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const stating = (forms: unknown) =>
+      manifest((m) => {
+        sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] };
+        sqlTextOf(m).readQueryForms = forms;
+      });
+
+    expect("readQueryForms" in sqlTextOf(manifest())).toBe(false);
+    expect(refusalsFor(stating({ statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN" }))).toEqual([]);
+    expect(validator.validateEngine(stating({ statements: "a SELECT, or EXPLAIN" }).engines[0]).admitted).toBe(true);
+    expect(refusalsFor(stating({}))).toEqual([refusal("missing-key", FORMS, "statements")]);
+    expect(refusalsFor(stating({ statements: "a SELECT", paging: "LIMIT n OFFSET m" }))).toEqual([
+      refusal("unknown-key", FORMS, "paging"),
+    ]);
+    expect(refusalsFor(stating({ statements: 1 }))).toEqual([refusal("wrong-type", `${FORMS}/statements`)]);
+    expect(refusalsFor(stating({ statements: "" }))).toEqual([refusal("out-of-range", `${FORMS}/statements`)]);
+    expect(refusalsFor(stating({ statements: "a".repeat(257) }))).toEqual([
+      refusal("out-of-range", `${FORMS}/statements`),
+    ]);
+    expect(refusalsFor(stating({ statements: "a".repeat(256) }))).toEqual([]);
+    // A line break, a C1 control, a line separator, a bidi override, a bidi isolate and a direction mark.
+    for (const character of ["\u000a", "\u0085", "\u2028", "\u202e", "\u2066", "\u200f"]) {
+      expect(refusalsFor(stating({ statements: `a SELECT${character}, or VALUES` }))).toEqual([
+        refusal("pattern-mismatch", `${FORMS}/statements`),
+      ]);
+    }
+  });
+
+  test("read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer", () => {
+    const FORMS = `${SQL_TEXT}/readQueryForms`;
+    const unpaged = manifest((m) => (sqlTextOf(m).readQueryForms = { statements: "a SELECT" }));
+
+    expect(refusalsFor(unpaged)).toEqual([refusal("read-query-forms-without-paging", FORMS)]);
+    expect(validator.validateEngine(unpaged.engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("read-query-forms-without-paging", "/sqlText/readQueryForms")],
+    });
+    expect(
+      refusalsFor(manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [] }))),
+    ).toEqual([]);
+    expect(refusalSentence(refusal("read-query-forms-without-paging", FORMS))).toBe(
+      `The read query forms at ${FORMS} are stated for an engine that states no SQL paging, whose clause gives them their paging words.`,
+    );
+  });
+
   test("an engine's forms are optional: a Create Table form or null, and its inline row edit and test data each offered or not", () => {
     const FORMS = `${SQL_WRITING}/forms`;
     const stating = (forms: Json) => manifest((m) => (sqlWritingOf(m).forms = forms));
@@ -7616,6 +7662,7 @@ describe("refusals carry no value", () => {
         sqlTextOf(m).redaction = { kind: "sql", nameQuote: "`" };
         sqlTextOf(m).updateTarget.extraSetOperators = ["MINUS"];
         sqlTextOf(m).completion = { formatSegment: "formatSegment", readQuotedQualifier: "readQuotedQualifier" };
+        sqlTextOf(m).readQueryForms = { statements: "a SELECT" };
         everySqlWritingHook(m);
       }),
       planted,
