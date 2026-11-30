@@ -897,6 +897,7 @@ describe("the wire module's import closure stays free of the server", () => {
     // reach, must all be in it.
     expect([...walked].map(repoRelative).sort()).toEqual([
       "packages/provider-sdk/src/calls/answers.ts",
+      "packages/provider-sdk/src/calls/cautions.ts",
       "packages/provider-sdk/src/calls/deadline.ts",
       "packages/provider-sdk/src/calls/define-provider.ts",
       "packages/provider-sdk/src/calls/env.ts",
