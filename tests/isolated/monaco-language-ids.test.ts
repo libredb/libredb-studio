@@ -83,7 +83,9 @@ import { INFLUXQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/influxdb/inf
 import { KUBECTL_LANGUAGE_ID } from "@/lib/db/providers/platform/kubernetes/editor-syntax";
 import { PROMQL_LANGUAGE_ID } from "@/lib/db/providers/timeseries/prometheus/editor-syntax";
 import type { DatabaseType } from "@/lib/types";
+import { censusOf } from "../helpers/engine-census";
 import { SOURCE_PART_FALLBACK_LANGUAGE } from "../helpers/object-surface-conformance";
+import { legacyEngineIds } from "../helpers/shipped-engines";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 
 /**
@@ -201,6 +203,9 @@ const unconnected = (type: BundledEngineId): DatabaseConnection =>
  * rename applied in one file only fails the other rather than quietly censusing six kinds.
  */
 const MARIADB_FLAVOUR = "mariadb";
+
+/** The source-bearing kinds the MariaDB branch adds to the MySQL ones: `package` and `sequence`. */
+const MARIADB_EXTRA_KINDS = 2;
 
 /**
  * The mysql provider with a MariaDB server's flavour already measured onto it.
@@ -366,27 +371,10 @@ describe("the installed editor's language ids", () => {
       // first.
       expect(declared.map((entry) => entry.where)).toContain("mysql/package");
       expect(declared.map((entry) => entry.where)).toContain("mysql/sequence");
-      // 69 before etcd (#1089), whose five kinds with a source each declare `json` (object-source-declarations),
-      // 74 before Db2 (#786), whose five kinds with a source each declare `sql`, 79 before Qdrant, whose
-      // collection declares `json`, 80 before Milvus, whose collection declares `json` too, 81 before Oxia,
-      // whose shard and key each declare `json`, 83 before Databend, whose four kinds each declare `sql`, 87 before
-      // S3, whose bucket and object each declare `json`, 89 before Kubernetes, whose 37 built-in kinds each declare
-      // `yaml`, 127 before Firestore, whose document kind declares `json`, 128 before RabbitMQ, whose stream, queue
-      // and exchange each declare `json`, 131 before Snowflake, whose nine kinds with a source each declare `sql`,
-      // 140 before OPC UA, whose node declares `json` too, 141 before Apache Spark, whose table and view kinds
-      // each declare `sql`, and 143 before MTConnect, whose asset declares `xml`.
-      // falling back to plaintext (#1722).
-      // 144 since NETCONF's two kinds joined (#1724): a node declares `plaintext`, the first kind in
-      // the fleet to declare it, and a key declares `xml`. `plaintext` is the honest answer rather
-      // than a near relative: the installed bundle registers no YANG, and declaring `ini` or `sql`
-      // for a module's text would colour it as something it is not.
-      // 146 with that pair, and 148 since Sparkplug B's two kinds joined (#1720): a node and a device
-      // each declare `json`, the payload this provider decodes a birth certificate into. 149 since Weaviate's
-      // collection joined (#1566), declaring `json`, the two-part Source of its schema and its state. 146 since Kafka's
-      // topic, consumer group and broker, each declaring `json`, moved with Kafka into its provider package. 145 since
-      // MQTT's topic, declaring `json`, moved with MQTT into its own, and 143 since Sparkplug B's node and device, each
-      // declaring `json`, moved with Sparkplug B into its own.
-      expect(declared).toHaveLength(143);
+      // Every source-bearing kind the census modules state (each declares a sourceLanguage, which
+      // tests/isolated/object-source-declarations.test.ts holds), plus MariaDB's `package` and `sequence`.
+      const stated = legacyEngineIds().reduce((sum, type) => sum + censusOf(type).sourceDeclarations.length, 0);
+      expect(declared).toHaveLength(stated + MARIADB_EXTRA_KINDS);
 
       const unregistered = declared.filter((entry) => !registered.has(entry.language));
       // Named, so a failure says which kind on which engine declared what, rather than false. This

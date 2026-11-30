@@ -17,8 +17,8 @@
  *
  * Nothing is skipped or read twice: an id in both layouts, a declaration file whose id is not a catalog row, a catalog
  * row with no declaration file (a stale generated catalog), a provider package with no readable manifest or no engines
- * array, an engine with no string id, a legacy engine with no register row and a package engine with no grants are each
- * thrown by name. Every call reads the files again; nothing is cached, so a planted root reads as written.
+ * array, an engine with no string id, a legacy engine with no register row or with a row that has no grants member,
+ * and a package engine with no grants are each thrown by name. Every call reads the files again; nothing is cached, so a planted root reads as written.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -62,13 +62,13 @@ function idOf(engine: unknown, source: string): string {
   return id;
 }
 
-/** The grants of every legacy row of the register under `root`, keyed by engine. */
-function legacyGrants(root: string): ReadonlyMap<string, GrantClaims> {
+/** The grants member of every legacy row of the register under `root`, keyed by engine; undefined for a row with none. */
+function legacyGrants(root: string): ReadonlyMap<string, GrantClaims | undefined> {
   const file = path.join(root, REGISTER_FILE);
   const rows = readJson(file, "every legacy engine's grants");
   if (!Array.isArray(rows)) throw new Error(`${file} is not an array of rows`);
   return new Map(
-    rows.map((row: { engine?: unknown; grants?: GrantClaims }) => [idOf({ id: row.engine }, file), row.grants!]),
+    rows.map((row: { engine?: unknown; grants?: GrantClaims }) => [idOf({ id: row.engine }, file), row.grants]),
   );
 }
 
@@ -95,9 +95,11 @@ function legacyEngines(root: string): ShippedEngine[] {
         `the generated engine catalog holds a row for ${id}, which ${directory} declares in no file: run bun run engines:generate`,
       );
     }
+    if (!grants.has(id)) throw new Error(`${id} is a legacy engine with no row in ${path.join(root, REGISTER_FILE)}`);
     const granted = grants.get(id);
-    if (granted === undefined)
-      throw new Error(`${id} is a legacy engine with no row in ${path.join(root, REGISTER_FILE)}`);
+    if (granted === undefined) {
+      throw new Error(`${id} has a register row with no grants member in ${path.join(root, REGISTER_FILE)}`);
+    }
     return { id, layout: "legacy", declaration, grants: granted };
   });
 }

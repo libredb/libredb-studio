@@ -20,9 +20,9 @@
  *
  * 1. The type-id list is DRIVEN from `EXTERNAL_DATABASE_TYPES` plus the embedded store, never
  *    typed here, so a new engine is censused the day it lands rather than being silently
- *    omitted. `CENSUS_CONNECTION` (`tests/helpers/census-connection.ts`, shared with the edit
- *    census) is a `Record<BundledEngineId, ...>`, so a new bundled engine is a COMPILE error
- *    rather than a missing row.
+ *    omitted. Every legacy engine has exactly one census module stating every key
+ *    (tests/unit/engine-census-modules.test.ts), so a new bundled engine without one fails by name
+ *    rather than as a missing row.
  * 2. `createDatabaseProvider("mysql")` is UNCONNECTED, and mysql is the one provider whose
  *    `objectKinds` is not a constant: `objectKindsFor(undefined)` answers the MySQL six and
  *    structurally excludes MariaDB's `package` and `sequence`, which the design flags as the
@@ -79,16 +79,17 @@ import { mcpToolInputSchemas } from "@/lib/mcp/tools";
 import { mcpStatementSurface } from "@/lib/mcp/tools/statement-arms";
 import type { DatabaseType } from "@/lib/types";
 import { CENSUS_CONNECTION, censusConnection } from "../helpers/census-connection";
+import { censusOf } from "../helpers/engine-census";
 import { generatorEngine } from "../helpers/generator-engine";
 import { legacyRegisterTable } from "../helpers/legacy-register";
 
 const exposable = legacyRegisterTable("exposable");
 
 /**
- * The committed expectation, transcribed from the design's kind-declaration table, one entry
- * per type-id, each `<kind id>/<sourceLanguage>`.
+ * The committed expectation, transcribed from the design's kind-declaration table: each legacy engine's
+ * `sourceDeclarations` in its census module (tests/helpers/engine-census/), each `<kind id>/<sourceLanguage>`.
  *
- * The three empty arrays are DECLARATIONS and not omissions. Druid publishes no `CREATE` text for
+ * The empty arrays are DECLARATIONS and not omissions. Druid publishes no `CREATE` text for
  * a datasource or a system table at all, and its lookups live behind a Coordinator REST API this
  * provider's transport does not reach; the embedded store has no view, routine, trigger or index
  * anywhere in its export surface. Both were measured rather than assumed, and both provider docs
@@ -98,178 +99,29 @@ const exposable = legacyRegisterTable("exposable");
  * registers, so Oracle, SQL Server and Cassandra render under `sql`. That fact is guarded, from
  * the installed bundle rather than from this comment, in `tests/isolated/monaco-language-ids.test.ts`.
  */
-const SOURCE_DECLARATIONS: Readonly<Record<BundledEngineId, readonly string[]>> = Object.freeze({
-  postgres: ["view/pgsql", "materialized_view/pgsql", "function/pgsql", "procedure/pgsql", "trigger/pgsql"],
-  // The MySQL branch only. MariaDB's two extra kinds are asserted separately, because an
-  // unconnected provider cannot show them.
-  mysql: ["table/mysql", "view/mysql", "procedure/mysql", "function/mysql", "trigger/mysql", "event/mysql"],
-  sqlite: ["table/sql", "view/sql", "index/sql", "trigger/sql"],
-  libsql: ["table/sql", "view/sql", "index/sql", "trigger/sql"],
-  duckdb: ["table/sql", "view/sql", "sequence/sql", "macro/sql"],
-  oracle: [
-    "table/sql",
-    "view/sql",
-    "materialized_view/sql",
-    "synonym/sql",
-    "sequence/sql",
-    "package/sql",
-    "procedure/sql",
-    "function/sql",
-    "trigger/sql",
-  ],
-  // A module holds routines and has no text of its own to read; an alias and a sequence are rows
-  // in the catalog rather than a stored definition (#786).
-  db2: ["view/sql", "materialized_query_table/sql", "procedure/sql", "function/sql", "trigger/sql"],
-  mssql: ["view/sql", "procedure/sql", "function/sql", "trigger/sql"],
-  clickhouse: ["table/sql", "view/sql", "materialized_view/sql", "dictionary/sql", "function/sql"],
-  druid: [],
-  trino: ["table/sql", "view/sql", "materialized_view/sql", "function/sql"],
-  cassandra: ["table/sql", "materialized_view/sql", "index/sql", "type/sql", "function/sql", "aggregate/sql"],
-  // One declaration constant serves both ids, so these two rows always move together.
-  elasticsearch: ["pipeline/json", "template/json"],
-  opensearch: ["pipeline/json", "template/json"],
-  mongodb: ["view/json"],
-  redis: ["function/lua"],
-  couchbase: ["function/sql"],
-  // Every kind has a source, and every source is JSON the provider serialises from the API's own
-  // answer, under the `rendered` origin (#1085 4.4).
-  prometheus: [
-    "metric/json",
-    "rule_group/json",
-    "recording_rule/json",
-    "alerting_rule/json",
-    "scrape_pool/json",
-    "target/json",
-  ],
-  // Every kind has a source, JSON the provider serialises from the broker's own answers, under the
-  // `rendered` origin (#1088 4.4).
-  // Every kind but the key-prefix group has a source, JSON under the declared language (#1089 4.4): a key's
-  // value and metadata, and a member's, a lease's, a user's and a role's answer, serialised by the provider.
-  etcd: ["key/json", "member/json", "lease/json", "user/json", "role/json"],
-  // No kind has a source in v1 (Neo4j spec 4.1): a label, a relationship type, an index and a constraint are
-  // listed and described, and the provider implements no readObjectSource.
-  neo4j: [],
-  // A collection's two-part Source, JSON under the declared language (vector-family spec 5.3).
-  milvus: ["collection/json"],
-  // A collection's two-part Source, JSON under the declared language (vector-family spec 6.3).
-  qdrant: ["collection/json"],
-  weaviate: ["collection/json"],
-  // No kind has a source in v1 (InfluxDB spec I11): a measurement and an InfluxDB 3 table are listed and described,
-  // and neither provider implements readObjectSource.
-  influxdb: [],
-  influxdb3: [],
-  // Both kinds have a source, JSON under the declared language (DECISIONS O13): a shard's answer and a key's
-  // record, serialised by the provider.
-  oxia: ["shard/json", "key/json"],
-  // Every kind has a source (design 2.4), Databend's own SQL text.
-  databend: ["table/sql", "view/sql", "materialized_view/sql", "dynamic_table/sql"],
-  bigquery: [],
-  // Every kind but a stage has a definition, in SQL: a view's text, and GET_DDL for the rest.
-  snowflake: [
-    "table/sql",
-    "view/sql",
-    "stream/sql",
-    "task/sql",
-    "sequence/sql",
-    "file-format/sql",
-    "pipe/sql",
-    "function/sql",
-    "procedure/sql",
-  ],
-  spark: ["table/sql", "view/sql"],
-  // Both kinds have a source, JSON under the declared language: a bucket's parts and an object's metadata
-  // and preview, serialised by the provider.
-  s3: ["bucket/json", "object/json"],
-  // Every built-in Kubernetes kind has a YAML source; the Custom Resources kind, whose rows are types, has none.
-  kubernetes: [
-    "pods/yaml",
-    "deployments/yaml",
-    "replicasets/yaml",
-    "statefulsets/yaml",
-    "daemonsets/yaml",
-    "jobs/yaml",
-    "cronjobs/yaml",
-    "replicationcontrollers/yaml",
-    "configmaps/yaml",
-    "secrets/yaml",
-    "resourcequotas/yaml",
-    "limitranges/yaml",
-    "horizontalpodautoscalers/yaml",
-    "poddisruptionbudgets/yaml",
-    "leases/yaml",
-    "services/yaml",
-    "endpoints/yaml",
-    "endpointslices/yaml",
-    "ingresses/yaml",
-    "networkpolicies/yaml",
-    "persistentvolumeclaims/yaml",
-    "serviceaccounts/yaml",
-    "roles/yaml",
-    "rolebindings/yaml",
-    "events/yaml",
-    "priorityclasses/yaml",
-    "runtimeclasses/yaml",
-    "mutatingwebhookconfigurations/yaml",
-    "validatingwebhookconfigurations/yaml",
-    "ingressclasses/yaml",
-    "persistentvolumes/yaml",
-    "storageclasses/yaml",
-    "clusterroles/yaml",
-    "clusterrolebindings/yaml",
-    "nodes/yaml",
-    "namespaces/yaml",
-    "customresourcedefinitions/yaml",
-  ],
-  // The one kind: a topic's payload opens in its Source tab, rendered as JSON.
-  // The key-browser kind: a document opens in its Source tab as JSON (data, the REST document, its subcollections).
-  firestore: ["document/json"],
-  // Three kinds, each a document of labelled JSON parts.
-  rabbitmq: ["stream/json", "queue/json", "exchange/json"],
-  // The one kind: a node's value and attributes open in its Source tab, rendered as JSON (#1677).
-  opcua: ["node/json"],
-  // The one kind: an asset IS a document, and the document is the XML the agent answered, so the
-  // Source tab renders it in `xml` rather than re-encoding it as JSON. A data item and a condition
-  // carry no document, so neither declares a source (#1722).
-  mtconnect: ["asset/xml"],
-  // No kind carries a document. A point's definition is the line the user wrote in their own register
-  // map, which is not the device's and is already in front of them (#1723).
-  modbus: [],
-  netconf: ["node/plaintext", "key/xml"],
-  // No kind declares `hasSource`. SNMP's objects are values read from a numbered tree, and
-  // there is no text behind one for a Source tab to show.
-  snmp: [],
-  libredb: [],
-});
+const sourceDeclarations = (type: BundledEngineId): readonly string[] => censusOf(type).sourceDeclarations;
 
 /** The census population: every external engine plus the embedded store. */
 const CENSUS_TYPES: readonly BundledEngineId[] = [...EXTERNAL_DATABASE_TYPES, "libredb"];
 
 /** The committed expectation, flattened to the `<type-id>/<kind id>/<sourceLanguage>` triples. */
 const UNCONNECTED_SOURCE_KINDS: readonly string[] = CENSUS_TYPES.flatMap((type) =>
-  SOURCE_DECLARATIONS[type].map((entry) => `${type}/${entry}`),
+  sourceDeclarations(type).map((entry) => `${type}/${entry}`),
 ).sort();
 
 /**
- * The type-ids that implement no `readObjectSource` at all, committed rather than derived.
+ * The type-ids that implement no `readObjectSource` at all, committed rather than derived: each census module's
+ * `implementsReadObjectSource`.
  *
- * Deriving it from `SOURCE_DECLARATIONS` would make the population assertion below agree with any
+ * Deriving it from the source declarations would make the population assertion below agree with any
  * declaration whatsoever, which is the same independence the census keeps between its two halves.
- * It is also the third thing a new provider has to move.
  */
-const CENSUS_ABSTAINERS: readonly DatabaseType[] = Object.freeze([
-  "bigquery",
-  "druid",
-  "neo4j",
-  "influxdb",
-  "influxdb3",
-  "libredb",
-  // No kind carries a definition text: a point is a line in the user's own register map, which is a
-  // connection field rather than something the device publishes (#1723).
-  "modbus",
-  // SNMP (#1721): every kind it declares answers values read from a numbered tree, and there is no
-  // text behind one, so it declares no source-bearing kind at all.
-  "snmp",
-]);
+const CENSUS_ABSTAINERS: readonly DatabaseType[] = CENSUS_TYPES.filter(
+  (type) => !censusOf(type).implementsReadObjectSource,
+);
+
+/** How many kinds the unconnected fleet declares, source-bearing or not: the sum of the census modules' counts. */
+const DECLARED_KIND_COUNT = CENSUS_TYPES.reduce((sum, type) => sum + censusOf(type).declaredKindCount, 0);
 
 /** MariaDB's two extra kinds, which arrive only once the flavour has been measured. */
 const MARIADB_EXTRA_SOURCE_KINDS: readonly string[] = ["mysql/package/mysql", "mysql/sequence/mysql"];
@@ -336,7 +188,6 @@ describe("the fleet census of object source declarations", () => {
     // The population every assertion below iterates. If this were empty or short, each of those
     // loops would certify only the engines it happened to reach, so it is asserted first.
     expect([...CENSUS_TYPES].sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
-    expect(Object.keys(SOURCE_DECLARATIONS).sort()).toEqual([...SHIPPED_DATABASE_TYPES].sort());
   });
 
   test("every declared source-bearing kind is exactly the committed set, both directions", async () => {
@@ -349,27 +200,15 @@ describe("the fleet census of object source declarations", () => {
     const seen = rows.filter((row) => row.kind.hasSource === true).map((row) => triple(row.type, row.kind));
     expect(seen.sort()).toEqual([...UNCONNECTED_SOURCE_KINDS].sort());
 
-    // The design's own counting, committed as three numbers rather than one. A kind that loses
-    // `hasSource` moves between the two halves, so both halves must be pinned or the total alone
-    // would still be satisfied. Neither half may be edited to match a build: if this fails, the
-    // DECLARATION is wrong or the design's table is, and the repair is one of those two.
-    // 141 since Kafka's three source-bearing kinds, MQTT's topic and Sparkplug B's node and device moved with their
-    // engines into their provider packages.
-    expect(UNCONNECTED_SOURCE_KINDS).toHaveLength(141);
-    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(141);
-    // neo4j added four kinds, none source-bearing, db2 five source-bearing kinds and four others, milvus and
-    // qdrant one source-bearing kind each, influxdb and influxdb3 one kind each, neither source-bearing, oxia
-    // two source-bearing kinds, databend four source-bearing kinds, bigquery three kinds, snowflake nine source-bearing
-    // kinds and its stage, s3 two source-bearing kinds, kubernetes 37 source-bearing kinds and its Custom Resources
-    // kind, firestore one source-bearing kind and one other, rabbitmq three source-bearing kinds, opcua one
-    // source-bearing kind, spark two source-bearing kinds and its function kind, mtconnect three
-    // kinds of which two are not source-bearing, snmp two kinds, NEITHER source-bearing (an SNMP
-    // object is a value at a numbered place, with no text behind it to show), netconf two kinds,
-    // BOTH source-bearing, sparkplug two kinds, BOTH source-bearing, and weaviate one kind, source-bearing (#1566).
-    // MQTT's topic, source-bearing, left with MQTT for its provider package, and Sparkplug B's two with Sparkplug B
-    // for its own.
-    expect(rows.filter((row) => row.kind.hasSource !== true)).toHaveLength(48);
-    expect(rows).toHaveLength(189);
+    // The design's own counting, committed as two halves and a total, each summed over the census modules. A kind that
+    // loses `hasSource` moves between the two halves, so both halves must be pinned or the total alone would still be
+    // satisfied. Neither half may be edited to match a build: if this fails, the DECLARATION is wrong or the census
+    // module is, and the repair is one of those two.
+    expect(rows.filter((row) => row.kind.hasSource === true)).toHaveLength(UNCONNECTED_SOURCE_KINDS.length);
+    expect(rows.filter((row) => row.kind.hasSource !== true)).toHaveLength(
+      DECLARED_KIND_COUNT - UNCONNECTED_SOURCE_KINDS.length,
+    );
+    expect(rows).toHaveLength(DECLARED_KIND_COUNT);
   });
 
   test("the MariaDB branch declares two more, which an unconnected provider cannot show", async () => {
@@ -388,19 +227,13 @@ describe("the fleet census of object source declarations", () => {
     // died as "Expected length: 8, Received length: 7", which names neither the kind nor the
     // defect. The two named sets kill the same mutant saying which kind moved and which way.
     expect(mariadbRows.filter((row) => row.kind.hasSource === true).map((row) => triple(row.type, row.kind))).toEqual([
-      ...SOURCE_DECLARATIONS.mysql.map((entry) => `mysql/${entry}`),
+      ...sourceDeclarations("mysql").map((entry) => `mysql/${entry}`),
       ...MARIADB_EXTRA_SOURCE_KINDS,
     ]);
     expect(mariadbRows.filter((row) => row.kind.hasSource !== true).map((row) => triple(row.type, row.kind))).toEqual(
       [],
     );
     expect(mariadbRows.filter((row) => row.kind.hasSource === true)).toHaveLength(8);
-    // 126 on a MariaDB connection against 124 unconnected: the design states both numbers because
-    // criterion 2's evidence method reads an unconnected provider and would otherwise
-    // structurally exclude the two riskiest declarations in the phase. 142 since MTConnect's `asset`
-    // 145 since Kafka's three left with Kafka for its provider package, and MQTT's topic with MQTT for its own, and
-    // 143 since Sparkplug B's two left with Sparkplug B for its own.
-    expect(UNCONNECTED_SOURCE_KINDS.length + MARIADB_EXTRA_SOURCE_KINDS.length).toBe(143);
   });
 
   /*
@@ -457,12 +290,14 @@ describe("the fleet census of object source declarations", () => {
     // nothing about the "declares source with no method" direction, and a run that reached no
     // implementer certifies nothing about the other.
     expect([...implementers].sort()).toEqual(
-      CENSUS_TYPES.filter((type) => SOURCE_DECLARATIONS[type].length > 0)
+      CENSUS_TYPES.filter((type) => sourceDeclarations(type).length > 0)
         .map((type) => String(type))
         .sort(),
     );
-    // Druid, Neo4j and the embedded store are the fleet's three abstainers, and each is deliberate: each
-    // provider doc records what its engine publishes instead of a definition text.
+    // Each abstainer is deliberate: each provider doc records what its engine publishes instead of a definition text.
+    // Both sides of the biconditional are populated.
+    expect(CENSUS_ABSTAINERS.length).toBeGreaterThan(0);
+    expect(CENSUS_ABSTAINERS.length).toBeLessThan(CENSUS_TYPES.length);
     expect([...abstainers].sort()).toEqual([...CENSUS_ABSTAINERS].map(String).sort());
     expect(implementers.length + abstainers.length).toBe(CENSUS_TYPES.length);
   });
@@ -486,11 +321,10 @@ describe("the fleet census of object source declarations", () => {
         throw new Error(`the half-declaration guard never reached ${extra}, so it does not cover the MariaDB branch`);
       }
     }
-    // 181 unconnected kinds plus the MariaDB branch's eight, and the kinds each new provider
-    // brought: MTConnect's three (#1722), NETCONF's and Modbus's, SNMP's two (#1721) and
-    // Sparkplug B's two (#1720), and Weaviate's one (#1566), less Kafka's three, MQTT's one and Sparkplug B's two,
-    // which left with their engines for their provider packages.
-    expect(rows).toHaveLength(197);
+    // The unconnected fleet's kinds plus every kind of the MariaDB branch: the MySQL kinds and MariaDB's two extra.
+    expect(rows).toHaveLength(
+      DECLARED_KIND_COUNT + censusOf("mysql").declaredKindCount + MARIADB_EXTRA_SOURCE_KINDS.length,
+    );
 
     const halfDeclared = rows
       .filter((row) => row.kind.sourceLanguage !== undefined && row.kind.hasSource !== true)
@@ -522,19 +356,13 @@ describe("the fleet census of object source declarations", () => {
  *   would be nothing to read;
  * - such a kind on capabilities with no `keyScan`, because then no Keys panel exists to enumerate it.
  *
- * `KEY_BROWSER_KINDS` is the committed expectation, one `<type-id>/<kind id>` per such kind, and the
- * registration of an engine that declares one moves it. etcd's `key` (#1089 4.1), Oxia's `key` (SB2-7.1), S3's
- * `object`, Firestore's `document` and OPC UA's `node` are the such kinds, and the planted
- * declarations are what show each rule refuses what it names.
+ * `KEY_BROWSER_KINDS` is the committed expectation, one `<type-id>/<kind id>` per such kind, each census module's
+ * `keyBrowserKind`, and the planted declarations are what show each rule refuses what it names.
  */
-const KEY_BROWSER_KINDS: readonly string[] = Object.freeze([
-  "etcd/key",
-  "firestore/document",
-  "netconf/key",
-  "opcua/node",
-  "oxia/key",
-  "s3/object",
-]);
+const KEY_BROWSER_KINDS: readonly string[] = CENSUS_TYPES.flatMap((type) => {
+  const kind = censusOf(type).keyBrowserKind;
+  return kind === null ? [] : [`${type}/${kind}`];
+});
 
 /**
  * A KIND THE KEYS PANEL ENUMERATES IS NOT A RELATION KIND EITHER, which is the other half of
@@ -652,6 +480,7 @@ describe("the key-browser declaration", () => {
     if (rows.length === 0) {
       throw new Error("the key-browser census inspected 0 kinds, so it certifies nothing about the fleet");
     }
+    expect(KEY_BROWSER_KINDS.length).toBeGreaterThan(0);
     expect(
       rows.filter((row) => row.kind.enumeratedBy !== undefined).map((row) => `${row.type}/${row.kind.id}`),
     ).toEqual([...KEY_BROWSER_KINDS]);
