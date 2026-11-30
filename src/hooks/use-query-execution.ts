@@ -12,7 +12,6 @@ import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { statementRefusal } from "@/lib/db/destructive-commands";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
@@ -479,14 +478,15 @@ export function useQueryExecution({
       // answer cannot land over the refusal.
       //
       // SANDBOX adds its own refusal on the same terms: a statement that would commit the
-      // transaction SANDBOX is about to roll back (see `sandboxRefusal`). Asked only of a
+      // transaction SANDBOX is about to roll back (see `sandboxRefusal`), read under the grammar
+      // the engine's entry serves, and every statement where it serves none. Asked only of a
       // run that will open that transaction, the same condition `isPlaygroundRun` reads below.
       const refusal =
         statementRefusal(queryToExecute, engine) ??
         (playgroundMode && !transactionActive && !isExplain && !executionOptions?.offset
           ? sandboxRefusal(
               queryToExecute,
-              resolveSqlGrammar(activeConnection.type),
+              sqlText?.grammar ?? null,
               metadata?.capabilities.implicitCommitStatements,
               metadata?.capabilities.implicitCommitExceptions,
             )

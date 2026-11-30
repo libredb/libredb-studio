@@ -7290,7 +7290,7 @@ describe("a planted package engine's connection", () => {
   });
 
   /** A planted SQL package engine's connection, run under the real predicate with `mockMetadata`. */
-  function plantedSqlRun(reviewed = true) {
+  function plantedSqlRun(reviewed = true, playgroundMode = false) {
     const planted = plantedSqlEngine({ reviewed });
     isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
       statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
@@ -7302,9 +7302,10 @@ describe("a planted package engine's connection", () => {
       },
     });
     const connection = { ...mockConnection, id: "qe-planted-sql", type: planted.engine.id };
-    const hook = renderHook(() => useQueryExecution(createDefaultParams({ activeConnection: connection })), {
-      catalog: planted.catalog,
-    });
+    const hook = renderHook(
+      () => useQueryExecution(createDefaultParams({ activeConnection: connection, playgroundMode })),
+      { catalog: planted.catalog },
+    );
     return { hook, requests, fetchMock, planted };
   }
 
@@ -7324,6 +7325,37 @@ describe("a planted package engine's connection", () => {
       ["/api/db/query", "SELECT 'a;b'"],
     ]);
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("SANDBOX reads a package SQL engine's statement under its served grammar, and refuses every statement of an engine whose entry serves none", async () => {
+    const served = plantedSqlRun(true, true);
+    await act(async () => {
+      expect(await served.hook.result.current.executeQuery("COMMIT")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
+    });
+    expect(served.requests).toHaveLength(0);
+    mockToastError.mockClear();
+    await act(async () => {
+      await served.hook.result.current.executeQuery("SELECT 1");
+    });
+    expect(mockToastError).not.toHaveBeenCalledWith("Statement Refused", expect.anything());
+    expect(served.requests.some(({ path }) => path === "/api/db/transaction")).toBe(true);
+    served.hook.unmount();
+    restoreGlobalFetch();
+
+    const none = plantedSqlRun(false, true);
+    expect(none.planted.engine.sqlText).toBeNull();
+    await act(async () => {
+      expect(await none.hook.result.current.executeQuery("SELECT 1")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.",
+    });
+    expect(none.fetchMock).not.toHaveBeenCalled();
   });
 
   test("an explain of a package SQL engine's text is counted under its served grammar: one statement is asked, two are refused", async () => {

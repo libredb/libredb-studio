@@ -64,13 +64,20 @@ function startsWith(words: readonly string[], entry: string): boolean {
  * committing statement anywhere in it commits everything before it too. The operative
  * keyword is read rather than the first word, so a leading comment or a `WITH` preamble
  * cannot hide the statement that actually runs.
+ *
+ * With no grammar (`grammar` null, an engine whose catalog entry serves none) no statement
+ * can be read, so every text is refused by name: SANDBOX cannot tell whether it would keep
+ * its promise.
  */
 export function sandboxRefusal(
   sql: string,
-  grammar: SqlGrammar,
+  grammar: SqlGrammar | null,
   implicitCommitStatements: readonly string[] | undefined,
   implicitCommitExceptions: readonly string[] | undefined,
 ): string | undefined {
+  if (grammar === null) {
+    return "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.";
+  }
   for (const statement of splitStatements(sql, grammar)) {
     const words = leadingWords(statement.sql, grammar);
     if (words.length === 0) continue;
