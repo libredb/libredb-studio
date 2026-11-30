@@ -22,6 +22,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { OpenContext, SocketEgress, TreeRequest } from "@libredb/provider-sdk/calls";
+import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { metadataTreeTarget } from "@/lib/api/editor-provider";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
@@ -535,6 +536,48 @@ describe("inspect_schema on a provider package's engine", () => {
         expect(malformed.isError).toBe(true);
         expect(malformed.content.at(-1)?.text).toContain(PACKAGE_DEFECT_PREFIX);
         expect(error.mock.calls.filter(([line]) => line === "A provider package's tree read failed")).toHaveLength(1);
+      }
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("inspect_schema answers a package's open refused under a deny code with that code, in its own sentence by the record's grant, and reads no tree", async () => {
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      for (const engine of [TREE, WORDS]) {
+        for (const reasonCode of [...PROVIDER_PROFILE_DENY_CODES, undefined]) {
+          for (const secret of [false, true]) {
+            const code = reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER";
+            const label = `${engine} ${code} ${secret}`;
+            error.mockClear();
+            const listed = listedOf(engine);
+            const words = secret
+              ? `refused ${randomUUID()} with ${String(listed.password)}`
+              : `refused ${randomUUID()}`;
+            const seen = hooksFor(engine, {
+              open: () =>
+                Promise.reject(
+                  providerError("execution-profile", {
+                    message: words,
+                    ...(reasonCode === undefined ? {} : { reasonCode }),
+                  }),
+                ),
+            });
+            // oxlint-disable-next-line no-await-in-loop -- one call at a time, each reading the log the one before cleared.
+            const result = await inspect(listed);
+            expect(result.isError, label).toBe(true);
+            expect(result.structuredContent, label).toEqual({
+              error: { kind: "execution-profile", code, outcome: "not-sent" },
+            });
+            expect(names(seen), label).toEqual(["open"]);
+            expect(
+              error.mock.calls.filter(([line]) => line === "A provider package's open failed"),
+              label,
+            ).toHaveLength(1);
+            expect(JSON.stringify(result).includes(String(listed.password)), label).toBe(false);
+          }
+        }
       }
     } finally {
       error.mockRestore();

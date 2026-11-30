@@ -35,6 +35,7 @@ import {
   rowsSource,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
+import { PROVIDER_PROFILE_DENY_CODES, providerError } from "@libredb/provider-sdk/errors";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import type { ReadOnlyStatementTarget } from "@/lib/api/session-target";
 import { getServerAuditBuffer } from "@/lib/audit";
@@ -389,7 +390,64 @@ const auditEvents = () =>
 const linesOf = (spy: { mock: { calls: unknown[][] } }, line: string) =>
   spy.mock.calls.filter(([logged]) => logged === line);
 
+/**
+ * `engine`'s package refusing its open under each deny code of the SDK's set and under none, in words that carry a
+ * marker and, where `secret`, the connection's secret, answered through `ask`: each answer's record names the stated
+ * code, or `PROFILE_UNSUPPORTED_BY_PROVIDER` where none is stated, as not-sent, only the open is called, the failure is
+ * logged once and the secret is nowhere in the answer. Each answer is handed to `check` with the code and the words.
+ */
+async function refusedOpens(
+  engine: string,
+  ask: (listed: ManagedConnection) => Promise<Answered>,
+  check: (answer: Answered, code: string, words: string, secret: boolean) => void,
+): Promise<void> {
+  const error = spyOn(logger, "error").mockImplementation(() => undefined);
+  try {
+    for (const reasonCode of [...PROVIDER_PROFILE_DENY_CODES, undefined]) {
+      for (const secret of [false, true]) {
+        const code = reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER";
+        const label = `${engine} ${code} ${secret}`;
+        error.mockClear();
+        const listed = listedOf(engine);
+        const words = secret ? `refused ${randomUUID()} with ${String(listed.password)}` : `refused ${randomUUID()}`;
+        const seen = hooksFor(engine, {
+          open: () =>
+            Promise.reject(
+              providerError("execution-profile", {
+                message: words,
+                ...(reasonCode === undefined ? {} : { reasonCode }),
+              }),
+            ),
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one call at a time, each reading the log the one before cleared.
+        const answer = await ask(listed);
+        expect(answer.isError, label).toBe(true);
+        expect(answer.structuredContent, label).toEqual({
+          error: { kind: "execution-profile", code, outcome: "not-sent" },
+        });
+        expect(seen.calls, label).toEqual(["open"]);
+        expect(linesOf(error, "A provider package's open failed"), label).toHaveLength(1);
+        expect(JSON.stringify(answer).includes(String(listed.password)), label).toBe(false);
+        check(answer, code, words, secret);
+      }
+    }
+  } finally {
+    error.mockRestore();
+  }
+}
+
 describe("a provider package's engine on its own language's MCP statement tool", () => {
+  test("a package's open refused under a deny code is answered in the tool's sentence with that code, by its grant, and nothing but the open is called", async () => {
+    for (const engine of [CODE, WORDS]) {
+      // oxlint-disable-next-line no-await-in-loop -- one engine at a time, each reading the log the one before cleared.
+      await refusedOpens(
+        engine,
+        (listed) => call(engine, listed, '{"read":"topics"}'),
+        () => undefined,
+      );
+    }
+  });
+
   test("a package engine's statement is served by its language's tool through its read-only statement session", async () => {
     const seen = hooksFor(CODE, { execute: () => Promise.resolve(answerOf(["orders"], true)) });
     const listed = listedOf(CODE);
@@ -1099,6 +1157,14 @@ describe("a provider package's SQL engine on run_read_query", () => {
     const tooLarge = await call(SQL, listed, sql, {}, { arm: SQL_ARM() });
     expect(tooLarge).toMatchObject({ isError: true, content: [{ type: "text", text: ROWS }] });
     expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_result_too_large" });
+  });
+
+  test("run_read_query answers a package SQL engine's refused open with the stated deny code in its own sentence, and sends no statement", async () => {
+    await refusedOpens(
+      SQL,
+      (listed) => call(SQL, listed, "SELECT n FROM t", {}, { arm: SQL_ARM() }),
+      () => undefined,
+    );
   });
 
   test("a database named on a package engine's connection is refused before its session opens", async () => {

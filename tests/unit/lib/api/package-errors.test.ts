@@ -26,7 +26,13 @@ import {
   packageStatementFailure,
   packageWarnings,
 } from "@/lib/api/package-errors";
-import { PROVIDER_ERROR_KINDS, type ProviderErrorKind, providerError } from "@libredb/provider-sdk/errors";
+import {
+  PROVIDER_ERROR_KEY,
+  PROVIDER_ERROR_KINDS,
+  PROVIDER_PROFILE_DENY_CODES,
+  type ProviderErrorKind,
+  providerError,
+} from "@libredb/provider-sdk/errors";
 import {
   AuthenticationError,
   ByteBudgetRefusal,
@@ -695,6 +701,76 @@ describe("a provider package's raised kind", () => {
         message: words,
         codes: Object.keys(studio).filter((key) => key !== "sqlstate" && key !== "engineCode"),
       });
+    }
+  });
+
+  test("a package's execution profile refusal answers the deny code it states on open and execute, by grant, and PROFILE_UNSUPPORTED_BY_PROVIDER where it states none", () => {
+    for (const reasonCode of [...PROVIDER_PROFILE_DENY_CODES, undefined]) {
+      const code = reasonCode ?? "PROFILE_UNSUPPORTED_BY_PROVIDER";
+      const words = `refused ${randomUUID()}`;
+      const thrown = providerError("execution-profile", {
+        message: words,
+        ...(reasonCode === undefined ? {} : { reasonCode }),
+      });
+      for (const engine of [CODE_ONLY, GRANTED]) {
+        const granted = engine === GRANTED;
+        for (const call of ["open", "execute"] as const) {
+          const { answer, lines } = answered(engine, call, thrown);
+          expect({
+            code,
+            engine: engine.grants.ownWords,
+            call,
+            read: [
+              answer instanceof ExecutionProfileError,
+              answer instanceof StudioProfileRefusal,
+              answer === thrown,
+              errorKind(answer),
+              errorCode(answer),
+              (answer as ExecutionProfileError).reasonCode,
+              errorOutcome(answer),
+              (answer as Error).message,
+              lines,
+            ],
+          }).toEqual({
+            code,
+            engine: engine.grants.ownWords,
+            call,
+            read: [
+              true,
+              false,
+              false,
+              "execution-profile",
+              code,
+              code,
+              call === "open" ? "not-sent" : "unknown",
+              granted ? words : sentence(call, code),
+              [`A provider package's ${call} failed`],
+            ],
+          });
+        }
+      }
+    }
+  });
+
+  test("a record stating a deny code outside the set is answered as the package's internal failure, never as an execution profile refusal", () => {
+    const forged = `FORGED_${randomUUID().replaceAll("-", "_").toUpperCase()}`;
+    const words = `refused ${randomUUID()}`;
+    const thrown = new Error(words);
+    Object.defineProperty(thrown, PROVIDER_ERROR_KEY, {
+      value: Object.freeze({ kind: "execution-profile", reasonCode: forged }),
+    });
+    for (const engine of [CODE_ONLY, GRANTED]) {
+      const { answer, lines } = answered(engine, "open", thrown);
+      expect(answer).not.toBeInstanceOf(ExecutionProfileError);
+      expect(answer).toBeInstanceOf(ConnectionError);
+      expect(errorOutcome(answer)).toBe("not-sent");
+      expect(lines).toEqual(["A provider package's open failed"]);
+      if (engine === CODE_ONLY) {
+        const message = (answer as Error).message;
+        expect(message).not.toContain(forged);
+        expect(message).not.toContain(words);
+        expect(JSON.stringify([errorKind(answer), errorCode(answer)])).not.toContain(forged);
+      }
     }
   });
 
