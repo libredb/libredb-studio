@@ -52,6 +52,11 @@ describe("the manifest", () => {
     }
   });
 
+  test("the manifest states that the engine declares no foreign keys, so an agent run whose inventory reads none says so", () => {
+    // Kafka has no foreign key construct: the legacy provider stated declaresForeignKeys false.
+    expect(engine.objects?.declaresForeignKeys).toBe(false);
+  });
+
   test("the editor write path's proof names an export of the package's own module", () => {
     const editor = engine.safeguards.writePaths.editor;
     expect(editor.reach).toBe("absent");

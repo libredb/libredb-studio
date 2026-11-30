@@ -178,7 +178,8 @@
           "cursor": "decimal",
           "pattern": "prefix",
           "totalScope": "none"
-        }
+        },
+        "declaresForeignKeys": false
       },
       "agent": {
         "statementLanguage": "mqttread",
