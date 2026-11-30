@@ -58,6 +58,9 @@ export const census = {
     catalogCapture: "unsupported",
   },
   // It embeds SQLite: no declaration names an instant or an exact decimal, and every key is float64.
+  // Measured 2026-09-18 and 2026-09-19 on libSQL server v0.24.33 over its HTTP pipeline, as on bun:sqlite:
+  // REAL, FLOAT, DOUBLE and DOUBLE PRECISION each stored a `real`, and a DATE, DATETIME or TIMESTAMP key
+  // came back as the text or integer it was written as.
   inlineEditTypeNames: "none, every key float64",
   exportStandsAlone: "every bare type name but the four the affinity narrows",
   namedFunctions: { pasteReader: LIBSQL_PASTE_READER },

@@ -3549,9 +3549,8 @@ describe("MySQL's statements that overwrite rows through an INSERT ask", () => {
 describe("SQLite's statements that overwrite rows through an INSERT ask", () => {
   // REPLACE INTO and INSERT OR REPLACE delete the row a new one collides with on a primary or unique key, and so a
   // different row than the one the key names. OR ROLLBACK, OR ABORT and OR FAIL refuse the new row with an error and
-  // OR IGNORE skips it, so none of them changes a row that is there (measured through bun:sqlite on SQLite 3.53.4, and
-  // on sqld 0.24.33 for libSQL, which reads the same grammar).
-  const ENGINES = ["sqlite", "libsql"] as const;
+  // OR IGNORE skips it, so none of them changes a row that is there (measured through bun:sqlite on SQLite 3.53.4).
+  const ENGINES = ["sqlite"] as const;
   const pairs = (statements: readonly string[]) =>
     ENGINES.flatMap((type) => statements.map((sql) => [type, sql] as const));
 

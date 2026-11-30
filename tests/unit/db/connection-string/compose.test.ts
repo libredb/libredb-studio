@@ -79,12 +79,12 @@ describe("composing a connection string", () => {
         refused.push(type);
       }
     }
-    const naming15 = Object.entries(STRINGS)
+    const namingAFunction = Object.entries(STRINGS)
       .filter(([, entry]) => entry.urlTls !== null || entry.paste !== null || entry.seedCheck !== null)
       .map(([type]) => type);
-    expect(refused).toEqual(naming15);
-    expect(refused.length).toBe(15);
-    expect(composed.length).toBe(ADMITTED.length - 15);
+    expect(namingAFunction.length).toBeGreaterThan(0);
+    expect(refused).toEqual(namingAFunction);
+    expect(composed.length).toBe(ADMITTED.length - namingAFunction.length);
   });
 
   test("a name Studio holds only for another slot is refused by name", () => {

@@ -4,7 +4,7 @@
     "enginesInPackages": 3,
     "coreHandwritten.distinctEngineIds": 40,
     "coreHandwritten.filesNamingAnEngine": 98,
-    "coreHandwritten.linesNamingAnEngine": 910,
+    "coreHandwritten.linesNamingAnEngine": 908,
     "coreHandwritten.linesNamingASingleEngineLanguage": 368,
     "coreGenerated.lines": 10412,
     "statementLanguages.lines": 17903,

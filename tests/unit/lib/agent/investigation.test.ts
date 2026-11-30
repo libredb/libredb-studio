@@ -25,12 +25,11 @@ import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
 import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
 import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
 import { createTargetScope } from "@/lib/db/operations/policy";
-import { ExecutionProfileError, QueryError } from "@/lib/db/errors";
+import { QueryError } from "@/lib/db/errors";
 import { EtcdProvider } from "@/lib/db/providers/keyvalue/etcd/index";
 import { MongoDBProvider } from "@/lib/db/providers/document/mongodb";
 import { MSSQLProvider } from "@/lib/db/providers/sql/mssql";
 import { MySQLProvider } from "@/lib/db/providers/sql/mysql";
-import { LibSQLProvider } from "@/lib/db/providers/sql/libsql";
 import { InfluxDB3Provider } from "@/lib/db/providers/timeseries/influxdb/sql-provider";
 import { ElasticsearchProvider, OpenSearchProvider } from "@/lib/db/providers/sql/search";
 import { KubernetesProvider } from "@/lib/db/providers/platform/kubernetes";
@@ -62,6 +61,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
 import { workflowAvailability } from "../../../helpers/bundled-agent-registry";
+import { planDriveRefusingReadOnly, removePlanDriveDataDirs } from "../../../helpers/agent-plan-drive";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -82,6 +82,7 @@ const dataDirs: string[] = [];
 
 afterAll(() => {
   for (const dir of dataDirs) fs.rmSync(dir, { recursive: true, force: true });
+  removePlanDriveDataDirs();
 });
 
 /** The engine declarations a drive is handed, as `AgentToolContext` carries them. */
@@ -1290,116 +1291,6 @@ describe("the database tool dispatch", () => {
   });
 });
 
-/** What a plan drive on a connection whose read-only open refuses leaves behind. */
-interface ProfileDrive {
-  readonly requested: readonly string[];
-  readonly statements: readonly string[];
-  readonly status: string | undefined;
-  readonly events: readonly AgentRunEvent[];
-  readonly opening: string;
-}
-
-/**
- * One plan drive whose acquirer serves `agent-operations` and refuses `agent-read-only`, the way a login that can write
- * is refused by an engine that proves its read-only principal at open. The provider double lists one table, and its
- * `query` answers `statistics` for any statement it is sent, so a statistics read through the operations profile is
- * visible in `statements`; its `queryReadOnly` must never be reached.
- */
-async function planDriveRefusingReadOnly(
-  connection: DatabaseConnection,
-  declared: Declarations,
-  statistics: readonly Record<string, unknown>[],
-  { reuseHeld = false }: { readonly reuseHeld?: boolean } = {},
-): Promise<ProfileDrive> {
-  // A cold process, unless the drive is the one after it on the same connection: that one is grounded on the inventory
-  // the first held, and still reads its own statistics.
-  if (!reuseHeld) forgetHeldSnapshots();
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-plan-profile-"));
-  dataDirs.push(dataDir);
-  const { capabilities, labels } = declared;
-  const [listed] = capabilities.objectKinds ?? [];
-  if (listed === undefined) throw new Error(`${connection.type} declares no object kind to list`);
-  const statements: string[] = [];
-  // One container per declared level, so the table sits where the engine's own walk would find it.
-  const levels = ["app", "dbo"].slice(0, capabilities.containerLevels?.length ?? 0);
-  const provider = {
-    type: connection.type,
-    // The provider answers the object model the run's context states, which its session states and every read is held to.
-    getCapabilities: () => capabilities,
-    listContainers: async (parent: readonly string[] = []) =>
-      parent.length < levels.length
-        ? [{ path: levels.slice(0, parent.length + 1), name: levels[parent.length], level: parent.length }]
-        : [],
-    countObjects: async () => ({ [listed.id]: { count: 1 } }),
-    listObjects: async (container: readonly string[], kind: string) =>
-      kind === listed.id ? [{ path: [...container, "orders"], name: "orders", kind }] : [],
-    describeObjects: async () => ({ details: [] }),
-    query: async (sql: string) => {
-      statements.push(sql);
-      return {
-        rows: [...statistics],
-        fields: Object.keys(statistics[0] ?? {}),
-        rowCount: statistics.length,
-        executionTime: 1,
-      };
-    },
-    queryReadOnly: async () => {
-      throw new Error("a plan run that grounds under the operations profile sends no statement through queryReadOnly");
-    },
-  } as unknown as DatabaseProvider;
-  const requested: string[] = [];
-  const store = new AgentRunStore({ world: createLocalWorld({ dataDir, recoverActiveRuns: false }) });
-  const tracker = new ExecutionBudgetTracker();
-  const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
-  const service = new AgentRunService({ store, resources: { tracker, artifacts } });
-  const run = await service.start({
-    mode: "planning",
-    actor: { sessionId: "sess_1", role: "user" },
-    connectionId: connection.id,
-    objective: "Which orders are largest?",
-  });
-  const closing = ["Here is the read.", "", "```sql", "SELECT * FROM orders", "```"].join("\n");
-  const script = scriptedModel(answersProse(closing), answersProse(closing));
-
-  await runInvestigation(run.runId, {
-    service,
-    model: await modelOver(script.fetch),
-    resources: {
-      connection,
-      capabilities,
-      labels,
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope(connection.id),
-      tracker,
-      artifacts,
-      deadline: new AgentRunDeadline(AGENT_WORKFLOW_BUDGETS.investigation.runDeadlineMs, () => 10_000),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider: async (_connection, profile) => {
-        requested.push(profile);
-        if (profile === "agent-read-only") {
-          throw new ExecutionProfileError(
-            "not-a-real-login can write, so the read-only open refuses it",
-            "PROFILE_PRIVILEGES_TOO_BROAD",
-          );
-        }
-        return provider;
-      },
-    },
-  });
-
-  const view = await store.read(run.runId);
-  if (!view) throw new Error(`run ${run.runId} has no ledger`);
-  const [first] = script.turns;
-  return {
-    requested,
-    statements,
-    status: view.record.status,
-    events: view.record.events,
-    opening: first === undefined ? "" : promptText(first),
-  };
-}
-
 describe("a plan run's statistics follow the profile it grounds under", () => {
   test("SQL Server: the statistics are read under the operations profile, and the read-only profile is never asked for", async () => {
     const connection: DatabaseConnection = {
@@ -1457,37 +1348,6 @@ describe("a plan run's statistics follow the profile it grounds under", () => {
     expect(reused.statements).toHaveLength(1);
     expect(reused.statements[0]).toContain("SUM(p.rows)");
     expect(reused.opening).toContain("Estimated table statistics follow");
-  });
-
-  test("libSQL: the availability probe and the statistics are read under the operations profile, never the read-only one", async () => {
-    // A writable token cannot open the read-only profile on libSQL: its open refuses a token that can write. The
-    // dialect grounds through its provider and reads its statistics after an availability probe, so both statements
-    // go through the operations profile.
-    const connection: DatabaseConnection = {
-      id: "conn_libsql",
-      name: "libSQL",
-      type: "libsql",
-      host: "127.0.0.1",
-      port: 8080,
-      password: "not-a-real-token",
-      createdAt: new Date(0),
-    };
-    const engine = new LibSQLProvider(connection);
-
-    const drive = await planDriveRefusingReadOnly(
-      connection,
-      { capabilities: engine.getCapabilities(), labels: engine.getLabels() },
-      [{ name: "sqlite_stat1", table_name: "orders", index_name: "orders_total_idx", stat: "1234 1" }],
-    );
-
-    expect(drive.status).toBe("succeeded");
-    expect(drive.requested).not.toContain("agent-read-only");
-    expect(drive.events.some((event) => event.kind === "context-captured")).toBe(true);
-    expect(drive.statements).toHaveLength(2);
-    expect(drive.statements[0]).toContain("name = 'sqlite_stat1'");
-    expect(drive.statements[1]).toContain("LEFT JOIN sqlite_stat1");
-    expect(drive.opening).toContain("Estimated table statistics follow");
-    expect(drive.opening).toContain("1234");
   });
 
   test("an engine whose inventory comes from its provider and that holds no statistics is grounded the same way", async () => {

@@ -2026,8 +2026,12 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const text = readFileSync(strings, "utf8");
       expect(text).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_STRING_MODULE), "utf8"));
 
-      // A format edited by hand in the generated module is named, and only that module.
-      writeFileSync(strings, text.replace('"libsql://"', '"libsql://, https://"'));
+      // A format edited by hand in the generated module is named, and only that module: the first format it holds.
+      const format = /formats: Object\.freeze\(\["([^"]+)"/.exec(text);
+      if (format === null) throw new Error("the generated connection string module holds no format");
+      const edited = text.replace(format[0], `formats: Object.freeze(["${format[1]}, https://"`);
+      expect(edited).not.toBe(text);
+      writeFileSync(strings, edited);
       const stale = run("--check", "--out", dir);
       expect(stale.exitCode).toBe(1);
       expect(stale.stderr.toString()).toBe(

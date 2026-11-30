@@ -13,7 +13,7 @@ import { errorRecord, type ProviderTextScrub } from "@/lib/db/operations/provide
 import { LibSQLProvider } from "@/lib/db/providers/sql/libsql";
 import { secretForms } from "@/lib/db/utils/server-text";
 import type { DatabaseConnection } from "@/lib/db/types";
-import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
+import { ALLOWS_PRIVATE_HOSTS } from "../../../helpers/egress-decisions";
 
 const originalFetch = globalThis.fetch;
 

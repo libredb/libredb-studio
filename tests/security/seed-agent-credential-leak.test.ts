@@ -42,8 +42,29 @@ const { pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } = await import
 const { connectClient, routeServe } = await import("../helpers/mcp-harness");
 const { mintTestToken, useMcpChannel } = await import("../helpers/mcp-token");
 const { legacyRegisterTable } = await import("../helpers/legacy-register");
+const { STUDIO_GRANT_REGISTER } = await import("@/lib/db/claim-grants");
+const { forgetServerCatalog, installServerCatalog } = await import("@/lib/db/server-catalog");
+const { composeServerCatalog } = await import("@/lib/db/server-catalog-compose");
+const { admittedFor, admittedManifest, packageRow } = await import("../helpers/package-catalog");
 
 const agentCredentialRequired = legacyRegisterTable("agentCredentialRequired");
+
+/** A planted package engine whose agent credential is a secret and whose fields take a user. */
+const PLANTED_FORM_ENGINE = "acmesecretuser";
+
+/** Installs Studio's catalog with {@link PLANTED_FORM_ENGINE} served, its register row granting the secret form. */
+function installSecretBesideUser(): void {
+  const secret = { form: "secret", supersededBy: [] } as const;
+  const pkg = admittedFor(
+    `acme-${PLANTED_FORM_ENGINE}`,
+    admittedManifest(PLANTED_FORM_ENGINE, (engine) => {
+      engine.policy = { ...engine.policy, agentCredentialForm: "token" };
+      engine.connection.agentCredential = { ...secret };
+    }),
+  );
+  const row = packageRow(pkg, PLANTED_FORM_ENGINE, { agentCredentialForm: "token", agentCredential: secret });
+  installServerCatalog(composeServerCatalog([pkg], [], STUDIO_GRANT_REGISTER.withPackageRows([row])));
+}
 
 pinMcpTestEnvironment();
 
@@ -128,6 +149,7 @@ afterEach(async () => {
   restoreChannel();
   delete process.env.LEAK_TEST_OWNER_PASSWORD;
   await resetMcpTestState();
+  forgetServerCatalog();
 });
 
 afterAll(() => {
@@ -168,6 +190,7 @@ describe("a seed's agent secret", () => {
   });
 
   test("is in no load refusal, of the file or through the routes that read it", async () => {
+    installSecretBesideUser();
     const refused = [
       { ...AGENT_SEED, type: "oxia", user: undefined },
       { ...AGENT_SEED, agentUser: undefined },
@@ -176,7 +199,7 @@ describe("a seed's agent secret", () => {
       { ...AGENT_SEED, agentUser: "guest", agentPassword: "guest", type: "rabbitmq", password: "${P}", user: MARKER },
       { ...AGENT_SEED, managed: false },
       { ...AGENT_SEED, type: "elasticsearch", apiKeyId: "${LEAK_TEST_KEY_ID}" },
-      { ...AGENT_SEED, type: "libsql", agentUser: undefined, user: "owner" },
+      { ...AGENT_SEED, type: PLANTED_FORM_ENGINE, agentUser: undefined, user: "owner" },
       { ...AGENT_SEED, type: "etcd", agentUser: "root", mcp: true },
     ];
     for (const entry of refused) {

@@ -1,8 +1,7 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { composeCatalogRead, composeStatisticsAvailabilityProbe } from "@/lib/agent/composed-sql";
 import { AgentRunDeadline } from "@/lib/agent/deadline";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
-import { AgentRepairLedger } from "@/lib/agent/repair-ledger";
 import {
   AGENT_STATISTICS_PACK_MAX_CHARS,
   type AgentSchemaStatistics,
@@ -10,24 +9,17 @@ import {
   readSchemaStatistics,
 } from "@/lib/agent/schema-stats";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
-import { type AgentToolContext, readStatisticsForGrounding } from "@/lib/agent/tools";
-import type { AgentInventory, AgentInventoryObject, AgentRunMode } from "@/lib/agent/types";
+import { readStatisticsForGrounding } from "@/lib/agent/tools";
+import type { AgentInventory, AgentInventoryObject } from "@/lib/agent/types";
 import { UNTRUSTED_CONTENT_BEGIN, UNTRUSTED_CONTENT_END } from "@/lib/agent/untrusted-content";
 import { QueryError } from "@/lib/db/errors";
-import { ExecutionArtifactStore } from "@/lib/db/operations/artifacts";
-import { ExecutionBudgetTracker } from "@/lib/db/operations/budgets";
-import { createCanonicalOperationRegistry } from "@/lib/db/operations/descriptors";
-import { createTargetScope } from "@/lib/db/operations/policy";
 import { admitComposedStatement, agentQueryReadSqlInput } from "@/lib/db/operations/statement-guard";
-import type { DatabaseProvider, ProviderCapabilities } from "@/lib/db/types";
-import { TABLE_LABELS } from "../../../fixtures/provider-labels";
-import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { QueryResult } from "@/lib/types";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
-import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import { answerSqlite, frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -54,110 +46,6 @@ afterAll(forgetHostCore);
  *     labelled derived, and PostgreSQL's two "I do not know" spellings — `reltuples`
  *     of -1 and `n_distinct` of 0 — become absence rather than a number.
  */
-
-const capabilities: ProviderCapabilities = {
-  queryLanguage: "sql",
-  supportsExplain: true,
-  explainFormat: "postgres-json",
-  supportsExternalQueryLimiting: true,
-  supportsInlineRowEdit: true,
-  supportsMaintenance: false,
-  maintenanceOperations: [],
-  supportsConnectionString: true,
-  defaultPort: 5432,
-  schemaRefreshPattern: "manual",
-};
-
-function connectionOf(type: DatabaseType): DatabaseConnection {
-  return { id: "conn-1", name: "Orders", type, createdAt: new Date(0) };
-}
-
-function result(rows: readonly Record<string, unknown>[]): QueryResult {
-  return {
-    rows: rows as Record<string, unknown>[],
-    fields: Object.keys(rows[0] ?? {}),
-    rowCount: rows.length,
-    executionTime: 3,
-  };
-}
-
-const frozenClock = () => 1_000;
-
-interface Harness {
-  readonly context: AgentToolContext;
-  readonly artifacts: ExecutionArtifactStore<QueryResult>;
-  /** Every statement sent, through either provider method, in order. */
-  readonly statements: () => string[];
-  /** The method each statement went through: `queryReadOnly` under the read-only profile, `query` under operations. */
-  readonly methods: () => string[];
-  /** Every profile the read acquired, in order. */
-  readonly profiles: () => string[];
-  /** Every argument list the plain `query` was called with, in order. */
-  readonly queryArguments: () => unknown[][];
-  /** How many times the provider's `prepareQuery` was called. */
-  readonly prepared: () => number;
-}
-
-function harness(
-  type: DatabaseType,
-  answer: (sql: string) => Promise<QueryResult>,
-  mode: AgentRunMode = "planning",
-  statementLanguage?: AgentToolContext["statementLanguage"],
-): Harness {
-  const sent: { readonly method: string; readonly sql: string }[] = [];
-  const queryArguments: unknown[][] = [];
-  let prepared = 0;
-  const provider = {
-    queryReadOnly: async (sql: string) => {
-      sent.push({ method: "queryReadOnly", sql });
-      return answer(sql);
-    },
-    query: async (...args: unknown[]) => {
-      const sql = args[0] as string;
-      queryArguments.push(args);
-      sent.push({ method: "query", sql });
-      return answer(sql);
-    },
-    prepareQuery: () => {
-      prepared += 1;
-      throw new Error("the statistics read never prepares its composed statement");
-    },
-  } as unknown as DatabaseProvider;
-  const acquireProvider = mock(async (_connection: EngineConnection, _profile: string) => provider);
-  const artifacts = new ExecutionArtifactStore<QueryResult>({ ttlMs: 60_000, maxArtifacts: 16 });
-
-  return {
-    context: {
-      runId: "run-1",
-      modelId: "unmeasured-model-for-tests",
-      mode,
-      workflowType: "investigation",
-      ...(statementLanguage === undefined ? {} : { statementLanguage }),
-      actor: { sessionId: "session-1", role: "user" },
-      connection: connectionOf(type),
-      capabilities,
-      labels: TABLE_LABELS,
-      registry: createCanonicalOperationRegistry(),
-      scope: createTargetScope("conn-1"),
-      tracker: new ExecutionBudgetTracker(),
-      artifacts,
-      deadline: new AgentRunDeadline(
-        AGENT_WORKFLOW_BUDGETS.investigation.policy.budgets.maxTotalRunMs * 2,
-        frozenClock,
-      ),
-      repairs: new AgentRepairLedger(),
-      sessions: LEGACY_RUN_SESSIONS,
-      acquireProvider,
-      clock: frozenClock,
-    },
-    artifacts,
-    statements: () => sent.map((call) => call.sql),
-    methods: () => sent.map((call) => call.method),
-    profiles: () => acquireProvider.mock.calls.map((call) => String(call[1])),
-    queryArguments: () => queryArguments,
-    prepared: () => prepared,
-  };
-}
 
 /** What a PostgreSQL server answers the composed statistics read. */
 const PG_STATISTICS = [
@@ -192,13 +80,6 @@ const PG_STATISTICS = [
 
 const answerPostgres = async (): Promise<QueryResult> => result(PG_STATISTICS);
 
-const SQLITE_STATISTICS = [
-  { table_name: "orders", index_name: "orders_customer_idx", stat: "1000 4" },
-  // ANALYZE writes no `sqlite_stat1` row for a table with no index, and the LEFT
-  // JOIN in the composed read is what keeps the table listed at all.
-  { table_name: "notes", index_name: null, stat: null },
-];
-
 /**
  * What SQL Server answers `composeMssqlStatistics`: one row per user table, the sum of
  * `sys.partitions.rows` over the heap or clustered index. `sa` reading
@@ -214,15 +95,6 @@ const MSSQL_STATISTICS = [
 ];
 
 const answerMssql = async (): Promise<QueryResult> => result(MSSQL_STATISTICS);
-
-function answerSqlite(withStatisticsTable: boolean): (sql: string) => Promise<QueryResult> {
-  return async (sql: string) => {
-    if (sql.includes("name = 'sqlite_stat1'")) {
-      return result(withStatisticsTable ? [{ name: "sqlite_stat1" }] : []);
-    }
-    return result(SQLITE_STATISTICS);
-  };
-}
 
 /** The inventory the statistics are packed against. Order is the inventory's own. */
 const TABLE_OBJECTS: readonly AgentInventoryObject[] = [
@@ -432,55 +304,6 @@ describe("readSchemaStatistics — SQLite", () => {
 
     if (statistics.kind !== "read") throw new Error("expected a reading");
     expect(statistics.byTable.get("orders")?.estimatedRows).toBeNull();
-  });
-});
-
-/**
- * libSQL embeds SQLite, so its reading is SQLite's: the probe first, the row estimate from the first field of `stat`,
- * no column statistics. The server refuses `ANALYZE` for every token, so a database without `sqlite_stat1` is the
- * common case and reads as never collected.
- */
-describe("readSchemaStatistics: libSQL", () => {
-  test("probes for sqlite_stat1 first, and reads it only when it is there", async () => {
-    const present = harness("libsql", answerSqlite(true));
-    const absent = harness("libsql", answerSqlite(false));
-
-    await readOf(present);
-
-    expect(present.statements()).toHaveLength(2);
-    expect(present.statements()[0]).toContain("name = 'sqlite_stat1'");
-    expect(await readOf(absent)).toEqual({ kind: "unavailable", reasonCode: "STATISTICS_NEVER_COLLECTED" });
-    expect(absent.statements()).toHaveLength(1);
-  });
-
-  test("in plan mode, sends the probe and the read under the operations profile, never the read-only one", async () => {
-    // libSQL grounds through its provider, and a token that can write cannot open the read-only profile.
-    const h = harness("libsql", answerSqlite(true));
-
-    expect((await readOf(h)).kind).toBe("read");
-    expect(h.profiles()).toEqual(["agent-operations", "agent-operations"]);
-    expect(h.methods()).toEqual(["query", "query"]);
-  });
-
-  test("takes the first estimate a table carries, keeps a table with none, and holds no column statistics", async () => {
-    const h = harness("libsql", async (sql) =>
-      sql.includes("name = 'sqlite_stat1'")
-        ? result([{ name: "sqlite_stat1" }])
-        : result([
-            { table_name: "orders", index_name: "orders_customer_idx", stat: "1000 4" },
-            { table_name: "orders", index_name: "orders_total_idx", stat: null },
-            { table_name: "notes", index_name: null, stat: null },
-            { table_name: "lines", index_name: "lines_idx", stat: null },
-            { table_name: "lines", index_name: "lines_order_idx", stat: "40 2" },
-          ]),
-    );
-
-    const statistics = await readOf(h);
-
-    if (statistics.kind !== "read") throw new Error("expected a reading");
-    expect(statistics.byTable.get("orders")).toEqual({ estimatedRows: 1000, columns: [] });
-    expect(statistics.byTable.get("notes")).toEqual({ estimatedRows: null, columns: [] });
-    expect(statistics.byTable.get("lines")).toEqual({ estimatedRows: 40, columns: [] });
   });
 });
 

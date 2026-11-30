@@ -690,8 +690,7 @@ export function isSourcePartStatement(
  *
  * Hoisted in the same spirit as the provider SDK's `applySourceBound` and for the same measured reason
  * standing ruling 5h gives for `comparePaths`: this preamble was written NINE times, verbatim,
- * across `sqlite`, `libsql`, `clickhouse`, `cassandra`, `trino`, `postgres`, `mssql`, `mysql`
- * and `duckdb`, and SonarCloud's duplication report on PR #820 named one of its copies as a
+ * across nine SQL providers, and SonarCloud's duplication report on PR #820 named one of its copies as a
  * block repeating across five providers at once. The only thing that ever differed between the
  * nine was the engine's display name and its type id, so both are arguments.
  *

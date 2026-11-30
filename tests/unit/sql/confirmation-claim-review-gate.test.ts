@@ -61,7 +61,6 @@ afterEach(() => {
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
     expect(legacyEngineGrants("sqlite").reviewedGrammar).toBe(false);
-    expect(legacyEngineGrants("libsql").reviewedGrammar).toBe(true);
     expect(isDangerousQuery("SELECT 1", "sqlite")).toBe(true);
     expect(isDangerousQuery("", "sqlite")).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
@@ -72,7 +71,6 @@ describe("a grammar its register row did not review", () => {
       typedConfirmation: null,
     });
     // Every other engine's reads still run.
-    expect(isDangerousQuery("SELECT 1", "libsql")).toBe(false);
     expect(isDangerousQuery("SELECT 1", "postgres")).toBe(false);
   });
 });

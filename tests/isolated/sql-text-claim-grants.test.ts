@@ -63,9 +63,10 @@ describe("the SQL text gates", () => {
     expect(hasUnreadableRun('{"a": "\\', "redis")).toBe(false);
     // A prometheus row granted no decides-alone claim is read beside the SQL reading, which reads a write.
     expect(isDangerousQuery("DROP TABLE t", "prometheus")).toBe(true);
-    // A sqlite statement asks when its row is granted as reviewing no grammar; libsql reads the same grammar, reviewed.
+    // A sqlite statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
+    // the same statement does not ask there.
     expect(isDangerousQuery("SELECT 1", "sqlite")).toBe(true);
-    expect(isDangerousQuery("SELECT 1", "libsql")).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "mysql")).toBe(false);
     // The query event log keeps nothing of a postgres statement granted none; mysql's grant is its row's.
     expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");
     expect(redactStatement("SELECT 'x' FROM t", "mysql").statement).toBe("SELECT ? FROM t");

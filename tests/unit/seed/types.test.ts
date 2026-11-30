@@ -1874,12 +1874,6 @@ describe("SeedConnectionSchema: an agent credential", () => {
   });
 
   it("refuses an agent credential beside connectionString, naming the fields the engine takes from its own row", () => {
-    expect(issues("libsql", { connectionString: "${LIBSQL_URL}", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([
-      [
-        "connectionString",
-        'Seed connection "store" sets an agent credential beside connectionString, which the provider ignores for the agent: move the value into the separate fields a libsql seed takes (host, port, user, password), or remove the agent credential.',
-      ],
-    ]);
     expect(
       issues("mongodb", { connectionString: "${MONGO_URL}", agentUser: "agent", agentPassword: "${AGENT_PASSWORD}" }),
     ).toEqual([
@@ -1939,22 +1933,11 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(issues("elasticsearch", pair)).toEqual([]);
   });
 
-  it("refuses an agent secret beside a literal user on an engine that would sign in with both", () => {
-    const refusal =
-      "Seed connection \"store\" sets an agent credential beside user: the libsql provider keeps the connection's user beside the agent's secret and signs in with both, which has no read-only form, so every agent profile would be refused. Remove user from this connection, or remove the agent credential.";
-    expect(issues("libsql", { user: "owner", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([
-      ["agentPassword", refusal],
-    ]);
-    expect(issues("libsql", { user: "${LIBSQL_USER}", agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([]);
-    expect(issues("libsql", { agentPassword: "${LIBSQL_AGENT_TOKEN}" })).toEqual([]);
-  });
-
   it("never quotes a value in any refusal", () => {
     const found = JSON.stringify([
       issues("oxia", { agentPassword: STAND_IN_MARKER }),
       issues("postgres", { agentPassword: STAND_IN_MARKER }),
       issues("rabbitmq", { agentUser: "guest", agentPassword: "guest" }),
-      issues("libsql", { user: "not-a-real-marker", agentPassword: STAND_IN_MARKER }),
     ]);
     expect(found).toContain("Seed connection");
     expect(found).not.toContain("not-a-real-marker");

@@ -587,7 +587,7 @@ services:
   libsql:
     # Pinned to the exact build the provider was live-verified against, the same rule the
     # trino and clickhouse services follow: the refusal wording recorded in
-    # docs/providers/libsql.md ("unsupported statement: VACUUM") is a claim about sqld
+    # libSQL's provider doc ("unsupported statement: VACUUM") is a claim about sqld
     # 0.24.33, and Turso Cloud words the identical refusal differently.
     #
     # The tag is needed even though `:latest` reports the same 0.24.33: measured 2026-08-27,
