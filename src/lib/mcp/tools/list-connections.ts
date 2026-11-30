@@ -43,8 +43,8 @@ import {
  * is read for it, so it lists no database. So does a connection of an engine only refused provider packages name, with
  * the server's engine catalog's refusal (`servedEngineRefusal`), which names the refusal codes (C-107). Every other
  * connection is listed from its engine's record, an admitted package's engine's as a legacy engine's: its database is
- * cut to a file name where the record opens host files for a connection whose one field is its database, the path a
- * file-based engine reads, and availability answers by the record's grants, so an engine no register row offers to MCP
+ * cut to a file name where the record grants `opensLocalFile`, since the file admission then reads that setting as a
+ * file on Studio's host, and availability answers by the record's grants, so an engine no register row offers to MCP
  * lists `unavailable`.
  *
  * Connection metadata comes from the operator's seed file, not from anyone who can write to a
@@ -114,12 +114,12 @@ function fileName(path: string): string {
 }
 
 /**
- * Whether `engine`'s connections hold a host file path in their database setting: an engine whose record opens host
- * files for its connection and whose one connection field is the database.
+ * Whether `engine`'s connections hold a host file path in their database setting: an engine whose record grants
+ * `opensLocalFile`, a legacy engine's or an admitted package's, whose database setting the file admission
+ * (`admittedFile` in src/lib/db/provider-files.ts) reads as a file on Studio's host whatever other fields it declares.
  */
 function databaseIsHostFile(engine: EngineRecord): boolean {
-  const { fields } = engine.connection;
-  return engine.offers.hostFiles && fields.length === 1 && fields[0] === "database";
+  return engine.grants.opensLocalFile;
 }
 
 function listed(connection: ManagedConnection, caller: McpCaller): ListedConnection {

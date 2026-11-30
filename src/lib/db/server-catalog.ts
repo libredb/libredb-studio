@@ -324,10 +324,10 @@ export interface EngineOffers {
   readonly sshTunnel: boolean;
   /**
    * Host files, a legacy provider's offer: the host path fields a connection may set, which the open check refuses
-   * where this is false (`assertHostFilesOffered` in ./open-check), and whether MCP's connection list shows a one-field
-   * connection's `database` cut to its file name (`databaseIsHostFile` in src/lib/mcp/tools/list-connections.ts). The
-   * local file a connection names is admitted by the record's `grants.opensLocalFile` on either source, not by this
-   * offer (`admittedFile` in ./provider-files).
+   * where this is false (`assertHostFilesOffered` in ./open-check). The local file a connection names is admitted by
+   * the record's `grants.opensLocalFile` on either source, not by this offer (`admittedFile` in ./provider-files), and
+   * MCP's connection list cuts that file to its name by the same grant (`databaseIsHostFile` in
+   * src/lib/mcp/tools/list-connections.ts).
    */
   readonly hostFiles: boolean;
   /**
