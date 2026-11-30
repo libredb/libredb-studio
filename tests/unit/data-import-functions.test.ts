@@ -13,6 +13,8 @@ import {
   type ParsedData,
 } from "@/components/DataImportModal";
 import type { ProviderCapabilities } from "@/lib/db/types";
+import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 import { TEST_CREATE_TABLE_SPEC } from "../helpers/mock-provider";
 import { generatorEngine } from "../helpers/generator-engine";
 
@@ -240,34 +242,39 @@ describe("inferSqlType", () => {
 // ---------------------------------------------------------------------------
 
 describe("escapeSQL", () => {
+  test("quotes under no writing it was not handed: the writing is a required argument", () => {
+    // @ts-expect-error the writing has no default, so no caller quotes a cell under a writing it did not choose
+    expect(() => escapeSQL("hello")).toThrow();
+  });
+
   test("wraps string in single quotes", () => {
-    expect(escapeSQL("hello")).toBe("'hello'");
+    expect(escapeSQL("hello", NO_CONNECTION_SQL_WRITING)).toBe("'hello'");
   });
 
   test("escapes single quotes", () => {
-    expect(escapeSQL("it's")).toBe("'it''s'");
+    expect(escapeSQL("it's", NO_CONNECTION_SQL_WRITING)).toBe("'it''s'");
   });
 
   test("escapes multiple single quotes", () => {
-    expect(escapeSQL("it's a 'test'")).toBe("'it''s a ''test'''");
+    expect(escapeSQL("it's a 'test'", NO_CONNECTION_SQL_WRITING)).toBe("'it''s a ''test'''");
   });
 
   test("doubles a backslash for a dialect that reads it as an escape", () => {
-    expect(escapeSQL("a\\b", "mysql")).toBe("'a\\\\b'");
-    expect(escapeSQL("a\\b", "postgres")).toBe("'a\\b'");
-    expect(escapeSQL("a\\b")).toBe("'a\\b'");
+    expect(escapeSQL("a\\b", sqlWritingFor("mysql"))).toBe("'a\\\\b'");
+    expect(escapeSQL("a\\b", sqlWritingFor("postgres"))).toBe("'a\\b'");
+    expect(escapeSQL("a\\b", NO_CONNECTION_SQL_WRITING)).toBe("'a\\b'");
   });
 
   test("returns NULL for empty string", () => {
-    expect(escapeSQL("")).toBe("NULL");
+    expect(escapeSQL("", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "null"', () => {
-    expect(escapeSQL("null")).toBe("NULL");
+    expect(escapeSQL("null", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "NULL"', () => {
-    expect(escapeSQL("NULL")).toBe("NULL");
+    expect(escapeSQL("NULL", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 });
 

@@ -23,6 +23,19 @@ import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities, plantedEngineId } from "./generator-engine";
 import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
 
+/**
+ * An engine's SQL writing changed, in Studio's shared names, at each slot a browser writer reads, so that it differs
+ * from Studio's no-connection writing at each: an `N'...'` literal, a backticked name and a `?` bind prove a writer
+ * read the engine's entry, and neither the no-connection writing nor another engine's.
+ */
+export function withPlantedSqlWriting(engine: EditableEngine): void {
+  const writing = engine.sqlWriting as Record<string, unknown>;
+  writing.escapeLiteral = "literalUnicode";
+  writing.unescapeLiteral = "unquoteUnicode";
+  writing.quoteIdentifier = "identifierBacktickDoubled";
+  writing.placeholder = "placeholderQuestion";
+}
+
 /** How the planted engine is built: whether a register row reviews its grammar, and how its manifest's engine differs. */
 export interface PlantedSqlEngineOptions {
   readonly reviewed?: boolean;
