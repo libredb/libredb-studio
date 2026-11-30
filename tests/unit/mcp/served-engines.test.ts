@@ -6,6 +6,7 @@
  * register's legacy rows, so the oracle is the register, never the grant reader.
  */
 import { describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
@@ -33,7 +34,12 @@ import {
 } from "@/lib/mcp/tools/statement-arms";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseType } from "@/lib/types";
-import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
+import {
+  mcpPackageLanguageCatalog,
+  mcpPackageSqlCatalog,
+  type McpPackageSqlOptions,
+} from "../../helpers/agent-package-catalog";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { RUN_READ_QUERY_TYPES } from "../../helpers/run-read-query";
 import {
@@ -318,9 +324,11 @@ describe("mcpStatementEngines", () => {
   });
 
   test("the served set reads the record's execution profile offer, not its source", async () => {
+    // A record that offers neither execution profiles nor a read-only statement session: the SQL arm also serves a
+    // record that holds read query forms through its read-only statement session, which sqlite's legacy offers hold.
     const catalog = withEngineRecord(craftedCatalog({}), "sqlite", (engine) => ({
       ...engine,
-      offers: Object.freeze({ ...engine.offers, executionProfiles: false }),
+      offers: Object.freeze({ ...engine.offers, executionProfiles: false, readOnlyStatements: false }),
     }));
     await withCatalog(catalog, () => {
       expect(servedEngines().get("sqlite")?.source.package).toBeNull();
@@ -332,7 +340,7 @@ describe("mcpStatementEngines", () => {
     });
   });
 
-  test("a package engine a row grants every MCP statement claim is served by no statement tool while its record offers no execution profile", async () => {
+  test("a package engine a row grants every MCP statement claim is served by no statement tool while it states no read query forms", async () => {
     for (const honours of [[], ["readOnly"]]) {
       // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
       await sqlPackageServedByNoTool(honours);
@@ -340,9 +348,9 @@ describe("mcpStatementEngines", () => {
   });
 
   /**
-   * A package engine granted `sql`, every MCP statement claim and agent execution, whose package honours `honours`: no
-   * statement tool serves it, since run_read_query serves only an engine whose record offers execution profiles,
-   * whether or not its package takes a read-only execute.
+   * A package engine granted `sql`, every MCP statement claim and agent execution, whose package honours `honours` and
+   * whose declaration states no read query forms: no statement tool serves it, since run_read_query serves a package's
+   * engine only where its record holds read query forms, whether or not its package takes a read-only execute.
    */
   async function sqlPackageServedByNoTool(honours: readonly string[]): Promise<void> {
     const pkg = admittedFor("acme-served", admittedManifest("acmeserved", withLoosestClaims, honours));
@@ -371,6 +379,7 @@ describe("mcpStatementEngines", () => {
       });
       expect(engine?.offers.executionProfiles).toBe(false);
       expect(engine?.offers.readOnlyStatements).toBe(honours.includes("readOnly"));
+      expect(engine?.readQueryForms).toBeNull();
       for (const language of LANGUAGES) expect(servedIds(language)).not.toContain("acmeserved");
       for (const arm of Object.values(mcpStatementSurface().arms)) expect(typesOf(arm)).not.toContain("acmeserved");
       expect(mcpStatementToolFor("acmeserved" as DatabaseType)).toBeNull();
@@ -379,6 +388,58 @@ describe("mcpStatementEngines", () => {
     });
     expect(serverCatalogInstalled()).toBe(false);
   }
+
+  test("each condition the SQL arm reads of a package's record, failed alone, leaves it served by no statement tool", async () => {
+    const id = plantedEngineId();
+    const plant: McpPackageSqlOptions = { id, statements: `a SELECT, or a planted ${randomUUID()}` };
+    const sqlServed = (exposure?: McpExposure) => servedIds("sql", exposure).includes(id);
+    // The premise: every condition holds, and the SQL arm serves it.
+    await withCatalog(mcpPackageSqlCatalog(plant), () => {
+      expect(sqlServed()).toBe(true);
+      expect(mcpStatementToolFor(id as DatabaseType)).toBe("run_read_query");
+      // Another granted language: the SQL arm reads the grant, so it is not served there.
+      const otherLanguage: McpExposure = (engine) =>
+        engine.id === id ? { ...engine.grants, statementLanguage: "mongo" } : engine.grants;
+      expect(sqlServed(otherLanguage)).toBe(false);
+    });
+
+    const variants: ReadonlyArray<readonly [string, McpPackageSqlOptions]> = [
+      ["no read query forms stated", { ...plant, statements: null }],
+      ["forms under a grammar no register row reviewed", { ...plant, row: { grammarSha256: null } }],
+      ["a package that takes no read-only execute", { ...plant, honours: [] }],
+      ["a row requiring read roots", { ...plant, row: { readRootsRequired: true } }],
+      ["statementRead not granted", { ...plant, row: { statementRead: false } }],
+      ["exposable not granted", { ...plant, row: { exposable: false } }],
+      ["agentExecution not granted", { ...plant, row: { agentExecution: false } }],
+    ];
+    for (const [label, variant] of variants) {
+      // oxlint-disable-next-line no-await-in-loop -- each variant installs the one server catalog, one after the other
+      await withCatalog(mcpPackageSqlCatalog(variant), () => {
+        expect([label, sqlServed()]).toEqual([label, false]);
+        expect([label, mcpStatementToolFor(id as DatabaseType)]).toEqual([label, null]);
+        for (const arm of Object.values(mcpStatementSurface().arms)) {
+          expect([label, typesOf(arm).includes(id)]).toEqual([label, false]);
+        }
+      });
+    }
+
+    // A row requiring an agent credential is served, as a legacy record granted the same claims is.
+    const credentialed: McpPackageSqlOptions = {
+      ...plant,
+      declare: (engine) => {
+        engine.mcp = { ...engine.mcp, agentCredentialRequired: true };
+      },
+      row: {
+        agentCredentialRequired: true,
+        agentCredentialForm: null,
+        agentCredential: { form: "pair", supersededBy: [] },
+      },
+    };
+    await withCatalog(mcpPackageSqlCatalog(credentialed), () => {
+      expect(servedEngines().get(id)?.grants.agentCredentialRequired).toBe(true);
+      expect(sqlServed()).toBe(true);
+    });
+  });
 
   test("a package engine granted exposure by its row is served", async () => {
     const data = acmereadData("acmemcpservedql", "run_acmemcpserved_read");

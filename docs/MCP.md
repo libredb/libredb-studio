@@ -11,7 +11,7 @@ The shared core is the statement languages under `src/lib/agent/languages/`, and
 In the rest of this guide, `agent-read-only` is Studio's least-privilege read profile, under which every statement tool opens the connection of an engine Studio bundles, and `agent-operations` is the profile `inspect_schema` opens under for an engine Studio bundles, which sends no statement.
 An engine a provider package serves is read by `inspect_schema` on a read-only metadata session its package opens under a policy that sends no statement, signed in as the seed's agent credential where the seed sets one.
 Where its register row grants it its own declared statement language, that language's statement tool sends its statements through a read-only statement session the package opens.
-`run_read_query` serves only engines Studio bundles.
+`run_read_query` serves the engines Studio bundles, and a provider package's engine whose granted statement language is SQL only where its declaration states its read query forms and Studio writes its pages ([CONTRACT.md](./providers/CONTRACT.md), clause S-27).
 `agentUser` and `agentPassword` are a seed's read credential of its own, `agentReadRoots` an OPC UA seed's read roots, and each engine record's `agentExecution` grant Studio's review record of the engines the shared core runs statements on.
 
 ## What it is

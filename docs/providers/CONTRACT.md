@@ -476,7 +476,7 @@ For an engine that states no SQL text, whose register row reviews no grammar, th
 ### M-88 (normative): A package engine's statement language in agent mode and on MCP
 
 A package engine's statements are sent in agent mode and on MCP only in the statement language its register row grants (M-87), and only through a read-only statement session (C-78), which Studio opens only where its package lists `readOnly` in `honours` and its open keeps it there.
-On MCP a package engine is served by the statement tool its own statement language data states (M-85), never by `run_read_query`.
+On MCP a package engine is served by the statement tool its own statement language data states (M-85), or, where its granted statement language is SQL, by `run_read_query` as S-27 states.
 A package engine's warnings reach its MCP statement tool's answer only where its statement language data states that the answers carry them, in the package's own words only where its register row grants them through core's scrub (C-112), and otherwise as Studio's sentence naming their count.
 
 ### M-89 (normative): An engine's object model is data of its declaration
@@ -788,6 +788,7 @@ An engine that states none is offered none of the three.
 ### S-27 (normative): An engine may state the statements `run_read_query` runs on it
 
 An engine states, in `sqlText.readQueryForms`, the statements it runs among those the tool's fence admits, as one line the tool's refusals say as written, and states it only beside `sqlText.paging` (S-25), whose clause gives the tool its paging words.
+`run_read_query` serves a package engine only where it states them and Studio writes its pages (S-25), and sends each statement through its read-only statement session (C-78), paged as C-85 states.
 
 ## Calls
 

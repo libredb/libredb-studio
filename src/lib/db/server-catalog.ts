@@ -338,10 +338,10 @@ export interface EngineOffers {
    * A provider the execution-profile acquisition opens (`acquireExecutionProfileProvider` in ./factory): the agent's and
    * MCP's profiles, with the seed's agent credential, its read roots and a read-only statement session. A package's
    * session is opened through its package, with neither the agent credential nor the read roots (C-109), and a
-   * read-only statement session through its package only where it offers `readOnlyStatements`. `run_read_query`
-   * serves only an engine whose record offers it, and MCP's other statement tools serve a package's engine through its
-   * read-only statement session where it offers `readOnlyStatements` (src/lib/mcp/tools/served-engines.ts); agent mode
-   * reads `readOnlyStatements`.
+   * read-only statement session through its package only where it offers `readOnlyStatements`. MCP's statement tools
+   * serve an engine whose record offers it, and a package's engine through its read-only statement session where it
+   * offers `readOnlyStatements`, `run_read_query` only where its record holds read query forms
+   * (src/lib/mcp/tools/served-engines.ts); agent mode reads `readOnlyStatements`.
    */
   readonly executionProfiles: boolean;
   /**

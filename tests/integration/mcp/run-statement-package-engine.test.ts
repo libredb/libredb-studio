@@ -18,6 +18,11 @@
  * link or line ending is read, and no case awaits a timer before it asserts on a promise: a held open signals the case
  * when the open reaches it, the call's own answer is awaited plainly, and the case releases the open by its own call.
  * Every password and marker is generated at run time.
+ *
+ * A package engine whose statements are SQL, the language Studio's own `run_read_query` serves, is served by that tool
+ * where it states its read query forms and Studio writes its pages (clauses S-25, S-27 and C-85): each page is a
+ * statement Studio wrote, sent through the package's read-only statement session, every refusal says the engine's
+ * declared statements, and a database named on its connection is refused before its session opens.
  */
 // oxlint-disable no-await-in-loop -- each package is called after the one before, so its hooks read one call at a time.
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
@@ -27,6 +32,7 @@ import {
   callRefusalSentence,
   type ExecuteRequest,
   type OpenContext,
+  rowsSource,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
@@ -51,7 +57,12 @@ import {
   MCP_PROVIDER_BYTE_CAP,
   MCP_PROVIDER_ROW_CAP,
 } from "@/lib/mcp/output";
-import { profileRefusalText, timeoutText } from "@/lib/mcp/tools/read-query-limits";
+import {
+  moreRowsThanPageableHint,
+  nextPageHint,
+  profileRefusalText,
+  timeoutText,
+} from "@/lib/mcp/tools/read-query-limits";
 import { type McpStatementInput, runStatement } from "@/lib/mcp/tools/run-statement";
 import { type McpStatementArm, mcpStatementArm, type McpStatementTool } from "@/lib/mcp/tools/statement-arms";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -61,8 +72,18 @@ import type { ManagedConnection } from "@/lib/seed";
 import { mcpPackageLanguageRow, withMcpPackageLanguage } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { pinMcpTestEnvironment, resetMcpTestState } from "../../helpers/mcp-fixtures";
-import { plantedAgentCredential } from "../../helpers/package-catalog";
-import { admitSessionPackages, setHooks } from "../../helpers/package-session-fixture";
+import {
+  plantedAgentCredential,
+  withHostPaging,
+  withLoosestClaims,
+  withReadQueryForms,
+} from "../../helpers/package-catalog";
+import {
+  admitSessionPackages,
+  declaredGrammarSha256,
+  type SessionPackage,
+  setHooks,
+} from "../../helpers/package-session-fixture";
 import { CELL_BIG_DIGITS, CELL_INSTANT_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 
@@ -91,6 +112,26 @@ const ONE_DATA = acmereadData("acmemcponeql", "run_acmemcpone_read");
 const TOKEN = "acmemcptoken";
 const TOKEN_DATA = acmereadData("acmemcptokenql", "run_acmemcptoken_read");
 const TOKEN_FORM = plantedAgentCredential("token");
+/**
+ * A package engine whose statements are SQL: the loosest claims, so its statement language is `sql`, host paging and
+ * its read query forms, whose statements are a marker generated at run time; its row grants `sql` under the digest of
+ * the grammar it declares, agent execution and every MCP claim.
+ */
+const SQL = "acmemcpsql";
+const SQL_STATEMENTS = `a SELECT, or a planted ${randomUUID()}`;
+const SQL_PACKAGE: SessionPackage = {
+  name: "acme-mcp-sql",
+  engine: SQL,
+  honours: ["readOnly"],
+  offered: ["monitoring.panel"],
+  edit: (engine) => {
+    withLoosestClaims(engine);
+    // One handle per file is a claim the row below does not grant.
+    engine.policy = { ...engine.policy, singleWriterFile: false };
+    withHostPaging()(engine);
+    withReadQueryForms(SQL_STATEMENTS)(engine);
+  },
+};
 const PACKAGES = {
   [CODE]: "acme-mcp-run",
   [WORDS]: "acme-mcp-run-words",
@@ -160,6 +201,7 @@ beforeAll(async () => {
           TOKEN_FORM.edit(engine);
         },
       },
+      SQL_PACKAGE,
     ],
     {
       [CODE]: { ...OPEN, ...mcpPackageLanguageRow(CODE_DATA.name, languageDataSha256(CODE_DATA)) },
@@ -184,6 +226,16 @@ beforeAll(async () => {
         ...OPEN,
         ...mcpPackageLanguageRow(TOKEN_DATA.name, languageDataSha256(TOKEN_DATA)),
         ...TOKEN_FORM.row,
+      },
+      [SQL]: {
+        ...OPEN,
+        agentExecution: true,
+        exposable: true,
+        statementRead: true,
+        statementLanguage: "sql",
+        agentCredentialRequired: false,
+        readRootsRequired: false,
+        grammarSha256: declaredGrammarSha256(SQL_PACKAGE),
       },
     },
   );
@@ -905,5 +957,168 @@ describe("a provider package's engine on its own language's MCP statement tool",
     } finally {
       error.mockRestore();
     }
+  });
+});
+
+describe("a provider package's SQL engine on run_read_query", () => {
+  const SQL_ARM = () => mcpStatementArm("run_read_query");
+  const NOT_PAGEABLE = "This statement's result cannot be paged. Call again without offset.";
+  const OWN_LIMIT =
+    "This query has its own LIMIT or TOP, so it cannot be paged with offset. Remove it and page with offset, or page it in SQL: LIMIT n OFFSET m.";
+  const ROWS =
+    "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, or remove your own LIMIT and page with offset.";
+
+  /**
+   * A table of `size` rows of one column, `n`, on the SQL package: a statement ending in `LIMIT n [OFFSET m]` answers
+   * that slice, any other statement every row, each through the SDK's in-memory result source.
+   */
+  function sqlTable(size: number): Seen {
+    return hooksFor(SQL, {
+      execute: (request) => {
+        const bound = /\bLIMIT\s+(\d+)(?:\s+OFFSET\s+(\d+))?\s*$/i.exec(request.statement);
+        const from = bound === null ? 0 : Number(bound[2] ?? 0);
+        const to = bound === null ? size : Math.min(size, from + Number(bound[1]));
+        const rows = Array.from({ length: Math.max(0, to - from) }, (_, index) => [`r${from + index}`]);
+        return Promise.resolve({
+          results: [rowsSource([{ name: "n" }], rows)],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        });
+      },
+    });
+  }
+
+  const PAGE = { limit: MCP_PROVIDER_ROW_CAP + 1, offset: 0 };
+  const READ_ONLY = { budget: { maxRows: MCP_PROVIDER_ROW_CAP, maxBytes: MCP_PROVIDER_BYTE_CAP } };
+
+  test("a package SQL engine's read is served by run_read_query through its read-only statement session, each page a statement Studio wrote", async () => {
+    const seen = sqlTable(5);
+    const listed = listedOf(SQL);
+    getServerAuditBuffer().clear();
+    const first = await call(SQL, listed, "SELECT n FROM t", { max_rows: 2 }, { arm: SQL_ARM() });
+
+    expect(first.isError).toBeUndefined();
+    expect(first.content[0]?.text).toBe(databaseContentNotice(authorOf(SQL)));
+    expect(first.structuredContent).toMatchObject({
+      connection_id: listed.id,
+      columns: [{ name: "n" }],
+      rows: [{ n: "r0" }, { n: "r1" }],
+      row_count: 2,
+      truncated: true,
+      truncated_by: "max_rows",
+      pagination: { offset: 0, limit: 2, hasMore: true, nextOffset: 2, wasLimited: true },
+      hint: nextPageHint(2),
+    });
+    // One open, through the package, under the read-only statement policy; the page is a statement Studio wrote.
+    expect(seen.calls).toEqual(["open", "execute"]);
+    expect(seen.opens.map(({ policy }) => policy)).toEqual([
+      expect.objectContaining({ readOnly: true, sendsStatements: true }),
+    ]);
+    expect(seen.executes).toEqual([{ statement: "SELECT n FROM t LIMIT 3", page: PAGE, readOnly: READ_ONLY }]);
+    expect(auditEvents()).toEqual([
+      expect.objectContaining({ action: "run_read_query", target: "mcp/decision", result: "success" }),
+      expect.objectContaining({ action: "run_read_query", target: "mcp/execution", result: "success" }),
+    ]);
+
+    const second = await call(SQL, listed, "SELECT n FROM t", { max_rows: 2, offset: 2 }, { arm: SQL_ARM() });
+    expect(second.structuredContent).toMatchObject({
+      rows: [{ n: "r2" }, { n: "r3" }],
+      pagination: { offset: 2, limit: 2, hasMore: true, nextOffset: 4, wasLimited: true },
+    });
+    expect(seen.executes.at(-1)).toEqual({
+      statement: "SELECT n FROM t LIMIT 3 OFFSET 2",
+      page: PAGE,
+      readOnly: READ_ONLY,
+    });
+
+    const last = await call(SQL, listed, "SELECT n FROM t", { max_rows: 2, offset: 4 }, { arm: SQL_ARM() });
+    expect(last.structuredContent).toMatchObject({
+      rows: [{ n: "r4" }],
+      truncated: false,
+      pagination: { offset: 4, limit: 2, hasMore: false, nextOffset: null, wasLimited: true },
+    });
+    // The session opened once.
+    expect(seen.calls.filter((name) => name === "open")).toEqual(["open"]);
+
+    // A declared language's tool on this connection sends the client to run_read_query.
+    const elsewhere = await call(SQL, listed, '{"read":"topics"}', {}, { arm: armOf(CODE) });
+    expect(elsewhere.isError).toBe(true);
+    expect(elsewhere.content[0]?.text).toContain(
+      `this tool does not serve ${servedEngineRecord(SQL).displayName}; use run_read_query there`,
+    );
+  });
+
+  test("a statement the fence refuses is answered with the engine's declared statements before any open", async () => {
+    const seen = sqlTable(5);
+    getServerAuditBuffer().clear();
+    const refused = await call(SQL, listedOf(SQL), "DELETE FROM t", {}, { arm: SQL_ARM() });
+
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toStartWith("The statement was refused before it reached the database (");
+    expect(refused.content[0]?.text).toEndWith(
+      `On this engine run_read_query runs one read-only statement: ${SQL_STATEMENTS}.`,
+    );
+    expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_statement_refused" });
+    expect(seen.calls).toEqual([]);
+  });
+
+  test("an offset on a statement Studio did not rewrite is refused in the words of the case that applies, and nothing is sent", async () => {
+    const seen = sqlTable(5);
+    const listed = listedOf(SQL);
+    for (const [sql, text] of [
+      ["SELECT n FROM t LIMIT 4", OWN_LIMIT],
+      ["VALUES (1), (2), (3)", NOT_PAGEABLE],
+    ] as const) {
+      getServerAuditBuffer().clear();
+      const refused = await call(SQL, listed, sql, { offset: 2 }, { arm: SQL_ARM() });
+      expect([sql, refused.isError, refused.content]).toEqual([sql, true, [{ type: "text", text }]]);
+      expect(auditEvents().at(-1)).toMatchObject({ target: "mcp/execution", reason: "mcp_offset_unsupported" });
+    }
+    expect(seen.executes).toEqual([]);
+  });
+
+  test("a statement Studio left as written answers every row within the budget and names no next offset", async () => {
+    const seen = sqlTable(5);
+    const listed = listedOf(SQL);
+    const sql = "VALUES (1), (2), (3)";
+    const answered = await call(SQL, listed, sql, { max_rows: 2 }, { arm: SQL_ARM() });
+
+    expect(answered.isError).toBeUndefined();
+    expect(seen.executes).toEqual([{ statement: sql, page: PAGE, readOnly: READ_ONLY }]);
+    expect(answered.structuredContent).toMatchObject({
+      rows: [{ n: "r0" }, { n: "r1" }],
+      truncated: true,
+      pagination: { offset: 0, limit: 2, hasMore: true, nextOffset: null, wasLimited: false },
+      hint: moreRowsThanPageableHint(SQL as never),
+    });
+
+    // More rows than the budget holds are refused as too large, in the shared row text.
+    sqlTable(MCP_PROVIDER_ROW_CAP + 1);
+    getServerAuditBuffer().clear();
+    const tooLarge = await call(SQL, listed, sql, {}, { arm: SQL_ARM() });
+    expect(tooLarge).toMatchObject({ isError: true, content: [{ type: "text", text: ROWS }] });
+    expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_result_too_large" });
+  });
+
+  test("a database named on a package engine's connection is refused before its session opens", async () => {
+    const seen = sqlTable(5);
+    getServerAuditBuffer().clear();
+    const refused = await call(
+      SQL,
+      listedOf(SQL),
+      "SELECT n FROM t",
+      { database: `db_${randomUUID().replaceAll("-", "")}` },
+      { arm: SQL_ARM() },
+    );
+
+    expect(refused).toEqual({
+      isError: true,
+      content: [
+        { type: "text", text: "This connection reads only the database it names; call again without database." },
+      ],
+    });
+    expect(auditEvents().at(-1)).toMatchObject({ reason: "mcp_execution_failed" });
+    expect(seen.calls).toEqual([]);
   });
 });
