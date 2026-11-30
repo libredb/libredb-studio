@@ -199,6 +199,14 @@
         "typescript": "^6.0.3",
       },
     },
+    "packages/provider-sqlite": {
+      "name": "@libredb/provider-sqlite",
+      "version": "0.1.0",
+      "devDependencies": {
+        "esbuild": "0.28.2",
+        "typescript": "^6.0.3",
+      },
+    },
   },
   "trustedDependencies": [
     "esbuild",
@@ -580,6 +588,8 @@
     "@libredb/provider-sdk": ["@libredb/provider-sdk@workspace:packages/provider-sdk"],
 
     "@libredb/provider-sparkplug": ["@libredb/provider-sparkplug@workspace:packages/provider-sparkplug"],
+
+    "@libredb/provider-sqlite": ["@libredb/provider-sqlite@workspace:packages/provider-sqlite"],
 
     "@loaderkit/resolve": ["@loaderkit/resolve@1.0.6", "", { "dependencies": { "@braidai/lang": "^1.0.0" } }, "sha512-G8FdIoF5CypfwmD9rl8BXod5HDn8JqB0CCNBXDTaRZ+yRYhARrrSToX1zg1zy9jX3zLqigsELwhT4gNtkdQAUg=="],
 
