@@ -27,6 +27,7 @@ import {
   type AgentText,
   type AgentRequestKeyCheck,
   type CaptureKindWord,
+  type ConnectionStringUrlForm,
   type EngineDeclaration,
   MANIFEST_SCHEMA_SHA256,
   type MaintenanceOperation,
@@ -84,6 +85,13 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "host-reader-without-host",
   "scheme-without-paste",
   "url-tls-without-paste",
+  "paste-reading-not-one",
+  "url-form-formats-differ",
+  "url-form-scheme-duplicate",
+  "scheme-outside-url-form",
+  "url-form-field-undeclared",
+  "url-form-tls-mode-unlisted",
+  "url-tls-with-url-form",
   "tls-mode-order",
   "fence-alias-engine-id",
   "fence-alias-duplicate",
@@ -534,16 +542,74 @@ function sqlWritingRuleRefusals(
 
 /**
  * The rules of an engine's connection string the schema cannot state, at pointers under `at`: a scheme and a URL TLS
- * reader only on an engine whose connection string names a paste reader, since Studio shows a scheme as one a paste of
- * it reads, and only the paste reader reads a URL's query.
+ * reader only on an engine whose connection string reads a paste, since Studio shows a scheme as one a paste of it
+ * reads, and only a named paste reader reads a URL's query. A paste states exactly one reading, a named reader or a URL
+ * form; a URL form is held by `urlFormRuleRefusals`.
  */
 function connectionStringRuleRefusals(connection: EngineDeclaration["connection"], at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
   const { connectionString } = connection;
   const pointer = `${at}/connection/connectionString`;
-  if (connectionString.paste !== null) return refusals;
-  if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
-  if (connectionString.urlTls !== null) refusals.push(schemaRefusal("url-tls-without-paste", `${pointer}/urlTls`));
+  const { paste } = connectionString;
+  if (paste === null) {
+    if (connectionString.scheme !== null) refusals.push(schemaRefusal("scheme-without-paste", `${pointer}/scheme`));
+    if (connectionString.urlTls !== null) refusals.push(schemaRefusal("url-tls-without-paste", `${pointer}/urlTls`));
+    return refusals;
+  }
+  if (paste.urlForm === undefined) {
+    if (paste.reader === null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/reader`));
+    return refusals;
+  }
+  if (paste.reader !== null) refusals.push(schemaRefusal("paste-reading-not-one", `${pointer}/paste/urlForm`));
+  refusals.push(...urlFormRuleRefusals(connection, paste.urlForm, paste.formats, pointer));
+  return refusals;
+}
+
+/**
+ * The rules of a paste's URL form the schema cannot state, at pointers under `pointer`, the engine's connection string:
+ * the paste's formats are exactly the form's schemes, each written `<scheme>://`, in the form's order, so the Paste URL
+ * box names only forms Studio's reader reads; no scheme is listed twice; the scheme shown for the engine is one the form
+ * lists; the engine declares the host, port and password fields the form always fills, and the user and database
+ * fields where the form fills them; each scheme's TLS mode is one the engine lists; and no URL TLS reader stands beside
+ * the form, since Studio's reader reads no TLS from a URL's query and so would call none.
+ */
+function urlFormRuleRefusals(
+  connection: EngineDeclaration["connection"],
+  form: ConnectionStringUrlForm,
+  formats: readonly string[],
+  pointer: string,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const at = `${pointer}/paste/urlForm`;
+  const written = form.schemes.map(({ scheme }) => `${scheme}://`);
+  if (written.length !== formats.length || written.some((format, index) => formats[index] !== format)) {
+    refusals.push(schemaRefusal("url-form-formats-differ", `${pointer}/paste/formats`));
+  }
+  const listed = new Set<string>();
+  form.schemes.forEach(({ scheme }, index) => {
+    if (listed.has(scheme)) refusals.push(schemaRefusal("url-form-scheme-duplicate", `${at}/schemes/${index}/scheme`));
+    listed.add(scheme);
+  });
+  const { scheme } = connection.connectionString;
+  if (scheme !== null && !listed.has(scheme))
+    refusals.push(schemaRefusal("scheme-outside-url-form", `${pointer}/scheme`));
+  const fields = new Set<string>(connection.fields);
+  if (!["host", "port", "password"].every((field) => fields.has(field))) {
+    refusals.push(schemaRefusal("url-form-field-undeclared", at));
+  }
+  if (form.user && !fields.has("user")) refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/user`));
+  if (form.database && !fields.has("database")) {
+    refusals.push(schemaRefusal("url-form-field-undeclared", `${at}/database`));
+  }
+  const modes = new Set<string>(connection.tls.modes);
+  form.schemes.forEach(({ tls }, index) => {
+    if (tls !== null && !modes.has(tls)) {
+      refusals.push(schemaRefusal("url-form-tls-mode-unlisted", `${at}/schemes/${index}/tls`));
+    }
+  });
+  if (connection.connectionString.urlTls !== null) {
+    refusals.push(schemaRefusal("url-tls-with-url-form", `${pointer}/urlTls`));
+  }
   return refusals;
 }
 
@@ -1503,6 +1569,32 @@ function fenceAliasRuleRefusals(engines: readonly EngineDeclaration[]): SchemaRe
 }
 
 /**
+ * The rule of the manifest's URL forms across its engines, which one engine's rules cannot see: a scheme an earlier
+ * engine's URL form lists is refused at the later engine's scheme, so a pasted URL's scheme names at most one engine of
+ * the manifest. A scheme listed twice in one form is the engine's own rule; where an earlier engine lists it too, both
+ * rules name the repeat's pointer and `ordered` keeps one refusal there.
+ */
+function urlFormSchemeRuleRefusals(engines: readonly EngineDeclaration[]): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const earlier = new Set<string>();
+  engines.forEach((engine, position) => {
+    const schemes = engine.connection.connectionString.paste?.urlForm?.schemes ?? [];
+    schemes.forEach(({ scheme }, index) => {
+      if (earlier.has(scheme)) {
+        refusals.push(
+          schemaRefusal(
+            "url-form-scheme-duplicate",
+            `/engines/${position}/connection/connectionString/paste/urlForm/schemes/${index}/scheme`,
+          ),
+        );
+      }
+    });
+    for (const { scheme } of schemes) earlier.add(scheme);
+  });
+  return refusals;
+}
+
+/**
  * The proxy variables, upper-case, which `runtime.env` may not declare: a package never reads a proxy setting, so
  * every route out of Studio's process is core's. The lower-case forms are already refused by the name pattern.
  */
@@ -1563,6 +1655,7 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
     refusals.push(...engineRuleRefusals(engine, `/engines/${index}`, vocabularies));
   });
   refusals.push(...fenceAliasRuleRefusals(manifest.engines));
+  refusals.push(...urlFormSchemeRuleRefusals(manifest.engines));
   manifest.compatibility.forEach((entry, index) => {
     if (!declared.has(entry.engine)) {
       refusals.push(schemaRefusal("compatibility-engine-undeclared", `/compatibility/${index}/engine`));
@@ -1731,9 +1824,23 @@ export function refusalSentence(refusal: ManifestRefusal): string {
     case "host-reader-without-host":
       return `The Host text reader at ${at} is named for an engine that takes no host field.`;
     case "scheme-without-paste":
-      return `The scheme at ${at} is declared for an engine whose connection string names no paste reader.`;
+      return `The scheme at ${at} is declared for an engine whose connection string reads no paste.`;
     case "url-tls-without-paste":
-      return `The URL TLS reader at ${at} is named for an engine whose connection string names no paste reader.`;
+      return `The URL TLS reader at ${at} is named for an engine whose connection string reads no paste.`;
+    case "paste-reading-not-one":
+      return `The paste at ${at} does not state exactly one reading, a named reader or a URL form.`;
+    case "url-form-formats-differ":
+      return `The paste formats at ${at} are not exactly the URL form's schemes, each written as the scheme followed by ://, in the form's order.`;
+    case "url-form-scheme-duplicate":
+      return `The URL form scheme at ${at} is already listed by an earlier URL form scheme of the manifest.`;
+    case "scheme-outside-url-form":
+      return `The scheme at ${at} is not one the engine's URL form lists.`;
+    case "url-form-field-undeclared":
+      return `The URL form at ${at} fills a field that is not one of the engine's connection fields.`;
+    case "url-form-tls-mode-unlisted":
+      return `The URL form TLS mode at ${at} is not one of the engine's TLS modes.`;
+    case "url-tls-with-url-form":
+      return `The URL TLS reader at ${at} is named beside a URL form, which reads no TLS from a URL's query.`;
     case "tls-mode-order":
       return `The TLS mode at ${at} is listed after a mode the provider contract orders after it.`;
     case "fence-alias-engine-id":

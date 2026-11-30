@@ -475,7 +475,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a connection string scheme that is not a lower-case URI scheme is refused as pattern-mismatch",
-        "a scheme on an engine whose connection string names no paste reader is refused as scheme-without-paste",
+        "a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "connection.connectionString.scheme is the row's scheme",
@@ -490,7 +490,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "M-40": {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
-        "a paste reader named in another form is refused as pattern-mismatch",
+        "a paste reader named in another form is one no-variant refusal",
         "a paste with no format is refused as too-few, and one naming a format twice as duplicate",
         "a paste format longer than 128 characters is refused as out-of-range",
         "a paste without its catch-all flag is refused as missing-key",
@@ -527,7 +527,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a URL TLS reader or a seed check named in another form is one no-variant refusal",
-        "a URL TLS reader on an engine whose connection string names no paste reader is refused as url-tls-without-paste",
+        "a URL TLS reader on an engine whose connection string reads no paste is refused as url-tls-without-paste",
         "an engine declaration's connection string is held to the rules the schema cannot state, at pointers into it",
       ],
       "tests/unit/db/engine-declarations.test.ts": [

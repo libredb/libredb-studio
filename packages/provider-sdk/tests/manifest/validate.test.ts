@@ -888,6 +888,25 @@ function paste(formats: unknown[] = ["exampledb://"]): Json {
   return { reader: "pasteReader", catchAll: false, formats };
 }
 
+/**
+ * A paste that reads a URL form of `schemes`, each `[scheme, defaultPort, tls]`, naming no reader and listing each
+ * scheme as `<scheme>://` among its formats; the form reads no user and no database unless `members` says so.
+ */
+function urlFormPaste(schemes: [string, number, string | null][], members: Json = {}, catchAll = false): Json {
+  return {
+    reader: null,
+    catchAll,
+    formats: schemes.map(([scheme]) => `${scheme}://`),
+    urlForm: {
+      schemes: schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
+      user: false,
+      database: false,
+      queryParameter: null,
+      ...members,
+    },
+  };
+}
+
 /** A field rule for `field` that states only what `members` gives, every other member null. */
 function fieldRule(field: string, members: Json = {}): Json {
   return { field, required: null, format: null, charRange: null, check: null, ...members };
@@ -1771,12 +1790,58 @@ describe("schema refusals", () => {
     expect(refusalsFor(seedCheck)).toEqual([refusal("no-variant", "/engines/0/connection/connectionString/seedCheck")]);
   });
 
-  test("a paste reader named in another form is refused as pattern-mismatch", () => {
+  test("a paste reader named in another form is one no-variant refusal", () => {
     const changed = manifest((m) => (connectionStringOf(m).paste = { ...paste(), reader: "paste-reader" }));
 
     expect(refusalsFor(changed)).toEqual([
-      refusal("pattern-mismatch", "/engines/0/connection/connectionString/paste/reader"),
+      refusal("no-variant", "/engines/0/connection/connectionString/paste/reader"),
     ]);
+  });
+
+  test("a paste's URL form is one to eight schemes, each a lower-case scheme, a port from 1 to 65535 and a TLS mode or null, with a parameter name or null", () => {
+    const at = "/engines/0/connection/connectionString/paste/urlForm";
+    const withForm = (change: (form: Json) => void) =>
+      manifest((m) => {
+        const pasted = urlFormPaste([["exampledb", 7443, "require"]], { queryParameter: "ticket" });
+        change(pasted.urlForm);
+        connectionStringOf(m).paste = { ...pasted, formats: pasted.urlForm.schemes.map((s: Json) => `${s.scheme}://`) };
+      });
+    const schemes = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ scheme: `exampledb${index}`, defaultPort: 1, tls: null }));
+
+    expect(refusalsFor(withForm(() => {}))).toEqual([]);
+    expect(refusalsFor(withForm((form) => (form.schemes = schemes(8))))).toEqual([]);
+    expect(refusalsFor(withForm((form) => Object.assign(form.schemes[0], { defaultPort: 65535, tls: null })))).toEqual(
+      [],
+    );
+    expect(refusalsFor(withForm((form) => (form.queryParameter = `t${"x".repeat(63)}`)))).toEqual([]);
+    expect(refusalsFor(withForm((form) => (form.schemes = [])))).toEqual([
+      refusal("too-few", "/engines/0/connection/connectionString/paste/formats"),
+      refusal("too-few", `${at}/schemes`),
+    ]);
+    expect(refusalsFor(withForm((form) => (form.schemes = schemes(9))))).toEqual([
+      refusal("too-many", `${at}/schemes`),
+    ]);
+    for (const defaultPort of [0, 65536]) {
+      expect(refusalsFor(withForm((form) => (form.schemes[0].defaultPort = defaultPort)))).toEqual([
+        refusal("out-of-range", `${at}/schemes/0/defaultPort`),
+      ]);
+    }
+    expect(refusalsFor(withForm((form) => (form.schemes[0].tls = "verify")))).toEqual([
+      refusal("no-variant", `${at}/schemes/0/tls`),
+    ]);
+    for (const scheme of ["ExampleDB", "1db", "a".repeat(33)]) {
+      expect(refusalsFor(withForm((form) => (form.schemes[0].scheme = scheme)))).toEqual([
+        refusal("pattern-mismatch", `${at}/schemes/0/scheme`),
+      ]);
+    }
+    for (const parameter of [`t${"x".repeat(64)}`, "a ticket", "1ticket"]) {
+      expect(refusalsFor(withForm((form) => (form.queryParameter = parameter)))).toEqual([
+        refusal("pattern-mismatch", `${at}/queryParameter`),
+      ]);
+    }
+    expect(refusalsFor(withForm((form) => (form.order = 1)))).toEqual([refusal("unknown-key", at, "order")]);
+    expect(refusalsFor(withForm((form) => delete form.user))).toEqual([refusal("missing-key", at, "user")]);
   });
 
   test("a paste with no format is refused as too-few, and one naming a format twice as duplicate", () => {
@@ -4042,7 +4107,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(withHost)).toEqual([]);
   });
 
-  test("a scheme on an engine whose connection string names no paste reader is refused as scheme-without-paste", () => {
+  test("a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).scheme = "kafka"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "kafka", paste: paste() }));
 
@@ -4052,7 +4117,7 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(withPaste)).toEqual([]);
   });
 
-  test("a URL TLS reader on an engine whose connection string names no paste reader is refused as url-tls-without-paste", () => {
+  test("a URL TLS reader on an engine whose connection string reads no paste is refused as url-tls-without-paste", () => {
     const changed = manifest((m) => (connectionStringOf(m).urlTls = "urlTls"));
     const withPaste = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
 
@@ -4060,6 +4125,152 @@ describe("rules the schema cannot state", () => {
       refusal("url-tls-without-paste", "/engines/0/connection/connectionString/urlTls"),
     ]);
     expect(refusalsFor(withPaste)).toEqual([]);
+  });
+
+  test("a paste states a reader or a URL form, and a URL form's scheme is one of its formats", () => {
+    const PASTE = "/engines/0/connection/connectionString/paste";
+    const pasted = (value: Json) => manifest((m) => (connectionStringOf(m).paste = value));
+    const oneScheme = urlFormPaste([["exampledb", 7443, "require"]], { queryParameter: "ticket" });
+    const threeSchemes = urlFormPaste(
+      [
+        ["exampledb", 8123, null],
+        ["exampledb+http", 8123, "disable"],
+        ["exampledb+https", 8443, "require"],
+      ],
+      { user: true, database: true },
+      true,
+    );
+
+    expect(refusalsFor(pasted(oneScheme))).toEqual([]);
+    expect(refusalsFor(pasted(threeSchemes))).toEqual([]);
+    expect(refusalsFor(pasted({ ...paste(), reader: null }))).toEqual([
+      refusal("paste-reading-not-one", `${PASTE}/reader`),
+    ]);
+    expect(refusalsFor(pasted({ ...oneScheme, reader: "pasteReader" }))).toEqual([
+      refusal("paste-reading-not-one", `${PASTE}/urlForm`),
+    ]);
+    for (const formats of [
+      ["exampledb+http://", "exampledb://", "exampledb+https://"],
+      ["exampledb://", "exampledb+http://"],
+      ["exampledb://", "exampledb+http://", "exampledb+https://", "exampledb+tcp://"],
+      ["exampledb://", "exampledb+http://", "exampledb+https://localhost"],
+    ]) {
+      expect(refusalsFor(pasted({ ...threeSchemes, formats }))).toEqual([
+        refusal("url-form-formats-differ", `${PASTE}/formats`),
+      ]);
+    }
+  });
+
+  test("a URL form listing a scheme twice, in one form or in two engines of one manifest, is refused as url-form-scheme-duplicate at the later scheme", () => {
+    const once = urlFormPaste([["exampledb", 7443, null]]);
+    const twice = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, null],
+      ["exampledb", 7443, "require"],
+    ]);
+    // The formats cannot list the repeat, since the schema refuses a format named twice, so they differ as well.
+    const inOneForm = manifest(
+      (m) => (connectionStringOf(m).paste = { ...twice, formats: ["exampledb://", "exampledb+http://"] }),
+    );
+    const inTwoEngines = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = structuredClone(once);
+    });
+    const twiceAfterAnEarlierEngine = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = { ...twice, formats: ["exampledb://", "exampledb+http://"] };
+    });
+    const apart = manifest((m) => {
+      withSecond(m);
+      m.engines[0].connection.connectionString.paste = structuredClone(once);
+      m.engines[1].connection.connectionString.paste = urlFormPaste([["otherdb", 7443, null]]);
+    });
+
+    expect(refusalsFor(inOneForm)).toEqual([
+      refusal("url-form-formats-differ", "/engines/0/connection/connectionString/paste/formats"),
+      refusal("url-form-scheme-duplicate", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/scheme"),
+    ]);
+    expect(refusalsFor(inTwoEngines)).toEqual([
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/0/scheme"),
+    ]);
+    expect(validator.validateEngine(inTwoEngines.engines[1]).admitted).toBe(true);
+    // The repeat in the later engine's own form is also a scheme the earlier engine lists: one refusal at its pointer.
+    expect(refusalsFor(twiceAfterAnEarlierEngine)).toEqual([
+      refusal("url-form-formats-differ", "/engines/1/connection/connectionString/paste/formats"),
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/0/scheme"),
+      refusal("url-form-scheme-duplicate", "/engines/1/connection/connectionString/paste/urlForm/schemes/2/scheme"),
+    ]);
+    expect(refusalsFor(apart)).toEqual([]);
+  });
+
+  test("an engine's shown scheme that its URL form does not list is refused as scheme-outside-url-form", () => {
+    const form = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, null],
+    ]);
+    const outside = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "otherdb", paste: form }));
+    const listed = manifest((m) => Object.assign(connectionStringOf(m), { scheme: "exampledb+http", paste: form }));
+
+    expect(refusalsFor(outside)).toEqual([
+      refusal("scheme-outside-url-form", "/engines/0/connection/connectionString/scheme"),
+    ]);
+    expect(refusalsFor(listed)).toEqual([]);
+  });
+
+  test("a URL form on an engine that lacks a field it fills is refused as url-form-field-undeclared", () => {
+    const FORM = "/engines/0/connection/connectionString/paste/urlForm";
+    const lacking = (field: string, members: Json = {}) =>
+      manifest((m) => {
+        connectionOf(m).fields = connectionOf(m).fields.filter((name: string) => name !== field);
+        connectionStringOf(m).paste = urlFormPaste([["exampledb", 7443, null]], members);
+      });
+
+    for (const field of ["host", "port", "password"]) {
+      expect(refusalsFor(lacking(field))).toEqual([refusal("url-form-field-undeclared", FORM)]);
+    }
+    expect(refusalsFor(lacking("user"))).toEqual([]);
+    expect(refusalsFor(lacking("user", { user: true }))).toEqual([
+      refusal("url-form-field-undeclared", `${FORM}/user`),
+    ]);
+    expect(refusalsFor(lacking("database"))).toEqual([]);
+    expect(refusalsFor(lacking("database", { database: true }))).toEqual([
+      refusal("url-form-field-undeclared", `${FORM}/database`),
+    ]);
+  });
+
+  test("a URL form's TLS mode the engine does not list is refused as url-form-tls-mode-unlisted", () => {
+    const form = urlFormPaste([
+      ["exampledb", 7443, null],
+      ["exampledb+http", 80, "disable"],
+      ["exampledb+https", 443, "require"],
+    ]);
+    const modes = (...listed: string[]) =>
+      manifest((m) => {
+        connectionOf(m).tls = { modes: listed };
+        connectionStringOf(m).paste = structuredClone(form);
+      });
+
+    expect(refusalsFor(modes("disable", "require"))).toEqual([]);
+    expect(refusalsFor(modes("require"))).toEqual([
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
+    ]);
+    expect(refusalsFor(modes())).toEqual([
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/1/tls"),
+      refusal("url-form-tls-mode-unlisted", "/engines/0/connection/connectionString/paste/urlForm/schemes/2/tls"),
+    ]);
+  });
+
+  test("a URL TLS reader beside a URL form is refused as url-tls-with-url-form", () => {
+    const form = urlFormPaste([["exampledb", 7443, null]]);
+    const beside = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: form }));
+    const withReader = manifest((m) => Object.assign(connectionStringOf(m), { urlTls: "urlTls", paste: paste() }));
+
+    expect(refusalsFor(beside)).toEqual([
+      refusal("url-tls-with-url-form", "/engines/0/connection/connectionString/urlTls"),
+    ]);
+    expect(refusalsFor(withReader)).toEqual([]);
   });
 
   test("a TLS mode listed after one the provider contract orders after it is refused as tls-mode-order, at each such mode", () => {
