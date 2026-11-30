@@ -215,8 +215,10 @@ import "@libredb/studio/styles.css"; // required once, before any studio compone
 `build:lib` is `bun scripts/library-providers.ts stage && tsup && node scripts/copy-theme.mjs && node scripts/build-lock-module.mjs && bun scripts/library-providers.ts place`, and the order is load-bearing: tsup runs with
 `clean: true`, so anything staged into `dist/` before it is wiped. The copy, the lock command's module ("The lock command module (`lib:lock`)") and the place step have to come after.
 The stage step packs, locks and admits the provider packages `distribution/bundled-providers.json` lists into `.lib-build/`, a git-ignored staging directory at the repository's root, and writes their engines as the data module the library's catalog reads at build time (`library-build-inputs` in `tsup.config.ts`); it stops the build by name when the server's boot admission would refuse a listed package.
-The place step copies the staged providers directory to `dist/providers/`, and the provider loader and the anchor naming that directory to `dist/provider-loader.cjs` and `dist/library-providers-directory.cjs`, which the library's chunks load as external files; the providers entry admits that directory under Node when it first opens one of the packages' engines (`src/lib/provider-host/library-admission.ts`).
-`lib:closure` fails when a client entry's closure loads any of those files, or lacks the display name of an engine the shipped lock names.
+It also writes `.lib-build/library-bundled-packages.mjs`, which lists each package it admitted by name, version, the digest its lock entry pins, engine ids and manifest, with a literal `import("./providers/<name>/<version>/<entry>")` of its staged entry; tsup resolves `@/lib/provider-host/library-bundled-packages` to that module and keeps each of its `./providers/` imports external, and only its.
+The place step copies the staged providers directory to `dist/providers/` and nothing else, then reads it back with the bundled lock's read, so the bytes the stage step admitted are the ones the dist holds.
+The providers entry admits the composed list under Node when it first opens one of the packages' engines (`src/lib/provider-host/library-admission.ts`), with no providers directory, lock or loader read at run time, so a host that bundles the library carries the packages with it.
+`lib:closure` fails when a client entry's closure loads a file of `dist/providers/`, or lacks the display name of an engine the shipped lock names; its walk resolves each relative specifier against the directory of the file that holds it.
 
 `dist/styles.css` is the line `@import "@xyflow/react/dist/style.css";`, the ER diagram's base styles, followed by `src/styles/theme.css` unchanged.
 The published JavaScript imports no stylesheet: `tsup.config.ts` puts `/\.css$/` in `noExternal` and loads it with esbuild's `empty` loader (`loader: { ".css": "empty" }`), because Node cannot load a `.css` import, and before this a host's `import("@libredb/studio")` or `require("@libredb/studio")` under Node failed on the SchemaDiagram chunk's import of that sheet.
@@ -233,10 +235,14 @@ attw resolves the declared types and `lib:closure` reads the built text, and bot
 1. It packs the repository with `bun pm pack` (as `attw` does), extracts the tarball to `<os.tmpdir()>/lib-load-<random>/node_modules/@libredb/studio/`, and fails by name when `dist/index.mjs`, `dist/index.js`, `dist/providers.mjs` or `dist/providers.js` is not in it.
 2. It applies the two workspace rules below to the packed `package.json`.
 3. It reads every module specifier of every `.js`, `.mjs`, `.cjs`, `.d.ts` and `.d.mts` file of the packed `dist/`, the bundled providers directory `dist/providers/` included, with the TypeScript parser, so SQL or fixture text inside a string is never taken for an import, and fails naming the file and the specifier unless the specifier is relative, a `dependencies` or `peerDependencies` name of the packed manifest (subpath dropped), a Node builtin (`module.isBuiltin`, so `node:sqlite` passes and a stripped `sqlite` fails), or a Bun runtime module (`bun:`, today only `bun:sqlite`).
-   A computed `import()` or `require()` fails too, naming the file, because what it loads cannot be checked, but for the one `COMPUTED_IMPORT_ALLOWANCES` allows by file with its reason: the provider loader's import of a package's entry, `dist/provider-loader.cjs`, which imports only a package whose lock entry the admission verified.
+   A computed `import()` or `require()` fails too, in any file, naming the file, because what it loads cannot be checked.
    A relative specifier of a JavaScript file is left to the load in step 4, but nothing loads a declaration file, so a relative specifier of a `.d.ts` or `.d.mts` file must be one of the two forms the build writes, `./<name>.js` naming `<name>.d.ts` from a `.d.ts` or `./<name>.mjs` naming `<name>.d.mts` from a `.d.mts`, with that file in the dist; any other fails naming the file and the specifier.
 4. It links only the declared names into the temporary `node_modules`, each to the repository's install, and a child `node` (`scripts/load-lib-closure.mjs`) loads every module of the `index` and `providers` closures once, ESM by `import()` and CJS by `require`, dynamic imports included, reporting each failing module with its error code and the first line of its message.
-5. For each format, a child `node` (`scripts/load-lib-admission.mjs`) loads the providers entry and awaits its `admitBundledProviders()`, and the check fails by name unless the packages admitted are exactly the entries of the packed lock `dist/providers/providers.lock.json`, by name, version and engines, and none is refused.
+5. Over the dist files outside `dist/providers/`, the literal `./providers/` specifiers of the `.mjs` files, and of the `.js` files, must be exactly `./providers/<name>/<version>/<entry>` of each entry of the packed lock `dist/providers/providers.lock.json`, `<entry>` its packed manifest's `runtime.entry`; a missing, extra or misnamed one fails by name.
+6. For each format, a child `node` (`scripts/load-lib-admission.mjs`) loads the providers entry, awaits its `admitBundledProviders()`, then opens each admitted engine on a port of 127.0.0.1 it bound and closed, and the check fails by name unless the packages admitted are exactly the lock's entries, by name, version, digest and engines, none is refused, and each `connect()` rejects not-sent with the package's own error, not one that answers an unserved engine or the open check's refusal.
+   The child runs without `DB_HTTP_BLOCK_PRIVATE_HOSTS` and `LIBREDB_ENABLED_PROVIDERS`, since either changes what an open answers.
+7. A bundling host: esbuild bundles the packed `dist/providers.mjs` and `dist/providers.js` the way a host's bundler does (`bundle`, `platform: "node"`, `target: "node24"`, `packages: "external"`) into one file each, alone in its own directory, and the child of step 6 runs over that file.
+   The step fails by name on an esbuild error or warning, when a lock entry's entry file is not among the bundle's inputs, and when the directory holds anything but the one file after the run.
 
 The load is isolated so that only a declared package can resolve.
 The check refuses a temporary root that has an ancestor directory holding `node_modules`, and refuses when `<node prefix>/lib/node` exists.
@@ -250,7 +256,7 @@ A workspace dependency is recognised by name, because `bun pm pack` writes `work
 The packed manifest keeps `"workspaces": ["packages/*"]`.
 Measured with npm 11.19.1 and bun 1.4.4, neither `npm install` nor `bun add` reads `workspaces` from a dependency's manifest, even when the tarball ships the directory, so the field is inert for consumers; it sits beside other root-only fields the packed manifest already carries unchanged (`scripts`, `devDependencies`, `overrides`, `patchedDependencies`), and removing it would need a pack-time rewrite of the tracked `package.json`.
 
-Measured cost on main's dist: pack about 1.4 s, load about 1.4 s, scan under 1 s; the whole check takes about 4 s.
+Measured cost on main's dist (2026-11-30): the whole check takes about 12 s, most of it the two admissions and the two bundled hosts, each opening the three bundled packages' engines on a refused port.
 - Git-ignore `.attw/` and `*.tgz` (packaging scratch).
 - CI: the `lint-and-build` job runs `build:lib`, `attw`, `lib:closure`, `lib:load` and `lib:lock`, in that order (plus a Biome format check), so the package
   surface is gated on every PR.
@@ -270,6 +276,7 @@ The launcher and the images' wrapper import the module and run its `main`; it is
 
 1. It fails by name when `dist/providers-lock.mjs` is missing, and refuses a temporary root with an ancestor directory holding `node_modules`, as `lib:load` does.
 2. It packs the repository with `bun pm pack` and extracts it as `lib:load` does (`packPackage`), and fails when the packed package lacks `bin/studio.js`, `bin/lib/launcher-utils.mjs`, `bin/package.json` or `dist/providers-lock.mjs`, or when the module does not begin with acorn's license notice.
+   It reads the packed `dist/providers/` back with the bundled lock's read, `readBundledProvidersLock`, and fails on a lock refused as a whole and on each package the read does not verify: the published library reads no lock at run time, so the bytes the tarball ships are verified here.
 3. It writes a probe providers directory of two packages, one scoped, each importing a `node:` built-in and a relative module, with engine ids that name no engine.
 4. It runs `node <package>/bin/studio.js providers lock --dir <probe>` with a 512 MB heap and a 120 s timeout, without `NODE_PATH` and `NODE_OPTIONS` and with `HOME` and `USERPROFILE` set to an empty directory, and expects exit 0 and `Wrote <probe>/providers.lock.json` first.
 5. Studio's reader, `readProvidersLock`, reads the lock and verifies both packages.
@@ -282,7 +289,7 @@ The launcher and the images' wrapper import the module and run its `main`; it is
 
 The temporary root is always removed.
 Measured cost: the module build adds under a second to `build:lib`, and the whole check takes about 2 s.
-`tests/unit/check-lib-lock.test.ts` runs the check over a planted package root whose module is built by the same build function, over a planted module that writes no lock, over a module built from the command that answers the second probe as a lock, and, on Linux and macOS as a user other than root, over a module built from the command that raises over the unwritable directory, each of which the check names.
+`tests/unit/check-lib-lock.test.ts` runs the check over a planted package root whose module is built by the same build function, over a planted bundled providers directory whose package changed after its lock was written, over a planted module that writes no lock, over a module built from the command that answers the second probe as a lock, and, on Linux and macOS as a user other than root, over a module built from the command that raises over the unwritable directory, each of which the check names.
 
 ### The published engine id type (`DatabaseType`)
 
@@ -893,7 +900,7 @@ Measured on Next.js 16.4.6 with Node 26.13.1 (2026-11-25), with the loader liste
 As a workspace package, which bun links into `node_modules`, Turbopack followed the link, bundled one copy of the loader into instrumentation and another into the route, and replaced its `import()` with a stub that throws "Cannot find module": two registries and no load.
 As a `file:` dependency, which bun installs as a real directory, Next.js left it to Node's `require`, traced it into the standalone `node_modules`, kept it through the payload prune, and gave instrumentation and a route one module, in the standalone server and in `next dev`.
 So the root `package.json` declares `"@libredb/provider-loader": "file:./src/lib/provider-loader"` in `devDependencies`, `next.config.ts` lists the name in `serverExternalPackages`, and Studio reaches the loader only by that name.
-The published library cannot depend on the unpublished loader, so its build resolves the name to `./provider-loader.cjs`, a copy of `index.cjs` the place step writes at the root of `dist/`, kept external so each chunk of either format loads the one copy and a process holds one registry ("The token stylesheet is part of the published surface", `build:lib`).
+The published library carries no copy of the loader: it admits the packages its build composed through a literal import of each entry ("The token stylesheet is part of the published surface", `build:lib`).
 
 ### Editing it
 
