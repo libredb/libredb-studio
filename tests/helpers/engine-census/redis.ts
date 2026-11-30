@@ -29,4 +29,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/keyvalue/redis.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: true,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

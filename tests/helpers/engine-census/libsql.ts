@@ -1,3 +1,4 @@
+import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -37,4 +38,9 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/libsql/objects.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/libsql/agent-read.ts", "src/lib/db/providers/sql/libsql/index.ts"],
+  // libSQL embeds SQLite: SQLite's own object, shared by import and never by a type-id branch.
+  createTable: SQLITE_CREATE_TABLE,
+  scriptReadingClass: "trigger-body-whole",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

@@ -1688,7 +1688,7 @@ describe("createDatabaseProvider", () => {
     };
 
     const cannotCancel: string[] = [];
-    for (const type of SHIPPED_DATABASE_TYPES) {
+    for (const type of legacyEngineIds()) {
       const provider = await createDatabaseProvider(
         makeConnection(type, { ...withoutRefusedFields(type), ...overrides[type] }),
       );

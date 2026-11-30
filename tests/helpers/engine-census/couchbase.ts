@@ -32,4 +32,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/document/couchbase/objects.ts",
   budgetSentenceFiles: ["src/lib/db/providers/document/couchbase/index.ts"],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

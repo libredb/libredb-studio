@@ -43,4 +43,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: null,
   budgetSentenceFiles: ["src/lib/db/providers/timeseries/influxdb/sql-agent-read.ts"],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

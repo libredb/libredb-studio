@@ -55,4 +55,8 @@ export const census = {
   // One level, the agent's devices, and the check runs in `deviceOf` (#1722).
   containerPathCaller: "src/lib/db/providers/industrial/mtconnect/index.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

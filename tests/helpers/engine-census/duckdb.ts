@@ -1,3 +1,4 @@
+import { DUCKDB_CREATE_TABLE } from "@/lib/db/providers/sql/duckdb/create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -52,4 +53,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/duckdb/objects.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/duckdb/index.ts"],
+  createTable: DUCKDB_CREATE_TABLE,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

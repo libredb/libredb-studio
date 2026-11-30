@@ -16,8 +16,9 @@
  * connection, whose catalog level some engines add), and the agent execution profile (`readOnly`, under which an engine
  * may draw no tree). A variant an engine refuses to build, by a `DatabaseConfigError` naming the connection it does
  * not open, is not one it serves, and is left out; any other failure fails the census. Which engines' models differ
- * between variants, and which engines each variant skips, are pinned by engine id, so a variant that drops out of reach
- * fails by name rather than silently. Two variants are measured only at connect, so no census reaches them: the
+ * between variants, and which engines each variant skips, are pinned in each legacy engine's census module
+ * (`objectModelVariants`, tests/helpers/engine-census/), so a variant that drops out of reach fails by name rather than
+ * silently. Two variants are measured only at connect, so no census reaches them: the
  * routine kinds' source edits postgres grants once its routine guard is measured, and the two kinds mysql adds once a
  * server is measured as MariaDB; each is a flag or a kind of the shapes the reached variants already state.
  *
@@ -71,6 +72,8 @@ import type {
 import type { DatabaseType } from "@/lib/types";
 import { bridgedConsole, bridgedObjectModel } from "@/lib/provider-host/legacy-bridge";
 import { censusConnection } from "../../helpers/census-connection";
+import { censusOf, type ObjectModelVariant, type ObjectModelVariantReach } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import {
   CAPABILITY_MODEL_MEMBERS,
   declaredObjectModel,
@@ -102,8 +105,15 @@ function minimalManifest(): Record<string, unknown> & { engines: unknown[]; comp
 /** A connection variant: the connection and execution context a provider is built with. */
 type Variant = (type: DatabaseType) => { connection: DatabaseConnection; execution: ProviderExecutionContext };
 
-/** Every variant the census reaches without a server, by name; `census` first, which every engine builds. */
-const VARIANTS: Readonly<Record<string, Variant>> = Object.freeze({
+/** A variant's name: `census`, which every engine builds, or a variant each census module states its reach under. */
+type VariantName = "census" | ObjectModelVariant;
+
+/**
+ * Every variant the census reaches without a server, by name; `census` first, which every engine builds. Keyed by
+ * `VariantName`, so a variant no census module states is a compile error here, not a key every module reads as
+ * undefined.
+ */
+const VARIANTS: Readonly<Record<VariantName, Variant>> = Object.freeze({
   census: (type) => ({ connection: censusConnection(type), execution: {} }),
   "server level": (type) => ({
     connection: { ...censusConnection(type), database: undefined, connectionString: undefined },
@@ -112,13 +122,16 @@ const VARIANTS: Readonly<Record<string, Variant>> = Object.freeze({
   "agent profile": (type) => ({ connection: censusConnection(type), execution: { readOnly: true } }),
 });
 
+/** Every variant's name, in the table's order; the table's keys are exactly `VariantName`. */
+const VARIANT_NAMES = Object.keys(VARIANTS) as VariantName[];
+
 /**
  * One projected model: the engine, the variant it was built under, the provider built, and the model its capabilities
  * answer.
  */
 interface Projection {
   readonly type: DatabaseType;
-  readonly variant: string;
+  readonly variant: VariantName;
   readonly provider: DatabaseProvider;
   readonly capabilities: ProviderCapabilities;
   readonly model: ObjectModel;
@@ -127,11 +140,11 @@ interface Projection {
 /** A variant an engine refuses to build: the engine and the variant. */
 interface Skipped {
   readonly type: DatabaseType;
-  readonly variant: string;
+  readonly variant: VariantName;
 }
 
 /** `type`'s model under `variant`, or the skip where the engine refuses to build that variant's connection. */
-async function project(type: DatabaseType, variant: string, of: Variant): Promise<Projection | Skipped> {
+async function project(type: DatabaseType, variant: VariantName, of: Variant): Promise<Projection | Skipped> {
   const { connection, execution } = of(type);
   let provider: DatabaseProvider;
   try {
@@ -146,7 +159,7 @@ async function project(type: DatabaseType, variant: string, of: Variant): Promis
 
 /** Every engine under every variant: the projections it builds, and the variants it refuses. */
 const reached = await Promise.all(
-  SHIPPED_DATABASE_TYPES.flatMap((type) => Object.entries(VARIANTS).map(([variant, of]) => project(type, variant, of))),
+  SHIPPED_DATABASE_TYPES.flatMap((type) => VARIANT_NAMES.map((variant) => project(type, variant, VARIANTS[variant]))),
 );
 const projections: Projection[] = reached.filter((item): item is Projection => "model" in item);
 const skipped: Skipped[] = reached.filter((item) => !("model" in item));
@@ -181,7 +194,7 @@ describe("the object model of every shipped engine", () => {
     // Vacuity: the variants reach a model the census connection does not answer, so they are read, not repeated, and
     // every variant is built by some engine.
     expect(differing.length).toBeGreaterThan(0);
-    for (const variant of Object.keys(VARIANTS)) expect(projections.some((p) => p.variant === variant)).toBe(true);
+    for (const variant of VARIANT_NAMES) expect(projections.some((p) => p.variant === variant)).toBe(true);
     // Vacuity: the shipped models state every container level list the level order rule admits, each one admitted.
     const levelLists = new Set(
       projections.map(({ model }) => model.containerLevels.map((level) => level.id).join(",")),
@@ -192,30 +205,42 @@ describe("the object model of every shipped engine", () => {
   test("the variants reach exactly the engines whose model depends on the connection, and skip exactly the engines that refuse a variant's connection", () => {
     const census = (type: DatabaseType) => projections.find((p) => p.type === type && p.variant === "census")?.model;
     const differing = Object.fromEntries(
-      Object.keys(VARIANTS)
-        .filter((variant) => variant !== "census")
-        .map((variant) => [
-          variant,
-          projections
-            .filter((p) => p.variant === variant && !Bun.deepEquals(p.model, census(p.type)))
-            .map((p) => p.type),
-        ]),
+      VARIANT_NAMES.filter((variant) => variant !== "census").map((variant) => [
+        variant,
+        projections.filter((p) => p.variant === variant && !Bun.deepEquals(p.model, census(p.type))).map((p) => p.type),
+      ]),
     );
     const refused = Object.fromEntries(
-      Object.keys(VARIANTS).map((variant) => [
+      VARIANT_NAMES.map((variant) => [
         variant,
         skipped.filter((item) => item.variant === variant).map((item) => item.type),
       ]),
     );
 
+    // Each legacy engine's census module states what each variant does to it (`objectModelVariants`,
+    // tests/helpers/engine-census/); every engine builds the census variant.
+    const stated = (variant: VariantName, reach: ObjectModelVariantReach) =>
+      variant === "census"
+        ? []
+        : legacyEngineIds().filter((type) => censusOf(type).objectModelVariants[variant] === reach);
+
     // A variant that drops out of reach, or an engine whose model starts or stops depending on its connection, fails
     // here by name, so the census never reads fewer models than it says.
-    expect(differing).toEqual({ "server level": ["postgres"], "agent profile": [] });
-    expect(refused).toEqual({
-      census: [],
-      "server level": ["bigquery", "couchbase", "db2", "duckdb", "mssql", "mysql", "sqlite"],
-      "agent profile": [],
-    });
+    expect(differing).toEqual(
+      Object.fromEntries(VARIANT_NAMES.filter((v) => v !== "census").map((v) => [v, stated(v, "differs")])),
+    );
+    expect(refused).toEqual(Object.fromEntries(VARIANT_NAMES.map((v) => [v, stated(v, "refused")])));
+  });
+
+  test("the variant table names only the census and the variants the census modules state, so an unknown variant is a compile error and never reads as the same model", () => {
+    // @ts-expect-error a variant the census modules do not state is no key of the table
+    const planted: typeof VARIANTS = { ...VARIANTS, planted: VARIANTS.census };
+    expect(Object.keys(planted)).toEqual([...VARIANT_NAMES, "planted"]);
+  });
+
+  test("the census modules state a variant model that differs, one that is refused and one that is the same, so the pins read every side", () => {
+    const states = legacyEngineIds().flatMap((type) => Object.values(censusOf(type).objectModelVariants));
+    expect(new Set(states)).toEqual(new Set<ObjectModelVariantReach>(["same", "differs", "refused"]));
   });
 
   test("each shipped provider's bridged session states the projection of its capabilities' object model, under each connection variant", () => {

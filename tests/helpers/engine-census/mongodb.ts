@@ -32,4 +32,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/document/mongodb/index.ts",
   budgetSentenceFiles: ["src/lib/db/providers/document/mongodb/agent-read.ts"],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

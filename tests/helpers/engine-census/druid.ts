@@ -32,4 +32,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/druid/objects.ts",
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: "pair-dollar-plain-quote",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

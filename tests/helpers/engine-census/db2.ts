@@ -51,4 +51,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/db2/objects.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/db2/agent-read.ts"],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

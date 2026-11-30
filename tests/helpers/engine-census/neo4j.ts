@@ -41,4 +41,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: null,
   budgetSentenceFiles: [],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

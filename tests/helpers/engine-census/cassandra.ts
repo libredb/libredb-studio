@@ -48,4 +48,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/cassandra/objects.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/cassandra/index.ts"],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

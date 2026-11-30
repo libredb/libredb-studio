@@ -32,4 +32,8 @@ export const census = {
     "src/lib/db/providers/sql/clickhouse/agent-read.ts",
     "src/lib/db/providers/sql/clickhouse/index.ts",
   ],
+  createTable: null,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

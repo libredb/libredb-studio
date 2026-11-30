@@ -1,3 +1,4 @@
+import { SQLITE_CREATE_TABLE } from "@/lib/db/providers/sql/sqlite-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -31,4 +32,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/sqlite.ts",
   budgetSentenceFiles: ["src/lib/db/providers/sql/sqlite.ts"],
+  createTable: SQLITE_CREATE_TABLE,
+  scriptReadingClass: "trigger-body-whole",
+  keyScan: false,
+  objectModelVariants: { "server level": "refused", "agent profile": "same" },
 } satisfies EngineCensus;

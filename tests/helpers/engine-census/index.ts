@@ -14,14 +14,14 @@
  *
  * The loader reads its directory once, at module load, with a top-level `await import()` of every module, so
  * `censusOf` answers synchronously and adding or deleting a module edits no list. A module imports only types from
- * this file and values from leaf modules outside this directory (tests/helpers/unconnected-connection.ts): a value
- * import from a file that imports this loader would be an import cycle through the top-level await, which fails at
- * load with a ReferenceError.
+ * this file and values from leaf modules outside this directory (tests/helpers/unconnected-connection.ts, or the
+ * engine's own driver-free constant under src that a value names): a value import from a file that imports this loader
+ * would be an import cycle through the top-level await, which fails at load with a ReferenceError.
  */
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import type { DatabaseConnection, ProviderCapabilities } from "@/lib/db/types";
+import type { CreateTableSpec, DatabaseConnection, ProviderCapabilities } from "@/lib/db/types";
 import { legacyEngineIds } from "../shipped-engines";
 
 /** What every per-row maintenance surface offers, as tests/unit/db/maintenance-surface-census.test.ts reads it. */
@@ -33,6 +33,15 @@ export interface MaintenanceSurface {
   /** Declared operations outside `MaintenanceType` that a per-row control could offer. */
   readonly outsideMaintenanceType: string;
 }
+
+/** A connection variant tests/unit/db/object-model-declarations.test.ts builds besides the census connection. */
+export type ObjectModelVariant = "server level" | "agent profile";
+
+/**
+ * What a variant does to an engine's object model: the model the census connection answers, a model of its own, or a
+ * refusal to build the variant's connection (a `DatabaseConfigError` naming the connection it does not open).
+ */
+export type ObjectModelVariantReach = "same" | "differs" | "refused";
 
 /** One legacy engine's census expectations; each key names the census test that reads it. */
 export interface EngineCensus {
@@ -162,6 +171,27 @@ export interface EngineCensus {
    * `queryReadOnly` (tests/unit/db/operations/budget-sentences.test.ts, D367).
    */
   readonly budgetSentenceFiles: readonly string[];
+  /**
+   * The Create Table grammar the provider declares (`createTable`), as the driver-free constant its own module exports,
+   * imported here so the census compares objects; null where it declares none and offers no Create Table form
+   * (tests/unit/db/create-table-spec-census.test.ts, #1822).
+   */
+  readonly createTable: CreateTableSpec | null;
+  /**
+   * The class of readings the engine's row gives on the script corpus, or null where its statements are not SQL text
+   * (tests/unit/sql/script-golden.test.ts, which defines each class). Written down, never derived from the grammar.
+   */
+  readonly scriptReadingClass: string | null;
+  /**
+   * Whether the provider declares a key-space walk (`keyScan`), which the providers with an unbounded keyspace do
+   * (tests/unit/db/mtconnect/capabilities.test.ts).
+   */
+  readonly keyScan: boolean;
+  /**
+   * What each connection variant does to the object model an unconnected provider projects
+   * (tests/unit/db/object-model-declarations.test.ts), so a variant that drops out of reach fails by name.
+   */
+  readonly objectModelVariants: Readonly<Record<ObjectModelVariant, ObjectModelVariantReach>>;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -192,6 +222,10 @@ const KEYS = {
   resultPaginationCase: true,
   containerPathCaller: true,
   budgetSentenceFiles: true,
+  createTable: true,
+  scriptReadingClass: true,
+  keyScan: true,
+  objectModelVariants: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

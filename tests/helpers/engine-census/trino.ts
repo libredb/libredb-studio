@@ -1,3 +1,4 @@
+import { TRINO_CREATE_TABLE } from "@/lib/db/providers/sql/trino/create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -40,4 +41,8 @@ export const census = {
   resultPaginationCase: {},
   containerPathCaller: "src/lib/db/providers/sql/trino/objects.ts",
   budgetSentenceFiles: [],
+  createTable: TRINO_CREATE_TABLE,
+  scriptReadingClass: "every-code-semicolon",
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;

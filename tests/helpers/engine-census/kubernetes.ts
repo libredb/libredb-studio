@@ -83,4 +83,8 @@ export const census = {
     "src/lib/db/providers/platform/kubernetes/console/get-documents.ts",
     "src/lib/db/providers/platform/kubernetes/console/logs.ts",
   ],
+  createTable: null,
+  scriptReadingClass: null,
+  keyScan: false,
+  objectModelVariants: { "server level": "same", "agent profile": "same" },
 } satisfies EngineCensus;
