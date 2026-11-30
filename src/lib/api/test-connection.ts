@@ -268,6 +268,18 @@ export async function testConnection(
       await opened.provider.disconnect();
     };
     try {
+      /*
+        The cautions, read only from what this test opened: a borrowed handle is the editor's live
+        session, not the connection under test. Only where the record offers them (`offers.testCautions`).
+        A connect can succeed onto something other than what was asked for, and the
+        server's own caution is the only sign: Materialize opens a session on a database
+        that does not exist and says so in a startup NOTICE (#1401). Carried on both
+        answers below, so a plain "Connection successful" no longer hides it.
+        Then the probes a provider runs only for this click (Test Connection or the dialog's
+        Save, which posts to the route too), after connectWarnings()'s cautions. A package's open
+        named its declared cautions instead, read from the session it answered (`packageCautions`).
+      */
+      let cautions: QueryWarning[] = [];
       let held: OpenedEngine;
       if (borrowed) {
         held = { form: "provider", provider: borrowed };
@@ -298,27 +310,13 @@ export async function testConnection(
           // A deadline met here is a ConnectionError naming the wait (connectPhase), never the query sentence.
           connecting = connectPhase(() => opened.connect());
           await within(connecting);
-        }
-      }
-
-      // A connect can succeed onto something other than what was asked for, and the
-      // server's own caution is the only sign: Materialize opens a session on a database
-      // that does not exist and says so in a startup NOTICE (#1401). Carried on both
-      // answers below, so a plain "Connection successful" no longer hides it.
-      // Then the probes a provider runs only for this click (Test Connection or the dialog's
-      // Save, which posts to the route too), after connectWarnings()'s cautions. A package's open
-      // named its declared cautions instead, read from the session it answered.
-      // Only on what this test opened: a borrowed handle is the editor's live session,
-      // not the connection under test. Only where the record offers them (`offers.testCautions`).
-      let cautions: QueryWarning[] = [];
-      if (engine.offers.testCautions && borrowed === null) {
-        if (held.form === "provider") {
-          const provider = held.provider;
-          cautions = scrubProviderWarnings(scrub, [
-            ...(provider.connectWarnings?.() ?? []),
-            ...(await within(testConnectionCautions(provider, route, scrub))),
-          ]);
-        } else {
+          if (engine.offers.testCautions) {
+            cautions = scrubProviderWarnings(scrub, [
+              ...(opened.connectWarnings?.() ?? []),
+              ...(await within(testConnectionCautions(opened, route, scrub))),
+            ]);
+          }
+        } else if (engine.offers.testCautions) {
           cautions = scrubProviderWarnings(scrub, packageCautions(held, scrub, route));
         }
       }
