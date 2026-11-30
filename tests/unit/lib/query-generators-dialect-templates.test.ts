@@ -7,25 +7,24 @@
  * The committed templates replaced generator functions a provider directory held. Their answers for every path the
  * generator tests used were captured from those functions before they were deleted, into
  * tests/fixtures/dialect-templates/replaced-generator-requests.json, keyed by dialect, so the committed rows are held
- * to the replaced functions' bytes through the registry, through each engine's catalog entry and through the
- * dispatcher. The dialects and the engines are read from Studio's catalog and declarations at run time, so this file
- * names none.
+ * to the replaced functions' bytes through each served engine's catalog entry and through the dispatcher. The served
+ * engines are the published catalog's (`publishedClientCatalog`): the bundled engines and the bundled packages, each
+ * admitted from its committed manifest, so a package's templates are held as a declaration's are. The dialects and the
+ * engines are read from that catalog at run time, so this file names none.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { DialectRequests, RequestTemplate } from "@libredb/provider-sdk/manifest";
 import { type AuthoredDeclaration, projectQueryEditorFacts } from "@/lib/db/engine-catalog/projection";
-import { BUNDLED_QUERY_DIALECTS } from "@/lib/db/engine-catalog/query-editor.generated";
-import { composeDialectGenerators, DIALECT_GENERATORS, dialectGeneratorsOf } from "@/lib/db/query-generators";
+import { composeDialectGenerators, dialectGeneratorsOf } from "@/lib/db/query-generators";
 import { templateGenerators, writtenRequest } from "@/lib/db/query-generators/request-template";
 import type { DialectGenerators } from "@/lib/db/query-generators/types";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { generateSelectQuery, generateTableQuery } from "@/lib/query-generators";
-import type { DatabaseType } from "@/lib/types";
 import { admittedManifest, type EditableEngine } from "../../helpers/package-catalog";
-import { generatorEngine } from "../../helpers/generator-engine";
+import { publishedClientCatalog } from "../../helpers/planted-client-catalog";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
 
@@ -56,23 +55,6 @@ const EVERY_KIND: RequestTemplate = {
 
 /** The paths whose last segment a template writes: a quote, a backslash, a line feed, a key-shaped text, `__proto__`. */
 const SEGMENTS = ["orders", 'or"ders', "or\\ders", "or\nders", '"},{"stream":"other', "__proto__"];
-
-/** The dialects whose committed row states request templates. */
-const templateDialects = (): string[] =>
-  Object.entries(BUNDLED_QUERY_DIALECTS)
-    .filter(([, row]) => row.generators !== null)
-    .map(([dialect]) => dialect);
-
-/** Every committed declaration's engine id and the dialect its row names, read from the declaration files. */
-function declaredDialects(): [DatabaseType, string | null][] {
-  const directory = path.join(ROOT, "src/lib/db/engine-declarations");
-  return readdirSync(directory)
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => {
-      const declaration = JSON.parse(readFileSync(path.join(directory, file), "utf8")) as AuthoredDeclaration;
-      return [declaration.id as DatabaseType, declaration.editor.dialect?.name ?? null];
-    });
-}
 
 describe("a dialect's request templates", () => {
   test("a dialect row's generators write the object's name first and the listed members after it", () => {
@@ -156,26 +138,26 @@ describe("a dialect's request templates", () => {
   });
 
   test("each committed dialect template answers what the generator functions it replaced answered", () => {
-    const declared = declaredDialects();
+    const templated = publishedClientCatalog().engines.filter(
+      ({ client: { editor } }) => editor.dialect !== null && editor.dialect.generators !== null,
+    );
+    const dialects = [...new Set(templated.map(({ client }) => client.editor.queryDialect))];
 
-    expect(templateDialects().sort()).toEqual(Object.keys(CAPTURED).sort());
+    expect(dialects.sort()).toEqual(Object.keys(CAPTURED).sort());
     for (const [dialect, captured] of Object.entries(CAPTURED)) {
-      const engines = declared.filter(([, named]) => named === dialect).map(([id]) => id);
+      const engines = templated.filter(({ client }) => client.editor.queryDialect === dialect);
       const capabilities = { queryLanguage: "json", queryDialect: dialect } as ProviderCapabilities;
-      const generators = DIALECT_GENERATORS[dialect as keyof typeof DIALECT_GENERATORS];
 
       expect(engines.length).toBeGreaterThan(0);
       expect(captured.length).toBeGreaterThan(0);
       for (const { path: at, table, select } of captured) {
-        expect(generators.table(at, undefined, undefined)).toBe(table);
-        expect(generators.select(at, [], undefined)).toBe(select);
         for (const engine of engines) {
-          // The engine's entry finds the same generators the registry holds for its dialect.
-          const ofEntry = dialectGeneratorsOf(generatorEngine(engine));
+          // The engine's served entry writes its row's templates, and the dispatcher reads the same entry.
+          const ofEntry = dialectGeneratorsOf(engine);
           expect(ofEntry?.table(at, undefined, undefined)).toBe(table);
           expect(ofEntry?.select(at, [], undefined)).toBe(select);
-          expect(generateTableQuery([...at], generatorEngine(engine), capabilities)).toBe(table);
-          expect(generateSelectQuery([...at], [], generatorEngine(engine), capabilities)).toBe(select);
+          expect(generateTableQuery([...at], engine, capabilities)).toBe(table);
+          expect(generateSelectQuery([...at], [], engine, capabilities)).toBe(select);
         }
       }
     }
