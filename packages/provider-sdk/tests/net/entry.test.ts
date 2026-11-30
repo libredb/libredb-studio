@@ -11,6 +11,8 @@ import * as net from "@libredb/provider-sdk/net";
 
 /** The run-time names of the request a package dials with. */
 const REQUEST_NAMES = [
+  "IDLE_SOCKET_MS",
+  "createTextTransport",
   "describeFetchFailure",
   "endpointUrl",
   "expandIPv6",
@@ -20,12 +22,32 @@ const REQUEST_NAMES = [
   "onOrigin",
   "originHost",
   "redirectSentence",
+  "tlsConnectOptions",
   "validateHost",
   "validatePort",
 ];
 
-/** The run-time names of the factory kit; packages/provider-sdk/src/net/kit.ts holds the kit's types as well. */
-const KIT_NAMES: string[] = [];
+/** The run-time names of the factory kit, which packages/provider-sdk/src/net/kit.ts re-exports. */
+const KIT_NAMES = [
+  "HEADER_NAME",
+  "INVALID_MAX_RESPONSE_BYTES",
+  "SIGNER_FAILED",
+  "SWITCHED_PROTOCOLS",
+  "abortFailure",
+  "admit",
+  "checkedConnectionHeaders",
+  "checkedSigner",
+  "connectionOf",
+  "dispatch",
+  "isPositiveInteger",
+  "optedIn",
+  "perRequestHeaders",
+  "redirectRefusal",
+  "retryAfterOf",
+  "signedHeaders",
+  "tooLarge",
+  "transportCore",
+];
 
 describe("the net entry", () => {
   test("the net entry exports exactly the request's names and the factory kit's, and the package root exports each by identity", () => {

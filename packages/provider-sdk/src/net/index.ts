@@ -9,8 +9,17 @@
  * - `redirectSentence`: the refusal of a 3xx answer, naming only the target's origin.
  * - The failure wording (`describeFetchFailure`, `networkFailureKind`, `isTlsFailureCode`): why a request never got an
  *   answer, read from the runtime's own error.
+ * - `createTextTransport`: the request itself, GET and POST to a URL on the connection's origin on an Agent of its
+ *   own, every socket dialled through the lookup the caller's `lookup` source answers (a package passes its call's
+ *   socket egress service), every refusal and failure built by the caller's `failures`, and an https origin's
+ *   verification and identity stated in `tls`, never defaulted. Its measured rules are written in text-transport.ts.
+ * - `tlsConnectOptions`: the stated TLS under node:tls's own names, for a plain `tls.connect` as well.
+ * - `IDLE_SOCKET_MS`: how long a pooled socket may sit idle before the transport closes it.
  *
- * It imports node:net at run time, so no browser bundle imports it.
+ * The factory kit (kit.ts) follows: the pieces Studio's byte transport is built from, which a package needs none of.
+ * Studio's SSL / TLS mode mapping is not exported here, so no package takes a mode's default verification by import.
+ *
+ * It opens sockets through node:http and node:https at run time, so no browser bundle imports it.
  */
 export {
   endpointUrl,
@@ -24,5 +33,24 @@ export {
   validateHost,
   validatePort,
 } from "./endpoint";
-export { isTlsFailureCode } from "./failures";
+export {
+  isTlsFailureCode,
+  type RedirectDetail,
+  type ResponseHeader,
+  type TransportFailureDetail,
+  type TransportFailureKind,
+  type TransportFailures,
+} from "./failures";
 export { describeFetchFailure, type NetworkFailureKind, networkFailureKind } from "./fetch-failure";
+export type { RequestSigner, SigningInput } from "./headers";
+export * from "./kit";
+export {
+  createTextTransport,
+  type JsonContentType,
+  type TextRequest,
+  type TextResponse,
+  type TextTransport,
+  type TextTransportOptions,
+} from "./text-transport";
+export { type TlsConnectOptions, type TlsMaterial, tlsConnectOptions } from "./tls";
+export { IDLE_SOCKET_MS, type LookupSource } from "./transport-core";
