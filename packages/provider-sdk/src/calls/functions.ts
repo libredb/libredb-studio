@@ -11,12 +11,15 @@
  *
  * `checkFunctionAnswer` holds an answer to its slot's form and bound, for the slots whose answer form the SDK states,
  * `FUNCTION_ANSWER_FORMS`, and answers a copy Studio reads in place of the package's value where the form is a
- * container. It reads every value by its own property descriptors, so a getter is never called but refused, and no
+ * container (a statistics read's estimates, a catalog capture's tables). It reads every value by its own property descriptors, so a getter is never called but refused, and no
  * refusal carries a value of the answer.
  */
+import type { CapturedTable } from "../agent/catalog-rows";
 import { MAX_CATALOG_SELECTOR_LENGTH } from "../agent/composed-sql";
 import type { AgentColumnEstimate, AgentTableEstimate } from "../agent/types";
+import { ANSWER_LIST_MAX } from "./answers";
 import { fieldsOf, isPlainRecord, readOwn } from "./records";
+import type { ColumnSchema, ForeignKeySchema, IndexSchema } from "./types";
 
 /**
  * The function slots of an engine declaration the table serves, each a JSON Pointer relative to the engine, in the
@@ -120,8 +123,22 @@ export const SHAPE_TEST_MAX_BYTES = 1_024;
 export const ESTIMATE_NAME_MAX_CHARACTERS = 512;
 
 /**
+ * The most characters a name a capture builder answers may hold: a table's name and its kind, a column's, an index's,
+ * and a foreign key's three names. Equal to `ESTIMATE_NAME_MAX_CHARACTERS`, since a statistics read's estimates are
+ * keyed by the names a capture's tables carry.
+ */
+export const CAPTURE_NAME_MAX_CHARACTERS = 512;
+
+/**
+ * The most characters any other text a capture builder answers may hold: a column's type, base type, declared type,
+ * default value and default expression, and an index's column, which may be an expression. Each is at most a fragment
+ * of a catalog's own definition, so it takes the bound of a whole composed statement, `COMPOSED_STATEMENT_MAX_BYTES`.
+ */
+export const CAPTURE_TEXT_MAX_CHARACTERS = 16_384;
+
+/**
  * The answer form of each slot whose answer the SDK states: a composed statement, a shape test's fragment, a schema
- * name, or the estimates of a statistics read.
+ * name, the estimates of a statistics read, or the tables of a catalog capture.
  */
 export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/catalogRead/compose/columns": "statement",
@@ -132,6 +149,7 @@ export const FUNCTION_ANSWER_FORMS = Object.freeze({
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "fragment",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "fragment",
   "/agent/overlay/dialect/statistics/build": "estimates",
+  "/agent/overlay/dialect/catalogCapture/build": "tables",
 } as const satisfies Partial<Record<FunctionTableSlot, string>>);
 
 /** A slot whose answer form the SDK states. */
@@ -143,6 +161,7 @@ interface AnswerForms {
   readonly fragment: string;
   readonly schema: string;
   readonly estimates: ReadonlyMap<string, AgentTableEstimate>;
+  readonly tables: ReadonlyMap<string, CapturedTable>;
 }
 
 /** The answer of a function at `Slot`, once held to its form. */
@@ -150,7 +169,7 @@ export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typ
 
 /**
  * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
- * or a text or a map past its bound.
+ * or a text, a list or a map past its bound.
  */
 export type FunctionAnswerRefusal = "thenable" | "wrong-form" | "empty" | "over-bound";
 
@@ -244,12 +263,189 @@ function estimatesOf(
   return { map: copy };
 }
 
+/** A value read where a capture answers a member, or why it is refused. */
+type CaptureRead<T> = { readonly value: T } | FunctionAnswerRefusal;
+
+/** A text of at most `max` characters, at an own data member that is required unless `optional`. */
+function captureText(record: object, key: string, max: number, optional = false): CaptureRead<string | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  if (typeof read.value !== "string") return "wrong-form";
+  return read.value.length > max ? "over-bound" : { value: read.value };
+}
+
+/** A boolean at an own data member that is required unless `optional`. */
+function captureBoolean(record: object, key: string, optional = false): CaptureRead<boolean | undefined> {
+  const read = readOwn(record, key);
+  if (read.kind === "accessor") return "wrong-form";
+  if (read.kind === "absent" || read.value === undefined) return optional ? { value: undefined } : "wrong-form";
+  return typeof read.value === "boolean" ? { value: read.value } : "wrong-form";
+}
+
+/**
+ * The list at the own data member `key` of `record`, at most `max` items, each read by its own index descriptor and
+ * held by `item`, as a frozen list of what `item` answered; a hole is refused.
+ */
+function captureList<T>(
+  record: object,
+  key: string,
+  max: number,
+  item: (value: unknown) => CaptureRead<T>,
+): CaptureRead<readonly T[]> {
+  const read = readOwn(record, key);
+  if (read.kind !== "data" || !Array.isArray(read.value)) return "wrong-form";
+  const list: unknown[] = read.value;
+  if (list.length > max) return "over-bound";
+  const copy: T[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const at = readOwn(list, String(index));
+    if (at.kind !== "data") return "wrong-form";
+    const held = item(at.value);
+    if (typeof held === "string") return held;
+    copy.push(held.value);
+  }
+  return { value: Object.freeze(copy) };
+}
+
+/** The members of `entries` whose value is defined, as one frozen record. */
+function definedRecord<T>(entries: readonly (readonly [string, unknown])[]): T {
+  return Object.freeze(Object.fromEntries(entries.filter(([, value]) => value !== undefined))) as T;
+}
+
+/** One column a capture answered, as Studio's own frozen record of `ColumnSchema`'s members. */
+function capturedColumn(value: unknown): CaptureRead<ColumnSchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+  const type = captureText(value, "type", CAPTURE_TEXT_MAX_CHARACTERS);
+  const baseType = captureText(value, "baseType", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const declaredType = captureText(value, "declaredType", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const nullable = captureBoolean(value, "nullable");
+  const isPrimary = captureBoolean(value, "isPrimary");
+  const defaultValue = captureText(value, "defaultValue", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const defaultExpression = captureText(value, "defaultExpression", CAPTURE_TEXT_MAX_CHARACTERS, true);
+  const provenance = captureText(value, "provenance", CAPTURE_NAME_MAX_CHARACTERS, true);
+  const projectable = captureBoolean(value, "projectable", true);
+  const reads = {
+    name,
+    type,
+    baseType,
+    declaredType,
+    nullable,
+    isPrimary,
+    defaultValue,
+    defaultExpression,
+    provenance,
+    projectable,
+  };
+  const entries: [string, unknown][] = [];
+  for (const [key, read] of Object.entries(reads)) {
+    if (typeof read === "string") return read;
+    entries.push([key, read.value]);
+  }
+  if (typeof provenance !== "string" && provenance.value !== undefined && provenance.value !== "sampled") {
+    return "wrong-form";
+  }
+  return { value: definedRecord<ColumnSchema>(entries) };
+}
+
+/** One index a capture answered, as Studio's own frozen record of `IndexSchema`'s members. */
+function capturedIndex(value: unknown): CaptureRead<IndexSchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+  if (typeof name === "string") return name;
+  const columns = captureList(value, "columns", ANSWER_LIST_MAX.columns, (column) =>
+    typeof column !== "string"
+      ? "wrong-form"
+      : column.length > CAPTURE_TEXT_MAX_CHARACTERS
+        ? "over-bound"
+        : { value: column },
+  );
+  if (typeof columns === "string") return columns;
+  const unique = captureBoolean(value, "unique");
+  if (typeof unique === "string") return unique;
+  // The SDK's `IndexSchema` types its columns as a mutable list, as Studio's own type has them; the copy is frozen.
+  return {
+    value: Object.freeze({ name: name.value, columns: columns.value as string[], unique: unique.value }) as IndexSchema,
+  };
+}
+
+/** One foreign key a capture answered, as Studio's own frozen record of `ForeignKeySchema`'s members. */
+function capturedForeignKey(value: unknown): CaptureRead<ForeignKeySchema> {
+  if (!isPlainRecord(value)) return "wrong-form";
+  const entries: [string, unknown][] = [];
+  for (const key of ["columnName", "referencedTable", "referencedColumn"]) {
+    const read = captureText(value, key, CAPTURE_NAME_MAX_CHARACTERS);
+    if (typeof read === "string") return read;
+    entries.push([key, read.value]);
+  }
+  return { value: definedRecord<ForeignKeySchema>(entries) };
+}
+
+/** The count of rows Studio handed a capture builder over every kind, read from its own map of lists. */
+function handedRowCount(rows: unknown): number {
+  if (mapSize(rows) === undefined) return 0;
+  let count = 0;
+  for (const list of Reflect.apply(Map.prototype.values, rows, []) as Iterable<unknown>) {
+    if (Array.isArray(list)) count += list.length;
+  }
+  return count;
+}
+
+/**
+ * The tables a capture builder answered for `rows` rows in all, copied into Studio's own map of frozen plain objects:
+ * a `Map` whose prototype is `Map.prototype` and that holds no own member, of at most `rows` entries, since a builder
+ * names no table it read no row of; each keyed by a text of at most `CAPTURE_NAME_MAX_CHARACTERS` characters, each
+ * value a plain record whose `name` equals its key, whose `kind` is absent or such a text, and whose `columns`,
+ * `indexes` and `foreignKeys` are lists of the members of `ColumnSchema`, `IndexSchema` and `ForeignKeySchema`, each list
+ * at most its bound in an object detail (`ANSWER_LIST_MAX`). A name is at most `CAPTURE_NAME_MAX_CHARACTERS`
+ * characters and any other text at most `CAPTURE_TEXT_MAX_CHARACTERS`. An optional member present as undefined is read
+ * as absent, and members besides these are not copied.
+ */
+function tablesOf(
+  answer: unknown,
+  rows: number,
+): { readonly map: ReadonlyMap<string, CapturedTable> } | FunctionAnswerRefusal {
+  const size = mapSize(answer);
+  if (size === undefined || Reflect.ownKeys(answer as object).length !== 0) return "wrong-form";
+  if (size > rows) return "over-bound";
+  const copy = new Map<string, CapturedTable>();
+  for (const [key, value] of Reflect.apply(Map.prototype.entries, answer, []) as Iterable<[unknown, unknown]>) {
+    if (typeof key !== "string" || !isPlainRecord(value)) return "wrong-form";
+    if (key.length > CAPTURE_NAME_MAX_CHARACTERS) return "over-bound";
+    const name = captureText(value, "name", CAPTURE_NAME_MAX_CHARACTERS);
+    if (typeof name === "string") return name;
+    if (name.value !== key) return "wrong-form";
+    const kind = captureText(value, "kind", CAPTURE_NAME_MAX_CHARACTERS, true);
+    if (typeof kind === "string") return kind;
+    const columns = captureList(value, "columns", ANSWER_LIST_MAX.columns, capturedColumn);
+    if (typeof columns === "string") return columns;
+    const indexes = captureList(value, "indexes", ANSWER_LIST_MAX.indexes, capturedIndex);
+    if (typeof indexes === "string") return indexes;
+    const foreignKeys = captureList(value, "foreignKeys", ANSWER_LIST_MAX.foreignKeys, capturedForeignKey);
+    if (typeof foreignKeys === "string") return foreignKeys;
+    copy.set(
+      key,
+      Object.freeze({
+        name: key,
+        ...(kind.value !== undefined && { kind: kind.value }),
+        columns: columns.value,
+        indexes: indexes.value,
+        foreignKeys: foreignKeys.value,
+      }),
+    );
+  }
+  return { map: copy };
+}
+
 /**
  * `answer`, what the function at `slot` answered when it was handed `handed`, held to the slot's form and bound: a
  * composed statement, a text of at least one and at most `COMPOSED_STATEMENT_MAX_BYTES` UTF-8 bytes; a shape test, a
  * text of at least one and at most `SHAPE_TEST_MAX_BYTES` bytes; a schema name, a text of at least one and at most
- * `MAX_CATALOG_SELECTOR_LENGTH` characters; and a statistics read's estimates as `estimatesOf` reads them, against the
- * rows the builder was handed, `handed[0]`. A promise is refused as `thenable`, whatever the slot. Calls no function
+ * `MAX_CATALOG_SELECTOR_LENGTH` characters; a statistics read's estimates as `estimatesOf` reads them, against the
+ * rows the builder was handed, `handed[0]`; and a catalog capture's tables as `tablesOf` reads them, against the rows
+ * of every kind the builder was handed, `handed[0]`, a map of lists. A promise is refused as `thenable`, whatever the
+ * slot. Calls no function
  * of the answer, and never throws for an answer that holds no Proxy, whose traps are the package's own code.
  */
 export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
@@ -264,6 +460,11 @@ export function checkFunctionAnswer<Slot extends AnsweredFunctionSlot>(
     const estimates = estimatesOf(answer, Array.isArray(rows) ? rows.length : 0);
     if (typeof estimates === "string") return { kind: "refused", refusal: estimates };
     return { kind: "read", answer: estimates.map as FunctionAnswer<Slot> };
+  }
+  if (form === "tables") {
+    const tables = tablesOf(answer, handedRowCount(handed[0]));
+    if (typeof tables === "string") return { kind: "refused", refusal: tables };
+    return { kind: "read", answer: tables.map as FunctionAnswer<Slot> };
   }
   const refusal =
     form === "statement"

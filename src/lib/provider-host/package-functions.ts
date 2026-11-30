@@ -37,6 +37,8 @@ import {
   type AgentCatalogSelector,
   type AgentComposedSqlDenyCode,
   AgentComposedSqlError,
+  type CatalogRows,
+  type ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
 import {
   type AnsweredFunctionSlot,
@@ -68,6 +70,7 @@ export interface PackageFunctionArguments {
     runLength: number,
   ];
   readonly "/agent/overlay/dialect/statistics/build": readonly [rows: readonly Record<string, unknown>[]];
+  readonly "/agent/overlay/dialect/catalogCapture/build": readonly [rows: CatalogRows, kindOf: ComposedKindResolver];
 }
 
 /** How a package's function failed: it threw, or its answer was refused. */
@@ -83,6 +86,7 @@ const SLOT_WORDS: Readonly<Record<AnsweredFunctionSlot, string>> = Object.freeze
   "/agent/overlay/dialect/profileComposition/shapeTests/email": "its email shape test",
   "/agent/overlay/dialect/profileComposition/shapeTests/digitRun": "its digit run shape test",
   "/agent/overlay/dialect/statistics/build": "its statistics builder",
+  "/agent/overlay/dialect/catalogCapture/build": "its catalog capture",
 });
 
 /** How a function failed, in Studio's words. */
