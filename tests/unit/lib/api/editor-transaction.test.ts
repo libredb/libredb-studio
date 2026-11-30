@@ -45,6 +45,7 @@ import {
 } from "@/lib/db/errors";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { DatabaseProvider, PreparedQuery, QueryPrepareOptions } from "@/lib/db/types";
+import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HOST_DEFECT_PREFIX } from "@/lib/provider-host/access";
 import type { ConsoleSession } from "@/lib/provider-host/core/console";
@@ -683,6 +684,7 @@ describe("the transaction facade on a provider package's session", () => {
       state: "not-in-transaction" as SessionState,
       seen: [] as { request: unknown; ctx: CallContext; running: number }[],
       hold: undefined as (() => Promise<TransactionAnswer>) | undefined,
+      fail: undefined as Error | undefined,
     };
     const env = envReader([], () => undefined);
     const socketEgress: SocketEgress = { lookup: () => () => undefined };
@@ -691,6 +693,7 @@ describe("the transaction facade on a provider package's session", () => {
       readOnlyStatements: false,
       execute: async (request, ctx) => {
         fx.seen.push({ request, ctx, running: entry.running });
+        if (fx.fail !== undefined) throw fx.fail;
         return {
           results: [rowsSource([{ name: "n", type: "int4" }], [[1], [2], [3]], 3)],
           warnings: [],
@@ -865,6 +868,32 @@ describe("the transaction facade on a provider package's session", () => {
       { statement: "SELECT n FROM t LIMIT 3", page: { unlimited: true }, transaction: true },
       { statement: write, page: { unlimited: true }, transaction: true },
     ]);
+  });
+
+  test("an engine error inside a host-paged package's transaction that points into the bound Studio wrote says so, and one on a statement sent as written does not", async () => {
+    const { fx, target } = packageTransactional(plantedSqlEngine({ edit: withHostPaging() }).record);
+    fx.state = "in-transaction";
+    const message = 'near "LIMIT": syntax error';
+
+    // A package's own plain error, frozen: the noted answer is a new error, the package's own its cause.
+    fx.fail = Object.freeze(new Error(message));
+    const written = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(written.kind).toBe("failed");
+    expect(((written as { error: unknown }).error as Error).message).toBe(`${message} ${appendedBoundNote("LIMIT 3")}`);
+    expect(((written as { error: unknown }).error as Error).cause).toBe(fx.fail);
+
+    fx.fail = new Error(message);
+    const asWritten = await runInTransaction(
+      target,
+      { statement: "SELECT n FROM t LIMIT 1", options: { limit: 2 }, scrub },
+      callerOf(),
+    );
+    expect(asWritten.kind).toBe("failed");
+    expect(((asWritten as { error: unknown }).error as Error).message).toBe(message);
   });
 
   test("a package transaction call Studio stopped waiting for stays counted on the entry until the call it stopped waiting for settled", async () => {

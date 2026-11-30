@@ -36,18 +36,20 @@ import {
   type TransactionScriptRun,
   type TransactionUnitOutcome,
 } from "@/lib/api/editor-script";
-import { entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
+import { type ConsoleTarget, entryConsoleTarget, providerConsoleTarget } from "@/lib/api/session-target";
 import type { CachedSession } from "@/lib/db/factory";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { errorOutcome } from "@/lib/db/error-record";
 import {
   FacetNotOfferedError,
   QueryCancelledError,
+  QueryError,
   StudioByteBudgetRefusal,
   StudioTimeoutRefusal,
 } from "@/lib/db/errors";
 import { DEFAULT_QUERY_TIMEOUT, type DatabaseProvider, type TransactionProvider } from "@/lib/db/types";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
+import { appendedBoundNote } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import type { ConsoleSession, ExecuteRecord } from "@/lib/provider-host/core/console";
 import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-core";
@@ -623,6 +625,173 @@ describe("a script on a host-paged package engine", () => {
       { statement: "SELECT * FROM t LIMIT 1", page: { unlimited: true }, transaction: true },
     ]);
     expect(outcomes.map((outcome) => outcome.kind)).toEqual(["answered", "answered"]);
+  });
+});
+
+describe("a failure of a host-paged package's last unit", () => {
+  /** What the planted engine answers for a statement whose bound it cannot read. */
+  const INTO_BOUND = 'near "LIMIT": syntax error';
+  /** A planted engine stating one clause that must follow the row limit, `FOR SHARE`. */
+  const withForShare = (engine: Parameters<ReturnType<typeof withHostPaging>>[0]) => {
+    withHostPaging()(engine);
+    (engine.sqlText.grammar as { trailingLimitClauses: unknown[] }).trailingLimitClauses = [
+      { source: "\\s+FOR\\s+SHARE\\s*$", flags: "i" },
+    ];
+  };
+
+  /**
+   * A failing execute: every statement it is sent fails as an engine fails on a bound it cannot read, with a package's
+   * own plain error, frozen where `frozen` says so.
+   */
+  const failingWith = (frozen: boolean) => async (): Promise<ExecuteAnswer> => {
+    const error = new Error(INTO_BOUND);
+    throw frozen ? Object.freeze(error) : error;
+  };
+  const failing = failingWith(false);
+
+  /** A host-paged package's console target whose session holds a transaction, its execute `execute`. */
+  function transactionTarget(
+    engine: EngineRecord,
+    execute: (request: ExecuteRequest) => Promise<ExecuteAnswer>,
+  ): { target: ConsoleTarget; seen: ExecuteRequest[] } {
+    const seen: ExecuteRequest[] = [];
+    const session: ConsoleSession = {
+      calls: {
+        console: { execute: { honours: [] }, cancel: "not-offered", endScope: "not-offered", transaction: "offered" },
+        objects: { tree: "not-offered", source: "not-offered" },
+        maintenance: { run: "not-offered", preview: "not-offered" },
+        monitoring: { panel: "not-offered", poolStats: "not-offered" },
+      },
+      readOnlyStatements: false,
+      execute: async (request) => {
+        seen.push(request);
+        return execute(request);
+      },
+    };
+    const entry = {
+      opened: { form: "session", session, env: envReader([], () => undefined) },
+      engine,
+      running: 0,
+      lastUsed: 0,
+    } as unknown as CachedSession;
+    return { target: entryConsoleTarget(entry, PACKAGE_CONNECTION), seen };
+  }
+
+  /** The message of the error `outcome` failed with; fails for any other outcome. */
+  function failedMessage(outcome: { kind: string; error?: unknown }): string {
+    if (outcome.kind !== "failed") throw new Error(`the unit did not fail: ${outcome.kind}`);
+    return (outcome.error as Error).message;
+  }
+
+  test("an engine error on the editor script's last unit that points into the bound Studio wrote says so, and a unit sent as written gets none", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const { entry, seen } = packageScriptEntry(failing, engine);
+    const target = entryConsoleTarget(entry, PACKAGE_CONNECTION);
+    const script = scriptOf("SELECT * FROM t LIMIT 5; SELECT * FROM t");
+    const opened = openEditorScript(target, script);
+
+    expect(failedMessage(await opened.runUnit(0, asIs))).toBe(INTO_BOUND);
+    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`);
+    // A last unit that holds its own bound is sent as written, and its error gets none.
+    const own = scriptOf("SELECT 1; SELECT * FROM t LIMIT 5");
+    expect(failedMessage(await openEditorScript(target, own).runUnit(1, asIs))).toBe(INTO_BOUND);
+    expect(seen.map((call) => call.request.statement)).toEqual([
+      "SELECT * FROM t LIMIT 5",
+      "SELECT * FROM t LIMIT 50",
+      "SELECT * FROM t LIMIT 5",
+    ]);
+  });
+
+  test("an engine error on the last unit inside a transaction that points into the bound Studio wrote says so, and a unit sent as written gets none", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const { target, seen } = transactionTarget(engine, failing);
+    const opened = openTransactionScript(target, transactionScriptOf("SELECT * FROM t LIMIT 5; SELECT * FROM t"));
+
+    expect(failedMessage(await opened.runUnit(0, asIs))).toBe(INTO_BOUND);
+    expect(failedMessage(await opened.runUnit(1, asIs))).toBe(`${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`);
+    const own = openTransactionScript(target, transactionScriptOf("SELECT 1; SELECT * FROM t LIMIT 5"));
+    expect(failedMessage(await own.runUnit(1, asIs))).toBe(INTO_BOUND);
+    expect(seen.map((request) => request.statement)).toEqual([
+      "SELECT * FROM t LIMIT 5",
+      "SELECT * FROM t LIMIT 50",
+      "SELECT * FROM t LIMIT 5",
+    ]);
+  });
+
+  test("a frozen package error on the last unit that points into the bound Studio wrote is a new error carrying the note, the package's own as its cause, on both script paths", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const noted = `${INTO_BOUND} ${appendedBoundNote("LIMIT 50")}`;
+    const failedError = (outcome: { kind: string; error?: unknown }): Error => {
+      if (outcome.kind !== "failed") throw new Error(`the unit did not fail: ${outcome.kind}`);
+      return outcome.error as Error;
+    };
+
+    const { entry } = packageScriptEntry(failingWith(true), engine);
+    const script = openEditorScript(
+      entryConsoleTarget(entry, PACKAGE_CONNECTION),
+      scriptOf("SELECT 1; SELECT * FROM t"),
+    );
+    const inScript = failedError(await script.runUnit(1, asIs));
+    expect(inScript.message).toBe(noted);
+    expect(Object.isFrozen(inScript.cause)).toBe(true);
+    expect((inScript.cause as Error).message).toBe(INTO_BOUND);
+
+    const { target } = transactionTarget(engine, failingWith(true));
+    const inTransaction = failedError(
+      await openTransactionScript(target, transactionScriptOf("SELECT 1; SELECT * FROM t")).runUnit(1, asIs),
+    );
+    expect(inTransaction.message).toBe(noted);
+    expect(Object.isFrozen(inTransaction.cause)).toBe(true);
+    expect((inTransaction.cause as Error).message).toBe(INTO_BOUND);
+  });
+
+  test("a host defect while Studio builds a unit's form is a rejection, never a unit's failure, on both script paths", async () => {
+    const engine = plantedSqlEngine({ edit: withHostPaging() }).record;
+    const defect = new TypeError("a defect of Studio's own");
+    const throwing = () => {
+      throw defect;
+    };
+    const { entry, seen } = packageScriptEntry(undefined, engine);
+    const scriptTarget = { ...entryConsoleTarget(entry, PACKAGE_CONNECTION), scriptUnit: throwing } as ConsoleTarget;
+    await expect(openEditorScript(scriptTarget, scriptOf("SELECT 1")).runUnit(0, asIs)).rejects.toBe(defect);
+    expect(seen).toEqual([]);
+
+    const inTransaction = transactionTarget(engine, failing);
+    const transactionTargetOf = { ...inTransaction.target, transactionScriptUnit: throwing } as ConsoleTarget;
+    await expect(
+      openTransactionScript(transactionTargetOf, transactionScriptOf("SELECT 1")).runUnit(0, asIs),
+    ).rejects.toBe(defect);
+    expect(inTransaction.seen).toEqual([]);
+  });
+
+  test("a last unit whose bound Studio refuses to write is that unit's failure, not-sent, after the units before it answered", async () => {
+    const engine = plantedSqlEngine({ edit: withForShare }).record;
+    const sql = `SELECT 1; SELECT * FROM t${" FOR SHARE".repeat(70)}`;
+    const refusal = "The statement ends in more than 64 clauses that must follow the row limit";
+
+    const { entry, seen } = packageScriptEntry(undefined, engine);
+    const script = scriptOf(sql);
+    const outcomes = await runOpened(openEditorScript(entryConsoleTarget(entry, PACKAGE_CONNECTION), script), script);
+    expect(outcomes[0]?.kind).toBe("answered");
+    expect(outcomes[1]?.kind === "failed" && outcomes[1].error).toBeInstanceOf(QueryError);
+    expect(failedMessage(outcomes[1] as ScriptUnitOutcome<QueryResult>)).toBe(refusal);
+    expect(outcomes[1]?.kind === "failed" && errorOutcome(outcomes[1].error)).toBe("not-sent");
+    // The refused unit reached no session.
+    expect(seen.map((call) => call.request.statement)).toEqual(["SELECT 1"]);
+
+    const inTransaction = transactionTarget(engine, async () => ({
+      results: [rowsSource([{ name: "n" }], [[1]], 1)],
+      warnings: [],
+      executionTimeMs: 1,
+      pageApplied: false,
+      sessionState: "in-transaction",
+    }));
+    const opened = openTransactionScript(inTransaction.target, transactionScriptOf(sql));
+    expect((await opened.runUnit(0, asIs)).kind).toBe("answered");
+    const refused = await opened.runUnit(1, asIs);
+    expect(failedMessage(refused)).toBe(refusal);
+    expect(refused.kind === "failed" && errorOutcome(refused.error)).toBe("not-sent");
+    expect(inTransaction.seen.map((request) => request.statement)).toEqual(["SELECT 1"]);
   });
 });
 

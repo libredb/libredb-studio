@@ -13,8 +13,10 @@ import {
   lateScopeEnd,
 } from "@/lib/api/editor-query";
 import type { UnansweredCall } from "@/lib/api/editor-transaction";
+import { notePackageBound } from "@/lib/api/package-errors";
 import type { ConsoleTarget, ScriptUnitForm, SessionTarget } from "@/lib/api/session-target";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
+import { DatabaseError, markNotSent } from "@/lib/db/errors";
 import { newQueryCallScope, type QueryPrepareOptions } from "@/lib/db/types";
 import { refusalError, stopError } from "@/lib/provider-host/access";
 import type { ExecuteRecord, HostCallPorts, RefusedRecord, StoppedRecord } from "@/lib/provider-host/core/console";
@@ -54,7 +56,12 @@ import type { QueryResult } from "@/lib/types";
  * the statement, the slot, the page or the other results; the core sends the stopped run's cancel where the session
  * offers `console.cancel`, and a later failure is logged under the script's route by kind and code, the engine's
  * cancellation answer after that cancel not logged (`hostPorts`). A unit started after the request left is refused
- * before its call, not-sent, and reaches no provider. A provider's error passes as the same object.
+ * before its call, not-sent, and reaches no provider. A provider's error passes as the same object, except where it
+ * points into the bound Studio wrote into a host-paged package's last unit: there it is answered as a new error carrying
+ * the note, the package's own as its cause (`noteUnitBound`), as the legacy bridge notes a legacy provider's. Studio's
+ * refusal to write that bound, such as the limiter's for a last read that ends in more clauses than it reads, is the
+ * unit's error, not-sent (`unitForm`), never a rejection, so the units before it keep their answers; a host defect
+ * while the form is built stays a rejection.
  *
  * The scope is the facade's: minted when the script opens, only where the target's session offers
  * `console.endScope`, sent with every unit, and ended once after the last unit the script ran, through
@@ -77,7 +84,8 @@ import type { QueryResult } from "@/lib/types";
  * call (`callUnit`).
  *
  * A unit's outcome follows the single statement's rule (`runInTransaction` in src/lib/api/editor-transaction.ts):
- * the builder's value; the unit's error, a provider's by reference or a refusal before the call, not-sent; or
+ * the builder's value; the unit's error, a provider's by reference or noted as above, Studio's refusal to write its
+ * bound as above, or a refusal before the call, not-sent; or
  * `unanswered`, its state unknown, for a stop, in the editor's views, and for a refusal after the call, such as a row
  * larger than one page, each with `settled` for when the call itself has settled. Nothing is cancelled, so a stopped
  * unit goes on in the database, and its later failure is logged under the script's route by kind and code. The facade
@@ -182,6 +190,35 @@ async function callUnit<T>(
   }
 }
 
+/**
+ * The unit form `build` answers, or the error it threw: Studio's refusal to write the unit's text, a `DatabaseError`
+ * such as the limiter's `QueryError` for a last read that ends in more clauses than it reads, marked not-sent, since
+ * nothing was sent. The runner answers it as that unit's failure, as the legacy bridge answers the same refusal from
+ * inside its execute, so the units before it keep their answers. Anything else it threw is a host defect, rethrown, so
+ * it stays a rejection.
+ */
+function unitForm<F>(build: () => F): { readonly form: F } | { readonly error: DatabaseError } {
+  try {
+    return { form: build() };
+  } catch (error) {
+    if (!(error instanceof DatabaseError)) throw error;
+    markNotSent(error);
+    return { error };
+  }
+}
+
+/**
+ * The outcome `call` answered, its error noted where it points into the bound Studio wrote into the unit's text
+ * (`notePackageBound`, which never writes to the package's own error), as the legacy bridge notes a legacy provider's:
+ * only where the statement the unit form sent differs from the unit's text, so a unit sent as written, every unit of a
+ * legacy provider's among them, is answered unchanged.
+ */
+function noteUnitBound<O extends { readonly kind: string }>(call: O, unit: ExecutionUnit, form: ScriptUnitForm): O {
+  if (call.kind !== "failed" || form.statement === unit.sql) return call;
+  const { error } = call as O & { readonly error: unknown };
+  return { ...call, error: notePackageBound(error, unit.sql, form.statement) };
+}
+
 /** Runs unit `index` of the script through the host core on the unit form its console target states for it. */
 async function runScriptUnit<T>(
   { core, target, script, scope, progress }: ScriptRunState,
@@ -192,9 +229,11 @@ async function runScriptUnit<T>(
   const unit = script.units[index] as ExecutionUnit;
   const last = index === script.units.length - 1;
   const { scrub, route } = script;
-  const form = target.scriptUnit(
-    last ? { unit, lastUnitOptions: script.options, scrub, route } : { unit, scrub, route },
+  const built = unitForm(() =>
+    target.scriptUnit(last ? { unit, lastUnitOptions: script.options, scrub, route } : { unit, scrub, route }),
   );
+  if ("error" in built) return { kind: "failed", error: built.error };
+  const { form } = built;
   const request: ExecuteRequest = {
     statement: form.statement,
     page: form.page,
@@ -218,7 +257,7 @@ async function runScriptUnit<T>(
     progress.stopped = call;
     return { kind: "failed", error: stopError(call.reason, views.stopView(call)) };
   }
-  return call;
+  return noteUnitBound(call, unit, form);
 }
 
 /**
@@ -300,7 +339,9 @@ async function runTransactionUnit<T>(
 ): Promise<TransactionUnitOutcome<T>> {
   const unit = run.units[index] as ExecutionUnit;
   const last = index === run.units.length - 1;
-  const form = target.transactionScriptUnit(last ? { unit, lastUnitOptions: run.options } : { unit });
+  const built = unitForm(() => target.transactionScriptUnit(last ? { unit, lastUnitOptions: run.options } : { unit }));
+  if ("error" in built) return { kind: "failed", error: built.error };
+  const { form } = built;
   const request: ExecuteRequest = {
     statement: form.statement,
     page: form.page,
@@ -324,7 +365,7 @@ async function runTransactionUnit<T>(
   if (call.kind === "stopped") {
     return { kind: "unanswered", error: stopError(call.reason, views.stopView(call)), settled: call.settled };
   }
-  return call;
+  return noteUnitBound(call, unit, form);
 }
 
 /**
