@@ -68,7 +68,10 @@
  * can read (`PLAN_NOT_OFFERED`), and composes once whether Studio
  * writes its pages (`composeHostPaging` in ./host-paging: where its declaration states `sqlText.paging`, its row reviewed
  * the grammar it declares and its grants read its text as SQL), logging once that it does not where the engine states
- * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`). The
+ * paging under a grammar no register row reviewed (`PAGING_NOT_HONOURED`), and composes once the read query forms
+ * `run_read_query` reads (`composeReadQueryForms` in src/lib/sql/read-query-forms.ts: where its declaration states
+ * `sqlText.readQueryForms` and Studio writes its pages), logging once that the tool does not serve forms it states
+ * where Studio does not write its pages (`READ_QUERY_FORMS_NOT_SERVED`). The
  * boot hands it the register its admission answers, Studio's register `STUDIO_GRANT_REGISTER` with each operator
  * package's lock grants and each bundled package's manifest grants as its package rows; a test may hand it a register of its own. It maps each engine a
  * refused package's lock entry names, but a legacy one, to the codes it was refused with. Every table keyed by engine
@@ -86,6 +89,7 @@ import { grammarSha256 } from "./grammar-digest";
 import { languageDataSha256 } from "./language-digest";
 import { grammarFromFacts } from "./sql-grammar";
 import { composeHostPaging } from "./host-paging";
+import { composeReadQueryForms } from "@/lib/sql/read-query-forms";
 import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { logger } from "@/lib/logger";
 import { composeSharedSqlWriting } from "./sql-writing";
@@ -611,6 +615,14 @@ const PAGING_NOT_HONOURED =
   "A provider package's engine states sqlText.paging, and Studio does not write its pages: no register row reviewed the grammar it declares, so its session is sent bounded pages to apply or refuse";
 
 /**
+ * The line an engine that states `sqlText.readQueryForms` and whose pages Studio does not write is logged with, once per
+ * engine record, when its record is composed: `run_read_query` does not serve it (docs/providers/CONTRACT.md, clause
+ * S-27). It names the package and the engine, never a text the package declares.
+ */
+const READ_QUERY_FORMS_NOT_SERVED =
+  "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+
+/**
  * The line an engine that states `editor.explainFormat` and is withheld a plan for a reason an operator can read is
  * logged with, once per engine record, when its record is composed (`packagePlanOffer`): its plan requests are refused
  * by name. It names the package, the engine and the reason, never a text the package declares.
@@ -659,6 +671,15 @@ export function composeServerCatalog(
     const paging = composeHostPaging(engine.sqlText?.paging, statementGrammar, grants);
     if (engine.sqlText?.paging !== undefined && statementGrammar !== null && !grants.reviewedGrammar) {
       logger.warn(PAGING_NOT_HONOURED, { route: COMPOSE_ROUTE, package: `${pkg.name} ${pkg.version}`, engine: id });
+    }
+    // Read once: the words run_read_query says about the engine, which hold only where Studio writes its pages.
+    const readQueryForms = composeReadQueryForms(engine.sqlText?.readQueryForms, paging);
+    if (engine.sqlText?.readQueryForms !== undefined && readQueryForms === null) {
+      logger.warn(READ_QUERY_FORMS_NOT_SERVED, {
+        route: COMPOSE_ROUTE,
+        package: `${pkg.name} ${pkg.version}`,
+        engine: id,
+      });
     }
     // Read once: whether Studio offers the engine a plan, and why a declared format is withheld one.
     const plan = packagePlanOffer(id, engine.editor.explainFormat, grants, executeServesEditor(pkg.manifest.calls));
@@ -730,6 +751,8 @@ export function composeServerCatalog(
         // That Studio writes the engine's pages, under the grammar above and only where the grants above say a register row
         // reviewed it and read its text as SQL (clause S-25).
         paging,
+        // run_read_query's words: the declared statements and the paging words of the clause above (clause S-27).
+        readQueryForms,
         // The pattern a statement re-reads the engine's object tree by, tested in any case (clause M-96).
         schemaRefreshPattern: engine.editor.schemaRefresh?.source ?? null,
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);

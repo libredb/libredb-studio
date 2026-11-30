@@ -167,6 +167,17 @@ export function withHostPaging(endings: readonly PlantedEnding[] = []): (engine:
   };
 }
 
+/**
+ * An engine edit that states `sqlText.readQueryForms` (docs/providers/CONTRACT.md, clause S-27): the statements
+ * `run_read_query` runs on the engine, `statements`. The validator admits it only beside `sqlText.paging`
+ * (`withHostPaging`).
+ */
+export function withReadQueryForms(statements: string): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.sqlText.readQueryForms = { statements };
+  };
+}
+
 /** A Create Table form as a case declares it, in the manifest's form. */
 export interface PlantedCreateTableForm {
   readonly autoIncrement: { readonly clause: string; readonly sequence: boolean } | null;

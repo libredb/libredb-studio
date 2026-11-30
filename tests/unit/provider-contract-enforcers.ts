@@ -2282,6 +2282,15 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an engine's read query forms are optional and hold its statements as one bounded line",
         "read query forms stated without paging are refused as read-query-forms-without-paging, at their pointer",
       ],
+      "tests/unit/sql/read-query-forms.test.ts": [
+        "the paging words of a package engine are the words of the clause it declares, for every clause the schema admits",
+      ],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine's read query forms are its declared statements with its clause's paging words where Studio writes its pages, and null otherwise, logged once",
+      ],
+      "tests/unit/mcp/read-query-limits.test.ts": [
+        "a package engine's refusals and paging words are its declared row's, and an engine that declares none is not served the tool",
+      ],
     },
     schema: ["/$defs/sqlText/properties/readQueryForms", "/$defs/readQueryForms"],
   },

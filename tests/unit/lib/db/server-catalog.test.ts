@@ -86,6 +86,7 @@ import {
   engineStatementLanguageRow,
 } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
+import { READ_QUERY_FORMS } from "@/lib/sql/read-query-forms";
 import { readingOfEngine, readingOfRecord, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import { servedEngine } from "@/lib/catalog/client-catalog";
 import { bundledClientCatalog } from "../../../helpers/bundled-client-catalog";
@@ -112,6 +113,7 @@ import {
   withLoosestClaims,
   withDeclaredRelative,
   withHostPaging,
+  withReadQueryForms,
   withSchemaRefresh,
   withPlan,
   providerMarkerPlanFormat,
@@ -139,6 +141,7 @@ const RECORD_KEYS = [
   "offers",
   "paging",
   "presentation",
+  "readQueryForms",
   "relatives",
   "schemaRefreshPattern",
   "source",
@@ -2579,6 +2582,113 @@ describe("a package engine's register row", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  test("a package engine's read query forms are its declared statements with its clause's paging words where Studio writes its pages, and null otherwise, logged once", () => {
+    const statements = `planted ${randomUUID()}`;
+    const NOT_SERVED =
+      "A provider package's engine states sqlText.readQueryForms, and run_read_query does not serve it: Studio does not write its pages";
+    const formed = (engine: EditableEngine) => {
+      withHostPaging()(engine);
+      withReadQueryForms(statements)(engine);
+    };
+    const reviewedRow = (pkg: AdmittedForCatalog, id: string, grants: Partial<RegisterGrants> = {}) =>
+      packageRow(pkg, id, {
+        grammarSha256: grammarSha256((pkg.manifest.engines[0] as { sqlText: { grammar: unknown } }).sqlText.grammar),
+        ...grants,
+      });
+    const formsLines = (calls: unknown[][]) => calls.filter(([line]) => String(line).includes("readQueryForms"));
+    const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      // A row reviewed the grammar it declares, and its text is SQL: its statements and its clause's paging words.
+      const served = admittedFor("acme-formed", admittedManifest("acmeformed", formed));
+      const reviewed = composeServerCatalog([served], [], registerOf(reviewedRow(served, "acmeformed")));
+      const forms = reviewed.engines.get("acmeformed")?.readQueryForms;
+      expect(forms).toEqual({ statements, paging: "LIMIT n OFFSET m", pagesWithOffset: true });
+      expect(Object.isFrozen(forms)).toBe(true);
+      // The client catalog's SQL text gains nothing: the record's sqlText holds its four members.
+      expect(Object.keys(reviewed.engines.get("acmeformed")?.sqlText ?? {}).sort()).toEqual([
+        "completion",
+        "grammar",
+        "readsSqlText",
+        "updateTarget",
+      ]);
+      expect(formsLines(warn.mock.calls)).toEqual([]);
+
+      // No row, a row that reviewed another grammar, or a reviewed grammar whose text is granted not SQL: none, logged
+      // once per record.
+      warn.mockClear();
+      const noRow = admittedFor("acme-formed-norow", admittedManifest("acmeformednorow", formed));
+      expect(
+        composeServerCatalog([noRow], [], STUDIO_GRANT_REGISTER).engines.get("acmeformednorow")?.readQueryForms,
+      ).toBeNull();
+      const lines = formsLines(warn.mock.calls);
+      expect(lines).toEqual([
+        [NOT_SERVED, { route: "server-catalog", package: `${noRow.name} ${noRow.version}`, engine: "acmeformednorow" }],
+      ]);
+      // No package text: not its statements.
+      expect(JSON.stringify(lines)).not.toContain(statements);
+      const other = grammarSha256({ planted: randomUUID() });
+      const otherPkg = admittedFor("acme-formed-other", admittedManifest("acmeformedother", formed));
+      warn.mockClear();
+      expect(
+        composeServerCatalog(
+          [otherPkg],
+          [],
+          registerOf(packageRow(otherPkg, "acmeformedother", { grammarSha256: other })),
+        ).engines.get("acmeformedother")?.readQueryForms,
+      ).toBeNull();
+      expect(formsLines(warn.mock.calls)).toHaveLength(1);
+      const notSqlManifest = admittedManifest("acmeformednotsql", (engine) => {
+        formed(engine);
+        engine.sqlText.readsSqlText = false;
+        withStatementLanguageData(engine);
+      });
+      const notSql = admittedFor("acme-formed-not-sql", notSqlManifest);
+      warn.mockClear();
+      const notSqlRecord = composeServerCatalog(
+        [notSql],
+        [],
+        registerOf(
+          reviewedRow(notSql, "acmeformednotsql", {
+            readsSqlText: false,
+            languageSha256: declaredLanguageSha256(notSqlManifest),
+          }),
+        ),
+      ).engines.get("acmeformednotsql");
+      expect(notSqlRecord?.grants).toMatchObject({ reviewedGrammar: true, readsSqlText: false });
+      expect(notSqlRecord?.readQueryForms).toBeNull();
+      expect(formsLines(warn.mock.calls)).toHaveLength(1);
+
+      // Paging and no forms: none, and no such line.
+      warn.mockClear();
+      const pagedOnly = admittedFor("acme-paged-only", admittedManifest("acmepagedonly", withHostPaging()));
+      expect(
+        composeServerCatalog([pagedOnly], [], registerOf(reviewedRow(pagedOnly, "acmepagedonly"))).engines.get(
+          "acmepagedonly",
+        )?.readQueryForms,
+      ).toBeNull();
+      expect(formsLines(warn.mock.calls)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("every legacy record's read query forms are its row of core's hand table, by reference", () => {
+    for (const [id, record] of LEGACY_ENGINES) {
+      expect([id, record.readQueryForms]).toEqual([id, READ_QUERY_FORMS[id as BundledEngineId]]);
+      expect(record.readQueryForms === READ_QUERY_FORMS[id as BundledEngineId]).toBe(true);
+    }
+    const formed = [...LEGACY_ENGINES.values()]
+      .filter((record) => record.readQueryForms !== null)
+      .map(({ id }): string => id);
+    expect([...formed].sort()).toEqual(
+      Object.entries(READ_QUERY_FORMS)
+        .filter(([id, forms]) => forms !== null && LEGACY_ENGINES.has(id))
+        .map(([id]) => id)
+        .sort(),
+    );
+    expect(formed.length).toBeGreaterThan(0);
   });
 
   test("a host-paged engine whose execute serves the editor offers the unbounded page", () => {
