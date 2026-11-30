@@ -715,7 +715,44 @@
           "offersCountQuery": false,
           "offersSqlExport": true,
           "historyMask": null,
-          "generators": null
+          "generators": {
+            "table": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            },
+            "select": {
+              "objectMember": null,
+              "segments": [
+                {
+                  "name": "group",
+                  "segment": 0
+                },
+                {
+                  "name": "edgeNode",
+                  "segment": 1
+                },
+                {
+                  "name": "device",
+                  "segment": 2
+                }
+              ],
+              "members": []
+            }
+          }
         },
         "language": {
           "queryLanguage": "json",

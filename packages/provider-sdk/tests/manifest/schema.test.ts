@@ -158,6 +158,12 @@ describe("the manifest schema", () => {
     const template = (members: unknown[]) => ({ objectMember: "topic", members });
     const pair = (table: unknown) => () => ({ table, select: template([]) });
     const member = (value: unknown, name = "from") => template([{ name, value }]);
+    /** A template filling one member `s<index>` from each listed path segment, under `objectMember`. */
+    const segmented = (objectMember: string | null, segments: unknown[]) => ({
+      objectMember,
+      segments: segments.map((segment, index) => ({ name: `s${index}`, segment })),
+      members: [],
+    });
     const refused = (change: (generators: Json) => unknown) => {
       const verdict = validator.validate(manifest(change));
       return verdict.admitted
@@ -178,6 +184,9 @@ describe("the manifest schema", () => {
       pair(member(null)),
       pair(member("x".repeat(256))),
       pair(template(Array.from({ length: 16 }, (_, index) => ({ name: `m${index}`, value: index })))),
+      pair(segmented(null, [0, 1, 2])),
+      pair(segmented("topic", [0, 7])),
+      pair(segmented(null, [0, 1, 2, 3, 4, 5, 6, 7])),
     ].map((change) => validator.validate(manifest(change)).admitted);
 
     expect(admitted).toEqual(admitted.map(() => true));
@@ -200,11 +209,33 @@ describe("the manifest schema", () => {
     expect(refused(pair(template([{ value: 1 }])))).toEqual([["missing-key", `${at}/table/members/0`, "name"]]);
     for (const value of ["latest", 50, []]) expect(refused(() => value)).toEqual([["wrong-type", at, undefined]]);
     for (const name of ["Topic", "1topic", "__proto__", "", `t${"x".repeat(64)}`]) {
+      // The object member is a member name or null, so a name of neither form matches no variant.
       expect(refused(pair({ objectMember: name, members: [] }))).toEqual([
-        ["pattern-mismatch", `${at}/table/objectMember`, undefined],
+        ["no-variant", `${at}/table/objectMember`, undefined],
       ]);
       expect(refused(pair(member(1, name)))).toEqual([["pattern-mismatch", `${at}/table/members/0/name`, undefined]]);
+      expect(refused(pair({ ...segmented(null, [0]), segments: [{ name, segment: 0 }] }))).toEqual([
+        ["pattern-mismatch", `${at}/table/segments/0/name`, undefined],
+      ]);
     }
+    for (const segment of [8, -1]) {
+      expect(refused(pair(segmented(null, [segment])))).toEqual([
+        ["out-of-range", `${at}/table/segments/0/segment`, undefined],
+      ]);
+    }
+    expect(refused(pair(segmented(null, [1.5])))).toEqual([
+      ["wrong-type", `${at}/table/segments/0/segment`, undefined],
+    ]);
+    expect(refused(pair(segmented(null, [0, 1, 2, 3, 4, 5, 6, 7, 0])))).toEqual([
+      ["too-many", `${at}/table/segments`, undefined],
+    ]);
+    expect(refused(pair(segmented(null, [])))).toEqual([["too-few", `${at}/table/segments`, undefined]]);
+    expect(refused(pair({ ...segmented(null, [0]), segments: [{ name: "group", segment: 0, bogus: 1 }] }))).toEqual([
+      ["unknown-key", `${at}/table/segments/0`, "bogus"],
+    ]);
+    expect(refused(pair({ ...segmented(null, [0]), segments: [{ name: "group" }] }))).toEqual([
+      ["missing-key", `${at}/table/segments/0`, "segment"],
+    ]);
     for (const value of [{}, [], 0.5, Number.MAX_SAFE_INTEGER + 2, -Number.MAX_SAFE_INTEGER - 2, "x".repeat(257)]) {
       expect(refused(pair(member(value)))).toEqual([["no-variant", `${at}/table/members/0/value`, undefined]]);
     }

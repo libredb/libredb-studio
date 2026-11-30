@@ -348,11 +348,14 @@
       "openedBy": "#2783",
       "foundIn": "#2777",
       "legacy": "SPARKPLUG_GENERATORS (sparkplugReadRequest) in src/lib/db/providers/industrial/sparkplug/generators.ts@b588b3b17: the JSON read request of the clicked path's group, edge node and device.",
-      "now": "The package declares editor.dialect.generators null, so a tree click answers the standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE.",
+      "now": "Sparkplug B's manifest states both request templates with no object member and the segments group 0, edgeNode 1 and device 2, which Studio's writer writes as the legacy request.",
       "closingItem": "m9-06 (#2781)",
-      "state": "open",
-      "closedBy": null,
-      "heldBy": null
+      "state": "closed",
+      "closedBy": "#2781",
+      "heldBy": {
+        "file": "tests/unit/lib/query-generators-dialect-templates.test.ts",
+        "test": "each committed dialect template answers what the generator functions it replaced answered"
+      }
     },
     {
       "id": "sparkplug/libraryStatements",
@@ -470,8 +473,8 @@
       "surface": "codeGeneration",
       "openedBy": "#2783",
       "legacy": "SPARKPLUG_GENERATORS in src/lib/db/providers/industrial/sparkplug/generators.ts@b588b3b17.",
-      "now": "The standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE.",
-      "why": "The request the generators wrote is the sparkplug/treeClickRequest gap; the refusal itself loses nothing more."
+      "now": "The legacy request, written by Studio's request template writer from the manifest's request templates; the dialect row's offersCodeGeneration stays false, as its legacy row stated.",
+      "why": "The switch answered the standard refusal, DIALECT_GENERATORS_REFUSED_SENTENCE, until #2781 closed the sparkplug/treeClickRequest gap; the generators now answer what they answered before the move."
     },
     {
       "id": "sparkplug/idBound",

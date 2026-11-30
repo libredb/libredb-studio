@@ -689,6 +689,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a request template naming a member twice, or its object member again, is refused as request-member-duplicate at the later name",
+        "a request template may fill named members from path segments, and states an object member or segments",
         "a history mask with no flag is refused as too-few, and a flag that is not a long option as pattern-mismatch",
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language of its form is admitted whatever it names",
         "an explain format, a query dialect, a query language, a Monaco language or a formatter language not of its form is refused as pattern-mismatch at its own pointer",
@@ -733,6 +734,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/query-generators-dialect-templates.test.ts": [
         "a dialect row's generators write the object's name first and the listed members after it",
+        "a segment member is written where its segment is present and not empty, and left out otherwise",
         "each committed dialect template answers what the generator functions it replaced answered",
         "a package engine's dialect row writes its requests through Studio's template reader, which names no engine",
       ],
@@ -747,6 +749,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "/$defs/historyMask",
       "/$defs/dialectRequests",
       "/$defs/requestTemplate",
+      "/$defs/requestTemplateSegment",
       "/$defs/requestTemplateMember",
       "/$defs/requestMemberName",
     ],

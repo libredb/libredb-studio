@@ -148,6 +148,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "object-key-scan-not-offered",
   "key-scan-count-inverted",
   "request-member-duplicate",
+  "request-template-unaddressed",
   "execute-sessions-honours-mismatch",
   "caution-id-duplicate",
   "caution-value-duplicate",
@@ -566,8 +567,10 @@ function tlsModeRuleRefusals(
 /**
  * The rules of one engine's editor the schema cannot state, at pointers under `at`: the engine's id, always a fence tag
  * naming it, is never a generic fence tag, which names no engine; a fence alias is never the engine's own id and never
- * a generic fence tag; and a request template of its dialect names no member twice, the object member included, since
- * the object it writes would hold one member where the template lists two.
+ * a generic fence tag; and a request template of its dialect names no member twice across its object member, its
+ * segments and its members, in that order, since the object it writes would hold one member where the template lists
+ * two, and names an object member or states segments, since a template with neither writes no member from the clicked
+ * object.
  */
 function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -581,12 +584,20 @@ function editorRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   const generators = dialect === null ? null : dialect.generators;
   if (generators !== null) {
     for (const form of ["table", "select"] as const) {
-      const named = new Set([generators[form].objectMember]);
-      generators[form].members.forEach(({ name }, index) => {
-        const pointer = `${at}/editor/dialect/generators/${form}/members/${index}/name`;
+      const { objectMember, segments = [], members } = generators[form];
+      const prefix = `${at}/editor/dialect/generators/${form}`;
+      if (objectMember === null && segments.length === 0) {
+        refusals.push(schemaRefusal("request-template-unaddressed", `${prefix}/objectMember`));
+      }
+      const named = new Set(objectMember === null ? [] : [objectMember]);
+      const names = [
+        ...segments.map(({ name }, index) => [name, `${prefix}/segments/${index}/name`] as const),
+        ...members.map(({ name }, index) => [name, `${prefix}/members/${index}/name`] as const),
+      ];
+      for (const [name, pointer] of names) {
         if (named.has(name)) refusals.push(schemaRefusal("request-member-duplicate", pointer));
         named.add(name);
-      });
+      }
     }
   }
   return refusals;
@@ -1829,6 +1840,8 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The key scan's default count at ${at} is above its maxCount, so no reader could ask for the default page.`;
     case "request-member-duplicate":
       return `The member name at ${at} is already the object member or an earlier member of its request template.`;
+    case "request-template-unaddressed":
+      return `The object member at ${at} is null and its request template states no segments, so the request it writes names no object.`;
     case "execute-sessions-honours-mismatch":
       return `The statement sessions at ${at} disagree with execute's honours: execute serves the read-only statement session exactly where it honours readOnly.`;
     case "caution-id-duplicate":

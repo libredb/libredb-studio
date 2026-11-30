@@ -1,1 +1,330 @@
-{}
+{
+  "kafka": [
+    {
+      "path": [
+        "orders"
+      ],
+      "table": "{\n  \"topic\": \"orders\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"orders\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "app",
+        "orders"
+      ],
+      "table": "{\n  \"topic\": \"orders\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"orders\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "or\"ders"
+      ],
+      "table": "{\n  \"topic\": \"or\\\"ders\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"or\\\"ders\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "or\\ders"
+      ],
+      "table": "{\n  \"topic\": \"or\\\\ders\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"or\\\\ders\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "or\nders"
+      ],
+      "table": "{\n  \"topic\": \"or\\nders\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"or\\nders\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "\"},{\"topic\":\"other"
+      ],
+      "table": "{\n  \"topic\": \"\\\"},{\\\"topic\\\":\\\"other\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"\\\"},{\\\"topic\\\":\\\"other\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "__proto__"
+      ],
+      "table": "{\n  \"topic\": \"__proto__\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"__proto__\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "c0",
+        "Order\"Items"
+      ],
+      "table": "{\n  \"topic\": \"Order\\\"Items\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"Order\\\"Items\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    },
+    {
+      "path": [
+        "Orders.v2-eu"
+      ],
+      "table": "{\n  \"topic\": \"Orders.v2-eu\",\n  \"from\": \"latest\",\n  \"limit\": 50\n}",
+      "select": "{\n  \"topic\": \"Orders.v2-eu\",\n  \"partition\": 0,\n  \"from\": \"earliest\",\n  \"limit\": 50\n}"
+    }
+  ],
+  "sparkplug": [
+    {
+      "path": [
+        "orders"
+      ],
+      "table": "{\n  \"group\": \"orders\"\n}",
+      "select": "{\n  \"group\": \"orders\"\n}"
+    },
+    {
+      "path": [
+        "public",
+        "Order"
+      ],
+      "table": "{\n  \"group\": \"public\",\n  \"edgeNode\": \"Order\"\n}",
+      "select": "{\n  \"group\": \"public\",\n  \"edgeNode\": \"Order\"\n}"
+    },
+    {
+      "path": [
+        "c0",
+        "Order\"Items"
+      ],
+      "table": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}",
+      "select": "{\n  \"group\": \"c0\",\n  \"edgeNode\": \"Order\\\"Items\"\n}"
+    },
+    {
+      "path": [
+        "s",
+        "when"
+      ],
+      "table": "{\n  \"group\": \"s\",\n  \"edgeNode\": \"when\"\n}",
+      "select": "{\n  \"group\": \"s\",\n  \"edgeNode\": \"when\"\n}"
+    },
+    {
+      "path": [
+        "db",
+        "m"
+      ],
+      "table": "{\n  \"group\": \"db\",\n  \"edgeNode\": \"m\"\n}",
+      "select": "{\n  \"group\": \"db\",\n  \"edgeNode\": \"m\"\n}"
+    },
+    {
+      "path": [
+        "users:*"
+      ],
+      "table": "{\n  \"group\": \"users:*\"\n}",
+      "select": "{\n  \"group\": \"users:*\"\n}"
+    },
+    {
+      "path": [
+        "cache:*"
+      ],
+      "table": "{\n  \"group\": \"cache:*\"\n}",
+      "select": "{\n  \"group\": \"cache:*\"\n}"
+    },
+    {
+      "path": [
+        "a\nDEL user:1"
+      ],
+      "table": "{\n  \"group\": \"a\\nDEL user:1\"\n}",
+      "select": "{\n  \"group\": \"a\\nDEL user:1\"\n}"
+    },
+    {
+      "path": [
+        "/app/config/*"
+      ],
+      "table": "{\n  \"group\": \"/app/config/*\"\n}",
+      "select": "{\n  \"group\": \"/app/config/*\"\n}"
+    },
+    {
+      "path": [
+        "-dash/*"
+      ],
+      "table": "{\n  \"group\": \"-dash/*\"\n}",
+      "select": "{\n  \"group\": \"-dash/*\"\n}"
+    },
+    {
+      "path": [
+        "x\r/*"
+      ],
+      "table": "{\n  \"group\": \"x\\r/*\"\n}",
+      "select": "{\n  \"group\": \"x\\r/*\"\n}"
+    },
+    {
+      "path": [
+        "dev",
+        "item"
+      ],
+      "table": "{\n  \"group\": \"dev\",\n  \"edgeNode\": \"item\"\n}",
+      "select": "{\n  \"group\": \"dev\",\n  \"edgeNode\": \"item\"\n}"
+    },
+    {
+      "path": [
+        "ds",
+        "mod",
+        "node"
+      ],
+      "table": "{\n  \"group\": \"ds\",\n  \"edgeNode\": \"mod\",\n  \"device\": \"node\"\n}",
+      "select": "{\n  \"group\": \"ds\",\n  \"edgeNode\": \"mod\",\n  \"device\": \"node\"\n}"
+    },
+    {
+      "path": [
+        "g",
+        "e",
+        "d"
+      ],
+      "table": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\",\n  \"device\": \"d\"\n}",
+      "select": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\",\n  \"device\": \"d\"\n}"
+    },
+    {
+      "path": [
+        "1",
+        "point"
+      ],
+      "table": "{\n  \"group\": \"1\",\n  \"edgeNode\": \"point\"\n}",
+      "select": "{\n  \"group\": \"1\",\n  \"edgeNode\": \"point\"\n}"
+    },
+    {
+      "path": [
+        "lake",
+        "a.b",
+        "t"
+      ],
+      "table": "{\n  \"group\": \"lake\",\n  \"edgeNode\": \"a.b\",\n  \"device\": \"t\"\n}",
+      "select": "{\n  \"group\": \"lake\",\n  \"edgeNode\": \"a.b\",\n  \"device\": \"t\"\n}"
+    },
+    {
+      "path": [
+        "neo4j",
+        "label:Person"
+      ],
+      "table": "{\n  \"group\": \"neo4j\",\n  \"edgeNode\": \"label:Person\"\n}",
+      "select": "{\n  \"group\": \"neo4j\",\n  \"edgeNode\": \"label:Person\"\n}"
+    },
+    {
+      "path": [
+        "ns",
+        "Pod",
+        "web-1"
+      ],
+      "table": "{\n  \"group\": \"ns\",\n  \"edgeNode\": \"Pod\",\n  \"device\": \"web-1\"\n}",
+      "select": "{\n  \"group\": \"ns\",\n  \"edgeNode\": \"Pod\",\n  \"device\": \"web-1\"\n}"
+    },
+    {
+      "path": [
+        "app",
+        "orders"
+      ],
+      "table": "{\n  \"group\": \"app\",\n  \"edgeNode\": \"orders\"\n}",
+      "select": "{\n  \"group\": \"app\",\n  \"edgeNode\": \"orders\"\n}"
+    },
+    {
+      "path": [
+        "or\"ders"
+      ],
+      "table": "{\n  \"group\": \"or\\\"ders\"\n}",
+      "select": "{\n  \"group\": \"or\\\"ders\"\n}"
+    },
+    {
+      "path": [
+        "or\\ders"
+      ],
+      "table": "{\n  \"group\": \"or\\\\ders\"\n}",
+      "select": "{\n  \"group\": \"or\\\\ders\"\n}"
+    },
+    {
+      "path": [
+        "or\nders"
+      ],
+      "table": "{\n  \"group\": \"or\\nders\"\n}",
+      "select": "{\n  \"group\": \"or\\nders\"\n}"
+    },
+    {
+      "path": [
+        "\"},{\"group\":\"other"
+      ],
+      "table": "{\n  \"group\": \"\\\"},{\\\"group\\\":\\\"other\"\n}",
+      "select": "{\n  \"group\": \"\\\"},{\\\"group\\\":\\\"other\"\n}"
+    },
+    {
+      "path": [
+        "__proto__"
+      ],
+      "table": "{\n  \"group\": \"__proto__\"\n}",
+      "select": "{\n  \"group\": \"__proto__\"\n}"
+    },
+    {
+      "path": [
+        "Orders.v2-eu"
+      ],
+      "table": "{\n  \"group\": \"Orders.v2-eu\"\n}",
+      "select": "{\n  \"group\": \"Orders.v2-eu\"\n}"
+    },
+    {
+      "path": [
+        ""
+      ],
+      "table": "{}",
+      "select": "{}"
+    },
+    {
+      "path": [
+        "",
+        "e"
+      ],
+      "table": "{\n  \"edgeNode\": \"e\"\n}",
+      "select": "{\n  \"edgeNode\": \"e\"\n}"
+    },
+    {
+      "path": [
+        "g",
+        ""
+      ],
+      "table": "{\n  \"group\": \"g\"\n}",
+      "select": "{\n  \"group\": \"g\"\n}"
+    },
+    {
+      "path": [
+        "g",
+        "",
+        "d"
+      ],
+      "table": "{\n  \"group\": \"g\",\n  \"device\": \"d\"\n}",
+      "select": "{\n  \"group\": \"g\",\n  \"device\": \"d\"\n}"
+    },
+    {
+      "path": [
+        "g",
+        "e",
+        ""
+      ],
+      "table": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\"\n}",
+      "select": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\"\n}"
+    },
+    {
+      "path": [
+        "",
+        "",
+        ""
+      ],
+      "table": "{}",
+      "select": "{}"
+    },
+    {
+      "path": [
+        "g",
+        "e",
+        "d",
+        "metric"
+      ],
+      "table": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\",\n  \"device\": \"d\"\n}",
+      "select": "{\n  \"group\": \"g\",\n  \"edgeNode\": \"e\",\n  \"device\": \"d\"\n}"
+    },
+    {
+      "path": [
+        "or\\ders",
+        "__proto__"
+      ],
+      "table": "{\n  \"group\": \"or\\\\ders\",\n  \"edgeNode\": \"__proto__\"\n}",
+      "select": "{\n  \"group\": \"or\\\\ders\",\n  \"edgeNode\": \"__proto__\"\n}"
+    }
+  ]
+}

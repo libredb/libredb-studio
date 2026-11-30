@@ -692,6 +692,18 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
     reason:
       "each legacy mark draws a rounded rectangle: RabbitMQIcon, SparkIcon, ModbusIcon, NetconfIcon and SnmpIcon in src/components/icons/db-icons.tsx, the icons of their DB_UI_CONFIG rows",
   },
+  {
+    member: "engines[].editor.dialect.generators.table.segments",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
+  },
+  {
+    member: "engines[].editor.dialect.generators.select.segments",
+    engines: ["netconf", "rabbitmq"],
+    reason:
+      "each legacy dialect generator writes a named JSON member from a clicked path segment: RabbitMQ's readRequest writes vhost from segment 0 and stream from segment 1, and NETCONF's netconfReadRequest writes datastore from segment 0",
+  },
 ];
 
 /** The code extensions of core source: `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. */

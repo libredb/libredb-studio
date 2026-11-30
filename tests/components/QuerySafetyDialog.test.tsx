@@ -2133,11 +2133,15 @@ describe("isDangerousQuery", () => {
       const planted = plantedEditorEngine({ grantedLanguage: true });
       const row = planted.engine.client.editor.dialect;
       if (row === null || row.generators === null) throw new Error("the planted engine states no request templates");
+      const { table, select } = row.generators;
+      if (table.objectMember === null || select.objectMember === null) {
+        throw new Error("the planted engine's request templates name no object member");
+      }
       const click = generateTableQuery([name], planted.engine, planted.capabilities);
       const buffer = generateSelectQuery([name], [], planted.engine, planted.capabilities);
       // The premise: both texts are requests naming the object, and neither is a MongoDB command.
-      expect(JSON.parse(click)[row.generators.table.objectMember]).toBe(name);
-      expect(JSON.parse(buffer)[row.generators.select.objectMember]).toBe(name);
+      expect(JSON.parse(click)[table.objectMember]).toBe(name);
+      expect(JSON.parse(buffer)[select.objectMember]).toBe(name);
       expect(isDangerousQuery(click, "mongodb")).toBe(true);
       expect(isDangerousQuery(buffer, "mongodb")).toBe(true);
 

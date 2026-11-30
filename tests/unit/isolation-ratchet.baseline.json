@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 5,
+    "parity.openGaps": 4,
     "coreSource.filesWithEngineInPath": 73,
     "contract.singleConsumerMembers": 27,
     "legacyForks.offersLegacyProvider": 17,
@@ -79,8 +79,7 @@
       "kafka/libraryStatements",
       "mqtt/libraryStatements",
       "sparkplug/agentUngroundedGuidance",
-      "sparkplug/libraryStatements",
-      "sparkplug/treeClickRequest"
+      "sparkplug/libraryStatements"
     ],
     "parity.closedGapIds": [
       "kafka/agentStatementSentence",
@@ -100,6 +99,7 @@
       "sparkplug/labels",
       "sparkplug/showcase",
       "sparkplug/testCautions",
+      "sparkplug/treeClickRequest",
       "sparkplug/vscodeIcon"
     ],
     "coreSource.filesWithEngineInPathList": [
