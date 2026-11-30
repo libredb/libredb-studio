@@ -75,7 +75,8 @@
  * only through `callPackageFunction` (./package-functions), by the name the manifest states at a slot it binds.
  *
  * The steps that read no file, the manifest's value in steps 1 to 3, the names of step 4 but the registry's, and steps 10
- * to 13, are ./admission-record's.
+ * to 13, are ./admission-record's, which the published library's composed admission (./composed-admission) runs too,
+ * so both refuse a package by the same rules.
  *
  * A host defect is thrown, never answered as a refusal: a validator for another contract than `HOST_CONTRACT`, a
  * loader option out of its range (the loader's TypeError), and a filesystem error without an errno code.

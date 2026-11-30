@@ -4,7 +4,8 @@
  *
  * tsup splits chunks (`splitting: true` in tsup.config.ts), so an entry file holds little more than requires of
  * `./chunk-<hash>.js`, and grepping `dist/workspace.js` alone proves nothing about what a host that imports it
- * loads. This walks the closure of relative requires and imports of each entry inside `dist/`, for both the
+ * loads. This walks the closure of relative requires and imports of each entry inside `dist/`, each specifier resolved
+ * against the directory of the file that holds it, for both the
  * CommonJS entries (`.js`, which a `require` host loads) and the ESM ones (`.mjs`, which an `import` host and most
  * bundlers load), and checks the package claim of the declared credential warning:
  *
@@ -23,10 +24,9 @@
  * - the eager closure of `dist/components.js` and of `dist/components.mjs`, its static requires and imports alone,
  *   holds neither the kubeconfig importer nor a load of the `yaml` package, while the whole closure, dynamic imports
  *   included, holds the importer: the dialog's import loads both only when it opens;
- * - no closure of the four entries loads a file of the bundled providers directory `dist/providers/`, the provider
- *   loader `dist/provider-loader.cjs` or the anchor naming that directory `dist/library-providers-directory.cjs`, which
- *   the place step copies into dist (scripts/library-providers.ts) for the server entry alone, so no package code, no
- *   driver a package bundles and no loader reaches a browser;
+ * - no closure of the four entries loads a file of the bundled providers directory `dist/providers/`, which the place
+ *   step copies into dist (scripts/library-providers.ts) for the server entry alone, so no package code and no driver
+ *   a package bundles reaches a browser;
  * - each closure of the four entries holds the display name of every engine of every package the shipped lock
  *   `dist/providers/providers.lock.json` names, read from the package's packed `libredb-provider.json`, so the
  *   library's catalog lists the packages its build carries as data composed at build time
@@ -74,9 +74,6 @@ const YAML_PACKAGE = /(?:\brequire\(|\bfrom\s*|\bimport\s*)(["'])yaml\1/;
 const PROVIDERS_DIRECTORY = "providers";
 const PROVIDERS_LOCK = `${PROVIDERS_DIRECTORY}/providers.lock.json`;
 
-/** The library's CommonJS files the place step copies to the root of dist, which only the server entry loads. */
-const SERVER_ONLY_FILES = ["provider-loader.cjs", "library-providers-directory.cjs"];
-
 /**
  * Every engine of every package the shipped lock names, with the display name its packed manifest declares; null when
  * the lock is missing.
@@ -97,7 +94,7 @@ function bundledEngines(distDir) {
 }
 
 /**
- * The failures of one entry's closure against the server-only files and the bundled packages' engines.
+ * The failures of one entry's closure against the bundled providers directory and the bundled packages' engines.
  * @param {string} distDir
  * @param {string} entry
  * @param {string} closure
@@ -108,14 +105,9 @@ function packageFailures(distDir, entry, closure, engines) {
   const failures = [];
   const files = moduleClosure(distDir, entry);
   for (const file of files) {
-    const what = SERVER_ONLY_FILES.includes(file)
-      ? file
-      : file.startsWith(`${PROVIDERS_DIRECTORY}/`)
-        ? `${file} of the bundled providers directory`
-        : null;
-    if (what !== null) {
+    if (file.startsWith(`${PROVIDERS_DIRECTORY}/`)) {
       failures.push(
-        `dist/${entry}: its ${closure} closure loads ${what}, which only the server entry may load: no package code, package driver or loader reaches a browser.`,
+        `dist/${entry}: its ${closure} closure loads ${file} of the bundled providers directory, which only the server entry may load: no package code or package driver reaches a browser.`,
       );
     }
   }
@@ -131,7 +123,8 @@ function packageFailures(distDir, entry, closure, engines) {
 }
 
 /**
- * Every dist file the entry requires or imports, directly or through another, the entry included, sorted.
+ * Every dist file the entry requires or imports, directly or through another, the entry included, sorted: each
+ * relative specifier resolved against the directory of the file that holds it, as POSIX paths relative to the dist.
  * @param {string} distDir
  * @param {string} entry
  * @returns {string[]}
@@ -144,7 +137,9 @@ export function moduleClosure(distDir, entry, specifier = RELATIVE_SPECIFIER) {
     if (seen.has(file)) continue;
     seen.add(file);
     const text = fs.readFileSync(path.join(distDir, file), "utf8");
-    for (const match of text.matchAll(specifier)) pending.push(path.posix.normalize(match[2]));
+    for (const match of text.matchAll(specifier)) {
+      pending.push(path.posix.normalize(path.posix.join(path.posix.dirname(file), match[2])));
+    }
   }
   return [...seen].sort();
 }
@@ -241,7 +236,7 @@ function main(argv) {
   for (const failure of failures) console.error(failure);
   if (failures.length === 0) {
     console.log(
-      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto; both carry every bundled package's engine and load no package code and no loader.",
+      "lib closure: components carries the credential warning and the import action, loads the kubeconfig importer lazily, and composes its engine catalog without node:crypto; workspace carries no connection dialog, and composes its engine catalog without node:crypto; both carry every bundled package's engine and load no package code.",
     );
   }
   process.exit(failures.length === 0 ? 0 : 1);

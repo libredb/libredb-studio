@@ -188,7 +188,7 @@ import type { HostPaging } from "@/lib/db/host-paging";
 import type { ReadQueryForms } from "@/lib/sql/read-query-forms";
 import type { DestructiveVocabulary } from "@/lib/db/destructive-vocabulary";
 import type { StatementReading } from "@/lib/sql/dangerous-query";
-import type { AdmittedProviderRecord } from "@/lib/provider-host/admission";
+import type { AdmittedProviderRecord } from "@/lib/provider-host/admission-record";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { FieldRuleSpec } from "@/lib/db/connection-form";
@@ -250,10 +250,16 @@ export interface EngineConnectionTables {
 export interface ServingPackage {
   readonly name: string;
   readonly version: string;
-  /** The digest its providers lock entry pins, which the lock's read verified against its files. */
+  /**
+   * The digest its providers lock entry pins: the one boot's lock read verified against its files, or, for a package
+   * the published library's build composed, the one its stage step verified (src/lib/provider-host/composed-admission.ts).
+   */
   readonly digest: string;
-  /** The real path of its directory in the providers directory. */
-  readonly directory: string;
+  /**
+   * The real path of its directory in the providers directory; null for a package the published library's build
+   * composed, which has none at run time.
+   */
+  readonly directory: string | null;
   /** The manifest admission validated and froze. */
   readonly manifest: ProviderManifest;
   /** Studio's record of the package, the one registered in the loader's registry, whose `impl` its sessions open on. */

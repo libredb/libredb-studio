@@ -12,9 +12,9 @@
  * (`EngineCatalogValue`, src/hooks/use-client-catalog.ts), and so does every published component that reads the
  * catalog, through its wrapper in ./library-components.
  *
- * The library's server entry admits those packages when it first opens one of their engines
- * (src/lib/provider-host/library-admission.ts); a package that admission refuses at run time, such as an install whose
- * files no longer match its lock, stays listed here, and its open answers the refusal by name.
+ * The library's server entry admits those packages, from the list its build composed, when it first opens one of their
+ * engines (src/lib/provider-host/library-admission.ts); a package that admission refuses at run time, such as one whose
+ * load throws, stays listed here, and its open answers the refusal by name.
  *
  * Only src/workspace and src/exports import it: Studio's own pages read the server's catalog.
  */

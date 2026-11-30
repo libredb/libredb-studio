@@ -108,6 +108,19 @@ describe("moduleClosure", () => {
     expect(moduleClosure(root, "e.js")).toEqual(["e.js", "x.js", "y.js"]);
   });
 
+  test("follows a relative import of a file in a subdirectory against that file's directory", () => {
+    const root = dist({
+      "e.mjs": "const load = () => import('./providers/acme/1.0.0/dist/index.mjs');\n",
+      "providers/acme/1.0.0/dist/index.mjs": "import { helper } from './helper.mjs';\n",
+      "providers/acme/1.0.0/dist/helper.mjs": "export const helper = 1;\n",
+    });
+    expect(moduleClosure(root, "e.mjs")).toEqual([
+      "e.mjs",
+      "providers/acme/1.0.0/dist/helper.mjs",
+      "providers/acme/1.0.0/dist/index.mjs",
+    ]);
+  });
+
   test("throws on a required file that does not exist", () => {
     expect(() => moduleClosure(dist({ "e.js": "require('./missing.js');" }), "e.js")).toThrow(/ENOENT/);
   });
@@ -206,19 +219,16 @@ describe("checkLibClosure", () => {
       `dist/workspace.js: its require closure does not hold the engine acmelisted of the bundled package @acme/provider-listed 1.0.0, by its display name "${LISTED_NAME}", so the library's catalog would not list it.`,
     ]);
   });
-  test("a client closure that reaches the bundled providers directory or the provider loader fails by name", () => {
+  test("a client closure that reaches the bundled providers directory fails by name", () => {
     const root = dist({
       ...GOOD,
-      "provider-loader.cjs": "module.exports = {};\n",
-      "library-providers-directory.cjs": "module.exports = {};\n",
       "chunk-c.js":
-        "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\nrequire('./provider-loader.cjs');\n",
-      "chunk-a.mjs": `function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\nimport './library-providers-directory.cjs';\nconst load = () => import('./providers/@acme/provider-listed/1.0.0/dist/index.mjs');\n${LISTED}`,
+        "function StudioWorkspace() {}\nfunction clientCatalogOf(engines, unavailable) {}\nconst load = () => import('./providers/@acme/provider-listed/1.0.0/dist/index.mjs');\n",
+      "chunk-a.mjs": `function ConnectionModal({ isOpen }) {}\nfunction useConnectionForm({ isOpen }) {}\nconst load = () => import('./providers/@acme/provider-listed/1.0.0/dist/index.mjs');\n${LISTED}`,
     });
     expect(checkLibClosure(root)).toEqual([
-      "dist/workspace.js: its require closure loads provider-loader.cjs, which only the server entry may load: no package code, package driver or loader reaches a browser.",
-      "dist/components.mjs: its import closure loads library-providers-directory.cjs, which only the server entry may load: no package code, package driver or loader reaches a browser.",
-      "dist/components.mjs: its import closure loads providers/@acme/provider-listed/1.0.0/dist/index.mjs of the bundled providers directory, which only the server entry may load: no package code, package driver or loader reaches a browser.",
+      "dist/workspace.js: its require closure loads providers/@acme/provider-listed/1.0.0/dist/index.mjs of the bundled providers directory, which only the server entry may load: no package code or package driver reaches a browser.",
+      "dist/components.mjs: its import closure loads providers/@acme/provider-listed/1.0.0/dist/index.mjs of the bundled providers directory, which only the server entry may load: no package code or package driver reaches a browser.",
     ]);
   });
 
