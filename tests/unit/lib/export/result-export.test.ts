@@ -2267,6 +2267,7 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
       ? {
           [id]: (engine: object) => {
             (engine as Record<string, unknown>).sqlWriting = null;
+            (engine as Record<string, unknown>).migrationDdl = null;
           },
         }
       : {};

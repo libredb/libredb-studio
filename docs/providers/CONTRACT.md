@@ -12,7 +12,7 @@ The SDK package `@libredb/provider-sdk`, under [`packages/provider-sdk`](../../p
 - [`codec.ts`](../../packages/provider-sdk/src/values/codec.ts), the value codec, exported from `@libredb/provider-sdk/values`.
 - [`errors/index.ts`](../../packages/provider-sdk/src/errors/index.ts), the error record's shape and vocabularies, the kinds a provider may raise and the driver error row contract, exported from `@libredb/provider-sdk/errors`.
 - [`calls/index.ts`](../../packages/provider-sdk/src/calls/index.ts), the call and context types, `defineProvider`, `checkProviderModule` and `envReader`, the host's checks of a call, `checkExecuteRequest`, `checkConsoleFacet`, `checkRefinement` and `sessionCalls`, `freezeContext` and `freezeData`, the byte budgets `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES` with `encodedRowBytes`, `rowsSource` and `pumpPage`, and a call's deadline, `deadlineSignal`, `checkCallStart` and `awaitWithin`, and the host's default connect budget, `DEFAULT_CONNECT_BUDGET_MS`, exported from `@libredb/provider-sdk/calls`.
-- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, and the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, exported from `@libredb/provider-sdk/sql`.
+- `SqlGrammar` and its member types, the compatibility default `DEFAULT_SQL_GRAMMAR`, `hashRunIsAmbiguous`, the vocabulary of Studio's shared SQL writing functions, `SHARED_SQL_WRITING_FUNCTIONS`, the vocabulary of its shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, and the fills of a declined change, `MIGRATION_DECLINE_FILLS`, exported from `@libredb/provider-sdk/sql`.
 - The helpers a provider computes its answers with as Studio does: `uniqueFieldNames`, `unionFields`, `uniquelyKeyedRows`, `numberedRepeatBase`, `UNNAMED_FIELD` and `keyRowsByPosition`, exported from `@libredb/provider-sdk/rows`; `comparePaths`, from `@libredb/provider-sdk/objects`; a function under each name of `SHARED_SQL_WRITING_FUNCTIONS`, and `binaryText`, from `@libredb/provider-sdk/sql`; and the request a provider dials HTTP with, `httpOrigin`, `endpointUrl` and `createTextTransport`, with the pieces a transport factory is built from, from `@libredb/provider-sdk/net`.
 - [`testing/index.ts`](../../packages/provider-sdk/src/testing/index.ts), `serve`, `readFrame`, `roundTripRefusals` and the frame refusals, exported from `@libredb/provider-sdk/testing` only.
 
@@ -190,7 +190,7 @@ An engine declares at most one `no-secret` warning, and each warning reads only 
 ### M-31 (normative): A function is named, never carried
 
 The manifest holds no code: where an engine has a function, its declaration names it and the package exports it.
-A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16) and at a completion reader, which it states as null (S-9).
+A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16, S-19) and at a completion reader, which it states as null (S-9).
 
 ### M-32 (informative): How a package's named functions are found and called
 
@@ -717,13 +717,16 @@ An engine Studio still serves through its legacy adapter may name its own functi
 An engine states, in `migrationDdl`, what the schema diff's migration writes for it, in one of two forms, every member required, or null where it has no migration DDL, and a value neither form admits is one `no-variant` refusal at the segment:
 
 - refused: the one line the migration writes in place of any statement, no transaction wrapper, and the reason the line gives;
-- written: its transaction wrapper or none, its CREATE TABLE form, written by a key writer and a foreign key writer or refused by a named function that writes the line for the quoted table, its nine statement writers, and every refusal sentence its writers print.
+- written: its transaction wrapper or none, its CREATE TABLE form, written by a key slot and a foreign key slot or refused by a slot that writes the line for the quoted table, its column definition function, its eight statement slots, and every refusal sentence its writers print.
+
+A slot is a function name or a declined change (S-19), and a written form stands only beside an `sqlWriting`, whose `quoteIdentifier` quotes every name the migration writes.
 
 ### S-18 (normative): Text a migration writes from a declaration stays on its line
 
 Nothing a declaration states becomes a second statement of the migration:
 
-- the refusal is one comment line, `-- ` and text with no line break, up to 1024 characters;
+- the refusal is one comment line, `-- ` and text with no line break, control or direction character, up to 1024 characters;
+- a declined change is one comment line, `-- ` and text with no line break, control or direction character, up to 1024 characters, a brace only in a fill, `{name}`;
 - each transaction wrapper statement is words separated by one space, ending in its one semicolon, up to 64 characters;
 - each reason is one line of 1 to 1024 characters, named once.
 
@@ -1222,7 +1225,7 @@ The SDK's validator then applies the schema and its code rules, a refusal being 
 ### C-99 (normative): Admission binds no package's named function to code
 
 Admission reads a package's function names for their form only and binds none of them to code, so an engine Studio does not ship is never refused because a table of Studio's lacks its id.
-A name in `sqlWriting` is read against Studio's shared SQL writing functions instead (S-16).
+A name in `sqlWriting` or `migrationDdl` is read against Studio's shared functions instead (S-16, S-19).
 
 ### C-100 (normative): A package serves no engine another serves, in Studio's catalog or in this process
 

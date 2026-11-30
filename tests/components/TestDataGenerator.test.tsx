@@ -483,6 +483,7 @@ describe("TestDataGenerator", () => {
       const { engine, catalog } = plantedSqlEngine({
         edit: (declared) => {
           (declared as Record<string, unknown>).sqlWriting = null;
+          (declared as Record<string, unknown>).migrationDdl = null;
         },
       });
       expect(() =>

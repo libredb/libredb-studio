@@ -364,7 +364,9 @@ describe("the object model of every shipped engine", () => {
     // refused without.
     const manifest = (objects: ObjectModel | undefined) => {
       const draft = minimalManifest();
-      const declaration: Record<string, unknown> = { ...declarationOf(type) };
+      // A bundled declaration names Studio's own migration DDL functions, which a package's manifest may not, so the
+      // manifest states none.
+      const declaration: Record<string, unknown> = { ...declarationOf(type), migrationDdl: null };
       if (objects !== undefined) declaration.objects = objects;
       draft.engines = [declaration];
       (draft.compatibility[0] as { engine: string }).engine = type;

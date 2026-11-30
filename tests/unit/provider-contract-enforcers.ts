@@ -2050,6 +2050,8 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a create table of no listed kind, or with a member of the other kind, is one no-variant refusal at the segment",
         "an engine declaration's migration DDL is refused at its own pointer under validateEngine",
         "an engine declaration may state sqlText, sqlWriting and migrationDdl as null",
+        "a migration slot that is a declined change is admitted at every slot but columnDef",
+        "a written migration DDL beside no SQL writing is refused at the segment",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "migrationDdl states the row's table DDL, its refusal line, its transaction wrapper and its reasons in order",
@@ -2062,7 +2064,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/migration-ddl/golden.test.ts": ["migration DDL golden files"],
     },
-    schema: ["/$defs/migrationDdl", "/$defs/migrationDdlRefused", "/$defs/migrationDdlWritten", "/$defs/createTable"],
+    schema: [
+      "/$defs/migrationDdl",
+      "/$defs/migrationDdlRefused",
+      "/$defs/migrationDdlWritten",
+      "/$defs/createTable",
+      "/$defs/migrationSlot",
+    ],
   },
   "S-18": {
     tests: {
@@ -2070,10 +2078,17 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a migration DDL refusal that is not one comment line is one no-variant refusal at the segment",
         "a migration DDL reason that is not one line, or is listed twice, is one no-variant refusal at the segment",
         "a transaction wrapper statement that is not words ending in one semicolon is one no-variant refusal at the segment",
+        "a declined change that is not one comment line with braces only in fills is one no-variant refusal at the segment",
       ],
       "tests/unit/db/migration-ddl/golden.test.ts": ["migration DDL golden files"],
     },
-    schema: ["/$defs/migrationRefusal", "/$defs/wrapperStatement", "/$defs/transactionWrapper", "/$defs/ddlReason"],
+    schema: [
+      "/$defs/migrationRefusal",
+      "/$defs/wrapperStatement",
+      "/$defs/transactionWrapper",
+      "/$defs/ddlReason",
+      "/$defs/migrationDeclineLine",
+    ],
   },
   "S-20": {
     tests: {
@@ -3570,8 +3585,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-99": {
     tests: {
       "tests/unit/lib/provider-host/admission.test.ts": [
-        "a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted",
+        "a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted",
         "a package naming an SQL writing function outside Studio's shared functions is refused as value-not-allowed at that slot",
+        "a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot",
         "admission reads no table of Studio's keyed by engine id",
       ],
     },

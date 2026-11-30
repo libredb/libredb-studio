@@ -1273,6 +1273,7 @@ describe("what the catalog composes", () => {
     });
     const unwritten = admittedManifest("acmenowriting", (engine) => {
       (engine as Record<string, unknown>).sqlWriting = null;
+      (engine as Record<string, unknown>).migrationDdl = null;
     });
     installServerCatalog(
       composeServerCatalog(

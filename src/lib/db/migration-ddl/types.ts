@@ -2,7 +2,8 @@
  * The migration DDL contract: what one engine's row tells the schema-diff migration generator about the text it
  * writes. Each statement kind has its own required function returning the whole statement, and no flag is read by two
  * statement kinds (spec 5.5). Each row is composed from the engine's declaration by src/lib/db/migration-ddl/index.ts,
- * each function bound by Studio's migration DDL function table (docs/providers/CONTRACT.md, clause M-80).
+ * each function bound by Studio's migration DDL function table (docs/providers/CONTRACT.md, clause M-80), a shared
+ * function by its vocabulary name and a declined change as the writer of its line (clause S-19).
  *
  * Every identifier arrives already quoted by the generator through `escapeIdentifier`, so no
  * function quotes one itself.

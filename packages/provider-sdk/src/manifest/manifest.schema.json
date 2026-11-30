@@ -880,7 +880,7 @@
       "additionalProperties": false
     },
     "functionName": {
-      "description": "The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting the name of one of Studio's shared SQL writing functions: a lower-case letter, then up to 63 letters or digits.",
+      "description": "The name of a function the package exports, which the manifest names and never carries, local to its engine, or in sqlWriting and migrationDdl the name of one of Studio's shared SQL writing or migration DDL functions: a lower-case letter, then up to 63 letters or digits.",
       "type": "string",
       "pattern": "^[a-z][A-Za-z0-9]{0,63}$"
     },
@@ -4075,7 +4075,7 @@
       "pattern": "^(?:-- [^\\r\\n\\u2028\\u2029]*\\n)+$"
     },
     "migrationDdl": {
-      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each function named by the slot it fills.",
+      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes.",
       "oneOf": [
         {
           "$ref": "#/$defs/migrationDdlRefused"
@@ -4110,7 +4110,7 @@
       "additionalProperties": false
     },
     "migrationDdlWritten": {
-      "description": "Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and the pure function that writes each statement from names the migration has already quoted. columnDef: one column's definition. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print.",
+      "description": "Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, always a function. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print.",
       "type": "object",
       "properties": {
         "tableDdl": {
@@ -4126,28 +4126,28 @@
           "$ref": "#/$defs/functionName"
         },
         "createIndex": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "dropIndex": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "addForeignKey": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "dropForeignKey": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "addColumn": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "dropColumn": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "modifyColumn": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "dropTable": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "reasons": {
           "$ref": "#/$defs/ddlReasons"
@@ -4191,7 +4191,7 @@
       "pattern": "^[A-Za-z]+(?: [A-Za-z]+)*;$"
     },
     "createTable": {
-      "description": "How the migration writes a CREATE TABLE for the engine: written, with the pure functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or refused, with the pure function that writes the line in its place for the quoted table.",
+      "description": "How the migration writes a CREATE TABLE for the engine: written, with the functions that write the primary key and a foreign key from quoted names, each inside the column list or as a statement after it, or the declined change written after the statement in their place, or refused, with the declined change written in place of the statement.",
       "oneOf": [
         {
           "$ref": "#/$defs/createTableRefused"
@@ -4202,41 +4202,69 @@
       ]
     },
     "createTableRefused": {
-      "description": "A CREATE TABLE the engine refuses: createTableRefusal names the pure function that writes the line in its place for the quoted table.",
+      "description": "A CREATE TABLE the engine refuses: createTableRefusal is the declined change whose line stands in its place, or in a bundled engine's declaration the name of the function that writes that line for the quoted table.",
       "type": "object",
       "properties": {
         "kind": {
           "const": "refused"
         },
         "createTableRefusal": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         }
       },
       "required": ["kind", "createTableRefusal"],
       "additionalProperties": false
     },
     "createTableWritten": {
-      "description": "A CREATE TABLE the engine writes: primaryKey names the pure function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table.",
+      "description": "A CREATE TABLE the engine writes: primaryKey names the function that writes the primary key from the quoted key columns, and foreignKey the one that writes a foreign key of the quoted table, or either states the declined change written after the statement in its place.",
       "type": "object",
       "properties": {
         "kind": {
           "const": "written"
         },
         "primaryKey": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         },
         "foreignKey": {
-          "$ref": "#/$defs/functionName"
+          "$ref": "#/$defs/migrationSlot"
         }
       },
       "required": ["kind", "primaryKey", "foreignKey"],
       "additionalProperties": false
     },
     "migrationRefusal": {
-      "description": "The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no line break, up to 1024 characters, so it is never a statement.",
+      "description": "The whole migration after its header for an engine that writes no table DDL: one SQL comment line, -- and a space, then text with no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C), up to 1024 characters, so it is never a statement.",
       "type": "string",
       "maxLength": 1024,
-      "pattern": "^-- [^\\r\\n\\u2028\\u2029]+$"
+      "pattern": "^-- [^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]+$"
+    },
+    "migrationSlot": {
+      "description": "One slot of a migration DDL: the name of one of Studio's shared migration DDL functions for the slot, or in a bundled engine's declaration of a function Studio holds for that engine, or a declined change.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/functionName"
+        },
+        {
+          "$ref": "#/$defs/migrationDecline"
+        }
+      ]
+    },
+    "migrationDecline": {
+      "description": "A change the engine declines: decline, the one comment line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's MIGRATION_DECLINE_FILLS names for its slot with every line break made a space.",
+      "type": "object",
+      "properties": {
+        "decline": {
+          "$ref": "#/$defs/migrationDeclineLine"
+        }
+      },
+      "required": ["decline"],
+      "additionalProperties": false
+    },
+    "migrationDeclineLine": {
+      "description": "A declined change's line: one SQL comment line, -- and a space, then text up to 1024 characters in all, a brace only in a fill {name}, a lower-case letter then up to 31 lower-case letters or digits, and no control character (U+0000 to U+001F, U+007F to U+009F), so no line break, no line or paragraph separator (U+2028, U+2029), no bidi embedding, override or isolate (U+202A to U+202E, U+2066 to U+2069) and no direction mark (U+200E, U+200F, U+061C).",
+      "type": "string",
+      "maxLength": 1024,
+      "pattern": "^-- (?:[^{}\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]|\\{[a-z][a-z0-9]{0,31}\\})+$"
     },
     "ddlReasons": {
       "description": "Every refusal sentence the engine's migration DDL can print, each once, in the row's order; an empty list where it prints none.",

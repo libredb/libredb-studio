@@ -357,6 +357,7 @@ describe("PivotTable", () => {
     const engine = plantedSqlEngine({
       edit: (declared) => {
         (declared as Record<string, unknown>).sqlWriting = null;
+        (declared as Record<string, unknown>).migrationDdl = null;
       },
     }).engine;
     const writing = sqlWritingOf(engine);

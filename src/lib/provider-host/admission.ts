@@ -12,8 +12,9 @@
  * 2. its contract: one of the envelope's form other than `HOST_CONTRACT` is `PROVIDER_CONTRACT_UNSUPPORTED` before the
  *    schema is applied, and the sentence names Studio's contract, never the manifest's;
  * 3. the SDK's validator, the schema then its code rules, the same rules Studio's generator admits its own
- *    declarations by (`PROVIDER_SCHEMA_INVALID`, the first refusal's rule and pointer and the count of the rest, never
- *    a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
+ *    declarations by, and the rules of a whole manifest, a migration DDL function name held to the SDK's vocabulary of
+ *    Studio's shared migration DDL functions among them (clause S-19) (`PROVIDER_SCHEMA_INVALID`, the first refusal's
+ *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
  *    (`./held-names`), and each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
  *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
@@ -63,8 +64,9 @@
  * (C-93). Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
  * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It binds
  * no named function through any of Studio's function tables and reads no table keyed by engine id: a function name is
- * read for its form by the schema only, but a name in `sqlWriting`, which is also read against the SDK's vocabulary of
- * Studio's shared SQL writing functions, and the held names are tables keyed by name that boot hands in.
+ * read for its form by the schema only, but a name in `sqlWriting` or `migrationDdl`, which is also read against the
+ * SDK's vocabulary of Studio's shared SQL writing or migration DDL functions, and the held names are tables keyed by
+ * name that boot hands in.
  *
  * A host defect is thrown, never answered as a refusal: a validator for another contract than `HOST_CONTRACT`, a
  * loader option out of its range (the loader's TypeError), and a filesystem error without an errno code.

@@ -18,6 +18,7 @@
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { AGENT_READING_PANELS } from "../calls/types";
+import { MIGRATION_DECLINE_FILLS, type MigrationDdlSlot, SHARED_MIGRATION_DDL_FUNCTIONS } from "../sql/migration-ddl";
 import {
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
@@ -33,6 +34,7 @@ import {
   type MaintenanceOperation,
   type MaintenanceSpec,
   type MaskingExemption,
+  type MigrationSlot,
   type ProfileComposition,
   type ProviderManifest,
   type SqlDialect,
@@ -169,6 +171,8 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "caution-value-unslotted",
   "caution-sentence-one-unread",
   "caution-sentence-one-unslotted",
+  "migration-decline-fill-unknown",
+  "migration-ddl-without-sql-writing",
 ] as const);
 
 export type SchemaRefusalRule = (typeof SCHEMA_REFUSAL_RULES)[number];
@@ -1511,7 +1515,7 @@ function statementLanguageDataRefusals(engine: EngineDeclaration, at: string): S
   return refusals;
 }
 
-/** A slot of a caution sentence, `{name}`, the only braces the schema admits in one. */
+/** A slot of a caution sentence, `{name}`, the only braces the schema admits in one, and the fill of a declined change. */
 const CAUTION_SLOT = /\{([a-z][a-z0-9]*)\}/g;
 
 /** The names of the slots `sentence` holds, in order, a repeated slot once. */
@@ -1563,10 +1567,72 @@ function cautionRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefus
   return refusals;
 }
 
+/** One function slot of a written migration DDL: its key in the vocabulary, its path under the segment and its value. */
+interface MigrationDdlSlotValue {
+  readonly slot: MigrationDdlSlot;
+  readonly path: string;
+  readonly value: MigrationSlot;
+}
+
 /**
- * The rules of one engine's connection, editor, SQL text, SQL writing facts, maintenance specs, agent readings, agent
- * overlay, statement language data, claims, safeguards, object model and cautions the schema cannot state, at pointers
- * under `at`.
+ * The function slots `engine`'s migration DDL states, in the schema's member order, each a name or a declined change;
+ * none for an engine that states no migration DDL or the refused form. `columnDef` is always a name.
+ */
+function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
+  const ddl = engine.migrationDdl;
+  if (ddl === null || ddl.tableDdl === "refused") return [];
+  const { createTable } = ddl;
+  const createSlots: MigrationDdlSlotValue[] =
+    createTable.kind === "refused"
+      ? [
+          {
+            slot: "createTableRefusal",
+            path: "createTable/createTableRefusal",
+            value: createTable.createTableRefusal,
+          },
+        ]
+      : [
+          { slot: "createTablePrimaryKey", path: "createTable/primaryKey", value: createTable.primaryKey },
+          { slot: "createTableForeignKey", path: "createTable/foreignKey", value: createTable.foreignKey },
+        ];
+  const statementSlots = [
+    "columnDef",
+    "createIndex",
+    "dropIndex",
+    "addForeignKey",
+    "dropForeignKey",
+    "addColumn",
+    "dropColumn",
+    "modifyColumn",
+    "dropTable",
+  ] as const;
+  return [...createSlots, ...statementSlots.map((slot) => ({ slot, path: slot, value: ddl[slot] }))];
+}
+
+/**
+ * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
+ * pointers under `at`: a written form stands only beside an `sqlWriting`, whose identifier quoting quotes every name the
+ * migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
+ */
+function migrationDdlRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (engine.migrationDdl?.tableDdl === "written" && engine.sqlWriting === null) {
+    refusals.push(schemaRefusal("migration-ddl-without-sql-writing", `${at}/migrationDdl`));
+  }
+  for (const { slot, path, value } of migrationDdlSlots(engine)) {
+    if (typeof value === "string" || slot === "columnDef") continue;
+    const fills: readonly string[] = MIGRATION_DECLINE_FILLS[slot];
+    if ([...cautionSlots(value.decline)].some((fill) => !fills.includes(fill))) {
+      refusals.push(schemaRefusal("migration-decline-fill-unknown", `${at}/migrationDdl/${path}`));
+    }
+  }
+  return refusals;
+}
+
+/**
+ * The rules of one engine's connection, editor, SQL text, SQL writing facts, migration DDL, maintenance specs, agent
+ * readings, agent overlay, statement language data, claims, safeguards, object model and cautions the schema cannot
+ * state, at pointers under `at`.
  */
 function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const seedOnlyNames = vocabularies.seedOnly;
@@ -1602,6 +1668,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
   refusals.push(...editorRuleRefusals(engine, at, vocabularies));
   refusals.push(...clausePatternRefusals(engine, at));
   refusals.push(...sqlWritingRuleRefusals(engine, at, vocabularies));
+  refusals.push(...migrationDdlRuleRefusals(engine, at));
   refusals.push(...maintenanceRuleRefusals(engine, at));
   refusals.push(...agentReadingRuleRefusals(engine, at));
   refusals.push(...agentOverlayRuleRefusals(engine, at));
@@ -1676,9 +1743,11 @@ const PROXY_VARIABLES: readonly string[] = Object.freeze(["HTTP_PROXY", "HTTPS_P
  * and an absent offer as not-offered (M-8's amendment), no maintenance spec kind or catalog capture kind word in an
  * engine that states no model, since no model states that kind, and statement sessions of execute, where stated, that
  * list readOnly exactly where execute honours it, so the read-only statement session is one fact stated twice alike,
- * and no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
- * package function runs there (M-32). That last rule is the manifest's and not the engine's: a bundled engine's
- * declaration, read alone by `validateEngine`, names Studio's own completion readers.
+ * no completion reader named by a package's engine (S-9), since a completion reader runs in the browser and no
+ * package function runs there (M-32), and no migration DDL function a package's engine names but one of Studio's shared
+ * functions for its slot (`SHARED_MIGRATION_DDL_FUNCTIONS`, S-19), for the same reason. Those last two rules are the
+ * manifest's and not the engine's: a bundled engine's declaration, read alone by `validateEngine`, names Studio's own
+ * completion readers and migration DDL functions.
  */
 function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
@@ -1728,6 +1797,12 @@ function manifestRuleRefusals(manifest: ProviderManifest, vocabularies: FieldVoc
         if (engine.sqlText.completion[slot] !== null) {
           refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/sqlText/completion/${slot}`));
         }
+      }
+    }
+    for (const { slot, path, value } of migrationDdlSlots(engine)) {
+      const shared: readonly string[] = SHARED_MIGRATION_DDL_FUNCTIONS[slot];
+      if (typeof value === "string" && !shared.includes(value)) {
+        refusals.push(schemaRefusal("value-not-allowed", `/engines/${index}/migrationDdl/${path}`));
       }
     }
   });
@@ -2072,5 +2147,9 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The one-count sentence at ${at} is stated for a caution whose values are not exactly one count, so Studio never shows it.`;
     case "caution-sentence-one-unslotted":
       return `The one-count sentence at ${at} has no slot for its caution's one value.`;
+    case "migration-decline-fill-unknown":
+      return `The declined change at ${at} names a fill Studio does not fill into a line at that slot.`;
+    case "migration-ddl-without-sql-writing":
+      return `The written migration DDL at ${at} stands beside no SQL writing, whose identifier quoting quotes every name the migration writes.`;
   }
 }

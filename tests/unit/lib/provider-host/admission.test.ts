@@ -1245,16 +1245,19 @@ describe("the import and the record", () => {
     expect(objects).toBeGreaterThan(50);
   });
 
-  test("a package naming functions of its own in every slot outside sqlWriting, none of which Studio's tables hold, is admitted", async () => {
+  test("a package naming functions of its own in every slot outside sqlWriting and migrationDdl, none of which Studio's tables hold, is admitted", async () => {
     const own = names();
     const manifest = manifestFor(own.id);
     const engine = manifest.engines[0] as Record<string, Record<string, unknown>>;
     const fresh = (slot: string): string => `acme${slot}${counter}`;
-    // Its SQL writing names Studio's shared functions, the only names a package's engine states there (S-16).
+    // Its SQL writing and its migration DDL name Studio's shared functions, the only names a package's engine states
+    // there (S-16, S-19).
     const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
     expect([writing.escapeLiteral, writing.export?.binaryLiteral]).toEqual(["literalStandard", "binaryStandardHex"]);
-    const ddl = engine.migrationDdl as Record<string, unknown>;
-    for (const slot of ["columnDef", "createIndex", "dropIndex", "addColumn", "dropTable"]) ddl[slot] = fresh(slot);
+    expect([engine.migrationDdl?.columnDef, engine.migrationDdl?.dropTable]).toEqual([
+      "columnDefStandard",
+      "dropTableStandard",
+    ]);
     const generators = engine.sqlGenerators as Record<string, unknown>;
     generators.quote = fresh("quote");
     generators.selectList = fresh("selectList");
@@ -1305,6 +1308,46 @@ describe("the import and the record", () => {
     const shared = names();
     const sharedWritten = write({ name: shared.name, id: shared.id, manifest: manifestFor(shared.id) });
     expect(await outcome(verified(sharedWritten))).toBe("admitted");
+  });
+
+  test("a package naming a migration DDL function outside Studio's shared functions is refused as value-not-allowed at that slot", async () => {
+    type Ddl = Record<string, unknown> & { createTable: Record<string, unknown> };
+    const ddlOf = (manifest: Manifest): Ddl => (manifest.engines[0] as { migrationDdl: Ddl }).migrationDdl;
+    // A slot's own name, the name a legacy declaration gives an engine's own function, is no shared function.
+    const own = names();
+    const ownManifest = manifestFor(own.id);
+    const fresh = `own${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    ddlOf(ownManifest).columnDef = "columnDef";
+    ddlOf(ownManifest).dropTable = fresh;
+    const ownWritten = write({ name: own.name, id: own.id, manifest: ownManifest });
+    // The SDK's manifest validator, which admission runs first, refuses the names; admission answers its refusal.
+    const refusal = refusalOf(await admit(verified(ownWritten)));
+    expect(refusal).toEqual({
+      code: "PROVIDER_SCHEMA_INVALID",
+      rule: "value-not-allowed",
+      name: own.name,
+      version: "1.0.0",
+      pointer: "/engines/0/migrationDdl/columnDef",
+      more: 1,
+      sentence: `PROVIDER_SCHEMA_INVALID: ${own.name} 1.0.0: its manifest is not one the provider contract admits: value-not-allowed at /engines/0/migrationDdl/columnDef, and 1 more`,
+    });
+    expect(JSON.stringify(refusal).includes(fresh)).toBe(false);
+    expect(fs.existsSync(ownWritten.sentinel)).toBe(false);
+
+    // Shared names and declined changes are admitted.
+    const declining = names();
+    const decliningManifest = manifestFor(declining.id);
+    Object.assign(ddlOf(decliningManifest), {
+      createTable: {
+        kind: "written",
+        primaryKey: "createTablePrimaryKeyStandard",
+        foreignKey: "createTableForeignKeyInside",
+      },
+      addForeignKey: { decline: "-- Acme: Cannot add a foreign key on {column}." },
+      modifyColumn: { decline: '-- Acme: Cannot alter column "{name}".' },
+    });
+    const decliningWritten = write({ name: declining.name, id: declining.id, manifest: decliningManifest });
+    expect(await outcome(verified(decliningWritten))).toBe("admitted");
   });
 
   test("a package naming a completion reader is refused as value-not-allowed at that slot", async () => {
