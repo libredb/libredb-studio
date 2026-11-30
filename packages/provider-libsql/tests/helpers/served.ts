@@ -20,6 +20,7 @@ import {
 import { PROVIDER_ERROR_KEY } from "@libredb/provider-sdk/errors";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
+import { LIBSQL_FUNCTIONS } from "../../src/overlay";
 import { libsqlProviderImpl } from "../../src/provider";
 
 export const EDITOR: OpenPolicy = {
@@ -75,9 +76,9 @@ export function openContext(port: number, opening: Opening = {}): OpenContext {
   };
 }
 
-/** The served record over the package's own implementation. */
+/** The served record over the package's own implementation and function table. */
 export function served(): ProviderImpl<ServedHandle> {
-  return serve(defineProvider(manifest, libsqlProviderImpl()));
+  return serve(defineProvider(manifest, libsqlProviderImpl(), LIBSQL_FUNCTIONS));
 }
 
 /** A served session opened on the server at `port` with `opening`. */

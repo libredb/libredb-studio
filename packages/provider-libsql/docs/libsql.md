@@ -108,6 +108,9 @@ A read-only session sent no statement, the one an agent's grounding reads, opens
 Each read-only statement goes alone in one request that closes its stream, under the call's deadline; its answer is refused, never cut, past the row budget, past the byte budget, or past the wire cap the byte budget sets (six bytes on the wire per byte of the answer, and a 1 MiB envelope).
 A write the server refuses for the token is a `query` refusal in the server's words.
 The estimating plan is a statement libSQL composes (`EXPLAIN QUERY PLAN`), so the estimate-plan session mode is refused.
+The agent's catalog reads, its table profile's two shape tests and its statistics reading are the eight functions of the record's function table (`src/overlay.ts`), under the names the manifest's `agent.overlay` states.
+The catalog is read off `sqlite_master` in the one schema `main`, and a selector naming another schema is refused by name, since the server refuses `ATTACH` for every token.
+Row estimates are read from `sqlite_stat1` only where the database already holds it, since the server refuses `ANALYZE` for every token; no column statistics are read.
 
 ## Measurements
 
