@@ -1,13 +1,5 @@
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { classifySelectPrefix } from "./select-prefix";
 import type { ExplainStrategy, ExplainTreeNode } from "./types";
-
-/**
- * This strategy's dialect, resolved once. Reached only through
- * `explainFormat: "trino-json"`, which only the Trino provider declares, so the
- * module's identity IS the dialect - the same shape as a provider passing `this.type`.
- */
-const TRINO_GRAMMAR = resolveSqlGrammar("trino");
 
 /**
  * The prefix, and the decision behind it.
@@ -211,18 +203,18 @@ function compareFragmentIds(left: string, right: string): number {
 
 export const trinoJsonStrategy: ExplainStrategy = {
   format: "trino-json",
-  buildSql(sql) {
+  buildSql(sql, _mode, grammar) {
     // Trino's EXPLAIN describes without running (see EXPLAIN_PREFIX), so classification
     // alone is the whole policy - there is no data-modifying-CTE hazard to screen for
     // the way PostgreSQL has, and not only because nothing executes: Trino's grammar
     // refuses one outright. `WITH t AS (INSERT INTO … ) SELECT 1` is "line 1:12:
     // mismatched input 'INSERT'. Expecting: <query>".
     //
-    // The grammar is still passed, for the honest reading rather than for safety:
-    // block comments are FLAT here and `#` opens nothing, so a dialect-less reader
+    // The handed grammar is still read, for the honest reading rather than for safety:
+    // block comments are FLAT in Trino and `#` opens nothing, so a dialect-less reader
     // would classify `/* a /* b */ SELECT 1` as unexplainable and hide the button on a
     // statement Trino explains fine.
-    if (classifySelectPrefix(sql, TRINO_GRAMMAR) === null) return null;
+    if (classifySelectPrefix(sql, grammar) === null) return null;
     return `${EXPLAIN_PREFIX}${sql}`;
   },
   // The envelope parse leaves the cell as a String whose value is JSON, so the plan

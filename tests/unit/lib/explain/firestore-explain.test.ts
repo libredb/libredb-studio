@@ -6,6 +6,10 @@ import {
   FIRESTORE_EXPLAIN_MARKER,
   firestoreExplainStrategy,
 } from "@/lib/explain/firestore-explain";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 const MODES = ["estimate", "analyze"] as const;
 
@@ -29,16 +33,18 @@ describe("the firestore-explain strategy (Firestore spec 5.7)", () => {
     ['db.collection("users")'],
   ])("marks an explainable statement in both modes: %s", (text) => {
     for (const mode of MODES) {
-      expect(firestoreExplainStrategy.buildSql(text, mode)).toBe(`${FIRESTORE_EXPLAIN_MARKER}${text}`);
-      expect(firestoreExplainStrategy.declineReason?.(text, mode)).toBeNull();
+      expect(firestoreExplainStrategy.buildSql(text, mode, HANDED_GRAMMAR)).toBe(`${FIRESTORE_EXPLAIN_MARKER}${text}`);
+      expect(firestoreExplainStrategy.declineReason?.(text, mode, HANDED_GRAMMAR)).toBeNull();
     }
   });
 
   test("marks text the parser refuses, so the server answers with the parser's sentence and runs nothing", () => {
     for (const text of ['db.collection("users").doc("a").set({ age: 1 })', "SELECT 1"]) {
       for (const mode of MODES) {
-        expect(firestoreExplainStrategy.buildSql(text, mode)).toBe(`${FIRESTORE_EXPLAIN_MARKER}${text}`);
-        expect(firestoreExplainStrategy.declineReason?.(text, mode)).toBeNull();
+        expect(firestoreExplainStrategy.buildSql(text, mode, HANDED_GRAMMAR)).toBe(
+          `${FIRESTORE_EXPLAIN_MARKER}${text}`,
+        );
+        expect(firestoreExplainStrategy.declineReason?.(text, mode, HANDED_GRAMMAR)).toBeNull();
       }
     }
   });
@@ -54,8 +60,8 @@ describe("the firestore-explain strategy (Firestore spec 5.7)", () => {
     ['db.collection("users").count().explain({ analyze: true })', FIRESTORE_EXPLAIN_DECLINES.alreadyExplained],
   ])("declines %s with its own sentence", (text, sentence) => {
     for (const mode of MODES) {
-      expect(firestoreExplainStrategy.buildSql(text, mode)).toBeNull();
-      expect(firestoreExplainStrategy.declineReason?.(text, mode)).toBe(sentence);
+      expect(firestoreExplainStrategy.buildSql(text, mode, HANDED_GRAMMAR)).toBeNull();
+      expect(firestoreExplainStrategy.declineReason?.(text, mode, HANDED_GRAMMAR)).toBe(sentence);
     }
   });
 
@@ -68,8 +74,12 @@ describe("the firestore-explain strategy (Firestore spec 5.7)", () => {
       throw new TypeError("not a refusal");
     });
     try {
-      expect(() => firestoreExplainStrategy.buildSql("db.listCollections()", "estimate")).toThrow(TypeError);
-      expect(() => firestoreExplainStrategy.declineReason?.("db.listCollections()", "estimate")).toThrow(TypeError);
+      expect(() => firestoreExplainStrategy.buildSql("db.listCollections()", "estimate", HANDED_GRAMMAR)).toThrow(
+        TypeError,
+      );
+      expect(() =>
+        firestoreExplainStrategy.declineReason?.("db.listCollections()", "estimate", HANDED_GRAMMAR),
+      ).toThrow(TypeError);
     } finally {
       spy.mockRestore();
     }

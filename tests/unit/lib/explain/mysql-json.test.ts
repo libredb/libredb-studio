@@ -1,6 +1,10 @@
 import { describe, test, expect } from "bun:test";
 import { mysqlJsonStrategy } from "@/lib/explain/mysql-json";
 import type { ExplainTreeNode } from "@/lib/explain/types";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to a strategy that reads none: the SDK's default, the reading such a strategy keeps. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 describe("mysqlJsonStrategy", () => {
   test("format id", () => {
@@ -8,12 +12,16 @@ describe("mysqlJsonStrategy", () => {
   });
 
   test("buildSql wraps SELECT with FORMAT=JSON explain in both modes", () => {
-    expect(mysqlJsonStrategy.buildSql("SELECT * FROM t", "analyze")).toBe("EXPLAIN FORMAT=JSON SELECT * FROM t");
-    expect(mysqlJsonStrategy.buildSql("SELECT * FROM t", "estimate")).toBe("EXPLAIN FORMAT=JSON SELECT * FROM t");
+    expect(mysqlJsonStrategy.buildSql("SELECT * FROM t", "analyze", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN FORMAT=JSON SELECT * FROM t",
+    );
+    expect(mysqlJsonStrategy.buildSql("SELECT * FROM t", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN FORMAT=JSON SELECT * FROM t",
+    );
   });
 
   test("buildSql returns null for non-SELECT", () => {
-    expect(mysqlJsonStrategy.buildSql("SHOW TABLES", "analyze")).toBeNull();
+    expect(mysqlJsonStrategy.buildSql("SHOW TABLES", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 
   test("extractPlan keeps the rows: the plan is read from them when drawn", () => {
@@ -26,16 +34,18 @@ describe("mysqlJsonStrategy", () => {
   // so a CTE is safe to explain here - no write can hide inside one.
   test("buildSql explains a CTE and a commented SELECT", () => {
     const cte = "WITH t AS (SELECT 1 AS x) SELECT * FROM t";
-    expect(mysqlJsonStrategy.buildSql(cte, "analyze")).toBe(`EXPLAIN FORMAT=JSON ${cte}`);
-    expect(mysqlJsonStrategy.buildSql("-- note\nSELECT 1", "estimate")).toBe("EXPLAIN FORMAT=JSON -- note\nSELECT 1");
-    expect(mysqlJsonStrategy.buildSql("/* note */ SELECT 1", "estimate")).toBe(
+    expect(mysqlJsonStrategy.buildSql(cte, "analyze", HANDED_GRAMMAR)).toBe(`EXPLAIN FORMAT=JSON ${cte}`);
+    expect(mysqlJsonStrategy.buildSql("-- note\nSELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
+      "EXPLAIN FORMAT=JSON -- note\nSELECT 1",
+    );
+    expect(mysqlJsonStrategy.buildSql("/* note */ SELECT 1", "estimate", HANDED_GRAMMAR)).toBe(
       "EXPLAIN FORMAT=JSON /* note */ SELECT 1",
     );
   });
 
   test("buildSql still declines a comment with no statement behind it", () => {
-    expect(mysqlJsonStrategy.buildSql("-- only a comment", "analyze")).toBeNull();
-    expect(mysqlJsonStrategy.buildSql("/* only a comment */", "analyze")).toBeNull();
+    expect(mysqlJsonStrategy.buildSql("-- only a comment", "analyze", HANDED_GRAMMAR)).toBeNull();
+    expect(mysqlJsonStrategy.buildSql("/* only a comment */", "analyze", HANDED_GRAMMAR)).toBeNull();
   });
 });
 

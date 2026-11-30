@@ -613,9 +613,15 @@ export function useQueryExecution({
         isExplain &&
         explainSupported &&
         oneStatement &&
-        (explainStrategy?.buildSql(queryToExecute, "analyze") ?? null) !== null;
+        sqlText !== null &&
+        (explainStrategy?.buildSql(queryToExecute, "analyze", sqlText.grammar) ?? null) !== null;
       if (isExplain && !explainAccepted) {
-        const strategyReason = explainStrategy?.declineReason?.(queryToExecute, "analyze") ?? null;
+        // The strategy reads the statement under the grammar the entry composes, the one the server's record holds; a
+        // text read with no grammar has no reason of the strategy's.
+        const strategyReason =
+          sqlText === null
+            ? null
+            : (explainStrategy?.declineReason?.(queryToExecute, "analyze", sqlText.grammar) ?? null);
         toast({
           ...explainRefusal(metadata, Boolean(explainStrategy), oneStatement, strategyReason),
           variant: "destructive",
@@ -658,9 +664,10 @@ export function useQueryExecution({
         !isExplain &&
         !isLoadMore &&
         oneStatement &&
+        sqlText !== null &&
         explainStrategy !== null &&
         explainStrategy.backgroundPlan !== false &&
-        explainStrategy.buildSql(queryToExecute, "estimate") !== null;
+        explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
       const run = { controller: abortController, queryId, planQueryId, serverCancellable: false };
       runsRef.current.set(targetTabId, run);

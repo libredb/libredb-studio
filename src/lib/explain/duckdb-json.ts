@@ -1,13 +1,5 @@
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import { classifySelectPrefix } from "./select-prefix";
 import type { ExplainStrategy, ExplainTreeNode } from "./types";
-
-/**
- * This strategy's dialect, resolved once. Reached only through
- * `explainFormat: "duckdb-json"`, which only the DuckDB provider declares, so the
- * module's identity IS the dialect - the same shape as a provider passing `this.type`.
- */
-const DUCKDB_GRAMMAR = resolveSqlGrammar("duckdb");
 
 /**
  * The prefix, and the decision behind it.
@@ -209,18 +201,18 @@ function toTreeNode(node: DuckDBPlanNode, depth: number): ExplainTreeNode {
 
 export const duckdbJsonStrategy: ExplainStrategy = {
   format: "duckdb-json",
-  buildSql(sql) {
+  buildSql(sql, _mode, grammar) {
     // DuckDB's planning EXPLAIN describes without running (see EXPLAIN_PREFIX), so
     // classification alone is the whole policy - there is no data-modifying-CTE hazard
     // to screen for the way PostgreSQL has, because nothing executes.
     //
-    // The grammar is still passed, for the honest reading rather than for safety.
+    // The handed grammar is still read, for the honest reading rather than for safety.
     // Measured on 1.5.5: block comments NEST (`/* a /* b */ still */` is all comment)
     // and `#` opens nothing (`SELECT 1 # note` is a Parser Error), and both differ from
     // the dialect-less default - so a reader given no dialect classifies
     // `/* a /* b */ SELECT 1 */ DELETE FROM t` as a SELECT, which is a dishonest
     // classification even where nothing runs.
-    if (classifySelectPrefix(sql, DUCKDB_GRAMMAR) === null) return null;
+    if (classifySelectPrefix(sql, grammar) === null) return null;
     return `${EXPLAIN_PREFIX}${sql}`;
   },
   // The envelope parse leaves the cell as a String whose value is JSON, so the plan

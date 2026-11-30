@@ -1,3 +1,4 @@
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { NextRequest, NextResponse } from "next/server";
 import { INVALID_REQUEST_BODY, readJsonObject } from "@/lib/api/json-object-body";
 import { readProviderDeclarations } from "@/lib/db";
@@ -70,6 +71,19 @@ function readExplainRequest(value: unknown): ExplainRequestResult {
   if (mode !== "estimate" && mode !== "analyze") return { valid: false, message: EXPLAIN_REQUEST_MESSAGE };
 
   return { valid: true, explain: { mode } };
+}
+
+/**
+ * The statement grammar a plan of `engine`'s statement is read under: its record's, the one its count and its strategy
+ * read. A record that offers a plan holds one (a legacy engine's grammar row is never null), so none is a host defect.
+ *
+ * @throws {Error} Naming the engine, for a record that offers a plan and holds no statement grammar.
+ */
+function planGrammar(engine: EngineRecord): SqlGrammar {
+  if (engine.statementGrammar === null) {
+    throw new Error(`The engine record ${engine.id} offers a plan and holds no statement grammar`);
+  }
+  return engine.statementGrammar;
 }
 
 export async function POST(req: NextRequest) {
@@ -333,7 +347,7 @@ export async function POST(req: NextRequest) {
       if (!strategy) {
         return NextResponse.json({ error: "This server does not support EXPLAIN" }, { status: 400 });
       }
-      const built = strategy.buildSql(sql, explain.explain.mode);
+      const built = strategy.buildSql(sql, explain.explain.mode, planGrammar(engine));
       if (built === null) {
         return NextResponse.json({ error: "Only SELECT statements can be explained" }, { status: 400 });
       }

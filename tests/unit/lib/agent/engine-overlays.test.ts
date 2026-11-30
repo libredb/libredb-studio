@@ -60,6 +60,10 @@ import {
   DECLARED_AGENT_LANGUAGES,
   languageClientPack,
 } from "../../../helpers/bundled-agent-registry";
+import { DEFAULT_SQL_GRAMMAR } from "@libredb/provider-sdk/sql";
+
+/** The grammar handed to every format's strategy here: the statements these cases explain read the same under any grammar. */
+const HANDED_GRAMMAR = DEFAULT_SQL_GRAMMAR;
 
 const statementLanguage = legacyStatementLanguageTable();
 
@@ -674,7 +678,7 @@ describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
         executionContextFor("agent-read-only", { allowExternalFileAccess: true }),
       );
       const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
-      const built = strategy === null ? null : strategy.buildSql("SELECT 1", "estimate");
+      const built = strategy === null ? null : strategy.buildSql("SELECT 1", "estimate", HANDED_GRAMMAR);
       expect(composeEstimatingExplain(type, "SELECT 1").sql === built).toBe(
         censusDialect(type).planEstimateIsEditorStrategy,
       );
