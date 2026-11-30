@@ -109,21 +109,25 @@ const AGENT_ARTIFACT_TTL_MS =
  */
 export const AGENT_MAX_ARTIFACTS = 180;
 
-/**
- * The process-wide pair. Lazily built so that merely importing this module — which
- * a route does at build time — allocates nothing while the runtime is off.
- */
-let processResources: { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> } | null = null;
+const RESOURCES_KEY = Symbol.for("libredb-studio.agent-process-resources");
 
-function runResources(): { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> } {
-  processResources ??= {
+type ProcessResources = { tracker: ExecutionBudgetTracker; artifacts: ExecutionArtifactStore<QueryResult> };
+type ProcessResourcesHolder = { [RESOURCES_KEY]?: ProcessResources };
+
+/**
+ * Separate Next.js route bundles can each instantiate this module. Keep one
+ * pair per process, still allocated only when a route first needs it.
+ */
+function runResources(): ProcessResources {
+  const holder = globalThis as ProcessResourcesHolder;
+  holder[RESOURCES_KEY] ??= {
     tracker: new ExecutionBudgetTracker(),
     artifacts: new ExecutionArtifactStore<QueryResult>({
       ttlMs: AGENT_ARTIFACT_TTL_MS,
       maxArtifacts: AGENT_MAX_ARTIFACTS,
     }),
   };
-  return processResources;
+  return holder[RESOURCES_KEY];
 }
 
 /**
