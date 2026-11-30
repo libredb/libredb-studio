@@ -90,7 +90,7 @@ import {
  * readings agent mode's `inspect_operations` offers, never this acquisition. On a provider package's engine, whose
  * record offers none, it reads the record's read-only metadata session instead (`metadataTargetWithinCall`, clause
  * C-66), opened through the package's own `open` under the read-only policy that sends no statement, so the package may
- * answer it less than it answers the editor, and refused by name for a connection that configures an agent credential;
+ * answer it less than it answers the editor, signed in as the seed's agent credential where the seed sets one (C-109);
  * a database named on the call is refused before that open (`packageDatabaseChoice`), since a package's record offers
  * no catalog session. A failure the package's open raised, and one a tree read of the package's session raised
  * (`recordingRaised`, `raisedByTreeRead`), is answered by the record (`packageFailureAnswer`, clause C-112), logged
