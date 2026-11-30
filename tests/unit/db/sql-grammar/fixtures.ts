@@ -6,6 +6,7 @@
  */
 import type * as Monaco from "monaco-editor";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
+import { sqlGrammarFor } from "@/lib/db/sql-grammar";
 import { registerSQLCompletionProvider, type SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import { maskCredentials, redactStatement } from "@/lib/query-events/redact";
 import { readsSqlText, resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -196,12 +197,12 @@ export function renderGolden(key: string | undefined): string {
   }
   for (const s of UPDATE_TARGET_STATEMENTS) {
     lines.push(
-      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, type))}`,
+      `resolveUpdateTarget(${stringify(s)}, ${stringify(type)}) => ${stringify(resolveUpdateTarget(s, sqlGrammarFor(type)))}`,
     );
   }
   const plain = "SELECT id, note FROM products";
   lines.push(
-    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", type))}`,
+    `selectsPlainColumn(${stringify(plain)}, "note", ${stringify(type)}) => ${stringify(selectsPlainColumn(plain, "note", sqlGrammarFor(type)))}`,
   );
   for (const s of REDACTION_STATEMENTS) {
     const engine = type as DatabaseType;

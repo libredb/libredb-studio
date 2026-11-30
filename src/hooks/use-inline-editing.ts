@@ -14,6 +14,9 @@ import { asBytes } from "@/lib/export/binary";
 import { sqlWritingFor } from "@/lib/db/sql-writing";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { useEngineCatalog } from "@/hooks/use-client-catalog";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 
 interface UseInlineEditingParams {
   activeConnection: DatabaseConnection | null;
@@ -555,6 +558,9 @@ export function useInlineEditing({
   const [editingEnabled, setEditingEnabled] = useState(false);
   const [pendingChanges, setPendingChanges] = useState<CellChange[]>([]);
   const { toast } = useToast();
+  // The active connection's engine as the page's catalog serves it, whose SQL text the edited result's statement is read
+  // under.
+  const engineCatalog = useEngineCatalog();
 
   const handleCellChange = useCallback((change: CellChange) => {
     setPendingChanges((prev) => {
@@ -652,8 +658,9 @@ export function useInlineEditing({
     // have no single base table — joins, subqueries, CTEs, set operations. Refusing is
     // the honest answer there: the user edits the SQL by hand, which is what the old code
     // asked for only when its guess failed to parse. It reads the statement under the
-    // connection's own dialect, and hands back the table reference exactly as the query
-    // spells it, so a name the engine only accepts quoted stays quoted and a bare one is
+    // grammar row the connection's engine's catalog entry composes (`sqlTextOf`), refuses
+    // by name where the entry serves none, and hands back the table reference exactly as
+    // the query spells it, so a name the engine only accepts quoted stays quoted and a bare one is
     // validated as an identifier rather than quoted — quoting a hand-typed lowercase name
     // would break Oracle, where the real table is upper-cased.
     // `resultQuery` and not `query`: the buffer is rewritten on every keystroke and a run
@@ -665,7 +672,8 @@ export function useInlineEditing({
     // `result` writes `resultQuery` beside it, and a tab restored from storage comes back
     // with `result: null`, which returns above — so there is no state in which rows are on
     // screen and this falls through to the buffer.
-    const target = resolveUpdateTarget(currentTab.resultQuery ?? currentTab.query, activeConnection.type);
+    const sqlText = sqlTextOf(servedEngine(engineCatalog, activeConnection.type));
+    const target = resolveUpdateTarget(currentTab.resultQuery ?? currentTab.query, sqlText);
     if (target.kind === "refused") {
       toast({
         title: "Cannot Apply Changes",
@@ -752,7 +760,7 @@ export function useInlineEditing({
     // one is even being asked about the right thing: a key that is an expression or a
     // rename sends the check to a real column the grid never showed, and every answer it
     // gives is about rows nobody is looking at.
-    if (!selectsPlainColumn(currentTab.resultQuery ?? currentTab.query, pkColumn, activeConnection.type)) {
+    if (!selectsPlainColumn(currentTab.resultQuery ?? currentTab.query, pkColumn, sqlText)) {
       toast({
         title: "Cannot Apply Changes",
         description: `${pkColumn} is not read straight from the table here, so it cannot identify a row to write to. Edit the SQL manually.`,

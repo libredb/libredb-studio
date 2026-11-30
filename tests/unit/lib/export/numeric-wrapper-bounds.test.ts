@@ -70,7 +70,7 @@ function childPlanting(label: string, source: string): BoundedChild {
         rows: [{ x: "-Infinity" }],
         fields: ["x"],
         tabName: "t",
-        engine: { id: "clickhouse", client: { sqlWriting: deps.BUNDLED_SQL_WRITING.clickhouse } },
+        engine: { id: "clickhouse", client: { sqlWriting: deps.BUNDLED_SQL_WRITING.clickhouse }, sqlText: null },
         columnTypes: { x: "Float64" },
       }).content,
     heapLimitMiB: 256,
