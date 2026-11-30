@@ -11,7 +11,9 @@ import type { DatabaseType } from "@/lib/types";
  * `src/lib/db/sql-writing/index.ts` is the total record of the rows composed from those
  * declarations, so a new provider cannot be added without TypeScript demanding an answer,
  * because the silent wrong answer is exactly the defect this file exists to close (issue
- * #290). The functions below are the stable surface every caller reads.
+ * #290). The functions below are the surface the by-type callers read; a browser writer reads
+ * an engine's row from its catalog entry instead (`sqlWritingOf`), and a packaged id is
+ * refused here by name.
  */
 
 /**

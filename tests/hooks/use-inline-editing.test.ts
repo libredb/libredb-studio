@@ -5,7 +5,7 @@ import "../helpers/mock-navigation";
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
 import { act } from "@testing-library/react";
 import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
-import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 
 import { useInlineEditing } from "@/hooks/use-inline-editing";
@@ -691,6 +691,106 @@ describe("useInlineEditing", () => {
     expect(mockExecuteQuery).not.toHaveBeenCalled();
     expect(fetched).not.toHaveBeenCalled();
     expect(result.current.pendingChanges).toHaveLength(1);
+  });
+
+  describe("a package SQL engine's edit", () => {
+    /** The planted engine's SQL writing with its key rule, and `placeholder` as given. */
+    const declaring = (placeholder: string | null) => (engine: Record<string, Record<string, unknown>>) => {
+      withPlantedSqlWriting(engine as Parameters<typeof withPlantedSqlWriting>[0]);
+      const writing = engine.sqlWriting as Record<string, Record<string, unknown>>;
+      (writing as Record<string, unknown>).placeholder = placeholder;
+      writing.inlineEdit.float64TypeNames = "all";
+    };
+    /** The bodies the key check sent. */
+    const checks = () =>
+      (globalThis.fetch as unknown as ReturnType<typeof mock>).mock.calls.map(
+        (call) => JSON.parse(String((call[1] as RequestInit | undefined)?.body ?? "{}")) as Record<string, unknown>,
+      );
+
+    test("a package SQL engine's edit is written under its declared SQL writing: names, bound values and the key check", async () => {
+      const { catalog, engine } = plantedSqlEngine({ edit: declaring("placeholderQuestion") });
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab({ result: makeResult({ columnTypes: { id: "INTEGER", name: "TEXT" } }) }),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange({ newValue: "it's" }));
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", [1]],
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1]],
+      ]);
+    });
+
+    test("a package SQL engine that declares no placeholder and every key float64 writes its values as its declared literals", async () => {
+      const { catalog, engine } = plantedSqlEngine({ edit: declaring(null) });
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab({
+              result: makeResult({
+                rows: [{ id: 1.5, name: "Alice", email: "alice@test.com" }],
+                columnTypes: { id: "REAL", name: "TEXT" },
+              }),
+            }),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange({ newValue: "it's" }));
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (1.5) GROUP BY `id`", undefined],
+      ]);
+      expect(updateCalls().map((call) => call[0])).toEqual(["UPDATE users SET `name` = N'it''s' WHERE `id` = 1.5"]);
+    });
+
+    test("an engine whose entry states no SQL writing is refused the apply by name", async () => {
+      const { catalog, engine } = plantedSqlEngine({
+        edit: (declared) => {
+          (declared as Record<string, unknown>).sqlWriting = null;
+        },
+      });
+      const { result } = renderHook(
+        () =>
+          useInlineEditing({
+            activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+            currentTab: makeTab(),
+            executeQuery: mockExecuteQuery as (sql: string) => void,
+          }),
+        { catalog },
+      );
+      act(() => {
+        result.current.handleCellChange(makeChange());
+      });
+      await act(async () => {
+        await result.current.handleApplyChanges();
+      });
+
+      expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+        description:
+          "Studio writes no UPDATE for this engine: its provider states no SQL writing. Edit the SQL manually.",
+      });
+      expect(checks()).toEqual([]);
+      expect(mockExecuteQuery).not.toHaveBeenCalled();
+    });
   });
 
   test("accepts a schema-qualified table name", async () => {

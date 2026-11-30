@@ -12,6 +12,13 @@
  * `ResultsGrid` wrapper (src/components/ResultsGrid.tsx, the library's next major), and the legacy records' composer
  * and bridge, which read Studio's own table for its own engines.
  *
+ * Every browser writer of a literal, a name or a bind reads the engine's SQL writing from its catalog entry
+ * (`sqlWritingOf` in src/lib/db/sql-writing), so a package engine's import, pivot statement, test data and inline edit
+ * are written under its declared SQL writing. The by-type SQL writing accessors (src/lib/sql/values.ts,
+ * `quoteIdentifier` of src/lib/sql/identifier.ts) keep their legacy callers: the providers, the agent's table profile
+ * and composed SQL primitives (LP-07), and the schema diff's migration generator, which imports the by-type quoting
+ * under an alias (LP-10).
+ *
  * Each module is read as source: its value imports by Bun's transpiler, so a type-only import, which loads nothing, is
  * passed over (tests/helpers/value-import-closure.ts), and its import declarations by the TypeScript parser, by the
  * imported name, so an alias cannot hide one.
@@ -73,6 +80,35 @@ function byTypeGrammarReads(module: string): string[] {
   ];
 }
 
+/** The by-type SQL writing accessors. */
+const BY_TYPE_VALUES = "src/lib/sql/values.ts";
+const BY_TYPE_IDENTIFIER = "@/lib/sql/identifier";
+
+/** The names that look an SQL writing row up by type in Studio's SQL writing table. */
+const BY_TYPE_WRITING_NAMES = ["sqlWritingFor", "SQL_WRITING"];
+
+/** The browser's writers of a literal, a name or a bind. */
+const SQL_WRITERS = [
+  "src/components/DataImportModal.tsx",
+  "src/components/PivotTable.tsx",
+  "src/components/TestDataGenerator.tsx",
+  "src/hooks/use-inline-editing.ts",
+];
+
+/** What of a by-type SQL writing lookup `module` reaches: the values module by value, and each lookup it imports. */
+function byTypeWritingReads(module: string): string[] {
+  return [
+    ...valueImportsOf(module).filter((imported) => imported === BY_TYPE_VALUES),
+    ...importedNames(module).filter((name) => {
+      const [specifier, imported] = name.split(" :: ");
+      return (
+        BY_TYPE_WRITING_NAMES.includes(imported ?? "") ||
+        (specifier === BY_TYPE_IDENTIFIER && imported === "quoteIdentifier")
+      );
+    }),
+  ];
+}
+
 describe("the browser's readers of statement text", () => {
   test("the browser's statement text readers read a grammar only from the engine's catalog entry", () => {
     for (const reader of STATEMENT_TEXT_READERS) {
@@ -80,6 +116,16 @@ describe("the browser's readers of statement text", () => {
     }
     // Control: the published by-type grid wrapper reads its grammar by type, and the reading finds it.
     expect(byTypeGrammarReads("src/components/ResultsGrid.tsx")).toEqual([BY_TYPE_GRAMMAR]);
+  });
+
+  test("the browser's SQL writers read an engine's SQL writing only from its catalog entry", () => {
+    for (const writer of SQL_WRITERS) {
+      expect([writer, byTypeWritingReads(writer)]).toEqual([writer, []]);
+    }
+    // Control: the migration generator imports the by-type quoting under an alias, and the reading finds it (LP-10).
+    expect(byTypeWritingReads("src/lib/schema-diff/migration-generator.ts")).toEqual([
+      "@/lib/sql/identifier :: quoteIdentifier",
+    ]);
   });
 
   test("statement analysis loads no capability ladder", () => {

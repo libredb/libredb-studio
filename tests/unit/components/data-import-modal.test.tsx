@@ -1,6 +1,7 @@
 import { describe, test, expect } from "bun:test";
 import { parseCSV, parseJSON, inferSqlType, escapeSQL, generateImportSQL } from "@/components/DataImportModal";
 import type { ImportTarget, ParsedData } from "@/components/DataImportModal";
+import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
 
 // =============================================================================
 // parseCSV
@@ -219,31 +220,31 @@ describe("inferSqlType", () => {
 
 describe("escapeSQL", () => {
   test("returns NULL for empty string", () => {
-    expect(escapeSQL("")).toBe("NULL");
+    expect(escapeSQL("", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "null"', () => {
-    expect(escapeSQL("null")).toBe("NULL");
+    expect(escapeSQL("null", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test('returns NULL for "NULL"', () => {
-    expect(escapeSQL("NULL")).toBe("NULL");
+    expect(escapeSQL("NULL", NO_CONNECTION_SQL_WRITING)).toBe("NULL");
   });
 
   test("wraps regular string in single quotes", () => {
-    expect(escapeSQL("hello")).toBe("'hello'");
+    expect(escapeSQL("hello", NO_CONNECTION_SQL_WRITING)).toBe("'hello'");
   });
 
   test("escapes single quotes by doubling them", () => {
-    expect(escapeSQL("O'Brien")).toBe("'O''Brien'");
+    expect(escapeSQL("O'Brien", NO_CONNECTION_SQL_WRITING)).toBe("'O''Brien'");
   });
 
   test("escapes multiple single quotes", () => {
-    expect(escapeSQL("it's a 'test'")).toBe("'it''s a ''test'''");
+    expect(escapeSQL("it's a 'test'", NO_CONNECTION_SQL_WRITING)).toBe("'it''s a ''test'''");
   });
 
   test("handles strings with special characters", () => {
-    expect(escapeSQL("hello\nworld")).toBe("'hello\nworld'");
+    expect(escapeSQL("hello\nworld", NO_CONNECTION_SQL_WRITING)).toBe("'hello\nworld'");
   });
 });
 

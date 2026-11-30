@@ -5,13 +5,12 @@ import type { DatabaseConnection, QueryResult, QueryTab } from "@/lib/types";
 import type { CellChange } from "@/components/ResultsGrid";
 import { useToast } from "@/hooks/use-toast";
 import { useStableCallback } from "@/hooks/use-stable-callback";
-import { quoteIdentifier } from "@/lib/sql/identifier";
 import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
-import { positionalPlaceholder, quoteLiteral } from "@/lib/sql/values";
 import { appFetch } from "@/lib/config/base-path";
 import { buildConnectionPayload } from "@/hooks/use-connection-payload";
 import { asBytes } from "@/lib/export/binary";
-import { sqlWritingFor } from "@/lib/db/sql-writing";
+import { sqlWritingOf } from "@/lib/db/sql-writing";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { firstWord, unwrappedType } from "@/lib/db/sql-writing/shared";
 import { generatedFieldNames } from "@/components/results-grid/utils";
 import { servedEngine } from "@/lib/catalog/client-catalog";
@@ -75,14 +74,15 @@ type KeyColumnKind = "date-time" | "float64" | "decimal" | "declared" | "undecla
 /**
  * Reads one declared type down to its first word, and that word down to a kind.
  *
- * The DIALECT is read alongside the word, because one word is two widths across engines:
+ * The ENGINE is read alongside the word, because one word is two widths across engines:
  * `REAL` is 64 bits on SQLite and 32 on PostgreSQL, and the same declaration therefore
- * settles the question on one and settles nothing on the other. The engine's own SQL writing
- * module answers which words mean what (`inlineEdit`), with the measurements behind each.
+ * settles the question on one and settles nothing on the other. The engine's SQL writing,
+ * the row its catalog entry composes, answers which words mean what (`inlineEdit`), with the
+ * measurements behind each.
  */
-function keyColumnKind(declaredType: string | undefined, dialect: DatabaseConnection["type"]): KeyColumnKind {
+function keyColumnKind(declaredType: string | undefined, writing: SqlWritingSpec): KeyColumnKind {
   if (declaredType === undefined) return "undeclared";
-  const { instantTypeNames, float64TypeNames, exactDecimalTypeNames } = sqlWritingFor(dialect).inlineEdit;
+  const { instantTypeNames, float64TypeNames, exactDecimalTypeNames } = writing.inlineEdit;
   const name = unwrappedType(declaredType);
   const first = firstWord(name);
   if (instantTypeNames.has(first)) return "date-time";
@@ -396,6 +396,8 @@ const uncarriableReason = (keyColumn: string, found: { readonly count: number; r
  */
 async function keyAddressesOneRow(
   connection: DatabaseConnection,
+  /** The engine's SQL writing, the row its catalog entry composes, which spells the check's names and values. */
+  writing: SqlWritingSpec,
   table: string,
   keyColumn: string,
   keys: readonly unknown[],
@@ -405,9 +407,9 @@ async function keyAddressesOneRow(
   /** The database the edited rows were read from, on a server-level connection (#1530). */
   catalog?: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  // The connection is already in hand — the same object `dialect` is read from below —
-  // so the width a declared float means is read from the engine that declared it.
-  const column = keyColumnKind(declaredKeyType, connection.type);
+  // The engine's SQL writing is in hand, the same row the check below is spelled by, so the
+  // width a declared float means is read from the engine that declared it.
+  const column = keyColumnKind(declaredKeyType, writing);
   // A key with no value cannot be addressed by `=` at all, and `String(null)` would send
   // the text "null" — which an integer column rejects, so the whole apply would fail on a
   // driver error rather than on the reason.
@@ -442,22 +444,21 @@ async function keyAddressesOneRow(
   const inexact = uncarriableKeys(keys, true, column);
   if (inexact !== null) return { ok: false, reason: uncarriableReason(keyColumn, inexact) };
 
-  const dialect = connection.type;
   const params: unknown[] = [];
   const placeholders = distinct.map((key) => {
-    const placeholder = positionalPlaceholder(dialect, params.length + 1);
+    const placeholder = writing.placeholder?.(params.length + 1) ?? null;
     if (placeholder !== null) {
       params.push(typeof key === "number" ? key : String(key));
       return placeholder;
     }
-    return typeof key === "number" ? String(key) : quoteLiteral(String(key), dialect);
+    return typeof key === "number" ? String(key) : writing.escapeLiteral(String(key));
   });
-  const key = quoteIdentifier(keyColumn, dialect);
+  const key = writing.quoteIdentifier(keyColumn);
   // The count gets a name of its own, quoted so its case survives an engine that folds an
   // unquoted one (Oracle and Db2 upper-case it), and is read back by that name below. The key
   // is `id` or ends in `_id` (`handleApplyChanges` picks no other), so it is never this name.
   const countName = "key_rows";
-  const count = quoteIdentifier(countName, dialect);
+  const count = writing.quoteIdentifier(countName);
   const sql = `SELECT ${key}, COUNT(*) AS ${count} FROM ${table} WHERE ${key} IN (${placeholders.join(", ")}) GROUP BY ${key}`;
 
   let data: { rows?: Record<string, unknown>[]; error?: string };
@@ -672,7 +673,20 @@ export function useInlineEditing({
     // `result` writes `resultQuery` beside it, and a tab restored from storage comes back
     // with `result: null`, which returns above — so there is no state in which rows are on
     // screen and this falls through to the buffer.
-    const sqlText = sqlTextOf(servedEngine(engineCatalog, activeConnection.type));
+    const engine = servedEngine(engineCatalog, activeConnection.type);
+    // Every name, value and bind of the statements below is written under the engine's SQL writing from its catalog
+    // entry; an entry that states none gets no statement at all.
+    const writing = sqlWritingOf(engine);
+    if (writing === null) {
+      toast({
+        title: "Cannot Apply Changes",
+        description:
+          "Studio writes no UPDATE for this engine: its provider states no SQL writing. Edit the SQL manually.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const sqlText = sqlTextOf(engine);
     const target = resolveUpdateTarget(currentTab.resultQuery ?? currentTab.query, sqlText);
     if (target.kind === "refused") {
       toast({
@@ -684,8 +698,7 @@ export function useInlineEditing({
     }
     const tableName = target.table;
 
-    const dialect = activeConnection.type;
-    const quote = (identifier: string) => quoteIdentifier(identifier, dialect);
+    const quote = (identifier: string) => writing.quoteIdentifier(identifier);
 
     // Every key has to survive being read as text before anything is built from it. A value
     // with a null prototype has no `toString`, and `String()` throws on it - which happened
@@ -722,12 +735,12 @@ export function useInlineEditing({
       // that would otherwise show the user that statement (#290). Where the dialect
       // has no positional bind form, a dialect-aware quoted literal is the fallback.
       const emit = (value: string | number): string => {
-        const placeholder = positionalPlaceholder(dialect, params.length + 1);
+        const placeholder = writing.placeholder?.(params.length + 1) ?? null;
         if (placeholder !== null) {
           params.push(value);
           return placeholder;
         }
-        return typeof value === "number" ? String(value) : quoteLiteral(value, dialect);
+        return typeof value === "number" ? String(value) : writing.escapeLiteral(value);
       };
       const setClauses = changes.map((c) => {
         const isNull = c.newValue === "" || c.newValue.toUpperCase() === "NULL";
@@ -737,8 +750,7 @@ export function useInlineEditing({
         // NULL stays a keyword: it is not a value, so it takes no parameter.
         const value = isNull
           ? "NULL"
-          : (sqlWritingFor(dialect).inlineEdit.boundEdit?.(c.newValue, declaredTypeOf(result, c.columnId), emit) ??
-            emit(c.newValue));
+          : (writing.inlineEdit.boundEdit?.(c.newValue, declaredTypeOf(result, c.columnId), emit) ?? emit(c.newValue));
         return `${quote(c.columnId)} = ${value}`;
       });
       // The key keeps the number/text split it always had — a number goes to the
@@ -775,6 +787,7 @@ export function useInlineEditing({
     // rewrote fifteen rows, reported as one statement accepted.
     const uniqueness = await keyAddressesOneRow(
       activeConnection,
+      writing,
       tableName,
       pkColumn,
       // The RAW cell values. Converting here would turn a missing key into the text

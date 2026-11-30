@@ -3,13 +3,13 @@
 import React, { useState, useMemo, useCallback, useEffect } from "react";
 import { Columns3, GripVertical, ArrowRight, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { DatabaseType, QueryResult } from "@/lib/types";
+import { QueryResult } from "@/lib/types";
 import { maskValueByPattern, maskingInForce, type MaskingConfig, type MaskingPattern } from "@/lib/data-masking";
 import { splitMaskedColumns } from "@/lib/db/masking-exemption";
 import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
 import type { ProviderCapabilities } from "@/lib/db/types";
-import { quoteLiteral } from "@/lib/sql/values";
-import { quoteIdentifier } from "@/lib/sql/identifier";
+import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import { downloadText } from "@/lib/export/download";
 import { pivotTableText } from "@/lib/export/pivot-table";
 import {
@@ -22,8 +22,12 @@ import {
 interface PivotTableProps {
   readonly result: QueryResult | null;
   readonly onLoadQuery?: (query: string) => void;
-  /** The connected engine, so a generated literal is quoted the way it reads it. */
-  readonly databaseType?: string;
+  /**
+   * The connected engine's SQL writing, the row its catalog entry composes (`sqlWritingOf`), so a generated name and
+   * literal are quoted the way it reads them: absent with no connection, which writes Studio's no-connection writing,
+   * and null for an engine whose entry states none, which is offered no generated statement.
+   */
+  readonly sqlWriting?: SqlWritingSpec | null;
   /**
    * Whether this connection can RUN the SQL this panel generates, or undefined while nobody knows.
    *
@@ -86,7 +90,7 @@ function maskedLabel(labels: Map<string, string>, key: string): string {
 export function PivotTable({
   result,
   onLoadQuery,
-  databaseType,
+  sqlWriting,
   offersGeneratedSql,
   maskingEnabled,
   userRole,
@@ -238,38 +242,43 @@ export function PivotTable({
   );
 
   // Generate SQL
-  const generateSQL = useCallback(() => {
-    if (!rowField) return "";
-    // Every name here is arbitrary result data: a field is whatever the query
-    // aliased it to, and a pivot key is a value the rows carried. Both are quoted
-    // for the connected dialect rather than wrapped in a hard-coded `"` — that
-    // form is not even an identifier on MySQL, and a name holding the closing
-    // quote character would end the span and leave the rest to be parsed as SQL
-    // (#290, PR #304 review).
-    const dialect = databaseType as DatabaseType | undefined;
-    const quote = (name: string) => quoteIdentifier(name, dialect);
-    const select: string[] = [quote(rowField)];
-    const groupBy: string[] = [quote(rowField)];
+  // The caller hands the writing in: Generate SQL is drawn only where `sqlWriting` is not null, so the type of this
+  // parameter, not a guard here, keeps an engine that states no SQL writing from reaching the statement.
+  const generateSQL = useCallback(
+    (writing: SqlWritingSpec) => {
+      if (!rowField) return "";
+      // Every name here is arbitrary result data: a field is whatever the query
+      // aliased it to, and a pivot key is a value the rows carried. Both are quoted
+      // for the connected dialect rather than wrapped in a hard-coded `"` — that
+      // form is not even an identifier on MySQL, and a name holding the closing
+      // quote character would end the span and leave the rest to be parsed as SQL
+      // (#290, PR #304 review).
+      const quote = (name: string) => writing.quoteIdentifier(name);
+      const select: string[] = [quote(rowField)];
+      const groupBy: string[] = [quote(rowField)];
 
-    if (colField) {
-      // Use CASE WHEN for pivot columns
-      const colKeys = pivotData?.colKeys || [];
-      for (const ck of colKeys) {
-        if (ck === "__all__") continue;
-        const valExpr = effectiveValueField ? quote(effectiveValueField) : "1";
-        // The same key is a VALUE on the left of the comparison and an IDENTIFIER
-        // as the column's alias, so it is quoted both ways in the same line.
-        select.push(
-          `${AGG_LABELS[aggFunction]}(CASE WHEN ${quote(colField)} = ${quoteLiteral(ck, dialect)} THEN ${valExpr} END) AS ${quote(ck)}`,
-        );
+      if (colField) {
+        // Use CASE WHEN for pivot columns
+        const colKeys = pivotData?.colKeys || [];
+        for (const ck of colKeys) {
+          if (ck === "__all__") continue;
+          const valExpr = effectiveValueField ? quote(effectiveValueField) : "1";
+          // The same key is a VALUE on the left of the comparison and an IDENTIFIER
+          // as the column's alias, so it is quoted both ways in the same line.
+          select.push(
+            `${AGG_LABELS[aggFunction]}(CASE WHEN ${quote(colField)} = ${writing.escapeLiteral(ck)} THEN ${valExpr} END) AS ${quote(ck)}`,
+          );
+        }
+      } else {
+        const valExpr = effectiveValueField ? quote(effectiveValueField) : "*";
+        const valueAlias = quote(`${aggFunction}_value`);
+        select.push(`${AGG_LABELS[aggFunction]}(${valExpr}) AS ${valueAlias}`);
       }
-    } else {
-      const valExpr = effectiveValueField ? quote(effectiveValueField) : "*";
-      select.push(`${AGG_LABELS[aggFunction]}(${valExpr}) AS ${quote(`${aggFunction}_value`)}`);
-    }
 
-    return `SELECT\n  ${select.join(",\n  ")}\nFROM your_table\nGROUP BY ${groupBy.join(", ")}\nORDER BY ${groupBy.join(", ")};`;
-  }, [rowField, colField, effectiveValueField, aggFunction, pivotData, databaseType]);
+      return `SELECT\n  ${select.join(",\n  ")}\nFROM your_table\nGROUP BY ${groupBy.join(", ")}\nORDER BY ${groupBy.join(", ")};`;
+    },
+    [rowField, colField, effectiveValueField, aggFunction, pivotData],
+  );
 
   if (!result || rows.length === 0) {
     return (
@@ -362,10 +371,11 @@ export function PivotTable({
         {onLoadQuery &&
           rowField &&
           offersGeneratedSql !== false &&
+          sqlWriting !== null &&
           !(colField !== null && sensitiveColumns.has(colField)) && (
             <button
               onClick={() => {
-                const sql = generateSQL();
+                const sql = generateSQL(sqlWriting === undefined ? NO_CONNECTION_SQL_WRITING : sqlWriting);
                 if (sql) onLoadQuery(sql);
               }}
               className="ml-auto flex items-center gap-1 px-2 py-1 rounded text-xs font-medium text-fg-muted hover:text-brand hover:bg-brand-tint/10 transition-colors"
