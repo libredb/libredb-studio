@@ -47,4 +47,20 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // It answers no EXPLAIN the provider reads.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: ["mapRows", "commandShaped"],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {},
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

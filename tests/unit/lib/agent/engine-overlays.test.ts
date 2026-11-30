@@ -42,7 +42,7 @@ import { typeIdRefusal } from "@/lib/db/type-id";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { getExplainStrategy } from "@/lib/explain";
 import type { DatabaseType } from "@/lib/types";
-import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
+import { censusConnection } from "../../../helpers/census-connection";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
 import {
@@ -53,7 +53,8 @@ import {
   withLoosestClaims,
 } from "../../../helpers/package-catalog";
 import { shippedDeclaredLanguage } from "../../../helpers/shipped-declared-language";
-import { shippedEngines } from "../../../helpers/shipped-engines";
+import { type AgentDialectCensus, censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 import {
   BUNDLED_CLIENT_PACKS,
   DECLARED_AGENT_LANGUAGES,
@@ -71,6 +72,17 @@ const statementLanguage = legacyStatementLanguageTable();
 const ALL_TYPES = SHIPPED_DATABASE_TYPES;
 const ENGINES = ALL_TYPES.filter((type) => statementLanguage[type] !== null);
 const SQL_ENGINES = ENGINES.filter((type) => statementLanguage[type] === "sql");
+
+/** The agent dialect `type`'s census module states (tests/helpers/engine-census/); only called for a SQL engine. */
+const censusDialect = (type: string): AgentDialectCensus => {
+  const dialect = censusOf(type).agentDialect;
+  if (dialect === null) throw new Error(`${type}'s census module states no agent dialect`);
+  return dialect;
+};
+
+/** The SQL engines whose census dialect satisfies `holds`, in `SQL_ENGINES` order. */
+const censusStating = (holds: (dialect: AgentDialectCensus) => boolean): (typeof SQL_ENGINES)[number][] =>
+  SQL_ENGINES.filter((type) => holds(censusDialect(type)));
 
 /** The merged view's members: every dialect-bound member of every family. */
 const SERVER_DIALECT_MEMBERS: readonly (keyof AgentEngineServerDialect)[] = [
@@ -419,15 +431,23 @@ describe("engineServerDialect", () => {
     expect(engineServerOverlay("postgres").dialect).toBe(engineServerDialect("postgres"));
   });
 
-  test("profileComposition is supplied on exactly the five verified engines, and DuckDB declares it unsupported (B111)", () => {
+  test("a legacy engine's census states an agent dialect exactly when the engine speaks SQL", () => {
+    expect(legacyEngineIds().filter((type) => censusOf(type).agentDialect !== null)).toEqual([...SQL_ENGINES]);
+    expect(SQL_ENGINES.length).toBeGreaterThan(0);
+  });
+
+  test("profileComposition is supplied on exactly the engines whose census states it, with an uncountable type where it says so", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).profileComposition !== "unsupported");
-    expect(supplied).toEqual(["libsql", "mssql", "mysql", "postgres", "sqlite"]);
-    expect(engineServerDialect("duckdb").profileComposition).toBe("unsupported");
+    expect(supplied).toEqual(censusStating(({ profileComposition }) => profileComposition !== "unsupported"));
+    expect(supplied.length).toBeGreaterThan(0);
+    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
     const counted = supplied.filter((type) => {
       const composition = engineServerDialect(type).profileComposition;
       return composition !== "unsupported" && composition.uncountableType !== undefined;
     });
-    expect(counted).toEqual(["mssql"]);
+    expect(counted).toEqual(
+      censusStating(({ profileComposition }) => profileComposition === "supplied, with an uncountable type"),
+    );
     for (const type of supplied) {
       const composition = engineServerDialect(type).profileComposition;
       expect(Object.isFrozen(composition)).toBe(true);
@@ -435,40 +455,24 @@ describe("engineServerDialect", () => {
     }
   });
 
-  test("planEstimate is supplied on every SQL engine but the two search engines, Oracle and Db2: a prefix on seven, SQL Server's session mode", () => {
-    expect(Object.fromEntries(SQL_ENGINES.map((type) => [type, engineServerDialect(type).planEstimate]))).toEqual({
-      postgres: { kind: "prefix", prefix: "EXPLAIN (FORMAT JSON)" },
-      mysql: { kind: "prefix", prefix: "EXPLAIN FORMAT=JSON" },
-      sqlite: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
-      duckdb: { kind: "prefix", prefix: "EXPLAIN (FORMAT JSON)" },
-      mssql: { kind: "session-mode", mode: "estimate-plan" },
-      clickhouse: { kind: "prefix", prefix: "EXPLAIN json = 1, indexes = 1" },
-      // Its EXPLAIN answers the engine's own plan text, which no explain strategy reads.
-      elasticsearch: "unsupported",
-      // It answers no EXPLAIN the provider reads.
-      opensearch: "unsupported",
-      // Its EXPLAIN PLAN writes into PLAN_TABLE, which the read-only user is refused.
-      oracle: "unsupported",
-      // Its EXPLAIN writes into the explain tables, which the agent user may not write.
-      db2: "unsupported",
-      // CQL has no EXPLAIN.
-      cassandra: "unsupported",
-      // The agent path sends only a SELECT, never an EXPLAIN.
-      couchbase: "unsupported",
-      // The agent path sends only a SELECT, never an EXPLAIN PLAN FOR.
-      druid: "unsupported",
-      // The agent path sends only a SELECT, never an EXPLAIN.
-      trino: "unsupported",
-      libsql: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
-      influxdb3: { kind: "prefix", prefix: "EXPLAIN" },
-    });
+  test("planEstimate is the estimate each SQL engine's census states, frozen where supplied", () => {
+    expect(Object.fromEntries(SQL_ENGINES.map((type) => [type, engineServerDialect(type).planEstimate]))).toEqual(
+      Object.fromEntries(SQL_ENGINES.map((type) => [type, censusDialect(type).planEstimate])),
+    );
+    // Both kinds of estimate and its absence are stated, so the comparison reads each shape.
+    expect(censusStating(({ planEstimate }) => planEstimate === "unsupported").length).toBeGreaterThan(0);
+    for (const kind of ["prefix", "session-mode"] as const) {
+      expect(
+        censusStating(({ planEstimate }) => planEstimate !== "unsupported" && planEstimate.kind === kind).length,
+      ).toBeGreaterThan(0);
+    }
     for (const type of SQL_ENGINES) {
       const planEstimate = engineServerDialect(type).planEstimate;
       if (planEstimate !== "unsupported") expect(Object.isFrozen(planEstimate)).toBe(true);
     }
   });
 
-  test("catalogRead is supplied on every SQL engine, with SQLite's and libSQL's relation read their object read", () => {
+  test("catalogRead is supplied on every SQL engine, its relation read its object read exactly where the census says so", () => {
     const composers = (type: DatabaseType) => {
       const catalogRead = engineServerDialect(type).catalogRead;
       if (catalogRead === "unsupported") throw new Error(`${type} has no catalog read`);
@@ -479,73 +483,61 @@ describe("engineServerDialect", () => {
       expect(Object.keys(compose).sort()).toEqual(["columns", "indexes", "relations", "statistics"]);
       expect(Object.isFrozen(engineServerDialect(type).catalogRead)).toBe(true);
       expect(Object.isFrozen(compose)).toBe(true);
+      expect([type, compose.relations === compose.columns]).toEqual([
+        type,
+        censusDialect(type).relationReadIsColumnRead,
+      ]);
     }
-    expect(composers("sqlite").relations).toBe(composers("sqlite").columns);
-    expect(composers("libsql").relations).toBe(composers("libsql").columns);
-    for (const type of [
-      "postgres",
-      "duckdb",
-      "mssql",
-      "mysql",
-      "clickhouse",
-      "influxdb3",
-      "elasticsearch",
-      "opensearch",
-      "db2",
-    ] as const) {
-      expect(composers(type).relations).not.toBe(composers(type).columns);
-    }
+    expect(censusStating(({ relationReadIsColumnRead }) => relationReadIsColumnRead).length).toBeGreaterThan(0);
+    expect(censusStating(({ relationReadIsColumnRead }) => !relationReadIsColumnRead).length).toBeGreaterThan(0);
   });
 
-  test("only SQLite and libSQL fold the declared schema, only PostgreSQL retries a failed catalog read, and only the two search engines map their catalog rows and read their catalog with a command", () => {
+  test("each SQL engine supplies exactly the optional catalog read members its census states: a declared schema reads MAIN as its census states, and PostgreSQL retries a failed catalog read", () => {
     const supplied = (member: "declaredSchema" | "retry" | "mapRows" | "commandShaped") =>
       SQL_ENGINES.filter((type) => {
         const catalogRead = engineServerDialect(type).catalogRead;
         return catalogRead !== "unsupported" && catalogRead[member] !== undefined;
       });
-    expect(supplied("declaredSchema")).toEqual(["libsql", "sqlite"]);
-    expect(supplied("retry")).toEqual(["postgres"]);
-    expect(supplied("mapRows")).toEqual(["elasticsearch", "opensearch"]);
-    expect(supplied("commandShaped")).toEqual(["elasticsearch", "opensearch"]);
-    const sqlite = engineServerDialect("sqlite").catalogRead;
+    for (const member of ["declaredSchema", "retry", "mapRows", "commandShaped"] as const) {
+      const stating = censusStating(({ catalogReadMembers }) => catalogReadMembers.includes(member));
+      expect([member, supplied(member)]).toEqual([member, stating]);
+      expect(stating.length).toBeGreaterThan(0);
+    }
+    for (const type of SQL_ENGINES) {
+      const catalogRead = engineServerDialect(type).catalogRead;
+      if (catalogRead === "unsupported") throw new Error("catalog read missing");
+      expect([type, catalogRead.declaredSchema?.("MAIN") ?? null]).toEqual([
+        type,
+        censusDialect(type).declaredSchemaOfMain,
+      ]);
+    }
     const postgres = engineServerDialect("postgres").catalogRead;
-    if (sqlite === "unsupported" || postgres === "unsupported") throw new Error("catalog read missing");
-    expect(sqlite.declaredSchema?.("MAIN")).toBe("main");
-    const libsql = engineServerDialect("libsql").catalogRead;
-    if (libsql === "unsupported") throw new Error("catalog read missing");
-    expect(libsql.declaredSchema?.("MAIN")).toBe("main");
+    if (postgres === "unsupported") throw new Error("catalog read missing");
     expect(Object.isFrozen(postgres.retry)).toBe(true);
     expect(postgres.retry?.matches('relation "pg_depend" does not exist')).toBe(true);
     expect(postgres.retry?.matches('relation "PG_EXTENSION" does not exist')).toBe(true);
     expect(postgres.retry?.matches("permission denied for table orders")).toBe(false);
     expect(postgres.retry?.rewrite).toBe(POSTGRES.withoutExtensionOwnershipTest);
   });
-  test("statistics is supplied on PostgreSQL, SQLite, SQL Server and libSQL, and only SQLite and libSQL probe first or note a limit", () => {
+  test("statistics is supplied on exactly the engines whose census states it, each with the probe and limit note it states and a builder of its own", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).statistics !== "unsupported");
-    expect(supplied).toEqual(["libsql", "mssql", "postgres", "sqlite"]);
-    expect(engineServerDialect("duckdb").statistics).toBe("unsupported");
-    expect(engineServerDialect("mysql").statistics).toBe("unsupported");
-    expect(engineServerDialect("clickhouse").statistics).toBe("unsupported");
-    expect(engineServerDialect("influxdb3").statistics).toBe("unsupported");
-    expect(engineServerDialect("elasticsearch").statistics).toBe("unsupported");
-    expect(engineServerDialect("opensearch").statistics).toBe("unsupported");
+    expect(supplied).toEqual(censusStating(({ statistics }) => statistics !== "unsupported"));
+    expect(supplied.length).toBeGreaterThan(0);
+    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
     const reading = (type: DatabaseType) => {
       const statistics = engineServerDialect(type).statistics;
       if (statistics === "unsupported") throw new Error(`${type} has no statistics`);
       return statistics;
     };
-    expect(supplied.map((type) => reading(type).probe)).toEqual([
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
-      null,
-      null,
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
-    ]);
-    expect(supplied.filter((type) => reading(type).limitNote !== undefined)).toEqual(["libsql", "sqlite"]);
     for (const type of supplied) {
+      expect<object>({ type, probe: reading(type).probe, notesLimit: reading(type).limitNote !== undefined }).toEqual({
+        type,
+        ...(censusDialect(type).statistics as object),
+      });
       expect(Object.isFrozen(reading(type))).toBe(true);
       expect(typeof reading(type).build).toBe("function");
     }
-    expect(new Set(supplied.map((type) => reading(type).build)).size).toBe(4);
+    expect(new Set(supplied.map((type) => reading(type).build)).size).toBe(supplied.length);
   });
 
   test("an engine that reads statistics also reads its catalog, since the statistics read is a catalog kind", () => {
@@ -555,44 +547,25 @@ describe("engineServerDialect", () => {
     }
   });
 
-  test("catalogCapture is supplied on PostgreSQL and SQLite, each with its own kinds, builder and kind words", () => {
+  test("catalogCapture is supplied on exactly the engines whose census states it, each with the kinds and kind words it states and a builder of its own", () => {
     const supplied = SQL_ENGINES.filter((type) => engineServerDialect(type).catalogCapture !== "unsupported");
-    expect(supplied).toEqual(["postgres", "sqlite"]);
-    for (const type of [
-      "duckdb",
-      "mssql",
-      "mysql",
-      "clickhouse",
-      "libsql",
-      "influxdb3",
-      "elasticsearch",
-      "opensearch",
-      "db2",
-    ] as const) {
-      expect(engineServerDialect(type).catalogCapture).toBe("unsupported");
-    }
+    expect(supplied).toEqual(censusStating(({ catalogCapture }) => catalogCapture !== "unsupported"));
+    expect(supplied.length).toBeGreaterThan(0);
+    expect(supplied.length).toBeLessThan(SQL_ENGINES.length);
     const capture = (type: DatabaseType) => {
       const catalogCapture = engineServerDialect(type).catalogCapture;
       if (catalogCapture === "unsupported") throw new Error(`${type} has no catalog capture`);
       return catalogCapture;
     };
-    expect(capture("postgres").kinds).toEqual(["columns", "relations", "indexes"]);
-    expect(capture("sqlite").kinds).toEqual(["columns", "indexes"]);
-    expect(capture("postgres").kindWords).toEqual({
-      r: "table",
-      p: "table",
-      v: "view",
-      m: "materialized_view",
-      S: "sequence",
-    });
-    expect(capture("sqlite").kindWords).toEqual({ table: "table", view: "view", index: "index", trigger: "trigger" });
     for (const type of supplied) {
+      const { kinds, kindWords } = capture(type);
+      expect<object>({ type, kinds, kindWords }).toEqual({ type, ...(censusDialect(type).catalogCapture as object) });
       expect(Object.isFrozen(capture(type))).toBe(true);
       expect(Object.isFrozen(capture(type).kinds)).toBe(true);
       expect(Object.isFrozen(capture(type).kindWords)).toBe(true);
       expect(typeof capture(type).build).toBe("function");
     }
-    expect(capture("postgres").build).not.toBe(capture("sqlite").build);
+    expect(new Set(supplied.map((type) => capture(type).build)).size).toBe(supplied.length);
   });
 
   test("an engine that captures its catalog also composes every kind it captures", () => {
@@ -613,24 +586,20 @@ describe("the client dialect", () => {
   };
 
   test("each SQL engine says which of its server members it supplies, and nothing it does not", () => {
-    expect(Object.fromEntries(SQL_ENGINES.map((type) => [type, clientDialect(type)]))).toEqual({
-      postgres: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "supported" },
-      mysql: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-      sqlite: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "supported" },
-      duckdb: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-      mssql: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-      clickhouse: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-      elasticsearch: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      opensearch: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      oracle: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      db2: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      cassandra: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      couchbase: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      druid: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      trino: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" },
-      libsql: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-      influxdb3: { catalogRead: "supported", planEstimate: "supported", catalogCapture: "unsupported" },
-    });
+    const presence = (value: unknown) => (value === "unsupported" ? "unsupported" : "supported");
+    expect<object>(Object.fromEntries(SQL_ENGINES.map((type) => [type, clientDialect(type)]))).toEqual(
+      Object.fromEntries(
+        SQL_ENGINES.map((type) => {
+          const { planEstimate, catalogCapture } = censusDialect(type);
+          const stated = {
+            catalogRead: "supported",
+            planEstimate: presence(planEstimate),
+            catalogCapture: presence(catalogCapture),
+          };
+          return [type, stated];
+        }),
+      ),
+    );
     for (const type of SQL_ENGINES) expect(Object.isFrozen(clientDialect(type))).toBe(true);
     for (const type of [
       "mongodb",
@@ -672,14 +641,18 @@ describe("the client dialect", () => {
     }
   });
 
-  test("enginesSupporting answers frozen, in registry order, the engines supplying every member asked", () => {
+  test("enginesSupporting answers frozen, in one registry order, the engines supplying every member asked", () => {
+    const stating = (holds: (dialect: AgentDialectCensus) => boolean) => censusStating(holds).sort();
+    const catalog = enginesSupporting("catalogRead");
+    expect([...catalog].sort()).toEqual(stating(() => true));
     const composers = enginesSupporting("catalogRead", "planEstimate");
-    expect(composers).toEqual(["postgres", "sqlite", "duckdb", "mssql", "mysql", "clickhouse", "libsql", "influxdb3"]);
+    expect([...composers].sort()).toEqual(stating(({ planEstimate }) => planEstimate !== "unsupported"));
+    expect(composers).toEqual(catalog.filter((type) => composers.includes(type)));
     expect(Object.isFrozen(composers)).toBe(true);
     const capture = enginesSupporting("catalogCapture");
-    expect(capture).toEqual(["postgres", "sqlite"]);
+    expect([...capture].sort()).toEqual(stating(({ catalogCapture }) => catalogCapture !== "unsupported"));
     expect(Object.isFrozen(capture)).toBe(true);
-    expect(enginesSupporting("catalogRead", "catalogCapture")).toEqual(["postgres", "sqlite"]);
+    expect(enginesSupporting("catalogRead", "catalogCapture")).toEqual(capture);
   });
 });
 
@@ -691,20 +664,30 @@ describe("the client dialect", () => {
  * provider declares no EXPLAIN at all.
  */
 describe("the estimating EXPLAIN agrees with the editor's strategy", () => {
-  test.each(["postgres", "sqlite", "duckdb", "mysql", "clickhouse", "libsql"] as const)(
-    "%s composes what the strategy of its declared format builds",
+  test.each(SQL_ENGINES.filter((type) => censusDialect(type).planEstimate !== "unsupported"))(
+    "%s composes what the strategy of its declared format builds exactly where its census says so",
     async (type) => {
       // A granted posture, since the factory refuses SQLite under a denied one; a declaration does not depend on it.
       const provider = await createDatabaseProvider(
-        CENSUS_CONNECTION[type],
+        censusConnection(type),
         {},
         executionContextFor("agent-read-only", { allowExternalFileAccess: true }),
       );
       const strategy = getExplainStrategy(provider.getCapabilities().explainFormat);
-      expect(strategy).not.toBeNull();
-      expect(composeEstimatingExplain(type, "SELECT 1").sql).toBe(strategy!.buildSql("SELECT 1", "estimate")!);
+      const built = strategy === null ? null : strategy.buildSql("SELECT 1", "estimate");
+      expect(composeEstimatingExplain(type, "SELECT 1").sql === built).toBe(
+        censusDialect(type).planEstimateIsEditorStrategy,
+      );
     },
   );
+
+  test("some SQL engines' estimate is the editor's strategy and some estimating engines' is not", () => {
+    const estimating = censusStating(({ planEstimate }) => planEstimate !== "unsupported");
+    const editor = censusStating(({ planEstimateIsEditorStrategy }) => planEstimateIsEditorStrategy);
+    expect(editor.length).toBeGreaterThan(0);
+    expect(editor.length).toBeLessThan(estimating.length);
+    for (const type of editor) expect(estimating).toContain(type);
+  });
 
   test("influxdb3 declares no EXPLAIN strategy, and its estimating plan is DataFusion's plain EXPLAIN", async () => {
     const provider = await createDatabaseProvider(

@@ -1,3 +1,5 @@
+import { MONGODB_PASTE_READER } from "@/lib/db/providers/document/mongodb/connection-string";
+import { MONGODB_REDACTION_READER } from "@/lib/db/providers/document/mongodb/sql-grammar";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -36,4 +38,17 @@ export const census = {
   scriptReadingClass: null,
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {
+    pasteReader: MONGODB_PASTE_READER,
+    redactionReader: MONGODB_REDACTION_READER,
+  },
+  // A user routinely has a full URI for it (mongodb+srv).
+  connectionStringToggle: true,
+  agentBoundaryFiles: [
+    "src/lib/db/providers/document/mongodb/agent-read.ts",
+    "src/lib/db/providers/document/mongodb/agent-boundary.ts",
+  ],
 } satisfies EngineCensus;

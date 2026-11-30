@@ -85,6 +85,7 @@ import {
 } from "../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
+import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 import { bundledClientCatalog } from "../../helpers/engine-catalog";
 import { SASL_MECHANISMS, withSaslMechanismField } from "../../helpers/package-catalog";
@@ -141,18 +142,14 @@ describe("db-ui-config", () => {
       expect(getDBConfig("sqlite").defaultPort).toBe("");
     });
 
-    test("exposes the connection string toggle only for the URI-addressed providers", () => {
-      // MongoDB (mongodb+srv), Couchbase (couchbase://, couchbases://) and ClickHouse
-      // (its HTTP endpoint is itself a URL) are the providers a user routinely has a
-      // full URI for; everything else is field-based. Druid is field-based on purpose:
-      // it has no URI convention for its HTTP SQL API (its JDBC driver uses
-      // `jdbc:avatica:remote:url=...`), so there is no string a user could paste.
-      // libSQL joins them: `libsql://<database>-<org>.turso.io?authToken=<jwt>` is the
-      // URL Turso's own CLI prints, so there is a real string to paste here - unlike
-      // Trino, whose canonical form is a JDBC URL.
-      const withToggle = new Set<DatabaseType>(["mongodb", "couchbase", "clickhouse", "libsql"]);
+    test("exposes the connection string toggle exactly where the engine's census states it", () => {
+      // Each engine's census module states whether a user routinely has a full URI to paste, with its reason
+      // (`connectionStringToggle`, tests/helpers/engine-census/).
+      const withToggle = ALL_TYPES.filter((type) => censusOf(type).connectionStringToggle);
+      expect(withToggle.length).toBeGreaterThan(0);
+      expect(withToggle.length).toBeLessThan(ALL_TYPES.length);
       for (const type of ALL_TYPES) {
-        expect(getDBConfig(type).showConnectionStringToggle).toBe(withToggle.has(type));
+        expect([type, getDBConfig(type).showConnectionStringToggle]).toEqual([type, withToggle.includes(type)]);
       }
     });
 

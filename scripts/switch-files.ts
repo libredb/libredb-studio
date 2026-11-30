@@ -22,9 +22,10 @@
  * 3. set apart, `generated module`: a base name holding `.generated.`;
  * 4. set apart, `lockfile`: a base name `bun.lock` or `package-lock.json`;
  * 5. set apart, `generated test output`: a `GENERATED_TEST_OUTPUTS` entry matches it, each a test output a command
- *    writes (the ratchet baseline, the golden files `UPDATE_GOLDEN=1` writes, and the JSON goldens a `bun <module>.ts >
- *    <module>.json` line regenerates); `tests/unit/scripts/switch-files.test.ts` holds both directions against the
- *    tracked files, every written golden listed and every entry matching a tracked file (`staleGeneratedTestOutputs`);
+ *    writes (the ratchet baseline, the golden files `UPDATE_GOLDEN=1` writes, and the JSON goldens a `bun <module>.ts
+ *    [arguments] > <file>.json` line regenerates); `tests/unit/scripts/switch-files.test.ts` holds both directions
+ *    against the tracked files, every written golden listed and every entry matching a tracked file
+ *    (`staleGeneratedTestOutputs`);
  * 6. counted, `floor`: the per-package floor, `FLOOR_FILES`;
  * 7. counted, `tests`: under `tests/`, `e2e/`, `vscode-extension/test/` or a package's `tests/`;
  * 8. counted, `documents`: a `.md` file;
@@ -88,6 +89,11 @@ export const GENERATED_TEST_OUTPUTS: readonly GeneratedTestOutput[] = [
     "tests/fixtures/agent/sql-surface/golden-sql-agent-surface",
     "tests/fixtures/agent/engine-dialect/golden-engine-dialect",
   ].map((module) => ({ path: `${module}.json`, writer: `bun ${module}.ts > ${module}.json` })),
+  {
+    path: "tests/unit/db/libsql/golden-agent-dialect.json",
+    writer:
+      "bun tests/fixtures/agent/engine-dialect/golden-engine-dialect.ts libsql > tests/unit/db/libsql/golden-agent-dialect.json",
+  },
 ];
 
 /** The per-package floor: the files every package switch edits to ship one more bundled provider. */

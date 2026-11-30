@@ -1,3 +1,4 @@
+import { importKubeconfig } from "@/lib/kubernetes/kubeconfig-import";
 import { unconnectedWithoutUser } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -87,4 +88,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { importer: importKubeconfig },
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/platform/kubernetes/agent-readings.ts"],
 } satisfies EngineCensus;

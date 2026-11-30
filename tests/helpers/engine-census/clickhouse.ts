@@ -1,3 +1,4 @@
+import { CLICKHOUSE_PASTE_READER } from "@/lib/db/providers/sql/clickhouse/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -36,4 +37,23 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN json = 1, indexes = 1" },
+    planEstimateIsEditorStrategy: true,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: { pasteReader: CLICKHOUSE_PASTE_READER },
+  // Its HTTP endpoint is itself a URL, so a user routinely has one to paste.
+  connectionStringToggle: true,
+  agentBoundaryFiles: [
+    "src/lib/db/providers/sql/clickhouse/agent-read.ts",
+    "src/lib/db/providers/sql/clickhouse/agent-boundary.ts",
+  ],
 } satisfies EngineCensus;

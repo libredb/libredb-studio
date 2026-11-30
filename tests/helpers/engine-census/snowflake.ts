@@ -1,3 +1,9 @@
+import {
+  snowflakeAccountRefusal,
+  snowflakeHostHint,
+  snowflakeHostIdentity,
+} from "@/lib/db/providers/sql/snowflake/account-host";
+import { SNOWFLAKE_PASTE_READER, SNOWFLAKE_SEED_CHECK } from "@/lib/db/providers/sql/snowflake/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -62,4 +68,16 @@ export const census = {
   scriptReadingClass: "pair-dollar-plain-quote",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {
+    hostCheck: snowflakeAccountRefusal,
+    hostHint: snowflakeHostHint,
+    hostIdentity: snowflakeHostIdentity,
+    pasteReader: SNOWFLAKE_PASTE_READER,
+    seedCheck: SNOWFLAKE_SEED_CHECK,
+  },
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

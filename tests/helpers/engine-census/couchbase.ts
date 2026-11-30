@@ -1,3 +1,4 @@
+import { COUCHBASE_PASTE_READER } from "@/lib/db/providers/document/couchbase/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -36,4 +37,21 @@ export const census = {
   scriptReadingClass: "every-code-semicolon",
   keyScan: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // The agent path sends only a SELECT, never an EXPLAIN.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { pasteReader: COUCHBASE_PASTE_READER },
+  // A user routinely has a full URI for it (couchbase://, couchbases://).
+  connectionStringToggle: true,
+  agentBoundaryFiles: ["src/lib/db/providers/document/couchbase/agent-boundary.ts"],
 } satisfies EngineCensus;

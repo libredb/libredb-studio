@@ -1,3 +1,4 @@
+import { OPCUA_SEED_CHECK } from "@/lib/db/providers/industrial/opcua/connection-string";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
 
@@ -53,4 +54,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: true,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: { seedCheck: OPCUA_SEED_CHECK },
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/industrial/opcua/agent-read.ts"],
 } satisfies EngineCensus;

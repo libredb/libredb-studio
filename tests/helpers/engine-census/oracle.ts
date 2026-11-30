@@ -1,3 +1,4 @@
+import { ORACLE_PASTE_READER } from "@/lib/db/providers/sql/oracle-connection-string";
 import { ORACLE_CREATE_TABLE } from "@/lib/db/providers/sql/oracle-create-table";
 import { unconnected } from "../unconnected-connection";
 import type { EngineCensus } from "./index";
@@ -44,4 +45,20 @@ export const census = {
   scriptReadingClass: "pl-sql-units",
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "unsupported",
+    // Its EXPLAIN PLAN writes into PLAN_TABLE, which the read-only user is refused.
+    planEstimate: "unsupported",
+    planEstimateIsEditorStrategy: false,
+    relationReadIsColumnRead: false,
+    catalogReadMembers: [],
+    declaredSchemaOfMain: null,
+    statistics: "unsupported",
+    catalogCapture: "unsupported",
+  },
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "some",
+  namedFunctions: { pasteReader: ORACLE_PASTE_READER },
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/sql/oracle/agent-read.ts"],
 } satisfies EngineCensus;

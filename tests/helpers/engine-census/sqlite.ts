@@ -36,4 +36,26 @@ export const census = {
   scriptReadingClass: "trigger-body-whole",
   keyScan: false,
   objectModelVariants: { "server level": "refused", "agent profile": "same" },
+  agentDialect: {
+    profileComposition: "supplied",
+    planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+    planEstimateIsEditorStrategy: true,
+    relationReadIsColumnRead: true,
+    catalogReadMembers: ["declaredSchema"],
+    declaredSchemaOfMain: "main",
+    statistics: {
+      probe: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1'",
+      notesLimit: true,
+    },
+    catalogCapture: {
+      kinds: ["columns", "indexes"],
+      kindWords: { table: "table", view: "view", index: "index", trigger: "trigger" },
+    },
+  },
+  // It embeds SQLite: no declaration names an instant or an exact decimal, and every key is float64.
+  inlineEditTypeNames: "none, every key float64",
+  exportStandsAlone: "every bare type name but the four the affinity narrows",
+  namedFunctions: {},
+  connectionStringToggle: false,
+  agentBoundaryFiles: [],
 } satisfies EngineCensus;

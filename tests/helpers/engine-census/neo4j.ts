@@ -45,4 +45,10 @@ export const census = {
   scriptReadingClass: null,
   keyScan: false,
   objectModelVariants: { "server level": "same", "agent profile": "same" },
+  agentDialect: null,
+  inlineEditTypeNames: "shared words",
+  exportStandsAlone: "none",
+  namedFunctions: {},
+  connectionStringToggle: false,
+  agentBoundaryFiles: ["src/lib/db/providers/graph/neo4j/agent-boundary.ts"],
 } satisfies EngineCensus;
