@@ -46,6 +46,7 @@ const gate = await import("@/lib/sql/dangerous-query");
 const { hasUnreadableRun, isDangerousQuery, readingOfType } = await import("../../helpers/browser-gate-by-type");
 const editorGate = await import("@/components/QuerySafetyDialog");
 const { analyzeStatement, confirmationVerdict } = await import("@/lib/editor/statement-analysis");
+const { editorLanguageOf } = await import("@/lib/editor/tab-language");
 const { createDatabaseProvider } = await import("@/lib/db/factory");
 const { legacyEngineGrants } = await import("@/lib/db/claim-grants");
 const { resolveSqlGrammar } = await import("@/lib/sql/grammar");
@@ -167,6 +168,7 @@ describe("the readers of the verdict", () => {
         cursor: 0,
         reading: readingOfType("trino"),
         capabilities,
+        editorLanguage: editorLanguageOf(capabilities),
         connectionName: "census",
       });
     const confirm = { decision: "confirm" as const, unreadable: false, typedConfirmation: null };

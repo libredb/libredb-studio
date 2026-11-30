@@ -470,6 +470,7 @@ function inputOf(c: Case): StatementAnalysisInput {
     cursor: c.cursor,
     reading: readingOfType(c.type),
     capabilities,
+    editorLanguage: editorLanguageOf(capabilities),
     connectionName: c.name ?? "census",
   };
 }
@@ -875,6 +876,7 @@ describe("the connection's environment", () => {
       ...at(0),
       reading: readingOfType("postgres"),
       capabilities,
+      editorLanguage: editorLanguageOf(capabilities),
       connectionName: name,
     };
     expect(analyzeStatement({ ...input, connectionEnvironment: "production" })).toStrictEqual(

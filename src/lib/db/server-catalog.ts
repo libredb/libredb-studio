@@ -119,10 +119,11 @@
  * (src/lib/mcp/context.ts) read the record through `servedEngineRecord`; MCP's `inspect_schema` reads a provider
  * package's engine on the record's read-only metadata session (`readOnlyMetadataSession`), and the statement tool of
  * the language its row grants sends its statements on the record's read-only statement session where it offers
- * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests, the
- * column profile and the statement analysis resolve through `resolveServedConnection` too and refuse a package's engine
- * by the record's offer (`objectEdit`, `keyScan`, `columnProfile`, `connectionDeclarations`) or its statement grammar;
- * a package's engine whose record offers `keyScan` is walked on its editor session through the host core.
+ * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests and the column profile
+ * resolve through `resolveServedConnection` too and refuse a package's engine by the record's offer (`objectEdit`,
+ * `keyScan`, `columnProfile`); the statement analysis does too, refuses an engine whose record states no statement
+ * grammar, and answers a package's engine from its record, as provider-meta does, without any open; a package's engine
+ * whose record offers `keyScan` is walked on its editor session through the host core.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only

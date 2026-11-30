@@ -2,7 +2,7 @@ import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { vocabularyTypedConfirmation } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import type { ProviderCapabilities, TypedConfirmationAsk } from "@/lib/db/types";
-import { editorLanguageOf } from "@/lib/editor/tab-language";
+import type { EditorLanguage } from "@/lib/editor/tab-language";
 import { readingOfEngine, type StatementReading, statementAsks, unreadableRun } from "@/lib/sql/dangerous-query";
 import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { type RunTargetRange, runnableTarget } from "@/lib/sql/run-target";
@@ -18,7 +18,8 @@ import type { ConnectionEnvironment } from "@/lib/types";
  * `use-query-execution.ts` asks the refusal, the confirmation gate and `runsAsScript`, and `QuerySafetyDialog` reads
  * `typedConfirmationExpected` and `hasUnreadableRun`. `analyzeStatement` composes the same parts, in the same order,
  * into one answer, over the reading of the connection's engine it is handed (`StatementReading`), which
- * `POST /api/db/statement/analyze` takes from the engine's record and never from the type.
+ * `POST /api/db/statement/analyze` takes from the engine's record and never from the type, with the editor language
+ * the route reads from the capabilities, so this module loads no capability ladder.
  */
 
 /** A `[start, end)` pair of UTF-16 code unit offsets into the analysed text. */
@@ -75,8 +76,13 @@ export interface StatementAnalysisInput {
    * (`readingOfRecord`), the browser from the engine's catalog entry (`readingOfEngine`).
    */
   reading: StatementReading;
-  /** The connection's provider's capabilities: its editor language, its terminator and its query language. */
+  /** The connection's provider's capabilities: its terminator and its query language. */
   capabilities: ProviderCapabilities;
+  /**
+   * The connection's editor language, which the run target reads: the caller reads it from the capabilities
+   * (`editorLanguageOf` in src/lib/editor/tab-language.ts), as the web editor's tab does.
+   */
+  editorLanguage: EditorLanguage;
   /** The connection's name, which a typed confirmation of the connection asks for. */
   connectionName: string | undefined;
   /**
@@ -193,14 +199,15 @@ export function typedConfirmationExpected(
  * @throws {Error} Naming the engine, a host defect, where the reading holds no grammar, before anything is read.
  */
 export function analyzeStatement(input: StatementAnalysisInput): StatementAnalysis {
-  const { text, selection, cursor, reading, capabilities, connectionName, connectionEnvironment } = input;
+  const { text, selection, cursor, reading, capabilities, editorLanguage, connectionName, connectionEnvironment } =
+    input;
   const { grammar, row } = reading;
   if (grammar === null) throw new Error(noGrammarDefect(reading.engine));
   const target = runnableTarget({
     text,
     selection,
     cursor,
-    editorLanguage: editorLanguageOf(capabilities),
+    editorLanguage,
     statementTerminator: capabilities.statementTerminator,
     grammar,
   });

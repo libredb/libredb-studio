@@ -3718,9 +3718,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "under governance a package engine's transaction is rolled back through its own session when its owner's credential changed",
         "disconnect removes every cache entry of a package engine's record, and no other record's",
         "under governance a second user's cancel opens that user's own session and cancels nothing of the first's, and a disconnect closes the caller's sessions only",
-        "the profile route and the statement analysis refuse a package engine by the record's offer, by name",
+        "the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name",
         "provider-meta answers a package engine from its record",
         "provider-meta refuses a package engine's connection that core's open check refuses, by name, before anything is answered",
+      ],
+      "tests/api/db/statement-analyze-package-engine.test.ts": [
+        "the statement analysis answers a package engine from its record: the statement at the cursor under its declared grammar, the gate's verdict under its grants, and nothing opened",
+        "the statement analysis refuses a package engine's connection that core's open check refuses, by name, before anything is analysed",
       ],
       "tests/api/db/monitoring-package-engine.test.ts": [
         "monitoring, health, pool statistics, maintenance and its preview answer a package engine through its package, each refused by the session's offer where it offers none",
