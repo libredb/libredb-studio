@@ -1,14 +1,15 @@
 /**
  * The engine-neutral helpers the result export's SQL forms share across engines: reading
- * a binary cell, writing a value as JSON text, the binary literal forms, and the parsers
- * the typed-literal grammars read a declared type with.
+ * a binary cell, writing a value as JSON text, the binary literal forms and the byte text
+ * they cut their hex from, and the parsers the typed-literal grammars read a declared type
+ * with. The binary literal forms and `binaryText` are the SDK's shared SQL writing functions
+ * (`@libredb/provider-sdk/sql`), re-exported here by name.
  *
- * A leaf one level above `./shared`: it imports that module, the non-finite words and
- * types, and nothing from the export path or any registry, so an engine's own SQL writing
- * module can import it first in a fresh process (spec 5.3).
+ * A leaf beside `./shared`: it takes values from the SDK's SQL entry and the non-finite words
+ * alone, and types beside them, and nothing from the export path or any registry, so an
+ * engine's own SQL writing module can import it first in a fresh process (spec 5.3).
  */
 import { isNonFiniteWord, nonFiniteWord, type NonFiniteWord } from "@/lib/non-finite";
-import { literalBackslash } from "./shared";
 
 /**
  * A cell the dialect has no literal for: a composite whose value does not have the shape
@@ -43,19 +44,6 @@ export function asBytes(value: unknown): Uint8Array | undefined {
   if (candidate.type !== "Buffer" || !Array.isArray(candidate.data)) return undefined;
   if (!candidate.data.every(isByte)) return undefined;
   return Uint8Array.from(candidate.data as number[]);
-}
-
-/**
- * Every byte of `bytes` as hex. What the detail sheet and the exported file write.
- *
- * The text is lowercase hex behind `\x`: the escape form a `bytea` column's own
- * output uses, so it is recognisable on sight and can be pasted back into a
- * statement. Base64 is shorter and neither.
- */
-export function binaryText(bytes: Uint8Array): string {
-  let hex = "";
-  for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
-  return `\\x${hex}`;
 }
 
 /** What stands in for a value that contains itself. */
@@ -119,58 +107,16 @@ export function jsonText(value: unknown, indent = 0): string {
   return JSON.stringify(jsonSafe(value, []), null, indent);
 }
 
-// The binary literal forms, one per spelling an engine reads a binary value in. There is
-// no portable spelling, so each engine names its form. The hex comes from `binaryText`,
-// minus the `\x` prefix that is Postgres's own spelling rather than every dialect's;
-// sharing that function is what keeps the file and the screen showing the same bytes. It
-// is `[0-9a-f]*` by construction, so interpolating it needs no quoting: there is no
-// character in it that could end the literal it sits in (#290).
-
-/** The hex digits of `bytes`, without the `\x` prefix. */
-function hexDigits(bytes: Uint8Array): string {
-  return binaryText(bytes).slice(2);
-}
-
-/** `X'0102'`, the SQL standard's binary string literal. */
-export const binaryStandardHex = (bytes: Uint8Array): string => `X'${hexDigits(bytes)}'`;
-
-/** `0x0102`, for the dialects that reject `X'…'`. */
-export const binaryZeroX = (bytes: Uint8Array): string => `0x${hexDigits(bytes)}`;
-
-/**
- * `BX'0102'`, Db2's binary string literal. Db2 parses `X'…'` too, but as a CHARACTER
- * string (FOR BIT DATA), which a `BLOB` or a `VARBINARY` column refuses.
- */
-export const binaryBinaryHex = (bytes: Uint8Array): string => `BX'${hexDigits(bytes)}'`;
-
-/**
- * `'\x0102'::bytea`. Postgres's `X'…'` is a BIT STRING, not bytea, and there is no cast
- * between the two: measured on 18.4, `SELECT pg_typeof(X'0102')` answers `bit` and `SELECT
- * X'0102'::bytea` is `ERROR: cannot cast type bit to bytea`. The hex-input form is what
- * remains, and it is written as a PLAIN literal rather than `E'\\x…'` because it survives
- * `standard_conforming_strings` in both positions: with the setting `off`, `SELECT
- * length('\x0102deadbeef'::bytea)` still answers 6.
- */
-export const binaryPgBytea = (bytes: Uint8Array): string => `'${binaryText(bytes)}'::bytea`;
-
-/**
- * `HEXTORAW('0102')`. Oracle parses neither of the two literal forms (`SELECT
- * rawtohex(x'0102') FROM dual` is `ORA-00907`), so the conversion function is the literal.
- * `HEXTORAW('')` is NULL, which is also what Oracle stores for a zero-length RAW, so the
- * empty case needs no special spelling.
- */
-export const binaryHexToRaw = (bytes: Uint8Array): string => `HEXTORAW('${hexDigits(bytes)}')`;
-
-/** `unhex('0102')`, for the same reason as `binaryHexToRaw`, for ClickHouse, whose byte container is `String`. */
-export const binaryUnhex = (bytes: Uint8Array): string => `unhex('${hexDigits(bytes)}')`;
-
-/**
- * The `\x…` text quoted as a string, for a dialect with no binary value at all. SQL++ is
- * JSON, and JSON has no byte type; the least-wrong option is the same `\x…` text every
- * other surface shows, so a reader can at least decode it by hand. Quoted with
- * `literalBackslash`, the escape both engines on this form use.
- */
-export const binaryTextBackslash = (bytes: Uint8Array): string => literalBackslash(binaryText(bytes));
+export {
+  binaryBinaryHex,
+  binaryHexToRaw,
+  binaryPgBytea,
+  binaryStandardHex,
+  binaryText,
+  binaryTextBackslash,
+  binaryUnhex,
+  binaryZeroX,
+} from "@libredb/provider-sdk/sql";
 
 // The parsers the typed-literal grammars share.
 

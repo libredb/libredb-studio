@@ -94,7 +94,15 @@ const forbiddenImports = (file: string, text?: string, own: readonly string[] = 
 
 /** What `types.ts` or `shared.ts` imports beyond a type-only import of the contract's types; both are leaves. */
 const LEAF_TYPE_ONLY_ALLOWED = new Set(["./types", "@/lib/db/sql-writing/types", "@/lib/types", "@/lib/non-finite"]);
-const LEAVES = ["types.ts", "shared.ts"].map((name) => join(ROOT, "src", "lib", "db", "sql-writing", name));
+const TYPES_LEAF = join(ROOT, "src", "lib", "db", "sql-writing", "types.ts");
+const SHARED_LEAF = join(ROOT, "src", "lib", "db", "sql-writing", "shared.ts");
+/**
+ * The SDK's SQL entry, which holds Studio's shared SQL writing functions and imports nothing outside its own directory
+ * (tests/unit/lib/agent/plan-draft-boundary.test.ts): the one module the two leaves take values from besides the
+ * export leaf's non-finite words.
+ */
+const SDK_SQL = "@libredb/provider-sdk/sql";
+const SHARED_LEAF_ALLOWED: ReadonlySet<string> = new Set([SDK_SQL]);
 
 const leafViolations = (file: string, text?: string, valueAllowed: ReadonlySet<string> = new Set()): string[] =>
   importsOf(file, text)
@@ -104,11 +112,17 @@ const leafViolations = (file: string, text?: string, valueAllowed: ReadonlySet<s
     .map(({ specifier, typeOnly }) => (typeOnly ? `type ${specifier}` : specifier));
 
 /**
- * The engine-neutral export helpers (spec 5.3): a leaf one level up, which may also take
- * values from `shared.ts` and `@/lib/non-finite`, and still nothing from the export path.
+ * The engine-neutral export helpers (spec 5.3): a leaf beside `shared.ts`, which takes values
+ * from the SDK's SQL entry and `@/lib/non-finite` alone, and nothing from the export path.
  */
 const EXPORT_LEAF = join(ROOT, "src", "lib", "db", "sql-writing", "export-shared.ts");
-const EXPORT_LEAF_ALLOWED = new Set(["./shared", "@/lib/db/sql-writing/shared", "@/lib/non-finite"]);
+const EXPORT_LEAF_ALLOWED: ReadonlySet<string> = new Set([SDK_SQL, "@/lib/non-finite"]);
+
+/** The modules a leaf takes values from, in the order it imports them. */
+const valueImports = (file: string): string[] =>
+  importsOf(file)
+    .filter(({ typeOnly }) => !typeOnly)
+    .map(({ specifier }) => specifier);
 
 const SRC = join(ROOT, "src");
 
@@ -155,17 +169,28 @@ const importersOf = (target: string): string[] =>
 
 describe("SQL writing seam", () => {
   // Every engine module may import these two, so an import here reaches every engine transitively.
-  for (const leaf of LEAVES) {
-    test(`${leaf.slice(ROOT.length + 1)}: imports nothing but types`, () => {
-      expect(leafViolations(leaf)).toEqual([]);
-    });
-  }
+  test("src/lib/db/sql-writing/types.ts: imports nothing but types", () => {
+    expect(leafViolations(TYPES_LEAF)).toEqual([]);
+  });
+
+  test("src/lib/db/sql-writing/shared.ts: takes its values from the SDK's SQL entry alone, and types beside them", () => {
+    expect(leafViolations(SHARED_LEAF, undefined, SHARED_LEAF_ALLOWED)).toEqual([]);
+    expect(valueImports(SHARED_LEAF)).toEqual([SDK_SQL]);
+  });
 
   test("a planted import in a leaf is caught", () => {
-    const shared = LEAVES[1];
-    expect(leafViolations(shared, `import { quoteIdentifier } from "@/lib/sql/identifier";\n`)).toEqual([
-      "@/lib/sql/identifier",
-    ]);
+    const shared = SHARED_LEAF;
+    expect(
+      leafViolations(shared, `import { quoteIdentifier } from "@/lib/sql/identifier";\n`, SHARED_LEAF_ALLOWED),
+    ).toEqual(["@/lib/sql/identifier"]);
+    // Another SDK entry is not the SQL entry: the manifest entry carries the validator and its dependency.
+    expect(
+      leafViolations(
+        shared,
+        `import { validateManifest } from "@libredb/provider-sdk/manifest";\n`,
+        SHARED_LEAF_ALLOWED,
+      ),
+    ).toEqual(["@libredb/provider-sdk/manifest"]);
     expect(leafViolations(shared, `import type { X } from "@/lib/export/result-export";\n`)).toEqual([
       "type @/lib/export/result-export",
     ]);
@@ -173,8 +198,9 @@ describe("SQL writing seam", () => {
     expect(leafViolations(shared, `import type { SqlWritingSpec } from "./types";\n`)).toEqual([]);
   });
 
-  test("export-shared.ts: imports only the shared leaf, the non-finite words and types", () => {
+  test("export-shared.ts: takes its values from the SDK's SQL entry and the non-finite words alone, and types beside them", () => {
     expect(leafViolations(EXPORT_LEAF, undefined, EXPORT_LEAF_ALLOWED)).toEqual([]);
+    expect(valueImports(EXPORT_LEAF).sort()).toEqual([SDK_SQL, "@/lib/non-finite"].sort());
   });
 
   test("a planted import in the export leaf is caught", () => {
@@ -185,6 +211,9 @@ describe("SQL writing seam", () => {
         EXPORT_LEAF_ALLOWED,
       ),
     ).toEqual(["@/lib/export/result-export"]);
+    expect(leafViolations(EXPORT_LEAF, `import { literalBackslash } from "./shared";\n`, EXPORT_LEAF_ALLOWED)).toEqual([
+      "./shared",
+    ]);
   });
 
   test("the registry imports the function modules of exactly the engines that hold a SQL writing function of their own", () => {

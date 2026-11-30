@@ -18,7 +18,7 @@ import {
   type ContainerPathShapeEngine,
   type ObjectPathShapeEngine,
 } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import type {

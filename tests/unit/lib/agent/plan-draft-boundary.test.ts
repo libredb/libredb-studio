@@ -193,7 +193,8 @@ describe("the plan-draft reader stays reachable from a browser", () => {
     );
     expect(outside).toEqual([]);
     const sdkFiles = [...registry].filter((file) => file.startsWith(SDK_SQL_SOURCE));
-    // The entry re-exports the shared SQL writing vocabulary beside the grammar facts, a frozen list with no import.
+    // The entry re-exports the shared SQL writing vocabulary and the functions it names beside the grammar facts, a
+    // module that imports nothing.
     expect(sdkFiles.sort()).toEqual([
       `${SDK_SQL_SOURCE}grammar.ts`,
       `${SDK_SQL_SOURCE}index.ts`,

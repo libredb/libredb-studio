@@ -60,7 +60,7 @@ import {
   findKind,
   type ObjectPathShapeEngine,
 } from "../../object-kinds";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   ByteBudgetRefusal,
   DatabaseConfigError,

@@ -103,7 +103,7 @@ import {
 } from "@/lib/db/errors";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import { callerBoundTruncationReason, containerDepth, declaredKinds, findKind } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   type ActiveSessionDetails,
   type ColumnSchema,

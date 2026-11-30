@@ -180,7 +180,7 @@ import {
   trinoTranslationRefusal,
   trinoUnreadableSourceReason,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   TRINO_DIALECTS,
   TrinoAnswerTooLargeError,

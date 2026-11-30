@@ -38,7 +38,6 @@
 
 import { QueryError } from "../../../errors";
 import { assertContainerPathShape, containerDepth, type ContainerPathShapeEngine } from "../../../object-kinds";
-import { comparePaths } from "../../../object-path";
 import { unquoteLiteral } from "@/lib/sql/values";
 import { displayName } from "./introspect";
 import type {

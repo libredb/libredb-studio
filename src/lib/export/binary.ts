@@ -12,9 +12,11 @@
  * It lives here, next to `json.ts`, because `csv.ts` must stay free of any
  * `src/components` import — the renderer imports downwards, never the other way.
  *
- * `asBytes` and `binaryText` live in the engine-neutral export leaf
- * (`src/lib/db/sql-writing/export-shared.ts`), where an engine's export module can reach
- * them, and are re-exported here by name so no surface that reads a binary cell changes.
+ * `asBytes` lives in the engine-neutral export leaf
+ * (`src/lib/db/sql-writing/export-shared.ts`), where an engine's export module can reach it,
+ * and `binaryText` is the SDK's shared SQL writing function (`@libredb/provider-sdk/sql`),
+ * which that leaf re-exports beside the binary literal forms that cut their hex from it. Both
+ * are re-exported here by name so no surface that reads a binary cell changes.
  */
 import { binaryText } from "@/lib/db/sql-writing/export-shared";
 

@@ -54,7 +54,7 @@ import {
   findKind,
   requireSourceKind,
 } from "../../object-kinds";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   ByteBudgetRefusal,
   CutValueRefusal,

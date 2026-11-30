@@ -160,7 +160,7 @@ import {
   objectSourceSql,
   seedZeroCounts,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { readCount, toQueryResult } from "./values";
 import { unicodeSpaceRefusal } from "./statement-shape";
 import { createMissingDirectories } from "@/lib/db/utils/create-directory";
