@@ -25,7 +25,9 @@
  * `declared-registry.ts` from the languages the installed catalog grants, so a language only a provider package declares
  * is known on the server.
  */
+import { packageServerDialect } from "../package-dialect";
 import { servedLanguageData } from "@/lib/db/operations/served-language-data";
+import { servedEngines } from "@/lib/db/server-catalog";
 import {
   AGENT_REQUIREMENT_ENGINES,
   type AgentAvailabilityTables,
@@ -140,7 +142,10 @@ function servedServerPacks(): ServedServerPacks {
     served = Object.freeze({
       declared,
       clientPacks,
-      availabilityTables: Object.freeze({ packs: clientPacks, requirementEngines: AGENT_REQUIREMENT_ENGINES }),
+      availabilityTables: Object.freeze({
+        packs: clientPacks,
+        requirementEngines: servedRequirementEngines(),
+      }),
       packs: Object.freeze({ ...MODULE_SERVER_PACKS, ...packs }),
       workflowToolRules: Object.freeze({
         ...MODULE_WORKFLOW_TOOL_RULES,
@@ -150,6 +155,31 @@ function servedServerPacks(): ServedServerPacks {
     SERVED_SERVER_PACKS.set(declared, served);
   }
   return served;
+}
+
+/**
+ * The engines each listed requirement holds on, over the installed catalog: `AGENT_REQUIREMENT_ENGINES`, each list as it
+ * is, with each served provider package engine that has a dialect (`packageServerDialect`, one whose register row grants
+ * the SQL language) appended, in catalog order, to the SQL requirements its dialect supplies: `sql-catalog` where it
+ * composes a catalog read, and `sql-composers` where it composes an estimating plan too, as the client dialects answer a
+ * bundled engine's (`enginesSupporting`). Where no served package engine has a dialect it is `AGENT_REQUIREMENT_ENGINES`
+ * itself, by reference. No function of a package is called to decide it.
+ */
+function servedRequirementEngines(): AgentAvailabilityTables["requirementEngines"] {
+  const catalog: string[] = [];
+  const composers: string[] = [];
+  for (const engine of servedEngines().values()) {
+    const dialect = packageServerDialect(engine);
+    if (dialect === undefined || dialect.catalogRead === "unsupported") continue;
+    catalog.push(engine.id);
+    if (dialect.planEstimate !== "unsupported") composers.push(engine.id);
+  }
+  if (catalog.length === 0) return AGENT_REQUIREMENT_ENGINES;
+  return Object.freeze({
+    ...AGENT_REQUIREMENT_ENGINES,
+    "sql-catalog": Object.freeze([...AGENT_REQUIREMENT_ENGINES["sql-catalog"], ...catalog]),
+    "sql-composers": Object.freeze([...AGENT_REQUIREMENT_ENGINES["sql-composers"], ...composers]),
+  });
 }
 
 /**
@@ -196,7 +226,8 @@ export function servedClientPacks(): AgentClientPacks {
 /**
  * The tables the server decides a workflow's availability from (`workflowAvailability` and `openWorkflows` in
  * `agent-manifest.ts`): its registry of client facets (`servedClientPacks`) and the engines each listed requirement
- * holds on; frozen, composed once per installed catalog.
+ * holds on, a served provider package SQL engine's among them (`servedRequirementEngines`); frozen, composed once per
+ * installed catalog.
  *
  * @throws {AgentLanguageCompositionOrderError} While boot has begun and not yet installed the server's engine catalog.
  * @throws {AgentLanguageCatalogBootUnfinishedError} After a boot that ended by an error before it installed the

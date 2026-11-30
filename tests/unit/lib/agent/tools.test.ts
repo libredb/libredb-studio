@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { AgentComposedSqlError } from "@libredb/provider-sdk/agent";
 import { asSchema } from "ai";
 import { z } from "zod";
 import {
@@ -8450,21 +8451,21 @@ describe("Studio's own refusal of a sent statement's answer", () => {
 });
 
 describe("a statement path on a provider package's engine", () => {
-  test("a statement path reached on a package engine's run is Studio's defect, before any acquisition", async () => {
-    // A provider package's engine composes no statement and acquires no profiled provider, so the drive never sends a
-    // run of one down these paths; one that arrives is a host defect, named before anything is acquired.
+  test("a statement path on a package engine whose record composes no SQL dialect refuses in Studio's words, before any acquisition", async () => {
+    // A provider package's engine composes its statements from the dialect its record grants (clause M-67); one with
+    // none composes nothing, so each composed path refuses as on a bundled engine with no composition, and acquires
+    // nothing.
     const catalog = composeServerCatalog(
       [admittedFor("acme-agent-defect", admittedManifest("acmeagentdefect"))],
       [],
       STUDIO_GRANT_REGISTER,
     );
     await withCatalog(catalog, async () => {
-      const defect =
-        'The engine "acmeagentdefect" offers no legacy provider, and this caller reads its connection as a legacy provider\'s: a host defect.';
       const h = harness({ connection: { ...connection, type: "acmeagentdefect" } });
-      await expect(inspectPlanTool(h.context, { sql: "SELECT 1" })).rejects.toThrow(defect);
-      await expect(inspectSchemaTool(h.context, { kind: "columns" })).rejects.toThrow(defect);
-      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toThrow(defect);
+      const unsupported = { kind: "unavailable", reasonCode: "INVALID_TOOL_INPUT", detail: "UNSUPPORTED_DIALECT" };
+      expect(await inspectPlanTool(h.context, { sql: "SELECT 1" })).toMatchObject(unsupported);
+      expect(await inspectSchemaTool(h.context, { kind: "columns" })).toMatchObject(unsupported);
+      await expect(readStatisticsForGrounding(h.context, "estimates")).rejects.toBeInstanceOf(AgentComposedSqlError);
       expect(h.acquireProvider).not.toHaveBeenCalled();
     });
   });

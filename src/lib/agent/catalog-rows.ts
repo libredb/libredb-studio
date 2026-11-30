@@ -2,8 +2,9 @@
  * Reading a catalog statement's rows back into tables (#1821): the cell readers that tolerate
  * what each driver returns, and the mutable table index an engine's row builder fills.
  *
- * A leaf on purpose, with no runtime import, so an engine module that turns its own catalog rows
- * into an inventory takes these without importing `context-snapshot.ts`.
+ * A leaf on purpose, importing only the SDK, so an engine module that turns its own catalog rows
+ * into an inventory takes these without importing `context-snapshot.ts`. The four cell readers are the SDK's own
+ * (`@libredb/provider-sdk/agent`), re-exported, so a provider package reads its rows with the same functions.
  */
 
 import type { AgentCatalogKind } from "./composed-sql-primitives";
@@ -22,6 +23,8 @@ export interface MutableTable {
 }
 
 export type TableIndex = Map<string, MutableTable>;
+
+export { numeric, qualified, text, truthy } from "@libredb/provider-sdk/agent";
 
 /** What a catalog row's engine word resolves to: a declared kind id, or nothing. */
 export type ComposedKindResolver = (word: unknown) => string | undefined;
@@ -78,33 +81,6 @@ export interface AgentCatalogCapture {
    * about what a thing is.
    */
   readonly kindWords: Readonly<Record<string, string>>;
-}
-
-/** A row value as text. Engine drivers return numbers and booleans for some columns. */
-export function text(value: unknown): string {
-  return typeof value === "string" ? value : value === null || value === undefined ? "" : String(value);
-}
-
-/** PostgreSQL booleans arrive as booleans from `pg`, and as `t`/`true` from elsewhere. */
-export function truthy(value: unknown): boolean {
-  return value === true || value === "t" || value === "true" || value === 1;
-}
-
-export const qualified = (schema: unknown, table: unknown): string => `${text(schema)}.${text(table)}`;
-
-/**
- * A number an engine reported, or `null` when it reported nothing readable.
- *
- * Drivers disagree about the JavaScript type of a numeric column — `pg` returns
- * `numeric` as a string — so the text form is accepted, and anything that does not
- * read as a finite number becomes absence rather than a `NaN` that would later print
- * as a row count.
- */
-export function numeric(value: unknown): number | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value : null;
-  if (typeof value !== "string" || value.trim() === "") return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
 }
 
 /** Applies `change` to a known table, and drops the row when there is no such table. */

@@ -205,7 +205,7 @@ const ADMISSION_SENTENCES: Readonly<Record<string, Readonly<Record<string, strin
     "native-declared": "its manifest declares native packages, which this Studio does not admit yet",
   },
   PROVIDER_RECORD_INVALID: {
-    "record-proxy": "its record's implementation is a Proxy",
+    "record-proxy": "its record's implementation or function table is a Proxy",
     "manifest-differs": "its record's manifest differs from its libredb-provider.json",
   },
 };

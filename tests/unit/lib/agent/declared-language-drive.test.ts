@@ -717,16 +717,17 @@ describe("a provider package's own declared language", () => {
       expect(calls.executes).toHaveLength(1);
       for (const recorder of [inspected, built, recorded]) expect(recorder).not.toHaveBeenCalled();
 
-      // A package granted sql: agent mode sends it no statement, so nothing opens; plan mode's draft is judged by the
-      // fence under Studio's default grammar, which is handed no grammar of the package's.
+      // A package granted sql whose dialect composes a catalog read and an estimating plan: agent mode opens the SQL
+      // workflows on it (clause M-67), and nothing opens until a run asks; plan mode's draft is judged by the fence
+      // under Studio's default grammar, which is handed no grammar of the package's.
       const sql = servedEngineRecord(PKG_SQL);
       expect(sql.grants).toMatchObject({ statementLanguage: "sql", agentExecution: true, reviewedGrammar: false });
       expect(sql.offers.readOnlyStatements).toBe(true);
       const sqlCalls = packageHooks(PKG_SQL);
       for (const workflow of ["investigation", "query-optimization", "database-assessment", "data-analysis"] as const) {
         expect(workflowAvailability("agent", workflow, sql, servedAvailabilityTables())).toMatchObject({
-          open: false,
-          cause: "requirement-unmet",
+          open: true,
+          statementLanguage: "sql",
         });
       }
       const draft = "SELECT id FROM orders";

@@ -122,8 +122,12 @@ describe("the browser's readers of statement text", () => {
     for (const writer of SQL_WRITERS) {
       expect([writer, byTypeWritingReads(writer)]).toEqual([writer, []]);
     }
-    // Control: the agent's table profile imports the by-type quoting, and the reading finds it (LP-07).
-    expect(byTypeWritingReads("src/lib/agent/table-profile.ts")).toEqual(["@/lib/sql/identifier :: quoteIdentifier"]);
+    // Control: a bundled provider's object reads import the by-type values module and quoting, and the reading finds
+    // both. The agent's table profile, the control before, reads its engine record's identifier writer instead.
+    expect(byTypeWritingReads("src/lib/db/providers/sql/databend/objects.ts")).toEqual([
+      BY_TYPE_VALUES,
+      "@/lib/sql/identifier :: quoteIdentifier",
+    ]);
   });
 
   test("statement analysis loads no capability ladder", () => {

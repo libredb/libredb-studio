@@ -12,7 +12,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
-import type { ProviderImpl } from "@libredb/provider-sdk/calls";
+import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
 import type { Presentation, ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
 import {
   type EngineGrants,
@@ -270,13 +270,26 @@ export function generatedDigest(): string {
 }
 
 /**
- * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0 and a
- * digest generated at run time unless `options` names them.
+ * Studio's copy of a function table as admission builds it: for each engine of `manifest`, a frozen null-prototype
+ * record of the functions `functions` holds for it, and an empty one where it holds none.
+ */
+function admittedFunctions(manifest: ProviderManifest, functions: ProviderFunctions): ProviderFunctions {
+  const copy: Record<string, ProviderFunctions[string]> = Object.create(null);
+  for (const engine of manifest.engines) {
+    copy[engine.id] = Object.freeze(Object.assign(Object.create(null), functions[engine.id] ?? {}));
+  }
+  return Object.freeze(copy);
+}
+
+/**
+ * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0, a
+ * digest generated at run time and no exported function unless `options` names them, its function table copied as
+ * admission copies one.
  */
 export function admittedFor(
   name: string,
   manifest: ProviderManifest,
-  options: { readonly version?: string; readonly digest?: string } = {},
+  options: { readonly version?: string; readonly digest?: string; readonly functions?: ProviderFunctions } = {},
 ): AdmittedForCatalog {
   return Object.freeze({
     name,
@@ -284,7 +297,12 @@ export function admittedFor(
     digest: options.digest ?? generatedDigest(),
     directory: path.join(REPOSITORY_ROOT, "never-read", name),
     manifest,
-    record: Object.freeze({ contract: "0.1", manifest, impl: Object.freeze({}) as ProviderImpl<unknown> }),
+    record: Object.freeze({
+      contract: "0.1",
+      manifest,
+      impl: Object.freeze({}) as ProviderImpl<unknown>,
+      functions: admittedFunctions(manifest, options.functions ?? {}),
+    }),
   });
 }
 
@@ -382,7 +400,8 @@ function kindWordsModel(kindWords: readonly { readonly kind: string }[]): Record
  * The loosest request of every claim the SDK's validator admits for an engine, each opposite its restrictive value:
  * postgres's agent segment and monitoring panels, read from its declaration, so its statement language is `sql`, with
  * its catalog read requested as a command, and an object model stating the kinds its catalog capture's kind words name
- * (`kindWordsModel`).
+ * (`kindWordsModel`). The agent segment states as null each overlay slot Studio binds no function for (its retry and its
+ * capture, docs/providers/CONTRACT.md, clause M-68), which admission refuses a package stating.
  */
 export function withLoosestClaims(engine: EditableEngine): void {
   const postgres = JSON.parse(
@@ -390,7 +409,10 @@ export function withLoosestClaims(engine: EditableEngine): void {
   ) as {
     agent: {
       overlay: {
-        dialect: { catalogCapture: { kindWords: { kind: string }[] }; catalogRead: { commandShaped: boolean } };
+        dialect: {
+          catalogCapture: { kindWords: { kind: string }[] } | null;
+          catalogRead: { commandShaped: boolean; retry: unknown };
+        };
       };
     };
     facets: Record<string, unknown>;
@@ -425,9 +447,13 @@ export function withLoosestClaims(engine: EditableEngine): void {
     monitoring: postgres.facets.monitoring,
     agentReadings: ["sessions", "health"],
   };
-  postgres.agent.overlay.dialect.catalogRead.commandShaped = true;
+  const { dialect } = postgres.agent.overlay;
+  const kindWords = dialect.catalogCapture?.kindWords ?? [];
+  dialect.catalogRead.commandShaped = true;
+  dialect.catalogRead.retry = null;
+  dialect.catalogCapture = null;
   (engine as Record<string, unknown>).agent = postgres.agent;
-  (engine as Record<string, unknown>).objects = kindWordsModel(postgres.agent.overlay.dialect.catalogCapture.kindWords);
+  (engine as Record<string, unknown>).objects = kindWordsModel(kindWords);
 }
 
 /**

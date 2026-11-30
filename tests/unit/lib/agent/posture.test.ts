@@ -36,6 +36,7 @@ import { bundledClientCatalog } from "../../../helpers/engine-catalog";
 import { legacyAgentEngine } from "../../../helpers/legacy-agent-engine";
 import { plantedClientCatalog, withAgentRail, withGrants } from "../../../helpers/planted-client-catalog";
 import {
+  agentRailOfRecords,
   BUNDLED_CLIENT_PACKS,
   DECLARED_AGENT_LANGUAGES,
   languageClientPack as bundledClientPack,
@@ -46,6 +47,12 @@ import { AGENT_PACKAGE_LANGUAGE, agentPackageLanguageCatalog } from "../../../he
 import { shippedEngines } from "../../../helpers/shipped-engines";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { randomUUID } from "node:crypto";
+import { servedAvailabilityTables } from "@/lib/agent/languages/server";
+import type { ClientCatalog } from "@/lib/catalog/client-catalog";
+import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
+import { canonicalJsonText } from "@/lib/db/canonical-json";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 /**
  * The rail's one-axis reading of what the selected mode does to the database.
@@ -981,6 +988,64 @@ describe("the agent rail's words of a language declared as data", () => {
       expect(() => agentPosture({ catalog, mode, engine: "mongodb", engineLabel: "MongoDB", handover: false })).toThrow(
         `mongodb is granted the statement language ${JSON.stringify(language)}, which is no module language, and its engine catalog entry carries no agent rail words: a host defect of the catalog's composition.`,
       );
+    }
+  });
+});
+
+/*
+  A provider package's SQL engine whose declared dialect composes what data-analysis requires opens that workflow with
+  the hand-over at the start route, and the rail reads its catalog entry's grant as any SQL engine's: the consent is in
+  the SQL language's own terms, the very string a bundled SQL engine is shown.
+*/
+describe("the hand-over on a package SQL engine", () => {
+  test("a package SQL engine is offered the hand-over in the SQL language's own terms", async () => {
+    const planted = plantedSqlOverlay();
+    const client: ClientCatalog = JSON.parse(
+      canonicalJsonText(
+        clientCatalogOf(
+          planted.catalog.engines,
+          planted.catalog.unavailable,
+          agentRailOfRecords(planted.catalog.engines),
+        ),
+        "planted SQL overlay catalog",
+      ),
+    );
+    const entry = client.engines.find(({ id }) => id === planted.id);
+    if (entry === undefined) throw new Error(`the planted client catalog serves no ${planted.id}`);
+    const language = railLanguageOf(entry);
+    expect(language).toEqual({ module: "sql" });
+    // The start route opens data-analysis on it with the hand-over, from the variant the rail reads.
+    await withCatalog(planted.catalog, () => {
+      const availability = manifest.workflowAvailability(
+        "agent",
+        "data-analysis",
+        planted.record,
+        servedAvailabilityTables(),
+      );
+      expect(availability).toMatchObject({ open: true, variant: { canAutoExecute: true } });
+    });
+    expect(handoverLanguageOf(language as never, "data-analysis")).toBe("sql");
+    const posture = agentPosture({
+      catalog: client,
+      mode: "agent",
+      engine: planted.id as DatabaseType,
+      engineLabel: planted.record.displayName,
+      handover: true,
+    });
+    const bundled = agentPosture({
+      catalog: CATALOG,
+      mode: "agent",
+      engine: "postgres",
+      engineLabel: getDBConfig("postgres").label,
+      handover: true,
+    });
+    expect(posture).toEqual(bundled);
+    expect(posture.body).toBe(autoExecuteTerms("investigation", "sql"));
+    for (const workflow of WORKFLOW_TYPES) {
+      expect([workflow, handoverLanguageOf(language as never, workflow)]).toEqual([
+        workflow,
+        handoverLanguageOf({ module: "sql" }, workflow),
+      ]);
     }
   });
 });

@@ -19,6 +19,8 @@ import { createHostCore, type HostCore } from "@/lib/provider-host/core/host-cor
 import { forgetHostCore, hostCore, installHostCore } from "@/lib/provider-host/instance";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { legacyStatementLanguageTable } from "../../../helpers/legacy-register";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedAnswer, plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { answerSqlite, frozenClock, type Harness, harness, result } from "../../../helpers/schema-stats-harness";
 
 const statementLanguage = legacyStatementLanguageTable();
@@ -132,7 +134,7 @@ const TABLES: AgentInventory = {
   ],
 };
 
-async function readOf(h: Harness): Promise<AgentSchemaStatistics> {
+async function readOf(h: Pick<Harness, "context">): Promise<AgentSchemaStatistics> {
   return readSchemaStatistics(h.context);
 }
 
@@ -461,24 +463,34 @@ describe("readSchemaStatistics: the profile it reads under", () => {
     const late = new Promise<void>((resolve) => {
       settle = resolve;
     });
-    const statistics = answerSqlite(true);
-    const answers = [(sql: string) => late.then(() => statistics(sql)), statistics];
-    const h = harness("libsql", (sql) => (answers.shift() as (sql: string) => Promise<QueryResult>)(sql));
-    const context = { ...h.context, deadline: new AgentRunDeadline(250, frozenClock) };
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      let first = true;
+      const run = plantedOverlayRun(planted, {
+        answer: async (request) => {
+          if (first) {
+            first = false;
+            await late;
+          }
+          return plantedAnswer(planted, request, 1);
+        },
+      });
+      const context = { ...run.context, deadline: new AgentRunDeadline(250, frozenClock) };
 
-    const probe = await readStatisticsForGrounding(context, "availability");
-    expect(probe.kind).toBe("refused");
-    expect(context.tracker.usage(context.runId)).toMatchObject({ activeExecutions: 1, executedStatements: 1 });
+      const probe = await readStatisticsForGrounding(context, "availability");
+      expect(probe.kind).toBe("refused");
+      expect(context.tracker.usage(context.runId)).toMatchObject({ activeExecutions: 1, executedStatements: 1 });
 
-    // maxConcurrentExecutions is 1 and the probe's provider call is still running, so the next read waits for it.
-    const next = readStatisticsForGrounding(context, "estimates");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(h.statements()).toHaveLength(1);
+      // maxConcurrentExecutions is 1 and the probe's session call is still running, so the next read waits for it.
+      const next = readStatisticsForGrounding(context, "estimates");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(run.requests).toHaveLength(1);
 
-    settle();
-    expect(await next).toMatchObject({ kind: "completed" });
-    expect(h.statements()).toHaveLength(2);
-    expect(context.tracker.usage(context.runId)).toMatchObject({ activeExecutions: 0, executedStatements: 2 });
+      settle();
+      expect(await next).toMatchObject({ kind: "completed" });
+      expect(run.requests).toHaveLength(2);
+      expect(context.tracker.usage(context.runId)).toMatchObject({ activeExecutions: 0, executedStatements: 2 });
+    });
   });
 });
 
@@ -507,24 +519,27 @@ async function withExecuteCalls<T>(body: (calls: () => number) => Promise<T>): P
 
 describe("the operations-profile statistics read on the host core", () => {
   test("the operations-profile statistics read runs through the host core's console execute on a composed statement session, its statement exactly as composed", async () => {
-    const libsql = harness("libsql", answerSqlite(true));
-    const mssql = harness("mssql", answerMssql);
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const packaged = plantedOverlayRun(planted);
+      const mssql = harness("mssql", answerMssql);
 
-    const { read, executes } = await withExecuteCalls(async (calls) => {
-      const read = [await readOf(libsql), await readOf(mssql)];
-      return { read, executes: calls() };
+      const { read, executes } = await withExecuteCalls(async (calls) => {
+        const read = [await readOf(packaged), await readOf(mssql)];
+        return { read, executes: calls() };
+      });
+
+      expect(read.map((statistics) => statistics.kind)).toEqual(["read", "read"]);
+      expect(packaged.opened.composedStatements).toBe(2);
+      expect(mssql.profiles()).toEqual(["agent-operations"]);
+      expect(packaged.requests).toEqual([
+        { statement: String(planted.probe), page: { unlimited: true } },
+        { statement: composeCatalogRead(planted.id, { kind: "statistics" }), page: { unlimited: true } },
+      ]);
+      expect(mssql.queryArguments()).toEqual([[composeCatalogRead("mssql", { kind: "statistics" })]]);
+      expect(executes).toBe(3);
+      expect(mssql.prepared()).toBe(0);
     });
-
-    expect(read.map((statistics) => statistics.kind)).toEqual(["read", "read"]);
-    expect(libsql.profiles()).toEqual(["agent-operations", "agent-operations"]);
-    expect(mssql.profiles()).toEqual(["agent-operations"]);
-    expect(libsql.queryArguments()).toEqual([
-      [composeStatisticsAvailabilityProbe("libsql")],
-      [composeCatalogRead("libsql", { kind: "statistics" })],
-    ]);
-    expect(mssql.queryArguments()).toEqual([[composeCatalogRead("mssql", { kind: "statistics" })]]);
-    expect(executes).toBe(3);
-    expect(libsql.prepared() + mssql.prepared()).toBe(0);
   });
 
   test("a statistics reading past the byte budget in UTF-8 bytes is refused, though its text is shorter than the budget", async () => {
@@ -584,21 +599,25 @@ describe("readStatisticsForGrounding", () => {
   });
 
   test("the operations-profile availability probe carries the same label as the read-only one", async () => {
-    const labelOf = async (h: Harness): Promise<string | undefined> => {
+    const labelOf = async (h: Pick<Harness, "context">): Promise<string | undefined> => {
       const outcome = await readStatisticsForGrounding(h.context, "availability");
       if (outcome.kind !== "completed") throw new Error(`expected a completed read, got ${outcome.kind}`);
       return /CONTENT: (.+), \d+ row\(s\); relayed by /.exec(outcome.modelText)?.[1];
     };
-    const operations = harness("libsql", answerSqlite(true));
-    const readOnly = harness("libsql", answerSqlite(true), "agent", "sql");
+    const planted = plantedSqlOverlay();
+    await withCatalog(planted.catalog, async () => {
+      const operations = plantedOverlayRun(planted);
+      const readOnly = plantedOverlayRun(planted, { mode: "agent", statementLanguage: "sql" });
 
-    const operationsLabel = await labelOf(operations);
+      const operationsLabel = await labelOf(operations);
 
-    expect(operations.profiles()).toEqual(["agent-operations"]);
-    expect(operations.statements()[0]).toContain("name = 'sqlite_stat1'");
-    expect(operationsLabel).toBe("statistics availability");
-    expect(operationsLabel).toBe(await labelOf(readOnly));
-    expect(readOnly.profiles()).toEqual(["agent-read-only"]);
+      expect(operations.opened.composedStatements).toBe(1);
+      expect(operations.requests).toEqual([{ statement: String(planted.probe), page: { unlimited: true } }]);
+      expect(operationsLabel).toBe("statistics availability");
+      expect(operationsLabel).toBe(await labelOf(readOnly));
+      expect(readOnly.opened).toMatchObject({ readOnlyStatements: 1, composedStatements: 0 });
+      expect(readOnly.requests[0]?.readOnly).toBeDefined();
+    });
   });
 });
 

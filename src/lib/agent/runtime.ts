@@ -336,14 +336,17 @@ export async function driveAgentRunOutcome(runId: string): Promise<AgentDriveOut
             editorExecutionContext(actor, target),
           ),
         // The package's read-only metadata session under the run's persisted actor, opened under the read-only policy
-        // that sends no statement, one entry for both targets: the grounding walk of a run that sends no statement and
-        // the curated readings open it on a provider package's engine only, whose run holds no catalog (refused above
-        // where it was recorded with one). The package's read-only statement session under the same actor: the
-        // grounding walk of a statement-sending run and its statements open it on a provider package's engine only.
+        // that does not send the model's statements, one entry for its three targets: the grounding walk of a run that
+        // sends no statement, the curated readings and the composed statistics statements open it on a provider
+        // package's engine only, whose run holds no catalog (refused above where it was recorded with one). The
+        // package's read-only statement session under the same actor: the grounding walk of a statement-sending run and
+        // its statements open it on a provider package's engine only.
         sessions: {
           metadataTree: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).tree,
           monitoring: async () => (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).monitoring,
           readOnlyStatements: () => readOnlyStatementSession({ role: actor.role }, connection, engine),
+          composedStatements: async () =>
+            (await readOnlyMetadataSession({ role: actor.role }, connection, engine)).composed,
         },
       },
     });

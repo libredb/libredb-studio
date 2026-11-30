@@ -170,7 +170,9 @@ type AgentListedRequirement = Exclude<AgentVariantRequirement, "agent-readings">
  * operations variant names, has no list: it holds on an engine whose own grants hold at least one curated reading
  * (`operationsWorkflowOpens`), so a package engine's reading counts too.
  * `agent-manifest.test.ts` holds both SQL requirements to the composed-SQL entry points in `composed-sql.ts` and each
- * pack requirement to the providers that declare its reading.
+ * pack requirement to the providers that declare its reading. These lists name the bundled engines; the server appends
+ * each served provider package SQL engine whose dialect, composed from its record, supplies a requirement
+ * (`servedAvailabilityTables` in `languages/server.ts`).
  */
 export const AGENT_REQUIREMENT_ENGINES: Readonly<Record<AgentListedRequirement, readonly DatabaseType[]>> =
   Object.freeze({

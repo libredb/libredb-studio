@@ -278,6 +278,7 @@ async function openRun(
       metadataTree: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).tree,
       monitoring: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).monitoring,
       readOnlyStatements: () => readOnlyStatementSession({ role: "user" }, connection, engine),
+      composedStatements: async () => (await readOnlyMetadataSession({ role: "user" }, connection, engine)).composed,
     },
     acquireProvider,
   };

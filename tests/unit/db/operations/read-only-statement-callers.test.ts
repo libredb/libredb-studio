@@ -631,15 +631,36 @@ describe("the agent's statements and the hand-over replay on the host core", () 
       [`${COMPOSED_FACADE} in runComposedStatement`, `${PROFILE_READS} in composed`].sort(),
     );
     expect(firstCall(declaredFunction(PROFILE_READS, "openProfileReads"), COMPOSED_OPENER)).toBeGreaterThan(-1);
-    // The statistics read's call is in the audited invoke it hands its pipeline, which acquires its provider.
+    // The statistics read's call is in its legacy arm, which acquires its provider under the operations profile, and
+    // which the audited invoke it hands its pipeline sends through.
     const facade = callsOutsideProviders("runComposedStatement");
-    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${AGENT_TOOLS} in invoke`]);
+    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${AGENT_TOOLS} in sendLegacyStatistics`,
+    ]);
     expect(facade[0]?.names.has("AGENT_OPERATIONS_PROFILE")).toBe(true);
-    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "runComposedStatement")).toBeGreaterThan(-1);
+    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendLegacyStatistics")).toBeGreaterThan(-1);
     // The data profile's reads are opened by the profile route alone, on the provider it opened under the editor
     // posture.
     const profile = callsOutsideProviders("openProfileReads");
     expect(profile.map((call) => `${call.file} in ${call.declaration}`)).toEqual([`${PROFILE_ROUTE} in POST`]);
+  }, 60_000);
+
+  test("only the agent's statistics read sends a provider package engine's composed statement, on the read-only metadata session's composed statements target", () => {
+    // The facade sends its statement as a plain execute, so its one caller is the statistics read's package arm, whose
+    // statement is composed inside `readStatisticsForGrounding` from the engine's dialect, on the target the drive's
+    // `composedStatements` opens; that target is built only over the read-only metadata session's entry.
+    const facade = callsOutsideProviders("runComposedSessionStatement");
+    expect(facade.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${AGENT_TOOLS} in sendPackageStatistics`,
+    ]);
+    expect(firstCall(declaredFunction(AGENT_TOOLS, STATISTICS_READ), "sendPackageStatistics")).toBeGreaterThan(-1);
+    const targets = callsOutsideProviders("entryComposedStatementsTarget");
+    expect(targets.map((call) => `${call.file} in ${call.declaration}`)).toEqual([
+      `${EDITOR_PROVIDER} in readOnlyMetadataSession`,
+    ]);
+    expect(
+      firstCall(declaredFunction(EDITOR_PROVIDER, "readOnlyMetadataSession"), "getOrCreateReadOnlyMetadataSession"),
+    ).toBeGreaterThan(-1);
   }, 60_000);
 
   test("the data profile route calls no provider statement member: its reads run through the host core", () => {

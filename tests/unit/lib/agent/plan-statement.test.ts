@@ -3,7 +3,7 @@ import { isPlanRefusal, PLAN_NO_STATEMENT_MARKER, readPlanStatement } from "@/li
 import { readStatementTables, validatePlanStatement } from "@/lib/agent/plan-statement";
 import { languageServer } from "@/lib/agent/languages/server";
 import type { AgentInventory } from "@/lib/agent/types";
-import { BUNDLED_FENCE_TAGS } from "../../../helpers/bundled-fence-tags";
+import { BUNDLED_FENCE_TAGS, bundledDraftConnection } from "../../../helpers/bundled-fence-tags";
 
 /**
  * The statement a plan run drafted, made a fact rather than a parse (the plan-mode
@@ -236,10 +236,10 @@ describe("the drafted statement is read out of the closing prose", () => {
   test("a block tagged for another engine is not this run's deliverable", () => {
     const text = ["```mysql", "SELECT 1;", "```"].join("\n");
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "mysql", dialect: "mysql" })).toEqual({
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("mysql"))).toEqual({
       kind: "statement",
       sql: "SELECT 1;",
       tag: "mysql",
@@ -247,20 +247,22 @@ describe("the drafted statement is read out of the closing prose", () => {
   });
 
   test("an alias that names the connection's engine is this run's deliverable", () => {
-    const draft = readPlanStatement(["```postgresql", "SELECT 1;", "```"].join("\n"), BUNDLED_FENCE_TAGS, {
-      engine: "postgres",
-      dialect: "postgres",
-    });
+    const draft = readPlanStatement(
+      ["```postgresql", "SELECT 1;", "```"].join("\n"),
+      BUNDLED_FENCE_TAGS,
+      bundledDraftConnection("postgres"),
+    );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 1;", tag: "postgresql" });
   });
 
   test("a generic or absent tag names no engine, so it contradicts none", () => {
     for (const fence of ["```sql", "```"]) {
-      const draft = readPlanStatement([fence, "SELECT 1;", "```"].join("\n"), BUNDLED_FENCE_TAGS, {
-        engine: "postgres",
-        dialect: "postgres",
-      });
+      const draft = readPlanStatement(
+        [fence, "SELECT 1;", "```"].join("\n"),
+        BUNDLED_FENCE_TAGS,
+        bundledDraftConnection("postgres"),
+      );
       expect(draft.kind).toBe("statement");
     }
   });
@@ -269,7 +271,7 @@ describe("the drafted statement is read out of the closing prose", () => {
     const draft = readPlanStatement(
       ["```mysql", "SELECT 1;", "```", "", "```postgres", "SELECT 2;", "```"].join("\n"),
       BUNDLED_FENCE_TAGS,
-      { engine: "postgres", dialect: "postgres" },
+      bundledDraftConnection("postgres"),
     );
 
     expect(draft).toEqual({ kind: "statement", sql: "SELECT 2;", tag: "postgres" });
@@ -286,11 +288,11 @@ describe("the drafted statement is read out of the closing prose", () => {
     const promql = ["```promql", "pg_replication_lag_seconds > 30", "```"].join("\n");
     const sql = ["```postgres", "SELECT client_addr, replay_lag FROM pg_stat_replication;", "```"].join("\n");
 
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
     expect(
-      readPlanStatement([promql, "", sql].join("\n"), BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" }),
+      readPlanStatement([promql, "", sql].join("\n"), BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres")),
     ).toEqual({
       kind: "statement",
       sql: "SELECT client_addr, replay_lag FROM pg_stat_replication;",
@@ -302,7 +304,7 @@ describe("the drafted statement is read out of the closing prose", () => {
     const expression = "sum by (job) (rate(prometheus_http_requests_total[5m]))";
     const promql = ["```promql", expression, "```"].join("\n");
 
-    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, { engine: "prometheus", dialect: "prometheus" })).toEqual({
+    expect(readPlanStatement(promql, BUNDLED_FENCE_TAGS, bundledDraftConnection("prometheus"))).toEqual({
       kind: "statement",
       sql: expression,
       tag: "promql",
@@ -324,10 +326,10 @@ describe("the drafted statement is read out of the closing prose", () => {
     const statement = "MATCH (n:Person) RETURN n";
     const cypher = ["```cypher", statement, "```"].join("\n");
 
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, { engine: "neo4j", dialect: "neo4j" })).toEqual({
+    expect(readPlanStatement(cypher, BUNDLED_FENCE_TAGS, bundledDraftConnection("neo4j"))).toEqual({
       kind: "statement",
       sql: statement,
       tag: "cypher",
@@ -344,23 +346,23 @@ describe("the drafted statement is read out of the closing prose", () => {
     const influxql = ["```influxql", statement, "```"].join("\n");
     const influxdb = ["```influxdb", statement, "```"].join("\n");
 
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "postgres", dialect: "postgres" })).toEqual({
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("postgres"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "influxdb3", dialect: "influxdb3" })).toEqual({
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb3"))).toEqual({
       kind: "absent",
     });
-    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, { engine: "influxdb", dialect: "influxdb" })).toEqual({
+    expect(readPlanStatement(influxql, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb"))).toEqual({
       kind: "statement",
       sql: statement,
       tag: "influxql",
     });
-    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, { engine: "influxdb", dialect: "influxdb" })).toEqual({
+    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb"))).toEqual({
       kind: "statement",
       sql: statement,
       tag: "influxdb",
     });
-    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, { engine: "influxdb3", dialect: "influxdb3" })).toEqual({
+    expect(readPlanStatement(influxdb, BUNDLED_FENCE_TAGS, bundledDraftConnection("influxdb3"))).toEqual({
       kind: "absent",
     });
   });
@@ -373,12 +375,12 @@ describe("the drafted statement is read out of the closing prose", () => {
     const command = "get /app/config/ --prefix --limit=50";
     const etcd = ["```etcd", command, "```"].join("\n");
 
-    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, { engine: "etcd", dialect: "etcd" })).toEqual({
+    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection("etcd"))).toEqual({
       kind: "statement",
       sql: command,
       tag: "etcd",
     });
-    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, { engine: "redis", dialect: "redis" })).toEqual({
+    expect(readPlanStatement(etcd, BUNDLED_FENCE_TAGS, bundledDraftConnection("redis"))).toEqual({
       kind: "absent",
     });
   });
@@ -850,7 +852,7 @@ describe("a statement the model wrote without a fence", () => {
   );
 
   test("an unfenced statement is read, because the slip is the backticks and not the SQL", () => {
-    const draft = readPlanStatement(ENGINE_THEN_SQL, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
+    const draft = readPlanStatement(ENGINE_THEN_SQL, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite"));
 
     expect(draft.kind).toBe("statement");
     if (draft.kind !== "statement") throw new Error("expected a statement");
@@ -860,7 +862,7 @@ describe("a statement the model wrote without a fence", () => {
   });
 
   test("prose is still not a statement, however the model wrapped it", () => {
-    expect(readPlanStatement(ENGINE_THEN_PROSE, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" }).kind).toBe(
+    expect(readPlanStatement(ENGINE_THEN_PROSE, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite")).kind).toBe(
       "absent",
     );
   });
@@ -868,7 +870,7 @@ describe("a statement the model wrote without a fence", () => {
   test("a fenced block still wins, so nothing about the normal path changes", () => {
     const both = ["Here is my plan.", "```sql", "SELECT 1;", "```", "SELECT 2;"].join("\n");
 
-    const draft = readPlanStatement(both, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
+    const draft = readPlanStatement(both, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite"));
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1;");
@@ -878,7 +880,7 @@ describe("a statement the model wrote without a fence", () => {
     // A run that declined and then illustrated has not produced a deliverable.
     const text = [`${PLAN_NO_STATEMENT_MARKER} Tell me which column records the price.`, "SELECT 1;"].join("\n");
 
-    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" }).kind).toBe("refusal");
+    expect(readPlanStatement(text, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite")).kind).toBe("refusal");
   });
 });
 
@@ -899,10 +901,11 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     because it tracks strings, comments and dollar-quoting. Whitespace does not.
   */
   test("prose on the line after the statement is not carried into the SQL", () => {
-    const draft = readPlanStatement("SELECT 1;\nThis query returns one row.", BUNDLED_FENCE_TAGS, {
-      engine: "sqlite",
-      dialect: "sqlite",
-    });
+    const draft = readPlanStatement(
+      "SELECT 1;\nThis query returns one row.",
+      BUNDLED_FENCE_TAGS,
+      bundledDraftConnection("sqlite"),
+    );
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1;");
@@ -913,7 +916,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     // first newline would break it, which is why the fix is the splitter and not a line rule.
     const wrapped = "SELECT name\nFROM film\nWHERE rating = 'PG';\nThat is the list.";
 
-    const draft = readPlanStatement(wrapped, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
+    const draft = readPlanStatement(wrapped, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite"));
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT name\nFROM film\nWHERE rating = 'PG';");
@@ -923,7 +926,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
     // What a whitespace rule and a naive split both get wrong, and the splitter does not.
     const quoted = "SELECT 'a;b' AS pair;\nThe literal contains a semicolon.";
 
-    const draft = readPlanStatement(quoted, BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
+    const draft = readPlanStatement(quoted, BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite"));
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 'a;b' AS pair;");
@@ -932,7 +935,7 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
   test("two statements on one line cost the first its terminator, and that is the whole cost", () => {
     // No line to cut at, so the splitter's own text is the only answer left. Pinned because the
     // implementation comment promises exactly this and a promise nothing checks is a wish.
-    const draft = readPlanStatement("SELECT 1; SELECT 2;", BUNDLED_FENCE_TAGS, { engine: "sqlite", dialect: "sqlite" });
+    const draft = readPlanStatement("SELECT 1; SELECT 2;", BUNDLED_FENCE_TAGS, bundledDraftConnection("sqlite"));
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1");
@@ -946,10 +949,11 @@ describe("an unfenced statement ends where the SQL ends, not where the prose lea
       Narrower than the case above and not demonstrated on a real run, so it is pinned as it
       behaves rather than guessed at.
     */
-    const draft = readPlanStatement("SELECT 1\nstill part of it\n\nProse after the gap.", BUNDLED_FENCE_TAGS, {
-      engine: "sqlite",
-      dialect: "sqlite",
-    });
+    const draft = readPlanStatement(
+      "SELECT 1\nstill part of it\n\nProse after the gap.",
+      BUNDLED_FENCE_TAGS,
+      bundledDraftConnection("sqlite"),
+    );
 
     if (draft.kind !== "statement") throw new Error("expected a statement");
     expect(draft.sql).toBe("SELECT 1\nstill part of it");

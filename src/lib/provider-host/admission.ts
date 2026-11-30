@@ -16,8 +16,9 @@
  *    Studio's shared migration DDL functions among them (clause S-19) (`PROVIDER_SCHEMA_INVALID`, the first refusal's
  *    rule and pointer and the count of the rest, never a key), then the names only Studio's tables give meaning to, each engine's explain format, query language, Monaco
  *    language and, where the engine states SQL text, formatter language held to the tables the caller hands in
- *    (`./held-names`), and each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
- *    functions (`./sql-writing-names`, clause S-16): a name none holds is `PROVIDER_SCHEMA_INVALID`,
+ *    (`./held-names`), each SQL writing function name held to the SDK's vocabulary of Studio's shared SQL writing
+ *    functions (`./sql-writing-names`, clause S-16), and a name stated at a slot of the function table Studio binds no
+ *    function for (`./bound-function-slots`, clause M-68): a name none holds, and a name at such a slot, is `PROVIDER_SCHEMA_INVALID`,
  *    `value-not-allowed` at its pointer with the count of the other such names, the answer the schema gave while it
  *    listed Studio's names, never the name; the manifest admitted is deep-frozen. A query dialect is the engine's own
  *    name (clause M-50), held by nothing here: the catalog's set rules refuse one that shadows a bundled dialect or tab
@@ -46,11 +47,15 @@
  * 10. the record's manifest equal to the file's: compared by own data properties of plain objects and arrays, key order
  *    aside, by an iterative walk that follows the file's value, refusing a Proxy before it is read and an accessor
  *    without calling it (`PROVIDER_RECORD_INVALID`, `manifest-differs`);
- * 11. the implementation and its four segments, none a Proxy (`record-proxy`), since the SDK's check would run a nested
- *    Proxy's traps;
- * 12. the SDK's `checkProviderModule` (`PROVIDER_RECORD_INVALID`, the first refusal's rule and the count of the rest);
+ * 11. the implementation and its four segments, and the function table and each engine's table in it, none a Proxy
+ *    (`record-proxy`), since the SDK's check would run a nested Proxy's traps;
+ * 12. the SDK's `checkProviderModule` (`PROVIDER_RECORD_INVALID`, the first refusal's rule and the count of the rest),
+ *    which holds the function table to the names the manifest states both ways (clause M-32);
  * 13. the implementation and its segments frozen in place, and Studio's own record of them answered:
- *    `{ contract, manifest, impl }` with the manifest Studio validated and froze.
+ *    `{ contract, manifest, impl, functions }` with the manifest Studio validated and froze, and `functions` Studio's own
+ *    copy of the function table, a frozen null-prototype record holding, for each engine the manifest declares, a frozen
+ *    null-prototype record of the functions its table exports, read by their descriptors after the check, so a write to
+ *    the package's own table after admission, and a name an object inherits, are never called.
  *
  * Admission registers nothing. Boot (`./boot`) admits every package of the lock, runs the server catalog's set rules over
  * all of them, and only then calls `registerAdmission` for each package the rules keep, which checks the registered
@@ -62,11 +67,12 @@
  * is never registered and serves no engine. The entry module is read by the runtime's loader, not by admission, so a
  * change to it after the lock's read is not seen; the providers directory must be writable only by the operator
  * (C-93). Admission grants no claim: every claim of its engines is read at its restrictive value where no register row
- * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It binds
- * no named function through any of Studio's function tables and reads no table keyed by engine id: a function name is
- * read for its form by the schema only, but a name in `sqlWriting` or `migrationDdl`, which is also read against the
- * SDK's vocabulary of Studio's shared SQL writing or migration DDL functions, and the held names are tables keyed by
- * name that boot hands in.
+ * grants it (C-97, M-84), whatever the manifest requests, and the server catalog's composer reads that row. It reads
+ * no table keyed by engine id: a function name is read for its form by the schema, a name in `sqlWriting` or
+ * `migrationDdl` also against the SDK's vocabulary of Studio's shared SQL writing or migration DDL functions, and a name
+ * at a slot of the function table also against the slots Studio binds; the held names are tables keyed by name that
+ * boot hands in. The function table's names are bound to the package's exports by the SDK's check, and Studio calls one
+ * only through `callPackageFunction` (./package-functions), by the name the manifest states at a slot it binds.
  *
  * A host defect is thrown, never answered as a refusal: a validator for another contract than `HOST_CONTRACT`, a
  * loader option out of its range (the loader's TypeError), and a filesystem error without an errno code.
@@ -75,12 +81,20 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { types } from "node:util";
 import { admitted, type LateSettle, loadPackage, registerAdmitted } from "@libredb/provider-loader";
-import { checkProviderModule, PROVIDER_CONTRACT, type ProviderImpl } from "@libredb/provider-sdk/calls";
+import {
+  checkProviderModule,
+  PROVIDER_CONTRACT,
+  type ProviderFunction,
+  type ProviderFunctions,
+  type ProviderImpl,
+  readFunctionSlots,
+} from "@libredb/provider-sdk/calls";
 import {
   compileManifestValidator,
   type ManifestValidator,
   type ProviderManifest,
 } from "@libredb/provider-sdk/manifest";
+import { unboundFunctionPointers } from "./bound-function-slots";
 import { type HeldNames, unheldNamePointers } from "./held-names";
 import { unsharedSqlWritingPointers } from "./sql-writing-names";
 import { LEGACY_ENGINE_IDS, LEGACY_SOURCE_NAME } from "./legacy-adapter/identity";
@@ -163,6 +177,11 @@ export interface AdmittedProviderRecord {
   readonly manifest: ProviderManifest;
   /** The implementation `checkProviderModule` proved, the one every session of the package opens on. */
   readonly impl: ProviderImpl<unknown>;
+  /**
+   * Studio's own copy of the package's function table: for each engine the manifest declares, the functions its table
+   * exports by the names the manifest states, an empty record for an engine that names none (step 13).
+   */
+  readonly functions: ProviderFunctions;
 }
 
 /** A package admitted, or refused with its first refusal. */
@@ -237,8 +256,8 @@ function listed(pkg: VerifiedPackage, relative: string): ArtifactFile | undefine
 }
 
 /**
- * The package's manifest, read, bound to the listing, admitted by the validator, by `heldNames` and by the shared SQL
- * writing vocabulary, deep-frozen.
+ * The package's manifest, read, bound to the listing, admitted by the validator, by `heldNames`, by the shared SQL
+ * writing vocabulary and by the function table slots Studio binds, deep-frozen.
  */
 function admitManifest(pkg: VerifiedPackage, validator: ManifestValidator, heldNames: HeldNames): ProviderManifest {
   const file = listed(pkg, MANIFEST_FILE_NAME);
@@ -261,11 +280,14 @@ function admitManifest(pkg: VerifiedPackage, validator: ManifestValidator, heldN
     if (first.code === "PROVIDER_CONTRACT_UNSUPPORTED") throw new Refused(contractRefusal(pkg, HOST_CONTRACT));
     throw new Refused(schemaRefusal(pkg, first.rule, first.pointer, verdict.refusals.length - 1));
   }
-  // Per engine, its unheld names, then its SQL writing names outside Studio's shared functions.
+  // Per engine, its unheld names, its SQL writing names outside Studio's shared functions, then its names at a slot of
+  // the function table Studio binds no function for.
   const unheld = verdict.manifest.engines.flatMap((engine, index) =>
-    [...unheldNamePointers(engine, heldNames), ...unsharedSqlWritingPointers(engine)].map(
-      (pointer) => `/engines/${index}${pointer}`,
-    ),
+    [
+      ...unheldNamePointers(engine, heldNames),
+      ...unsharedSqlWritingPointers(engine),
+      ...unboundFunctionPointers(readFunctionSlots(engine).names),
+    ].map((pointer) => `/engines/${index}${pointer}`),
   );
   const [pointer] = unheld;
   if (pointer !== undefined) throw new Refused(schemaRefusal(pkg, "value-not-allowed", pointer, unheld.length - 1));
@@ -390,18 +412,52 @@ function equalsFile(expected: unknown, actual: unknown): boolean {
   return true;
 }
 
-/** The record's implementation, refused when it or a segment is a Proxy; undefined when it is no data object. */
-function checkImplProxies(pkg: VerifiedPackage, record: object): object | undefined {
+/** Whether `value` is an object that is a Proxy. */
+function isProxyObject(value: unknown): boolean {
+  return typeof value === "object" && value !== null && types.isProxy(value);
+}
+
+/**
+ * The record's implementation, refused when it or a segment is a Proxy, or when the function table or an engine's
+ * table in it is; undefined when it is no data object. An engine's table is read under each engine id the manifest
+ * declares, the only keys under the table the SDK's check reads further.
+ */
+function checkRecordProxies(pkg: VerifiedPackage, record: object, manifest: ProviderManifest): object | undefined {
   const impl = ownData(record, "impl")?.value;
-  if (typeof impl !== "object" || impl === null) return undefined;
+  const table = ownData(record, "functions")?.value;
   const proxied =
-    types.isProxy(impl) ||
-    IMPL_SEGMENTS.some((segment) => {
-      const value = ownData(impl, segment)?.value;
-      return typeof value === "object" && value !== null && types.isProxy(value);
-    });
+    isProxyObject(impl) ||
+    (typeof impl === "object" &&
+      impl !== null &&
+      IMPL_SEGMENTS.some((segment) => isProxyObject(ownData(impl, segment)?.value))) ||
+    isProxyObject(table) ||
+    (typeof table === "object" &&
+      table !== null &&
+      manifest.engines.some((engine) => isProxyObject(ownData(table, engine.id)?.value)));
   if (proxied) throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_RECORD_INVALID", rule: "record-proxy" }));
-  return impl;
+  return typeof impl === "object" && impl !== null ? impl : undefined;
+}
+
+/**
+ * Studio's own copy of the function table `checkProviderModule` admitted: for each engine `manifest` declares, a frozen
+ * null-prototype record of each own data property of its table, every one a function the manifest names, and an empty
+ * one where the record has no table or no table for the engine.
+ */
+function functionTableCopy(record: object, manifest: ProviderManifest): ProviderFunctions {
+  const table = ownData(record, "functions")?.value;
+  const copy: Record<string, ProviderFunctions[string]> = Object.create(null);
+  for (const engine of manifest.engines) {
+    const engineTable = typeof table === "object" && table !== null ? ownData(table, engine.id)?.value : undefined;
+    const functions: Record<string, ProviderFunction> = Object.create(null);
+    if (typeof engineTable === "object" && engineTable !== null) {
+      for (const name of Object.keys(engineTable)) {
+        // The SDK's check admitted every key of the engine's table as a name the manifest states and a function.
+        functions[name] = ownData(engineTable, name)?.value as ProviderFunction;
+      }
+    }
+    copy[engine.id] = Object.freeze(functions);
+  }
+  return Object.freeze(copy);
 }
 
 /** The admission of `pkg`, before its answer is built; every refusal is thrown as `Refused`. */
@@ -430,7 +486,7 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
   if (!equalsFile(manifest, ownData(record, "manifest")?.value)) {
     throw new Refused(admissionRefusal(pkg, { code: "PROVIDER_RECORD_INVALID", rule: "manifest-differs" }));
   }
-  const impl = checkImplProxies(pkg, record);
+  const impl = checkRecordProxies(pkg, record, manifest);
   const refusals = checkProviderModule(record);
   const [first] = refusals;
   if (first !== undefined) throw new Refused(definitionRefusal(pkg, first.rule, refusals.length - 1));
@@ -444,6 +500,7 @@ async function admit(pkg: VerifiedPackage, options: AdmissionOptions): Promise<A
     manifest,
     // `checkProviderModule` proved it a `ProviderImpl` above: the one place its type is read.
     impl: Object.freeze(impl as ProviderImpl<unknown>),
+    functions: functionTableCopy(record, manifest),
   });
 }
 
