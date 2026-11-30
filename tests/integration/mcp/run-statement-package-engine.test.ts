@@ -57,6 +57,7 @@ import {
   MCP_ENGINE_ERROR_PREFIX,
   MCP_PROVIDER_BYTE_CAP,
   MCP_PROVIDER_ROW_CAP,
+  providerTextNotice,
 } from "@/lib/mcp/output";
 import {
   moreRowsThanPageableHint,
@@ -391,6 +392,28 @@ const linesOf = (spy: { mock: { calls: unknown[][] } }, line: string) =>
   spy.mock.calls.filter(([logged]) => logged === line);
 
 /**
+ * The text `arm`'s tool answers `engine`'s refused open with: where the engine's row grants the package its own words,
+ * the notice naming the package, then the tool's sentence around those words, withheld whole where they hold the
+ * connection's secret; where it does not, the tool's sentence around Studio's sentence naming the code, with no notice.
+ */
+function refusedOpenText(engine: string, arm: McpStatementArm, code: string, words: string, secret: boolean): string[] {
+  if (servedEngineRecord(engine).grants.ownWords === "scrubbed") {
+    const said = secret ? `${PROVIDER_TEXT_WITHHELD}.` : `${words}.`;
+    return [
+      providerTextNotice(authorOf(engine)),
+      `${arm.tool} cannot run on this connection: ${said} It runs on ${arm.engines}.`,
+    ];
+  }
+  return [
+    profileRefusalText(
+      `The provider package's open failed (${code}); the server's log holds its words.`,
+      arm.engines,
+      arm.tool,
+    ),
+  ];
+}
+
+/**
  * `engine`'s package refusing its open under each deny code of the SDK's set and under none, in words that carry a
  * marker and, where `secret`, the connection's secret, answered through `ask`: each answer's record names the stated
  * code, or `PROFILE_UNSUPPORTED_BY_PROVIDER` where none is stated, as not-sent, only the open is called, the failure is
@@ -443,7 +466,11 @@ describe("a provider package's engine on its own language's MCP statement tool",
       await refusedOpens(
         engine,
         (listed) => call(engine, listed, '{"read":"topics"}'),
-        () => undefined,
+        (answer, code, words, secret) => {
+          expect(answer.content.map(({ text }) => text)).toEqual(
+            refusedOpenText(engine, armOf(engine), code, words, secret),
+          );
+        },
       );
     }
   });
@@ -1160,10 +1187,15 @@ describe("a provider package's SQL engine on run_read_query", () => {
   });
 
   test("run_read_query answers a package SQL engine's refused open with the stated deny code in its own sentence, and sends no statement", async () => {
+    // Vacuity: the planted SQL engine's row grants the package no words of its own, so its answer is Studio's sentence;
+    // the granted form is held on the declared-language engine's tool.
+    expect(servedEngineRecord(SQL).grants.ownWords).toBe("code-only");
     await refusedOpens(
       SQL,
       (listed) => call(SQL, listed, "SELECT n FROM t", {}, { arm: SQL_ARM() }),
-      () => undefined,
+      (answer, code, words, secret) => {
+        expect(answer.content.map(({ text }) => text)).toEqual(refusedOpenText(SQL, SQL_ARM(), code, words, secret));
+      },
     );
   });
 
