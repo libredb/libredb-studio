@@ -3108,7 +3108,7 @@
       "pattern": "^--[a-z][a-z0-9-]{0,62}$"
     },
     "sqlText": {
-      "description": "The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, and how completion quotes and reads qualified names. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text.",
+      "description": "The engine's SQL text facts: whether its statement text is SQL, the grammar Studio's SQL readers read a statement's structure with, how a statement is redacted before the query event log keeps it, the words the update target reader needs beyond the grammar, how completion quotes and reads qualified names, and, where the engine states it, that Studio writes its pages. Null where the engine has no SQL text, which Studio reads as a grammar no register row reviews: the confirmation gate asks about every statement, unless the register row grants under the engine's statement language data that its text is not SQL and that its language's reading is the whole answer, and the query event log keeps none of its text.",
       "type": ["object", "null"],
       "properties": {
         "readsSqlText": {
@@ -3126,6 +3126,9 @@
         },
         "completion": {
           "$ref": "#/$defs/completionReaders"
+        },
+        "paging": {
+          "$ref": "#/$defs/hostPaging"
         }
       },
       "required": ["readsSqlText", "grammar", "redaction", "updateTarget", "completion"],
@@ -3353,7 +3356,7 @@
       "enum": ["statement", "batch"]
     },
     "clausePattern": {
-      "description": "A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \\s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \\s*$, so it matches only at the end.",
+      "description": "A pattern matching one clause that must follow the row bound, at the very end of a statement: its source and flags as JavaScript's RegExp reads them, which must compile. The source opens with \\s+, so a host that anchors it behind a character that is not whitespace starts a match only where a whitespace run starts, and closes with \\s*$, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads.",
       "type": "object",
       "properties": {
         "source": {
@@ -3364,6 +3367,47 @@
         },
         "flags": {
           "description": "i, so the clause's words match in any case, or iu.",
+          "type": "string",
+          "enum": ["i", "iu"]
+        }
+      },
+      "required": ["source", "flags"],
+      "additionalProperties": false
+    },
+    "hostPaging": {
+      "description": "That Studio writes the engine's bounded pages: the clause it writes a page with and the statement ends it leaves unpaged. Studio honours it only where a register row reviews the grammar the engine declares and Studio reads its text as SQL; an engine that states none, or states it under a grammar no register row reviews, is still sent bounded pages and applies or refuses each as a session sent a bounded page does. Absent where the engine states none.",
+      "type": "object",
+      "properties": {
+        "clause": {
+          "description": "The clause Studio writes a bounded page with: limit-offset, a trailing LIMIT n OFFSET m, or LIMIT n alone at offset 0, written before the statement's trailing limit clauses.",
+          "type": "string",
+          "enum": ["limit-offset"]
+        },
+        "unpagedEndings": {
+          "description": "The statement ends Studio leaves unpaged, each a pattern tested once against a SELECT's code up to its end, its terminator and trailing comments outside; a SELECT one matches is sent as written. Empty where the engine has none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/statementEndPattern"
+          },
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": ["clause", "unpagedEndings"],
+      "additionalProperties": false
+    },
+    "statementEndPattern": {
+      "description": "A pattern matching a statement's end: its source and flags as JavaScript's RegExp reads them, which must compile. The source closes with an unescaped $, so it matches only at the end. It holds no inline modifier group and no named group, which not every runtime that compiles it reads.",
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "pattern": "\\$$"
+        },
+        "flags": {
+          "description": "i, so the ending's words match in any case, or iu.",
           "type": "string",
           "enum": ["i", "iu"]
         }

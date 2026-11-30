@@ -641,6 +641,7 @@ A formatter language is one of the sql-formatter languages Studio's own engines 
 
 A trailing limit clause is a pattern of a `source`, of 1 to 512 characters, which opens with `\s+` and closes with `\s*$`, and its `flags`, `i` or `iu`, compiled as JavaScript's `RegExp` reads them.
 Studio places the row bound before the run of such clauses at a statement's end, stripping them in the order declared, and reads a bound followed by such a run as the statement's own.
+A clause pattern holds no inline modifier group and no named group.
 
 ### S-6 (informative): How a host runs a clause pattern
 
@@ -755,6 +756,12 @@ Two engines that name one editor language state the same accent and console, and
 ### S-24 (informative): What stays Studio's browser code
 
 A language's Monaco registration, completion source and formatter, and a console dialect's grammar and routes, stay Studio's browser code keyed by the language's Monaco id, so an engine's editor language is one Studio's editor already has.
+
+### S-25 (normative): An engine may state that Studio writes its pages
+
+An engine states, in `sqlText.paging`, the clause Studio writes a bounded page with and the statement ends it leaves unpaged, each end a pattern as S-5 bounds a clause pattern, closing with an unescaped `$`.
+Where a register row reviews the grammar the engine declares (S-8) and Studio reads its text as SQL, Studio writes each bounded page into a SELECT under that grammar; an engine that states none applies its own page (C-85).
+An engine that states paging under a grammar no register row reviews is still sent bounded pages, and applies or refuses each as C-85 states.
 
 ## Calls
 

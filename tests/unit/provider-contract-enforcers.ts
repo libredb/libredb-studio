@@ -1838,6 +1838,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a trailing limit clause whose flags are not i or iu is refused as value-not-allowed",
         "a trailing limit clause that does not compile is refused as pattern-invalid",
         "an engine declaration's trailing limit clauses are held to the rules the schema cannot state, at pointers into it",
+        "a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here",
       ],
       "tests/unit/sql/spark-grammar.test.ts": [
         "a trailing OFFSET follows the row bound, and LIMIT before OFFSET reads as bounded",
@@ -2143,6 +2144,17 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/editorLanguageFacts", "/$defs/queryLanguage", "/$defs/monacoLanguageId", "/$defs/editorAccent"],
+  },
+  "S-25": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's paging is optional and one of the forms the host writes",
+        "an unpaged ending is held to the rules the schema cannot state, at its pointer",
+        "an unpaged ending whose closing $ is escaped is refused as pattern-end-escaped, and one closing on an escaped backslash is admitted",
+        "a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here",
+      ],
+    },
+    schema: ["/$defs/sqlText/properties/paging", "/$defs/hostPaging", "/$defs/statementEndPattern"],
   },
   "C-1": {
     tests: {

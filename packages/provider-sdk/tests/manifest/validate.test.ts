@@ -2087,6 +2087,51 @@ describe("schema refusals", () => {
     }
   });
 
+  test("an engine's paging is optional and one of the forms the host writes", () => {
+    const PAGING = `${SQL_TEXT}/paging`;
+    const ending = (source: string, flags = "i"): Json => ({ source, flags });
+    const paged = (paging: Json) => manifest((m) => (sqlTextOf(m).paging = paging));
+
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [] }))).toEqual([]);
+    expect(
+      refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s+[A-Z]+\\s*$", "iu")] })),
+    ).toEqual([]);
+    expect(refusalsFor(paged({ clause: "top", unpagedEndings: [] }))).toEqual([
+      refusal("value-not-allowed", `${PAGING}/clause`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset" }))).toEqual([refusal("missing-key", PAGING, "unpagedEndings")]);
+    expect(refusalsFor(paged({ unpagedEndings: [] }))).toEqual([refusal("missing-key", PAGING, "clause")]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [], bogus: 1 }))).toEqual([
+      refusal("unknown-key", PAGING, "bogus"),
+    ]);
+    const nine = Array.from({ length: 9 }, (_, index) => ending(`\\bKEEP${index}\\s*$`));
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: nine }))).toEqual([
+      refusal("too-many", `${PAGING}/unpagedEndings`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: nine.slice(0, 8) }))).toEqual([]);
+    expect(
+      refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s*$"), ending("\\bKEEP\\s*$")] })),
+    ).toEqual([refusal("duplicate", `${PAGING}/unpagedEndings/1`)]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP\\s*")] }))).toEqual([
+      refusal("pattern-mismatch", `${PAGING}/unpagedEndings/0/source`),
+    ]);
+    const long = `\\bKEEP${"A".repeat(512 - "\\bKEEP$".length + 1)}$`;
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending(long)] }))).toEqual([
+      refusal("out-of-range", `${PAGING}/unpagedEndings/0/source`),
+    ]);
+    expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending(long.slice(1))] }))).toEqual([]);
+    for (const flags of ["g", "", "im", "u", "ig"]) {
+      expect(refusalsFor(paged({ clause: "limit-offset", unpagedEndings: [ending("\\bKEEP$", flags)] }))).toEqual([
+        refusal("value-not-allowed", `${PAGING}/unpagedEndings/0/flags`),
+      ]);
+    }
+    // One engine read alone holds the member to the same forms.
+    expect(validator.validateEngine(paged({ clause: "limit-offset", unpagedEndings: [] }).engines[0]).admitted).toBe(
+      true,
+    );
+  });
+
   test("a keyword that is not one upper-case word is refused as pattern-mismatch, and an empty keyword sequence as too-few", () => {
     for (const word of ["drop", "DROP TABLE", "1DROP", "", `D${"A".repeat(64)}`]) {
       const changed = manifest((m) => (grammarOf(m).confirmForms = [[word]]));
@@ -3999,6 +4044,94 @@ describe("rules the schema cannot state", () => {
     const sentence = refusalSentence(refusals[0] as ManifestRefusal);
     expect(sentence).not.toContain(source);
     expect(sentence).not.toContain("Invalid regular expression");
+  });
+
+  test("an unpaged ending is held to the rules the schema cannot state, at its pointer", () => {
+    const source = `\\b(${randomUUID()}$`;
+    const changed = manifest(
+      (m) =>
+        (sqlTextOf(m).paging = {
+          clause: "limit-offset",
+          unpagedEndings: [
+            { source: "\\bKEEP$", flags: "i" },
+            { source, flags: "i" },
+          ],
+        }),
+    );
+    const notUnicode = manifest(
+      (m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: "\\p{L$", flags: "iu" }] }),
+    );
+
+    const refusals = refusalsFor(changed);
+    expect(refusals).toEqual([refusal("pattern-invalid", `${SQL_TEXT}/paging/unpagedEndings/1/source`)]);
+    expect(refusalsFor(notUnicode)).toEqual([refusal("pattern-invalid", `${SQL_TEXT}/paging/unpagedEndings/0/source`)]);
+    expect(refusalSentence(refusals[0] as ManifestRefusal)).not.toContain(source);
+  });
+
+  // Two forms every runtime this pattern reaches does not read alike: an inline modifier group and a named group, both
+  // compiled by the Bun and Node.js that validate, and neither by every browser Studio supports. The refusal is the
+  // validator's own scanner, never a runtime's refusal, so this case reaches the same step on every platform.
+  test("a clause pattern holding an inline modifier group or a named group is refused as pattern-not-portable, though it compiles here", () => {
+    const refused = ["(?i:FORMAT)", "(?-i:FORMAT)", "(?<word>FORMAT)", "(?:A|(?i:B))"];
+    const admitted = [
+      "(?:FORMAT)",
+      "(?=FORMAT)",
+      "(?!FORMAT)",
+      "(?<=A)FORMAT",
+      "(?<!A)FORMAT",
+      "\\(?<A",
+      "[(?<]FORMAT",
+    ];
+    for (const words of refused) {
+      const asClause = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause("LIMIT"), clause(words)]));
+      const asEnding = manifest(
+        (m) =>
+          (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: `\\b${words}$`, flags: "i" }] }),
+      );
+
+      expect(refusalsFor(asClause)).toEqual([
+        refusal("pattern-not-portable", `${SQL_TEXT}/grammar/trailingLimitClauses/1/source`),
+      ]);
+      expect(refusalsFor(asEnding)).toEqual([
+        refusal("pattern-not-portable", `${SQL_TEXT}/paging/unpagedEndings/0/source`),
+      ]);
+    }
+    for (const words of admitted) {
+      const asClause = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause(words)]));
+      const asEnding = manifest(
+        (m) =>
+          (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source: `\\b${words}$`, flags: "i" }] }),
+      );
+
+      expect(refusalsFor(asClause)).toEqual([]);
+      expect(refusalsFor(asEnding)).toEqual([]);
+    }
+    const unicode = manifest((m) => (grammarOf(m).trailingLimitClauses = [clause("\\p{L}+", "iu")]));
+    expect(refusalsFor(unicode)).toEqual([]);
+    const name = `g${randomUUID().replaceAll("-", "")}`;
+    const refusals = refusalsFor(manifest((m) => (grammarOf(m).trailingLimitClauses = [clause(`(?<${name}>FORMAT)`)])));
+    const sentence = refusalSentence(refusals[0] as ManifestRefusal);
+    expect(sentence).not.toContain(name);
+    expect(sentence).toContain(`${SQL_TEXT}/grammar/trailingLimitClauses/0/source`);
+  });
+
+  // The schema holds that an ending's source closes with `$`, which an escaped `\$` also does: that `$` matches a dollar
+  // sign, so the ending never matches a statement's end and its author's SELECT would be paged after all.
+  test("an unpaged ending whose closing $ is escaped is refused as pattern-end-escaped, and one closing on an escaped backslash is admitted", () => {
+    const endingOf = (source: string) =>
+      manifest((m) => (sqlTextOf(m).paging = { clause: "limit-offset", unpagedEndings: [{ source, flags: "i" }] }));
+    const word = `W${randomUUID().replaceAll("-", "")}`;
+
+    for (const source of [`\\b${word}\\$`, `\\b${word}\\\\\\$`]) {
+      const refusals = refusalsFor(endingOf(source));
+      expect(refusals).toEqual([refusal("pattern-end-escaped", `${SQL_TEXT}/paging/unpagedEndings/0/source`)]);
+      const sentence = refusalSentence(refusals[0] as ManifestRefusal);
+      expect(sentence).not.toContain(word);
+      expect(sentence).toContain(`${SQL_TEXT}/paging/unpagedEndings/0/source`);
+    }
+    for (const source of [`\\b${word}$`, `\\b${word}\\\\$`, `\\b${word}\\s*$`]) {
+      expect(refusalsFor(endingOf(source))).toEqual([]);
+    }
   });
 
   test("a type pattern that does not compile is refused as pattern-invalid", () => {
