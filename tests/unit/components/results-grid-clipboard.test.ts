@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { clipboardField, selectionClipboardText } from "@/components/results-grid/clipboard";
+import { formatCellCopy } from "@/components/results-grid/utils";
+import { binaryCellsAsHex, jsonText } from "@/lib/export/json";
+import { rowsWithNonFiniteWords } from "@/lib/non-finite";
+import { CELL_BYTES_HEX, legacyRow, packageBodyRows, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
 
 describe("clipboardField", () => {
   test("leaves a plain value as it is", () => {
@@ -94,5 +98,20 @@ describe("selectionClipboardText", () => {
 
   test("nothing selected copies nothing", () => {
     expect(selectionClipboardText([])).toBe("");
+  });
+});
+
+describe("copy of a provider package's cells", () => {
+  test("copy writes a package engine's blob as the hex the grid shows", () => {
+    const [row = {}] = packageBodyRows(TAGGED_COLUMNS, [taggedRow()]);
+    // Copy Cell, a copied range, and Copy Row as JSON, each as the grid writes a legacy provider's blob.
+    expect(formatCellCopy(row.blob)).toBe(CELL_BYTES_HEX);
+    expect(selectionClipboardText([{ rows: [[formatCellCopy(row.blob), formatCellCopy(row.nan)]] }])).toBe(
+      `${CELL_BYTES_HEX}\tNaN`,
+    );
+    const copied = JSON.parse(jsonText(binaryCellsAsHex(row), 2)) as Record<string, unknown>;
+    expect(copied.blob).toBe(CELL_BYTES_HEX);
+    const [legacy = {}] = JSON.parse(JSON.stringify(rowsWithNonFiniteWords([legacyRow()]))) as Record<string, unknown>[];
+    expect(jsonText(binaryCellsAsHex(row), 2)).toBe(jsonText(binaryCellsAsHex(legacy), 2));
   });
 });
