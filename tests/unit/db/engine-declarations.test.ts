@@ -431,7 +431,7 @@ function connectionStringNames(d: BundledDeclaration): string[] {
   const { urlTls, paste, seedCheck } = d.connection.connectionString;
   return [
     ...(urlTls === null ? [] : [urlTls]),
-    ...(paste === null ? [] : [paste.reader]),
+    ...(paste === null || paste.reader === null ? [] : [paste.reader]),
     ...(seedCheck === null ? [] : [seedCheck]),
   ];
 }
@@ -2933,7 +2933,9 @@ describe("the census", () => {
         name === null ? held === null : held !== null && resolveNamed(type, name) === held;
       // A paste reader is three operations under one name: the row's are the reader's, by identity, each one.
       const reader =
-        paste === null ? undefined : (resolveNamed(type, paste.reader) as ConnectionStringPaste | undefined);
+        paste === null || paste.reader === null
+          ? undefined
+          : (resolveNamed(type, paste.reader) as ConnectionStringPaste | undefined);
       const readerOperations =
         paste === null
           ? row.paste === null
@@ -3007,7 +3009,9 @@ describe("the census", () => {
       const paste = declared(type).connection.connectionString.paste;
       return {
         type,
-        reader: (paste === null ? undefined : resolveNamed(type, paste.reader)) as ConnectionStringPaste,
+        reader: (paste === null || paste.reader === null
+          ? undefined
+          : resolveNamed(type, paste.reader)) as ConnectionStringPaste,
       };
     });
     const parse = (input: string) => {

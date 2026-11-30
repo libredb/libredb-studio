@@ -42,16 +42,19 @@ function deepFrozen<T>(value: T): T {
   return value;
 }
 
-type Editable = Record<string, unknown> & { connection: Record<string, unknown> & { dialog: Record<string, unknown> } };
+/** The planted engine's declaration as an edit changes it, before validation. */
+export type Editable = Record<string, unknown> & {
+  connection: Record<string, unknown> & { dialog: Record<string, unknown> };
+};
 
 /**
  * The served catalog of the legacy records and one admitted package serving `PACKAGE_ENGINE`: the minimal manifest
  * with `PACKAGE_FORM`'s display name, a declared label, hint and placeholder for `host`, default port 7000 and no TLS
- * mode.
+ * mode, then changed by `edit`, which a case hands to state more of the engine before it is validated.
  *
  * @throws {Error} Naming the first refusal, for a manifest the validator refuses.
  */
-export function plantedPackageCatalog(): ServerCatalog {
+export function plantedPackageCatalog(edit: (engine: Editable) => void = () => undefined): ServerCatalog {
   const raw = JSON.parse(readFileSync(MINIMAL_MANIFEST_FILE, "utf8")) as Record<string, unknown> & {
     engines: Editable[];
     compatibility: Record<string, unknown>[];
@@ -65,6 +68,7 @@ export function plantedPackageCatalog(): ServerCatalog {
   engine.connection.dialog.labels = [{ field: "host", text: PACKAGE_FORM.hostLabel }];
   engine.connection.dialog.hints = [{ field: "host", text: PACKAGE_FORM.hostHint }];
   engine.connection.dialog.placeholders = [{ field: "host", text: PACKAGE_FORM.hostPlaceholder }];
+  edit(engine);
   const verdict = hostManifestValidator(readFileSync(SCHEMA_FILE)).validate(raw);
   if (!verdict.admitted) {
     throw new Error(`the planted manifest is refused: ${JSON.stringify(verdict.refusals.slice(0, 3))}`);

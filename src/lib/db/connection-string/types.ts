@@ -183,8 +183,10 @@ export interface ParsedConnection {
 
 /**
  * How one engine reads a pasted connection string. The parser walks the rows that have one in the order the registry
- * declares (`CONNECTION_STRING_PASTE_ORDER`) and hands the text to the first row that claims it, so a row claims only
- * its own engine's spellings, and a test holds every fixture text to exactly one claimant or a declared overlap.
+ * keeps (`CONNECTION_STRING_PASTE_ORDER` for the bundled rows, `servedPasteRows` for a served catalog's) and hands the
+ * text to the first row that claims it, so a row claims only its own engine's spellings, and a test holds every fixture
+ * text to exactly one claimant or a declared overlap. Its three operations are a named reader's, or those of Studio's
+ * own reader over a declared URL form (./url-form).
  */
 export interface ConnectionStringPaste {
   /**
@@ -224,7 +226,7 @@ export interface ConnectionStringSpec {
    * Deliberately partial, and the gaps are the point: SQLite is a file path, LibreDB is
    * embedded in the process, and Druid is reached over plain HTTP through the form. Inventing
    * `sqlite://` or `druid://` to make every row carry one would put a scheme on the login
-   * page that `parseConnectionString` rejects - a claim the product does not honour,
+   * page that no row's `paste` reads - a claim the product does not honour,
    * which is the class of defect issue #425 exists to remove.
    *
    * Aliases the parser also accepts (`postgresql://`, `mongodb+srv://`, `rediss://`,
@@ -256,8 +258,9 @@ export interface ConnectionStringSpec {
 export type UrlTlsReader = NonNullable<ConnectionStringSpec["readTls"]>;
 
 /**
- * An engine's paste reader, the function a declaration's `connection.connectionString.paste.reader` names: the three
- * operations of a paste under one name, which its row's paste holds beside the declared catch-all flag and formats.
+ * An engine's paste reader, the function a declaration's `connection.connectionString.paste.reader` names, or Studio's
+ * own reader over the URL form a paste states in its place (./url-form): the three operations of a paste under one
+ * name, which its row's paste holds beside the declared catch-all flag and formats.
  */
 export type ConnectionStringPasteReader = Pick<ConnectionStringPaste, "claims" | "names" | "parse">;
 

@@ -571,3 +571,43 @@ export function withDialogFacts(engine: EditableEngine): void {
     seedCheck: null,
   };
 }
+
+/** A URL form a case plants: each scheme as `[scheme, defaultPort, tls]`, and the members it states. */
+export interface PlantedUrlForm {
+  readonly schemes: readonly (readonly [string, number, string | null])[];
+  readonly user?: boolean;
+  readonly database?: boolean;
+  readonly queryParameter?: string | null;
+}
+
+/**
+ * The edit stating `form` as an engine's paste (docs/providers/CONTRACT.md, clause M-95): a connection string it
+ * accepts, `scheme` shown (the form's first scheme unless `options.scheme` says otherwise), and a paste naming no
+ * reader whose formats are the form's schemes, each written `<scheme>://`, a catch-all where `options.catchAll` says
+ * so. A member `form` leaves out is false, or null for the query parameter.
+ */
+export function withUrlForm(
+  form: PlantedUrlForm,
+  options: { readonly catchAll?: boolean; readonly scheme?: string | null } = {},
+): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.connectionString = {
+      accepted: true,
+      dialogOffersUri: false,
+      scheme: options.scheme === undefined ? (form.schemes[0]?.[0] ?? null) : options.scheme,
+      urlTls: null,
+      paste: {
+        reader: null,
+        catchAll: options.catchAll ?? false,
+        formats: form.schemes.map(([scheme]) => `${scheme}://`),
+        urlForm: {
+          schemes: form.schemes.map(([scheme, defaultPort, tls]) => ({ scheme, defaultPort, tls })),
+          user: form.user ?? false,
+          database: form.database ?? false,
+          queryParameter: form.queryParameter ?? null,
+        },
+      },
+      seedCheck: null,
+    };
+  };
+}

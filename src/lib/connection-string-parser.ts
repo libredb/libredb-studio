@@ -1,4 +1,4 @@
-import { CONNECTION_STRING_PASTES } from "@/lib/db/connection-string";
+import { CONNECTION_STRING_PASTES, type ServedPasteRow } from "@/lib/db/connection-string";
 import type { ParsedConnection } from "@/lib/db/connection-string/types";
 import type { DatabaseType } from "@/lib/types";
 
@@ -44,18 +44,27 @@ export function pasteText(input: string): string {
 }
 
 /**
- * Parse a database connection string into its components, or null when no row reads it.
+ * Parse `input`, a pasted connection string, over `rows`, the paste rows of the catalog a surface serves
+ * (`servedPasteRows` in src/lib/db/connection-string), into its components, or null when no row reads it.
  *
- * Each engine that reads a paste declares, beside its provider, the texts it claims and how it parses them (the
- * `paste` of its row in `CONNECTION_STRING`); this function names no engine. It offers the text to the rows in the one
- * order the registry declares, `CONNECTION_STRING_PASTE_ORDER`, and the first row that claims it parses it, which may
- * be a refusal naming what to paste instead.
+ * Each engine that reads a paste declares the texts it claims and how it parses them, a named reader beside its
+ * provider or a URL form Studio's own reader reads; this function names no engine. It offers the text to the rows in
+ * their order, and the first row that claims it parses it, which may be a refusal naming what to paste instead.
  */
-export function parseConnectionString(input: string): ParsedConnection | null {
+export function parsePaste(input: string, rows: readonly ServedPasteRow[]): ParsedConnection | null {
   const text = pasteText(input);
   if (!text) return null;
-  const row = CONNECTION_STRING_PASTES.find(({ paste }) => paste.claims(text));
+  const row = rows.find(({ paste }) => paste.claims(text));
   return row === undefined ? null : row.paste.parse(text);
+}
+
+/**
+ * `input` parsed over Studio's bundled rows only (`CONNECTION_STRING_PASTES`, in `CONNECTION_STRING_PASTE_ORDER`), for a
+ * bundled provider's own reading of its connection string and for the parser's tests. A surface that reads a person's
+ * paste calls `parsePaste` with the rows of the catalog it serves, so a provider package's engine is read there too.
+ */
+export function parseConnectionString(input: string): ParsedConnection | null {
+  return parsePaste(input, CONNECTION_STRING_PASTES);
 }
 
 /**

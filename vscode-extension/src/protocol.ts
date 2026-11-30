@@ -247,9 +247,9 @@ export interface ParseParams {
 }
 
 export interface PastedConnection {
-  /** parseConnectionString(text) */
+  /** parsePaste(text) over the paste rows of the served catalog (servedPasteRows) */
   parsed: ParsedConnection | null;
-  /** CONNECTION_FORM[parsed.type].label when parsed is not null. */
+  /** The served entry's display name for parsed.type when parsed is not null. */
   label: string | null;
 }
 

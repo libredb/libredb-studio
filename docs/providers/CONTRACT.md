@@ -195,7 +195,7 @@ A name is the schema's `functionName`, local to its engine, and a package names 
 
 A package will export its named functions in one table, checked against its manifest's names, and the host will call each by name through one fixed entry point, on Studio's server and never in a browser.
 Nothing resolves a package's names yet, and where a package's connection string readers, seed check or import run is decided with the first package that names one.
-Until then a package engine's dialog draws no hint, Host identity, import or paste reader from the package, reads a Host text's identity as the text trimmed and lower-cased, and Test and Save answer a field rule's named check with core's sentence naming the field.
+Until then a package engine's dialog draws no hint, Host identity or import from the package and reads no paste through a reader the package names, reads a Host text's identity as the text trimmed and lower-cased, and Test and Save answer a field rule's named check with core's sentence naming the field.
 
 ### M-33 (normative): Field rules
 
@@ -231,17 +231,17 @@ Core refuses a connection that sets a refused field, holding a value other than 
 
 ### M-39 (normative): A connection string's scheme
 
-An engine whose connection string names a paste reader may state, in `connection.connectionString.scheme`, the one lower-case URI scheme shown for it.
+An engine whose connection string reads a paste may state, in `connection.connectionString.scheme`, the one lower-case URI scheme shown for it, one its URL form lists where it states one.
 
 ### M-40 (normative): The paste reader
 
-An engine may read a connection string pasted into the dialog in `connection.connectionString.paste`, naming one reader for three operations: `claims` (whether it reads the paste), `names` (whether the paste is a spelling the engine connects with) and `parse` (the form's fields, or a refusal naming what to paste instead, for a text `claims` accepted).
-The paste states whether its reader is a catch-all, claiming generic transport schemes other readers may claim on their own hosts.
-It states the formats the Paste URL box names for the engine, at least one, each once, and only forms `parse` connects with.
+An engine may read a connection string pasted into the dialog in `connection.connectionString.paste`, which states exactly one reading: a named reader for three operations, `claims` (whether it reads the paste), `names` (whether the paste is a spelling the engine connects with) and `parse` (the form's fields, or a refusal naming what to paste instead, for a text `claims` accepted), or, with `reader` null, a URL form (M-95).
+The paste states whether it is a catch-all, claiming generic transport schemes other readers may claim on their own hosts.
+It states the formats the Paste URL box names for the engine, at least one, each once, and only forms it connects with.
 
 ### M-41 (normative): The order between paste readers is Studio's
 
-Studio offers a paste to the readers in one order it keeps, every catch-all reader last, and the first reader that claims it parses it.
+Studio offers a paste to the readers in one order it keeps, its bundled readers that claim their own spellings, then the admitted packages' URL forms, then every catch-all, and the first that claims it parses it.
 A manifest states no order and no pair of readers, since one package's claim about another's spelling is not its to make.
 
 ### M-42 (normative): The URL TLS reader
@@ -507,6 +507,12 @@ Studio shows only a declared sentence, with the values an open answered, and onl
 
 An engine's object model may state an agent walk scope of `none`: every open whose policy is read-only answers no container and no object, and the engine's tree stays offered there.
 Such a model states at least one kind the tree lists, no container the walk also reads, no rule for when no default is marked, and no schema diff that reads the agent walk.
+
+### M-95 (normative): A paste's URL form
+
+A paste's `urlForm` is the schema's `connectionStringUrlForm`: Studio's own URL reader reads a pasted URL of each scheme it lists into the engine's host, port (the scheme's default port where the URL states none, or states a special scheme's own default, such as 443 for `https` or `wss`, which the URL parser drops) and password, and into its user and database where the form says so, in the browser and in the VS Code extension's backend, and the pasted text reaches no server before Test or Save.
+Its fields and TLS modes are ones the engine declares, its paste's formats are exactly its schemes, each written `<scheme>://`, and it stands beside no URL TLS reader.
+A scheme a reader bundled with Studio claims, or another admitted package's form lists, refuses the package (C-106).
 
 ## Values
 
@@ -1249,7 +1255,7 @@ Only the packages the catalog's set rules keep (C-106) are registered, each refu
 
 A package never shadows a bundled engine: the server's engine catalog, composed once at boot, answers a bundled engine first, then an admitted package's engine, then an engine only refused packages name; the VS Code backend serves the bundled catalog and the admitted packages of the providers directory its extension ships, composed once when the backend starts, and the published library serves the bundled catalog and the packages its build carries, the packages admitted under Node when the library first opens one of their engines.
 A package's engine gets its catalog entry, its connection tables, its field rules, its grants, each claim at its restrictive value where no register row grants it (M-53, M-54), the grammar its SQL text declares, under which its statements are confirmed and logged once a register row reviews it (S-7, S-8), none where it states no SQL text, its connection form and connection string as declared data the browser is served (C-116), and only the SQL writing its declaration states in shared names (S-16), and no migration DDL or generator row, so a request that needs one is refused by name, and a field rule naming a check refuses a field holding a value with core's sentence naming the field.
-The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name and MCP statement tool name, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
+The set rules over every admitted package, engine id, fence alias, query dialect, tab type, editor language, granted statement language name, MCP statement tool name and paste URL scheme, refuse every claimant as `PROVIDER_CATALOG_CONFLICT` whatever the order, Studio's bundled values the reference, its module languages and their MCP statement tools among them, and an engine id equal to a bundled fence alias included, naming the package and the rule and no value of its declaration.
 
 ### C-107 (normative): A connection of an engine no admitted package serves names why
 

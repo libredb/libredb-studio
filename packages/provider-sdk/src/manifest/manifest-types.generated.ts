@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "51cf9f8dc3dc1dca8266a9a5525ae6984b1ad9a354ece9310452da7d0f465513";
+export const MANIFEST_SCHEMA_SHA256 = "3a48727dd58cc1a37f3b01136541075834780b8979a9d3683c3a90e93f47e00d";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -519,21 +519,37 @@ export type SeedOnly = {
 export interface ConnectionStringOffer {
   readonly accepted: boolean;
   readonly dialogOffersUri: boolean;
-  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reader reads; null where the engine has none. It names no alias the reader also accepts. */
+  /** The one URI scheme shown for the engine, lower-case as the parser reads a pasted scheme, of a form the engine's paste reads, and one its URL form lists where the paste states one; null where the engine has none. It names no alias the paste also accepts. */
   readonly scheme: string | null;
-  /** The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's paste reader calls it. Null where the engine's URL carries no TLS in its query. */
+  /** The function that reads the TLS a URL's query carries into a mode the connection form can hold, or keeps the parameter as written where no mode expresses it, never a weaker mode than the engine's driver applies; only the engine's named paste reader calls it, so it stands beside no URL form. Null where the engine's URL carries no TLS in its query. */
   readonly urlTls: FunctionName | null;
   readonly paste: ConnectionStringPaste;
   /** The function Studio runs when it loads a seed file, on the fields the file writes for a connection of the engine, before any socket: it leaves a field written as a reference unjudged and answers each refusal as a field and a sentence that never quotes the value. Null where the engine is not checked at load. */
   readonly seedCheck: FunctionName | null;
 }
 
-/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. reader: the one function name for the reader's three operations, claims (whether it reads the paste trimmed with its scheme lower-cased), names (whether the paste trimmed and lower-cased whole is a spelling the engine connects with) and parse (the form's fields, or a refusal, for a text claims accepted, and only for such a text). catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that parse connects with. */
+/** How an engine reads a pasted connection string; null where the Paste URL box never names the engine. It states exactly one reading: a named reader, or, with reader null, a URL form. reader: the one function name for the reader's three operations, claims (whether it reads the paste trimmed with its scheme lower-cased), names (whether the paste trimmed and lower-cased whole is a spelling the engine connects with) and parse (the form's fields, or a refusal, for a text claims accepted, and only for such a text); null where the paste states a URL form. catchAll: whether it claims generic transport schemes other readers may claim on their own hosts, so Studio offers it a paste after every other reader. formats: the forms the Paste URL box names for the engine, each one that the paste connects with; for a URL form, exactly its schemes, each written <scheme>://, in the form's order. urlForm: the URL form Studio's own URL reader reads; absent where the paste names a reader. */
 export type ConnectionStringPaste = {
-  readonly reader: FunctionName;
+  readonly reader: FunctionName | null;
   readonly catchAll: boolean;
   readonly formats: readonly string[];
+  readonly urlForm?: ConnectionStringUrlForm;
 } | null;
+
+/** How Studio's own URL reader fills the connection form from a pasted URL of one of the listed schemes, in the browser and in the VS Code extension's backend, with no package code. It always fills host (the URL's host, localhost where empty), port (the URL's, else the scheme's default port) and password (the first occurrence of the query parameter where the query names it, an empty value included, else the URL's password, percent-decoded), and sets the scheme's TLS mode. schemes: the schemes it reads, each once. user: whether it fills user from the URL's user, percent-decoded. database: whether it fills database from the URL's path after its first slash, percent-decoded. queryParameter: the name of the query parameter that carries the password, matched in its letter case; null where only the URL's password carries it. */
+export interface ConnectionStringUrlForm {
+  readonly schemes: readonly ConnectionStringUrlScheme[];
+  readonly user: boolean;
+  readonly database: boolean;
+  readonly queryParameter: string | null;
+}
+
+/** One scheme a URL form reads. scheme: lower-case, as the parser reads a pasted scheme. defaultPort: the port where the URL states none, or states the default port of a special scheme such as https or wss, which the URL parser drops, so https://h:443 answers this port. tls: the TLS mode a paste of the scheme sets, one the engine lists; null where the paste leaves the form's mode as it is. */
+export interface ConnectionStringUrlScheme {
+  readonly scheme: string;
+  readonly defaultPort: number;
+  readonly tls: TlsMode | null;
+}
 
 /** A TLS mode a connection asks for. Each means what Studio's published SSLMode type says, the same on every engine that lists it, so no engine's modes are mapped onto another's. An engine lists its modes in this order. */
 export type TlsMode = "disable" | "require" | "verify-system" | "verify-ca" | "verify-full";

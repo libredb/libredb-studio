@@ -24,6 +24,7 @@ import {
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { connectionFieldRefusal } from "@/lib/db/connection-field-rules";
 import { CONNECTION_FORM } from "@/lib/db/connection-form";
+import { CONNECTION_STRING_PASTES, ENGINE_URI_SCHEMES } from "@/lib/db/connection-string";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { BUNDLED_FENCE_ALIASES } from "@/lib/db/engine-catalog/editor.generated";
@@ -109,6 +110,7 @@ import {
   withLoosestClaims,
   withDeclaredRelative,
   withStatementLanguageData,
+  withUrlForm,
 } from "../../../helpers/package-catalog";
 import { acmereadData } from "../../../helpers/declared-agent-language";
 import { AGENT_LANGUAGE_COPY } from "../../../helpers/bundled-agent-registry";
@@ -1960,6 +1962,88 @@ describe("the set rules", () => {
     const sqlRow = packageRow(sql, "acmesql", { statementLanguage: "sql" });
     expect(named([sql, one.pkg], registerOf([sqlRow, one.row]))).toEqual([]);
     expect(moduleNamed([sql, one.pkg], registerOf([sqlRow, one.row]), MODULE_MCP_TOOLS)).toEqual([]);
+  });
+
+  /** A package `name` serving engine `id`, whose paste states a URL form listing `schemes`. */
+  const formPackage = (name: string, id: string, schemes: readonly string[]) =>
+    admittedFor(
+      name,
+      admittedManifest(id, withUrlForm({ schemes: schemes.map((scheme) => [scheme, 7000, null] as const) })),
+    );
+
+  /**
+   * The schemes a bundled paste row claims, read from its own formats: the leading scheme of each format, kept only
+   * where the row claims the bare text `<scheme>://`, so the test spells no reader's knowledge of its own.
+   */
+  const claimedSchemes = (paste: (typeof CONNECTION_STRING_PASTES)[number]["paste"]) =>
+    paste.formats
+      .map((format) => /^[a-z][a-z0-9+.-]*/.exec(format)?.[0])
+      .filter((scheme): scheme is string => scheme !== undefined && paste.claims(`${scheme}://`));
+
+  test("a URL form's scheme a bundled paste reader claims, as its own, as an alias or as the catch-all, refuses the package as paste-scheme", () => {
+    const canonical = new Set(Object.values(ENGINE_URI_SCHEMES));
+    const own = CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste)).find((scheme) =>
+      canonical.has(scheme),
+    );
+    const alias = CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
+      .flatMap(({ paste }) => claimedSchemes(paste))
+      .find((scheme) => !canonical.has(scheme));
+    const catchAll = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll)
+      .flatMap(({ paste }) => claimedSchemes(paste))
+      .find((scheme) => !canonical.has(scheme));
+    const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
+    for (const scheme of [own, alias, catchAll]) {
+      expect(scheme).toBeDefined();
+      const claimant = formPackage("acme-url-claimant", "acmeurlclaim", [`acmeurlclaim`, scheme as string]);
+      expect(named([claimant, quiet])).toEqual(["acme-url-claimant 1.0.0 paste-scheme"]);
+      expect(() => composeServerCatalog([claimant], [], STUDIO_GRANT_REGISTER)).toThrow(
+        "the admitted packages still conflict",
+      );
+    }
+    // The refusal names the package and the rule, and neither it nor its sentence holds the scheme.
+    const [conflict] = catalogConflicts(
+      [formPackage("acme-url-own", "acmeurlown", [own as string])],
+      STUDIO_GRANT_REGISTER,
+    );
+    const refusal = catalogConflictRefusal(conflict as NonNullable<typeof conflict>, "paste-scheme");
+    expect([refusal.code, refusal.rule, refusal.name, refusal.version, refusal.sentence]).toEqual([
+      "PROVIDER_CATALOG_CONFLICT",
+      "paste-scheme",
+      "acme-url-own",
+      "1.0.0",
+      "PROVIDER_CATALOG_CONFLICT: acme-url-own 1.0.0: it states a paste URL scheme a reader bundled with Studio claims or another package states",
+    ]);
+    expect(`${JSON.stringify(conflict)} ${refusal.sentence}`).not.toContain(`${own}`);
+  });
+
+  test("two packages whose URL forms list one scheme are both refused as paste-scheme, whatever the order", () => {
+    const one = formPackage("acme-url-one", "acmeurlone", ["acmeurlone", "acmeurlshared"]);
+    const two = formPackage("acme-url-two", "acmeurltwo", ["acmeurlshared"]);
+    const quiet = formPackage("acme-url-quiet", "acmeurlquiet", ["acmeurlquiet"]);
+    const expected = ["acme-url-one 1.0.0 paste-scheme", "acme-url-two 1.0.0 paste-scheme"];
+    for (const order of permutations([one, two, quiet])) expect(named(order)).toEqual(expected);
+  });
+
+  test("a URL form listing a scheme no reader claims is kept, and a named reader is not read by the rule", () => {
+    const form = formPackage("acme-url-kept", "acmeurlkept", ["acmeurlkept", "acmeurlkept+tls"]);
+    const bundledScheme = Object.values(ENGINE_URI_SCHEMES)[0] as string;
+    const reader = admittedFor(
+      "acme-url-reader",
+      admittedManifest("acmeurlreader", (engine) => {
+        engine.connection.connectionString = {
+          accepted: true,
+          dialogOffersUri: false,
+          scheme: bundledScheme,
+          urlTls: null,
+          paste: { reader: "pasteReader", catchAll: true, formats: [`${bundledScheme}://`, "acmeurlkept://"] },
+          seedCheck: null,
+        };
+      }),
+    );
+
+    expect(named([form, reader])).toEqual([]);
+    const catalog = composeServerCatalog([form, reader], [], STUDIO_GRANT_REGISTER);
+    expect([...catalog.engines.keys()]).toContain("acmeurlkept");
   });
 
   test("a set rule refusal carries the package's name, version and rule and no value of its declaration", () => {

@@ -22,8 +22,8 @@
  * `catalogChoice`, the provider's fields, the file and host path admissions, the session capacity class and the seed
  * schema's grant refusals read none of these tables: they read the grants of the engine's record (`EngineRecord` in
  * ./server-catalog), which they look up through `legacyProviderEngine` or `servedEngineRecord`, and which refuse a
- * value naming no engine with this module's sentence. `readQueryFormsOf`, `providerAuthor` and the VS Code backend's
- * paste label read their table through `typeIdRow` too. Other reads are by a value the compiler holds to
+ * value naming no engine with this module's sentence. `readQueryFormsOf` and `providerAuthor` read their table through
+ * `typeIdRow` too. Other reads are by a value the compiler holds to
  * `BundledEngineId`, or by bare index of other per-engine tables, so a new per-engine lookup is not covered by this
  * module unless it calls it.
  *
