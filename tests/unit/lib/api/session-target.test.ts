@@ -36,7 +36,7 @@ import type { CachedSession } from "@/lib/db/factory";
 import { StudioByteBudgetRefusal } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
-import type { EngineConnection } from "@/lib/db/server-catalog";
+import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import {
   DEFAULT_QUERY_TIMEOUT,
   type DatabaseProvider,
@@ -55,6 +55,8 @@ import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { legacyRow, TAGGED_COLUMNS, taggedRow } from "../../../helpers/package-cells";
+import { ownLanguagePlanFormat, withPlan } from "../../../helpers/package-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** A declaration with vacuum on a row and whole, and analyze on a row. */
 const DECLARED: Required<MaintenanceDeclaration> = {
@@ -784,7 +786,7 @@ describe("the console target's run forms", () => {
     }
   });
 
-  test("a console target answers the plan its session supports, a provider's read from its capabilities when asked and none for a provider package's session", () => {
+  test("a console target answers the plan its session supports, a provider's read from its capabilities when asked and a provider package's composed from its record", () => {
     const provider = providerOf();
     const capabilities = mockOf(provider.getCapabilities);
     capabilities.mockImplementation(() => ({ supportsExplain: true, explainFormat: "postgres-json" }));
@@ -801,13 +803,22 @@ describe("the console target's run forms", () => {
         throw new Error("a plan read called the session");
       },
     };
-    const entry = {
-      opened: { form: "session", session: untouched, env: envReader([], () => undefined) },
-      running: 0,
-      lastUsed: 0,
-    } as unknown as CachedSession;
-    expect(entryConsoleTarget(entry, connection).explainSupport()).toEqual({ supportsExplain: false });
-    expect(entry.running).toBe(0);
+    const entryOf = (engine: EngineRecord) =>
+      ({
+        opened: { form: "session", session: untouched, env: envReader([], () => undefined) },
+        engine,
+        running: 0,
+        lastUsed: 0,
+      }) as unknown as CachedSession;
+    const unplanned = entryOf(plantedSqlEngine().record);
+    expect(entryConsoleTarget(unplanned, connection).explainSupport()).toEqual({ supportsExplain: false });
+    expect(unplanned.running).toBe(0);
+    const planned = entryOf(plantedSqlEngine({ edit: withPlan() }).record);
+    expect(entryConsoleTarget(planned, connection).explainSupport()).toEqual({
+      supportsExplain: true,
+      explainFormat: ownLanguagePlanFormat(),
+    });
+    expect(planned.running).toBe(0);
   });
 
   describe("the console target's script forms", () => {

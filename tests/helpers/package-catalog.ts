@@ -21,6 +21,8 @@ import {
   UNGRANTED_SSH_TUNNEL_SENTENCE,
 } from "@/lib/db/claim-grants";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import type { ExplainFormat } from "@/lib/db/types";
+import { EXPLAIN_FORMATS, getExplainStrategy } from "@/lib/explain";
 import { hostManifestValidator } from "@/lib/provider-host/admission";
 import {
   type EngineRecord,
@@ -211,6 +213,43 @@ export function withWritingForms(
 export function withSchemaRefresh(source: string): (engine: EditableEngine) => void {
   return (engine) => {
     engine.editor.schemaRefresh = { source, flags: "i" };
+  };
+}
+
+/**
+ * The first explain format Studio holds whose strategy builds a statement of the engine's own language, one that states
+ * no `providerMarker`, found at run time so no case names a format.
+ */
+export function ownLanguagePlanFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker !== true);
+  if (format === undefined) throw new Error("Studio holds no explain format whose statement is the engine's own");
+  return format;
+}
+
+/**
+ * The first explain format Studio holds whose strategy states `providerMarker`, its statement read only by the engine's
+ * own bundled provider, found at run time.
+ */
+export function providerMarkerPlanFormat(): ExplainFormat {
+  const format = EXPLAIN_FORMATS.find((name) => getExplainStrategy(name)?.providerMarker === true);
+  if (format === undefined) throw new Error("Studio holds no explain format whose strategy states providerMarker");
+  return format;
+}
+
+/**
+ * An engine edit that states an explain format (docs/providers/CONTRACT.md, clause M-48): `format`, by default
+ * `ownLanguagePlanFormat()`.
+ */
+export function withPlan(format: ExplainFormat = ownLanguagePlanFormat()): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.editor.explainFormat = format;
+  };
+}
+
+/** An engine edit of the declared grammar's `blockComment` fact: block comments read by `rule`. */
+export function withBlockComments(rule: "flat" | "nesting"): (engine: EditableEngine) => void {
+  return (engine) => {
+    (engine.sqlText.grammar as Record<string, unknown>).blockComment = rule;
   };
 }
 

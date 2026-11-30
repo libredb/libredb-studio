@@ -74,6 +74,7 @@ import {
   unwrittenOffsetRefusal,
 } from "@/lib/db/host-paging";
 import { type StudioMaintenance, studioMaintenance } from "@/lib/db/engine-facets/maintenance";
+import { recordExplainSupport } from "@/lib/db/client-capabilities";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { probePastPage } from "@/lib/api/page-probe";
 import type { ProviderTextScrub } from "@/lib/db/operations/provider-text";
@@ -260,7 +261,10 @@ export interface ConsoleTarget extends SessionTarget<ConsoleSession> {
    * unit.
    */
   scriptUnit(run: EditorScriptUnitRun): EditorScriptUnitForm;
-  /** The plan the target's session supports, read when asked: whether it explains a statement, and in which format. */
+  /**
+   * The plan the target's session supports, read when asked: whether it explains a statement, and in which format. A
+   * legacy provider's is its capabilities'; a provider package's is composed from its engine's record.
+   */
   explainSupport(): Pick<ProviderCapabilities, "supportsExplain" | "explainFormat">;
 }
 
@@ -660,9 +664,6 @@ function packageScriptUnit(
   };
 }
 
-/** The plan a provider package's session supports: none, since the provider contract has no plan call. */
-const NO_PLAN = Object.freeze({ supportsExplain: false });
-
 /**
  * The console target of `entry`, an entry (`TargetEntry`) for `connection`, by its form: a legacy
  * provider's through `providerConsoleTarget`; a provider package's session with its declared environment and the
@@ -670,7 +671,8 @@ const NO_PLAN = Object.freeze({ supportsExplain: false });
  * call on the entry, its statements, the
  * units of a script inside a transaction and the units of the editor's script on the session itself
  * (`packageStatement`, `packageScriptUnit`), the editor's units' warnings by how the entry's engine record grants the
- * package its own words (`packageWarningsByGrant`), and no plan.
+ * package its own words (`packageWarningsByGrant`), and the plan its engine's record supports
+ * (`recordExplainSupport` in src/lib/db/client-capabilities.ts), the one provider-meta answers.
  */
 export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnection): ConsoleTarget {
   const { opened } = entry;
@@ -690,7 +692,7 @@ export function entryConsoleTarget(entry: TargetEntry, connection: EngineConnect
       ),
       cancelSent: () => false,
     }),
-    explainSupport: () => NO_PLAN,
+    explainSupport: () => recordExplainSupport(entry.engine),
   };
 }
 

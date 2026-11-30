@@ -666,6 +666,16 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the declaration generator refuses, by engine and pointer, a declaration stating an explain format, query dialect, query language, Monaco language or formatter language Studio does not hold",
       ],
       "tests/unit/lib/explain/registry.test.ts": ["returns null for undefined (provider without explain support)"],
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine is offered a plan exactly where it declares an explain format, a register row reviewed its grammar, Studio reads its text as SQL and its execute serves the editor",
+        "a format whose statement only its own bundled provider reads is offered to no package engine",
+      ],
+      "tests/unit/db/record-capabilities.test.ts": [
+        "a package record explains exactly where its record offers a plan, in the format it declares",
+      ],
+      "tests/api/db/query-package-engine.test.ts": [
+        "a package engine's plan is the declared format's statement, sent through execute",
+      ],
     },
     schema: ["/$defs/explainFormat"],
   },

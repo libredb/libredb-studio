@@ -270,8 +270,9 @@ function editorStatementNotOffered(): FacetNotOfferedError {
  * Refuses an editor statement on an engine whose record does not offer one (`offers.editorStatements`), its package's
  * execute serving only the read-only statement session (clause C-118), first, before any field is read; then the first
  * request field of an editor statement that `engine`'s record does not offer, by name; each before the confirmation
- * gate and any open. The fields are a plan (`explain`), whose statement is built by the connected provider's strategy,
- * keyed by a legacy plan format; a key-space `database`, read from a legacy provider's declarations; a server-level
+ * gate and any open. The fields are a plan (`explain`), whose statement the strategy of the format the record's console
+ * target supports builds, a legacy provider's or the one a package's record offers (docs/providers/CONTRACT.md, clause
+ * M-48); a key-space `database`, read from a legacy provider's declarations; a server-level
  * `catalog`, a legacy catalog session, in `assertCatalogOffered`'s sentence; and an unbounded page
  * (`options.unlimited`), a page of `MAX_UNLIMITED_ROWS` a legacy provider's prepare writes, or Studio writes where the
  * record states `paging` (docs/providers/CONTRACT.md, clause S-25), since a session that writes its own page is sent a

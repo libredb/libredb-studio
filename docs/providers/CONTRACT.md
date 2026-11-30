@@ -277,6 +277,7 @@ The validator refuses a duplicate alias within one manifest, and admission refus
 
 An engine states, in `editor.explainFormat`, the format of its query plans, one of Studio's explain strategies, or null where it offers no explain.
 The format stated is the one the provider declares for a connection it has not connected, the one Studio reads before it connects.
+Studio offers a package engine's plan where the format's statement is a statement of the engine's own language, a register row reviews the grammar the engine declares (S-8), Studio reads its text as SQL and its execute serves the editor's statements (C-118), and it sends the statement the format's strategy builds through execute as an every-row call, exactly as built (C-85).
 
 ### M-49 (informative): A format measured at connect
 
