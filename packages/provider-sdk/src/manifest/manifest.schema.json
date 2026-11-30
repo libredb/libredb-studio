@@ -2902,11 +2902,26 @@
       "additionalProperties": false
     },
     "requestTemplate": {
-      "description": "One JSON request object Studio writes for an object: its first member, named objectMember, holds the object's name, the last segment of its path, and the members follow in their order, each with its constant value; at most 16 members, and no name twice.",
+      "description": "One JSON request object Studio writes for an object, its members in this order: the member named objectMember, holding the object's name, the last segment of its path, where objectMember is not null; then one string member per entry of segments, holding that segment of the path, where the segment is present and not empty, and left out otherwise; then the members, each with its constant value. A template names an object member, segments or both; at most 16 members, and no name twice.",
       "type": "object",
       "properties": {
         "objectMember": {
-          "$ref": "#/$defs/requestMemberName"
+          "oneOf": [
+            {
+              "$ref": "#/$defs/requestMemberName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/requestTemplateSegment"
+          },
+          "minItems": 1,
+          "maxItems": 8
         },
         "members": {
           "type": "array",
@@ -2917,6 +2932,22 @@
         }
       },
       "required": ["objectMember", "members"],
+      "additionalProperties": false
+    },
+    "requestTemplateSegment": {
+      "description": "One member of a request template filled from the clicked object's path: its name, and the index of the path segment it holds, from 0, the path's first segment, to 7.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/requestMemberName"
+        },
+        "segment": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        }
+      },
+      "required": ["name", "segment"],
       "additionalProperties": false
     },
     "requestTemplateMember": {

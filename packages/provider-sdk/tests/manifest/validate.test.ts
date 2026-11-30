@@ -4195,6 +4195,65 @@ describe("rules the schema cannot state", () => {
     );
   });
 
+  test("a request template may fill named members from path segments, and states an object member or segments", () => {
+    const GENERATORS = "/engines/0/editor/dialect/generators";
+    /** A template under `objectMember`, stating `segments` where any are listed (an empty list is too-few). */
+    const template = (objectMember: string | null, segments: [string, number][], members: string[] = []) => ({
+      objectMember,
+      ...(segments.length === 0 ? {} : { segments: segments.map(([name, segment]) => ({ name, segment })) }),
+      members: members.map((name, index) => ({ name, value: index })),
+    });
+    const stating = (table: Json, select: Json = template("topic", [])) =>
+      manifest((m) => (editorOf(m).dialect = { ...dialect(), generators: { table, select } }));
+    const tree = template(null, [
+      ["group", 0],
+      ["edgeNode", 1],
+      ["device", 2],
+    ]);
+    const unaddressed = { objectMember: null, members: [{ name: "limit", value: 50 }] };
+
+    expect(refusalsFor(stating(tree, tree))).toEqual([]);
+    expect(refusalsFor(stating(template("topic", [["vhost", 0]], ["limit"])))).toEqual([]);
+    expect(
+      refusalsFor(
+        stating(
+          template(
+            null,
+            Array.from({ length: 8 }, (_, index): [string, number] => [`s${index}`, index]),
+          ),
+        ),
+      ),
+    ).toEqual([]);
+    expect(refusalsFor(kafkaManifest())).toEqual([]);
+    expect(refusalsFor(stating(template("topic", [["topic", 0]])))).toEqual([
+      refusal("request-member-duplicate", `${GENERATORS}/table/segments/0/name`),
+    ]);
+    expect(
+      refusalsFor(
+        stating(
+          template(null, [
+            ["group", 0],
+            ["group", 1],
+          ]),
+        ),
+      ),
+    ).toEqual([refusal("request-member-duplicate", `${GENERATORS}/table/segments/1/name`)]);
+    expect(refusalsFor(stating(template(null, [["group", 0]], ["limit", "group"])))).toEqual([
+      refusal("request-member-duplicate", `${GENERATORS}/table/members/1/name`),
+    ]);
+    expect(refusalsFor(stating(unaddressed, unaddressed))).toEqual([
+      refusal("request-template-unaddressed", `${GENERATORS}/select/objectMember`),
+      refusal("request-template-unaddressed", `${GENERATORS}/table/objectMember`),
+    ]);
+    expect(validator.validateEngine(stating(unaddressed).engines[0])).toEqual({
+      admitted: false,
+      refusals: [refusal("request-template-unaddressed", "/editor/dialect/generators/table/objectMember")],
+    });
+    expect(refusalSentence(refusal("request-template-unaddressed", `${GENERATORS}/table/objectMember`))).toBe(
+      `The object member at ${GENERATORS}/table/objectMember is null and its request template states no segments, so the request it writes names no object.`,
+    );
+  });
+
   test("a statement read on an engine not exposed to MCP is refused as statement-read-unexposed", () => {
     const changed = kafkaManifest();
     mcpOf(changed).exposable = false;
