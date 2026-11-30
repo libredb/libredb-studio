@@ -41,7 +41,7 @@ import {
   redisAgentResult,
 } from "./redis-metadata-read";
 import { proveRedisReadOnly, type RedisRoundTrip, redisAgentUser } from "./redis-read-only-proof";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   type DatabaseConnection,
   type QueryResult,

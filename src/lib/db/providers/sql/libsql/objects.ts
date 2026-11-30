@@ -52,7 +52,7 @@ import {
   type ContainerPathShapeEngine,
   type ObjectPathShapeEngine,
 } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { unquoteLiteral } from "@/lib/sql/values";
 import { readNumber, readText } from "./introspect";
 import type { LibSQLBatchOutcome, LibSQLRow, LibSQLStatement, LibSQLTransport } from "./transport";

@@ -91,7 +91,6 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/db/migration-ddl/types.ts` | SDK /manifest | The types of the migration DDL row and of the migration DDL functions a declaration names. |
 | `src/lib/db/object-edit.ts` | SDK /objects | The pure edit text bound and position mapping. |
 | `src/lib/db/object-kinds.ts` | core only | Core's derivations over an engine's object model, run before a package's call; a package states its model as data. |
-| `src/lib/db/object-path.ts` | SDK /objects | The pure order and spelling of object paths. |
 | `src/lib/db/query-generators/shared.ts` | core only | Pieces of the browser-read generator tables, which move onto the run-time catalog. |
 | `src/lib/db/query-generators/types.ts` | core only | The browser-read generator table contract, which moves onto the run-time catalog. |
 | `src/lib/db/read-allowance.ts` | host service: run bounds | The billed-read allowance is a ledger of one agent run or MCP call, which the host owns. |

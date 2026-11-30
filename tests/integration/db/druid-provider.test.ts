@@ -67,7 +67,7 @@ import { callerBoundTruncationReason, findKind, kindHasColumns, kindHasSource } 
 import { getExplainStrategy } from "@/lib/explain";
 import { assertObjectSurface } from "../../helpers/object-surface-conformance";
 import type { ExplainTreeNode } from "@/lib/explain/types";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { errorKind } from "@/lib/db/error-record";
 

@@ -93,7 +93,7 @@ import {
   findKind,
   requireSourceKind,
 } from "../../object-kinds";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { formatBytes } from "@libredb/provider-sdk/values";
 import { measuredNullableAggregate } from "../../utils/measured-aggregate";
 import { CACHE_HIT_RATIO_UNAVAILABLE, formatCacheHitRatio, measuredNumber } from "@/lib/monitoring-cache-ratio";

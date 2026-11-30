@@ -118,7 +118,7 @@ import {
   resolveKeyspaceOf,
   SCOPES_SQL,
 } from "./objects";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   CouchbaseError,
   type CouchbaseQueryResult,

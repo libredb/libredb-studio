@@ -28,7 +28,7 @@ import {
   type ObjectPathShapeEngine,
   requireSourceKind,
 } from "../../../object-kinds";
-import { comparePaths } from "../../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import type { Db2ColumnMeta } from "./driver";
 import { QueryError } from "../../../errors";
 import {

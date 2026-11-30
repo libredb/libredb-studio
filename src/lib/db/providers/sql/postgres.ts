@@ -76,7 +76,7 @@ import {
 } from "../../object-kinds";
 import { EDIT_CHARACTER_LIMIT, userPositionOf } from "../../object-edit";
 import { connectionFingerprint } from "../../connection-fingerprint";
-import { comparePaths } from "../../object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import {
   ByteBudgetRefusal,
   checkoutPhase,

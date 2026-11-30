@@ -44,7 +44,7 @@ import {
   TimeoutError,
 } from "@/lib/db/errors";
 import { errorKind } from "@/lib/db/error-record";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { executionContextFor, type ExecutionProfile } from "@/lib/db/factory";
 import type { McpConnectionContext } from "@/lib/mcp/context";
 import { databaseContentNotice, MCP_ENGINE_ERROR_PREFIX, providerTextNotice } from "@/lib/mcp/output";

@@ -99,7 +99,7 @@ import type {
 import type { DatabaseConnection } from "@/lib/types";
 import { assertObjectSurface } from "../../helpers/object-surface-conformance";
 import { isSourcePartUnavailable, kindHasColumns } from "@/lib/db/object-kinds";
-import { comparePaths } from "@/lib/db/object-path";
+import { comparePaths } from "@libredb/provider-sdk/objects";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
 import { errorKind } from "@/lib/db/error-record";
 

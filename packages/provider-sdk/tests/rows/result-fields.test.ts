@@ -11,7 +11,7 @@ import {
   unionFields,
   uniqueFieldNames,
   uniquelyKeyedRows,
-} from "@/lib/db/utils/result-fields";
+} from "@libredb/provider-sdk/rows";
 
 describe("uniqueFieldNames", () => {
   test("names that are already unique and non-empty are kept as declared, in order", () => {
@@ -118,13 +118,13 @@ describe("unionFields", () => {
     // 1200 columns, first seen first.
     const rows = Array.from({ length: 1000 }, (_, index) => {
       const row: Record<string, unknown> = {};
-      for (let key = 0; key < 200; key++) row[`k${key}`] = key;
+      for (let column = 0; column < 200; column++) row[`k${column}`] = column;
       row[`own${index}`] = index;
       return row;
     });
     const fields = unionFields(rows);
     expect(fields.length).toBe(1200);
-    expect(fields.slice(0, 201)).toEqual([...Array.from({ length: 200 }, (_, key) => `k${key}`), "own0"]);
+    expect(fields.slice(0, 201)).toEqual([...Array.from({ length: 200 }, (_, column) => `k${column}`), "own0"]);
     expect(fields.at(-1)).toBe("own999");
   });
 });
