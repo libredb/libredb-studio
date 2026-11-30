@@ -252,6 +252,7 @@ describe("the manifest schema", () => {
     walk({ $ref: "#/$defs/statementLanguageData" }, null);
 
     expect(optional.sort()).toEqual([
+      "agentLanguageText.writtenIn",
       "agentMcpTool.answersWarnings",
       "agentMcpTool.leastTimeout",
       "agentMcpTool.withholdsDatabase",

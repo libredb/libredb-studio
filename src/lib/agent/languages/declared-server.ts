@@ -35,7 +35,7 @@ const DECLARED_STATEMENT_INPUT = z.strictObject({
 
 /**
  * The server facet of the declared language `name` whose agent part is `agent`, frozen, answering a plan or a profile
- * with `answerNotADataRead`.
+ * with `answerNotADataRead`, and carrying the text's `writtenIn` only where the text states it.
  */
 export function composeDeclaredServerPack(
   name: string,
@@ -77,5 +77,6 @@ export function composeDeclaredServerPack(
       operations: OPERATIONS_TOOL_RULE,
     }),
     shortfallNotices: Object.freeze({}),
+    ...(text.writtenIn === undefined ? {} : { writtenIn: text.writtenIn }),
   } satisfies AgentLanguageServerPack);
 }

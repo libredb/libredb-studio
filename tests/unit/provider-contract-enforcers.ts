@@ -1289,6 +1289,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/agent/declared-language-drive.test.ts": [
         "a crafted data-declared language on a legacy engine is fenced on the MCP path with its declared sentence and offered as its statement tool",
       ],
+      "tests/isolated/agent-package-engine-drive.test.ts": [
+        "agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off",
+      ],
       "tests/unit/db/language-digest.test.ts": [
         "the agent part's text is digested with the rest of the data: any changed byte, fill or part boundary changes the digest, and member order does not",
         "the agent part's MCP statement tool is digested with the rest of the data: any changed name, flag, byte, fill or part boundary changes the digest, and member order does not",
@@ -1305,6 +1308,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "/$defs/agentMcpLeastTimeout",
       "/$defs/agentTextPlanPosture",
       "/$defs/agentRequestRefusedNames",
+      "/$defs/agentTextWrittenIn",
     ],
   },
   "M-86": {

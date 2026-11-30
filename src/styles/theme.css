@@ -243,6 +243,11 @@
      `mauve` at 0.0130 in dark. `zinc-800` falls to 0.0110 from `stone` and `zinc-700` to 0.0175 from
      `mist`, each tightening the light set. */
   --studio-hue-zinc: #18181b;
+  /* Sparkplug B (#2779). Its legacy row named `text-hue-olive` while no stylesheet declared the hue, so
+     the mark drew its surrounding text colour. MEASURED against the declared identity set: `olive-600` in
+     light and `olive-400` in dark leave both closest identity pairs where they were (0.0205 light, 0.0076
+     dark); its nearest identity is `neutral` at 0.0373 in light and `taupe` at 0.0305 in dark. */
+  --studio-hue-olive: #5b5b4b;
 }
 
 .dark {
@@ -376,6 +381,7 @@
   --studio-hue-taupe: #aba09c;
   --studio-hue-mauve: #a89ea9;
   --studio-hue-zinc: #9f9fa9;
+  --studio-hue-olive: #abab9c;
 }
 
 /*
@@ -492,6 +498,7 @@
   --color-hue-taupe: var(--studio-hue-taupe);
   --color-hue-mauve: var(--studio-hue-mauve);
   --color-hue-zinc: var(--studio-hue-zinc);
+  --color-hue-olive: var(--studio-hue-olive);
   --color-hue-teal-solid: var(--studio-hue-teal-solid);
   --color-hue-teal-solid-hover: var(--studio-hue-teal-solid-hover);
   --color-hue-purple-solid: var(--studio-hue-purple-solid);

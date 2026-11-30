@@ -18,7 +18,7 @@
     "engineKeyedTypePositions": 9,
     "nonEnginePackages.linesNamingAnEngine": 0,
     "grantRegister.legacyRows": 40,
-    "parity.openGaps": 10,
+    "parity.openGaps": 5,
     "coreSource.filesWithEngineInPath": 73,
     "contract.singleConsumerMembers": 27,
     "legacyForks.offersLegacyProvider": 17,
@@ -76,18 +76,14 @@
     ],
     "nonEnginePackages.engineIdsNamed": [],
     "parity.openGapIds": [
-      "kafka/agentStatementSentence",
       "kafka/libraryStatements",
       "mqtt/libraryStatements",
-      "sparkplug/agentStatementSentence",
       "sparkplug/agentUngroundedGuidance",
-      "sparkplug/icon",
-      "sparkplug/labels",
       "sparkplug/libraryStatements",
-      "sparkplug/treeClickRequest",
-      "sparkplug/vscodeIcon"
+      "sparkplug/treeClickRequest"
     ],
     "parity.closedGapIds": [
+      "kafka/agentStatementSentence",
       "kafka/docLinks",
       "kafka/icon",
       "kafka/labels",
@@ -98,9 +94,13 @@
       "mqtt/labels",
       "mqtt/showcase",
       "mqtt/vscodeIcon",
+      "sparkplug/agentStatementSentence",
       "sparkplug/docLinks",
+      "sparkplug/icon",
+      "sparkplug/labels",
       "sparkplug/showcase",
-      "sparkplug/testCautions"
+      "sparkplug/testCautions",
+      "sparkplug/vscodeIcon"
     ],
     "coreSource.filesWithEngineInPathList": [
       "scripts/generate-etcd-descriptor.mjs",

@@ -93,7 +93,7 @@ No object tree is offered: the object model's one kind, `topic`, is enumerated b
 No cancel, end of scope, transaction, maintenance or pool statistics are offered.
 A statement sent to the editor is refused by Studio before any open, since the execute serves the read-only statement session alone.
 Should a host still send one to an editor session, the package refuses it with the sentence that MQTT has no query language and no command that lists topics.
-The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the package states no provider labels, so the Keys panel's placeholder and entity names are Studio's defaults.
+The manifest's `editor.dialect.generators` is null, so Studio's code generation answers its own sentence that the dialect writes nothing, and the manifest's `presentation` states the labels, icon and colour Studio drew for MQTT before it moved into this package.
 
 ### The Keys panel
 

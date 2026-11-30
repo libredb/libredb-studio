@@ -45,6 +45,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { SeedConnectionError } from "@/lib/seed/resolve-connection";
 import { configureAgentModel, restoreAgentModel } from "../helpers/agent-model-env";
+import { offByOneByte } from "../helpers/agent-package-catalog";
 import { acmereadData } from "../helpers/declared-agent-language";
 import { type EditableEngine, withLoosestClaims, withStatementLanguageData } from "../helpers/package-catalog";
 import { admitSessionPackages, setHooks } from "../helpers/package-session-fixture";
@@ -157,7 +158,9 @@ const TREE_MODEL: ObjectModel = {
  * factory opens its read-only statement session; one declaring the same language whose row grants none, so Studio
  * has not reviewed its statement path; and one declaring the same language under another name, granted as the first
  * one's is, whose row also grants one session per connection and whose execute serves only the read-only statement
- * session; and one whose row grants the health reading and one session per connection.
+ * session; and one whose row grants the health reading and one session per connection; and two declaring a language
+ * of their own that states the words its statements are written in, one granted it under the digest of its data and
+ * agent execution, as the first one's, and one whose row states that digest one byte off.
  */
 const READS = "acmedrivereads";
 const WORDS = "acmedrivewords";
@@ -169,6 +172,18 @@ const ONE = "acmedriveone";
 const ONE_READS = "acmedriveonereads";
 const LANGUAGE_DATA = acmereadData();
 const ONE_DATA = acmereadData("acmedriveoneread", "run_acmedriveone_read");
+const WRITTEN = "acmedrivewritten";
+const STALE = "acmedrivestale";
+/** The words the two languages below state their statements are written in, generated per run. */
+const WRITTEN_IN = `the Acme request ${randomUUID()}`;
+/** The crafted language under `name`, with `tool`, stating `WRITTEN_IN` as the words its statements are written in. */
+function writtenData(name: string, tool: string): typeof LANGUAGE_DATA {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<typeof data.agent>;
+  return { ...data, agent: { ...agent, text: { ...agent.text, writtenIn: WRITTEN_IN } } };
+}
+const WRITTEN_DATA = writtenData("acmewrittenread", "run_acmewritten_read");
+const STALE_DATA = writtenData("acmestaleread", "run_acmestale_read");
 const withModel = (engine: EditableEngine) => {
   (engine as Record<string, unknown>).objects = structuredClone(TREE_MODEL);
 };
@@ -241,6 +256,20 @@ beforeAll(async () => {
         honours: ["readOnly"],
         edit: withModelAndLanguage,
       },
+      {
+        name: "acme-drive-written",
+        engine: WRITTEN,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: withModelAndLanguageOf(WRITTEN_DATA),
+      },
+      {
+        name: "acme-drive-stale",
+        engine: STALE,
+        offered: ["objects.tree"],
+        honours: ["readOnly"],
+        edit: withModelAndLanguageOf(STALE_DATA),
+      },
     ],
     {
       [READS]: HEALTH,
@@ -263,6 +292,20 @@ beforeAll(async () => {
         servesOneSession: "The engine answers one session per connection.",
       },
       [ONE_READS]: { ...HEALTH, servesOneSession: "The engine answers one session per connection." },
+      [WRITTEN]: {
+        ...OPEN,
+        statementLanguage: WRITTEN_DATA.name,
+        languageSha256: languageDataSha256(WRITTEN_DATA),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
+      [STALE]: {
+        ...OPEN,
+        statementLanguage: STALE_DATA.name,
+        languageSha256: offByOneByte(languageDataSha256(STALE_DATA)),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
     },
   );
 });
@@ -706,6 +749,84 @@ describe("an agent run's drive on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("agent mode and a statement plan state a package engine's writtenIn sentence under its language grant, and neither under a digest one byte off", async () => {
+    // Vacuity: one row grants its language under the digest of its data, the other's digest is one byte off, so its
+    // record grants no language although its declaration requests one.
+    expect(servedEngineRecord(WRITTEN).grants).toMatchObject({
+      statementLanguage: WRITTEN_DATA.name,
+      agentExecution: true,
+    });
+    expect(servedEngineRecord(STALE).grants).toMatchObject({
+      requestsStatementLanguage: true,
+      statementLanguage: null,
+    });
+    const agentSentence = `Write every statement in ${WRITTEN_IN}.`;
+    const planSentence = `Write it in ${WRITTEN_IN}.`;
+
+    hooksFor(WRITTEN, {
+      execute: () =>
+        Promise.resolve({
+          results: [
+            {
+              columns: [{ name: "topic" }],
+              next: () => Promise.resolve({ rows: [["orders"]], done: true }),
+              close: () => Promise.resolve(),
+            },
+          ],
+          warnings: [],
+          executionTimeMs: 1,
+          pageApplied: false,
+        }),
+    });
+    const agent = await drive(
+      connectionOf(WRITTEN),
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one topic."),
+      ],
+      undefined,
+      WRITTEN_DATA.name,
+    );
+    expect(finishedOf(agent.events)).toMatchObject({ status: "succeeded" });
+    expect(promptText(agent.turns[0] as Turn)).toContain(agentSentence);
+    expect(transcriptOf(agent.turns)).not.toContain(planSentence);
+
+    hooksFor(WRITTEN);
+    const plan = await drive(
+      connectionOf(WRITTEN),
+      "planning",
+      "investigation",
+      [answersProse("No plan."), answersProse("No plan.")],
+      undefined,
+      WRITTEN_DATA.name,
+    );
+    expect(finishedOf(plan.events)).toMatchObject({ status: "succeeded" });
+    expect(plan.events.find((event) => event.kind === "context-captured")).toMatchObject({ tableCount: 1 });
+    expect(promptText(plan.turns[0] as Turn)).toContain(planSentence);
+    expect(transcriptOf(plan.turns)).not.toContain(agentSentence);
+
+    // Under a digest one byte off the record grants no language: agent mode is refused as not reviewed before any
+    // model turn, and a plan opens with no language, so no prompt says the declared words.
+    const staleSeen = hooksFor(STALE);
+    const refused = await drive(connectionOf(STALE), "agent", "investigation", [answersProse("No report.")]);
+    const error = refused.outcome?.kind === "failed" ? refused.outcome.error : undefined;
+    expect((error as Error).message).toBe(notReviewedSentence(servedEngineRecord(STALE).displayName, false));
+    expect(refused.turns).toEqual([]);
+    expect(staleSeen).toEqual([]);
+
+    hooksFor(STALE);
+    const stalePlan = await drive(connectionOf(STALE), "planning", "investigation", [
+      answersProse("No plan."),
+      answersProse("No plan."),
+    ]);
+    expect(finishedOf(stalePlan.events)).toMatchObject({ status: "succeeded" });
+    expect(stalePlan.turns.length).toBeGreaterThan(0);
+    expect(transcriptOf(stalePlan.turns)).not.toContain(WRITTEN_IN);
+    expect(transcriptOf(stalePlan.turns)).not.toContain("Write it in");
   });
 
   test("an agent-mode run on a one-session package engine grounds and sends its statements through a read-only statement session beside its editor's, as a legacy one-session engine's run opens its own", async () => {

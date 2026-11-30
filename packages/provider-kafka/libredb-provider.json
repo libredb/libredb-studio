@@ -628,7 +628,8 @@
                 " or less, and read on with \"after\" set to the last name or id you read."
               ],
               "shape": "The request's shape falls outside what a bounded metadata read may be, which is a decision about the contract rather than about a valid read request; a differently shaped read may still be admitted."
-            }
+            },
+            "writtenIn": "the JSON read request this editor executes - one object, {\"topic\": \"<topic name>\", \"partition\": <n>, \"from\": \"earliest\" | \"latest\" | {\"offset\": <n>} | {\"timestamp\": \"<ISO-8601 with a zone>\"}, \"limit\": <1 to 500>}, of which only \"topic\" is required: \"from\" defaults to \"latest\", \"limit\" to 50, and \"partition\" is required with an offset; for example {\"topic\": \"orders\", \"from\": \"latest\", \"limit\": 50} or {\"topic\": \"orders\", \"partition\": 0, \"from\": {\"offset\": \"120\"}} - and no other key: \"offset\" and \"timestamp\" go inside \"from\", never at the top level, the inventory's other columns (key, value, headers and their encodings) are fields each message comes back with, not keys of the request, and a read request reads one topic's messages, never a consumer group's lag"
           },
           "mcp": {
             "tool": "run_kafka_read",
@@ -1071,7 +1072,7 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "b4ff7074932bd3e7e6858f7ec4ac102dd1883c66603939ec842c9db2bc834270"
+          "languageSha256": "c11482a096a42d26e9291ad9f4bbced1eda457a54e487b7e95098744e725748f"
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the client sends only the read APIs of `KAFKA_READ_APIS`, and a live run left the topic list, every end offset and every group's committed offsets unchanged after every provider surface.",

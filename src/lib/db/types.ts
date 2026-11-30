@@ -1980,7 +1980,9 @@ export interface ProviderLabels {
    * What a statement for this engine is WRITTEN IN, named for a model rather than
    * for a person, and declared only where the engine's own name misleads one.
    *
-   * Read by the agent's plan contract (`src/lib/agent/investigation.ts`). An engine
+   * Said by agent mode's rules and by the agent's plan contract (`PlanningEngine.statementLanguage` in
+   * `src/lib/agent/investigation.ts`); a provider package states it as its declared language's
+   * `agent.text.writtenIn` instead, said only under its register row's grant. An engine
    * whose statements a model would write correctly unprompted leaves it absent: a
    * connection stamped `postgres` needs nobody to add that its statements are PostgreSQL
    * SQL, and a sentence saying so would spend

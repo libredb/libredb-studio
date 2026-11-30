@@ -63,7 +63,9 @@ const OBJECT_NOUN: AgentEngineLabels = Object.freeze({ entityName: "Object", ent
  *   format of its editor facts; as the inventory's words, the entity name its presentation's labels state
  *   (docs/providers/CONTRACT.md, clause C-119), else the noun of its first relation kind, and "Object" where its
  *   model states no relation kind. It states no query dialect in Studio's registry form, no foreign key declaration
- *   and no statement language or statistics caption, so those are absent, the reading a reader has for an unknown.
+ *   and no statement language or statistics caption, so those are absent, the reading a reader has for an unknown;
+ *   the words its statements are written in reach a prompt through the run's server pack instead, as its granted
+ *   declared language's `writtenIn` (`planningEngine` in `investigation.ts`).
  *
  * @throws {Error} A host defect: when the record's package declares no engine of the record's id, when its query
  * language is one Studio holds no tab type for, or when its explain format is one Studio holds no strategy for, each of

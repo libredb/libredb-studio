@@ -181,6 +181,13 @@ describe("sparkplugread's declared data", () => {
     expect(written(ungrounded ?? "")).toContain("not one edge node name.");
   });
 
+  test("its statement language sentence is the legacy one, json", () => {
+    // `SPARKPLUG_LABELS.statementLanguage` at b588b3b17 (src/lib/db/providers/industrial/sparkplug/labels.ts): said by
+    // agent mode only, since the language's plan is prose.
+    expect(languageData().agent?.text.writtenIn).toBe("json");
+    expect(languageData().agent?.text.investigation.planDeliverable).toBe("prose");
+  });
+
   test("the grants state sparkplugread as the statement language, with the review of the boundary its digest reviewed", () => {
     const stated = engine.grants;
     if (stated === undefined) throw new Error("The manifest's engine states no grants.");

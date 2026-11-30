@@ -260,6 +260,12 @@ const HUES: ReadonlyArray<{ hue: string; light: string; lightAlt: string }> = [
   // `zinc-900` in light and `zinc-400` in dark leave both closest identity pairs where they were (0.0205 light,
   // 0.0076 dark); `zinc-800` tightens the light set to 0.0110 against `stone`.
   { hue: "zinc", light: "zinc-900", lightAlt: "zinc-950" },
+  // Sparkplug B's identity (#2779): its legacy row named `text-hue-olive` while no stylesheet declared it, so the mark
+  // drew its surrounding text colour until the hue joined the palette. MEASURED against the declared set: `olive-600`,
+  // `-700`, `-800` and `-900` in light with `olive-400` in dark each clear every test here and leave both closest
+  // identity pairs where they were (0.0205 light, 0.0076 dark); `olive-600` stands furthest from its nearest identity
+  // in light (0.0373, neutral), and `olive-400` sits 0.0305 from taupe in dark. No `-alt` step is declared.
+  { hue: "olive", light: "olive-600", lightAlt: "olive-800" },
 ];
 
 /**

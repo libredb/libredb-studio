@@ -2564,13 +2564,14 @@ describe("schema refusals", () => {
       refusal("unknown-key", `${at}/icon`, "markup"),
     ]);
 
-    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive-alt")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "text-hue-green")))).toEqual([
       refusal("value-not-allowed", `${at}/color`),
     ]);
     expect(refusalsFor(presenting((p) => (p.color = "hue-pink-alt")))).toEqual([]);
+    expect(refusalsFor(presenting((p) => (p.color = "hue-olive")))).toEqual([]);
   });
 
   test("a presentation's labels are bounded display text: every required label, each within its bound, with no control or direction character", () => {
@@ -5139,9 +5140,14 @@ describe("rules the schema cannot state", () => {
       }
     }
     // The table names every text of the schema, and no other: a group's members that are texts, never a member that
-    // is no text (a plan deliverable) or a group of texts of its own (the plan posture, filled with no value).
+    // is no text (a plan deliverable, the written-in words) or a group of texts of its own (the plan posture, filled
+    // with no value).
     const definitions = JSON.parse(SCHEMA_BYTES.toString("utf8")).$defs;
-    const groups = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
+    const members = definitions.agentLanguageText.properties as Record<string, { $ref: string }>;
+    const groups = Object.fromEntries(
+      Object.entries(members).filter(([, { $ref }]) => definitions[$ref.slice("#/$defs/".length)].type === "object"),
+    );
+    expect(Object.keys(members).filter((member) => !(member in groups))).toEqual(["writtenIn"]);
     expect(Object.keys(groups)).toEqual(Object.keys(AGENT_TEXT_FILLS));
     for (const [group, { $ref }] of Object.entries(groups)) {
       const definition = definitions[$ref.slice("#/$defs/".length)];
@@ -5482,6 +5488,9 @@ describe("rules the schema cannot state", () => {
       expect(
         refusalsFor(mcpManifest((m) => (m.text.readPast = ["read past the ", { fill: "shown" }, ` rows${character}`]))),
       ).toEqual([refusal("no-variant", `${MCP_PART}/text/readPast`)]);
+      expect(refusalsFor(textManifest((t) => (t.writtenIn = `the request ${name}: ${character}`)))).toEqual([
+        refusal("pattern-mismatch", `${TEXT}/writtenIn`),
+      ]);
     }
 
     for (const ordinary of [
@@ -5608,6 +5617,9 @@ describe("rules the schema cannot state", () => {
       textManifest((t) => (t.posture.plan = plan())),
       textManifest((t) => (t.posture.plan = null)),
       textManifest((t) => (t.posture.plan = { ...plan(), body: ["A plan is ", "written."] })),
+      textManifest((t) => (t.writtenIn = "json")),
+      textManifest((t) => (t.writtenIn = 'the JSON request {"topic": "orders", "limit": 50} and no other key')),
+      textManifest((t) => (t.writtenIn = "w".repeat(2048))),
       requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = ["_"])),
     ]) {
       expect(refusalsFor(admitted)).toEqual([]);
@@ -5640,6 +5652,15 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(textManifest((t) => (t.posture.plan = { ...plan(), handover: "h" })))).toEqual([
       refusal("unknown-key", PLAN, "handover"),
     ]);
+    // The written-in words are one line of display text up to 2,048 code units, never a list of parts or a fill.
+    for (const [writtenIn, kind] of [
+      ["w".repeat(2049), "out-of-range"],
+      ["", "out-of-range"],
+      [["json"], "wrong-type"],
+      [{ fill: "rows" }, "wrong-type"],
+    ] as const) {
+      expect(refusalsFor(textManifest((t) => (t.writtenIn = writtenIn)))).toEqual([refusal(kind, `${TEXT}/writtenIn`)]);
+    }
     // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits.
     expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = "_")))).toEqual([
       refusal("no-variant", `${REQUEST}/reads/1/checks/0/rule`),
