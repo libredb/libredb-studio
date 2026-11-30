@@ -1,10 +1,10 @@
 /**
  * A package's entry default-exports the record `defineProvider` returns, and `checkProviderModule` refuses any other
- * value by a named rule (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67 and C-71).
+ * value by a named rule (docs/providers/CONTRACT.md, clauses C-1, C-3, C-4, C-67, C-71 and M-32).
  *
  * Each case starts from a manifest and an implementation that match, changes one thing, and asserts the exact refusal
- * list. Every pointer is a JSON Pointer into the module record, `{ contract, manifest, impl }`, so a refusal of the
- * manifest's `contract` and one of the record's own are told apart.
+ * list. Every pointer is a JSON Pointer into the module record, `{ contract, manifest, impl, functions }`, so a refusal
+ * of the manifest's `contract` and one of the record's own are told apart.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -1140,6 +1140,192 @@ describe("checkProviderModule", () => {
   });
 });
 
+/** The pointer of the minimal manifest's one engine's SQL dialect, as the check names a manifest slot. */
+const DIALECT_AT = "/manifest/engines/0/agent/overlay/dialect";
+
+/**
+ * The minimal manifest's one engine as an SQL engine naming the eight overlay functions Studio binds, its column and
+ * relation composers one function under one name, changed by `change`.
+ */
+function sqlManifest(change: (draft: Json) => void = () => {}): Json {
+  return manifest((m) => {
+    m.engines[0].agent = {
+      statementLanguage: "sql",
+      overlay: {
+        dialect: {
+          catalogRead: {
+            compose: {
+              columns: "catalogColumns",
+              relations: "catalogColumns",
+              indexes: "catalogIndexes",
+              statistics: "catalogStatistics",
+            },
+            declaredSchema: "declaredSchema",
+            retry: null,
+            commandShaped: false,
+            mapRows: null,
+          },
+          planEstimate: { kind: "prefix", prefix: "EXPLAIN QUERY PLAN" },
+          profileComposition: {
+            shapeTests: { email: "emailShapeTest", digitRun: "digitRunShapeTest" },
+            incomparableType: { source: "\\bjson\\b", flags: "i" },
+            uncountableType: null,
+          },
+          statistics: { probe: null, build: "statisticsBuild", limitNote: null },
+          catalogCapture: null,
+        },
+        grounding: null,
+      },
+    };
+    change(m);
+  });
+}
+
+/** One function per name `sqlManifest` states, keyed as a package's table keys them: by engine id, then by name. */
+function sqlTable(change: (draft: Json) => void = () => {}): Json {
+  const draft: Json = {
+    exampledb: {
+      catalogColumns: () => "SELECT 1",
+      catalogIndexes: () => "SELECT 2",
+      catalogStatistics: () => "SELECT 3",
+      declaredSchema: (schema: string) => schema,
+      emailShapeTest: () => "TRUE",
+      digitRunShapeTest: () => "TRUE",
+      statisticsBuild: () => new Map(),
+    },
+  };
+  change(draft);
+  return draft;
+}
+
+/** A record of `sqlManifest()` and `sqlTable()`, changed by `change`. */
+function sqlRecord(change: (draft: Json) => void = () => {}): Json {
+  return record((r) => {
+    r.manifest = sqlManifest();
+    r.functions = sqlTable();
+    change(r);
+  });
+}
+
+describe("the function table", () => {
+  test("a provider defined with a function table carries it as its record's functions, frozen, and one defined without carries none", () => {
+    const functions = sqlTable();
+    const defined = defineProvider(sqlManifest(), impl(), functions);
+
+    expect(Object.keys(defined)).toEqual(["contract", "manifest", "impl", "functions"]);
+    expect(defined.functions).toBe(functions);
+    expect(Object.isFrozen(functions)).toBe(true);
+    expect(Object.isFrozen(functions.exampledb)).toBe(true);
+    expect(checkProviderModule(defined)).toEqual([]);
+    expect(Object.hasOwn(defineProvider(manifest(), impl()), "functions")).toBe(false);
+  });
+
+  test("a function the manifest names and the table does not export is refused, and so is one it exports and does not name", () => {
+    expect(checkProviderModule(sqlRecord())).toEqual([]);
+    // One export serves every slot that states its name: libSQL-shaped engines name one function for two kinds.
+    expect(
+      checkProviderModule(
+        sqlRecord(
+          (r) => (r.manifest.engines[0].agent.overlay.dialect.catalogRead.compose.relations = "catalogRelations"),
+        ),
+      ),
+    ).toEqual([refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/relations`)]);
+    expect(checkProviderModule(sqlRecord((r) => delete r.functions.exampledb.catalogColumns))).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/columns`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/compose/relations`),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.retryMatches = () => false)))).toEqual([
+      refusal("function-undeclared", "/functions/exampledb/retryMatches", { key: "retryMatches" }),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb.statisticsBuild = "statisticsBuild")))).toEqual([
+      refusal("function-not-a-function", "/functions/exampledb/statisticsBuild"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.otherdb = {})))).toEqual([
+      refusal("functions-engine-unknown", "/functions/otherdb", { key: "otherdb" }),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions = [])))).toEqual([
+      refusal("functions-not-a-record", "/functions"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => (r.functions.exampledb = null)))).toEqual([
+      refusal("functions-not-a-record", "/functions/exampledb"),
+    ]);
+  });
+
+  test("every one of the thirteen overlay slots is held to the table, and no name outside the overlay is", () => {
+    const everySlot = sqlRecord((r) => {
+      const dialect = r.manifest.engines[0].agent.overlay.dialect;
+      dialect.catalogRead.retry = { matches: "retryMatches", rewrite: "retryRewrite" };
+      dialect.catalogRead.mapRows = "mapRows";
+      dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+      r.manifest.engines[0].agent.overlay.grounding = "groundingOverride";
+    });
+
+    expect(checkProviderModule(everySlot)).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/retry/matches`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/retry/rewrite`),
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/mapRows`),
+      refusal("function-missing", `${DIALECT_AT}/catalogCapture/build`),
+      refusal("function-missing", "/manifest/engines/0/agent/overlay/grounding"),
+    ]);
+    // A name in sqlWriting is one of Studio's shared functions, never the package's.
+    expect(sqlManifest().engines[0].sqlWriting.escapeLiteral).toBe("literalStandard");
+  });
+
+  test("a function inherited from an object's prototype is never the export of a name the manifest states", () => {
+    const named = sqlRecord((r) => {
+      r.manifest.engines[0].agent.overlay.dialect.catalogRead.declaredSchema = "toString";
+      r.manifest.engines[0].agent.overlay.dialect.statistics.build = "constructor";
+      delete r.functions.exampledb.declaredSchema;
+      delete r.functions.exampledb.statisticsBuild;
+    });
+
+    expect(checkProviderModule(named)).toEqual([
+      refusal("function-missing", `${DIALECT_AT}/catalogRead/declaredSchema`),
+      refusal("function-missing", `${DIALECT_AT}/statistics/build`),
+    ]);
+  });
+
+  test("a table key that is an accessor is refused and its getter never called", () => {
+    let calls = 0;
+    const accessor = (target: object, key: string): void => {
+      Object.defineProperty(target, key, {
+        enumerable: true,
+        configurable: true,
+        get() {
+          calls += 1;
+          throw new Error(`the getter of ${key} was called`);
+        },
+      });
+    };
+
+    expect(checkProviderModule(sqlRecord((r) => accessor(r, "functions")))).toEqual([
+      refusal("property-not-data", "/functions"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => accessor(r.functions, "exampledb")))).toEqual([
+      refusal("property-not-data", "/functions/exampledb"),
+    ]);
+    expect(checkProviderModule(sqlRecord((r) => accessor(r.functions.exampledb, "catalogIndexes")))).toEqual([
+      refusal("property-not-data", "/functions/exampledb/catalogIndexes"),
+    ]);
+    expect(
+      checkProviderModule(sqlRecord((r) => accessor(r.manifest.engines[0].agent.overlay.dialect, "statistics"))),
+    ).toEqual([
+      refusal("property-not-data", `${DIALECT_AT}/statistics`),
+      refusal("function-undeclared", "/functions/exampledb/statisticsBuild", { key: "statisticsBuild" }),
+    ]);
+    expect(calls).toBe(0);
+  });
+
+  test("a record with no table is admitted exactly where its manifest names no overlay function", () => {
+    expect(checkProviderModule(record())).toEqual([]);
+    expect(checkProviderModule(record((r) => (r.functions = {})))).toEqual([]);
+    const unnamed = sqlRecord((r) => delete r.functions);
+
+    expect(checkProviderModule(unnamed).map((item) => item.rule)).toEqual(Array(8).fill("function-missing"));
+    expect(() => defineProvider(sqlManifest(), impl())).toThrow(ProviderDefinitionError);
+  });
+});
+
 describe("definitionRefusalSentence", () => {
   test("every definition rule is worded in one sentence", () => {
     for (const rule of DEFINITION_REFUSAL_RULES) {
@@ -1170,10 +1356,10 @@ describe("definitionRefusalSentence", () => {
 
   test("names the top level for an empty pointer, and quotes a key as a JSON string", () => {
     expect(definitionRefusalSentence(refusal("module-not-a-record", ""))).toBe(
-      "The value at the top level is not a provider module record, a plain object with exactly the keys contract, manifest and impl.",
+      "The value at the top level is not a provider module record, a plain object with exactly the keys contract, manifest and impl, and functions where it has a function table.",
     );
     expect(definitionRefusalSentence(refusal("module-not-a-record", "", { key: "a\nb" }))).toBe(
-      'The key "a\\nb" is missing from the provider module record at the top level, or is not one of its keys contract, manifest and impl.',
+      'The key "a\\nb" is missing from the provider module record at the top level, or is not one of its keys contract, manifest, impl and functions.',
     );
   });
 

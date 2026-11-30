@@ -2,7 +2,9 @@
  * The provider contract's calls (docs/providers/CONTRACT.md, the calls chapter): the shapes of the mandatory calls, the
  * optional console facets, the optional object facets, the optional maintenance facets and the optional monitoring
  * facets, the contexts the host passes them, `defineProvider` and `checkProviderModule`, which make and check the
- * record a package's entry default-exports, `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
+ * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
+ * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
+ * function Studio calls answered to its slot's form and bound (clause M-32), `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
  * host's socket egress service behind `ctx.socketEgress`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
  * `checkReadOnlyRequest`, which refuses a read-only execute to a session not opened for one and any other execute to
@@ -80,6 +82,24 @@ export {
 export { cautionText, checkOpenCautions, type NamedCaution, type OpenCautionsCheck } from "./cautions";
 export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
+export {
+  type AnsweredFunctionSlot,
+  checkFunctionAnswer,
+  COMPOSED_STATEMENT_MAX_BYTES,
+  ESTIMATE_NAME_MAX_CHARACTERS,
+  FUNCTION_ANSWER_FORMS,
+  FUNCTION_TABLE_SLOTS,
+  type FunctionAnswer,
+  type FunctionAnswerCheck,
+  type FunctionAnswerRefusal,
+  type FunctionTableSlot,
+  type ProviderFunction,
+  type ProviderFunctions,
+  readFunctionSlots,
+  SHAPE_TEST_MAX_BYTES,
+  type StatedFunctionName,
+  type UnreadSlot,
+} from "./functions";
 export { freezeContext, freezeData } from "./freeze";
 export {
   checkMetadataOnlyColumns,

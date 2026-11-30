@@ -33,6 +33,7 @@ import type {
 import type { SessionState } from "../errors";
 import type { SocketEgress } from "./egress";
 import type { EnvReader } from "./env";
+import type { ProviderFunctions } from "./functions";
 
 /** The provider contract this SDK's calls serve, the one the manifest schema names. */
 export const PROVIDER_CONTRACT = "0.1" satisfies ProviderManifest["contract"];
@@ -1106,4 +1107,9 @@ export interface ProviderModule {
   /** A deep-frozen copy of the manifest the package passed; the schema admits it at the loader, not here. */
   readonly manifest: unknown;
   readonly impl: ProviderImpl<unknown>;
+  /**
+   * The package's function table, by engine id and then by name, present exactly where the package exports functions
+   * its manifest names at the table's slots (`FUNCTION_TABLE_SLOTS`, clause M-32).
+   */
+  readonly functions?: ProviderFunctions;
 }
