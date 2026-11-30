@@ -476,6 +476,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
         "a connection string scheme that is not a lower-case URI scheme is refused as pattern-mismatch",
         "a scheme on an engine whose connection string reads no paste is refused as scheme-without-paste",
+        "an engine's shown scheme that its URL form does not list is refused as scheme-outside-url-form",
       ],
       "tests/unit/db/engine-declarations.test.ts": [
         "connection.connectionString.scheme is the row's scheme",
@@ -484,9 +485,6 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/components/ConnectionSignature.test.tsx": [
         "shows one scheme per engine that has one",
         "every signature URI is read by the dialog's paste reader as its own engine, a package engine's declared URL form included",
-      ],
-      "packages/provider-sdk/tests/manifest/validate.test.ts": [
-        "an engine's shown scheme that its URL form does not list is refused as scheme-outside-url-form",
       ],
     },
     schema: ["/$defs/connectionStringOffer/properties/scheme"],

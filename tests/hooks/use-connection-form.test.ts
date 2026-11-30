@@ -3461,7 +3461,7 @@ describe("useConnectionForm", () => {
 
   test("a paste a package engine's declared form claims is read in the browser and sent nowhere", () => {
     const fetchMock = mockGlobalFetch({});
-    const onTestConnection = mock(() => {});
+    const onTestConnection = mock(async () => ({ success: true }));
     const planted = "acmeurlform";
     const catalog = plantedClientCatalog([planted], [], {
       [planted]: withUrlForm({ schemes: [[planted, 7443, "require"]], queryParameter: "ticket" }),
