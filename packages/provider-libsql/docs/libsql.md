@@ -111,6 +111,7 @@ The estimating plan is a statement libSQL composes (`EXPLAIN QUERY PLAN`), so th
 The agent's catalog reads, its table profile's two shape tests and its statistics reading are the eight functions of the record's function table (`src/overlay.ts`), under the names the manifest's `agent.overlay` states.
 The catalog is read off `sqlite_master` in the one schema `main`, and a selector naming another schema is refused by name, since the server refuses `ATTACH` for every token.
 Row estimates are read from `sqlite_stat1` only where the database already holds it, since the server refuses `ANALYZE` for every token; no column statistics are read.
+On MCP, `run_read_query` runs a SELECT (a WITH is fine), VALUES, or EXPLAIN, as the manifest's `sqlText.readQueryForms` states, and Studio pages it with `LIMIT n OFFSET m`.
 
 ## Measurements
 

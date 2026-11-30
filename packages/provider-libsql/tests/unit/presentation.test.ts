@@ -1,7 +1,7 @@
 /**
  * libSQL's presentation, as its manifest states it (docs/providers/CONTRACT.md, clause M-92): the labels, the icon and
  * the identity colour Studio drew for it before it moved into this package, so the move took none of its display away.
- * The legacy values are copied here from Studio's tree at the parent of the move (5a0a33d0a): the SQL base's labels
+ * The legacy values are copied here from Studio's tree at the parent of the move (e840ad020): the SQL base's labels
  * with libSQL's three reindex labels over them (src/lib/db/providers/sql/libsql/index.ts, `getLabels`), the `LibSQLIcon`
  * component's shapes in element order (src/components/icons/db-icons.tsx) and its `DB_UI_CONFIG` row's colour,
  * `text-hue-emerald-alt` (src/lib/db-ui-config.ts). The package imports nothing of Studio's core, so the values are
@@ -10,7 +10,7 @@
 import { describe, expect, test } from "bun:test";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 
-/** `LibSQLProvider.getLabels()` at 5a0a33d0a: the SQL base's labels, the three reindex labels libSQL's own. */
+/** `LibSQLProvider.getLabels()` at e840ad020: the SQL base's labels, the three reindex labels libSQL's own. */
 const LEGACY_LABELS = {
   entityName: "Table",
   entityNamePlural: "Tables",
@@ -33,7 +33,7 @@ const LEGACY_LABELS = {
 };
 
 /**
- * `LibSQLIcon` at 5a0a33d0a: a page with a folded corner, two lines of text and an arc, and a dot filled with the
+ * `LibSQLIcon` at e840ad020: a page with a folded corner, two lines of text and an arc, and a dot filled with the
  * mark's colour and drawn without the frame's stroke (`fill="currentColor" stroke="none"`), which the manifest states
  * as an explicit unstroked fill (decision D14 of the move).
  */

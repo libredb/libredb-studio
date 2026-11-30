@@ -300,6 +300,9 @@
         "paging": {
           "clause": "limit-offset",
           "unpagedEndings": []
+        },
+        "readQueryForms": {
+          "statements": "a SELECT (a WITH is fine), VALUES, or EXPLAIN"
         }
       },
       "sqlWriting": {

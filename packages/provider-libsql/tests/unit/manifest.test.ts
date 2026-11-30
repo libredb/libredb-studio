@@ -3,7 +3,7 @@
  * record serves, read as the SDK's validator reads it and held to the legacy declaration and register row it was
  * composed from.
  *
- * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (5a0a33d0a), as
+ * The two legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (e840ad020), as
  * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/libsql.json, and
  * `legacy-register-row.json` is libSQL's row of packages/grant-register/src/register.json. The package imports nothing
  * of Studio's core, so the move's every difference is stated here against those copies.
@@ -45,7 +45,7 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a member a capability item made data, or the move's own: the paste's URL form in place of the
     // legacy reader (LP-15), Studio's shared migration forms and libSQL's declines in place of its own functions
-    // (LP-10), host paging (LP-05), the schema refresh pattern and the writing forms (LP-06), and the object model,
+    // (LP-10), host paging (LP-05), the read query forms of run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), and the object model,
     // the grants and the presentation the legacy provider stated in code and in the register.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/reader",
@@ -66,6 +66,7 @@ describe("the manifest", () => {
       "/objects (added)",
       "/presentation (added)",
       "/sqlText/paging (added)",
+      "/sqlText/readQueryForms (added)",
       "/sqlWriting/forms (added)",
     ]);
   });
@@ -85,7 +86,7 @@ describe("the manifest", () => {
   });
 
   test("the migration writes libSQL's four declines and the key inside CREATE TABLE", () => {
-    // The legacy golden's lines (tests/unit/db/migration-ddl/golden/libsql.txt at 5a0a33d0a), each fill named.
+    // The legacy golden's lines (tests/unit/db/migration-ddl/golden/libsql.txt at e840ad020), each fill named.
     expect(engine?.migrationDdl).toMatchObject({
       createTable: {
         kind: "written",
@@ -126,6 +127,21 @@ describe("the manifest", () => {
     });
     expect(engine?.editor.explainFormat).toBe("sqlite-queryplan");
     expect(engine?.connection.defaults).toEqual({ port: 8080 });
+  });
+
+  test("run_read_query names the statements the legacy row named, beside the limit-offset paging Studio writes", () => {
+    // READ_QUERY_FORMS' libsql row in src/lib/sql/read-query-forms.ts at e840ad020: these statements, LIMIT n OFFSET m,
+    // pagesWithOffset true; the paging words and the offset come from the clause Studio writes (composeReadQueryForms).
+    expect(engine?.sqlText?.readQueryForms).toEqual({ statements: "a SELECT (a WITH is fine), VALUES, or EXPLAIN" });
+    expect(engine?.sqlText?.paging?.clause).toBe("limit-offset");
+  });
+
+  test("the column profile is offered as the legacy record offered it: the query language is SQL, the console execute serves the editor's session and no SQL generator forms are stated", () => {
+    // Studio offers a package engine the column profile exactly where these three hold (`packageProfileOffer` in
+    // src/lib/db/server-catalog-compose.ts at e840ad020); every legacy record offered it.
+    expect(engine?.editor.language.queryLanguage).toBe("sql");
+    expect(manifest.calls.console.execute).not.toHaveProperty("sessions");
+    expect(engine?.sqlGenerators).toBeNull();
   });
 
   test("the object model states zero container levels and the four kinds, and that the engine declares foreign keys", () => {
