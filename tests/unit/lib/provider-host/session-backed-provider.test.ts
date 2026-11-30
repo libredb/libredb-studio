@@ -572,6 +572,19 @@ describe("the published library's session-backed provider", () => {
     await provider.disconnect();
   });
 
+  test("a maintenance operation the engine's record does not list is refused by name, not-sent, before the package's run is called, as POST /api/db/maintenance refuses it", async () => {
+    const seen = hooksFor(FULL);
+    const provider = await createDatabaseProvider(connectionOf(FULL));
+    await provider.connect();
+    const refused = await rejection(() => provider.runMaintenance("vacuum"));
+    expect(refused).toBeInstanceOf(FacetNotOfferedError);
+    expect((refused as FacetNotOfferedError).operation).toBe("vacuum");
+    expect(notSent(refused)).toBe(true);
+    // Only the open reached the package: no maintenance session was asked for and no run was called.
+    expect(names(seen)).toEqual(["open"]);
+    await provider.disconnect();
+  });
+
   test("a member called before connect is refused as not connected, and each provider opens and closes a session of its own", async () => {
     const seen = hooksFor(FULL);
     const connection = connectionOf(FULL);
