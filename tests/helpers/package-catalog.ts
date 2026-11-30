@@ -481,6 +481,21 @@ export function withSaslMechanismField(
 }
 
 /**
+ * An engine edit that states the engine opens a local file (docs/providers/CONTRACT.md, clause M-53): its one field is
+ * `database`, it accepts a connection string, and it offers no SSH tunnel, since a file has no address to forward to.
+ */
+export function opensLocalFile(engine: EditableEngine): void {
+  engine.connection.fields = ["database"];
+  engine.connection.defaults = {};
+  engine.connection.opensLocalFile = true;
+  (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+  engine.connection.sshTunnel = {
+    offered: false,
+    refusal: "This engine opens a file, so there is no address to forward.",
+  };
+}
+
+/**
  * Field rules on four fields of the minimal manifest's: a required host of a pattern, a user of 3 to 16 characters, a
  * password read by a named check, and a required database shown only while the user is `reader`, which an absent user
  * reads as.

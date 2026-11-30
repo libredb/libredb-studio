@@ -82,6 +82,7 @@ import { MODULE_MCP_TOOLS } from "@/lib/agent/languages/mcp";
 import { recordCapabilities } from "@/lib/db/client-capabilities";
 import { admitBundledProvidersAtBoot } from "@/lib/provider-host/boot";
 import { forgetProvidersDirectory } from "@/lib/provider-host/providers-dir";
+import { RESERVED_PROVIDERS_PATH } from "@/lib/db/provider-files";
 import { editorLanguageOf } from "@/lib/editor/tab-language";
 import type { ColumnSchema, QueryResult } from "@/lib/types";
 import { engineCatalog } from "../../src/backend/engine-catalog";
@@ -3092,6 +3093,45 @@ describe("a provider package's engine", () => {
     assert.deepEqual(declared.description.labels, labels);
     const bare = await handlers.openConnection({ connection: plantedWire("p-bare"), posture: POSTURE });
     assert.equal(bare.description.labels, null);
+  });
+
+  it("connection/open and connection/test refuse a package engine's reserved path before its package's open is called", async () => {
+    // The planted packages have no register row, so their local file claim reads its restrictive value: granted. The
+    // bundled providers directory is the scratch directory, so a path in it is reserved on every platform. The user is
+    // the failure cue, so an open the package were called for would answer the package's failure instead.
+    const database = path.join(scratch, "acme.db");
+    const handlers = realHandlers();
+    const calls: [string, () => Promise<unknown>][] = [
+      [
+        "connection/open",
+        () =>
+          handlers.openConnection({
+            connection: { ...plantedWire("p-reserved-open", failing.engine, PLANTED_FAILURE_CUES.plain), database },
+            posture: POSTURE,
+          }),
+      ],
+      [
+        "connection/test",
+        () =>
+          handlers.testConnection({
+            connection: { ...plantedWire("p-reserved-test", failing.engine, PLANTED_FAILURE_CUES.plain), database },
+            posture: POSTURE,
+          }),
+      ],
+    ];
+    for (const [method, call] of calls) {
+      // oxlint-disable-next-line no-await-in-loop -- one call at a time, so each one's answer is its own.
+      await assert.rejects(call(), (failure) => {
+        assert.ok(failure instanceof ResponseError, `${method}: expected a ResponseError, got ${String(failure)}`);
+        const data = failure.data as BackendErrorData;
+        assert.deepEqual(
+          { message: failure.message, code: data.code, outcome: data.outcome },
+          { message: RESERVED_PROVIDERS_PATH, code: "CONFIG_ERROR", outcome: "not-sent" },
+          method,
+        );
+        return true;
+      });
+    }
   });
 
   it("a provider package's engine is opened, its tree read and a statement run through its package session", async () => {

@@ -1,18 +1,21 @@
 /**
- * The host files core decides for a provider before it is built (FND-2 slice 3).
+ * The host files core decides for a provider before it is built or opened (FND-2 slice 3).
  *
  * A provider package runs in Studio's own process (the provider plugins design section 0.1), so which file on Studio's
  * host a connection opens, and which directory OPC UA keeps its client identity in, are core's decisions, not a
  * provider's: a provider that resolved a path against the working directory at connect, or read a setting of
  * Studio's, would answer by whatever the process's working directory and environment were then. The legacy adapter's
  * open (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts), which the provider factory's
- * `createDatabaseProvider` (`./factory`) opens through, calls the functions here and hands the provider their outcome.
+ * `createDatabaseProvider` (`./factory`) opens through, calls the functions here and hands the provider their outcome;
+ * a provider package's open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) calls `admittedFile`
+ * and hands the package's `open` its outcome (docs/providers/CONTRACT.md, clause C-109).
  *
- * `admittedFileConnection`: the file a connection names where its engine record grants `opensLocalFile` (SQLite, DuckDB
- * and LibreDB), resolved against the working directory when the provider is built and refused, by name, when it is one
- * of Studio's own storage files, compared with the storage location this process took (`storageLocation` in
- * `@/lib/data-dir`). The provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`), through
- * `requireAdmittedFile` in `./utils/admitted-file`.
+ * `admittedFile`: the file a connection names where its engine record grants `opensLocalFile`, read from the record
+ * alone, whichever source serves the engine (SQLite, DuckDB and LibreDB today; any package whose grant reads true),
+ * resolved against the working directory and refused, by name, when it is one of Studio's own storage files, compared
+ * with the storage location this process took (`storageLocation` in `@/lib/data-dir`). `admittedFileConnection` is the
+ * legacy adapter's entry: the provider opens the absolute path it is handed under `ADMITTED_FILE` (`@/lib/types`),
+ * through `requireAdmittedFile` in `./utils/admitted-file`. A package's `open` is handed it as `admittedFile`.
  *
  * `admittedHostPathConnection`: the files on Studio's host the fields its engine record's `hostPathFields` grant names
  * (OPC UA's client certificate and private key), admitted the same way and handed to the provider under
@@ -36,10 +39,8 @@ import {
   type DatabaseType,
   type HostPathField,
 } from "@/lib/types";
-import { CONNECTION_STRING_ACCEPTED } from "./compatibility";
 import { DatabaseConfigError } from "./errors";
-import { servedEngineRecord } from "./server-catalog";
-import { typeIdRow } from "./type-id";
+import { type EngineConnection, type EngineRecord, servedEngineRecord } from "./server-catalog";
 
 /** The refusal of a connection that names one of Studio's own storage files. */
 export const RESERVED_STORAGE_PATH =
@@ -56,21 +57,22 @@ export const NUL_IN_DATABASE_PATH = "Invalid database path: NUL bytes are not al
 export const FILE_NAME_NOT_TEXT = "Invalid database path: the file a connection names must be text";
 
 /**
- * The refusal of a SQLite connection string that is `file:` and nothing after it, which names no file.
+ * The refusal of a local-file engine's connection string that is `file:` and nothing after it, which names no file.
  * The sentence does not repeat the connection string, a secret-class field, so the scrub of provider text keeps it.
  */
 export const NO_FILE_AFTER_SCHEME = "Invalid database path: the connection string names no file after its scheme";
 
 /**
- * The start of the refusal of a path the reserved check could not read, followed by the filesystem's own reason: the
- * check resolves the path's real location, and the filesystem answered something other than "no such file".
+ * The start of the refusal of a path the reserved check could not read, followed by the filesystem's own reason, its
+ * message or its error code as the caller's `FileRefusalForm` states: the check resolves the path's real location, and
+ * the filesystem answered something other than "no such file".
  */
 export const PATH_NOT_CHECKED = "This connection's file could not be checked against the server's own storage files";
 
 /** The one in-memory name the local-file engines share, exactly as written; any other spelling is a file name. */
 const IN_MEMORY = ":memory:";
 
-/** The scheme SQLite's connection string may carry before the file it names. */
+/** The scheme a local-file engine's connection string may carry before the file it names. */
 const FILE_SCHEME = "file:";
 
 /** The connection without an admitted file: itself when it carries none, otherwise a copy without the caller's. */
@@ -83,11 +85,30 @@ function withoutAdmittedFile<T extends DatabaseConnection>(connection: T): T {
 }
 
 /**
+ * How the refusals of one caller of the file admission read, which the caller states and the record never decides.
+ */
+interface FileRefusalForm {
+  /** The provider each refusal names: the connection's type for a legacy provider, none for a provider package. */
+  readonly provider: DatabaseType | undefined;
+  /**
+   * What follows `PATH_NOT_CHECKED`: the filesystem's message, which quotes the path, with the original error kept as
+   * `cause` (`message`), or the filesystem's error code alone and no `cause` (`code`), so the refusal names its rule and
+   * never the path.
+   */
+  readonly filesystemDetail: "message" | "code";
+}
+
+/** The form of a legacy provider's refusals: naming the connection's type, with the filesystem's message. */
+function legacyForm(connection: DatabaseConnection): FileRefusalForm {
+  return { provider: connection.type, filesystemDetail: "message" };
+}
+
+/**
  * The connection a local-file provider is built from: a copy carrying the file core admitted under `ADMITTED_FILE`.
  *
  * 1. An engine whose record does not grant `opensLocalFile`: the connection itself.
- * 2. The named file: the connection string, a leading `file:` removed, where the engine accepts one
- *    (`CONNECTION_STRING_ACCEPTED`) and it is not empty; otherwise `database`.
+ * 2. The named file: the connection string, a leading `file:` removed, where the engine's record accepts one
+ *    (`connection.connectionStringAccepted`) and it is not empty; otherwise `database`.
  * 3. Absent or empty: the connection without an admitted file, so the provider's own `validate()` refuses it with its
  *    own sentence, or its connect refuses it as not admitted.
  * 4. Not text: refused by name (`FILE_NAME_NOT_TEXT`).
@@ -111,31 +132,54 @@ function withoutAdmittedFile<T extends DatabaseConnection>(connection: T): T {
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
 export function admittedFileConnection<T extends DatabaseConnection>(connection: T): T {
-  if (!servedEngineRecord(connection.type).grants.opensLocalFile) return connection;
-  const file = namedFile(connection);
+  const engine = servedEngineRecord(connection.type);
+  if (!engine.grants.opensLocalFile) return connection;
+  const file = admittedFile(engine, connection, legacyForm(connection));
   if (file === null) return withoutAdmittedFile(connection);
-  if (file === IN_MEMORY) return { ...connection, [ADMITTED_FILE]: IN_MEMORY };
-  if (file.includes("\0")) throw new DatabaseConfigError(NUL_IN_DATABASE_PATH, connection.type);
+  return { ...connection, [ADMITTED_FILE]: file };
+}
+
+/**
+ * The file core admits for `connection` of `engine`, read from the record alone: `admittedFileConnection`'s steps 1
+ * to 9, null where the record does not grant `opensLocalFile` or the connection names no file, `:memory:` for the
+ * in-memory name, otherwise the absolute path. Each refusal is a `DatabaseConfigError` in `form`: naming its provider,
+ * and, for a path the check cannot read, followed by the filesystem's message or its error code. A provider package's
+ * open context (`packageOpenContext` in src/lib/provider-host/open-context.ts) hands the outcome to the package's
+ * `open` as `admittedFile`, in the package form: no provider named, the error code alone.
+ *
+ * @throws {DatabaseConfigError} For a name that is not text, a connection string that names no file after its scheme,
+ * a NUL byte, one of Studio's own storage files, a path in a providers directory or a path the check cannot read.
+ */
+export function admittedFile(engine: EngineRecord, connection: EngineConnection, form: FileRefusalForm): string | null {
+  if (!engine.grants.opensLocalFile) return null;
+  const file = namedFile(engine, connection, form.provider);
+  if (file === null || file === IN_MEMORY) return file;
+  if (file.includes("\0")) throw new DatabaseConfigError(NUL_IN_DATABASE_PATH, form.provider);
   const absolute = path.resolve(file);
-  const reserved = reservedOrUnchecked(absolute, connection.type, "");
-  if (reserved !== null) throw new DatabaseConfigError(reserved, connection.type);
-  return { ...connection, [ADMITTED_FILE]: absolute };
+  const reserved = reservedOrUnchecked(absolute, form, "");
+  if (reserved !== null) throw new DatabaseConfigError(reserved, form.provider);
+  return absolute;
 }
 
 /**
  * The file a connection of an engine whose record grants `opensLocalFile` names, as `admittedFileConnection` reads it,
- * steps 2 to 5: the connection string, a leading `file:` removed, where the engine accepts one and it is not empty,
- * otherwise `database`; null when the name is absent or empty. A name that is not text, and a connection string that is
- * `file:` and nothing after it, are refused by name. The admission and `namesInMemoryDatabase` both read the name here,
- * so the two never read it differently.
+ * steps 2 to 5: the connection string, a leading `file:` removed, where the record accepts one
+ * (`engine.connection.connectionStringAccepted`) and it is not empty, otherwise `database`; null when the name is absent
+ * or empty. A name that is not text, and a connection string that is `file:` and nothing after it, are refused by name,
+ * naming `provider`. The admission and `namesInMemoryDatabase` both read the name here, so the two never read it
+ * differently.
  */
-function namedFile(connection: DatabaseConnection): string | null {
-  const fromString = typeIdRow(CONNECTION_STRING_ACCEPTED, connection.type) && connection.connectionString;
+function namedFile(
+  engine: EngineRecord,
+  connection: EngineConnection,
+  provider: DatabaseType | undefined,
+): string | null {
+  const fromString = engine.connection.connectionStringAccepted && connection.connectionString;
   const named: unknown = fromString ? fromString : connection.database;
   if (named === undefined || named === null || named === "") return null;
-  if (typeof named !== "string") throw new DatabaseConfigError(FILE_NAME_NOT_TEXT, connection.type);
+  if (typeof named !== "string") throw new DatabaseConfigError(FILE_NAME_NOT_TEXT, provider);
   const file = named === fromString && named.startsWith(FILE_SCHEME) ? named.slice(FILE_SCHEME.length) : named;
-  if (file === "") throw new DatabaseConfigError(NO_FILE_AFTER_SCHEME, connection.type);
+  if (file === "") throw new DatabaseConfigError(NO_FILE_AFTER_SCHEME, provider);
   return file;
 }
 
@@ -150,7 +194,8 @@ function namedFile(connection: DatabaseConnection): string | null {
  * @throws {ProviderUnavailableError} When every package naming the engine was refused at boot.
  */
 export function namesInMemoryDatabase(connection: DatabaseConnection): boolean {
-  return servedEngineRecord(connection.type).grants.opensLocalFile && namedFile(connection) === IN_MEMORY;
+  const engine = servedEngineRecord(connection.type);
+  return engine.grants.opensLocalFile && namedFile(engine, connection, connection.type) === IN_MEMORY;
 }
 
 /** The connection without admitted host paths: itself when it carries none, otherwise a copy without the caller's. */
@@ -199,7 +244,7 @@ export function admittedHostPathConnection<T extends DatabaseConnection>(connect
     if (named.includes("\0"))
       throw new DatabaseConfigError(`Invalid ${field}: NUL bytes are not allowed`, connection.type);
     const absolute = path.resolve(named);
-    const reserved = reservedOrUnchecked(absolute, connection.type, `${field}: `);
+    const reserved = reservedOrUnchecked(absolute, legacyForm(connection), `${field}: `);
     if (reserved !== null) throw new DatabaseConfigError(`${field}: ${reserved}`, connection.type);
     admitted[field] = absolute;
   }
@@ -211,13 +256,14 @@ export function admittedHostPathConnection<T extends DatabaseConnection>(connect
  * or a path in the providers directory (`providersDirectoryCheck`, `RESERVED_PROVIDERS_PATH`), in that order; null when
  * it is neither. An error reading Studio's own files or the providers directory is raised as it is, since it is the
  * server's fault and not the connection's. A filesystem error either check raises on the connection's path, one that
- * carries an error code, is raised again as a `DatabaseConfigError` naming `type`, with `prefix` (the field's name, for a
- * host path field), then the filesystem's message after `PATH_NOT_CHECKED`, and the original as `cause`: the connection
- * is refused either way, and the caller is told why. Any other error is raised as it is.
+ * carries an error code, is raised again as a `DatabaseConfigError` naming `form.provider`, with `prefix` (the field's
+ * name, for a host path field), then `PATH_NOT_CHECKED` and the filesystem's detail in `form`: its message with the
+ * original as `cause`, or its error code alone. The connection is refused either way, and the caller is told why. Any
+ * other error is raised as it is.
  */
 function reservedOrUnchecked(
   absolute: string,
-  type: DatabaseType,
+  form: FileRefusalForm,
   prefix: string,
 ): typeof RESERVED_STORAGE_PATH | typeof RESERVED_PROVIDERS_PATH | null {
   const isStorage = reservedStorageCheck();
@@ -226,8 +272,12 @@ function reservedOrUnchecked(
     if (isStorage(absolute)) return RESERVED_STORAGE_PATH;
     return isProviders(absolute) ? RESERVED_PROVIDERS_PATH : null;
   } catch (error) {
-    if (typeof (error as NodeJS.ErrnoException).code !== "string") throw error;
-    const refusal = new DatabaseConfigError(`${prefix}${PATH_NOT_CHECKED}: ${(error as Error).message}`, type);
+    const code = (error as NodeJS.ErrnoException).code;
+    if (typeof code !== "string") throw error;
+    if (form.filesystemDetail === "code") {
+      throw new DatabaseConfigError(`${prefix}${PATH_NOT_CHECKED}: ${code}`, form.provider);
+    }
+    const refusal = new DatabaseConfigError(`${prefix}${PATH_NOT_CHECKED}: ${(error as Error).message}`, form.provider);
     refusal.cause = error;
     throw refusal;
   }

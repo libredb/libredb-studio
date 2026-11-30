@@ -5,10 +5,17 @@
  *
  * Engines are composed in memory from the SDK's minimal manifest (tests/helpers/package-catalog.ts); every secret is
  * generated at run time. The trust material setting is kept per process, so the case that reads it runs the engine
- * that does not read it first. No platform behaviour is relied on.
+ * that does not read it first.
+ *
+ * An engine with no register row reads the local file claim at its restrictive value (clause M-53), so the `database`
+ * of its connections is read as a file name and checked against Studio's reserved paths: the whole file runs against a
+ * storage location and providers directories under a scratch directory named by its real path
+ * (tests/helpers/reserved-file-paths.ts), so the reserved storage case reaches the same step on every platform and
+ * nothing of the checkout is read as reserved. No file mode, link or line ending is relied on.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { DEFAULT_CONNECT_BUDGET_MS, type SocketEgress, UndeclaredEnvironmentError } from "@libredb/provider-sdk/calls";
@@ -16,6 +23,7 @@ import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { errorOutcome } from "@/lib/db/error-record";
 import { BLOCKED_HOST, LINK_LOCAL_HOST } from "@/lib/db/http/egress-policy";
+import { RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
 import type { EngineConnection, EngineRecord } from "@/lib/db/server-catalog";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
@@ -23,7 +31,16 @@ import { DEFAULT_POOL_CONFIG } from "@/lib/db/types";
 import { packageConnectBudget, packageEnvironment, packageOpenContext } from "@/lib/provider-host/open-context";
 import { LITERAL_SEED_FILE, TUNNEL_FAR_END } from "@/lib/types";
 import { setEgressFlag } from "../../../helpers/egress-flag";
-import { admittedFor, admittedManifest, type EditableEngine } from "../../../helpers/package-catalog";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  opensLocalFile,
+  packageRow,
+} from "../../../helpers/package-catalog";
+import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+
+const scratch = takeReservedScratch("libredb-open-context-");
 
 /** The engine of `id` composed from the minimal manifest changed by `edit`, as the server catalog holds it. */
 function engineOf(id: string, edit: (engine: EditableEngine) => void = () => undefined): EngineRecord {
@@ -67,6 +84,7 @@ const flagBefore = process.env.DB_HTTP_BLOCK_PRIVATE_HOSTS;
 afterAll(() => {
   delete process.env[ENV_SET];
   setEgressFlag(flagBefore);
+  scratch.restore();
 });
 
 /** The error `service.lookup(host)` throws before any lookup is answered. */
@@ -182,14 +200,16 @@ describe("the open context of a provider package's engine", () => {
       expect(error.message).not.toContain(secret);
       expect(errorOutcome(error)).toBe("not-sent");
     }
+    // A list of texts is handed on, on a field that names no file: an engine with no register row has its `database`
+    // read as the file it opens (clause M-53), which must be text.
     const listed = packageOpenContext({
-      connection: connectionOf(plain, { host: "h", port: 7001, user: "u", database: ["a", "b"], password: null }),
+      connection: connectionOf(plain, { host: "h", port: 7001, user: ["a", "b"], password: null }),
       engine: plain,
       execution: {},
       deadline: Date.now() + 1000,
       signal,
     });
-    expect(listed.connection).toEqual({ host: "h", port: 7001, user: "u", database: ["a", "b"] });
+    expect(listed.connection).toEqual({ host: "h", port: 7001, user: ["a", "b"] });
   });
 
   test("tls is the connection's ssl only for a mode the declaration lists, and refused by name otherwise", () => {
@@ -457,5 +477,77 @@ describe("the SSH tunnel a package's open runs through", () => {
     const untunnelled = open(narrow, connectionOf(narrow, { host: "db.internal", port: 5432 }));
     expect(Object.hasOwn(untunnelled, "tunnelFarEnd")).toBe(false);
     expect(untunnelled.connection).toEqual({ host: "db.internal" });
+  });
+});
+
+describe("the local file a package's open is handed", () => {
+  test("a record granted a local file is handed the file core admitted, as an absolute path or the in-memory name, and a record not granted one is handed none", () => {
+    const granted = admittedFor("acme-ocfile", admittedManifest("acmeocfile", opensLocalFile));
+    const noString = admittedFor(
+      "acme-ocfilenostring",
+      admittedManifest("acmeocfilenostring", (engine) => {
+        opensLocalFile(engine);
+        (engine.connection.connectionString as Record<string, unknown>).accepted = false;
+      }),
+    );
+    const refused = admittedFor("acme-ocnofile", admittedManifest("acmeocnofile"));
+    const fileNoRow = admittedFor("acme-ocfilenorow", admittedManifest("acmeocfilenorow", opensLocalFile));
+    const serverNoRow = admittedFor("acme-ocservernorow", admittedManifest("acmeocservernorow"));
+    const catalog = composeServerCatalog(
+      [granted, noString, refused, fileNoRow, serverNoRow],
+      [],
+      STUDIO_GRANT_REGISTER.withPackageRows([
+        packageRow(granted, "acmeocfile", { opensLocalFile: true }),
+        packageRow(noString, "acmeocfilenostring", { opensLocalFile: true }),
+        packageRow(refused, "acmeocnofile", { opensLocalFile: false }),
+      ]),
+    );
+    const contextOf = (id: string, fields: Record<string, unknown>) => {
+      const engine = catalog.engines.get(id) as EngineRecord;
+      return packageOpenContext({
+        connection: connectionOf(engine, fields),
+        engine,
+        execution: {},
+        deadline: Date.now() + 1000,
+        signal,
+      });
+    };
+    const absolute = path.join(scratch.directory, "acme.db");
+
+    // A relative name is resolved against the working directory, an absolute one is handed as it is.
+    const relative = contextOf("acmeocfile", { database: "data/app.db" });
+    expect(relative.admittedFile).toBe(path.resolve("data/app.db"));
+    expect(relative.connection).toEqual({ database: "data/app.db" });
+    expect(contextOf("acmeocfile", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocfile", { database: ":memory:" }).admittedFile).toBe(":memory:");
+    // A connection string the declaration accepts names the file, after its scheme.
+    expect(contextOf("acmeocfile", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("data/y.db"),
+    );
+    // One the declaration does not accept is not read: `database` names the file.
+    expect(contextOf("acmeocfilenostring", { database: "x.db", connectionString: "file:data/y.db" }).admittedFile).toBe(
+      path.resolve("x.db"),
+    );
+    // No name, or an empty one, hands no file, so the package's own open refuses it in its own words.
+    for (const fields of [{}, { database: "" }]) {
+      expect(Object.hasOwn(contextOf("acmeocfile", fields), "admittedFile")).toBe(false);
+    }
+
+    // A declaration and a row that both state no local file: none, whatever the connection holds, a caller's own
+    // `admittedFile` included.
+    const none = contextOf("acmeocnofile", { database: absolute, admittedFile: absolute });
+    expect(Object.hasOwn(none, "admittedFile")).toBe(false);
+    expect(none.connection).toEqual({ database: absolute });
+
+    // With no row the claim reads its restrictive value, so the file is admitted whatever the declaration states.
+    expect(contextOf("acmeocfilenorow", { database: absolute }).admittedFile).toBe(absolute);
+    expect(contextOf("acmeocservernorow", { host: "h", database: "app" }).admittedFile).toBe(path.resolve("app"));
+
+    // Every refusal is core's, not-sent, naming no provider.
+    const error = refusalOf(() => contextOf("acmeocfile", { database: scratch.storageFile }));
+    expect(error).toBeInstanceOf(DatabaseConfigError);
+    expect(error.message).toBe(RESERVED_STORAGE_PATH);
+    expect(error.provider).toBeUndefined();
+    expect(errorOutcome(error)).toBe("not-sent");
   });
 });

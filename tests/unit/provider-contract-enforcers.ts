@@ -894,6 +894,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an overlay that does not declare its catalog read a command gets the ordinary refusal",
         "an overlay that claims a command-shaped catalog read on an engine whose register row does not grant it gets the ordinary refusal",
       ],
+      "tests/isolated/factory-package-engines.test.ts": [
+        "a package engine with no register row is admitted and refused as a granted one, whatever it declares",
+      ],
     },
   },
   "M-54": {
@@ -3979,6 +3982,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     tests: {
       "tests/isolated/factory-package-engines.test.ts": [
         "a package engine's metadata session opens with a pool of at most two that opens none until asked, shared and owned, and a one-session package reads on its editor session",
+        "a package engine granted a local file is refused a reserved path before its open, by each of core's sentences",
       ],
       "tests/isolated/factory-package-read-only-session.test.ts": [
         "a package's read-only statement session opens through its package under the read-only statement policy, once per package and frame, beside the editor's session",
@@ -3988,6 +3992,18 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an agent credential half a package engine's declaration names no field for is refused by name, never dropped",
         "both read-only sessions of a connection through an SSH tunnel open at the tunnel's local end as the agent credential",
         "a required secret left blank beside an agent credential opens both read-only sessions as the agent, and the editor's session is refused",
+        "a package engine granted a local file is refused a reserved path before its open, by each of core's sentences",
+      ],
+      "tests/security/package-local-file.test.ts": [
+        "only the one open function's package arm builds a package's open context, and only the contract session calls a package's open",
+        "a package engine's file connection is refused Studio's storage file at the route, not-sent, before its open",
+        "a refusal of a package engine's file names its rule and never the path: no answer and no log line holds it",
+      ],
+      "tests/unit/lib/provider-host/session-backed-provider.test.ts": [
+        "a package engine granted a local file is refused a reserved path at connect, not-sent, before its package's open is called",
+      ],
+      "vscode-extension/test/unit/backend-handlers.test.ts": [
+        "connection/open and connection/test refuse a package engine's reserved path before its package's open is called",
       ],
       "tests/security/seed-agent-credential-leak.test.ts": [
         "a package engine's seed agent secret reaches its package's two read-only sessions, and no managed list, MCP answer, log line or audit event",
@@ -4013,6 +4029,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the open context carries the seed's id exactly where the connection is the operator's seed of that id",
         "the open context carries a socket egress service built from the process's egress decision, which refuses as core's not-sent configuration error",
         "a tunnelled package open is handed the local end and the far end, never the record's address as the far end",
+        "a record granted a local file is handed the file core admitted, as an absolute path or the in-memory name, and a record not granted one is handed none",
       ],
       "tests/isolated/open-engine.test.ts": [
         "a package record's opened session carries the socket egress service its open was handed, and openedSession keeps it",

@@ -20,6 +20,16 @@
  *   `tunnelledConnection` in src/lib/db/factory.ts sets, from the tunnel's own `remoteHost` and `remotePort`), `host`
  *   and `port` are the tunnel's local end, the values that copy holds, handed whatever fields the declaration names,
  *   so a tunnel core opened is always usable.
+ * - `admittedFile`: where the record's grant opens a local file (`grants.opensLocalFile`, clause M-53, which reads its
+ *   restrictive value, true, for an engine with no register row), the file the connection names as core admitted it,
+ *   exactly as a legacy provider's is admitted (`admittedFile` in src/lib/db/provider-files.ts): read from `database`,
+ *   or from the connection string, a leading `file:` removed, where the declaration accepts one; `:memory:` as it is;
+ *   otherwise the absolute path, resolved against the working directory now. Studio's own storage files, a path in a
+ *   providers directory, a path the check cannot read, a NUL byte, a name that is not text and a connection string that
+ *   names no file after its scheme are refused by name, naming no provider, the unreadable path by the filesystem's
+ *   error code alone, never the path. A connection that names no file is handed none, and the package's own open
+ *   refuses it in its own words. The member is set by the admission alone, never from a value the connection carries,
+ *   and `database` and `connectionString` stay as the connection holds them.
  * - `tunnelFarEnd`: exactly where core opened the tunnel, a frozen copy of the address it forwards to, read off the
  *   tunnel and never off the record. `tunnelRoute` is never handed: no package keys anything on the bastion.
  * - `tls`: a copy of the connection's `ssl` when it sets one whose mode the declaration lists (`connection.tls.modes`),
@@ -43,9 +53,9 @@
  *   (`packageConnectBudget`).
  * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
  *   beside `socketEgress`.
- * No `admittedFile`, `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses every
- * connection that would need one, but a tunnel, which core opens and hands as above (`assertOpenable` in
- * src/lib/db/open-check.ts, which `openEngine` in ./open-engine runs before it builds this context).
+ * No `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses a host path field for a
+ * package's engine (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine runs
+ * before it builds this context), and a tunnel core opens is handed as above.
  */
 import type { LookupFunction } from "node:net";
 import {
@@ -62,6 +72,7 @@ import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
+import { admittedFile } from "@/lib/db/provider-files";
 import { type EngineConnection, type EngineRecord, servedPackage } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { DEFAULT_POOL_CONFIG, type EgressDecision, type ProviderExecutionContext } from "@/lib/db/types";
@@ -239,6 +250,22 @@ function poolOf(
   return { ...DEFAULT_POOL_CONFIG, min: 0, max: execution.ownerPoolMax as number };
 }
 
+/**
+ * The file core admits for `connection` where `engine`'s grant opens a local file, null where it admits none
+ * (`admittedFile` in src/lib/db/provider-files.ts), read in the package form: a refusal names no provider, and the
+ * refusal of a path the check cannot read carries the filesystem's error code alone, never the path.
+ *
+ * @throws {DatabaseConfigError} Not-sent, for a file the admission refuses.
+ */
+function packageFile(connection: EngineConnection, engine: EngineRecord): string | null {
+  try {
+    return admittedFile(engine, connection, { provider: undefined, filesystemDetail: "code" });
+  } catch (error) {
+    markNotSent(error);
+    throw error;
+  }
+}
+
 /** Whether `connection` is the operator's seed its `seedId` names: its id is that seed's `seed:` id. */
 function isOperatorSeed(connection: EngineConnection): connection is EngineConnection & { readonly seedId: string } {
   return typeof connection.seedId === "string" && connection.id === `seed:${connection.seedId}`;
@@ -248,8 +275,8 @@ function isOperatorSeed(connection: EngineConnection): connection is EngineConne
  * The open context core hands `request.engine`'s package for `request.connection`; see the module's docblock.
  *
  * @throws {DatabaseConfigError} Not-sent: for a field value outside the contract's value forms, for a TLS setting the
- * declaration does not take, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and, for an engine that reads trust
- * material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
+ * declaration does not take, for a local file core does not admit, for an invalid `DB_HTTP_BLOCK_PRIVATE_HOSTS`, and,
+ * for an engine that reads trust material, for an invalid file `NODE_EXTRA_CA_CERTS` names.
  */
 export function packageOpenContext(request: PackageOpenRequest): OpenContext & { readonly socketEgress: SocketEgress } {
   const { connection, engine, execution } = request;
@@ -259,11 +286,14 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const readOnly = execution.readOnly === true;
   const decision = egressDecision();
   const farEnd = connection[TUNNEL_FAR_END];
+  const values = declaredValues(connection, engine, farEnd);
+  const file = packageFile(connection, engine);
   return {
     engine: engine.id,
     connectionId: connection.id,
     ...(isOperatorSeed(connection) && { seedId: connection.seedId }),
-    connection: declaredValues(connection, engine, farEnd),
+    connection: values,
+    ...(file !== null && { admittedFile: file }),
     ...(farEnd !== undefined && { tunnelFarEnd: Object.freeze({ host: farEnd.host, port: farEnd.port }) }),
     ...(tls !== undefined && { tls }),
     egress: decision,

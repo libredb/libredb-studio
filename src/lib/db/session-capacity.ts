@@ -7,8 +7,7 @@
  * it. A connection serves one session where the `servesOneSession` grant of its engine record (`servedEngineRecord` in
  * `./server-catalog`) names a reason, the reason its row of the grant register names from Studio's census, and where its
  * database is in memory, one database per handle, as the file admission reads the name (`namesInMemoryDatabase` in
- * `./provider-files`), which only a connection of a legacy provider's record names: a provider package's connection
- * names no file Studio admits (clause C-109). It serves several otherwise.
+ * `./provider-files`), which is read for a connection of a legacy provider's record only. It serves several otherwise.
  *
  * The class decides sharing only and authorizes nothing: the provider factory reads it to choose which session a tree,
  * monitoring or health read, or a kill, runs on (`getOrCreateMetadataProvider` and `getOrCreateMetadataSession` in
