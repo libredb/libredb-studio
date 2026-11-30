@@ -697,7 +697,8 @@ export type ObjectRead = "tree read" | "source read" | "key scan";
  * it threw or rejected with by the read of the member that raised it, passed on as the same value, so a caller answers
  * by the record only what the session's own calls raised, and the object routes as the read that raised it. The session
  * handed on holds exactly the members `target`'s session holds, so a function is present exactly where the session
- * offers its call, as `ObjectsSession` states.
+ * offers its call, as `ObjectsSession` states, and `withholdsInventory` exactly where the session states it, so
+ * `treeCall` holds the tree answers read through it to the inventory the engine withholds (clause C-62).
  */
 export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
   target: Target,
@@ -720,6 +721,7 @@ export function recordingRaised<Target extends SessionTarget<ObjectsSession>>(
     session: {
       calls: session.calls,
       ...(session.objectModel === undefined ? {} : { objectModel: session.objectModel }),
+      ...(session.withholdsInventory === undefined ? {} : { withholdsInventory: session.withholdsInventory }),
       ...(tree === undefined ? {} : { tree: recorded(tree, "tree read") }),
       ...(source === undefined ? {} : { source: recorded(source, "source read") }),
       ...(keyScan === undefined ? {} : { keyScan: recorded(keyScan, "key scan") }),

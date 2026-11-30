@@ -3007,6 +3007,9 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/lib/provider-host/core/contract-session.test.ts": [
         "a session opened under a read-only policy on an engine whose object model states an agent walk scope of none withholds its inventory, and no other session does",
       ],
+      "tests/integration/mcp/inspect-schema-package-engine.test.ts": [
+        "inspect_schema refuses a listed container as the package's defect where the engine's read-only session withholds its inventory",
+      ],
       "tests/unit/lib/api/object-tree.test.ts": [
         "a tree answer the core refuses as tree-answer-unreadable is answered as a host defect naming the rule, with no check of the facade's own",
       ],
