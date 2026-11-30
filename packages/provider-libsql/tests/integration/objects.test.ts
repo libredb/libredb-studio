@@ -452,6 +452,33 @@ describe("LibSQLProvider object surface (#789)", () => {
     ]);
   });
 
+  test("hasColumns is declared on the two relation kinds, and describeObject backs the declaration", async () => {
+    // The declaration is a CLIENT GATE (#789): the tree draws a twisty only where a kind declares `hasColumns`, so a
+    // kind declaring it whose describe answers nothing opens on nothing. The manifest states the flag on every kind.
+    const kinds = manifest.engines[0]?.objects?.objectKinds ?? [];
+    objects = await connectedWithObjects();
+
+    expect(kinds.filter((kind) => kind.hasColumns === true).map((kind) => kind.id)).toEqual(["table", "view"]);
+
+    const view = await objects.describeObject(["order_summary"], "view");
+
+    expect(view.columns.length).toBeGreaterThan(0);
+    for (const column of view.columns) {
+      expect(typeof column.name).toBe("string");
+      expect(column.name.trim()).not.toBe("");
+      expect(typeof column.type).toBe("string");
+      expect(column.type.trim()).not.toBe("");
+    }
+  });
+
+  test("a kind that declares no hasColumns answers no columns at all", async () => {
+    const index = (manifest.engines[0]?.objects?.objectKinds ?? []).find((kind) => kind.id === "index");
+    objects = await connectedWithObjects();
+
+    expect(index?.hasColumns).toBe(false);
+    expect((await objects.describeObject(["idx_orders_customer"], "index")).columns).toEqual([]);
+  });
+
   test("an index and a trigger describe as three empty arrays, without a round trip", async () => {
     objects = await connectedWithObjects();
 
