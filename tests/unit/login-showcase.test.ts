@@ -192,12 +192,7 @@ describe("the login showcase", () => {
       const record = published.engines.get(entry.id) as EngineRecord;
       const drawn = presentationOf(entry.id, entry.label, entry.presentation);
       const expected = enginePresentation(
-        clientCatalogOf(
-          new Map([[entry.id, record]]),
-          new Map(),
-          () => false,
-          () => null,
-        ).engines[0] as ClientEngine,
+        clientCatalogOf(new Map([[entry.id, record]]), new Map(), () => null).engines[0] as ClientEngine,
       );
       expect({ id: entry.id, ...drawn }).toEqual({ id: entry.id, ...expected });
       if (Object.hasOwn(DB_UI_CONFIG, entry.id)) {

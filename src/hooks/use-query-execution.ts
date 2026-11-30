@@ -12,8 +12,7 @@ import { isDangerousQuery } from "@/components/QuerySafetyDialog";
 import { statementRefusal } from "@/lib/db/destructive-commands";
 import { runsAsScript, type TypedConfirmation, typedConfirmationFor } from "@/lib/editor/statement-analysis";
 import { countCodeStatements } from "@/lib/sql/statement-splitter";
-import { resolveSqlGrammar } from "@/lib/sql/grammar";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 import { hasLoneCarriageReturnInLineComment, hasUnterminatedSpan } from "@/lib/sql/spans";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
 import { shouldRefreshSchema } from "@/lib/query-generators";
@@ -469,6 +468,8 @@ export function useQueryExecution({
       // The connection manager opens only a served engine's connection, so any other type is refused by name here,
       // with the server's error. The confirmation gate's readers below read the engine's entry.
       const engine = servedEngine(engineCatalog, activeConnection.type);
+      // The grammar row its entry's served SQL text composes, null where it serves none (`sqlTextOf`), read once.
+      const sqlText = sqlTextOf(engine);
 
       // A statement this connection type's editor refuses never becomes a request and never enters history. The
       // check runs before the confirmation gate and before every condition that Proceed (`skipSafety`), an explain
@@ -477,14 +478,15 @@ export function useQueryExecution({
       // answer cannot land over the refusal.
       //
       // SANDBOX adds its own refusal on the same terms: a statement that would commit the
-      // transaction SANDBOX is about to roll back (see `sandboxRefusal`). Asked only of a
+      // transaction SANDBOX is about to roll back (see `sandboxRefusal`), read under the grammar
+      // the engine's entry serves, and every statement where it serves none. Asked only of a
       // run that will open that transaction, the same condition `isPlaygroundRun` reads below.
       const refusal =
         statementRefusal(queryToExecute, engine) ??
         (playgroundMode && !transactionActive && !isExplain && !executionOptions?.offset
           ? sandboxRefusal(
               queryToExecute,
-              resolveSqlGrammar(activeConnection.type),
+              sqlText?.grammar ?? null,
               metadata?.capabilities.implicitCommitStatements,
               metadata?.capabilities.implicitCommitExceptions,
             )
@@ -596,9 +598,8 @@ export function useQueryExecution({
       // `SELECT E'\''; INSERT ...` is two statements to PostgreSQL. Nor is a text whose
       // line comment holds a lone carriage return, which ends the comment on PostgreSQL
       // and not on CockroachDB, so the code after it is a second statement to one. A text read with no grammar (an engine
-      // whose grammar Studio does not hold, every provider package's) is not counted as one statement, so it is never
-      // explained and asks no plan beside its run.
-      const sqlText = heldSqlText(engine.id);
+      // whose entry serves none, its grammar reviewed by no register row) is not counted as one statement, so it is
+      // never explained and asks no plan beside its run.
       // An engine whose text is not SQL enforces one statement in its own parser, where the SQL counter would read a `;`
       // inside its comment or string as a boundary, so only SQL text is counted here.
       const oneStatement =

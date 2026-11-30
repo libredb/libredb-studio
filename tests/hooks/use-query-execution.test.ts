@@ -34,6 +34,7 @@ import { milvusRefusal } from "@/lib/db/providers/vector/milvus/guard";
 import { qdrantRefusal } from "@/lib/db/providers/vector/qdrant/guard";
 import { statementRefusal } from "../helpers/browser-gate-by-type";
 import { PLANTED_GATE_IDS, plantedGateCatalog } from "../helpers/planted-gate-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import { readingOfEngine, statementAsks } from "@/lib/sql/dangerous-query";
 import { consoleTextOverLimit } from "@/lib/db/statement-language-row";
@@ -7189,9 +7190,10 @@ describe("the server's typed confirmation", () => {
 // The gate reads the connection's engine from the page's catalog, so a package engine's connection is gated by its
 // entry: its row's bound refuses before anything is sent, and an engine with no granted language is read by Studio's
 // default reading, which asks about every statement. The gate itself is this file's stub, so here it answers as the
-// real predicate does over the entry the hook hands it. Past the gate the run reads the engine's text with no grammar,
-// since the browser holds none for a package engine, so its text is never counted as one statement: it asks no plan
-// beside its run, and an explain of it is refused before any request.
+// real predicate does over the entry the hook hands it. Past the gate the run reads the engine's text under the grammar
+// its entry serves, where a register row reviewed it: a script is cut under it and an explain counted under it. An
+// engine whose entry serves none has its text read with no grammar, so its text is never counted as one statement: it
+// asks no plan beside its run, and an explain of it is refused before any request.
 describe("a planted package engine's connection", () => {
   beforeEach(() => {
     mockToastError.mockClear();
@@ -7285,6 +7287,92 @@ describe("a planted package engine's connection", () => {
     expect(requests[0].method).toBe("POST");
     expect(requests[0].body.explain).toBeUndefined();
     expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  /** A planted SQL package engine's connection, run under the real predicate with `mockMetadata`. */
+  function plantedSqlRun(reviewed = true, playgroundMode = false) {
+    const planted = plantedSqlEngine({ reviewed });
+    isDangerousQueryMock.mockImplementation(((q: string, engine: ClientEngine) =>
+      statementAsks(q, readingOfEngine(engine))) as (q: string) => boolean);
+    const requests: { path: string; body: Record<string, unknown> }[] = [];
+    const fetchMock = mockGlobalFetch({
+      "/api/db/": async (req: Request) => {
+        requests.push({ path: new URL(req.url).pathname, body: (await req.json()) as Record<string, unknown> });
+        return { json: mockQueryResult };
+      },
+    });
+    const connection = { ...mockConnection, id: "qe-planted-sql", type: planted.engine.id };
+    const hook = renderHook(
+      () => useQueryExecution(createDefaultParams({ activeConnection: connection, playgroundMode })),
+      { catalog: planted.catalog },
+    );
+    return { hook, requests, fetchMock, planted };
+  }
+
+  test("a package SQL engine's script is cut under its declared grammar", async () => {
+    const { hook, requests, planted } = plantedSqlRun();
+    expect(planted.engine.sqlText).not.toBeNull();
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2")).toBe(true);
+    });
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 'a;b'")).toBe(true);
+    });
+    // The runs, a one-statement run's background plan request aside.
+    const runs = requests.filter(({ body }) => body.explain === undefined);
+    expect(runs.map(({ path, body }) => [path, body.sql ?? body.query])).toEqual([
+      ["/api/db/multi-query", "SELECT 1; SELECT 2"],
+      ["/api/db/query", "SELECT 'a;b'"],
+    ]);
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  test("SANDBOX reads a package SQL engine's statement under its served grammar, and refuses every statement of an engine whose entry serves none", async () => {
+    const served = plantedSqlRun(true, true);
+    await act(async () => {
+      expect(await served.hook.result.current.executeQuery("COMMIT")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run COMMIT: it would make the changes permanent, and the rollback that follows would undo nothing. Turn SANDBOX off to commit.",
+    });
+    expect(served.requests).toHaveLength(0);
+    mockToastError.mockClear();
+    await act(async () => {
+      await served.hook.result.current.executeQuery("SELECT 1");
+    });
+    expect(mockToastError).not.toHaveBeenCalledWith("Statement Refused", expect.anything());
+    expect(served.requests.some(({ path }) => path === "/api/db/transaction")).toBe(true);
+    served.hook.unmount();
+    restoreGlobalFetch();
+
+    const none = plantedSqlRun(false, true);
+    expect(none.planted.engine.sqlText).toBeNull();
+    await act(async () => {
+      expect(await none.hook.result.current.executeQuery("SELECT 1")).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Statement Refused", {
+      description:
+        "SANDBOX cannot run a statement of this engine: Studio reads its statements with no grammar, so it cannot tell whether one ends the transaction SANDBOX rolls back. Turn SANDBOX off to run it.",
+    });
+    expect(none.fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("an explain of a package SQL engine's text is counted under its served grammar: one statement is asked, two are refused", async () => {
+    const { hook, requests } = plantedSqlRun();
+    await act(async () => {
+      await hook.result.current.executeQuery("SELECT * FROM users", undefined, true);
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0].path).toBe("/api/db/query");
+    expect(mockToastError).not.toHaveBeenCalledWith("Not Supported", expect.anything());
+    await act(async () => {
+      expect(await hook.result.current.executeQuery("SELECT 1; SELECT 2", undefined, true)).toBe(false);
+    });
+    expect(mockToastError).toHaveBeenCalledWith("Not Supported", {
+      description: "Only a single statement can be explained.",
+    });
+    expect(requests).toHaveLength(1);
   });
 
   test("an explain of a planted package engine's statement is refused before any request, since a text read with no grammar is not counted as one statement", async () => {

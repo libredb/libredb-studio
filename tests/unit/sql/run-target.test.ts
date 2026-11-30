@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SqlGrammar } from "@libredb/provider-sdk/sql";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
 import {
   cursorTarget,
@@ -13,7 +14,9 @@ const PG = resolveSqlGrammar("postgres");
 const TSQL = resolveSqlGrammar("mssql");
 const ES = resolveSqlGrammar("elasticsearch");
 const TWO = "SELECT 1;\n\nSELECT 2;"; // targets [0, 8) and [11, 19); length 20
-const sqlAt = (text: string, cursor: number, over: Partial<RunTargetInput> = {}): RunTargetInput => ({
+/** A rule that holds a grammar, as `runnableTarget` takes it. */
+type GrammarInput = RunTargetInput & { readonly grammar: SqlGrammar };
+const sqlAt = (text: string, cursor: number, over: Partial<GrammarInput> = {}): GrammarInput => ({
   text,
   selection: { start: cursor, end: cursor },
   cursor,
@@ -138,6 +141,24 @@ describe("the cursor", () => {
     expect(current?.start).toBe(0);
     expect(current?.end).toBe(8);
     expect(cursorTarget(TWO, 4, { editorLanguage: "json", grammar: PG })).toBeNull();
+  });
+});
+
+describe("no grammar", () => {
+  test("with no grammar the rule finds no statement at the cursor, and sends a selection as written", () => {
+    const rule = { editorLanguage: "sql" as const, statementTerminator: "none" as const, grammar: null };
+    // Under a terminator-less engine a one-statement selection is read through the splitter; with no grammar it is
+    // sent exactly as selected.
+    expect(selectionTarget("SELECT 1;", rule)).toBe("SELECT 1;");
+    expect(selectionTarget("SELECT 1;", { ...rule, grammar: ES })).toBe("SELECT 1");
+    expect(selectionTarget("   ", rule)).toBeNull();
+    expect(cursorTarget(TWO, 12, rule)).toBeNull();
+    // So the whole rule sends the selection, or else the whole text with no range.
+    expect(runTarget({ ...sqlAt(TWO, 12), grammar: null })).toEqual({ statement: TWO });
+    expect(runTarget({ ...sqlAt(TWO, 12, { selection: { start: 11, end: 20 } }), grammar: null })).toEqual({
+      statement: "SELECT 2;",
+      range: { start: 11, end: 20 },
+    });
   });
 });
 

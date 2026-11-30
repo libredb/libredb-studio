@@ -4,8 +4,8 @@ import { cellOf, resolveColumns, toCsv, type CsvDelimiter } from "./csv";
 import { htmlTable } from "./html";
 import { binaryCellsAsHex, jsonText } from "./json";
 import { markdownTable } from "./markdown";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { resolveUpdateTarget, type UpdateTarget } from "@/lib/sql/update-target";
+import { type SqlTextEngine, sqlTextOf } from "@/lib/db/sql-grammar";
 import { type SqlWritingEngine, sqlWritingOf } from "@/lib/db/sql-writing";
 import type {
   ColumnWriter,
@@ -43,9 +43,10 @@ export interface ResultExportSource {
   query?: string;
   /**
    * The connected engine as the page's catalog serves it, whose SQL writing the CSV's numeric columns and the SQL forms
-   * read; undefined for no connection, which reads Studio's no-connection writing.
+   * read, and whose SQL text the producing statement is read under; undefined for no connection, which reads Studio's
+   * no-connection writing and grammar.
    */
-  engine: SqlWritingEngine | undefined;
+  engine: (SqlWritingEngine & SqlTextEngine) | undefined;
   /**
    * The type each column was declared with, spelled the way the engine spells it
    * (`QueryResult.columnTypes`). Absent when the source declared none, which is the
@@ -398,9 +399,9 @@ function skippedRow(rowIndex: number, column: string, what: string, dialect: str
  * and otherwise the tab's title. Either way only a bare, optionally dotted, identifier is
  * accepted, for the reason `deriveTableName` gives.
  *
- * The statement is read only in a grammar Studio holds: the no-connection grammar for no connection, and the engine's
- * own where `gateHoldsGrammar` holds it. An engine whose grammar Studio does not hold, a provider package's, names its
- * table from the tab, since no grammar it never stated is read for it.
+ * The statement is read under the grammar row the engine's catalog entry composes (`sqlTextOf`): the no-connection
+ * grammar for no connection, and the engine's own where its entry serves one. An engine whose entry serves none, its
+ * grammar reviewed by no register row, names its table from the tab, since no statement of it is read.
  */
 function exportTableName(source: ResultExportSource): string {
   const target = statementTarget(source);
@@ -408,11 +409,10 @@ function exportTableName(source: ResultExportSource): string {
   return deriveTableName(source.tabName);
 }
 
-/** What the producing statement updates, read in a grammar Studio holds, or undefined where none is read. */
+/** What the producing statement updates, read under the engine's grammar row, or undefined where no query is held. */
 function statementTarget({ query, engine }: ResultExportSource): UpdateTarget | undefined {
   if (query === undefined) return undefined;
-  if (engine === undefined) return resolveUpdateTarget(query);
-  return gateHoldsGrammar(engine.id) ? resolveUpdateTarget(query, engine.id) : undefined;
+  return resolveUpdateTarget(query, sqlTextOf(engine));
 }
 
 /**

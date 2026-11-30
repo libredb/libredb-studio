@@ -3,7 +3,7 @@ import { engineStatementLanguageRow } from "@/lib/db/destructive-commands";
 import { rowRefusal, rowTextByteLimit, rowTypedAsk } from "@/lib/db/statement-language-row";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import {
-  gateHoldsGrammar,
+  grantsWithoutGrammarDefect,
   readingOfEngine,
   readingOfRecord,
   statementAsks,
@@ -278,46 +278,89 @@ describe("the browser's reading of an engine's catalog entry", () => {
     }
   });
 
-  test("a package engine's reading in the browser holds no grammar, and asks about every statement its server reading asks about", () => {
+  test("the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served", () => {
     const planted = plantedGateCatalog();
-    // A grammar its register row reviewed, and one its row did not review whose declaration claims its text is not SQL.
-    expect(planted.record("sqlReviewed").grants.reviewedGrammar).toBe(true);
-    expect(planted.record("sqlLoose").grants.reviewedGrammar).toBe(false);
-    // The reviewed engine's row grants a form it declares; the browser is served none, since its gate reads none for
-    // an engine whose grammar Studio's grammar table does not hold, and its grammar review is served as granted.
-    expect(planted.record("sqlReviewed").grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
-    expect(gateHoldsGrammar(PLANTED_GATE_IDS.sqlReviewed)).toBe(false);
-    expect(planted.entry("sqlReviewed").grants.confirmExemptForms).toEqual([]);
-    expect(planted.entry("sqlReviewed").grants.reviewedGrammar).toBe(true);
-    for (const role of ["sqlReviewed", "sqlLoose", "sql", "language", "languageNoRow"] as const) {
-      const reading = readingOfEngine(planted.entry(role));
-      // The server holds the declared grammar of a SQL engine; the browser holds none of any package engine.
-      expect([role, reading.grammar, reading.grants.reviewedGrammar, reading.grants.confirmExemptForms]).toEqual([
+    const roles = ["sql", "sqlReviewed", "sqlLoose", "language", "languageNoRow", "languageSql"] as const;
+    // The statements the reviewed engine's verdicts are measured on, beside the file's corpus.
+    const corpus = [...GATE_CORPUS, "ALTER SESSION SET x = 1", "ALTER TABLE t ADD c INT", "EXPLAIN UPDATE t SET x = 1"];
+    for (const role of roles) {
+      const entry = planted.entry(role);
+      const browser = readingOfEngine(entry);
+      const server = readingOfRecord(planted.record(role));
+      // The engine, the four grants and the explain reading are the record's, member by member.
+      const { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone } = server.grants;
+      expect([role, browser.engine, browser.explainReading]).toEqual([role, server.engine, server.explainReading]);
+      expect([role, browser.grants]).toEqual([
         role,
-        null,
-        false,
-        [],
+        { reviewedGrammar, readsSqlText, confirmExemptForms, decidesAlone },
       ]);
-      expect([role, reading.explainReading]).toEqual([role, "either"]);
+      // A grammar a row reviewed is served and read as the server reads it; one no row reviewed is not served, which
+      // changes no verdict, since neither side reads it.
+      if (reviewedGrammar) {
+        expect(entry.sqlText).not.toBeNull();
+        expect([role, browser.grammar]).toEqual([role, server.grammar]);
+      } else {
+        expect([role, entry.sqlText, browser.grammar]).toEqual([role, null, null]);
+      }
+      for (const statement of corpus) {
+        const at = [role, statement.slice(0, 40)];
+        expect([...at, statementAsks(statement, browser)]).toEqual([...at, statementAsks(statement, server)]);
+        expect([...at, unreadableRun(statement, browser)]).toEqual([...at, unreadableRun(statement, server)]);
+      }
     }
-    expect(planted.record("sqlReviewed").statementGrammar).not.toBeNull();
+    // Vacuity: the two reviewed roles are served their grammars, and the others none.
+    expect(roles.filter((role) => planted.entry(role).sqlText !== null)).toEqual(["sqlReviewed", "languageSql"]);
 
-    // The unreviewed engine: the browser's verdict is the server's, statement by statement.
-    const loose = readingOfEngine(planted.entry("sqlLoose"));
-    const looseServer = readingOfRecord(planted.record("sqlLoose"));
-    for (const statement of GATE_CORPUS) {
-      const at = statement.slice(0, 40);
-      expect([at, statementAsks(statement, loose)]).toEqual([at, statementAsks(statement, looseServer)]);
-      expect([at, unreadableRun(statement, loose)]).toEqual([at, unreadableRun(statement, looseServer)]);
-    }
-
-    // The reviewed engine: the browser asks wherever the server asks, and about the reads the server runs too.
+    // The reviewed engine, as measured on the server's reading: reads and the granted form run, writes ask, both explain
+    // values are read, and an unclosed literal asks as unreadable.
     const reviewed = readingOfEngine(planted.entry("sqlReviewed"));
-    const reviewedServer = readingOfRecord(planted.record("sqlReviewed"));
-    for (const statement of GATE_CORPUS) {
-      expect([statement.slice(0, 40), statementAsks(statement, reviewed)]).toEqual([statement.slice(0, 40), true]);
+    expect(reviewed.grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
+    const verdicts = [
+      "SELECT 1",
+      "",
+      "DELETE FROM t",
+      "ALTER TABLE t ADD c INT",
+      "ALTER SESSION SET x = 1",
+      "EXPLAIN ANALYZE DELETE FROM t",
+      "EXPLAIN UPDATE t SET x = 1",
+      "SELECT 'abc",
+    ].map((statement) => [statement, statementAsks(statement, reviewed), unreadableRun(statement, reviewed)]);
+    expect(verdicts).toEqual([
+      ["SELECT 1", false, false],
+      ["", false, false],
+      ["DELETE FROM t", true, false],
+      ["ALTER TABLE t ADD c INT", true, false],
+      ["ALTER SESSION SET x = 1", false, false],
+      ["EXPLAIN ANALYZE DELETE FROM t", true, false],
+      ["EXPLAIN UPDATE t SET x = 1", true, false],
+      ["SELECT 'abc", true, true],
+    ]);
+
+    // Where no grammar is served, every statement asks, but where the row's answer is the whole answer.
+    for (const role of ["sql", "sqlLoose", "languageNoRow"] as const) {
+      const reading = readingOfEngine(planted.entry(role));
+      for (const statement of corpus) {
+        expect([role, statement.slice(0, 40), statementAsks(statement, reading)]).toEqual([
+          role,
+          statement.slice(0, 40),
+          true,
+        ]);
+      }
     }
-    expect(statementAsks("SELECT 1", reviewedServer)).toBe(false);
-    expect(statementAsks("DELETE FROM t", reviewedServer)).toBe(true);
+    for (const role of ["language", "languageSql"] as const) {
+      const reading = readingOfEngine(planted.entry(role));
+      expect([role, reading.grants.readsSqlText, reading.grants.decidesAlone]).toEqual([role, false, true]);
+      expect([role, statementAsks("DELETE FROM t", reading), statementAsks("SELECT 1", reading)]).toEqual([
+        role,
+        false,
+        false,
+      ]);
+    }
+
+    // An entry whose grants say a row reviewed its grammar while it serves none is a host defect, raised by name.
+    const crafted = { ...planted.entry("sqlReviewed"), sqlText: null };
+    expect(() => statementAsks("SELECT 1", readingOfEngine(crafted))).toThrow(
+      grantsWithoutGrammarDefect(PLANTED_GATE_IDS.sqlReviewed),
+    );
   });
 });

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { resolveUpdateTarget, selectsPlainColumn } from "@/lib/sql/update-target";
-import { refusalOf, refusalThrownBy } from "../../helpers/outside-the-union";
+import { sqlGrammarFor } from "@/lib/db/sql-grammar";
+import { resolveUpdateTarget as resolveWithRow, selectsPlainColumn as plainWithRow } from "@/lib/sql/update-target";
+import type { DatabaseType } from "@/lib/types";
+
+// Each case reads the statement under a type's row of Studio's grammar table, the no-connection row where it names
+// none, as a browser caller hands the reader the row its engine's catalog entry composes (`sqlTextOf`).
+const resolveUpdateTarget = (sql: string, type?: DatabaseType) => resolveWithRow(sql, sqlGrammarFor(type));
+const selectsPlainColumn = (sql: string, column: string, type?: DatabaseType) =>
+  plainWithRow(sql, column, sqlGrammarFor(type));
 
 // Inline grid editing writes `UPDATE <table> SET ...`, and this decides what `<table>`
 // may be. It used to be the tab's title, which is free text and outlives the query it was
@@ -650,26 +657,16 @@ describe("selectsPlainColumn", () => {
   });
 });
 
-// A host calling from plain JavaScript can pass a type that is not a primitive string but converts to a type id.
-// Such a value is not text, so the grammar refuses it as malformed (FND-1) before any engine's rule or the
-// compatibility default reads the statement.
-describe("a type that is not a primitive string", () => {
-  test.each<[string, string]>([
-    ["mysql", "SELECT id FROM products --x"],
-    ["mysql", "SELECT a FROM t --c\n, u"],
-    ["oracle", "SELECT id FROM products MINUS SELECT id FROM orders"],
-    ["duckdb", "SELECT id, (PIVOT orders ON k USING max(note)) FROM products"],
-  ])("new String(%s) is refused as not text before %j is read", (id, sql) => {
-    const boxed = new String(id) as unknown as Parameters<typeof resolveUpdateTarget>[1];
-    const refusal = refusalThrownBy(() => resolveUpdateTarget(sql, boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
-  });
-
-  test("selectsPlainColumn refuses a boxed mysql as not text", () => {
-    const boxed = new String("mysql") as unknown as Parameters<typeof selectsPlainColumn>[2];
-    const refusal = refusalThrownBy(() => selectsPlainColumn("SELECT a FROM t --c\n, u", "a", boxed));
-    expect(refusal).toEqual(refusalOf(boxed));
-    expect(refusal).toMatchObject({ reason: "malformed" });
+describe("with no grammar", () => {
+  test("with no grammar there is no update target, and no column is vouched for", () => {
+    const sentence =
+      "Studio reads this engine's statements with no grammar, so it cannot tell which table this result was read from";
+    for (const sql of ["SELECT * FROM users", "SELECT id FROM users", ""]) {
+      expect([sql, resolveWithRow(sql, null)]).toEqual([sql, { kind: "refused", reason: sentence }]);
+      expect([sql, plainWithRow(sql, "id", null)]).toEqual([sql, false]);
+    }
+    // The same statement, read under a grammar, names its table and vouches for its column.
+    expect(resolveWithRow("SELECT * FROM users", sqlGrammarFor(undefined))).toEqual({ kind: "table", table: "users" });
+    expect(plainWithRow("SELECT id FROM users", "id", sqlGrammarFor(undefined))).toBe(true);
   });
 });

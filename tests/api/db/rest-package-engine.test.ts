@@ -1121,13 +1121,11 @@ describe("the record readers on a provider package's engine", () => {
   });
   const NO_PROFILE =
     "This connection's engine offers no column profile in this LibreDB Studio, so Studio opened nothing.";
-  const NO_DECLARATIONS =
-    "Statement analysis reads the engine's statement terminator and editor language from a provider Studio builds without connecting, which this connection's engine does not offer in this LibreDB Studio, so Studio analysed nothing.";
   const NO_SQL_TEXT =
     "This connection's engine states no SQL text, so Studio has no statement to analyse and analysed nothing.";
   const ANALYSIS = { text: "SELECT 1", selection: { start: 0, end: 0 }, cursor: 0 };
 
-  test("the profile route and the statement analysis refuse a package engine by the record's offer, by name", async () => {
+  test("the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name", async () => {
     const seen = hooksFor(REST);
     const nosql = hooksFor(NOSQL);
     const connection = connectionOf(REST);
@@ -1141,8 +1139,8 @@ describe("the record readers on a provider package's engine", () => {
       body: { error: "tablePath is required: the object address, one segment per element" },
     });
 
-    // An engine that states SQL text is refused by the declarations it cannot offer, one that states none by that.
-    expect(await post("statement/analyze", { connection, ...ANALYSIS })).toEqual(notOffered(NO_DECLARATIONS));
+    // An engine that states no SQL text is refused by that; one that states it is answered from its record
+    // (tests/api/db/statement-analyze-package-engine.test.ts).
     expect(await post("statement/analyze", { connection: connectionOf(NOSQL), ...ANALYSIS })).toEqual(
       notOffered(NO_SQL_TEXT),
     );

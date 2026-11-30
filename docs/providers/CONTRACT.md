@@ -189,7 +189,7 @@ An engine declares at most one `no-secret` warning, and each warning reads only 
 ### M-31 (normative): A function is named, never carried
 
 The manifest holds no code: where an engine has a function, its declaration names it and the package exports it.
-A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16).
+A name is the schema's `functionName`, local to its engine, and a package names its functions freely, except in a segment that names Studio's shared functions (S-16) and at a completion reader, which it states as null (S-9).
 
 ### M-32 (informative): How a package's named functions are found and called
 
@@ -668,11 +668,12 @@ Where no register row reviews the grammar an engine declares, the gate asks abou
 
 `updateTarget` names the words beside the shared sets that open a query and that join two queries, each one upper-case word, and whether `--` opens a comment only before a space or a control character.
 `completion` names a pure segment formatter, used instead of the connection's quoting, and a pure reader of a quoted qualifier before a dot, each null where the engine has none.
+A package's engine states both as null, and admission refuses a name by its slot.
 
 ### S-10 (informative): Where a grammar function runs
 
 Studio runs a command redaction reader on its server and its completion readers in the browser.
-Where a package's completion reader runs is decided with the first package that names one (M-32).
+No package's function runs in a browser (M-32), so a package's engine names no completion reader (S-9).
 
 ### S-11 (normative): The SQL writing segment
 
@@ -1260,7 +1261,7 @@ The set rules over every admitted package, engine id, fence alias, query dialect
 ### C-107 (normative): A connection of an engine no admitted package serves names why
 
 A connection of an engine only refused packages name in the lock, a package whose directory is missing among them, is refused as `PROVIDER_UNAVAILABLE`, 503, naming every refusal code and never the package, before any cache, tunnel or build.
-An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read, which answers from its record, with the labels its presentation declares and none where it declares none, without opening one; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit, column profile and statement analysis requests, a query, a transaction or a multi-statement script of an engine whose execute does not serve the editor's statements (C-118) or naming a request field its record does not offer, and a multi-statement script of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
+An admitted package's engine is served by every request, its session opening through its package (C-109), except on the provider metadata read and the statement analysis, which answer from its record without opening one, the metadata read with the labels its presentation declares and none where it declares none; the object source read where the package does not offer `objects.source`, the key scan where the package does not offer `objects.keyScan`, the object edit and column profile requests, a query, a transaction or a multi-statement script of an engine whose execute does not serve the editor's statements (C-118) or naming a request field its record does not offer, and a multi-statement script or a statement analysis of an engine that states no SQL text, refuse it by what its record offers before any open as `FACET_NOT_OFFERED`, 400, outcome not-sent.
 `PROVIDER_UNAVAILABLE` and `PACKAGE_ENGINE_UNSUPPORTED` are core's error kinds, `provider-unavailable` and `package-engine-unsupported` (E-1).
 
 ### C-109 (normative): A package's open receives only the context core builds
@@ -1303,8 +1304,8 @@ A part the engine cannot read is answered as unavailable with the engine's sente
 
 ### C-116 (normative): The signed-in browser and the VS Code extension's Add Connection are served each admitted package's engine as declared data
 
-Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model, presentation and its statement language's confirmation part, and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
-It never serves a package's name, version, digest or code, a register row, a manifest's `grants` included, a claim request, a grammar or SQL text, or a language's MCP or request parts or any agent text but those words.
+Studio serves two clients every engine, an admitted package's included, from the catalog the server or the extension's backend composed (C-106): the signed-in browser every engine of the server's catalog, with its declared display name, location, connection form, fields, refused fields, credential warnings, connection string, editor facts, SQL generator forms, SQL writing, monitoring panels, object model, presentation and its statement language's confirmation part, its declared SQL text apart from its redaction where a register row reviews the grammar it declares (S-8), and the agent rail's words for its granted statement language where the language is declared as data, beside Studio's grants of the claims the browser reads, and the VS Code extension's Add Connection every external engine of the catalog its backend serves that the backend enables, with its id, display name, connection fields with their declared labels, hints, placeholders and placements, host and port defaults, TLS offer, connection string scheme and whether its dialog keeps a pasted connection string.
+It never serves a package's name, version, digest or code, a register row, a manifest's `grants` included, a claim request, a redaction, a grammar or SQL text no register row reviews, or a language's MCP or request parts or any agent text but those words.
 Text a declaration states reaches the browser as declared, and words a package answers at run time reach it only as C-112 grants them.
 
 ### C-117 (normative): The key scan facet

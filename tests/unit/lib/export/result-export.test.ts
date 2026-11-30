@@ -15,6 +15,7 @@ import { UnwritableValue } from "@/lib/export/typed-literals";
 import type { DatabaseType } from "@/lib/types";
 import { generatorEngine, plantedEngineId } from "../../../helpers/generator-engine";
 import { plantedClientCatalog } from "../../../helpers/planted-client-catalog";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /** The bundled engine a case exports from, by its id, or undefined for no connection. */
 type Dialect = DatabaseType | undefined;
@@ -2290,14 +2291,17 @@ describe("buildResultExport: an engine's SQL writing from its catalog entry (#26
     );
   });
 
-  test("a package engine's SQL export names its table from the tab, never from a grammar Studio does not hold", () => {
-    const engine = plantedEngine();
+  test("a package engine's SQL export names its table from its statement where its entry serves its grammar, and from the tab where it serves none", () => {
+    const reviewed = plantedSqlEngine().engine;
+    const unreviewed = plantedSqlEngine({ reviewed: false }).engine;
+    expect([reviewed.sqlText === null, unreviewed.sqlText]).toEqual([false, null]);
     const query = "SELECT id FROM orders";
     const table = (over: Partial<ResultExportSource> & { dialect?: Dialect }) =>
       buildResultExport("sql-insert", source({ ...row, query, ...over })).content.split(" (")[0];
     expect(table({ tabName: "audit", dialect: "postgres" })).toBe("INSERT INTO orders");
-    expect(table({ tabName: "audit", engine })).toBe("INSERT INTO audit");
-    expect(table({ tabName: "Query 1", engine })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
+    expect(table({ tabName: "audit", engine: reviewed })).toBe("INSERT INTO orders");
+    expect(table({ tabName: "audit", engine: unreviewed })).toBe("INSERT INTO audit");
+    expect(table({ tabName: "Query 1", engine: unreviewed })).toBe(`INSERT INTO ${FALLBACK_TABLE_NAME}`);
     expect(table({ tabName: "audit", dialect: undefined })).toBe("INSERT INTO orders");
   });
 

@@ -34,6 +34,11 @@
  *   declaration with the projections Studio's generator projects its own declarations with, the grammar null where
  *   the declaration states no SQL text, and for a legacy engine from Studio's committed tables, never from a
  *   declaration read at run time;
+ * - `sqlText`: the SQL text the engine's declaration states without its redaction, which is a claim: its
+ *   `readsSqlText`, `grammar`, `updateTarget` and `completion` as declared, a legacy engine's entry of the generated SQL
+ *   text by reference and a package engine's picked from its admitted declaration by reference, null where it states
+ *   none. The client catalog serves it to the browser only where the record's grant says a register row reviewed the
+ *   grammar it declares (`clientCatalogOf` in src/lib/catalog/client-catalog-of.ts);
  * - `sqlWriting`: the engine's SQL writing row, a legacy engine's row of Studio's SQL writing (`sqlWritingFor` in
  *   ./sql-writing) by reference and a package engine's composed once from the shared SQL writing functions its
  *   declaration names (`composeSharedSqlWriting`), null where it states none; no server reader reads it yet, and the
@@ -114,10 +119,11 @@
  * (src/lib/mcp/context.ts) read the record through `servedEngineRecord`; MCP's `inspect_schema` reads a provider
  * package's engine on the record's read-only metadata session (`readOnlyMetadataSession`), and the statement tool of
  * the language its row grants sends its statements on the record's read-only statement session where it offers
- * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests, the
- * column profile and the statement analysis resolve through `resolveServedConnection` too and refuse a package's engine
- * by the record's offer (`objectEdit`, `keyScan`, `columnProfile`, `connectionDeclarations`) or its statement grammar;
- * a package's engine whose record offers `keyScan` is walked on its editor session through the host core.
+ * `readOnlyStatements` (`readOnlyStatementSession`). The object edit and key scan requests and the column profile
+ * resolve through `resolveServedConnection` too and refuse a package's engine by the record's offer (`objectEdit`,
+ * `keyScan`, `columnProfile`); the statement analysis does too, refuses an engine whose record states no statement
+ * grammar, and answers a package's engine from its record, as provider-meta does, without any open; a package's engine
+ * whose record offers `keyScan` is walked on its editor session through the host core.
  * Agent mode's classify, runs and hand-over routes and an agent run's drive resolve through `resolveServedConnection`
  * too: a run grounds and takes its curated readings on the record's read-only metadata session
  * (`readOnlyMetadataSession`), and a run whose workflow sends statements is served through the record's read-only
@@ -171,7 +177,12 @@ import type { AdmittedProviderRecord } from "@/lib/provider-host/admission";
 import type { DeclaredSession } from "@/lib/provider-host/core/contract-session";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { FieldRuleSpec } from "@/lib/db/connection-form";
-import type { CatalogEntry, ClientFactsEntry, SeedOnlyTemplate } from "@/lib/db/engine-catalog/projection";
+import type {
+  CatalogEntry,
+  ClientFactsEntry,
+  SeedOnlyTemplate,
+  SqlTextEntry,
+} from "@/lib/db/engine-catalog/projection";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import type { MaintenanceOperation } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
@@ -344,7 +355,8 @@ export interface EngineOffers {
 /**
  * Studio's record of one engine the server serves, legacy or package alike; see the module's docblock for each
  * member. It holds the connection form, the connection string, the SQL generator forms and the SQL writing's names only
- * as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, and no migration DDL.
+ * as declared data in `client`, the composed SQL writing row only as `sqlWriting` states, the declared SQL text only as
+ * `sqlText` states, and no migration DDL.
  */
 export interface EngineRecord {
   readonly id: EngineId;
@@ -366,6 +378,14 @@ export interface EngineRecord {
    * (`buildQueryEvent` in src/lib/query-events/build.ts).
    */
   readonly statementGrammar: SqlGrammar | null;
+  /**
+   * The SQL text the engine's declaration states, without its redaction, which is a claim: a legacy engine's entry of
+   * the generated SQL text (`BUNDLED_SQL_TEXT`) by reference, a package engine's four members picked from its admitted
+   * declaration by reference and frozen, null where the declaration states none. It is declared data, no grant: the
+   * client catalog serves it only where `grants.reviewedGrammar` holds, and the browser composes its grammar row from
+   * it (`sqlTextOf` in ./sql-grammar), with the claims that loosen the gate counted only as `grants` grant them.
+   */
+  readonly sqlText: SqlTextEntry | null;
   /**
    * The engine's SQL writing row (docs/providers/CONTRACT.md, clause S-16): for a legacy engine, its row of Studio's
    * SQL writing (`sqlWritingFor` in ./sql-writing), by reference; for a package, composed once from its declaration's

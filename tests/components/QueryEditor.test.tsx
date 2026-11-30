@@ -266,6 +266,9 @@ import { ProviderUnavailableError } from "@/lib/db/errors";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../helpers/engine-catalog";
 import { plantedClientCatalog } from "../helpers/planted-client-catalog";
 import { plantedEditorEngine } from "../helpers/planted-editor-engine";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
+import { servedEngine } from "@/lib/catalog/client-catalog";
+import { FORMATTER_LANGUAGES, sqlTextOf } from "@/lib/db/sql-grammar";
 import type { SchemaCompletionCache } from "@/lib/editor/sql-completions";
 import type { MaintenanceType } from "@/lib/db/types";
 import { UnknownProviderError } from "@/lib/db/errors";
@@ -3451,20 +3454,28 @@ describe("QueryEditor completion dialect", () => {
     (dialect) => {
       mockUseMonacoReturn = { Range: class {} };
       mockRegisterSQLCompletionProvider.mockClear();
+      // The row each engine's entry of the rendered catalog composes.
+      const catalog = bundledClientCatalog();
+      const rowOf = (id: string) => sqlTextOf(servedEngine(catalog, id));
       const { rerender, unmount } = render(
         React.createElement(QueryEditor, createDefaultProps({ databaseType: "postgres" })),
+        { catalog },
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
         expect.anything(),
         expect.anything(),
-        "postgres",
+        rowOf("postgres"),
       );
       const postgresRegistration = mockRegisterSQLCompletionProvider.mock.results[0].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
       >;
       rerender(React.createElement(QueryEditor, createDefaultProps({ databaseType: dialect })));
       expect(postgresRegistration.dispose).toHaveBeenCalledTimes(1);
-      expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), dialect);
+      expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        rowOf(dialect),
+      );
       const otherRegistration = mockRegisterSQLCompletionProvider.mock.results[1].value as ReturnType<
         typeof mockRegisterSQLCompletionProvider
       >;
@@ -3473,7 +3484,7 @@ describe("QueryEditor completion dialect", () => {
       expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
         expect.anything(),
         expect.anything(),
-        "postgres",
+        rowOf("postgres"),
       );
       expect(mockRegisterSQLCompletionProvider).toHaveBeenCalledTimes(3);
       const finalRegistration = mockRegisterSQLCompletionProvider.mock.results[2].value as ReturnType<
@@ -3483,6 +3494,98 @@ describe("QueryEditor completion dialect", () => {
       expect(finalRegistration.dispose).toHaveBeenCalledTimes(1);
     },
   );
+});
+
+describe("QueryEditor on a package SQL engine", () => {
+  // A grammar that cuts this text otherwise than the no-connection grammar: its `//` comment holds the `;`, so with the
+  // caret on the second line the statement is the whole first one, where the no-connection grammar sends `y\n, 2`.
+  const TEXT = "SELECT 1 // x; y\n, 2;\nSELECT 3";
+  const CARET = TEXT.indexOf(", 2");
+  /** A formatter language Studio's engines state other than the no-connection default, read at run time. */
+  const LANGUAGE = FORMATTER_LANGUAGES.find((language) => language !== "postgresql") as string;
+  const declaring = (engine: Record<string, Record<string, unknown>>) => {
+    const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
+    grammar.doubleSlashComment = true;
+    grammar.formatterLanguage = LANGUAGE;
+  };
+
+  beforeEach(() => {
+    capturedCommands = [];
+    capturedContextKeys = {};
+    mockSelectionReturn = null;
+    mockSelectedText = "";
+    mockCursorOffset = CARET;
+    mockUseMonacoReturn = {
+      Range: class {
+        constructor(
+          public startLineNumber: number,
+          public startColumn: number,
+          public endLineNumber: number,
+          public endColumn: number,
+        ) {}
+      },
+    };
+    mockRegisterSQLCompletionProvider.mockClear();
+    mockSqlFormat.mockClear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    mockUseMonacoReturn = null;
+    mockCursorOffset = 0;
+  });
+
+  /** The query the editor's Run command sends. */
+  function runSends(): string | undefined {
+    let sent: { query: string } | undefined;
+    const handler = ((event: CustomEvent) => {
+      sent = event.detail;
+    }) as EventListener;
+    window.addEventListener("execute-query", handler);
+    act(() => {
+      capturedCommands[0]?.handler();
+    });
+    window.removeEventListener("execute-query", handler);
+    return sent?.query;
+  }
+
+  test("a package SQL engine's tab reads its declared grammar: completion, Format and the statement at the cursor", () => {
+    const { engine, catalog } = plantedSqlEngine({ edit: declaring });
+    expect(LANGUAGE).toBeDefined();
+    const { queryByText } = render(
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      { catalog },
+    );
+    // Completion is registered with the row the entry composes, that row itself and not an equal copy.
+    const registeredRows = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
+    expect(registeredRows).toHaveLength(1);
+    expect(registeredRows[0]).toBe(sqlTextOf(servedEngine(catalog, engine.id)));
+    // Format offers itself, and hands sql-formatter the declared formatter language.
+    fireEvent.click(queryByText("Format")!);
+    expect(mockSqlFormat).toHaveBeenCalledTimes(1);
+    expect((mockSqlFormat.mock.calls[0] as unknown[])[1]).toMatchObject({ language: LANGUAGE });
+    expect(capturedContextKeys.libredbCanFormatSql).toBe(true);
+    // Run sends the statement at the caret, cut under the declared grammar.
+    expect(runSends()).toBe("SELECT 1 // x; y\n, 2");
+  });
+
+  test("an SQL tab whose engine's entry serves no grammar renders, registers no SQL completion, offers no Format and runs the whole text", () => {
+    const { engine, catalog } = plantedSqlEngine({ reviewed: false, edit: declaring });
+    expect(engine.sqlText).toBeNull();
+    const { queryByText, queryByTestId } = render(
+      React.createElement(QueryEditor, createDefaultProps({ value: TEXT, databaseType: engine.id as DatabaseType })),
+      { catalog },
+    );
+    expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
+    expect(mockRegisterSQLCompletionProvider).not.toHaveBeenCalled();
+    expect(queryByText("Format")).toBeNull();
+    expect(capturedContextKeys.libredbCanFormatSql).toBe(false);
+    // No statement is found at the caret, so the whole text is sent; a selection is sent as written.
+    expect(runSends()).toBe(TEXT);
+    mockSelectionReturn = { isEmpty: () => false };
+    mockSelectedText = "SELECT 3;";
+    expect(runSends()).toBe("SELECT 3;");
+  });
 });
 
 describe("QueryEditor completion addresses (#1397)", () => {
@@ -3776,8 +3879,10 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
     const warn = spyOn(logger, "warn");
     try {
       mockSqlFormat.mockClear();
+      const catalog = bundledClientCatalog();
       const { rerender, queryByTestId, queryByText } = render(
         editorUnder({ databaseType: "postgres", value: "select 1" }),
+        { catalog },
       );
       expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
       expect(caught).toHaveLength(0);
@@ -3790,8 +3895,9 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
       // The refused render never commits, so no Format control holds a handler that could read the refused value.
       expect(queryByText("Format")).toBeNull();
       expect(mockSqlFormat).toHaveBeenCalledTimes(1);
-      const registeredTypes = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
-      expect(registeredTypes).toEqual(["postgres"]);
+      const registeredRows = mockRegisterSQLCompletionProvider.mock.calls.map((call) => call[2]);
+      expect(registeredRows).toEqual([sqlTextOf(servedEngine(catalog, "postgres"))]);
+      expect(registeredRows[0]).toBe(sqlTextOf(servedEngine(catalog, "postgres")));
       const warnings = warn.mock.calls.map((call) => call[0]);
       expect(warnings).not.toContain("Statement formatting failed; the editor text is left as written");
     } finally {
@@ -3824,13 +3930,14 @@ describe("QueryEditor and a databaseType outside DatabaseType (FND-1)", () => {
   });
 
   test("a served engine renders the editor", () => {
-    const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }));
+    const catalog = bundledClientCatalog();
+    const { queryByTestId } = render(editorUnder({ databaseType: "postgres" }), { catalog });
     expect(caught).toHaveLength(0);
     expect(queryByTestId("mock-monaco-editor")).not.toBeNull();
     expect(mockRegisterSQLCompletionProvider).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.anything(),
-      "postgres",
+      sqlTextOf(servedEngine(catalog, "postgres")),
     );
   });
 

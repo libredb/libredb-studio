@@ -14,7 +14,6 @@ import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
 import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -77,7 +76,7 @@ export function plantedClientCatalog(
   );
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted client catalog",
     ),
   );
@@ -206,7 +205,7 @@ export function publishedClientCatalog(): ClientCatalog {
   const server = publishedServerCatalog();
   return JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "published client catalog",
     ),
   );

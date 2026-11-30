@@ -15,6 +15,7 @@
  * because `columnTypes` carries strings only.
  */
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
+import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { buildResultExport, type ResultExportSource } from "@/lib/export/result-export";
 
@@ -406,10 +407,16 @@ function typed(declared: string | undefined): Pick<ResultExportSource, "columnTy
 
 export function renderExportGolden(type: string | undefined): string {
   const dialect = type as BundledEngineId | undefined;
-  // The entry the legacy record's client facts hold by reference, so a child that mocks the generated module reads its
-  // sentinel entries here too, and no catalog is loaded to read it.
+  // The entries the legacy record's client facts and SQL text hold by reference, so a child that mocks the generated
+  // module reads its sentinel entries here too, and no catalog is loaded to read it.
   const engine =
-    dialect === undefined ? undefined : { id: dialect, client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] } };
+    dialect === undefined
+      ? undefined
+      : {
+          id: dialect,
+          client: { sqlWriting: BUNDLED_SQL_WRITING[dialect] },
+          sqlText: { declared: BUNDLED_SQL_TEXT[dialect] },
+        };
   const lines: string[] = [];
   const line = (call: string, build: () => string) => {
     let result: string;

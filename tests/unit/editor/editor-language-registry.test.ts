@@ -29,6 +29,7 @@ import { WEAVIATE_CONSOLE, WEAVIATE_ROUTES } from "@/lib/languages/weaviateapi/r
 import type { ProviderCapabilities } from "@/lib/db/types";
 import type { EditorLanguage as TabEditorLanguage } from "@/lib/editor/tab-language";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
+import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
 import { QDRANT_ROUTES, QDRANT_STAND_IN } from "../../helpers/console-stand-ins";
 
 /** True only where the two types are the same type, checked by the compiler in `bun run typecheck`. */
@@ -57,6 +58,7 @@ function recordingMonaco() {
 const EMPTY_CONTEXT: EditorCompletionContext = {
   schemaCache: { tableItems: [], columnMap: new Map(), allColumns: new Map() },
   schemaObjects: [],
+  sqlText: null,
 };
 
 describe("EDITOR_LANGUAGES", () => {
@@ -368,7 +370,11 @@ describe("registerEditorCompletions", () => {
   test("registers each completing language's source for that language alone", () => {
     for (const language of ["sql", "graph-cypher", "influxql", "s3", "firestore"] as const) {
       const { monaco, completions } = recordingMonaco();
-      const disposable = registerEditorCompletions(monaco, language, { ...EMPTY_CONTEXT, databaseType: "neo4j" });
+      const disposable = registerEditorCompletions(monaco, language, {
+        ...EMPTY_CONTEXT,
+        databaseType: "neo4j",
+        sqlText: NO_CONNECTION_SQL_GRAMMAR,
+      });
       expect(disposable, language).toBeDefined();
       expect(completions).toEqual([language]);
     }
@@ -386,6 +392,17 @@ describe("registerEditorCompletions", () => {
     const kafka = recordingMonaco();
     expect(registerEditorCompletions(kafka.monaco, "json", { ...EMPTY_CONTEXT, capabilities: KAFKA })).toBeUndefined();
     expect(kafka.completions).toEqual([]);
+  });
+
+  test("the SQL language registers no completion source for a context that hands it no SQL text row", () => {
+    const none = recordingMonaco();
+    expect(registerEditorCompletions(none.monaco, "sql", EMPTY_CONTEXT)).toBeUndefined();
+    expect(none.completions).toEqual([]);
+    const row = recordingMonaco();
+    expect(
+      registerEditorCompletions(row.monaco, "sql", { ...EMPTY_CONTEXT, sqlText: NO_CONNECTION_SQL_GRAMMAR }),
+    ).toBeDefined();
+    expect(row.completions).toEqual(["sql"]);
   });
 
   test("registers nothing for a language without a source, nor for an id that is no key", () => {

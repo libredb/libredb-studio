@@ -396,6 +396,8 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "facets.monitoring",
       "sqlText.readsSqlText",
       "sqlText.grammar",
+      "sqlText.updateTarget",
+      "sqlText.completion",
       "sqlText.redaction",
     ],
     reason:
@@ -475,9 +477,10 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       ...STATEMENT_LANGUAGE_MEMBERS,
       ...SQL_GENERATOR_MEMBERS,
       ...SQL_WRITING_MEMBERS,
+      ...SQL_TEXT_MEMBERS,
     ],
     reason:
-      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes, its statement language data and, for its client facts, its SQL generator forms and SQL writing, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and its record's SQL writing row it reads from Studio's composed tables, never from a projection, and the server's agent registries compose its language data only where its grants grant that language",
+      "composes the legacy adapter's record of each of Studio's own engines from the generated catalog, connection tables and flags, its declared TLS modes, its statement language data, its declared SQL text and, for its client facts, its SQL generator forms and SQL writing, the members the server catalog's composer projects or holds of a package's declaration; its field rules, grants, grammar and its record's SQL writing row it reads from Studio's composed tables, never from a projection, the server's agent registries compose its language data only where its grants grant that language, and its SQL text is declared data the record hands on, which the gate never counts as a claim: it counts the record's grants",
   },
   {
     path: "src/lib/provider-host/sql-writing-names.ts",
@@ -890,7 +893,7 @@ describe("engine declaration readers", () => {
     ]);
   });
 
-  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id", () => {
+  test("the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id", () => {
     const gateClaims = (member: string) =>
       CONFIRMATION_GATE_CLAIMS.filter((claim) => overlaps(member, claim)).map(
         (claim) => `${member} is authored, and it holds the claim ${claim}, ${AUTHORED_CLAIM_RULE}`,
@@ -902,9 +905,11 @@ describe("engine declaration readers", () => {
     ]);
     expect(authoredClaims(AUTHORED_MEMBERS, CONFIRMATION_GATE_CLAIMS)).toHaveLength(2);
     // The only readers of them: the projection, its generated module and the SQL grammar that composes each row, the
-    // server catalog's composition, which hands an admitted package's grammar to the gate, which counts only the claims
-    // the engine's record grants (statementAsks in src/lib/sql/dangerous-query.ts), and hands its SQL text
-    // request to the grant reader, which grants each claim against the engine's register row.
+    // two composers of the server's engine records, the server catalog's composition, which hands an admitted
+    // package's grammar to the gate, which counts only the claims the engine's record grants (statementAsks in
+    // src/lib/sql/dangerous-query.ts), and hands its SQL text request to the grant reader, which grants each claim
+    // against the engine's register row, and the legacy records, each of which states its declared SQL text as data
+    // the record hands on, never as a grant.
     const readers = [
       ...new Set(claimReaders(DECLARATION_READERS, CONFIRMATION_GATE_CLAIMS).map((problem) => problem.split(" ")[0])),
     ];
@@ -914,6 +919,7 @@ describe("engine declaration readers", () => {
       "src/lib/db/engine-catalog/sql-text.generated.ts",
       "src/lib/db/server-catalog-compose.ts",
       "src/lib/db/sql-grammar/index.ts",
+      "src/lib/provider-host/legacy-adapter/records.ts",
     ]);
     // The gate counts each as its engine's grant: the server's gate reads it from the engine's record and the browser's
     // from the engine's catalog entry, which the record's grants compose. A legacy engine's grants are read by id

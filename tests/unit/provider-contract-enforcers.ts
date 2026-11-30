@@ -804,7 +804,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a listed reader reads a claim only where CLAIM_READERS lists it, so a declared claim reaches a gate only as Studio's grant of it",
         "the scan finds each way a module could read a declaration or a projection, and passes over a backticked path in a comment",
         "every claim record Studio keeps in core is written by hand, so no projection of the declarations can feed one",
-        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
+        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
       ],
       "tests/unit/mcp/served-engines.test.ts": [
         "an engine agent mode does not execute on is not served, whatever its rows say",
@@ -1784,7 +1784,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "S-3": {
     tests: {
       "packages/provider-sdk/tests/manifest/validate.test.ts": [
-        "a SQL text segment with every grammar fact stated, a command redaction and both completion readers is admitted",
+        "a SQL text segment with every grammar fact stated, a command redaction and update target words is admitted",
         "an engine declaration may state sqlText, sqlWriting and migrationDdl as null",
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
@@ -1886,7 +1886,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/db/destructive-commands.test.ts": ["an engine with no granted language is read by Studio's default"],
       "tests/unit/sql/dangerous-query.test.ts": [
-        "a package engine's reading in the browser holds no grammar, and asks about every statement its server reading asks about",
+        "the browser's gate reads a package engine's statements under its served grammar, and asks about every statement where none is served",
       ],
       "tests/unit/db/grant-register-legacy-rows.test.ts": [
         "each legacy row's confirmation claims are the ones its engine's shipped rows make: text-not-SQL exactly where its declaration states readsSqlText false, its declaration's exempt forms, and decides-alone exactly where its statement vocabulary row decides alone, each with a one-sentence review note",
@@ -1895,7 +1895,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256",
       ],
       "tests/unit/db/engine-declaration-readers.test.ts": [
-        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
+        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
       ],
       "tests/unit/lib/api/run-confirmation.test.ts": [
         "a package engine no register row reviews asks about every statement, a read included, and a production connection asks its name",
@@ -1922,6 +1922,12 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "sqlText.updateTarget is the row's, each word set in its order",
         "sqlText.completion names a segment formatter and a quoted qualifier reader exactly where the row has one",
         "every function a grammar row or a statement redaction holds is named by its engine's declaration",
+      ],
+      "tests/unit/lib/provider-host/admission.test.ts": [
+        "a package naming a completion reader is refused as value-not-allowed at that slot",
+      ],
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "a package engine that names a completion reader is refused at either slot as value-not-allowed by its pointer",
       ],
     },
     schema: ["/$defs/updateTargetWords", "/$defs/completionReaders"],
@@ -3718,9 +3724,13 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "under governance a package engine's transaction is rolled back through its own session when its owner's credential changed",
         "disconnect removes every cache entry of a package engine's record, and no other record's",
         "under governance a second user's cancel opens that user's own session and cancels nothing of the first's, and a disconnect closes the caller's sessions only",
-        "the profile route and the statement analysis refuse a package engine by the record's offer, by name",
+        "the profile route refuses a package engine by the record's offer, and the statement analysis an engine that states no SQL text, by name",
         "provider-meta answers a package engine from its record",
         "provider-meta refuses a package engine's connection that core's open check refuses, by name, before anything is answered",
+      ],
+      "tests/api/db/statement-analyze-package-engine.test.ts": [
+        "the statement analysis answers a package engine from its record: the statement at the cursor under its declared grammar, the gate's verdict under its grants, and nothing opened",
+        "the statement analysis refuses a package engine's connection that core's open check refuses, by name, before anything is analysed",
       ],
       "tests/api/db/monitoring-package-engine.test.ts": [
         "monitoring, health, pool statistics, maintenance and its preview answer a package engine through its package, each refused by the session's offer where it offers none",
@@ -4282,6 +4292,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-116": {
     tests: {
       "tests/unit/lib/catalog/served-client-catalog.test.ts": [
+        "a package engine's declared grammar facts are served only where its record reviews them",
         "a package manifest's grants reach no client: its served entry carries only Studio's client grants",
         "a package engine's declared presentation is served as declared, and an engine that declares none is served null",
       ],
@@ -4291,11 +4302,17 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       "tests/unit/db/sql-writing/from-entry.test.ts": [
         "every bundled engine's SQL writing from its entry is its row of Studio's SQL writing",
       ],
+      "tests/unit/db/sql-grammar/from-entry.test.ts": [
+        "every bundled engine's SQL text from its entry is its row of Studio's grammar table",
+      ],
+      "tests/components/QueryEditor.test.tsx": [
+        "a package SQL engine's tab reads its declared grammar: completion, Format and the statement at the cursor",
+      ],
       "tests/api/engines.test.ts": [
         "the engine catalog answers 401 without a session",
         "it lists every served engine and every unavailable id with its codes and no package name",
         "a matching If-None-Match answers 304",
-        "the body holds no register row, claim request, grammar, or agent, MCP or request-form text but the agent rail's posture words",
+        "the body holds no register row, claim request, redaction, grammar no register row reviews, or agent, MCP or request-form text but the agent rail's posture words",
         "a served engine's entry carries its agent rail texts composed by the server",
         "each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part",
       ],
@@ -4339,6 +4356,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
       "tests/unit/lib/db/server-catalog.test.ts": [
         "a package record holds its declaration's presentation frozen, and a legacy record none",
+        "a record states its declaration's SQL text without the redaction: a package's from its manifest, a legacy engine's from its generated entry, and none where the declaration states none",
       ],
     },
   },

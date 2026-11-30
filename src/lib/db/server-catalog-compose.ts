@@ -603,6 +603,17 @@ export function composeServerCatalog(
         // compiled once here; the gate counts only the exempt forms its record grants (docs/providers/CONTRACT.md,
         // clause S-8). An engine that states no SQL text has none (clause S-3).
         statementGrammar: engine.sqlText === null ? null : grammarFromFacts(engine.sqlText.grammar),
+        // The declared SQL text but its redaction, a claim, each member by reference: what the client catalog serves
+        // the browser where the grants above say a register row reviewed its grammar (clause C-116).
+        sqlText:
+          engine.sqlText === null
+            ? null
+            : Object.freeze({
+                readsSqlText: engine.sqlText.readsSqlText,
+                grammar: engine.sqlText.grammar,
+                updateTarget: engine.sqlText.updateTarget,
+                completion: engine.sqlText.completion,
+              }),
         // The SQL writing its declaration names in Studio's shared functions, composed once here (clause S-16);
         // admission refuses any other name, so one reaching this composer is a host defect, thrown by name.
         sqlWriting: engine.sqlWriting === null ? null : composeSharedSqlWriting(engine.id, engine.sqlWriting),

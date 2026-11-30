@@ -51,7 +51,7 @@ import { offersSqlExport } from "@/lib/db/types";
 import { type ClientCatalog, servedEngine } from "@/lib/catalog/client-catalog";
 import { useEngineCatalog } from "@/hooks/use-client-catalog";
 import { NO_CONNECTION_SQL_GRAMMAR } from "@/lib/db/sql-grammar/no-connection";
-import { heldSqlText } from "@/lib/sql/held-grammar";
+import { sqlTextOf } from "@/lib/db/sql-grammar";
 
 /**
  * Every form a result can leave this panel in, in the order the menu offers them.
@@ -141,8 +141,8 @@ const GraphView = React.lazy(
 
 /**
  * The grammar the grid reads its result's statement under: the no-connection grammar with no connection open, and
- * otherwise Studio's grammar row for the connection's served engine, none for a provider package's engine, whose grid
- * then claims no row order (`ResultsGridView`).
+ * otherwise the grammar of the row the connection's served engine's catalog entry composes (`sqlTextOf`), none where
+ * the entry serves no SQL text, whose grid then claims no row order (`ResultsGridView`).
  *
  * @throws `servedEngine`'s refusal, for a connection whose type the catalog does not serve.
  */
@@ -151,7 +151,7 @@ function resultGrammarOf(
   connection: DatabaseConnection | null,
 ): ResultsGridViewProps["resultGrammar"] {
   if (connection === null) return NO_CONNECTION_SQL_GRAMMAR.grammar;
-  return heldSqlText(servedEngine(catalog, connection.type).id)?.grammar ?? null;
+  return sqlTextOf(servedEngine(catalog, connection.type))?.grammar ?? null;
 }
 
 // The saved-chart dashboard. Its module is split at the import above, along with the

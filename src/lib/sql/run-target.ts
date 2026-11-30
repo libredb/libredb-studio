@@ -21,11 +21,15 @@ export interface RunTargetRange {
   end: number;
 }
 
-/** What the rule reads besides the text: the editor language, the engine's declared terminator and its grammar. */
+/**
+ * What the rule reads besides the text: the editor language, the engine's declared terminator and its grammar, null
+ * where the engine's catalog entry serves none: then no statement is read, a selection is sent as written and no
+ * statement is found at the cursor, so the whole text is sent.
+ */
 export interface RunTargetRule {
   editorLanguage: EditorLanguage;
   statementTerminator: ProviderCapabilities["statementTerminator"];
-  grammar: SqlGrammar;
+  grammar: SqlGrammar | null;
 }
 
 export interface RunTargetInput extends RunTargetRule {
@@ -62,7 +66,7 @@ export function selectionTarget(selected: string, rule: RunTargetRule): string |
   // statement through the splitter, which drops it (#1414). So a selection that is ONE statement
   // is read the same way there; a multi-statement one, and every other engine, is still sent
   // exactly as selected.
-  if (rule.editorLanguage === "sql" && rule.statementTerminator === "none") {
+  if (rule.editorLanguage === "sql" && rule.statementTerminator === "none" && rule.grammar !== null) {
     const statements = splitCursorTargets(selected, rule.grammar);
     if (statements.length === 1 && statements[0]) return statements[0].sql;
   }
@@ -70,7 +74,7 @@ export function selectionTarget(selected: string, rule: RunTargetRule): string |
 }
 
 /**
- * The cursor's statement under the `sql` editor language, or null (another language, or no statement).
+ * The cursor's statement under the `sql` editor language, or null (another language, no grammar, or no statement).
  *
  * Read through the shared splitter, under the connection's grammar. This used to be `lastIndexOf(";")` over the raw
  * text: no spans, no dialect, not even a string-literal check, which made it the THIRD reader of "where does a
@@ -89,7 +93,7 @@ export function cursorTarget(
   cursor: number,
   rule: Pick<RunTargetRule, "editorLanguage" | "grammar">,
 ): SplitStatement | null {
-  if (rule.editorLanguage !== "sql") return null;
+  if (rule.editorLanguage !== "sql" || rule.grammar === null) return null;
   const targets = splitCursorTargets(text, rule.grammar);
   // The statement the cursor is inside or immediately after, which is what "run this one" means
   // with the cursor resting at a statement's end. Whitespace between two statements belongs to
@@ -138,9 +142,11 @@ export function runTarget(input: RunTargetInput): RunTarget {
  * text in another editor language is never read for comments: a Redis `# note` is its own command line, and the
  * engine's parser answers it.
  *
+ * Its callers read a grammar, so the input holds one.
+ *
  * Throws `runTarget`'s `RunTargetRangeError` on offsets it cannot honour.
  */
-export function runnableTarget(input: RunTargetInput): RunTarget {
+export function runnableTarget(input: RunTargetInput & { readonly grammar: SqlGrammar }): RunTarget {
   const target = runTarget(input);
   if (input.editorLanguage === "sql" && countCodeStatements(target.statement, input.grammar) === 0) {
     return { statement: "" };

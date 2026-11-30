@@ -34,16 +34,17 @@ import {
   endServerCatalogBootUnfinished,
   forgetServerCatalog,
   installServerCatalog,
+  type EngineRecord,
   servedEngines,
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { manifestGrantRows } from "@/lib/provider-host/manifest-grants";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import {
   admittedFor,
   admittedManifest,
+  type EditableEngine,
   packageRow,
   plantedPresentation,
   presenting,
@@ -108,12 +109,27 @@ describe("served client catalog", () => {
       rails.set(record.id, rail);
       return record.id === first ? null : rail;
     };
-    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, gateHoldsGrammar, railOf);
+    const catalog = clientCatalogOf(crafted.engines, crafted.unavailable, railOf);
     expect(catalog.engines.map(({ id }) => id)).toEqual([...crafted.engines.keys()]);
     for (const engine of catalog.engines) {
       const record = crafted.engines.get(engine.id);
       if (record === undefined) throw new Error(`no record of ${engine.id}`);
-      expect(Object.keys(engine).sort()).toEqual(["agentRail", "client", "grants", "id", "presentation", "relatives"]);
+      expect(Object.keys(engine).sort()).toEqual([
+        "agentRail",
+        "client",
+        "grants",
+        "id",
+        "presentation",
+        "relatives",
+        "sqlText",
+      ]);
+      // The SQL text the record states, by reference, served only where the record's grant says a row reviewed it.
+      if (record.grants.reviewedGrammar && record.sqlText !== null) {
+        expect(engine.sqlText?.declared).toBe(record.sqlText);
+        expect(engine.sqlText?.explainReading).toBe(record.explainReading);
+      } else {
+        expect([engine.id, engine.sqlText]).toEqual([engine.id, null]);
+      }
       const rail = engine.id === first ? null : rails.get(engine.id);
       expect(rail).not.toBeUndefined();
       expect(engine.agentRail).toBe(rail as ClientAgentRail | null);
@@ -222,46 +238,80 @@ describe("served client catalog", () => {
     expect([order.name, unfinished.name]).toEqual(["ClientCatalogOrderError", "ClientCatalogBootUnfinishedError"]);
   });
 
-  test("an engine whose grammar the browser's gate holds none for is served no exempt form, whatever its record grants", () => {
+  test("a package engine's declared grammar facts are served only where its record reviews them", () => {
     const form = Object.freeze(["ALTER", "SESSION", "SET"]);
-    const manifest = admittedManifest("acmecatforms", (engine) => {
+    const withForm = (engine: EditableEngine) => {
       const grammar = (engine.sqlText as Record<string, Record<string, unknown>>).grammar as Record<string, unknown>;
       grammar.confirmExemptForms = [[...form]];
+    };
+    const reviewedManifest = admittedManifest("acmecatforms", withForm);
+    const unreviewedManifest = admittedManifest("acmecatformsnorow", withForm);
+    const silentManifest = admittedManifest("acmecatnosqltext", (engine) => {
+      const members = engine as Record<string, unknown>;
+      members.sqlText = null;
+      members.sqlWriting = null;
+      members.migrationDdl = null;
     });
-    const sqlText = manifest.engines[0]?.sqlText;
+    const sqlText = reviewedManifest.engines[0]?.sqlText;
     if (sqlText === null || sqlText === undefined) throw new Error("the fixture manifest states no SQL text");
-    const pkg = admittedFor("acme-cat-forms", manifest);
+    const reviewed = admittedFor("acme-cat-forms", reviewedManifest);
+    const unreviewed = admittedFor("acme-cat-forms-norow", unreviewedManifest);
+    const silent = admittedFor("acme-cat-nosqltext", silentManifest);
     const register = parseGrantRegister(
       [
-        packageRow(pkg, "acmecatforms", {
+        packageRow(reviewed, "acmecatforms", {
           grammarSha256: grammarSha256(sqlText.grammar),
           confirmExemptForms: Object.freeze([form]),
         }),
       ],
       LEGACY_ENGINE_IDS,
     );
-    installServerCatalog(composeServerCatalog([pkg], [], register));
-    // Vacuity: the record holds the reviewed grammar and grants the form, and Studio's grammar table holds none for it.
-    const record = servedEngines().get("acmecatforms");
-    expect([record?.grants.reviewedGrammar, record?.grants.confirmExemptForms]).toEqual([true, [form]]);
-    expect(gateHoldsGrammar("acmecatforms")).toBe(false);
+    installServerCatalog(composeServerCatalog([reviewed, unreviewed, silent], [], register));
     const { catalog } = servedClientCatalog();
-    const entry = catalog.engines.find(({ id }) => id === "acmecatforms");
-    // The grammar review stands as granted; the forms, which no browser module reads for it, are not served.
-    expect([entry?.grants.reviewedGrammar, entry?.grants.confirmExemptForms]).toEqual([true, []]);
-    // Every bundled engine is served its record's grant, and at least one grants a form.
-    const bundled = catalog.engines.filter(({ id }) => LEGACY_ENGINES.has(id));
-    expect(bundled.length).toBe(LEGACY_ENGINES.size);
-    for (const { id, grants } of bundled) {
-      const legacy = LEGACY_ENGINES.get(id);
-      if (legacy === undefined) throw new Error(`the legacy adapter serves no ${id}`);
-      expect<unknown[]>([id, gateHoldsGrammar(id), grants.confirmExemptForms]).toEqual([
+    const entryOf = (id: string) => {
+      const entry = catalog.engines.find((engine) => engine.id === id);
+      if (entry === undefined) throw new Error(`the client catalog serves no ${id}`);
+      return entry;
+    };
+    const recordOf = (id: string) => {
+      const record = servedEngines().get(id);
+      if (record === undefined) throw new Error(`the server catalog serves no ${id}`);
+      return record;
+    };
+
+    // Every bundled engine: its record's SQL text, read under its declared explain value.
+    for (const id of LEGACY_ENGINES.keys()) {
+      const entry = entryOf(id);
+      expect([id, entry.sqlText?.declared === recordOf(id).sqlText, entry.sqlText?.explainReading]).toEqual([
         id,
         true,
-        legacy.grants.confirmExemptForms,
+        "declared",
       ]);
+      expect([id, entry.grants.confirmExemptForms]).toEqual([id, recordOf(id).grants.confirmExemptForms]);
     }
-    expect(bundled.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
+    expect(catalog.engines.some(({ grants }) => grants.confirmExemptForms.length > 0)).toBe(true);
+
+    // Reviewed: served with both explain values, its exempt forms as granted, exactly these members.
+    const served = entryOf("acmecatforms");
+    expect(Object.keys(served.sqlText ?? {}).sort()).toEqual(["declared", "explainReading"]);
+    expect(Object.keys(served.sqlText?.declared ?? {}).sort()).toEqual([
+      "completion",
+      "grammar",
+      "readsSqlText",
+      "updateTarget",
+    ]);
+    expect(served.sqlText?.declared).toBe(recordOf("acmecatforms").sqlText as NonNullable<EngineRecord["sqlText"]>);
+    expect(served.sqlText?.declared.grammar).toBe(sqlText.grammar);
+    expect(served.sqlText?.explainReading).toBe("either");
+    expect([served.grants.reviewedGrammar, served.grants.confirmExemptForms]).toEqual([true, [form]]);
+
+    // No row: the record states the SQL text, and the browser is served none of it and no exempt form.
+    const norow = entryOf("acmecatformsnorow");
+    expect(recordOf("acmecatformsnorow").sqlText).not.toBeNull();
+    expect([norow.sqlText, norow.grants.reviewedGrammar, norow.grants.confirmExemptForms]).toEqual([null, false, []]);
+
+    // No SQL text stated: none on the record and none served.
+    expect([recordOf("acmecatnosqltext").sqlText, entryOf("acmecatnosqltext").sqlText]).toEqual([null, null]);
   });
 
   test("a package manifest's grants reach no client: its served entry carries only Studio's client grants", () => {

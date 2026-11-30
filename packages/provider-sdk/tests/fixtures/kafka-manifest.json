@@ -206,8 +206,8 @@
           "extraSetOperators": []
         },
         "completion": {
-          "formatSegment": "formatSegment",
-          "readQuotedQualifier": "readQuotedQualifier"
+          "formatSegment": null,
+          "readQuotedQualifier": null
         }
       },
       "sqlWriting": {

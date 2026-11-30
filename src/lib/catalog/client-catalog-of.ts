@@ -4,26 +4,25 @@
  * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
  * library composes the catalog it serves with it from the legacy records its bundle carries when the bundle loads
  * (src/workspace/library-catalog.ts) and from its packages' records at build time (scripts/library-providers.ts). Each
- * caller hands it the browser's confirmation gate's held-grammar test (`gateHoldsGrammar` in
- * src/lib/sql/dangerous-query.ts), which would load the grammar table here, and the composer of an engine's agent rail
- * words over the caller's registry of client facets (`agentRailOf` in src/lib/agent/posture.ts), which would load the
- * language facets here.
+ * caller hands it the composer of an engine's agent rail words over the caller's registry of client facets
+ * (`agentRailOf` in src/lib/agent/posture.ts), which would load the language facets here.
  */
 import type {
   ClientAgentRail,
   ClientCatalog,
   ClientEngine,
   ClientEngineGrants,
+  ClientSqlText,
   UnavailableEngine,
 } from "@/lib/catalog/client-catalog";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
- * The grants of `record` the browser reads, member by member. The granted exempt forms are served only where the
- * browser's confirmation gate reads them, an engine for which `gateHoldsGrammar` holds; every other engine is served
- * none, since no browser module reads them for it.
+ * The grants of `record` the browser reads, member by member, as the record grants them. The exempt forms are granted
+ * only for a grammar a register row reviewed, so an engine whose grammar no row reviewed is granted, and served, none
+ * (`grantSqlText` in src/lib/db/claim-grants.ts).
  */
-function clientGrantsOf(record: EngineRecord, gateHoldsGrammar: (id: string) => boolean): ClientEngineGrants {
+function clientGrantsOf(record: EngineRecord): ClientEngineGrants {
   const { grants } = record;
   return Object.freeze({
     writeReach: grants.writeReach,
@@ -35,23 +34,31 @@ function clientGrantsOf(record: EngineRecord, gateHoldsGrammar: (id: string) => 
     decidesAlone: grants.decidesAlone,
     readsSqlText: grants.readsSqlText,
     reviewedGrammar: grants.reviewedGrammar,
-    confirmExemptForms: gateHoldsGrammar(record.id) ? grants.confirmExemptForms : Object.freeze([]),
+    confirmExemptForms: grants.confirmExemptForms,
   });
 }
 
 /**
+ * The SQL text of `record` the browser reads: its declared SQL text, by reference, and the explain reading the gate
+ * reads its grammar's explain claim with, where the record's grant says a register row reviewed the grammar it
+ * declares (docs/providers/CONTRACT.md, clause C-116); null where no row reviewed it or the record states none, so the
+ * browser never reads a statement under a grammar no row reviewed.
+ */
+function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
+  if (!record.grants.reviewedGrammar || record.sqlText === null) return null;
+  return Object.freeze({ declared: record.sqlText, explainReading: record.explainReading });
+}
+
+/**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
- * and its grants the browser reads, its agent rail words, and its declared relatives and presentation by reference,
- * then each unavailable id with its codes.
- * `gateHoldsGrammar` is the browser's confirmation gate's test of whether Studio's grammar table holds a grammar for an
- * id (`gateHoldsGrammar` in src/lib/sql/dangerous-query.ts), which every caller passes, so the served exempt forms
- * follow the gate's reading. `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of
- * src/lib/agent/posture.ts over its registry of client facets. Pure.
+ * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, and
+ * its declared relatives and presentation by reference, then each unavailable id with its codes.
+ * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
+ * registry of client facets. Pure.
  */
 export function clientCatalogOf(
   engines: ReadonlyMap<string, EngineRecord>,
   unavailable: ReadonlyMap<string, readonly string[]>,
-  gateHoldsGrammar: (id: string) => boolean,
   agentRailOf: (record: EngineRecord) => ClientAgentRail | null,
 ): ClientCatalog {
   return Object.freeze({
@@ -61,7 +68,8 @@ export function clientCatalogOf(
           Object.freeze({
             id: record.id as string,
             client: record.client,
-            grants: clientGrantsOf(record, gateHoldsGrammar),
+            grants: clientGrantsOf(record),
+            sqlText: clientSqlTextOf(record),
             agentRail: agentRailOf(record),
             relatives: record.relatives,
             presentation: record.presentation,

@@ -3,7 +3,9 @@ import { mockToastSuccess, mockToastError } from "../helpers/mock-sonner";
 import "../helpers/mock-navigation";
 
 import { describe, test, expect, beforeEach, afterEach, mock } from "bun:test";
-import { renderHook, act } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { renderHookWithEngineCatalog as renderHook } from "../helpers/engine-catalog";
+import { plantedSqlEngine } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 
 import { useInlineEditing } from "@/hooks/use-inline-editing";
@@ -657,6 +659,37 @@ describe("useInlineEditing", () => {
     });
 
     expect(mockExecuteQuery).not.toHaveBeenCalled();
+    expect(result.current.pendingChanges).toHaveLength(1);
+  });
+
+  test("an engine whose entry serves no grammar is refused the apply by name", async () => {
+    const { catalog, engine } = plantedSqlEngine({ reviewed: false });
+    expect(engine.sqlText).toBeNull();
+    const fetched = mock(() => Promise.reject(new Error("nothing is fetched")));
+    globalThis.fetch = fetched as unknown as typeof fetch;
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab(),
+          executeQuery: mockExecuteQuery as (sql: string) => void,
+        }),
+      { catalog },
+    );
+
+    act(() => {
+      result.current.handleCellChange(makeChange());
+    });
+    await act(async () => {
+      await result.current.handleApplyChanges();
+    });
+
+    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
+      description:
+        "Studio reads this engine's statements with no grammar, so it cannot tell which table this result was read from. Edit the SQL manually.",
+    });
+    expect(mockExecuteQuery).not.toHaveBeenCalled();
+    expect(fetched).not.toHaveBeenCalled();
     expect(result.current.pendingChanges).toHaveLength(1);
   });
 
