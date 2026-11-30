@@ -16,16 +16,20 @@ export interface SignatureUri {
 /**
  * The URIs the signature cycles through, built from the showcase entries the page's server component composed from
  * the served records (`loginShowcaseOf` in src/lib/catalog/login-showcase.ts): each entry whose connection string
- * shows a scheme, with its connection form's default port. Nothing here is typed by hand, so an engine that gains a
- * scheme joins the rotation and one whose default port moves follows it.
+ * shows a scheme and whose connection form states a default port, with that port. Nothing here is typed by hand, so an
+ * engine that gains a scheme joins the rotation and one whose default port moves follows it.
+ *
+ * An engine that states a scheme but no default port is left out: the line reads as a real connection string, and
+ * without a port the engine states there is no address to show, so it is neither drawn with an empty port nor given
+ * one the engine does not state.
  *
  * Order follows the showcase rather than any table, so the rotation opens on the engine the showcase leads with.
  */
 export function signatureUris(showcase: readonly ShowcaseEntry[]): readonly SignatureUri[] {
   return showcase.flatMap((entry) =>
-    entry.scheme === null
+    entry.scheme === null || entry.port === null
       ? []
-      : [{ type: entry.id, scheme: `${entry.scheme}://`, rest: `user@db.internal:${entry.port ?? ""}/app` }],
+      : [{ type: entry.id, scheme: `${entry.scheme}://`, rest: `user@db.internal:${entry.port}/app` }],
   );
 }
 
@@ -43,6 +47,9 @@ export function signatureUris(showcase: readonly ShowcaseEntry[]): readonly Sign
  * assistive technology by the visually hidden list below it, which names every scheme at
  * once. Under `prefers-reduced-motion: reduce` the cycle never starts and the first URI
  * stands, so the page has no motion at all rather than a faster or subtler motion.
+ *
+ * A showcase with no engine in the rotation (`signatureUris` is empty) renders nothing and starts no cycle: there is
+ * no connection string to state, so the hero shows no signature line rather than an empty or invented one.
  */
 export function ConnectionSignature({ showcase }: { readonly showcase: readonly ShowcaseEntry[] }) {
   const [index, setIndex] = useState(0);
@@ -51,6 +58,7 @@ export function ConnectionSignature({ showcase }: { readonly showcase: readonly 
   useEffect(() => {
     // Read the preference in an effect, not during render: the server has no matchMedia,
     // and branching on it during render would hydrate a different tree than it sent.
+    if (uris.length === 0) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const timer = setInterval(() => {
@@ -59,6 +67,7 @@ export function ConnectionSignature({ showcase }: { readonly showcase: readonly 
     return () => clearInterval(timer);
   }, [uris.length]);
 
+  if (uris.length === 0) return null;
   const current = uris[index];
 
   return (

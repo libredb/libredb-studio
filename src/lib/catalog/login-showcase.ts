@@ -7,8 +7,10 @@
  * It is deliberately not the connection picker's order (`inPickerOrder` in ./engine-order), which lists a catalog's
  * engines by location and display name and names no engine; the two answer different questions. An id keeps its place
  * across its engine's move into a provider package, since the file names ids, not Studio's code. A served engine the
- * file does not list, an operator's package, follows the listed ones in the picker's order, and a listed id the server
- * does not serve (a channel that disables it) is not drawn.
+ * file does not list, an operator's package, follows the listed ones in the picker's order, and a listed id the
+ * installed catalog serves no engine of (a refused provider package's engine, or one this build does not bundle) is not
+ * drawn. The enabled-provider allowlist (src/lib/db/enabled-providers.ts) removes no record from the served catalog, so
+ * an engine it leaves out is still drawn here.
  *
  * Each entry carries what the page draws of the engine, read from its record on the server: its declared display name,
  * whether it is embedded, the icon and colour its presentation declares (null where it declares none and for a legacy

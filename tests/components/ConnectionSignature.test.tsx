@@ -105,6 +105,32 @@ describe("ConnectionSignature", () => {
     });
   });
 
+  test("leaves out an engine that states a scheme but no default port", () => {
+    // The line reads as a real connection string, so an engine that states no default port has no address to show:
+    // it is left out of the rotation rather than drawn with an empty port.
+    const portless = { ...SHOWCASE[0], id: "acmenoport", scheme: "acmenoport", port: null };
+    const ported = { ...SHOWCASE[0], id: "acmeport", scheme: "acmeport", port: 7002 };
+    expect(signatureUris([portless, ported])).toEqual([
+      { type: "acmeport", scheme: "acmeport://", rest: "user@db.internal:7002/app" },
+    ]);
+  });
+
+  test("renders no signature line and starts no cycle for a showcase with no engine that states a scheme", () => {
+    const schemeless = SHOWCASE.map((entry) => ({ ...entry, scheme: null }));
+    expect(signatureUris(schemeless)).toEqual([]);
+    const cycle = captureIntervals();
+    try {
+      stubReducedMotion(false);
+      const { container, queryByTestId } = render(<ConnectionSignature showcase={schemeless} />);
+      expect(queryByTestId("connection-signature")).toBeNull();
+      expect(container.querySelector("ul.sr-only")).toBeNull();
+      expect(container.innerHTML).toBe("");
+      expect(cycle.scheduled).toHaveLength(0);
+    } finally {
+      cycle.restore();
+    }
+  });
+
   test("shows only schemes parseConnectionString accepts, one per engine that has one", () => {
     // The line is the evidence behind the engine count on the login hero, so it may only
     // show URIs the product honours. SQLite is a file, LibreDB is embedded and Druid is

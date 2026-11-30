@@ -5096,7 +5096,7 @@
       "additionalProperties": false
     },
     "iconEllipseShape": {
-      "description": "A ellipse.",
+      "description": "An ellipse.",
       "type": "object",
       "properties": {
         "ellipse": {
@@ -5107,7 +5107,7 @@
       "additionalProperties": false
     },
     "iconRectShape": {
-      "description": "A rect.",
+      "description": "A rectangle.",
       "type": "object",
       "properties": {
         "rect": {
