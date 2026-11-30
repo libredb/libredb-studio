@@ -1519,6 +1519,23 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
     },
     schema: ["/$defs/engineDeclaration/properties/presentation", "/$defs/presentation"],
   },
+  "M-93": {
+    tests: {
+      "packages/provider-sdk/tests/manifest/validate.test.ts": [
+        "an engine's cautions are optional, and each slot is a declared count value",
+      ],
+      "tests/unit/lib/provider-host/admission.test.ts": [
+        "admission refuses a caution whose slot names no declared value as PROVIDER_SCHEMA_INVALID at its pointer",
+      ],
+      "packages/provider-sdk/tests/calls/cautions.test.ts": [
+        "a named caution is the declared sentence with its counts written in, and the one-count sentence for exactly one",
+      ],
+      "packages/provider-sparkplug/tests/unit/cautions.test.ts": [
+        "a window that saw no message answers the quiet-plant caution with its seconds, in the legacy words",
+      ],
+    },
+    schema: ["/$defs/engineDeclaration/properties/cautions", "/$defs/caution", "/$defs/cautionValue"],
+  },
   "V-1": {
     tests: {
       "packages/provider-sdk/tests/values/tags.test.ts": [
@@ -3943,6 +3960,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "an open that fails answers Studio's sentence naming its code, not-sent, and a close that fails does not change the answer",
         "a host defect during a package engine's test is logged as Studio's, and the package's own error as the package's",
         "a refused health answer reads as a degraded test naming the package's defect, logged once",
+        "a package engine's caution passes core's scrub of the connection",
       ],
       "tests/unit/lib/api/package-errors.test.ts": [
         "a package's cancel failure is answered by its grant, and a refused cancel or end of scope answer as the package's defect on both grants",
@@ -4155,6 +4173,28 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
       ],
     },
     schema: ["/$defs/presentationIcon", "/$defs/iconShape"],
+  },
+  "C-120": {
+    tests: {
+      "tests/unit/lib/db/server-catalog.test.ts": [
+        "a package engine offers Test Connection's cautions exactly where its declaration states one",
+      ],
+      "tests/unit/lib/provider-host/core/contract-session.test.ts": [
+        "an open's cautions are read by own data property and checked against its declaration, and a refused list keeps the session",
+      ],
+      "packages/provider-sdk/tests/calls/cautions.test.ts": [
+        "an open answer's cautions name declared cautions with their declared values, and anything else is refused by rule",
+      ],
+      "packages/provider-sdk/tests/testing/serve.test.ts": [
+        "serve carries an open answer's cautions, and refuses the ones the host would refuse, closing the session",
+      ],
+      "tests/api/db/test-connection-package-engine.test.ts": [
+        "a package engine's declared caution named by its open is shown with its values, and an undeclared one answers Studio's did-not-finish caution",
+        "a package engine's cautions are read only from the session the test opened, never from a borrowed handle",
+        "a package engine that declares no caution is answered as before, whatever its open answers",
+      ],
+      "tests/api/db/test-connection.test.ts": ["connectWarnings() is never read on a borrowed provider"],
+    },
   },
   "C-116": {
     tests: {
