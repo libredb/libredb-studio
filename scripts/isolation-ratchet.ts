@@ -13,13 +13,13 @@
  * With no argument it prints every counter, gate and report-only, one per line, then each report id list as one JSON
  * array token, then the files of each legacy-or-package fork counter as one JSON object token, then two JSON object
  * tokens for review: `report contract.singleConsumerMembers.consumers`, each single-consumer member to the engine or
- * package stating it, and `report contract.secondConsumerPending.members`, each member a `SECOND_CONSUMER_PENDING` entry
- * excuses to the one stating it now.
+ * package stating it, and `report contract.secondConsumerPending.members`, each member a `SECOND_CONSUMER_PENDING`
+ * entry excuses to the one stating it now.
  * `--write` (as `bun run isolation:baseline`) writes the baseline, and refuses, writing nothing, when an exception, a
- * path exception, a pending second consumer or a non-engine package entry is stale, when a `packages/` directory is unclassified, when the parity ledger has a
- * refused row, or when any gate counter is worse than the committed baseline: the command never raises a gate
- * counter, except `parity.openGaps` by new open gaps the ledger's rule admits (below). It writes when no baseline
- * exists yet.
+ * path exception, a pending second consumer or a non-engine package entry is stale, when a `packages/` directory is
+ * unclassified, when the parity ledger has a refused row, or when any gate counter is worse than the committed
+ * baseline: the command never raises a gate counter, except `parity.openGaps` by new open gaps the ledger's rule
+ * admits (below). It writes when no baseline exists yet.
  * `--parity` prints the parity ledger's open gaps for the lead: `parity open gaps <n>`, then for each closing item, in
  * text order, `closing <item>: <count>` followed by its open rows in id order, `  <id> <kind>, opened by <pr>`; a
  * ledger with a refused row prints the refusals to the error stream instead and exits 1.
@@ -96,19 +96,21 @@
  * - Contract members: the manifest schema walked from its root through `$ref`, `properties`, `items`, `oneOf` and a
  *   schema-valued `additionalProperties`. A member is named by its instance path: property names joined by `.`, `[]`
  *   for an array's items and `{}` for a map's values, so `calls.console.execute.sessions`; a field name member is
- *   `engines[].connection.fields=<name>`. The members are each name of the string enum the walk reaches at
+ *   `engines[].connection.fields=<name>`. The members are each name of every string enum the walk reaches at
  *   `engines[].connection.fields[]`, its consumers the engines whose `connection.fields` hold it, and each optional
  *   member (a property some node leaves out of its `required`), its consumers the engines stating it for a member under
  *   `engines[].`, the packages stating it for any other. Stating is holding the member with a value other than null, so
  *   `"not-offered"`, `false` and `[]` state it. The walk refuses by name a recursive definition, a reference not of the
  *   form `#/$defs/<name>` or naming no member, a node holding an applicator keyword it does not read
- *   (`UNREAD_KEYWORDS`), and an `engines[].connection.fields[]` holding no string enum.
+ *   (`UNREAD_KEYWORDS`), a schema it never reaches `engines[]` or `engines[].connection.fields[]` in (a schema change
+ *   that moves either updates the walk in the same pull request), and a node at `engines[].connection.fields[]`, a
+ *   `oneOf` branch included, holding no string enum and no `$ref` or `oneOf` it follows to nodes that do.
  * - Pending second consumers: `SECOND_CONSUMER_PENDING`, a closed list of reviewed claims `{ member, engines, reason }`
  *   that a single-consumer member gains its second consumer when the named legacy engines move, their legacy code
  *   holding the same fact, named in `reason`. An entry excuses its member while it has one consumer. It is stale and
  *   fails, excusing nothing, when its member does not have exactly one consumer, when it names no engine, an id that is
- *   no shipped engine or an engine a provider package serves (each move re-reviews the claim), or when it repeats an
- *   earlier entry's member.
+ *   no shipped engine, an engine a provider package serves (each move re-reviews the claim) or the legacy engine that
+ *   is its member's one consumer (so no second consumer), or when it repeats an earlier entry's member.
  * - The parity ledger: `PARITY_LEDGER_FILE`, hand-edited, read as JSON whenever the tree holds it; a tree without it
  *   has no rows. It lists every surface an engine moved into a provider package lost against its legacy row. Its
  *   members are exactly `//` (the rule, a list of sentences), `surfaces` (each surface id with one sentence saying what
@@ -189,10 +191,11 @@
  * Report counters, printed and compared in no direction: the engine id count, generated core files, lines of the legacy
  * provider, agent language and languages files and of the declarations, and over test code (`tests/`, `e2e/`,
  * `vscode-extension/test/`) the files and lines naming an engine (no exceptions), plus the test code and fixture files
- * under `tests/` and `e2e/` with an engine id as a path segment. Over the grant register, which Studio's repository keeps for every engine, packaged ones included: the lines
- * naming an engine in its files (`grantRegister.linesNamingAnEngine`), with the ids they name printed as the report id
- * list `grantRegister.engineIdsNamed`, and its files' lines, UTF-8 bytes and review notes (`grantRegister.lines`,
- * `.bytes`, `.reviewNotes`), so a relocation of engine knowledge into the register shows by size.
+ * under `tests/` and `e2e/` with an engine id as a path segment. Over the grant register, which Studio's repository
+ * keeps for every engine, packaged ones included: the lines naming an engine in its files
+ * (`grantRegister.linesNamingAnEngine`), with the ids they name printed as the report id list
+ * `grantRegister.engineIdsNamed`, and its files' lines, UTF-8 bytes and review notes (`grantRegister.lines`, `.bytes`,
+ * `.reviewNotes`), so a relocation of engine knowledge into the register shows by size.
  * The language machinery report, `statementLanguages.machineryLines`, shows whether serving statement languages declared
  * as data grows a second home for engine knowledge: the lines of the engine-neutral modules that serve them
  * (`LANGUAGE_MACHINERY_MODULES`, none of them a statement language module) plus the lines of the SDK's statement
@@ -327,9 +330,10 @@ export interface Baseline {
 
 /**
  * One measurement of a tree. `stale` names each exception, path exception, pending second consumer or non-engine
- * package entry that is stale, and `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles` lists, sorted, the files each line
- * gate counted, so the one-gate rule is testable and a count can be traced to its files. `legacyForkFiles` maps, for
- * each fork counter, every file holding its pattern, in sorted order, to the lines counted in it.
+ * package entry that is stale, and `unclassified` each `packages/<directory>/` no counter counts. `lineGateFiles`
+ * lists, sorted, the files each line gate counted, so the one-gate rule is testable and a count can be traced to its
+ * files. `legacyForkFiles` maps, for each fork counter, every file holding its pattern, in sorted order, to the lines
+ * counted in it.
  */
 export interface Measurement {
   readonly baseline: Baseline;
@@ -1197,6 +1201,9 @@ const UNREAD_KEYWORDS = [
   "$dynamicRef",
 ] as const;
 
+/** The root of the engine members the walk counts: an engine of the manifest's `engines`. */
+const ENGINE_MEMBER_ROOT = "engines[]";
+
 /** Where the walk reads the connection field names, the string enum of an engine's `connection.fields` items. */
 const FIELD_NAME_PATH = "engines[].connection.fields[]";
 
@@ -1211,21 +1218,24 @@ function refuseWalk(problem: string): never {
 /** The manifest schema's contract members: each optional member's steps, by name, and the connection field names. */
 interface ContractMembers {
   readonly optional: ReadonlyMap<string, readonly MemberStep[]>;
-  /** The field names, or null when the walk does not reach `FIELD_NAME_PATH`. */
-  readonly fieldNames: readonly string[] | null;
+  readonly fieldNames: readonly string[];
 }
 
 /**
- * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf` and a
- * schema-valued `additionalProperties`: every property some node leaves out of its `required` is an optional member,
- * and the string enum the walk reaches at `FIELD_NAME_PATH` holds the field names. A recursive definition, a reference
- * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, and a `FIELD_NAME_PATH` holding
- * no string enum are refused by name, so a schema the walk cannot read never counts as fewer members.
+ * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`
+ * and a schema-valued `additionalProperties`: every property some node leaves out of its `required` is an optional
+ * member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * Refused by name, so a schema the walk cannot read never counts as fewer members: a recursive definition, a reference
+ * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, a walk that never reaches
+ * `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves either updates the walk in the same pull
+ * request), and a node at `FIELD_NAME_PATH` that holds no string enum and no `$ref` or `oneOf` the walk follows to
+ * nodes that do, so a `oneOf` branch with a free string name is refused even beside a branch holding an enum.
  */
 function contractMembers(schema: Record<string, unknown>): ContractMembers {
   const definitions = isObject(schema.$defs) ? schema.$defs : {};
   const optional = new Map<string, readonly MemberStep[]>();
-  const fields: { reached: boolean; names: string[] | null } = { reached: false, names: null };
+  const reached = new Set<string>();
+  const fieldNames = new Set<string>();
   const walk = (node: unknown, steps: readonly MemberStep[], onPath: ReadonlySet<string>): void => {
     if (!isObject(node)) return;
     const name = memberName(steps);
@@ -1233,11 +1243,14 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     for (const keyword of UNREAD_KEYWORDS) {
       if (Object.hasOwn(node, keyword)) refuseWalk(`does not read the keyword ${keyword}, at ${at}`);
     }
+    reached.add(name);
     if (name === FIELD_NAME_PATH) {
-      fields.reached = true;
       const values = node.enum;
+      const follows = Object.hasOwn(node, "$ref") || (Array.isArray(node.oneOf) && node.oneOf.length > 0);
       if (Array.isArray(values) && values.length > 0 && values.every((value) => typeof value === "string")) {
-        fields.names = values as string[];
+        for (const value of values) fieldNames.add(value);
+      } else if (Object.hasOwn(node, "enum") || !follows) {
+        refuseWalk(`reaches ${FIELD_NAME_PATH} and finds no string enum of field names there`);
       }
     }
     if (Object.hasOwn(node, "$ref")) {
@@ -1269,10 +1282,17 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     }
   };
   walk(schema, [], new Set());
-  if (fields.reached && fields.names === null) {
-    refuseWalk(`reaches ${FIELD_NAME_PATH} and finds no string enum of field names there`);
+  if (!reached.has(ENGINE_MEMBER_ROOT)) {
+    refuseWalk(
+      `does not reach ${ENGINE_MEMBER_ROOT}, the root of the engine members it counts; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
   }
-  return { optional, fieldNames: fields.names };
+  if (!reached.has(FIELD_NAME_PATH)) {
+    refuseWalk(
+      `does not reach ${FIELD_NAME_PATH}, where it reads the connection field names; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+  }
+  return { optional, fieldNames: [...fieldNames] };
 }
 
 /** A file's text read as a JSON object, refused by name when it is not JSON or not an object. */
@@ -1414,7 +1434,7 @@ function readContract(
   const members = contractMembers(schema);
   const { engines, packages } = shippedEngines(tree, files, declarations, packaged, registerRows);
   const consumers = new Map<string, string[]>();
-  for (const name of members.fieldNames ?? []) {
+  for (const name of members.fieldNames) {
     const stating = engines.filter(({ instance }) => {
       const connection = instance.connection;
       return isObject(connection) && Array.isArray(connection.fields) && connection.fields.includes(name);
@@ -1448,7 +1468,9 @@ function readContract(
     for (const id of entry.engines) {
       const engine = engines.find((candidate) => candidate.id === id);
       if (engine === undefined) problems.push(`names ${id}, which is no shipped engine`);
-      else if (engine.packaged) {
+      else if (!engine.packaged && stating.length === 1 && stating[0] === id) {
+        problems.push(`names ${id}, a legacy engine that states it already, so it is no second consumer to wait for`);
+      } else if (engine.packaged) {
         problems.push(
           stating.includes(id)
             ? `names ${id}, which a provider package serves and which states it, so it is no second consumer to wait for`

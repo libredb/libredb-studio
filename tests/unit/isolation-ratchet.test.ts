@@ -808,6 +808,24 @@ describe("single-consumer contract members", () => {
     expect(measureFiles(engines, { secondConsumerPending: [keyScan, keyScan] }).stale).toEqual([]);
   });
 
+  test("a SECOND_CONSUMER_PENDING entry naming the legacy engine that is its member's one consumer is stale", () => {
+    const engines: Files = {
+      ...declaration("alpha", ["host"], { objects: { keyScan: "offered" } }),
+      ...declaration("gamma", ["host"]),
+    };
+    const pending: SecondConsumerPending = {
+      member: "engines[].objects.keyScan",
+      engines: ["alpha", "gamma"],
+      reason: "a reviewed claim",
+    };
+    const measured = measureContract(engines, [pending]);
+    expect(measured.stale).toEqual([
+      "SECOND_CONSUMER_PENDING: engines[].objects.keyScan names alpha, a legacy engine that states it already, so it is no second consumer to wait for",
+    ]);
+    expect(measured.pendingConsumers).toEqual({});
+    expect(measured.singleConsumers).toEqual({ "engines[].objects.keyScan": "alpha" });
+  });
+
   test("a declaration, register row or package manifest the contract reading cannot read is refused by name", () => {
     const alpha = "src/lib/db/engine-declarations/alpha.json";
     const beta = "packages/provider-beta/libredb-provider.json";
@@ -868,6 +886,56 @@ describe("single-consumer contract members", () => {
     expect(contractRefusal({}, noEnum)).toBe(
       `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`,
     );
+  });
+
+  test("the contract member walk refuses by name a schema that moves engines[] or engines[].connection.fields[], or a oneOf branch there with no string enum, and reads every branch's field names", () => {
+    const { connection, ...otherProperties } = CONTRACT_SCHEMA.$defs.engineDeclaration.properties;
+    const movedFields = {
+      ...CONTRACT_SCHEMA,
+      $defs: {
+        ...CONTRACT_SCHEMA.$defs,
+        engineDeclaration: {
+          ...CONTRACT_SCHEMA.$defs.engineDeclaration,
+          properties: { ...otherProperties, link: connection },
+        },
+      },
+    };
+    expect(contractRefusal({}, movedFields)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not reach engines[].connection.fields[], where it reads the connection field names; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+    const { engines, ...otherRoot } = CONTRACT_SCHEMA.properties;
+    const movedEngines = {
+      ...CONTRACT_SCHEMA,
+      properties: { ...otherRoot, services: engines },
+      required: ["services"],
+    };
+    expect(contractRefusal({}, movedEngines)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk does not reach engines[], the root of the engine members it counts; a manifest schema change that moves it updates the walk in the same pull request`,
+    );
+
+    const withFieldName = (fieldName: unknown) => ({
+      ...CONTRACT_SCHEMA,
+      $defs: { ...CONTRACT_SCHEMA.$defs, fieldName },
+    });
+    const freeBranch = withFieldName({ oneOf: [{ type: "string", enum: ["host", "region"] }, { type: "string" }] });
+    expect(contractRefusal({}, freeBranch)).toBe(
+      `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`,
+    );
+
+    // Two branches each holding an enum: every name of each counts.
+    const twoEnums = withFieldName({ oneOf: [{ enum: ["host", "region"] }, { enum: ["zone"] }] });
+    const measured = measureFiles(
+      {},
+      {},
+      contractTree(
+        { ...declaration("alpha", ["host", "region"]), ...declaration("gamma", ["host", "zone"]) },
+        twoEnums,
+      ),
+    );
+    expect(measured.singleConsumers).toEqual({
+      "engines[].connection.fields=region": "alpha",
+      "engines[].connection.fields=zone": "gamma",
+    });
   });
 });
 
@@ -1254,8 +1322,27 @@ describe("the language machinery report", () => {
     b: { type: "object", properties: { x: { $ref: "#/$defs/a" }, self: { $ref: "#/$defs/b" } } },
     c: { type: "integer" },
   };
+  /**
+   * The schema file of `definitions`, with a root whose `engines` reach a planted `manifestEngine`'s connection field
+   * names, so the contract member walk reads it; no language definition references `manifestEngine`.
+   */
   const schema = (definitions: Record<string, unknown>, space: number | undefined = 2): Files => ({
-    [LANGUAGE_SCHEMA_FILE]: `${JSON.stringify({ $defs: definitions }, null, space)}\n`,
+    [LANGUAGE_SCHEMA_FILE]: `${JSON.stringify(
+      {
+        properties: { engines: { type: "array", items: { $ref: "#/$defs/manifestEngine" } } },
+        $defs: {
+          ...definitions,
+          manifestEngine: {
+            type: "object",
+            properties: {
+              connection: { type: "object", properties: { fields: { type: "array", items: { enum: ["host"] } } } },
+            },
+          },
+        },
+      },
+      null,
+      space,
+    )}\n`,
   });
   /** The lines of a definition as the report counts them: printed by JSON.stringify at indent 2. */
   const printed = (value: unknown): number => JSON.stringify(value, null, 2).split("\n").length;
