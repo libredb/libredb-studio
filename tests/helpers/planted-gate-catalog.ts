@@ -26,7 +26,6 @@ import { grammarSha256 } from "@/lib/db/grammar-digest";
 import type { EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import {
   admittedFor,
@@ -124,7 +123,7 @@ export function plantedGateCatalog(): PlantedGateCatalog {
   );
   const client: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted gate catalog",
     ),
   );

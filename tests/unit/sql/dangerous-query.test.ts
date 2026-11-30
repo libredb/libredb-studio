@@ -283,11 +283,11 @@ describe("the browser's reading of an engine's catalog entry", () => {
     // A grammar its register row reviewed, and one its row did not review whose declaration claims its text is not SQL.
     expect(planted.record("sqlReviewed").grants.reviewedGrammar).toBe(true);
     expect(planted.record("sqlLoose").grants.reviewedGrammar).toBe(false);
-    // The reviewed engine's row grants a form it declares; the browser is served none, since its gate reads none for
-    // an engine whose grammar Studio's grammar table does not hold, and its grammar review is served as granted.
+    // The reviewed engine's row grants a form it declares, served as granted with its grammar review; the gate reads
+    // none for an engine whose grammar Studio's grammar table does not hold.
     expect(planted.record("sqlReviewed").grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
     expect(gateHoldsGrammar(PLANTED_GATE_IDS.sqlReviewed)).toBe(false);
-    expect(planted.entry("sqlReviewed").grants.confirmExemptForms).toEqual([]);
+    expect(planted.entry("sqlReviewed").grants.confirmExemptForms).toEqual([SQL_REVIEWED_EXEMPT_FORM]);
     expect(planted.entry("sqlReviewed").grants.reviewedGrammar).toBe(true);
     for (const role of ["sqlReviewed", "sqlLoose", "sql", "language", "languageNoRow"] as const) {
       const reading = readingOfEngine(planted.entry(role));

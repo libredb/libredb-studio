@@ -42,8 +42,7 @@ import {
  * (`GateGrants` in src/lib/db/statement-language-row.ts): whether the engine's statement language decides the gate's
  * answer alone and whether its text is read as SQL, which stand beside the declared confirmation part of its client facts
  * (`languageConfirmation`), whether its register row reviewed the grammar it declares, and the exempt forms it grants,
- * served only where the browser's gate reads them, an engine whose grammar Studio's grammar table holds, and empty for
- * every other engine (`clientCatalogOf` in ./client-catalog-of).
+ * empty for every engine whose grammar no register row reviewed.
  */
 export type ClientEngineGrants = Pick<
   EngineGrants,
@@ -74,13 +73,30 @@ export interface ClientAgentRail {
 }
 
 /**
- * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its agent
- * rail's words, its declared relatives and its declared presentation.
+ * The SQL text of an engine the browser reads, served where its record's grant says a register row reviewed the grammar
+ * it declares (docs/providers/CONTRACT.md, clause C-116): the record's declared SQL text, by reference, which holds no
+ * redaction, and how the confirmation gate reads its grammar's explain claim. The browser composes its grammar row from
+ * `declared` (`sqlTextOf` in src/lib/db/sql-grammar), and the gate reads it with the grants the entry serves beside it.
+ */
+export interface ClientSqlText {
+  readonly declared: NonNullable<EngineRecord["sqlText"]>;
+  readonly explainReading: EngineRecord["explainReading"];
+}
+
+/**
+ * One served engine as the browser reads it: its id, its client facts as its record holds them, its grants, its SQL
+ * text where a register row reviewed its grammar, its agent rail's words, its declared relatives and its declared
+ * presentation.
  */
 export interface ClientEngine {
   readonly id: string;
   readonly client: EngineRecord["client"];
   readonly grants: ClientEngineGrants;
+  /**
+   * The engine's declared SQL text and explain reading, served only where `grants.reviewedGrammar` holds and its record
+   * states SQL text; null otherwise, and every browser reader of its statements then reads them with no grammar.
+   */
+  readonly sqlText: ClientSqlText | null;
   /**
    * The compatible products the engine's package declares as its relatives, as its record holds them (declared data):
    * each product, its tested versions and its notes. Empty for a bundled engine, whose relatives are Studio's rows

@@ -4,11 +4,11 @@
  * are composed when the bundle loads, then the engines of the provider packages distribution/bundled-providers.json
  * lists follow as declared data, composed at build time from their packages by the library's stage step
  * (`LIBRARY_PACKAGE_ENGINES`, ./library-package-engines), so the browser lists them without loading package code.
- * Both are composed by `clientCatalogOf`, the composer the server's client catalog is composed with, under the same
- * held-grammar test (`gateHoldsGrammar`), so the catalog equals what GET /api/engines answers for a server whose
- * bundled providers directory holds the same packages, but for the agent rail's words: the published package holds no
- * agent module and no agent surface (tests/unit/agent-package-boundary.test.ts), so the library composes no registry
- * of statement languages and every engine's `agentRail` is null here. `StudioWorkspace` renders its readers inside it
+ * Both are composed by `clientCatalogOf`, the composer the server's client catalog is composed with, so the catalog
+ * equals what GET /api/engines answers for a server whose bundled providers directory holds the same packages, but
+ * for the agent rail's words: the published package holds no agent module and no agent surface
+ * (tests/unit/agent-package-boundary.test.ts), so the library composes no registry of statement languages and every
+ * engine's `agentRail` is null here. `StudioWorkspace` renders its readers inside it
  * (`EngineCatalogValue`, src/hooks/use-client-catalog.ts), and so does every published component that reads the
  * catalog, through its wrapper in ./library-components.
  *
@@ -21,7 +21,6 @@
 import type { ClientCatalog, ClientEngine } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { LIBRARY_PACKAGE_ENGINES } from "@/workspace/library-package-engines";
 
 /**
@@ -31,7 +30,7 @@ import { LIBRARY_PACKAGE_ENGINES } from "@/workspace/library-package-engines";
 const NO_AGENT_RAIL = (): null => null;
 
 /** The legacy engines' client catalog, composed when the bundle loads. */
-const LEGACY_CATALOG: ClientCatalog = clientCatalogOf(LEGACY_ENGINES, new Map(), gateHoldsGrammar, NO_AGENT_RAIL);
+const LEGACY_CATALOG: ClientCatalog = clientCatalogOf(LEGACY_ENGINES, new Map(), NO_AGENT_RAIL);
 
 /**
  * The library's catalog over the package engines `packageEngines`: the legacy engines, then `packageEngines` in their

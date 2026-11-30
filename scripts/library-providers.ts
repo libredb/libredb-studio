@@ -50,7 +50,6 @@ import type { EngineRecord } from "../src/lib/db/server-catalog";
 import { type AdmittedForCatalog, composeServerCatalog } from "../src/lib/db/server-catalog-compose";
 import { bootAdmission, PROVIDER_IMPORT_DEADLINE_MS } from "../src/lib/provider-host/boot";
 import { readBundledProvidersLock } from "../src/lib/provider-host/providers-lock";
-import { gateHoldsGrammar } from "../src/lib/sql/dangerous-query";
 import { buildBundledProviders } from "./bundled-providers";
 
 /** The staging directory, relative to the repository's root. */
@@ -94,8 +93,8 @@ export interface StageOptions {
 
 /**
  * The browser's facts of the engines the admitted packages `admitted` serve: the server's composition against
- * `register`, only the records a package serves, in catalog order, each as `clientCatalogOf` composes it under the
- * browser's held-grammar test, with no agent rail words.
+ * `register`, only the records a package serves, in catalog order, each as `clientCatalogOf` composes it, with no
+ * agent rail words.
  */
 export function libraryPackageEnginesOf(
   admitted: readonly AdmittedForCatalog[],
@@ -105,7 +104,7 @@ export function libraryPackageEnginesOf(
   const served = new Map<string, EngineRecord>(
     [...catalog.engines].filter(([, record]) => record.source.package !== null),
   );
-  return clientCatalogOf(served, new Map(), gateHoldsGrammar, () => null).engines;
+  return clientCatalogOf(served, new Map(), () => null).engines;
 }
 
 /** The text of the data module exporting `engines` as `LIBRARY_PACKAGE_ENGINES`, deep-frozen. */

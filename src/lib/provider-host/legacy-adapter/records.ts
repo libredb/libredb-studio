@@ -13,6 +13,7 @@
  *   only where the entry states it, so a named check is the function Studio's own source holds for the engine;
  * - `grants`: Studio's grant of its claims against its legacy row of the grant register (`legacyEngineGrants`);
  * - `statementGrammar`: its row of Studio's grammar table (`sqlGrammarFor`);
+ * - `sqlText`: its declaration's SQL text as projected into `BUNDLED_SQL_TEXT`, by reference;
  * - `sqlWriting`: its row of Studio's SQL writing (`sqlWritingFor`), by reference;
  * - `statementLanguageRow`: its row as the one resolver (`statementLanguageRow`) answers it from its declaration's
  *   statement language data, projected into `BUNDLED_STATEMENT_LANGUAGE_DATA`, and Studio's code row of its id
@@ -66,6 +67,7 @@ import {
   BUNDLED_QUERY_DIALECTS,
 } from "@/lib/db/engine-catalog/query-editor.generated";
 import { BUNDLED_SQL_GENERATORS } from "@/lib/db/engine-catalog/sql-generators.generated";
+import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { ENGINE_FACETS } from "@/lib/db/engine-facets";
@@ -158,6 +160,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     fieldRules: fieldRulesOf(id),
     grants: legacyEngineGrants(id),
     statementGrammar: sqlGrammarFor(id).grammar,
+    sqlText: BUNDLED_SQL_TEXT[id],
     sqlWriting: sqlWritingFor(id),
     statementLanguageRow: statementLanguageRow(id, BUNDLED_STATEMENT_LANGUAGE_DATA[id], codeStatementLanguageRow(id)),
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],

@@ -23,7 +23,6 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { gateHoldsGrammar } from "@/lib/sql/dangerous-query";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { composedCapabilities } from "./generator-engine";
 import {
@@ -192,7 +191,7 @@ export function plantedEditorEngine(options: PlantedEditorOptions = {}): Planted
   const server = composeServerCatalog([pkg], [], register);
   const catalog: ClientCatalog = JSON.parse(
     canonicalJsonText(
-      clientCatalogOf(server.engines, server.unavailable, gateHoldsGrammar, agentRailOfRecords(server.engines)),
+      clientCatalogOf(server.engines, server.unavailable, agentRailOfRecords(server.engines)),
       "planted editor catalog",
     ),
   );

@@ -34,6 +34,7 @@ import {
   BUNDLED_EDITOR_LANGUAGES,
   BUNDLED_QUERY_DIALECTS,
 } from "@/lib/db/engine-catalog/query-editor.generated";
+import { BUNDLED_SQL_TEXT } from "@/lib/db/engine-catalog/sql-text.generated";
 import { BUNDLED_STATEMENT_LANGUAGE_DATA } from "@/lib/db/engine-catalog/statement-language.generated";
 import { grammarSha256 } from "@/lib/db/grammar-digest";
 import {
@@ -134,6 +135,7 @@ const RECORD_KEYS = [
   "presentation",
   "relatives",
   "source",
+  "sqlText",
   "sqlWriting",
   "statementGrammar",
   "statementLanguageData",
@@ -553,6 +555,37 @@ describe("one engine record for every engine", () => {
     for (const id of LEGACY_ENGINES.keys()) {
       expect(servedRecord(id).statementLanguageData).toBe(LEGACY_ENGINES.get(id)?.statementLanguageData ?? null);
     }
+  });
+
+  test("a record states its declaration's SQL text without the redaction: a package's from its manifest, a legacy engine's from its generated entry, and none where the declaration states none", () => {
+    for (const [id, engine] of LEGACY_ENGINES) {
+      expect([id, engine.sqlText === typeIdRow(BUNDLED_SQL_TEXT, id)]).toEqual([id, true]);
+    }
+    const stating = admittedManifest("acmesqltextrecord");
+    const silent = admittedManifest("acmenosqltextrecord", (engine) => {
+      const members = engine as Record<string, unknown>;
+      members.sqlText = null;
+      members.sqlWriting = null;
+      members.migrationDdl = null;
+    });
+    installServerCatalog(
+      composeServerCatalog(
+        [admittedFor("acme-sqltextrecord", stating), admittedFor("acme-nosqltextrecord", silent)],
+        [],
+        STUDIO_GRANT_REGISTER,
+      ),
+    );
+    const declared = stating.engines[0]?.sqlText;
+    if (declared === null || declared === undefined) throw new Error("the fixture manifest states no SQL text");
+    const record = servedRecord("acmesqltextrecord").sqlText;
+    expect(Object.keys(record ?? {})).toEqual(["readsSqlText", "grammar", "updateTarget", "completion"]);
+    // Each member by reference, the redaction, a claim, left out.
+    expect(record?.grammar).toBe(declared.grammar);
+    expect(record?.updateTarget).toBe(declared.updateTarget);
+    expect(record?.completion).toBe(declared.completion);
+    expect(record?.readsSqlText).toBe(declared.readsSqlText);
+    expect(Object.isFrozen(record)).toBe(true);
+    expect(servedRecord("acmenosqltextrecord").sqlText).toBeNull();
   });
 
   test("an engine record offers no statementVocabulary and no consoleTextBound; its console bound is its statement language row's", () => {

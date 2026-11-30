@@ -804,7 +804,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "a listed reader reads a claim only where CLAIM_READERS lists it, so a declared claim reaches a gate only as Studio's grant of it",
         "the scan finds each way a module could read a declaration or a projection, and passes over a backticked path in a comment",
         "every claim record Studio keeps in core is written by hand, so no projection of the declarations can feed one",
-        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
+        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
       ],
       "tests/unit/mcp/served-engines.test.ts": [
         "an engine agent mode does not execute on is not served, whatever its rows say",
@@ -1895,7 +1895,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "each declaration's SQL text claims are its legacy row's: readsSqlText, the exempt forms, the redaction and the grammar's SHA-256",
       ],
       "tests/unit/db/engine-declaration-readers.test.ts": [
-        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the server catalog's composition and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
+        "the confirmation gate's claims are authored only in the SQL text, read only by its projection, its module, the SQL grammar, the two composers of the server's engine records and the grant reader, and counted by the gate only as its engine's grant, which only the legacy records read by id",
       ],
       "tests/unit/lib/api/run-confirmation.test.ts": [
         "a package engine no register row reviews asks about every statement, a read included, and a production connection asks its name",
@@ -4282,6 +4282,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
   "C-116": {
     tests: {
       "tests/unit/lib/catalog/served-client-catalog.test.ts": [
+        "a package engine's declared grammar facts are served only where its record reviews them",
         "a package manifest's grants reach no client: its served entry carries only Studio's client grants",
         "a package engine's declared presentation is served as declared, and an engine that declares none is served null",
       ],
@@ -4295,7 +4296,7 @@ export const CLAUSE_ENFORCERS: Readonly<Record<string, ClauseEnforcers>> = {
         "the engine catalog answers 401 without a session",
         "it lists every served engine and every unavailable id with its codes and no package name",
         "a matching If-None-Match answers 304",
-        "the body holds no register row, claim request, grammar, or agent, MCP or request-form text but the agent rail's posture words",
+        "the body holds no register row, claim request, redaction, grammar no register row reviews, or agent, MCP or request-form text but the agent rail's posture words",
         "a served engine's entry carries its agent rail texts composed by the server",
         "each engine's granted statement language, decides-alone and SQL text reading stand beside its declared confirmation part",
       ],
