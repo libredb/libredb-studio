@@ -9,46 +9,20 @@ import { type EditableEngine, withWritingForms } from "../helpers/package-catalo
 import { plantedSqlEngine, withPlantedSqlWriting } from "../helpers/planted-sql-engine";
 import { restoreGlobalFetch } from "../helpers/mock-fetch";
 import { CELL_BIG_DIGITS, packageBodyRows } from "../helpers/package-cells";
+import {
+  answerKeyCheck,
+  countAsks,
+  keyedApplier,
+  makeConnection,
+  makeResult,
+  makeTab,
+} from "../helpers/inline-editing-harness";
 
 import { useInlineEditing } from "@/hooks/use-inline-editing";
-import type { DatabaseConnection, QueryTab, QueryResult } from "@/lib/types";
+import type { DatabaseConnection, QueryTab } from "@/lib/types";
 import type { CellChange } from "@/components/ResultsGrid";
 
 // ── Test Data ───────────────────────────────────────────────────────────────
-
-const makeConnection = (overrides: Partial<DatabaseConnection> = {}): DatabaseConnection => ({
-  id: "conn-1",
-  name: "Test DB",
-  type: "postgres",
-  host: "localhost",
-  port: 5432,
-  database: "testdb",
-  user: "admin",
-  password: "secret",
-  createdAt: new Date("2026-01-01"),
-  ...overrides,
-});
-
-const makeResult = (overrides: Partial<QueryResult> = {}): QueryResult => ({
-  rows: [
-    { id: 1, name: "Alice", email: "alice@test.com" },
-    { id: 2, name: "Bob", email: "bob@test.com" },
-  ],
-  fields: ["id", "name", "email"],
-  rowCount: 2,
-  executionTime: 12,
-  ...overrides,
-});
-
-const makeTab = (overrides: Partial<QueryTab> = {}): QueryTab => ({
-  id: "tab-1",
-  name: "users",
-  query: "SELECT * FROM users",
-  result: makeResult(),
-  isExecuting: false,
-  type: "sql",
-  ...overrides,
-});
 
 const makeChange = (overrides: Partial<CellChange> = {}): CellChange => ({
   rowIndex: 0,
@@ -63,42 +37,6 @@ const makeChange = (overrides: Partial<CellChange> = {}): CellChange => ({
 // =============================================================================
 describe("useInlineEditing", () => {
   let mockExecuteQuery: ReturnType<typeof mock>;
-
-  /**
-   * The key check an apply now makes before it writes anything: one `COUNT(*)` over the
-   * keys about to be updated, which has to come back equal to how many there are. By
-   * default it does, so every test below is about what it was about before. The tests that
-   * are about the check answer it themselves.
-   */
-  function answerKeyCheck(matched?: number) {
-    globalThis.fetch = mock((_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      void body;
-      // The shape the product actually answers with: `/api/db/query` returns rows as
-      // OBJECTS, the count comes back under the name the statement gives it, and PostgreSQL
-      // reports it as the string "1". A mock returning `[[1]]` would exercise a branch the
-      // product never takes, and line coverage would not notice.
-      //
-      // One group per key, each holding one row, which is the shape that passes. Pass
-      // `matched` to answer a single group of that many rows instead — the key that does
-      // not tell its rows apart.
-      const body2 = JSON.parse(String(init?.body ?? "{}"));
-      // Where the dialect has no positional bind form the values are written into the
-      // statement instead, so there is no `params` to count: one group is the right answer
-      // for the single key those tests edit.
-      const bound = (body2.params ?? [1]) as unknown[];
-      const answer =
-        matched === undefined
-          ? bound.map((key) => ({ id: key, key_rows: "1" }))
-          : matched === 0
-            ? []
-            : [{ id: bound[0], key_rows: String(matched) }];
-      return Promise.resolve({
-        ok: true,
-        json: () => Promise.resolve({ rows: answer, fields: ["id", "key_rows"], rowCount: answer.length }),
-      });
-    }) as unknown as typeof fetch;
-  }
 
   beforeEach(() => {
     mockExecuteQuery = mock(() => {});
@@ -2738,39 +2676,7 @@ describe("useInlineEditing", () => {
     return seen;
   }
 
-  /**
-   * One row on screen whose key is `key`, with its `note` edited.
-   *
-   * `declaredKeyType` is what the engine called the `id` column in the very response that
-   * carried the row - `QueryResult.columnTypes`, which `/api/db/query` answers beside the
-   * rows. Left out, the result declares nothing, which is the state a driver with no type
-   * metadata leaves it in.
-   */
-  async function applyKeyedBy(key: unknown, type: DatabaseConnection["type"] = "postgres", declaredKeyType?: string) {
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type }),
-        currentTab: makeTab({
-          result: makeResult({
-            rows: [{ id: key, note: "first" }],
-            fields: ["id", "note"],
-            rowCount: 1,
-            ...(declaredKeyType !== undefined && { columnTypes: { id: declaredKeyType, note: "text" } }),
-          }),
-          resultQuery: "SELECT id, note FROM keyed",
-        }),
-        executeQuery: mockExecuteQuery,
-      }),
-    );
-
-    act(() => {
-      result.current.handleCellChange({ rowIndex: 0, columnId: "note", originalValue: "first", newValue: "changed" });
-    });
-    await act(async () => {
-      await result.current.handleApplyChanges();
-    });
-    return result;
-  }
+  const applyKeyedBy = keyedApplier(() => mockExecuteQuery as (sql: string) => void);
 
   test("refuses a bytea key before asking the engine, rather than calling its row missing", async () => {
     // Measured against PostgreSQL 16 through this hook, with `pg` handing the grid what it
@@ -3645,26 +3551,6 @@ describe("useInlineEditing", () => {
   // `JSON.parse(JSON.stringify(result))` - which is exactly what `/api/db/query` delivers
   // and what the browser therefore holds. The declared types below are the ones those
   // responses really carried.
-
-  /** What the engine is asked, and whether it was asked at all. */
-  function countAsks(): { readonly length: number } {
-    const seen: unknown[] = [];
-    globalThis.fetch = mock((_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      seen.push(body);
-      const bound = (body.params ?? [1]) as unknown[];
-      return Promise.resolve({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            rows: bound.map((key) => ({ id: key, key_rows: "1" })),
-            fields: ["id", "key_rows"],
-            rowCount: bound.length,
-          }),
-      });
-    }) as unknown as typeof fetch;
-    return seen;
-  }
 
   test.each([
     ["postgres", "timestamp without time zone", "2026-01-01T10:00:00.123Z"],
