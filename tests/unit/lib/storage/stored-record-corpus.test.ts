@@ -3,8 +3,9 @@
  * by that commit's `encryptConnections`, captured once into tests/fixtures/storage/stored-records-a2b360bb6.json, read
  * back by today's store. Each record must keep the digest of its identity projection, its sealed values must open to
  * the plaintexts the capture hashed, and its readable values must read as stored: an engine's declared fields may change
- * no record a base server wrote. The fixture's `sealingMaterial` is the storage key the capture generated for itself,
- * and every plaintext was a generated UUID, kept only as its SHA-256.
+ * no record a base server wrote. The storage key the capture sealed under is derived from the fixture's `sealingSeed`,
+ * a word that is not a secret, by `sealingKeyOf`, the call the capture made, so no key is committed; every plaintext was
+ * a generated UUID, kept only as its SHA-256, written `sha256:<hex>`.
  *
  * The records cover every engine a declaration or a bundled manifest of the base names, each holding every field it
  * takes (the three single-engine fields among them), an editable seed copy with the managed payload's roles and MCP flag
@@ -40,13 +41,16 @@ interface CorpusRecord {
 
 const CORPUS = JSON.parse(
   readFileSync(path.join(REPOSITORY_ROOT, "tests/fixtures/storage/stored-records-a2b360bb6.json"), "utf8"),
-) as { readonly owner: string; readonly sealingMaterial: string; readonly records: readonly CorpusRecord[] };
+) as { readonly owner: string; readonly sealingSeed: string; readonly records: readonly CorpusRecord[] };
 
 /** The record whose answer the corpus expects to change. */
 const STRAY_ID = "stray";
 
 const sha256Tagged = (text: string) => `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 const sha256Url = (text: string) => createHash("sha256").update(text, "utf8").digest("base64url");
+
+/** The storage key the capture sealed under: the base64url SHA-256 of its seed word, as the capture derived it. */
+const sealingKeyOf = (seed: string) => sha256Url(seed);
 
 /** The bundled provider packages of the tree, admitted as boot admits them, under no register row. */
 function installBundledPackages(): void {
@@ -65,7 +69,7 @@ const snapshot: Record<string, string | undefined> = {};
 beforeAll(() => {
   snapshot.STORAGE_ENCRYPTION_KEY = process.env.STORAGE_ENCRYPTION_KEY;
   snapshot.JWT_SECRET = process.env.JWT_SECRET;
-  process.env.STORAGE_ENCRYPTION_KEY = CORPUS.sealingMaterial;
+  process.env.STORAGE_ENCRYPTION_KEY = sealingKeyOf(CORPUS.sealingSeed);
   delete process.env.JWT_SECRET;
   resetStorageEncryptionKey();
 });
