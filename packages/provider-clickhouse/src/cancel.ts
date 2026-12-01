@@ -2,8 +2,11 @@
  * The cancel of a statement the session is running: the server query id each run is sent under, and the `KILL QUERY`
  * that stops it.
  *
- * Aborting the HTTP request does not stop a ClickHouse statement: measured on 26.9.9.28, `system.processes` still
- * listed it 19 s and 29 s after the editor's Cancel, until it was killed by hand. So each run the caller names is sent
+ * A statement whose request nothing aborts runs on: measured on 26.9.9.28 through Studio's legacy provider, whose
+ * request did not carry the editor's abort, `system.processes` still listed it 19 s and 29 s after the editor's Cancel,
+ * until it was killed by hand. This package's request carries the call's signal, and on 26.7.1.1315 a statement whose
+ * request was aborted was no longer listed 1.5 s later (a read, a write and an aggregation, each measured through
+ * Studio's routes); the KILL is what makes a stop the server confirms. So each run the caller names is sent
  * under a server query id this package makes up (a random UUID) rather than the caller's: ClickHouse keeps a query id
  * unique per server USER only, so a caller-chosen id that another Studio user's run already carries, on the same
  * ClickHouse account, would let `KILL QUERY WHERE query_id = ...` stop both. The cancel refuses a run id the map does

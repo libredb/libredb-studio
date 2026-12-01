@@ -258,6 +258,14 @@ function serverDeadlineSeconds(ctx: CallContext): number {
  * The editor's statement path: the statement under the server's deadline and the call's signal, and, for a run the
  * caller names, under a server query id of the session's own making, so `cancel` can stop it; the run is forgotten
  * once the statement has answered or failed.
+ *
+ * Which side wins the editor's Cancel: Studio's editor aborts the run's request and then asks the cancel, with no wait
+ * between. Measured on 26.7.1.1315 with that sequence sent to Studio's routes (a read, a write and an aggregation, the
+ * Cancel 0.3 s to 6 s after the run started), the abort won every time: it reaches the call's signal, the request is
+ * aborted and the server ends the statement, so the cancel's KILL, which the server's query log shows was sent, matched
+ * no statement and the cancel answered not stopped, while `system.processes` no longer listed the statement 1.5 s later.
+ * The legacy provider's request did not carry the abort, so its KILL found the statement and its cancel answered
+ * stopped.
  */
 async function executeEditor(session: ClickHouseSession, request: ExecuteRequest, ctx: CallContext) {
   const started = performance.now();
