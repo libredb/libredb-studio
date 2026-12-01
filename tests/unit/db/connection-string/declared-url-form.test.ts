@@ -218,6 +218,51 @@ describe("the served paste walk", () => {
     expect(Object.isFrozen(rows)).toBe(true);
   });
 
+  test("a catch-all form over http and https takes every such paste no bundled reader claims, on any port and in any case, and leaves a Snowflake account URL to Snowflake", () => {
+    const source = formSource(
+      "acmeurlweb",
+      {
+        schemes: [
+          ["acmeurlweb", 8123, null],
+          ["http", 8123, "disable"],
+          ["https", 8443, "require"],
+        ],
+        user: true,
+        database: true,
+      },
+      true,
+    );
+    const rows = servedPasteRows([...LEGACY_ENGINES.values(), source]);
+    const secret = randomUUID();
+    const typeOf = (text: string): string | undefined => parsePaste(text, rows)?.type;
+
+    // A bundled engine reached over plain HTTP that claims no scheme of its own, on its own ports, is the form's.
+    for (const port of ["8888", "8080", "8081", "9200"]) {
+      expect(parsePaste(`http://localhost:${port}`, rows)).toEqual({
+        type: "acmeurlweb",
+        host: "localhost",
+        port,
+        sslMode: "disable",
+      } as unknown as ReturnType<typeof parsePaste>);
+    }
+    expect(parsePaste(`HTTPS://User:${secret}@web-host/MyDB`, rows)).toMatchObject({
+      type: "acmeurlweb",
+      host: "web-host",
+      port: "8443",
+      user: "User",
+      password: secret,
+      database: "MyDB",
+      sslMode: "require",
+    });
+    expect(typeOf("https://myacct.example.test:8443")).toBe("acmeurlweb");
+    // A host that only spells Snowflake's suffix before another domain is not Snowflake's.
+    expect(typeOf("https://snowflakecomputing.com.evil.example/")).toBe("acmeurlweb");
+    expect(typeOf("https://app.snowflake.com.evil.example/a/b")).toBe("acmeurlweb");
+    // Snowflake's reader claims its account hosts and Snowsight on its own, and is walked before every catch-all.
+    expect(typeOf("https://myorg-myacct.snowflakecomputing.com")).toBe("snowflake");
+    expect(typeOf("https://app.snowflake.com/myorg/myacct/")).toBe("snowflake");
+  });
+
   test("a package engine whose paste names a reader gets no row", () => {
     const named = namedReaderSource("acmepaste");
 

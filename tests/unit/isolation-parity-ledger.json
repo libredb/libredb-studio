@@ -1342,6 +1342,222 @@
       "legacy": "getOrCreateProvider in src/lib/db/factory.ts@5fe58b6e6 read only the execution context's fields for SQLite, so a class instance as the context was accepted.",
       "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
       "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
+    },
+    {
+      "id": "clickhouse/midstreamExceptionTag",
+      "engine": "clickhouse",
+      "surface": "midstreamExceptionTag",
+      "openedBy": "#2880",
+      "legacy": "midstreamError in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 put the X-ClickHouse-Exception-Tag header's value into a regular expression as it came, so a tag holding a pattern's syntax, such as an unclosed parenthesis, threw a SyntaxError past the transport instead of answering the statement's failure.",
+      "now": "The tag is escaped before it enters the pattern, so the failure is answered and the closing fence cut whatever the tag holds (midstreamError in the package's results.ts).",
+      "why": "The tag is the server's text, not Studio's; reading it as a pattern let its content decide whether a failure was reported."
+    },
+    {
+      "id": "clickhouse/agentTimeFloor",
+      "engine": "clickhouse",
+      "surface": "agentTimeFloor",
+      "openedBy": "#2880",
+      "legacy": "agentRequestSettings in src/lib/db/providers/sql/clickhouse/agent-read.ts@a2b360bb6 sent max_execution_time as the budget's statement time in whole seconds, rounded up.",
+      "now": "It sends the whole seconds left before the call's deadline, rounded up and never below 1 (agentRequestSettings in the package's agent-read.ts).",
+      "why": "A provider package's call is handed its deadline, not the budget, and 0 is ClickHouse's word for no limit, so a deadline already spent must still bound the server."
+    },
+    {
+      "id": "clickhouse/noServerCodeKind",
+      "engine": "clickhouse",
+      "surface": "noServerCodeKind",
+      "openedBy": "#2880",
+      "legacy": "mapClickHouseError in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 ran a failure with no server code and no network failure kind through Studio's message-based mapping (mapError), whose answer depended on the message's words.",
+      "now": "Such a failure is answered with kind database and its sentence (mapClickHouseError in the package's errors.ts).",
+      "why": "A provider package cannot import Studio's message-based mapping; with nothing below the SQL layer named, the database kind is the one the record can state."
+    },
+    {
+      "id": "clickhouse/byteBudgetWording",
+      "engine": "clickhouse",
+      "surface": "byteBudgetWording",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider's read-only path in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 refused an agent or MCP read past the wire cap with the bytes the transport had read when it stopped (ClickHouseBodyLimitError's bytesRead): Read-only execution exceeded the byte budget: <bytes read> bytes > <budget> allowed.",
+      "now": "The same refusal names the wire cap, not the bytes read: Read-only execution exceeded the byte budget: <cap> bytes > <budget> allowed; the server's answer passed that many bytes and was not read further. Its kind, a byte budget refusal, is unchanged.",
+      "why": "The SDK's request stops reading at the cap and counts no further, so the cap is the one count the package holds; the wording is libSQL's for the same stop."
+    },
+    {
+      "id": "clickhouse/editorAnswerBound",
+      "engine": "clickhouse",
+      "surface": "editorAnswerBound",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 read an editor statement's answer whole, with no bound below the runtime's memory.",
+      "now": "An editor answer is read up to 268435456 bytes (256 MiB, ANSWER_MAX_BYTES in the package's http-transport.ts); past it the read stops and the statement fails, refused unread rather than cut.",
+      "why": "The package reads every answer through the SDK's request, which counts a body as it streams and stops at a cap, so an answer no editor page could hold is never pulled into memory."
+    },
+    {
+      "id": "clickhouse/exportWrongShapeSentence",
+      "engine": "clickhouse",
+      "surface": "exportWrongShapeSentence",
+      "openedBy": "#2880",
+      "legacy": "clickhouseLiteral in src/lib/db/providers/sql/clickhouse/typed-literals.ts@a2b360bb6 skipped a cell whose container did not have its declared shape naming ClickHouse's type: -- Row 1 skipped: column \"c\" holds a Tuple that does not have its declared elements (or a Array, a Map that does not have its declared shape), which clickhouse has no literal for.",
+      "now": "The skipped row's sentence names the kind in engine-neutral words: holds a row, an array or a map that does not have its declared shape; the row is skipped as before.",
+      "why": "Studio's composite literal writer reads every engine's declared forms (src/lib/db/sql-writing/composite-literals.ts) and words a refusal by the form's kind, not by one engine's type names (CH-04, OQ2)."
+    },
+    {
+      "id": "clickhouse/exportContainerCase",
+      "engine": "clickhouse",
+      "surface": "exportContainerCase",
+      "openedBy": "#2880",
+      "legacy": "clickhouseLiteral in src/lib/db/providers/sql/clickhouse/typed-literals.ts@a2b360bb6 matched Array, Map and Tuple by exact case, so a declared type spelled array(...), map(...) or MAP(...) was written as quoted JSON.",
+      "now": "Container names are compared without regard to ASCII case: such a cell is written as the container literal, or skipped as a container of the wrong shape. ClickHouse reports Array, Map and Tuple in that case only, so no column it reports changes.",
+      "why": "Studio's composite literal writer compares a declared form's name without regard to ASCII case for every engine (CH-04, OQ4)."
+    },
+    {
+      "id": "clickhouse/migrationTypelessColumn",
+      "engine": "clickhouse",
+      "surface": "migrationTypelessColumn",
+      "openedBy": "#2880",
+      "legacy": "The legacy column change in src/lib/db/providers/sql/clickhouse/migration-ddl.ts@a2b360bb6 restated a changed column whose diff carries no type as String.",
+      "now": "It is restated as TEXT, the type Studio's shared writer gives a column with none.",
+      "why": "The declared column statements read Studio's shared fallback (CH-04, OQ5); an introspected diff always carries a type, so the case is reached only by a hand-built diff."
+    },
+    {
+      "id": "clickhouse/csvBFloat16",
+      "engine": "clickhouse",
+      "surface": "csvBFloat16",
+      "openedBy": "#2880",
+      "legacy": "The CSV export over ClickHouse's bundled entry (src/lib/db/engine-declarations/clickhouse.json@a2b360bb6) formula-guarded a BFloat16 or Nullable(BFloat16) column's -Infinity as '-Infinity, since its declared float type did not name BFloat16.",
+      "now": "It is written plain, -Infinity, as a Float64 column's already was.",
+      "why": "The package's vocabulary states BFloat16 as a float type, which the SQL INSERT writer needs to write its non-finite words bare; the CSV writer reads the same vocabulary."
+    },
+    {
+      "id": "clickhouse/governance",
+      "engine": "clickhouse",
+      "surface": "governance",
+      "openedBy": "#2880",
+      "legacy": "The row admission in src/lib/governance/admission.ts@a2b360bb6 admitted a governed ClickHouse connection, and GOVERNANCE_ALLOWED_ENGINES could name clickhouse (src/lib/governance/preflight.ts@a2b360bb6).",
+      "now": "Governance mode admits no provider package engine: a governed ClickHouse row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names clickhouse does not start, refused in the sentence No provider for the connection type \"clickhouse\" is installed in this LibreDB Studio.",
+      "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then ClickHouse leaves governance mode, as Kafka, MQTT, Sparkplug B, libSQL and SQLite did; no item of this milestone closes it, so it is recorded here and opens no gap."
+    },
+    {
+      "id": "clickhouse/cancelLog",
+      "engine": "clickhouse",
+      "surface": "cancelLog",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.cancelQuery in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 logged a failed KILL QUERY as an error line (logError cancelQuery) and answered false.",
+      "now": "A failed KILL is answered as not stopped and no line is written to Studio's log; a KILL refused by the egress service raises as itself.",
+      "why": "A provider package has no logger of Studio's; what an operator needs travels in the answer or the error the host logs."
+    },
+    {
+      "id": "clickhouse/connectionErrorFields",
+      "engine": "clickhouse",
+      "surface": "connectionErrorFields",
+      "openedBy": "#2880",
+      "legacy": "ConnectionError raised by mapClickHouseError in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 carried the connection's host and port as fields.",
+      "now": "The package's connection error kind carries its sentence alone.",
+      "why": "A provider error record states a kind and a sentence, not engine fields."
+    },
+    {
+      "id": "clickhouse/stringPort",
+      "engine": "clickhouse",
+      "surface": "stringPort",
+      "openedBy": "#2880",
+      "legacy": "The transport read the port through httpOrigin and validatePort in src/lib/db/http/endpoint.ts@a2b360bb6, which take a string of digits, so a string port such as 8123 connected.",
+      "now": "A wrong-typed connection field is refused by name before any request: The ClickHouse connection's port is not a number, and for host, user, password, database and connectionString The ClickHouse connection's <field> is not text.",
+      "why": "The package reads the declared connection fields by type (textField and portField in the package's connection.ts); the connection form always sends a number."
+    },
+    {
+      "id": "clickhouse/proxyEnvironment",
+      "engine": "clickhouse",
+      "surface": "proxyEnvironment",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch, so a server under Bun sent it to the proxy HTTP_PROXY or HTTPS_PROXY names, as libSQL's legacy transport did (row libsql/proxyEnvironment).",
+      "now": "The package dials every request itself through the SDK's request on an agent of its own, so no request reaches a proxy the environment names, under any runtime.",
+      "why": "A provider package reads no proxy variable and never uses the runtime's fetch or global agent: the destination is the connection's host, checked by the egress decision, not a proxy's."
+    },
+    {
+      "id": "clickhouse/egressLinkLocal",
+      "engine": "clickhouse",
+      "surface": "egressLinkLocal",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseHttpTransport in src/lib/db/providers/sql/clickhouse/http-transport.ts@a2b360bb6 sent each request through httpTransportFetch, which with DB_HTTP_BLOCK_PRIVATE_HOSTS off used the runtime's fetch with no address check, so a host that is or resolves to a link-local or instance metadata address was reached.",
+      "now": "Such a host is refused before any request, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says: Invalid host: this connection never reaches a link-local address or AWS's IPv6 instance metadata address, whatever DB_HTTP_BLOCK_PRIVATE_HOSTS says.",
+      "why": "The package dials through the socket egress service, core's socket rule with link-local and metadata addresses always refused (packageSocketEgress in src/lib/provider-host/open-context.ts)."
+    },
+    {
+      "id": "clickhouse/pasteFormats",
+      "engine": "clickhouse",
+      "surface": "pasteFormats",
+      "openedBy": "#2880",
+      "legacy": "The Paste URL box listed ClickHouse's formats as src/lib/db/engine-declarations/clickhouse.json@a2b360bb6 declared them, clickhouse:// and http(s)://, read by CLICKHOUSE_PASTE_READER (src/lib/db/connection-string/index.ts@a2b360bb6).",
+      "now": "It lists the URL form's three schemes, clickhouse://, http:// and https://, read by the declared URL form after every bundled reader; a pasted text fills the same host, port, user, password, database and TLS mode.",
+      "why": "A provider package states its paste as a URL form (paste.urlForm), whose formats are its schemes one by one."
+    },
+    {
+      "id": "clickhouse/grantReasonDocPath",
+      "engine": "clickhouse",
+      "surface": "grantReasonDocPath",
+      "openedBy": "#2880",
+      "legacy": "The statementRead reason of ClickHouse's register row (packages/grant-register/src/register.json@a2b360bb6) named docs/providers/clickhouse.md section 5.6.",
+      "now": "The reason names packages/provider-clickhouse/docs/clickhouse.md, \"Agent mode and MCP\"; the grant is unchanged.",
+      "why": "The per-engine doc moved into the package with the engine."
+    },
+    {
+      "id": "clickhouse/mcpProvenance",
+      "engine": "clickhouse",
+      "surface": "mcpProvenance",
+      "openedBy": "#2880",
+      "legacy": "MCP's untrusted-data notice named the ClickHouse provider, bundled with Studio, through engineAuthor in src/lib/db/operations/provider-text.ts@a2b360bb6 for the legacy provider.",
+      "now": "The notice names the ClickHouse provider, from the provider package @libredb/provider-clickhouse and its version.",
+      "why": "The answer comes from the package."
+    },
+    {
+      "id": "clickhouse/enginesCatalog",
+      "engine": "clickhouse",
+      "surface": "enginesCatalog",
+      "openedBy": "#2880",
+      "legacy": "ClickHouse's row of GET /api/engines from src/lib/db/engine-declarations/clickhouse.json@a2b360bb6, which declares no object model, so the row's objectModel was null.",
+      "now": "The row carries the object model the package declares.",
+      "why": "The package states its object model as manifest data."
+    },
+    {
+      "id": "clickhouse/refusalLogLevel",
+      "engine": "clickhouse",
+      "surface": "refusalLogLevel",
+      "openedBy": "#2880",
+      "legacy": "A ClickHouse statement the server refused was a QueryError, logged at WARN as Query error, and a failed open at ERROR as Connection error, by the arms of src/lib/api/error-body.ts@a2b360bb6.",
+      "now": "A provider package's failed call, a refused statement or a failed open included, is logged at ERROR as A provider package's <call> failed (logPackageError in src/lib/api/package-errors.ts).",
+      "why": "The host logs a provider package's failure at one level for every package engine; backlog PP111 holds the return to the legacy levels."
+    },
+    {
+      "id": "clickhouse/libraryMaintenanceRefusal",
+      "engine": "clickhouse",
+      "surface": "libraryMaintenanceRefusal",
+      "openedBy": "#2880",
+      "legacy": "ClickHouseProvider.runMaintenance in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 refused a maintenance type it does not run, such as vacuum, called through the library's provider, with a QueryError: Unsupported maintenance operation for ClickHouse: vacuum. Supported: optimize, analyze, kill.",
+      "now": "The library's provider refuses it with a FacetNotOfferedError (FACET_NOT_OFFERED), not-sent, before any maintenance session is asked for, naming the operations the engine's record offers.",
+      "why": "The session-backed provider refuses an operation the engine's record does not list, as POST /api/db/maintenance does (assertMaintenanceOffered in src/lib/db/engine-facets/maintenance.ts)."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderIdentity",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderIdentity",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6 answered ClickHouse's cached provider as the same object to every call while its cache entry lived.",
+      "now": "Each call answers a provider object of its own over the one cached session of the key, holding its caller's connection.",
+      "why": "A caller's statement timeout reaches its own statements on the shared session, and no caller is handed another caller's record as config."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderDisconnect",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderDisconnect",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6: disconnect() on ClickHouse's cached provider left its entry cached until the next call replaced it, so getProviderCacheStats still counted the connection.",
+      "now": "disconnect() takes the session out of the cache, so getProviderCacheStats no longer counts the connection.",
+      "why": "A closed package session cannot stay cached: the cache hands its entry to the next caller without asking whether it is connected."
+    },
+    {
+      "id": "clickhouse/libraryCachedProviderContext",
+      "engine": "clickhouse",
+      "surface": "libraryCachedProviderContext",
+      "openedBy": "#2880",
+      "legacy": "getOrCreateProvider in src/lib/db/factory.ts@a2b360bb6 read only the execution context's fields for ClickHouse, so a class instance as the context was accepted.",
+      "now": "An execution context that is not plain data is refused with a DatabaseConfigError, not-sent: The execution context must be a plain object of data fields; no provider was built.",
+      "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
     }
   ]
 }
