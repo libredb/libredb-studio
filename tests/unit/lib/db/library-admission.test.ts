@@ -21,6 +21,7 @@ import path from "node:path";
 import ts from "typescript";
 import { DatabaseError, ProviderUnavailableError, UnknownProviderError } from "@/lib/db/errors";
 import { BaseDatabaseProvider } from "@/lib/db/base-provider";
+import { UNGRANTED_DENIED_FILE_ACCESS_SENTENCE } from "@/lib/db/claim-grants";
 import { clearProviderCache, getProviderCacheStats, removeProvider } from "@/lib/db/factory";
 import {
   forgetServerCatalog,
@@ -216,7 +217,7 @@ describe("the published library's admission", () => {
         return Promise.resolve();
       },
     });
-    const cached = await library.getOrCreateProvider(connection("acmelisted"));
+    const cached = await library.getOrCreateProvider(connection("acmelisted"), {}, { allowExternalFileAccess: true });
     expect(cached).not.toBeInstanceOf(BaseDatabaseProvider);
     expect(cached.type).toBe("acmelisted" as never);
     expect(cached.isConnected()).toBe(true);
@@ -224,6 +225,38 @@ describe("the published library's admission", () => {
     await removeProvider("library-acmelisted");
     expect(calls).toEqual(["open", "close"]);
     expect(cached.isConnected()).toBe(false);
+  });
+
+  test("a package engine's getOrCreateProvider reads an absent file access posture as denied, as a legacy engine's cached provider does", async () => {
+    // The catalog the cases before installed serves the package's engine with no register row, so its grant refuses a
+    // denied posture with core's own sentence.
+    const library = libraryAdmission(composedList([]).read);
+    expect(serverEngine("acmelisted").kind).toBe("served");
+    const calls: string[] = [];
+    setHooks("acmelisted", {
+      open: () => {
+        calls.push("open");
+        return Promise.resolve({ handle: {} });
+      },
+      close: () => {
+        calls.push("close");
+        return Promise.resolve();
+      },
+    });
+
+    for (const execution of [undefined, {}, { allowExternalFileAccess: false }]) {
+      const refused = await rejection(() => library.getOrCreateProvider(connection("acmelisted"), {}, execution));
+      expect(refused).toBeInstanceOf(DatabaseError);
+      expect((refused as Error).message).toBe(UNGRANTED_DENIED_FILE_ACCESS_SENTENCE);
+      expect((refused as DatabaseError).outcome).toBe("not-sent");
+    }
+    expect(calls).toEqual([]);
+    expect(getProviderCacheStats().size).toBe(0);
+
+    const opened = await library.getOrCreateProvider(connection("acmelisted"), {}, { allowExternalFileAccess: true });
+    expect(opened.isConnected()).toBe(true);
+    await removeProvider("library-acmelisted");
+    expect(calls).toEqual(["open", "close"]);
   });
 
   test("a composed package's manifest grant is its engine's grant, keyed by its composed digest", async () => {

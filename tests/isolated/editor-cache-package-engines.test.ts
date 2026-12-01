@@ -895,11 +895,18 @@ describe("the sessions of a provider package's engine", () => {
     }
   });
 
-  test("an absent file-access posture is not refused by the open check and reaches the package's open as false, as before", async () => {
+  test("an absent file-access posture reads as denied: refused by the grant that refuses a denied one before the package's open, and handed to an open the grant takes as false", async () => {
     const hooks = record(MAIN);
+    const main = engineOf(MAIN);
+    const refused = await rejection(factory.getOrCreateEditorSession(connectionOf(MAIN), main, {}));
+    expect((refused as Error).message).toBe(main.grants.deniedFileAccessRefusal as string);
+    expect(errorOutcome(refused)).toBe("not-sent");
+    expect(names(hooks)).toEqual([]);
+
+    const open = { ...main, grants: { ...main.grants, deniedFileAccessRefusal: null } } as EngineRecord;
     const connection = connectionOf(MAIN);
     try {
-      await factory.getOrCreateEditorSession(connection, engineOf(MAIN), {});
+      await factory.getOrCreateEditorSession(connection, open, {});
       expect(names(hooks)).toEqual(["open"]);
       expect((argsOf(hooks, "open")[0] as OpenContext).policy.allowExternalFileAccess).toBe(false);
     } finally {

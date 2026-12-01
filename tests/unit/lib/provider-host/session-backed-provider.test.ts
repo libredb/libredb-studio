@@ -234,11 +234,13 @@ beforeAll(async () => {
         },
       },
     ],
+    // The rowed engines open no file, so their rows refuse no denied file access posture, as a network engine's row
+    // states: the cached path reads an absent posture as denied, and a caller of these engines hands none.
     {
-      [FULL]: { agentExecution: true },
-      [WORDS]: { agentExecution: true, ownWords: "scrubbed" },
-      [TUNNEL]: { sshTunnel: null },
-      [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE) },
+      [FULL]: { agentExecution: true, deniedFileAccessRefusal: null },
+      [WORDS]: { agentExecution: true, ownWords: "scrubbed", deniedFileAccessRefusal: null },
+      [TUNNEL]: { sshTunnel: null, deniedFileAccessRefusal: null },
+      [PAGED_PACKAGE.engine]: { grammarSha256: declaredGrammarSha256(PAGED_PACKAGE), deniedFileAccessRefusal: null },
     },
   );
 });
@@ -1858,16 +1860,18 @@ describe("the published library's session-backed provider over the distribution'
   test("for every package the distribution bundles, getOrCreateProvider answers its engine a connected provider over one cached session whose members reach the calls its manifest offers, and removeProvider closes it", async () => {
     await overBundledEngines(async (pkg, declared, seen) => {
       const connection = connectionOf(declared.id, { host: "127.0.0.1", port: 1 });
+      // The full editor reach: the cached path reads an absent posture as denied, which a file engine's grant refuses.
+      const trusted = { allowExternalFileAccess: true };
       let provider: DatabaseProvider | undefined;
       expect(
         await reaches(seen, "open", async () => {
-          provider = await getOrCreateProvider(connection);
+          provider = await getOrCreateProvider(connection, {}, trusted);
         }),
       ).toBe(true);
       if (provider === undefined) throw new Error(`getOrCreateProvider answered no provider for ${declared.id}`);
       expect(provider.isConnected()).toBe(true);
       const before = seen.length;
-      await getOrCreateProvider(connection);
+      await getOrCreateProvider(connection, {}, trusted);
       expect(seen.slice(before)).not.toContain("open");
       expect(getProviderCacheStats().connections).toContain(connection.id);
       expectMembersOffered(provider, pkg, declared);
