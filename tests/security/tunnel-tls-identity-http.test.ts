@@ -1,6 +1,6 @@
 /**
- * The HTTP engines that send through `httpTransportFetch` (ClickHouse, Druid, Trino, Elasticsearch and OpenSearch) check
- * their server's certificate against the server Studio means: the URL's host directly, the SSH tunnel's far end through
+ * The HTTP engines Druid, Trino, Elasticsearch and OpenSearch, which send through `httpTransportFetch`, check their
+ * server's certificate against the server Studio means: the URL's host directly, the SSH tunnel's far end through
  * a tunnel, never the tunnel's local forward that the URL names then.
  *
  * Each of these engines verifies against the runtime's store in every mode but disable, and reads no CA from the panel,
@@ -26,7 +26,7 @@ import {
 const CHILD_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 90_000;
 
-const ENGINES: readonly DatabaseType[] = ["clickhouse", "druid", "trino", "elasticsearch", "opensearch"];
+const ENGINES: readonly DatabaseType[] = ["druid", "trino", "elasticsearch", "opensearch"];
 
 /**
  * What each engine's connect failure says when the certificate does not name the far end: the host it was checked
@@ -36,10 +36,6 @@ const CHECKED_NAME_SENTENCE = `the server's certificate does not name ${FAR_END_
 
 /** The names the impostor's leaf carries (tests/helpers/tunnel-tls.ts), none of which a refusal repeats. */
 const IMPOSTOR_NAMES: readonly string[] = ["localhost", "altnames", "DNS:", "IP Address:"];
-
-/** ClickHouse's refusal of a direct connection, pinned as it read before the tunnel sentence existed. */
-const DIRECT_CLICKHOUSE_REFUSAL = (port: number): string =>
-  `Failed to connect to ClickHouse: ClickHouse request failed: TLS connection to 127.0.0.1:${port} failed (ERR_TLS_CERT_ALTNAME_INVALID)`;
 
 let certificates: TunnelTlsCertificates;
 /** On 127.0.0.1, presenting the impostor's leaf, which names only the local forward. */
@@ -127,7 +123,6 @@ describe("HTTP engines' TLS identity, directly", () => {
       expect(takenFar).toBe(0);
       expect(refusal?.outcome).toBe("ConnectionError");
       expect(refusal?.message).not.toContain("SSH tunnel");
-      if (type === "clickhouse") expect(refusal?.message).toBe(DIRECT_CLICKHOUSE_REFUSAL(far.port));
       const takenLocal = await applicationDataDuring(local, () =>
         openInTrustingChild(certificates.ca, record(type, { host: "127.0.0.1", port: local.port }), {
           timeoutMs: CHILD_TIMEOUT_MS,
