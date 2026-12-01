@@ -98,3 +98,22 @@ export function plantedPackageCatalog(edit: (engine: Editable) => void = () => u
     STUDIO_GRANT_REGISTER,
   );
 }
+
+/**
+ * An edit of the planted engine into one that opens a local file, named by `database` or by a connection string it
+ * accepts, as the file admission reads the name: its one field is the database, it states no default, and its record
+ * refuses a tunnel.
+ */
+export function opensFile(engine: Editable): void {
+  engine.connection.fields = ["database"];
+  engine.connection.defaults = {};
+  engine.connection.opensLocalFile = true;
+  (engine.connection.connectionString as Record<string, unknown>).accepted = true;
+  engine.connection.sshTunnel = {
+    offered: false,
+    refusal: "This engine opens a file, so there is no address to forward.",
+  };
+  engine.connection.dialog.labels = [];
+  engine.connection.dialog.hints = [];
+  engine.connection.dialog.placeholders = [];
+}
