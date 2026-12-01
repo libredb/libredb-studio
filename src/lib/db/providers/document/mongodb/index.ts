@@ -47,6 +47,7 @@ import {
   type LegacyProviderBuild,
 } from "../../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
 import {
   assertContainerPathShape,
   assertObjectPathShape,
@@ -1081,6 +1082,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
    * URI is returned verbatim so a `tls=` cannot be appended to it, but the options
    * object is a second channel the driver reads, and the dialog shows the SSL panel in
    * connection-string mode too.
+   *
+   * Through an SSH tunnel, the options also carry the server name and the check of the server's
+   * certificate for the tunnel's far end (`tlsIdentityOf`), since the URI names the local forward
+   * core wrote into `host` and the driver checks each server against the host it dials. Directly,
+   * neither: the driver checks each replica set member against the name it dials, and one name
+   * bound for every connection would refuse every member but one.
    */
   private buildTLSOptions(): MongoClientOptions {
     const ssl = this.config.ssl;
@@ -1096,7 +1103,11 @@ export class MongoDBProvider extends BaseDatabaseProvider {
     if (ssl.caCert) options.ca = ssl.caCert;
     if (ssl.clientCert) options.cert = ssl.clientCert;
     if (ssl.clientKey) options.key = ssl.clientKey;
-    return options;
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    return identity.throughTunnel ? { ...options, ...nodeTlsIdentityOptions(identity.name) } : options;
   }
 
   private buildConnectionString(): string {
