@@ -1263,13 +1263,13 @@
       "why": "The gate reads a provider package's statements under both explain readings and asks where either asks (explainReading either in src/lib/db/server-catalog-compose.ts), since neither value is the restrictive one."
     },
     {
-      "id": "sqlite/inMemoryCancel",
+      "id": "sqlite/inProcessCancel",
       "engine": "sqlite",
-      "surface": "inMemoryCancel",
+      "surface": "inProcessCancel",
       "openedBy": "#2856",
-      "legacy": "On an in-memory database POST /api/db/cancel answered 200 with cancelled false (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6), provider-meta answered supportsQueryCancel true for it, and the library's provider answered false from cancelQuery.",
-      "now": "POST /api/db/cancel refuses it, 400: Query cancellation is not supported for this database type, and provider-meta answers supportsQueryCancel false once the session is open; the library's provider answers supportsQueryCancel false while it holds the session, and refuses cancelQuery with FacetNotOfferedError, not-sent.",
-      "why": "The package's open of an in-memory database withdraws console.cancel, since its statements run on the host's thread, and the host answers that session's run controls."
+      "legacy": "On an in-memory database, and on a file with the worker turned off (LIBREDB_SQLITE_WORKER=0), POST /api/db/cancel answered 200 with cancelled false (SQLiteProvider.cancelQuery in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6), provider-meta answered supportsQueryCancel true for it, and the library's provider answered false from cancelQuery.",
+      "now": "On both, POST /api/db/cancel refuses it, 400: Query cancellation is not supported for this database type, and provider-meta answers supportsQueryCancel false once the session is open; the library's provider answers supportsQueryCancel false while it holds the session, and refuses cancelQuery with FacetNotOfferedError, not-sent.",
+      "why": "The package's open of an in-process session, an in-memory database or a file with the worker off, withdraws console.cancel, since its statements run on the host's thread, and the host answers that session's run controls."
     },
     {
       "id": "sqlite/governance",
@@ -1312,8 +1312,8 @@
       "engine": "sqlite",
       "surface": "providerMetaCapabilities",
       "openedBy": "#2856",
-      "legacy": "POST /api/db/provider-meta answered SQLite's legacy provider's capabilities (SQLiteProvider.getCapabilities in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6): supportsExternalQueryLimiting true, readsFileAccessPosture true, containerLevels [] and containerPathShapes exact, and blocksServerWhileRunning false on a file.",
-      "now": "supportsExternalQueryLimiting is false, readsFileAccessPosture, containerLevels and containerPathShapes are left out (the body's objectModel carries the container facts, and GET /api/engines the grant), blocksServerWhileRunning is left out on a file, and the body adds engine, objectModel and runControls.",
+      "legacy": "POST /api/db/provider-meta answered SQLite's legacy provider's capabilities (SQLiteProvider.getCapabilities in src/lib/db/providers/sql/sqlite.ts@5fe58b6e6): supportsExternalQueryLimiting true, readsFileAccessPosture true, containerLevels [] and containerPathShapes exact, and blocksServerWhileRunning false on a file the worker runs (an in-process session's cancel members are row sqlite/inProcessCancel).",
+      "now": "supportsExternalQueryLimiting is false, readsFileAccessPosture, containerLevels and containerPathShapes are left out (the body's objectModel carries the container facts, and GET /api/engines the grant), blocksServerWhileRunning is left out on a file the worker runs, and the body adds engine, objectModel and runControls.",
       "why": "A provider package's engine answers the record's capabilities composed from its declarations (recordCapabilities in src/lib/db/client-capabilities.ts); no reader in src or vscode-extension/src reads the two members that changed value."
     },
     {
