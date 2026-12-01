@@ -19,7 +19,7 @@ import type { DatabaseType } from "@/lib/types";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
 import { censusOf } from "../../helpers/engine-census";
 import { shippedEngines } from "../../helpers/shipped-engines";
-import { makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
+import { makeAddedTableDiff, makeModifiedTableDiff } from "../../helpers/schema-diff-fixtures";
 import type { EngineDeclaration } from "@libredb/provider-sdk/manifest";
 
 // ============================================================================
@@ -52,55 +52,6 @@ const noChangesDiff: SchemaDiff = {
   summary: { added: 0, removed: 0, modified: 0 },
   hasChanges: false,
 };
-
-function makeAddedTableDiff(): SchemaDiff {
-  return {
-    tables: [
-      {
-        action: "added",
-        tableName: "users",
-        columns: [
-          {
-            action: "added",
-            columnName: "id",
-            targetType: "integer",
-            targetNullable: false,
-            targetIsPrimary: true,
-            changes: ['Added column "id"'],
-          },
-          {
-            action: "added",
-            columnName: "name",
-            targetType: "varchar(255)",
-            targetNullable: false,
-            targetIsPrimary: false,
-            changes: ['Added column "name"'],
-          },
-          {
-            action: "added",
-            columnName: "email",
-            targetType: "varchar(255)",
-            targetNullable: true,
-            targetIsPrimary: false,
-            changes: ['Added column "email"'],
-          },
-        ],
-        indexes: [
-          {
-            action: "added",
-            indexName: "idx_users_email",
-            targetColumns: ["email"],
-            targetUnique: true,
-            changes: ["Added index"],
-          },
-        ],
-        foreignKeys: [],
-      },
-    ],
-    summary: { added: 1, removed: 0, modified: 0 },
-    hasChanges: true,
-  };
-}
 
 function makeDroppedTableDiff(): SchemaDiff {
   return {
@@ -151,13 +102,6 @@ describe("generateMigrationSQL: CREATE TABLE", () => {
     expect(sql).toContain("`id` integer NOT NULL");
     expect(sql).toContain("BEGIN;");
     expect(sql).toContain("COMMIT;");
-  });
-
-  test("sqlite uses double-quoted identifiers and no BEGIN/COMMIT", () => {
-    const sql = generateMigrationSQL(makeAddedTableDiff(), "sqlite");
-    expect(sql).toContain('CREATE TABLE "users"');
-    expect(sql).not.toContain("BEGIN;");
-    expect(sql).not.toContain("COMMIT;");
   });
 
   test("mssql uses bracket identifiers", () => {
@@ -284,12 +228,6 @@ describe("generateMigrationSQL: ALTER TABLE", () => {
     expect(sql).toContain("ALTER TABLE `users` MODIFY COLUMN `name` varchar(255) NOT NULL");
   });
 
-  test("sqlite: column drop produces comment", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "sqlite");
-    expect(sql).toContain('-- SQLite: Cannot drop column "legacy_col" directly');
-    expect(sql).toContain('-- SQLite: Cannot alter column "name" type directly');
-  });
-
   test("mssql: ALTER COLUMN syntax", () => {
     const sql = generateMigrationSQL(makeModifiedTableDiff(), "mssql");
     expect(sql).toContain("ALTER TABLE [users] ALTER COLUMN [name] varchar(255) NOT NULL");
@@ -356,11 +294,6 @@ describe("generateMigrationSQL: foreign keys in ALTER", () => {
     expect(sql).toContain('ALTER TABLE "users" DROP CONSTRAINT "fk_users_old_ref";');
     expect(sql).toContain('DROP INDEX "idx_legacy";');
     expect(sql).not.toContain("IF EXISTS");
-  });
-
-  test("SQLite FK drop produces comment", () => {
-    const sql = generateMigrationSQL(makeModifiedTableDiff(), "sqlite");
-    expect(sql).toContain("-- SQLite: Cannot drop foreign key directly");
   });
 });
 

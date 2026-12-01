@@ -33,8 +33,6 @@ describe("resolveSqlGrammar", () => {
   //   character (`#>`, `#-`, `##`, integer XOR).
   // - Oracle: node-oracledb's own SQL tokenizer (`lib/thin/statement.js`) accepts
   //   `#` as an identifier character and opens comments on `--` and `/*` only.
-  // - SQLite: the bundled SQLite amalgamation classifies `#` as `CC_VARALPHA`
-  //   (a bind-variable prefix, i.e. code) and opens comments on `--` and `/*`.
 
   test.each<[DatabaseType, "comment" | "code"]>([
     ["mysql", "comment"],
@@ -42,7 +40,6 @@ describe("resolveSqlGrammar", () => {
     ["postgres", "code"],
     ["oracle", "code"],
     ["mssql", "code"],
-    ["sqlite", "code"],
     // Trino, probed 2026-08-20 on 476: `#` opens nothing in either position.
     // `SELECT 1 AS a # trailing` is "line 1:15: mismatched input '#'" and
     // `SELECT # x` is "line 1:8: mismatched input '#'", so the rest of the line is
@@ -60,9 +57,8 @@ describe("resolveSqlGrammar", () => {
     // ambiguous and prompt on a statement CQL refuses outright.
     ["cassandra", "code"],
     // DuckDB, probed 2026-08-27 on v1.5.5: `SELECT 1 # x` is `Parser Error: syntax
-    // error at or near "#"`, so the rest of the line is not hidden. NOT read off the
-    // SQLite row it sits beside in this file - each of DuckDB's five facts was taken
-    // against the engine.
+    // error at or near "#"`, so the rest of the line is not hidden. NOT read off
+    // SQLite's row - each of DuckDB's five facts was taken against the engine.
     ["duckdb", "code"],
   ])("%s reads `#` as %s", (type, hash) => {
     expect(resolveSqlGrammar(type).hash).toBe(hash);
@@ -119,7 +115,6 @@ describe("resolveSqlGrammar", () => {
     "clickhouse",
     "postgres",
     "mssql",
-    "sqlite",
     "trino",
     "cassandra",
     // `SELECT q'[x]' AS a` on v1.5.5 is `Catalog Error: Type with name q does not
@@ -141,9 +136,6 @@ describe("resolveSqlGrammar", () => {
   //   written doubled. This repo's own quoter emits exactly that
   //   (`src/lib/sql/identifier.ts`), and the MSSQL provider's
   //   `escapeIdentifier` is pinned on it.
-  // - SQLite: the SQLite amalgamation bundled with `better-sqlite3` classifies
-  //   `[` as `CC_QUOTE2` - "`[...]` style quoted ids", the Microsoft-style form -
-  //   so it is a name there too.
   // - ClickHouse: `[…]` is an array literal or a subscript, it NESTS, and it has
   //   no doubling escape; identifiers there are quoted with backticks or double
   //   quotes (`identifier.ts` falls back to the standard form for it). So the two
@@ -156,7 +148,6 @@ describe("resolveSqlGrammar", () => {
   //   one the dialect has.
   test.each<[DatabaseType, BracketGrammar]>([
     ["mssql", "quoted-identifier"],
-    ["sqlite", "quoted-identifier"],
     ["clickhouse", "subscript"],
     ["postgres", "subscript"],
     // Trino, probed on 476, and BOTH halves of the rule were measured rather than one
@@ -220,8 +211,6 @@ describe("resolveSqlGrammar", () => {
   //   reference, which gives a nested example).
   // - MySQL/MariaDB: nested comments are NOT supported and are deprecated (MySQL
   //   reference manual, 11.7 Comments), so the first `*/` ends the run.
-  // - SQLite: the bundled amalgamation's tokenizer (`case CC_SLASH`) scans for the
-  //   first `*/` with no depth count at all.
   // - Oracle: node-oracledb's own tokenizer (`_parseMultiLineComment`) stops at the
   //   first `*/`, and Oracle's PL/SQL reference states one multiline comment
   //   cannot contain another.
@@ -231,7 +220,6 @@ describe("resolveSqlGrammar", () => {
     ["mssql", "nesting"],
     ["clickhouse", "nesting"],
     ["mysql", "flat"],
-    ["sqlite", "flat"],
     ["oracle", "flat"],
     // Trino, probed on 476: `SELECT /* a /* b */ 1 AS a` returns the column, so the
     // FIRST `*/` closed the run. A nesting reader would have seen an unterminated
@@ -242,7 +230,7 @@ describe("resolveSqlGrammar", () => {
     // would have seen an unterminated comment and refused to bound the statement.
     ["cassandra", "flat"],
     // DuckDB, probed on v1.5.5: `/* a /* b */ still */ SELECT 1` runs, so the inner
-    // `*/` did NOT close the run - the opposite reading from the SQLite row above.
+    // `*/` did NOT close the run - the opposite reading from SQLite's.
     ["duckdb", "nesting"],
   ])("%s closes a block comment the %s way", (type, blockComment) => {
     expect(resolveSqlGrammar(type).blockComment).toBe(blockComment);
@@ -284,7 +272,7 @@ describe("resolveSqlGrammar", () => {
   //    to-end-of-input one. Unlike CQL, end of input closes it (`SELECT 1 AS a //
   //    note` answers 1).
   //
-  // Code: five engines plus SQLite, each refusing the characters outright, so
+  // Code: five engines, each refusing the characters outright, so
   // nothing on that line is hidden - which is the only thing these readers ask.
   //  - `postgres` (18): `SELECT 1 // 2` is "operator does not exist: integer //
   //    integer", so `//` is an OPERATOR NAME there, and `SELECT 1 AS a // note` is
@@ -294,7 +282,6 @@ describe("resolveSqlGrammar", () => {
   //    where expected".
   //  - `mssql` (2022, via sqlcmd): Msg 102 "Incorrect syntax near '/'".
   //  - `trino` (476, `POST /v1/statement`): "line 1:15: mismatched input '/'".
-  //  - `sqlite` (the bundled driver): 'near "/": syntax error'.
   test.each<[DatabaseType, boolean]>([
     ["cassandra", true],
     ["clickhouse", true],
@@ -306,7 +293,6 @@ describe("resolveSqlGrammar", () => {
     ["oracle", false],
     ["mssql", false],
     ["trino", false],
-    ["sqlite", false],
     // DuckDB, probed on v1.5.5: `SELECT 1 AS a // note` is `Parser Error: syntax error
     // at or near "//"`, so the characters are refused where they stand rather than
     // hiding the rest of the line.
@@ -524,11 +510,6 @@ describe("script", () => {
       unit: "batch",
       terminatedStatements: ["MERGE"],
     });
-  });
-
-  test.each<DatabaseType>(["sqlite"])("%s reads a trigger body", (type) => {
-    // A trigger cut at its inner `;` was "incomplete input" on SQLite 3.50.4.
-    expect(resolveSqlGrammar(type).script).toEqual({ blocks: "trigger-body", separatorLine: null, unit: "statement" });
   });
 
   test.each<DatabaseType>(["postgres", "mysql", "db2", "duckdb", "clickhouse", "trino", "cassandra", "influxdb3"])(

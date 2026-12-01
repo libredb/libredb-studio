@@ -24,7 +24,7 @@ const PLANTED: Readonly<Record<string, EngineGrants>> = Object.freeze({
   snowflake: planted("snowflake", { confirmExemptForms: Object.freeze([]) }),
   mongodb: planted("mongodb", { readsSqlText: true }),
   prometheus: planted("prometheus", { decidesAlone: false }),
-  sqlite: planted("sqlite", { reviewedGrammar: false }),
+  mssql: planted("mssql", { reviewedGrammar: false }),
   postgres: planted("postgres", { redaction: Object.freeze({ kind: "none" }) }),
 });
 mock.module("@/lib/db/claim-grants", () => ({
@@ -51,7 +51,7 @@ describe("the SQL text gates", () => {
     expect(rowOf("mongodb")?.grants.readsSqlText).toBe(false);
     expect(NON_SQL_DESTRUCTIVE_VOCABULARY.prometheus?.decidesAlone).toBe(true);
     expect(rowOf("prometheus")?.grants.decidesAlone).toBe(true);
-    expect(rowOf("sqlite")?.grants.grammarSha256).not.toBeNull();
+    expect(rowOf("mssql")?.grants.grammarSha256).not.toBeNull();
     expect(rowOf("postgres")?.grants.redaction).toEqual({ kind: "sql", nameQuote: '"' });
 
     // A snowflake session form asks where its exempt forms are granted none.
@@ -63,9 +63,9 @@ describe("the SQL text gates", () => {
     expect(hasUnreadableRun('{"a": "\\', "redis")).toBe(false);
     // A prometheus row granted no decides-alone claim is read beside the SQL reading, which reads a write.
     expect(isDangerousQuery("DROP TABLE t", "prometheus")).toBe(true);
-    // A sqlite statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
+    // An mssql statement asks when its row is granted as reviewing no grammar; mysql's row reviewed its grammar, so
     // the same statement does not ask there.
-    expect(isDangerousQuery("SELECT 1", "sqlite")).toBe(true);
+    expect(isDangerousQuery("SELECT 1", "mssql")).toBe(true);
     expect(isDangerousQuery("SELECT 1", "mysql")).toBe(false);
     // The query event log keeps nothing of a postgres statement granted none; mysql's grant is its row's.
     expect(redactStatement("SELECT 'x' FROM t", "postgres").statement).toBe("?");

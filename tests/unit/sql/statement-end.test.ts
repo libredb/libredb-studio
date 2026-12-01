@@ -184,7 +184,6 @@ describe("readStatementEnd", () => {
       ["a T-SQL temp table", "SELECT * FROM #tmp", "mssql"],
       ["an Oracle identifier carrying a hash", "SELECT * FROM EMP WHERE ID# = 1", "oracle"],
       ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres"],
-      ["a SQLite bind variable", "SELECT * FROM t WHERE id = #id", "sqlite"],
     ])("a code grammar keeps %s as the statement's own text and allows the cut", (_label, sql, type) => {
       expect(readStatementEnd(sql, resolveSqlGrammar(type))).toEqual({ end: sql.length, rewritable: true });
     });

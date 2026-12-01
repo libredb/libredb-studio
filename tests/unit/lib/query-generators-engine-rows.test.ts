@@ -56,12 +56,9 @@ describe("sqlFormsOf", () => {
     },
   );
 
-  test.each(["postgres", "clickhouse", "sqlite"] as const)(
-    "answers no row for %s, which writes the shared forms",
-    (type) => {
-      expect(sqlFormsOf(generatorEngine(type))).toBeUndefined();
-    },
-  );
+  test.each(["postgres", "clickhouse"] as const)("answers no row for %s, which writes the shared forms", (type) => {
+    expect(sqlFormsOf(generatorEngine(type))).toBeUndefined();
+  });
 
   test.each(OUTSIDE_THE_UNION)("refuses %s by name before any row is read", (_label, value) => {
     expect(refusalThrownBy(() => sqlFormsOf(servedEngine(bundledGeneratorCatalog(), value)))).toEqual(refusalOf(value));

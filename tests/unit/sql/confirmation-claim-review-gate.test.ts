@@ -9,7 +9,7 @@
  * SQL text the grammar is composed from: an exempt form is Trino's real entry with `DELETE FROM` added to its
  * `confirmExemptForms`, and a text-not-SQL claim is Druid's real entry with `readsSqlText: false`. Databend's entry
  * requests `DELETE FROM` too. The register is planted through its reader (tests/helpers/planted-legacy-register.ts):
- * SQLite's row reviews no grammar, Databend's row grants `DELETE FROM`, and ClickHouse's row lists it though its
+ * SQL Server's row reviews no grammar, Databend's row grants `DELETE FROM`, and ClickHouse's row lists it though its
  * declaration does not request it. Both modules are mocked before anything that reaches the grammar registry or the
  * grant reader is imported, because `SQL_GRAMMAR` and the legacy grants are composed from them when they load. So this
  * file imports only `bun:test` statically.
@@ -36,7 +36,7 @@ const realRegister = { ...(await import("@libredb/grant-register")) };
 mock.module("@libredb/grant-register", () => ({
   ...realRegister,
   readGrantRegister: plantedRegisterReader(realRegister, {
-    sqlite: { grammarSha256: null },
+    mssql: { grammarSha256: null },
     databend: { confirmExemptForms: [["DELETE", "FROM"]] },
     clickhouse: { confirmExemptForms: [["DELETE", "FROM"]] },
   }),
@@ -61,12 +61,12 @@ afterEach(() => {
 
 describe("a grammar its register row did not review", () => {
   test("a grammar Studio did not review asks about every statement", () => {
-    expect(legacyEngineGrants("sqlite").reviewedGrammar).toBe(false);
-    expect(isDangerousQuery("SELECT 1", "sqlite")).toBe(true);
-    expect(isDangerousQuery("", "sqlite")).toBe(true);
+    expect(legacyEngineGrants("mssql").reviewedGrammar).toBe(false);
+    expect(isDangerousQuery("SELECT 1", "mssql")).toBe(true);
+    expect(isDangerousQuery("", "mssql")).toBe(true);
     // Nothing of the text is read, so no run is reported unreadable.
-    expect(hasUnreadableRun("SELECT 'x", "sqlite")).toBe(false);
-    expect(confirmationVerdict("SELECT 1", readingOfType("sqlite"), "census")).toEqual({
+    expect(hasUnreadableRun("SELECT 'x", "mssql")).toBe(false);
+    expect(confirmationVerdict("SELECT 1", readingOfType("mssql"), "census")).toEqual({
       decision: "confirm",
       unreadable: false,
       typedConfirmation: null,

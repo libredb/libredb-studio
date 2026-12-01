@@ -1334,11 +1334,11 @@ describe("applyQueryLimit: the bracket grammar", () => {
     expect(applyQueryLimit(sql, 500).sql).not.toBe(expected);
   });
 
-  test.each<[string, string, "mssql" | "sqlite", string]>([
+  test.each<[string, string, "mssql", string]>([
     ["an apostrophe inside the name", "SELECT [it's] FROM t", "mssql", "SELECT [it's] FROM t LIMIT 500"],
     ["a doubled close bracket", "SELECT [a]]b] FROM t", "mssql", "SELECT [a]]b] FROM t LIMIT 500"],
-    ["a comment marker inside the name", "SELECT [a--b] FROM t", "sqlite", "SELECT [a--b] FROM t LIMIT 500"],
-    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "sqlite", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
+    ["a comment marker inside the name", "SELECT [a--b] FROM t", "mssql", "SELECT [a--b] FROM t LIMIT 500"],
+    ["a name carrying a semicolon", "SELECT [a;b] FROM t -- daily", "mssql", "SELECT [a;b] FROM t LIMIT 500 -- daily"],
   ])("a bracket-quoted name with %s stays one name under the name grammar", (_label, sql, type, expected) => {
     const result = applyQueryLimit(sql, 500, 0, {}, type);
 
@@ -1410,7 +1410,7 @@ describe("a named dialect changes the reading; naming none does not", () => {
 
   // The other side: under a code grammar the run is part of the statement, so the
   // cut is no longer refused and an ordinary temp-table read is bounded.
-  test.each<[string, string, "mssql" | "oracle" | "postgres" | "sqlite", string]>([
+  test.each<[string, string, "mssql" | "oracle" | "postgres", string]>([
     ["a T-SQL temp table", "SELECT * FROM #tmp", "mssql", "SELECT * FROM #tmp LIMIT 500"],
     [
       "an Oracle identifier carrying a hash",
@@ -1419,7 +1419,6 @@ describe("a named dialect changes the reading; naming none does not", () => {
       "SELECT * FROM EMP WHERE ID# = 1 LIMIT 500",
     ],
     ["a PostgreSQL XOR operator", "SELECT flags # 5 AS x FROM t", "postgres", "SELECT flags # 5 AS x FROM t LIMIT 500"],
-    ["a SQLite bind variable", "SELECT * FROM t WHERE id = #id", "sqlite", "SELECT * FROM t WHERE id = #id LIMIT 500"],
   ])("%s is bounded under a code grammar and left alone without one", (_label, sql, type, expected) => {
     expect(applyQueryLimit(sql, 500).wasLimited).toBe(false);
 
@@ -2024,16 +2023,7 @@ describe("a dialect's declared non-numeric LIMIT and OFFSET values are bounds (S
   });
 
   test("every other dialect reads these forms exactly as before: a LIMIT is appended", () => {
-    for (const type of [
-      "postgres",
-      "mysql",
-      "clickhouse",
-      "duckdb",
-      "sqlite",
-      "trino",
-      "databend",
-      "bigquery",
-    ] as const) {
+    for (const type of ["postgres", "mysql", "clickhouse", "duckdb", "trino", "databend", "bigquery"] as const) {
       for (const tail of ["LIMIT NULL", "LIMIT ''", "LIMIT 2 OFFSET NULL", "OFFSET NULL", "OFFSET $$$$"]) {
         const result = applyQueryLimit(`${read} ${tail}`, 501, 0, {}, type);
         expect(result.sql).toBe(`${read} ${tail} LIMIT 501`);
@@ -2092,16 +2082,7 @@ describe("PostgreSQL's LIMIT ALL is the statement's own unlimited bound (#1926)"
   });
 
   test("every other dialect keeps reading LIMIT ALL as before: a LIMIT is appended", () => {
-    for (const type of [
-      "mysql",
-      "clickhouse",
-      "duckdb",
-      "sqlite",
-      "trino",
-      "databend",
-      "bigquery",
-      "snowflake",
-    ] as const) {
+    for (const type of ["mysql", "clickhouse", "duckdb", "trino", "databend", "bigquery", "snowflake"] as const) {
       const result = applyQueryLimit(`${read} LIMIT ALL`, 501, 0, {}, type);
       expect(result.sql).toBe(`${read} LIMIT ALL LIMIT 501`);
       expect(analyzeQuery(`${read} LIMIT ALL`, type).hasLimit).toBe(false);
@@ -2363,7 +2344,7 @@ describe("MySQL and MariaDB locking clauses follow the row bound (#1981)", () =>
     // "bound before the clause" reading has since arrived (#1964) and is covered
     // by its own block below. The rest have no locking clause at all, and the
     // words read as ordinary trailing words.
-    for (const type of ["clickhouse", "duckdb", "sqlite", "trino"] as const) {
+    for (const type of ["clickhouse", "duckdb", "trino"] as const) {
       const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
       expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
     }
@@ -2506,7 +2487,7 @@ describe("PostgreSQL locking clauses take the row bound before them (#1964)", ()
     // MySQL declares its own locking tails (#1981), so the postgres declaration
     // changes nothing there; the rest have no locking clause and the words read
     // as ordinary trailing words the engine refuses bound or unbound.
-    for (const type of ["clickhouse", "duckdb", "sqlite", "trino"] as const) {
+    for (const type of ["clickhouse", "duckdb", "trino"] as const) {
       const result = applyQueryLimit(`${read} FOR UPDATE`, 500, 0, {}, type);
       expect(result.sql).toBe(`${read} FOR UPDATE LIMIT 500`);
     }
