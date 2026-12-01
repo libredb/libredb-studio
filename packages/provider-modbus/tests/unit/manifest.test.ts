@@ -102,6 +102,14 @@ describe("the manifest", () => {
     expect(engine?.editor.schemaRefresh).toBeUndefined();
   });
 
+  test("the editor write path's proof names an export of the package's own module", async () => {
+    const legacyProof = legacyCapabilities.capabilities.writeReach.editor.proof;
+    const proof = (engine?.safeguards.writePaths.editor as { proof?: unknown } | undefined)?.proof;
+    expect(proof).toEqual({ module: "src/valve.ts", symbol: legacyProof.symbol });
+    const valve = (await import("../../src/valve")) as Record<string, unknown>;
+    expect(typeof valve[legacyProof.symbol]).toBe("function");
+  });
+
   test("the empty register map caution is the legacy sentence", () => {
     // The legacy provider's `connectWarnings()` for an empty map, at a2b360bb6.
     expect(engine?.cautions).toEqual([
