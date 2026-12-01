@@ -1,19 +1,16 @@
 /**
- * SQLite's agent overlay functions: the eight names its manifest states under `agent.overlay.dialect`, served in the
+ * SQLite's agent overlay functions: the nine names its manifest states under `agent.overlay.dialect`, served in the
  * record's function table (`SQLITE_FUNCTIONS`), which Studio calls from its own copy of the table to compose agent
- * mode's catalog reads, its table profile's shape tests and its statistics reading. Every other overlay member, the plan
- * estimate's prefix, the statistics probe and its limit note and the profile's incomparable types, is data in the
- * manifest.
- *
- * The ninth function of the legacy overlay, the grounding capture's builder (`captureBuild`, which parses the stored
- * `CREATE TABLE` and `CREATE INDEX` text), is not served yet: the slot is refused at admission until Studio binds it
- * (issue #2852), so the manifest states `catalogCapture` null until then and the move's case table names the gap.
+ * mode's catalog reads, its table profile's shape tests, its statistics reading and its grounding capture. Every other
+ * overlay member, the plan estimate's prefix, the statistics probe and its limit note, the profile's incomparable types
+ * and the capture's kinds and kind words, is data in the manifest.
  *
  * Each statement reads the file's own catalog, `sqlite_master`, and the statistics `ANALYZE` writes to `sqlite_stat1`,
  * a table that exists only after an explicit `ANALYZE`; SQLite resolves table names when it prepares a statement, so
  * the manifest's availability probe runs first and a zero-row answer reads as statistics absent.
  */
 import {
+  type AgentCaptureBuilder,
   type AgentCatalogComposer,
   type AgentCatalogSelector,
   AgentComposedSqlError,
@@ -23,10 +20,13 @@ import {
   type AgentStatisticsBuilder,
   type AgentTableEstimate,
   assertSelector,
+  attach,
   equalsClause,
   numeric,
+  type TableIndex,
   text,
 } from "@libredb/provider-sdk/agent";
+import { parseSqliteIndexDdl, parseSqliteTableDdl } from "./ddl";
 
 /** SQLite's only schema on the agent path: the read-only profile opens one file, so `main` is the whole set. */
 const SQLITE_ONLY_SCHEMA = "main";
@@ -118,9 +118,45 @@ export const statisticsBuild: AgentStatisticsBuilder = (rows) => {
   return byTable;
 };
 
-/** The record's function table: sqlite's eight overlay functions, under the names its manifest states. */
+/**
+ * The grounding capture's tables, built from the rows of the manifest's two capture kinds: each table or view of the
+ * object read with the columns, foreign keys and constraint-created indexes its stored `CREATE TABLE` declares
+ * (./ddl), then each index of the index read attached to its table. Two reads, not three: a table's foreign keys are
+ * declared inside its own `CREATE TABLE` text, which the object read already returns. Each row's `type` is the catalog's
+ * own word, resolved through the manifest's kind words by `kindOf`.
+ */
+export const captureBuild: AgentCaptureBuilder = (rows, kindOf) => {
+  const tables: TableIndex = new Map();
+
+  for (const row of rows.get("columns") ?? []) {
+    const name = text(row.name);
+    const definition = parseSqliteTableDdl(text(row.sql));
+    tables.set(name, {
+      name,
+      kind: kindOf(row.type),
+      columns: [...definition.columns],
+      // The constraint-created indexes SQLite stores no DDL for: the index read below cannot see them, and they are
+      // what kept a UNIQUE-covered foreign key reading as unindexed (#502).
+      indexes: [...definition.indexes],
+      foreignKeys: [...definition.foreignKeys],
+    });
+  }
+
+  for (const row of rows.get("indexes") ?? []) {
+    const parsed = parseSqliteIndexDdl(text(row.sql));
+    if (parsed === null) continue;
+    attach(tables, text(row.tbl_name), (table) => {
+      table.indexes.push({ name: text(row.name), columns: [...parsed.columns], unique: parsed.unique });
+    });
+  }
+
+  return tables;
+};
+
+/** The record's function table: sqlite's nine overlay functions, under the names its manifest states. */
 export const SQLITE_FUNCTIONS = {
   sqlite: {
+    captureBuild,
     catalogColumns,
     catalogRelations,
     catalogIndexes,

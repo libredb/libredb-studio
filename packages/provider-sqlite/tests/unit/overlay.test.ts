@@ -1,5 +1,5 @@
 /**
- * SQLite's agent overlay functions, the eight its manifest names under `agent.overlay.dialect` and its record serves in
+ * SQLite's agent overlay functions, the nine its manifest names under `agent.overlay.dialect` and its record serves in
  * its function table, held to the answers Studio's own SQLite overlay gave before the move.
  *
  * `legacy-agent-dialect.json` under tests/fixtures is SQLite's entry of
@@ -11,14 +11,21 @@
  * Studio hands a catalog composer the literal writer the engine's SQL writing names (`sqlWriting.escapeLiteral`,
  * `literalStandard`), and a shape test Studio's table profile constants: the email `LIKE` pattern `%_@_%._%` and a
  * digit run of 9 (`EMAIL_SHAPE` and `DIGIT_RUN_LENGTH` in src/lib/agent/table-profile.ts at f4b581dfe).
+ *
+ * `legacy-catalog-capture.json` under tests/fixtures is what Studio's own SQLite grounding capture answered at the
+ * parent of stage 1b (05e149a1a): the fixture's statements run on `bun:sqlite`, its two catalog reads composed by
+ * Studio's overlay and their rows, and the tables Studio's capture builder built from those rows, each catalog word
+ * resolved through the declared kind words. It was written by running that overlay, not by hand.
  */
 import { describe, expect, test } from "bun:test";
-import { AgentComposedSqlError, type AgentCatalogKind } from "@libredb/provider-sdk/agent";
-import { readFunctionSlots } from "@libredb/provider-sdk/calls";
+import { DatabaseSync } from "node:sqlite";
+import { AgentComposedSqlError, type AgentCatalogKind, type CatalogRows } from "@libredb/provider-sdk/agent";
+import { checkFunctionAnswer, readFunctionSlots } from "@libredb/provider-sdk/calls";
 import { literalStandard } from "@libredb/provider-sdk/sql";
 import manifestJson from "../../libredb-provider.json" with { type: "json" };
 import record from "../../src/index";
 import {
+  captureBuild,
   catalogColumns,
   catalogIndexes,
   catalogRelations,
@@ -29,6 +36,7 @@ import {
   statisticsBuild,
 } from "../../src/overlay";
 import legacy from "../fixtures/legacy-agent-dialect.json" with { type: "json" };
+import legacyCapture from "../fixtures/legacy-catalog-capture.json" with { type: "json" };
 
 const [engine] = manifestJson.engines;
 const golden = legacy.engines.sqlite;
@@ -59,6 +67,7 @@ describe("SQLite's agent overlay", () => {
     expect(stated.unread).toEqual([]);
     const names = [...new Set(stated.names.map((slot) => slot.name))].sort();
     expect(names).toEqual([
+      "captureBuild",
       "catalogColumns",
       "catalogIndexes",
       "catalogRelations",
@@ -72,6 +81,7 @@ describe("SQLite's agent overlay", () => {
     expect(Object.keys(record.functions?.sqlite ?? {}).sort()).toEqual(names);
     expect(record.functions?.sqlite?.catalogColumns).toBe(catalogColumns);
     expect(record.functions?.sqlite?.statisticsBuild).toBe(statisticsBuild);
+    expect(record.functions?.sqlite?.captureBuild).toBe(captureBuild);
   });
 
   test("catalog reads, estimating plans, the statistics probe and table profiles are what the committed golden file records", () => {
@@ -136,5 +146,43 @@ describe("SQLite's agent overlay", () => {
     expect(byTable.get("orders")).toEqual({ estimatedRows: 1000, columns: [] });
     expect(byTable.get("notes")).toEqual({ estimatedRows: null, columns: [] });
     expect(byTable.get("lines")).toEqual({ estimatedRows: 40, columns: [] });
+  });
+
+  test("the capture reads the kinds and kind words the legacy capture read, through the composers the record serves", () => {
+    const capture = engine.agent.overlay.dialect.catalogCapture;
+    expect(capture?.kinds).toEqual(legacyCapture.kinds);
+    expect(capture?.build).toBe("captureBuild");
+    expect(Object.fromEntries((capture?.kindWords ?? []).map(({ word, kind }) => [word, kind]))).toEqual(
+      legacyCapture.kindWords,
+    );
+
+    // The rows the golden file records are SQLite's own: the fixture's statements, replayed on node:sqlite, read back
+    // the same rows through the package's composers.
+    const database = new DatabaseSync(":memory:");
+    try {
+      for (const statement of legacyCapture.statements) database.exec(statement);
+      for (const kind of legacyCapture.kinds as ("columns" | "indexes")[]) {
+        const rows = database.prepare(COMPOSERS[kind]({ kind }, literalStandard)).all();
+        expect(rows.map((row) => ({ ...row }))).toEqual(legacyCapture.rows[kind]);
+      }
+    } finally {
+      database.close();
+    }
+  });
+
+  test("the capture builder reads SQLite's stored DDL into the tables the legacy builder answered, in the SDK's tables form", () => {
+    const words = legacyCapture.kindWords as Readonly<Record<string, string>>;
+    const kindOf = (word: unknown) =>
+      typeof word === "string" && Object.hasOwn(words, word) ? words[word] : undefined;
+    const rows: CatalogRows = new Map(
+      (legacyCapture.kinds as ("columns" | "indexes")[]).map((kind) => [kind, legacyCapture.rows[kind]]),
+    );
+
+    const tables = captureBuild(rows, kindOf);
+
+    expect([...tables.values()]).toEqual(legacyCapture.tables as never);
+    expect([...tables.keys()]).toEqual(legacyCapture.tables.map((table) => table.name));
+    const checked = checkFunctionAnswer("/agent/overlay/dialect/catalogCapture/build", tables, [rows, kindOf]);
+    expect(checked.kind).toBe("read");
   });
 });

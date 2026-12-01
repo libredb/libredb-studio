@@ -232,7 +232,31 @@
               "build": "statisticsBuild",
               "limitNote": "This engine records no per-column distinct count or null fraction at all, so none is shown for any column here, and none can be obtained without reading the data."
             },
-            "catalogCapture": null
+            "catalogCapture": {
+              "kinds": [
+                "columns",
+                "indexes"
+              ],
+              "build": "captureBuild",
+              "kindWords": [
+                {
+                  "word": "table",
+                  "kind": "table"
+                },
+                {
+                  "word": "view",
+                  "kind": "view"
+                },
+                {
+                  "word": "index",
+                  "kind": "index"
+                },
+                {
+                  "word": "trigger",
+                  "kind": "trigger"
+                }
+              ]
+            }
           },
           "grounding": null
         }
