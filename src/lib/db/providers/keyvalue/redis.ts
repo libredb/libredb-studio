@@ -85,6 +85,7 @@ import {
   type ProviderExecutionContext,
   type ReadOnlyStatementBudget,
   type ReadOnlyStatementMode,
+  type LegacyProviderBuild,
 } from "../../types";
 import {
   AuthenticationError,
@@ -3141,3 +3142,11 @@ export class RedisProvider extends BaseDatabaseProvider {
     return ((hits / total) * 100).toFixed(1);
   }
 }
+
+/**
+ * The `redis` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `RedisProvider`,
+ * unconnected.
+ */
+export const REDIS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new RedisProvider(connection, options, context);

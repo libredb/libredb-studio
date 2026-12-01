@@ -95,6 +95,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
 import { resolveSqlGrammar } from "@/lib/sql/grammar";
@@ -982,3 +983,11 @@ export class CassandraProvider extends SQLBaseProvider {
     );
   }
 }
+
+/**
+ * The `cassandra` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `CassandraProvider`, unconnected.
+ */
+export const CASSANDRA_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new CassandraProvider(connection, options, context);

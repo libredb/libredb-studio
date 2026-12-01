@@ -63,6 +63,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   createRunRegistry,
@@ -733,3 +734,11 @@ export class S3Provider extends BaseDatabaseProvider {
     throw new QueryError(S3_LABELS.vacuumGlobalDesc, S3_TYPE);
   }
 }
+
+/**
+ * The `s3` provider build, which the legacy adapter's open loads through the generated legacy provider index and calls
+ * with the connection's copy, the options, the build context and core's host: it constructs a `S3Provider`,
+ * unconnected. The execution context rides along, so an execution profile opens it read-only, as Qdrant's does.
+ */
+export const S3_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new S3Provider(connection, options, context);

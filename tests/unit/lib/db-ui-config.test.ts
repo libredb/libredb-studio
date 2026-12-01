@@ -84,6 +84,7 @@ import {
   SYNTHETIC_PAIR,
 } from "../../helpers/synthetic-credential-warnings";
 import { ALLOWS_PRIVATE_HOSTS } from "../../helpers/egress-decisions";
+import { legacyProviderRows } from "../../helpers/legacy-provider-builds";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import { censusOf } from "../../helpers/engine-census";
 import { legacyEngineIds, shippedEngines } from "../../helpers/shipped-engines";
@@ -504,14 +505,13 @@ describe("db-ui-config", () => {
       catches every real read today. If you add one of those shapes, widen this first.
   */
   describe("the write list names every addressing field its provider reads", () => {
-    const OPEN = readFileSync(path.join(ROOT, "src/lib/provider-host/legacy-adapter/open.ts"), "utf8");
+    const ROWS = legacyProviderRows();
 
-    /** `case "redis": ... await import("@/lib/db/providers/keyvalue/redis")` */
+    /** The entry module the legacy provider index names for `type`, under the provider directory: `keyvalue/redis`. */
     const moduleForType = (type: DatabaseType): string => {
-      const pattern = new RegExp(`case "${type}":[\\s\\S]{0,400}?await import\\("@/lib/db/providers/([^"]+)"\\)`);
-      const match = pattern.exec(OPEN);
-      if (match === null) throw new Error(`open.ts declares no module for ${type}`);
-      return match[1].replace(/\/index$/, "");
+      const row = ROWS.find(({ id }) => id === type);
+      if (row === undefined) throw new Error(`the legacy provider index names no module for ${type}`);
+      return row.specifier.slice("@/lib/db/providers/".length).replace(/\/index$/, "");
     };
 
     const providerSource = (type: DatabaseType): string => {

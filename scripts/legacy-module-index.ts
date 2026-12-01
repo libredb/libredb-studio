@@ -44,9 +44,28 @@
  * `catalogRead.compose`, which the schema requires on every catalog read; an overlay with no dialect gives an empty
  * one. A leg found for a declaration whose `agent.overlay` is null is refused by name.
  *
+ * The legacy provider index does the same for the legacy adapter's open:
+ * src/lib/db/engine-catalog/legacy-providers.generated.ts holds, for each legacy engine, a thunk that imports its
+ * provider entry module by a literal specifier and answers the build the module exports, which `openLegacyEngine`
+ * (src/lib/provider-host/legacy-adapter/open.ts) calls. The open
+ * imports no provider module and names no engine itself, so a legacy engine's move deletes its declaration and its
+ * modules, reruns `bun run engines:generate`, and edits the open not at all.
+ *
+ * The provider placement rule: engine X's provider entry module is the one file under src/lib/db/providers of the shape
+ * `<family>/X.ts`, `<family>/X/index.ts`, or `<family>/<directory>/index.ts` where that directory holds X's prefixed
+ * facets module `<family>/<directory>/X-engine-facets.ts` (a directory that serves several engines), the family and the
+ * directory each one path segment and the file name compared whole; the same file found by two shapes counts once.
+ * None, or more than one distinct file, is refused by name, and so is a listed path joined with a backslash. The
+ * specifier is `@/` and the file's path without `.ts`, so a directory's entry is named with `/index`. Each entry module
+ * exports `X_LEGACY_PROVIDER`, X the id in upper case, typed `LegacyProviderBuild` (src/lib/db/types.ts): the
+ * construction of its class with the arguments it takes. Each row is
+ * `() => import("<specifier>").then((loaded) => loaded.X_LEGACY_PROVIDER)`, not `(await import(...)).X`: knip reads
+ * the latter as a namespace import and stops reporting the module's unused exports. The record is typed over the
+ * bundled ids, so a declaration without a row, or a module without its build, fails the typecheck at the generated row.
+ *
  * The index reads paths only, never a provider file's text: an export a module lacks fails the typecheck at the
  * generated import and every importer at load. Two declarations of one id are refused by the catalog projection, which
- * the generator runs first. The index is transitional: this file, its four modules and its tests are deleted with the
+ * the generator runs first. The index is transitional: this file, its five modules and its tests are deleted with the
  * last legacy engine's move.
  */
 import { readdirSync } from "node:fs";
@@ -62,6 +81,9 @@ export const LEGACY_ENGINE_FACETS_MODULE = "src/lib/db/engine-catalog/legacy-eng
 
 /** The generated migration DDL index module in the repository, which `MIGRATION_DDL_FUNCTIONS` reads. */
 export const LEGACY_MIGRATION_DDL_MODULE = "src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts";
+
+/** The generated legacy provider index module in the repository, which `openLegacyEngine` reads. */
+export const LEGACY_PROVIDERS_MODULE = "src/lib/db/engine-catalog/legacy-providers.generated.ts";
 
 /** Studio's agent statement languages' directory in the repository, each language's engine legs under it. */
 export const AGENT_LANGUAGES_DIRECTORY = "src/lib/agent/languages";
@@ -362,6 +384,89 @@ export function renderLegacyMigrationDdl(index: LegacyModuleIndex): string {
         ? [`  ${slot}: Object.freeze({}),`]
         : [`  ${slot}: Object.freeze({`, ...memberLines(bindings, "    "), "  }),"],
     ),
+    "});",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Engine `id`'s provider entry module among `files` by the provider placement rule.
+ *
+ * @throws {Error} Naming the path, for a listed path joined with a backslash; naming the engine and the three shapes,
+ *   where no file has one; naming the engine and the files, where more than one distinct file has.
+ */
+export function legacyProviderModuleOf(id: string, files: readonly string[]): LegacyModule {
+  const prefix = `${PROVIDERS_DIRECTORY}/`;
+  const listed = new Set(files);
+  const candidates = new Set<string>();
+  for (const file of files) {
+    if (file.includes("\\")) throw new Error(`${file} is not a repository-relative path joined with /.`);
+    if (!file.startsWith(prefix)) continue;
+    const [family, directory, name, ...deeper] = file.slice(prefix.length).split("/");
+    if (deeper.length > 0) continue;
+    const found =
+      name === undefined
+        ? directory === `${id}.ts`
+        : name === "index.ts" &&
+          (directory === id || listed.has(`${prefix}${family}/${directory}/${id}-engine-facets.ts`));
+    if (found) candidates.add(file);
+  }
+  if (candidates.size === 0) {
+    throw new Error(
+      `${id} has no provider entry module: ${PROVIDERS_DIRECTORY} holds none of <family>/${id}.ts, <family>/${id}/index.ts and <family>/<directory>/index.ts beside <family>/<directory>/${id}-engine-facets.ts.`,
+    );
+  }
+  if (candidates.size > 1) {
+    throw new Error(
+      `${id} has more than one provider entry module, ${[...candidates].sort(compareText).join(" and ")}: keep exactly one.`,
+    );
+  }
+  const [file] = [...candidates] as [string];
+  return { path: file, specifier: `@/${file.slice("src/".length, -".ts".length)}` };
+}
+
+/**
+ * The legacy provider index of `declarations` over the provider `files`: one row per declaration in ascending id
+ * order, the same whatever order either is given in.
+ *
+ * @throws {Error} `legacyProviderModuleOf`'s sentence, for a declaration whose entry module is missing or doubled.
+ */
+export function projectLegacyProviders(
+  declarations: readonly { readonly id: string }[],
+  files: readonly string[],
+): readonly LegacyModuleExport[] {
+  return Object.freeze(
+    [...declarations]
+      .sort((a, b) => compareText(a.id, b.id))
+      .map(({ id }) =>
+        Object.freeze({ id, ...legacyProviderModuleOf(id, files), exportName: `${id.toUpperCase()}_LEGACY_PROVIDER` }),
+      ),
+  );
+}
+
+/** The lines of one row of the provider index, laid out as the formatter lays it out. */
+function providerRowLines({ id, specifier, exportName }: LegacyModuleExport): string[] {
+  const load = `import("${specifier}").then((loaded) => loaded.${exportName}),`;
+  const line = `  ${id}: () => ${load}`;
+  if (line.length <= LINE_WIDTH) return [line];
+  if (`    ${load}`.length <= LINE_WIDTH) return [`  ${id}: () =>`, `    ${load}`];
+  return [`  ${id}: () =>`, `    import("${specifier}").then(`, `      (loaded) => loaded.${exportName},`, "    ),"];
+}
+
+/**
+ * The text of the generated legacy provider index module: a header, the two type imports, and one frozen record typed
+ * over the bundled ids, each legacy engine's thunk in ascending id order. It imports no module by value: each thunk
+ * loads its engine's entry module when the open builds that engine, by a literal specifier every build output traces.
+ */
+export function renderLegacyProviders(rows: readonly LegacyModuleExport[]): string {
+  return [
+    ...header(PROVIDERS_DIRECTORY),
+    'import type { LegacyProviderBuild } from "@/lib/db/types";',
+    'import type { BundledEngineId } from "./catalog.generated";',
+    "",
+    "/** Each legacy engine's provider build, loaded from its entry module on demand, read by `openLegacyEngine`. */",
+    "export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({",
+    ...rows.flatMap(providerRowLines),
     "});",
     "",
   ].join("\n");

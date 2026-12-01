@@ -41,9 +41,13 @@
  * src/lib/agent/languages/engines/legacy-server-overlays.generated.ts, each legacy engine's server overlay imported
  * from its agent leg, which only src/lib/agent/languages/engines/server.ts reads, and
  * src/lib/agent/languages/engines/legacy-client-overlays.generated.ts, each one's family and client dialect as data,
- * which only src/lib/agent/languages/engines/client.ts reads. The facets, migration DDL and server overlay modules
- * import modules by value, so unlike every other module here they are not literals and type imports only; each mode
- * writes or checks them as it does the rest.
+ * which only src/lib/agent/languages/engines/client.ts reads. It writes the legacy provider index beside them, which
+ * `projectLegacyProviders` projects from the declarations and the same provider file paths:
+ * src/lib/db/engine-catalog/legacy-providers.generated.ts, a thunk per legacy engine that loads the build its entry
+ * module exports, which only `openLegacyEngine` (src/lib/provider-host/legacy-adapter/open.ts) reads. The facets,
+ * migration DDL and server overlay modules import modules by value, and the provider index imports them on demand, so
+ * unlike every other module here they are not literals and type imports only; each mode writes or checks them as it
+ * does the rest.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -138,13 +142,16 @@ import {
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_PROVIDERS_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
   projectLegacyAgentOverlays,
   projectLegacyModules,
+  projectLegacyProviders,
   providerFiles,
   renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyProviders,
   renderLegacyServerOverlays,
 } from "./legacy-module-index";
 
@@ -996,7 +1003,9 @@ function main(argv: readonly string[]): number {
   const declarations: readonly SqlFamilyDeclaration[] =
     mode === "--check" ? admittedDeclarations() : authoredDeclarations();
   const tables = projectConnectionTables(declarations);
-  const legacyModules = projectLegacyModules(declarations, providerFiles(REPO_ROOT));
+  const files = providerFiles(REPO_ROOT);
+  const legacyModules = projectLegacyModules(declarations, files);
+  const legacyProviders = projectLegacyProviders(declarations, files);
   const agentOverlays = projectLegacyAgentOverlays(declarations, agentLanguageFiles(REPO_ROOT));
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
@@ -1023,6 +1032,7 @@ function main(argv: readonly string[]): number {
     },
     { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
     { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
+    { file: fileOf(LEGACY_PROVIDERS_MODULE), text: renderLegacyProviders(legacyProviders) },
     { file: fileOf(LEGACY_SERVER_OVERLAYS_MODULE), text: renderLegacyServerOverlays(agentOverlays) },
     { file: fileOf(LEGACY_CLIENT_OVERLAYS_MODULE), text: renderLegacyClientOverlays(agentOverlays) },
   ];

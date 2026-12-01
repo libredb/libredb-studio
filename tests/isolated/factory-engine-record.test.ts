@@ -43,8 +43,16 @@ class RecordedProvider {
   }
 }
 
-mock.module("@/lib/db/providers/sql/postgres", () => ({ PostgresProvider: RecordedProvider }));
-mock.module("@/lib/db/providers/sql/spark/index", () => ({ SparkProvider: RecordedProvider }));
+/** The build the legacy open loads from each mocked module, beside its class: it constructs the recorded provider. */
+const recordedBuild = (connection: DatabaseConnection) => new RecordedProvider(connection);
+mock.module("@/lib/db/providers/sql/postgres", () => ({
+  PostgresProvider: RecordedProvider,
+  POSTGRES_LEGACY_PROVIDER: recordedBuild,
+}));
+mock.module("@/lib/db/providers/sql/spark/index", () => ({
+  SparkProvider: RecordedProvider,
+  SPARK_LEGACY_PROVIDER: recordedBuild,
+}));
 
 const {
   acquireExecutionProfileProvider,

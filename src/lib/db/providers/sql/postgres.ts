@@ -59,6 +59,7 @@ import {
   type ObjectEditStep,
   type ObjectPartEdit,
   type ObjectSourceForm,
+  type LegacyProviderBuild,
 } from "../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -6268,3 +6269,11 @@ export class PostgresProvider extends SQLBaseProvider {
     }
   }
 }
+
+/**
+ * The `postgres` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `PostgresProvider`,
+ * unconnected.
+ */
+export const POSTGRES_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new PostgresProvider(connection, options, context);

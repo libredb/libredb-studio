@@ -44,6 +44,7 @@ import {
   type ObjectKindSpec,
   type ObjectSourceDocument,
   type ObjectSourcePart,
+  type LegacyProviderBuild,
 } from "../../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -2708,3 +2709,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
     return `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m`;
   }
 }
+
+/**
+ * The `mongodb` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MongoDBProvider`,
+ * unconnected. The execution context reaches the MongoDB constructor like the SQL engines' and Kubernetes': its
+ * `readOnly` and `sendsStatements` together are what the connect-time verification keys on (issue #1614).
+ */
+export const MONGODB_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MongoDBProvider(connection, options, context);

@@ -49,6 +49,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { assertContainerPathShape, type ContainerPathShapeEngine } from "@/lib/db/object-kinds";
@@ -908,3 +909,12 @@ export class MTConnectProvider extends BaseDatabaseProvider {
     throw new QueryError("An MTConnect agent has no maintenance operation: every route of this provider reads.");
   }
 }
+
+/**
+ * The `mtconnect` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `MTConnectProvider`, unconnected. The execution context decides whether the handle answers agent reads. No library:
+ * the client is this repository's own over the shared transport, so the open loads this module and nothing else.
+ */
+export const MTCONNECT_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MTConnectProvider(connection, options, context);

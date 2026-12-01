@@ -134,6 +134,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import { requireEgressDecision } from "@/lib/db/http/egress-policy";
 import { formatCacheHitRatio } from "@/lib/monitoring-cache-ratio";
@@ -2229,6 +2230,15 @@ export class ElasticsearchProvider extends SearchProvider {
 }
 
 /**
+ * The `elasticsearch` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs an
+ * `ElasticsearchProvider`, unconnected. Two type-ids, one implementation module (issue #424 Phase 1): OpenSearch's
+ * build is beside this one.
+ */
+export const ELASTICSEARCH_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new ElasticsearchProvider(connection, options, context);
+
+/**
  * OpenSearch, over its SQL plugin.
  *
  * The plugin ships with the distribution, so the endpoint is present on a stock node
@@ -2253,3 +2263,12 @@ export class OpenSearchProvider extends SearchProvider {
     return this.readOnlyStatement(sql, budget, mode);
   }
 }
+
+/**
+ * The `opensearch` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs an
+ * `OpenSearchProvider`, unconnected. Two type-ids, one implementation module (issue #424 Phase 1): Elasticsearch's
+ * build is beside this one.
+ */
+export const OPENSEARCH_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new OpenSearchProvider(connection, options, context);

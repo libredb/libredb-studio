@@ -2,12 +2,13 @@
  * A fake legacy provider, for the MCP server's tests of a provider the legacy factory builds: how many connects a call
  * makes, a held connect joined by concurrent calls, a failing connect, one provider per execution profile, a legacy
  * provider's raw failure redacted. A test file mounts it on one legacy engine's provider module with one line at its
- * top, `mock.module(LEGACY_STAND_IN.module, fakeLegacyModule)`, so the legacy adapter's dynamic import of that module
- * (src/lib/provider-host/legacy-adapter/open.ts) builds the fake for a connection of that engine's type, and its
- * record, grants and catalog stay the engine's own. bun replaces a module for the whole process, and the test runner
+ * top, `mock.module(LEGACY_STAND_IN.module, fakeLegacyModule)`, so the build the legacy adapter's open
+ * (src/lib/provider-host/legacy-adapter/open.ts) loads from that module through the generated legacy provider index
+ * builds the fake for a connection of that engine's type, and its record, grants and catalog stay the engine's own. bun replaces a module for the whole process, and the test runner
  * runs each file in a process of its own (tests/run-tests.ts), so the mount reaches no other file.
  *
- * `LEGACY_STAND_IN` names the mount in one place: the engine id, its provider module and its export. The change that
+ * `LEGACY_STAND_IN` names the mount in one place: the engine id, its provider module, the module's provider class
+ * export and its build export. The change that
  * moves that engine into a provider package names another legacy engine here, and the legacy adapter's deletion
  * deletes this helper with its users. A test reads the engine's id from `LEGACY_STAND_IN.type` and its display name
  * from its record, never a literal.
@@ -34,11 +35,15 @@ import type {
 import { analyzeQuery, applyQueryLimit, DEFAULT_QUERY_LIMIT, MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 
-/** The legacy engine the fake is mounted on: its type id, its provider module, and the module's provider export. */
+/**
+ * The legacy engine the fake is mounted on: its type id, its provider module, the module's provider class export, and
+ * the build export the legacy provider index loads (`<ID>_LEGACY_PROVIDER`).
+ */
 export const LEGACY_STAND_IN = Object.freeze({
   type: "postgres" as DatabaseType,
   module: "@/lib/db/providers/sql/postgres",
   exportName: "PostgresProvider",
+  buildName: "POSTGRES_LEGACY_PROVIDER",
 });
 
 /**
@@ -173,9 +178,12 @@ export class FakeLegacyProvider {
   }
 }
 
-/** The module the fake replaces `LEGACY_STAND_IN.module` with: its provider export is the fake. */
+/** The module the fake replaces `LEGACY_STAND_IN.module` with: its provider class is the fake, and its build builds it. */
 export function fakeLegacyModule(): Record<string, unknown> {
-  return { [LEGACY_STAND_IN.exportName]: FakeLegacyProvider };
+  return {
+    [LEGACY_STAND_IN.exportName]: FakeLegacyProvider,
+    [LEGACY_STAND_IN.buildName]: (connection: { readonly type: DatabaseType }) => new FakeLegacyProvider(connection),
+  };
 }
 
 /** Unsets the stated answer and tree and forgets the statements, for a file's `afterEach`. */

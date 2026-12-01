@@ -58,6 +58,7 @@ import {
   type StorageStats,
   type BeginTransactionOptions,
   type BeginTransactionResult,
+  type LegacyProviderBuild,
 } from "../../types";
 import {
   ByteBudgetRefusal,
@@ -5287,3 +5288,11 @@ export class MySQLProvider extends SQLBaseProvider {
     return `${Math.floor(ms / 3600000)}h ${Math.floor((ms % 3600000) / 60000)}m`;
   }
 }
+
+/**
+ * The `mysql` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MySQLProvider`,
+ * unconnected.
+ */
+export const MYSQL_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MySQLProvider(connection, options, context);

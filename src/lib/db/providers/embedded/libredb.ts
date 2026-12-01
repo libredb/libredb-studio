@@ -49,6 +49,7 @@ import {
   type ObjectKindSpec,
   type ReadOnlyStatementBudget,
   type ReadOnlyStatementMode,
+  type LegacyProviderBuild,
 } from "../../types";
 import {
   assertContainerPathShape,
@@ -1543,3 +1544,12 @@ export class LibreDBProvider extends BaseDatabaseProvider {
     return sizeBytes === undefined ? "N/A" : formatBytes(sizeBytes);
   }
 }
+
+/**
+ * The `libredb` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `LibreDBProvider`,
+ * unconnected. The execution context decides the open: an acquisition that sends statements opens the file through the
+ * read-only adapter, with no writer lock, beside the editor's writer.
+ */
+export const LIBREDB_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new LibreDBProvider(connection, options, context);

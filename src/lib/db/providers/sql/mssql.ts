@@ -43,6 +43,7 @@ import {
   type ContainerLevelSpec,
   type ObjectSourceDocument,
   type ObjectSourcePart,
+  type LegacyProviderBuild,
 } from "../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -3898,3 +3899,11 @@ export class MSSQLProvider extends SQLBaseProvider {
     }
   }
 }
+
+/**
+ * The `mssql` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `MSSQLProvider`,
+ * unconnected.
+ */
+export const MSSQL_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new MSSQLProvider(connection, options, context);

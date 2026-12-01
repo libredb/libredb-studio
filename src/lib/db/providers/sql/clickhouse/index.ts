@@ -72,6 +72,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import { requireEgressDecision } from "@/lib/db/http/egress-policy";
 import { formatCacheHitRatio } from "@/lib/monitoring-cache-ratio";
@@ -1370,3 +1371,12 @@ export class ClickHouseProvider extends SQLBaseProvider {
     return { success: true, message: `Cancelled query ${target}` };
   }
 }
+
+/**
+ * The `clickhouse` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `ClickHouseProvider`, unconnected. The execution context's `readOnly` and `sendsStatements` together are what the
+ * open-time proof keys on.
+ */
+export const CLICKHOUSE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new ClickHouseProvider(connection, options, context);

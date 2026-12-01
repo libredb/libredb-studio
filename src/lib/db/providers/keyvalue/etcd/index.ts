@@ -64,6 +64,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
@@ -947,3 +948,11 @@ export class EtcdProvider extends BaseDatabaseProvider {
     return runEtcdMaintenance(client, context, type);
   }
 }
+
+/**
+ * The `etcd` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs an `EtcdProvider`,
+ * unconnected. The execution context rides along, so an execution profile opens it read-only (#1089 E6).
+ */
+export const ETCD_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new EtcdProvider(connection, options, context);

@@ -40,6 +40,7 @@ import {
   type HostPathField,
 } from "@/lib/types";
 import { DatabaseConfigError } from "./errors";
+import type { LegacyProviderHost } from "./types";
 import { type EngineConnection, type EngineRecord, servedEngineRecord } from "./server-catalog";
 
 /** The refusal of a connection that names one of Studio's own storage files. */
@@ -300,8 +301,9 @@ export const OPCUA_PKI_DIRECTORY = "opcua-pki";
 /**
  * Where OPC UA keeps its client key pair and trust list: `LIBREDB_OPCUA_PKI_ROOT`, trimmed, when it is set and absolute;
  * `opcua-pki` under the data directory of the storage location this process took when it is unset, empty or blank; a
- * relative value is refused by name, naming `type`. Read at each OPC UA build in the legacy adapter's open
- * (src/lib/provider-host/legacy-adapter/open.ts), which hands the root to the provider.
+ * relative value is refused by name, naming `type`. Read at each OPC UA build, by OPC UA's build through
+ * `LEGACY_PROVIDER_HOST`, which the legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) hands every
+ * build; the build hands the root to the provider.
  *
  * THE LIBRARY'S DEFAULT CANNOT WORK IN THE PRODUCT IMAGE, AND THAT IS MEASURED, NOT FEARED. On a first connect, even in
  * None mode, `node-opcua-client` generates a private key and a self-signed client certificate under the platform's own
@@ -333,3 +335,9 @@ export function opcuaPkiRoot(type: DatabaseType): string {
   }
   return root;
 }
+
+/**
+ * What the legacy adapter's open hands every legacy provider build as its host (`LegacyProviderHost` in `./types`):
+ * core's decisions a build reads, frozen. Only OPC UA's build calls `opcuaPkiRoot`, when it constructs the provider.
+ */
+export const LEGACY_PROVIDER_HOST: LegacyProviderHost = Object.freeze({ opcuaPkiRoot });

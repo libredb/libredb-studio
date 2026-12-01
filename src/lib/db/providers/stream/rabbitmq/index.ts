@@ -52,6 +52,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { createRunRegistry, type RunRegistry } from "@/lib/db/utils/bounded-limiter";
 import type { DatabaseConnection, QueryWarning } from "@/lib/types";
@@ -547,3 +548,12 @@ export class RabbitMQProvider extends BaseDatabaseProvider {
     return refuseMaintenance();
   }
 }
+
+/**
+ * The `rabbitmq` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `RabbitMQProvider`,
+ * unconnected. Read-only whatever the flag says. It reads the execution context for its agent read path; no seam is
+ * passed: it runs on its production transport, AMQP dial and clock.
+ */
+export const RABBITMQ_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new RabbitMQProvider(connection, options, context);

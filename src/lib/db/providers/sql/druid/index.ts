@@ -77,6 +77,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import { requireEgressDecision } from "@/lib/db/http/egress-policy";
 import { analyzeQuery } from "@/lib/db/utils/query-limiter";
@@ -861,3 +862,11 @@ export class DruidProvider extends SQLBaseProvider {
     );
   }
 }
+
+/**
+ * The `druid` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `DruidProvider`,
+ * unconnected.
+ */
+export const DRUID_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new DruidProvider(connection, options, context);

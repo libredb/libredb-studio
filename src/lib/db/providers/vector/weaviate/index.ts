@@ -44,6 +44,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   createRunRegistry,
@@ -555,3 +556,11 @@ export class WeaviateProvider extends BaseDatabaseProvider {
     throw new QueryError(NO_MAINTENANCE, this.type);
   }
 }
+
+/**
+ * The `weaviate` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `WeaviateProvider`,
+ * unconnected. The execution context rides along, so an execution profile opens it read-only, as Qdrant's does.
+ */
+export const WEAVIATE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new WeaviateProvider(connection, options, context);

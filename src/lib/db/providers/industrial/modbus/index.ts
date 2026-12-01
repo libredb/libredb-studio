@@ -61,6 +61,7 @@ import type {
   QueryWarning,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   MODBUS_ADDRESS_COLUMN_SOURCE,
@@ -756,5 +757,14 @@ export class ModbusProvider extends BaseDatabaseProvider {
     );
   }
 }
+
+/**
+ * The `modbus` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `ModbusProvider`,
+ * unconnected. The execution context decides whether the handle answers agent reads; an agent-mode handle refuses the
+ * console and paces the device.
+ */
+export const MODBUS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new ModbusProvider(connection, options, context);
 
 export { MODBUS_NO_REVOCATION_SENTENCE };

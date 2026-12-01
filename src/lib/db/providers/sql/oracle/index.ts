@@ -43,6 +43,7 @@ import {
   type ProviderExecutionContext,
   type ReadOnlyStatementBudget,
   type ReadOnlyStatementMode,
+  type LegacyProviderBuild,
 } from "../../../types";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
@@ -3586,3 +3587,11 @@ export class OracleProvider extends SQLBaseProvider {
     }
   }
 }
+
+/**
+ * The `oracle` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs an `OracleProvider`,
+ * unconnected.
+ */
+export const ORACLE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new OracleProvider(connection, options, context);

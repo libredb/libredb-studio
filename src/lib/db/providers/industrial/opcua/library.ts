@@ -27,9 +27,9 @@
  * answered `::1` and nothing happened; Bun 1.4.2 answered `fe80::18aa:2794:76e0:ef24%15`, and
  * `lookupService` threw `ERR_INVALID_ARG_VALUE` inside the callback, where the library's own
  * try/catch cannot see it. Bun printed it and survived; a test runner attributed it to whichever
- * test happened to be running. So the legacy adapter's open (`openLegacyEngine` in
- * `src/lib/provider-host/legacy-adapter/open.ts`) imports this module when a session is opened rather
- * than when a provider is built, and nothing that merely constructs a provider loads the library.
+ * test happened to be running. So OPC UA's build (`OPCUA_LEGACY_PROVIDER` in `./index.ts`) hands the
+ * provider a loader that imports this module when a session is opened rather than when a provider is
+ * built, and nothing that merely constructs a provider loads the library.
  */
 import { createHash } from "node:crypto";
 // FIRST, and that is the whole point of it: the guard has to be installed before the library is

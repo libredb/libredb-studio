@@ -51,6 +51,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import type { DatabaseConnection, QueryWarning } from "@/lib/types";
 import { SNMP_LABELS, SNMP_NO_COUNT } from "./labels";
@@ -675,3 +676,12 @@ export class SnmpProvider extends BaseDatabaseProvider {
     return [];
   }
 }
+
+/**
+ * The `snmp` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `SnmpProvider`,
+ * unconnected. The execution context decides whether the handle answers agent reads; an agent-mode handle refuses the
+ * console.
+ */
+export const SNMP_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new SnmpProvider(connection, options, context);

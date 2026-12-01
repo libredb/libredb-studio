@@ -15,9 +15,11 @@ const VARIABLE = "DB_HTTP_BLOCK_PRIVATE_HOSTS";
 const READER = "src/lib/db/egress-decision.ts";
 const PROVIDERS = "src/lib/db/providers/";
 const FACTORY = "src/lib/db/factory.ts";
-// The legacy adapter's open imports every legacy provider module and hands each provider core's egress decision and
-// trust material; the provider factory takes the egress decision before it caches, dials or builds anything.
+// The legacy adapter's open hands each legacy provider build core's egress decision and trust material, loading each
+// build through the generated legacy provider index, which imports every legacy provider entry module on demand; the
+// provider factory takes the egress decision before it caches, dials or builds anything.
 const LEGACY_OPEN = "src/lib/provider-host/legacy-adapter/open.ts";
+const LEGACY_PROVIDERS_INDEX = "src/lib/db/engine-catalog/legacy-providers.generated.ts";
 const BOOT_PREFLIGHT = "src/lib/config/egress-preflight.ts";
 // The one ordered open check is core and runs before every session of every engine opens:
 // `src/lib/db/open-check.ts` takes the egress decision among its checks, so an invalid setting is refused before
@@ -52,17 +54,17 @@ function trackedSources(...roots: string[]): string[] {
 
 /**
  * The provider modules the reach tests below scan: every tracked module under `src/lib/db/providers/`. The population
- * tests hold that it is not empty and that every provider module the legacy adapter's open builds from lies inside it,
- * so a provider module that leaves the directory fails here instead of leaving the scan.
+ * tests hold that it is not empty and that every provider module the legacy provider index loads a build from lies
+ * inside it, so a provider module that leaves the directory fails here instead of leaving the scan.
  */
 function providerModules(): string[] {
   return trackedSources(PROVIDERS).filter((name) => /\.tsx?$/.test(name));
 }
 
-/** The specifiers of the legacy adapter's open's dynamic `import()` calls, one for each provider module it builds from. */
-function legacyOpenDynamicImports(): string[] {
+/** The specifiers of the legacy provider index's dynamic `import()` calls, one for each module it loads a build from. */
+function legacyIndexDynamicImports(): string[] {
   return new Bun.Transpiler({ loader: "ts" })
-    .scanImports(readFileSync(join(process.cwd(), LEGACY_OPEN), "utf8"))
+    .scanImports(readFileSync(join(process.cwd(), LEGACY_PROVIDERS_INDEX), "utf8"))
     .filter((entry) => entry.kind === "dynamic-import")
     .map((entry) => entry.path);
 }
@@ -129,13 +131,13 @@ describe("a setting core owns has one reader, and no provider imports it (FND-2 
     expect(readsTheSetting(readFileSync(join(process.cwd(), READER), "utf8"), READER)).toBe(true);
   });
 
-  test("the provider population the reach tests scan is not empty and holds every provider module the legacy adapter's open builds from", () => {
+  test("the provider population the reach tests scan is not empty and holds every provider module the legacy provider index loads a build from", () => {
     const population = providerModules();
     expect(population).not.toEqual([]);
-    const dynamic = legacyOpenDynamicImports();
+    const dynamic = legacyIndexDynamicImports();
     expect(dynamic).not.toEqual([]);
     expect(dynamic.filter((specifier) => !specifier.startsWith("@/lib/db/providers/"))).toEqual([]);
-    const built = valueImportsOf(LEGACY_OPEN).filter((name) => name.startsWith(PROVIDERS));
+    const built = valueImportsOf(LEGACY_PROVIDERS_INDEX).filter((name) => name.startsWith(PROVIDERS));
     expect(built).not.toEqual([]);
     expect(built.filter((name) => !population.includes(name))).toEqual([]);
   });
@@ -244,8 +246,9 @@ describe("the operator's CA bundle is read by core alone, and no provider reache
 
 // Core owns Studio's storage location and OPC UA's PKI root the same way (FND-2 slice 3, the provider plugins design
 // section 0.1): `src/lib/data-dir.ts` reads STORAGE_SQLITE_PATH, `src/lib/db/provider-files.ts` reads
-// LIBREDB_OPCUA_PKI_ROOT, and the legacy adapter's open hands a provider the file it admitted and the root it decided,
-// so no provider reads either setting or reaches the module that keeps Studio's own files.
+// LIBREDB_OPCUA_PKI_ROOT, and the legacy adapter's open hands a provider the file it admitted, and every build the host
+// whose `opcuaPkiRoot` decides the root, so no provider reads either setting or reaches the module that keeps Studio's
+// own files.
 const STORAGE_VARIABLE = "STORAGE_SQLITE_PATH";
 const STORAGE_READER = "src/lib/data-dir.ts";
 const PKI_VARIABLE = "LIBREDB_OPCUA_PKI_ROOT";

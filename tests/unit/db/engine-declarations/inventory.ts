@@ -185,6 +185,12 @@ export const ENGINE_TABLE_INVENTORY: readonly InventoryEntry[] = [
       "core-owned: the legacy module index, each legacy engine's facets row imported from the module beside its provider and read by ENGINE_FACETS; it leaves with the last legacy engine's move",
   },
   {
+    module: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
+    name: "LEGACY_PROVIDERS",
+    destination:
+      "core-owned: the legacy provider index, each legacy engine's provider build loaded on demand from its entry module and read by openLegacyEngine; it leaves with the last legacy engine's move",
+  },
+  {
     module: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     name: "BUNDLED_MIGRATION_DDL",
     destination: projected("migrationDdl"),

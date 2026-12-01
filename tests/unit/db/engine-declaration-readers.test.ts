@@ -334,6 +334,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
       "the legacy module index: each legacy engine's own migration DDL functions, at each slot its declaration names by the slot's own name",
   },
   {
+    path: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
+    members: ["id"],
+    reason:
+      "the legacy provider index: each legacy engine's provider build, keyed by its declaration's id and loaded on demand from its entry module",
+  },
+  {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
     members: MIGRATION_DDL_MEMBERS,
     reason: "each engine's migration DDL, generated from the admitted declarations",
@@ -501,6 +507,12 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     members: ["id"],
     reason:
       "the ids of the engines the legacy adapter serves, typed as the bundled engines' ids, `BundledEngineId`, read as a type only; the ids themselves it reads through compatibility.ts",
+  },
+  {
+    path: "src/lib/provider-host/legacy-adapter/open.ts",
+    members: ["id"],
+    reason:
+      "the legacy adapter's open, which builds a legacy engine's provider through the legacy provider index, keyed by the record's bundled id",
   },
   {
     path: "src/lib/provider-host/legacy-adapter/records.ts",
