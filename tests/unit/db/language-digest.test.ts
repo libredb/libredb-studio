@@ -179,6 +179,7 @@ describe("the language data digest", () => {
   test("the agent part's request form is digested with the rest of the data: any changed sentence, code, bound or range changes the digest, and member order does not", () => {
     const stated = languageDataSha256(languageData((d) => (d.agent = requestForm())));
     const { request, text, mcp } = requestForm();
+    if (request.kind !== "json-object") throw new Error("the planted form is not a JSON object form");
     const reordered = languageData((d) => {
       d.agent = {
         mcp,

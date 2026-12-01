@@ -740,6 +740,20 @@ function requestForm(): Json {
   };
 }
 
+/**
+ * A request form of kind text: a bound, the two refusals of a text, a reader at the function table and the closed list
+ * of the reader's refusals, and no key.
+ */
+function textForm(): Json {
+  return {
+    kind: "text",
+    maxCharacters: 256,
+    refusals: { tooLong: requestRefusal("too-long"), empty: requestRefusal("empty") },
+    reader: "readAcmeText",
+    readerRefusals: { failed: requestRefusal("unreadable"), answered: [requestRefusal("not-a-get")] },
+  };
+}
+
 /** The pointer of the text of the fixture's one engine's statement language data. */
 const TEXT = `${LANGUAGE_DATA}/agent/text`;
 
@@ -5684,11 +5698,10 @@ describe("rules the schema cannot state", () => {
     expect(refusalsFor(manifest((m) => (m.engines[0].statementLanguageData = languageData("acmeql"))))).toEqual([]);
   });
 
-  test("a statement language's agent part states its request form as data: a bound in characters, the closed key set, each key's value rule, the keys each read requires or refuses, and each refusal's code and sentence, and names no function", () => {
+  test("a statement language's agent part states its request form as data: a bound in characters, the closed key set, each key's value rule, the keys each read requires or refuses, and each refusal's code and sentence, and names no function but its reader", () => {
     const AGENT = `${LANGUAGE_DATA}/agent`;
-    const COMMON_RULE = `${REQUEST}/common/0/rule`;
-    const NAME_RULE = `${REQUEST}/reads/0/checks/0/rule`;
-    const ENUMERATION_RULE = `${REQUEST}/reads/0/checks/1/rule`;
+    // A form is one of two kinds, an object form or a text form, so a form the schema refuses anywhere under it fits
+    // neither kind and is one no-variant refusal at the form's pointer.
 
     for (const admitted of [
       requestManifest(),
@@ -5707,131 +5720,114 @@ describe("rules the schema cannot state", () => {
     }
 
     for (const key of ["kind", "maxCharacters", "refusals", "keys", "selector", "common", "reads"]) {
-      expect(refusalsFor(requestManifest((r) => delete r[key]))).toEqual([refusal("missing-key", REQUEST, key)]);
+      expect(refusalsFor(requestManifest((r) => delete r[key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["tooLong", "empty", "notAnObject", "repeatedKey", "unknownKey"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.refusals[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/refusals`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.refusals[key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["code", "sentence"]) {
       expect(refusalsFor(requestManifest((r) => delete r.refusals.empty[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/refusals/empty`, key),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["key", "refusal"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.selector[key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/selector`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.selector[key]))).toEqual([refusal("no-variant", REQUEST)]);
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].refuses[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/reads/0/refuses/0`, key),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["value", "refuses", "checks"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.reads[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/reads/0`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.reads[0][key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     for (const key of ["key", "absent", "rule"]) {
-      expect(refusalsFor(requestManifest((r) => delete r.common[0][key]))).toEqual([
-        refusal("missing-key", `${REQUEST}/common/0`, key),
-      ]);
+      expect(refusalsFor(requestManifest((r) => delete r.common[0][key]))).toEqual([refusal("no-variant", REQUEST)]);
     }
     const lackingRequest = requestManifest();
     delete lackingRequest.engines[0].statementLanguageData.agent.request;
     expect(refusalsFor(lackingRequest)).toEqual([refusal("missing-key", AGENT, "request")]);
 
-    // A value rule is one of three shapes, so a rule lacking a member, or holding a stray one, has none of them.
+    // A value rule is one of three shapes, so a rule lacking a member, or holding a stray one, has none of them, and
+    // its form fits neither kind.
     for (const key of ["kind", "minimum", "maximum", "default", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.common[0].rule[key]))).toEqual([
-        refusal("no-variant", COMMON_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["characters", "minLength", "maxLength", "refused", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule[key]))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["values", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[1].rule[key]))).toEqual([
-        refusal("no-variant", ENUMERATION_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule.characters[0].to))).toEqual([
-      refusal("no-variant", NAME_RULE),
+      refusal("no-variant", REQUEST),
     ]);
     for (const key of ["names", "prefixes", "refusal"]) {
       expect(refusalsFor(requestManifest((r) => delete r.reads[0].checks[0].rule.refused[0][key]))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const stray of ["pattern", "reader", "regex"]) {
       expect(refusalsFor(requestManifest((r) => (r.reads[0].checks[0].rule[stray] = "^[a-z]+$")))).toEqual([
-        refusal("no-variant", NAME_RULE),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].rule.kind = "pattern")))).toEqual([
-      refusal("no-variant", COMMON_RULE),
+      refusal("no-variant", REQUEST),
     ]);
-    for (const key of ["reader", "pattern", "read"]) {
-      expect(refusalsFor(requestManifest((r) => (r[key] = "readRequest")))).toEqual([
-        refusal("unknown-key", REQUEST, key),
-      ]);
+    for (const key of ["pattern", "read"]) {
+      expect(refusalsFor(requestManifest((r) => (r[key] = "readRequest")))).toEqual([refusal("no-variant", REQUEST)]);
     }
+    // A form's reader is named at the function table with the reader's refusals, never alone.
+    expect(refusalsFor(requestManifest((r) => (r.reader = "readRequest")))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/reader`),
+    ]);
     const strayAgent = requestManifest();
     strayAgent.engines[0].statementLanguageData.agent.reader = "readRequest";
     expect(refusalsFor(strayAgent)).toEqual([refusal("unknown-key", AGENT, "reader")]);
 
-    expect(refusalsFor(requestManifest((r) => (r.kind = "command-line")))).toEqual([
-      refusal("value-not-allowed", `${REQUEST}/kind`),
-    ]);
+    expect(refusalsFor(requestManifest((r) => (r.kind = "command-line")))).toEqual([refusal("no-variant", REQUEST)]);
     for (const bound of [0, 65537]) {
-      expect(refusalsFor(requestManifest((r) => (r.maxCharacters = bound)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/maxCharacters`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => (r.maxCharacters = bound)))).toEqual([refusal("no-variant", REQUEST)]);
     }
-    expect(refusalsFor(requestManifest((r) => (r.maxCharacters = 1.5)))).toEqual([
-      refusal("wrong-type", `${REQUEST}/maxCharacters`),
-    ]);
+    expect(refusalsFor(requestManifest((r) => (r.maxCharacters = 1.5)))).toEqual([refusal("no-variant", REQUEST)]);
     for (const code of ["Empty", "1empty", "empty-", "empty--key", "empty key"]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.code = code)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/refusals/empty/code`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.refusals.empty.code = "e".repeat(33))))).toEqual([
-      refusal("out-of-range", `${REQUEST}/refusals/empty/code`),
+      refusal("no-variant", REQUEST),
     ]);
     for (const sentence of ["Two\nlines.", "A\ttab.", "A\u0000nul."]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.sentence = sentence)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/refusals/empty/sentence`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const sentence of ["", "s".repeat(4097)]) {
       expect(refusalsFor(requestManifest((r) => (r.refusals.empty.sentence = sentence)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/refusals/empty/sentence`),
+        refusal("no-variant", REQUEST),
       ]);
     }
     for (const key of ["__proto__", "constructor-", "Read", "1read", "re ad", `r${"e".repeat(64)}`]) {
-      expect(refusalsFor(requestManifest((r) => r.keys.push(key)))).toEqual([
-        refusal("pattern-mismatch", `${REQUEST}/keys/5`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => r.keys.push(key)))).toEqual([refusal("no-variant", REQUEST)]);
     }
-    expect(refusalsFor(requestManifest((r) => r.keys.push("read")))).toEqual([
-      refusal("duplicate", `${REQUEST}/keys/5`),
-    ]);
-    expect(refusalsFor(requestManifest((r) => (r.keys = [])))).toEqual([refusal("too-few", `${REQUEST}/keys`)]);
+    expect(refusalsFor(requestManifest((r) => r.keys.push("read")))).toEqual([refusal("no-variant", REQUEST)]);
+    expect(refusalsFor(requestManifest((r) => (r.keys = [])))).toEqual([refusal("no-variant", REQUEST)]);
     for (const value of ["", "v".repeat(65)]) {
-      expect(refusalsFor(requestManifest((r) => (r.reads[0].value = value)))).toEqual([
-        refusal("out-of-range", `${REQUEST}/reads/0/value`),
-      ]);
+      expect(refusalsFor(requestManifest((r) => (r.reads[0].value = value)))).toEqual([refusal("no-variant", REQUEST)]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].absent = "required")))).toEqual([
-      refusal("no-variant", `${REQUEST}/common/0/absent`),
+      refusal("no-variant", REQUEST),
     ]);
   });
 
   test("a refusal's sentence holds no control character and no character that makes text read other than it is written", () => {
-    const SENTENCE = `${REQUEST}/refusals/empty/sentence`;
+    // A sentence the schema refuses leaves its form fitting neither of its two kinds, refused at the form's pointer.
     const sentenceManifest = (sentence: string) => requestManifest((r) => (r.refusals.empty.sentence = sentence));
 
     for (const [name, character] of [
@@ -5849,7 +5845,7 @@ describe("rules the schema cannot state", () => {
       ["the Arabic letter mark", "\u061c"],
     ]) {
       expect(refusalsFor(sentenceManifest(`The request holds ${name}: ${character}.`))).toEqual([
-        refusal("pattern-mismatch", SENTENCE),
+        refusal("no-variant", REQUEST),
       ]);
     }
 
@@ -5929,6 +5925,116 @@ describe("rules the schema cannot state", () => {
     });
   });
 
+  test("a request form may name a reader at the function table, and a text form states no keys", () => {
+    const reading = (form: Json): Json =>
+      Object.assign(form, {
+        reader: "readAcmeRequest",
+        readerRefusals: { failed: requestRefusal("unreadable"), answered: [requestRefusal("withheld-topic")] },
+      });
+
+    for (const admitted of [
+      requestManifest(reading),
+      agentManifest((agent) => (agent.request = textForm())),
+      agentManifest((agent) => (agent.request = { ...textForm(), maxCharacters: 65536 })),
+      agentManifest((agent) => {
+        agent.request = textForm();
+        agent.request.readerRefusals.answered = [];
+      }),
+    ]) {
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+
+    // A form is one of its two kinds, so a text form holding a member of neither, or lacking one, has neither shape.
+    for (const change of [
+      (form: Json) => (form.keys = ["read"]),
+      (form: Json) => delete form.reader,
+      (form: Json) => delete form.readerRefusals,
+      (form: Json) => delete form.readerRefusals.failed,
+      (form: Json) => delete form.readerRefusals.answered,
+      (form: Json) => delete form.refusals.empty,
+      (form: Json) => (form.refusals.notAnObject = requestRefusal("not-an-object")),
+      (form: Json) => (form.maxCharacters = 65537),
+      (form: Json) => (form.reader = "ReadAcme"),
+      (form: Json) => (form.readerRefusals.failed.sentence = "The request holds \u202e."),
+      (form: Json) => (form.readerRefusals.answered = Array.from({ length: 129 }, () => requestRefusal("x"))),
+    ]) {
+      const changed = agentManifest((agent) => {
+        agent.request = textForm();
+        change(agent.request);
+      });
+      expect(refusalsFor(changed)).toEqual([refusal("no-variant", REQUEST)]);
+    }
+    for (const change of [
+      (form: Json) => (form.reader = "ReadAcme"),
+      (form: Json) => (form.readerRefusals.answered[0].sentence = "The request holds \u2066."),
+    ]) {
+      expect(refusalsFor(requestManifest((r) => change(reading(r))))).toEqual([refusal("no-variant", REQUEST)]);
+    }
+  });
+
+  test("a request form with a reader pairs it with its refusals, repeats no reader code, and may leave a key to its reader", () => {
+    const readerRefusals = (): Json => ({
+      failed: requestRefusal("unreadable"),
+      answered: [requestRefusal("withheld-topic"), requestRefusal("no-such-read")],
+    });
+
+    expect(refusalsFor(requestManifest((r) => (r.reader = "readAcmeRequest")))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/reader`),
+    ]);
+    expect(refusalsFor(requestManifest((r) => (r.readerRefusals = readerRefusals())))).toEqual([
+      refusal("request-reader-unpaired", `${REQUEST}/readerRefusals`),
+    ]);
+
+    const repeating = (form: Json, codes: readonly string[]): void => {
+      form.readerRefusals = {
+        failed: requestRefusal(codes[0] as string),
+        answered: codes.slice(1).map(requestRefusal),
+      };
+    };
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          r.reader = "readAcmeRequest";
+          repeating(r, ["unreadable", "withheld", "unreadable", "withheld"]);
+        }),
+      ),
+    ).toEqual([
+      refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/1`),
+      refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/2`),
+    ]);
+    expect(
+      refusalsFor(
+        agentManifest((agent) => {
+          agent.request = textForm();
+          repeating(agent.request, ["unreadable", "withheld", "withheld"]);
+        }),
+      ),
+    ).toEqual([refusal("request-reader-refusal-repeated", `${REQUEST}/readerRefusals/answered/1`)]);
+
+    // The reader rules the keys the vocabulary cannot, so a form naming one may leave a key unruled, and only that.
+    const unruled = (form: Json): void => {
+      form.reads[1].checks.pop();
+    };
+    expect(refusalsFor(requestManifest(unruled))).toEqual([refusal("request-key-unruled", `${REQUEST}/reads/1`)]);
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          unruled(r);
+          Object.assign(r, { reader: "readAcmeRequest", readerRefusals: readerRefusals() });
+        }),
+      ),
+    ).toEqual([]);
+    expect(
+      refusalsFor(
+        requestManifest((r) => {
+          Object.assign(r, { reader: "readAcmeRequest", readerRefusals: readerRefusals() });
+          r.reads[1].value = "topics";
+        }),
+      ),
+    ).toEqual([refusal("request-read-duplicate", `${REQUEST}/reads/1/value`)]);
+  });
+
   test("an integer rule whose range is empty or whose default is outside it, and a name rule whose character range is reversed or not one character or whose length range is empty, is refused at its pointer", () => {
     const INTEGER = `${REQUEST}/common/0/rule`;
     const NAME = `${REQUEST}/reads/1/checks/0/rule`;
@@ -5943,7 +6049,7 @@ describe("rules the schema cannot state", () => {
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.common[0].rule.minimum = 10000000000000000)))).toEqual([
-      refusal("no-variant", INTEGER),
+      refusal("no-variant", REQUEST),
     ]);
 
     expect(
@@ -5959,7 +6065,7 @@ describe("rules the schema cannot state", () => {
     }
     for (const two of ["ab", ""]) {
       expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.characters[0].from = two)))).toEqual([
-        refusal("no-variant", NAME),
+        refusal("no-variant", REQUEST),
       ]);
     }
     expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.minLength = 250)))).toEqual([
@@ -6598,9 +6704,9 @@ describe("rules the schema cannot state", () => {
       refusalsFor(containing([astral], (rule) => rule.characters.push({ from: "\u{1F600}", to: "\u{1F600}" }))),
     ).toEqual([]);
     // An empty text, nine code points or a text listed twice: a rule is one of three kinds, so a name rule the schema
-    // refuses has no kind it fits, refused at the rule's pointer.
+    // refuses has no kind it fits, and its form fits neither of its two kinds, refused at the form's pointer.
     for (const unlike of [[""], ["abcdefghi"], ["a", "a"], Array.from({ length: 17 }, (_, index) => `a${index}`)]) {
-      expect(refusalsFor(containing(unlike))).toEqual([refusal("no-variant", NAME)]);
+      expect(refusalsFor(containing(unlike))).toEqual([refusal("no-variant", REQUEST)]);
     }
     // A contained text no admitted name could hold refuses nothing, so it is refused at its pointer: a code point
     // outside every range, a lone surrogate, or more code points than the longest name.
@@ -6689,9 +6795,9 @@ describe("rules the schema cannot state", () => {
     ] as const) {
       expect(refusalsFor(textManifest((t) => (t.writtenIn = writtenIn)))).toEqual([refusal(kind, `${TEXT}/writtenIn`)]);
     }
-    // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits.
+    // A rule is one of three kinds, so a name rule the schema refuses has no kind it fits, nor its form either kind.
     expect(refusalsFor(requestManifest((r) => (r.reads[1].checks[0].rule.refused[0].contains = "_")))).toEqual([
-      refusal("no-variant", `${REQUEST}/reads/1/checks/0/rule`),
+      refusal("no-variant", REQUEST),
     ]);
     // A plan posture's texts are filled with no value: the reads arm's rows and seconds are not theirs.
     expect(

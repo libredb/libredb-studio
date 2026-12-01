@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "b1cfb78883e5452a2846489f1cd153af3117c0b38735d19e0f5a677ce76961be";
+export const MANIFEST_SCHEMA_SHA256 = "35f333702c80d08f3173abcc3f3f679cf5b81507909527e41bad886b02847957";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -929,7 +929,7 @@ export interface StatementConfirmation {
   readonly maxTextBytes: number | null;
 }
 
-/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
+/** What agent mode reads of a statement in the language, as data only, or null where agent mode sends the language no statement. request: the form core admits a model-written request by before the provider reads it, and the package's reader of a request it admits where it names one. text: the words agent mode says the language in. mcp: the MCP statement tool the language is served as, or null where it has none. The form is the agent's admission, never the boundary: the provider reads every request with its own reader before it sends anything, and the engine's structural boundary bounds what it sends. */
 export type StatementLanguageAgent = {
   readonly request: AgentRequestForm;
   readonly text: AgentLanguageText;
@@ -1034,9 +1034,12 @@ export interface AgentTextFill {
   readonly fill: string;
 }
 
-/** A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order. No refusal quotes the request, and a default is never applied to the answer. */
-export interface AgentRequestForm {
-  /** The request's kind: json-object, the one kind this contract reads. */
+/** The form a model-written request in the language is admitted by: a JSON object form, or a text form whose whole reading is the package's reader. The form answers first, and a request it admits is then read by the reader where the form names one. */
+export type AgentRequestForm = AgentRequestObjectForm | AgentRequestTextForm;
+
+/** A request written as one JSON object, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; no JSON object; a repeated key; a key outside keys; with a selector, no read whose value is the selector key's own value; each common check in order; each key the read refuses, present; each check of the read in order; and then, where the form names a reader, the reader's answer. No refusal quotes the request, and a default is never applied to the answer. */
+export interface AgentRequestObjectForm {
+  /** The request's kind: json-object, a request written as one JSON object. */
   readonly kind: "json-object";
   /** The most UTF-16 code units a request may hold, as String.length counts them. */
   readonly maxCharacters: number;
@@ -1048,6 +1051,33 @@ export interface AgentRequestForm {
   readonly common: readonly AgentRequestKeyCheck[];
   /** The reads the selector names, each with the keys it refuses and checks; empty where the form has no selector. */
   readonly reads: readonly AgentRequestRead[];
+  /** The package's reader of a request the form admits, at the function table, stated with readerRefusals or not at all. With a reader, a key may be left to it with no rule of the form. */
+  readonly reader?: FunctionName;
+  readonly readerRefusals?: AgentRequestReaderRefusals;
+}
+
+/** A request written as text, admitted in one fixed order, the first failing step answering its refusal: longer than maxCharacters UTF-16 code units; blank; and then the reader's answer. No refusal quotes the request. */
+export interface AgentRequestTextForm {
+  /** The request's kind: text, a request the package's reader reads whole. */
+  readonly kind: "text";
+  /** The most UTF-16 code units a request may hold, as String.length counts them. */
+  readonly maxCharacters: number;
+  readonly refusals: AgentRequestTextRefusals;
+  /** The package's reader of a request the form admits, at the function table. */
+  readonly reader: FunctionName;
+  readonly readerRefusals: AgentRequestReaderRefusals;
+}
+
+/** The refusals of the steps every text request meets: tooLong, a request longer than the bound; empty, a blank request. */
+export interface AgentRequestTextRefusals {
+  readonly tooLong: AgentRequestRefusal;
+  readonly empty: AgentRequestRefusal;
+}
+
+/** The refusals a request's reader is answered by, each a declared code and sentence, so every word the model reads is the language's data: failed, the refusal Studio answers where the reader throws, answers outside its form or answers a code it does not list; answered, the closed list of the refusals the reader answers by code. */
+export interface AgentRequestReaderRefusals {
+  readonly failed: AgentRequestRefusal;
+  readonly answered: readonly AgentRequestRefusal[];
 }
 
 /** The refusals of the steps every request meets: tooLong, a request longer than the bound; empty, a blank request; notAnObject, a request that is no JSON object; repeatedKey, a key written twice; unknownKey, a key outside the closed set. */
