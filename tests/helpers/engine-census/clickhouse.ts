@@ -67,4 +67,8 @@ export const census = {
   exportNonFinite: { NaN: "nan", Infinity: "inf", "-Infinity": "-inf" },
   unservedAgentOffers: ["profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: { binary: "String" },
+  exportBinaryLiteral: "binaryUnhex",
+  sqlWritingModules: ["src/lib/db/providers/sql/clickhouse/typed-literals.ts"],
 } satisfies EngineCensus;

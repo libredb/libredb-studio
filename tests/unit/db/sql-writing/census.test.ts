@@ -4,15 +4,8 @@ import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_SQL_WRITING } from "@/lib/db/engine-catalog/sql-writing.generated";
 import { composeSqlWriting, SQL_WRITING, SQL_WRITING_FUNCTIONS, sqlWritingFor } from "@/lib/db/sql-writing";
 import { NO_CONNECTION_SQL_WRITING } from "@/lib/db/sql-writing/no-connection";
-import {
-  binaryBinaryHex,
-  binaryHexToRaw,
-  binaryPgBytea,
-  binaryStandardHex,
-  binaryTextBackslash,
-  binaryUnhex,
-  binaryZeroX,
-} from "@/lib/db/sql-writing/export-shared";
+import * as EXPORT_SHARED from "@/lib/db/sql-writing/export-shared";
+import { binaryStandardHex, binaryTextBackslash } from "@/lib/db/sql-writing/export-shared";
 import * as SHARED from "@/lib/db/sql-writing/shared";
 import {
   BARE_TYPE_FAMILY,
@@ -29,12 +22,12 @@ import {
   STANDARD_DDL_TYPES,
   STANDARD_TYPE_VOCABULARY,
 } from "@/lib/db/sql-writing/shared";
-import type { ExportSpec, InferredKind, SqlWritingSpec } from "@/lib/db/sql-writing/types";
+import type { SqlWritingSpec } from "@/lib/db/sql-writing/types";
 import type { DatabaseType } from "@/lib/types";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../../../helpers/outside-the-union";
 import { TYPED_LITERAL_MODULES } from "./engine-modules";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import { censusOf } from "../../../helpers/engine-census";
+import { censusOf, type ExportHook } from "../../../helpers/engine-census";
 import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /** A pattern as its source and flags, the form a declaration states it in. */
@@ -114,63 +107,37 @@ describe("SQL writing census", () => {
   });
 });
 
-// The expected lists are copied as data from the tables `src/lib/export/result-export.ts`
+// The expected values are copied as data from the tables `src/lib/export/result-export.ts`
 // read before each engine stated its export facts: `DIALECT_TYPES`, `STANDS_ALONE`,
 // `DIALECT_BARE_SPELLING`, `BINARY_LITERAL`, `NON_FINITE_LITERALS`, `INSERT_SELECT_DIALECTS`,
 // `TYPED_WRITERS`, `DECLARED_TYPE_REWRITE` and the snowflake, oracle and cassandra branches.
-const TODAY_DDL_OVERRIDES: Readonly<Partial<Record<DatabaseType, Partial<Record<InferredKind, string>>>>> = {
-  postgres: { binary: "BYTEA" },
-  mysql: { numeric: "DOUBLE", timestamp: "DATETIME" },
-  clickhouse: { binary: "String" },
-  trino: { text: "VARCHAR", binary: "VARBINARY" },
-  cassandra: { numeric: "DOUBLE" },
-  db2: { text: "CLOB" },
-  databend: { text: "VARCHAR", numeric: "DOUBLE", binary: "BINARY" },
-  snowflake: { numeric: "FLOAT", binary: "BINARY" },
-  oracle: { text: "VARCHAR2(4000)", integer: "NUMBER(19)", numeric: "BINARY_DOUBLE", boolean: "NUMBER(1)" },
-  mssql: {
-    text: "NVARCHAR(MAX)",
-    numeric: "FLOAT",
-    boolean: "BIT",
-    timestamp: "DATETIME2",
-    binary: "VARBINARY(MAX)",
-  },
-  spark: { text: "STRING", numeric: "DOUBLE", binary: "BINARY" },
-};
-
+// The bare spellings stay below; the DDL types, the binary literal, the non-finite literals,
+// the bare names standing alone and the export hooks are each legacy engine's census
+// (tests/helpers/engine-census/).
 const TODAY_BARE_SPELLING: Readonly<Partial<Record<DatabaseType, Readonly<Record<string, string>>>>> = {
   postgres: { bit: "bit varying" },
   mysql: { bit: "bit(64)", datetime: "datetime(6)", timestamp: "timestamp(6)", time: "time(6)" },
 };
 
-const BINARY_FORM: Readonly<Partial<Record<DatabaseType, ExportSpec["binaryLiteral"]>>> = {
-  postgres: binaryPgBytea,
-  mssql: binaryZeroX,
-  cassandra: binaryZeroX,
-  oracle: binaryHexToRaw,
-  db2: binaryBinaryHex,
-  duckdb: binaryUnhex,
-  clickhouse: binaryUnhex,
-  databend: binaryUnhex,
-  bigquery: binaryTextBackslash,
-  couchbase: binaryTextBackslash,
-};
+/** The export hooks Studio's `ExportSpec` holds, each defined only by an engine that states it. */
+const EXPORT_HOOKS: readonly ExportHook[] = [
+  "columnWriters",
+  "createTableKey",
+  "declareFromSample",
+  "rewriteDeclared",
+  "typedLiteral",
+];
 
-const HOOKS: Readonly<Record<string, readonly DatabaseType[]>> = {
-  typedLiteral: ["cassandra", "clickhouse", "databend", "duckdb", "mssql", "postgres", "snowflake", "spark", "trino"],
-  rewriteDeclared: ["cassandra"],
-  declareFromSample: ["snowflake"],
-  columnWriters: ["oracle"],
-  createTableKey: ["cassandra"],
-};
+/** The export hooks `spec` defines, sorted. */
+const hooksOf = (spec: SqlWritingSpec): ExportHook[] =>
+  EXPORT_HOOKS.filter((hook) => (spec.export as unknown as Record<string, unknown>)[hook] !== undefined).sort();
 
 describe("SQL export census", () => {
   const rows = Object.entries(SQL_WRITING) as [DatabaseType, SqlWritingSpec][];
 
   for (const [id, spec] of rows) {
     test(`${id}: the DDL type spellings are today's`, () => {
-      const override = TODAY_DDL_OVERRIDES[id];
-      expect(spec.export.ddlTypes).toEqual({ ...STANDARD_DDL_TYPES, ...override });
+      expect(spec.export.ddlTypes).toEqual({ ...STANDARD_DDL_TYPES, ...censusOf(id).exportDdlOverrides });
     });
 
     test(`${id}: the bare spellings are today's`, () => {
@@ -187,7 +154,14 @@ describe("SQL export census", () => {
     });
 
     test(`${id}: the binary literal is today's form`, () => {
-      expect(spec.export.binaryLiteral).toBe(BINARY_FORM[id] ?? binaryStandardHex);
+      const stated = censusOf(id).exportBinaryLiteral;
+      expect({
+        stated,
+        same: spec.export.binaryLiteral === (EXPORT_SHARED as Record<string, unknown>)[stated],
+      }).toEqual({
+        stated,
+        same: true,
+      });
     });
 
     test(`${id}: the non-finite literals are today's`, () => {
@@ -255,15 +229,15 @@ describe("SQL export census", () => {
     for (const [, spec] of rows) expect(["values", "select"]).toContain(spec.export.insertForm);
   });
 
-  for (const [hook, ids] of Object.entries(HOOKS)) {
-    test(`exactly ${ids.join(", ")} define ${hook}`, () => {
-      const defining = rows
-        .filter(([, spec]) => (spec.export as unknown as Record<string, unknown>)[hook] !== undefined)
-        .map(([id]) => id)
-        .sort();
-      expect(defining).toEqual([...ids].sort());
+  for (const id of legacyEngineIds()) {
+    test(`${id}: defines exactly the export hooks its census states`, () => {
+      expect(hooksOf(SQL_WRITING[id])).toEqual([...censusOf(id).exportHooks]);
     });
   }
+
+  test("the legacy engines define export hooks, so the walk above is not empty", () => {
+    expect(legacyEngineIds().filter((id) => censusOf(id).exportHooks.length > 0).length).toBeGreaterThan(0);
+  });
 
   test.each([["no connection", NO_CONNECTION_SQL_WRITING]] as const)(
     "%s: the export is the shared defaults with no hook",
@@ -279,7 +253,7 @@ describe("SQL export census", () => {
       expect(spec.export.binaryLiteral).toBe(binaryStandardHex);
       expect(spec.export.nonFinite).toBe(NULL_NON_FINITE);
       expect(spec.export.insertForm).toBe("values");
-      for (const hook of Object.keys(HOOKS)) {
+      for (const hook of EXPORT_HOOKS) {
         expect((spec.export as unknown as Record<string, unknown>)[hook]).toBeUndefined();
       }
     },

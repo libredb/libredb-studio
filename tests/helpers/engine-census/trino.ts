@@ -74,4 +74,8 @@ export const census = {
   // The catalog-only workflows open on Trino and offer both; the agent path sends only a SELECT, never an EXPLAIN.
   unservedAgentOffers: ["inspect_plan", "profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: { text: "VARCHAR", binary: "VARBINARY" },
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: ["src/lib/db/providers/sql/trino/typed-literals.ts"],
 } satisfies EngineCensus;

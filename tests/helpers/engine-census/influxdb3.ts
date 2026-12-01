@@ -74,4 +74,8 @@ export const census = {
   exportNonFinite: null,
   unservedAgentOffers: ["profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: [],
+  exportDdlOverrides: {},
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: [],
 } satisfies EngineCensus;

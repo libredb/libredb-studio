@@ -70,4 +70,8 @@ export const census = {
   exportNonFinite: null,
   unservedAgentOffers: [],
   declaresInlineRowEdit: true,
+  exportHooks: [],
+  exportDdlOverrides: { numeric: "DOUBLE", timestamp: "DATETIME" },
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: [],
 } satisfies EngineCensus;

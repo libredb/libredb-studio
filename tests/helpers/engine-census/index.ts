@@ -23,7 +23,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
 import type { AgentToolName } from "@/lib/agent/tools";
-import type { ExportSpec } from "@/lib/db/sql-writing/types";
+import type { SharedSqlWritingFunction } from "@libredb/provider-sdk/sql";
+import type { ExportSpec, InferredKind } from "@/lib/db/sql-writing/types";
 import type {
   CreateTableSpec,
   DatabaseConnection,
@@ -42,6 +43,9 @@ export interface MaintenanceSurface {
   /** Declared operations outside `MaintenanceType` that a per-row control could offer. */
   readonly outsideMaintenanceType: string;
 }
+
+/** An export hook an engine's SQL writing row may define, as tests/unit/db/sql-writing/census.test.ts reads it. */
+export type ExportHook = "columnWriters" | "createTableKey" | "declareFromSample" | "rewriteDeclared" | "typedLiteral";
 
 /** A connection variant tests/unit/db/object-model-declarations.test.ts builds besides the census connection. */
 export type ObjectModelVariant = "server level" | "agent profile";
@@ -339,6 +343,28 @@ export interface EngineCensus {
    * claim data management on (tests/unit/marketplace-copy.test.ts).
    */
   readonly declaresInlineRowEdit: boolean;
+  /**
+   * The export hooks the engine's SQL writing row defines, sorted; empty where it defines none
+   * (tests/unit/db/sql-writing/census.test.ts).
+   */
+  readonly exportHooks: readonly ExportHook[];
+  /**
+   * The DDL type spellings of the engine's export that differ from the shared `STANDARD_DDL_TYPES`, empty where none
+   * does (tests/unit/db/sql-writing/census.test.ts). Copied as data from the table `src/lib/export/result-export.ts`
+   * read before each engine stated its export facts, `DIALECT_TYPES`.
+   */
+  readonly exportDdlOverrides: Readonly<Partial<Record<InferredKind, string>>>;
+  /**
+   * The name, in Studio's shared SQL writing vocabulary, of the function the engine's export writes a binary literal
+   * with (tests/unit/db/sql-writing/census.test.ts); `binaryStandardHex` where the table it was copied from,
+   * `BINARY_LITERAL`, had no row.
+   */
+  readonly exportBinaryLiteral: SharedSqlWritingFunction<"binaryLiteral">;
+  /**
+   * The repository paths of the engine's own SQL writing function modules the SQL writing registry imports, sorted;
+   * empty where it holds no function of its own (tests/unit/db/sql-writing/seam.test.ts).
+   */
+  readonly sqlWritingModules: readonly string[];
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -390,6 +416,10 @@ const KEYS = {
   exportNonFinite: true,
   unservedAgentOffers: true,
   declaresInlineRowEdit: true,
+  exportHooks: true,
+  exportDdlOverrides: true,
+  exportBinaryLiteral: true,
+  sqlWritingModules: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

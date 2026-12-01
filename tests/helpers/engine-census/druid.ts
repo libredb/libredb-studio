@@ -66,4 +66,8 @@ export const census = {
   // The catalog-only workflows open on Druid and offer both; the agent path sends only a SELECT, never an EXPLAIN.
   unservedAgentOffers: ["inspect_plan", "profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: [],
+  exportDdlOverrides: {},
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: [],
 } satisfies EngineCensus;
