@@ -918,7 +918,7 @@ const profiledProviderCache = new Map<string, CachedSession>();
  * The profiled cache's key, which is the shared cache's key with the profile framed onto it
  * (GHSA-3wh2-8x78-jfw4). It used to be `${profile}::${connection.id}`, so it carried the same
  * forgeable id and was reachable by the same forgery - reproduced on this path too, in
- * `tests/isolated/factory.test.ts`. {@link providerCacheKey} states the whole argument.
+ * `tests/isolated/factory-legacy-provider.test.ts`. {@link providerCacheKey} states the whole argument.
  *
  * The profile stays in the key because the two caches' isolation is per profile: an
  * `agent-read-only` acquisition may never be served what `agent-operations` opened.
