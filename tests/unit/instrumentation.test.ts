@@ -504,7 +504,8 @@ describe("instrumentation register()", () => {
       reseal.mockRestore();
     }
 
-    expect(installedAtReseal).toEqual([false]);
+    // The re-seal runs after boot admission, which the host core precedes.
+    expect(installedAtReseal).toEqual([true]);
     const core = hostCore();
     expect(Object.keys(core).sort()).toEqual([
       "cancelCall",
@@ -524,6 +525,34 @@ describe("instrumentation register()", () => {
     expect(core.endScopeCall).toBe(endScopeCall);
     expect(core.transactionCall).toBe(transactionCall);
     expect(Object.isFrozen(core)).toBe(true);
+  });
+
+  test("the credential re-seal runs after provider admission", async () => {
+    process.env.NEXT_RUNTIME = "nodejs";
+    process.env.AUTH_BOOTSTRAP = "off";
+    process.env.LIBREDB_EMBEDDED_SAMPLE = "false";
+    process.env[PLANTED_SAMPLE_SWITCH] = "false";
+    process.env.JWT_SECRET = randomUUID();
+    const events: string[] = [];
+    const original = boot.admitProvidersAtBoot;
+    const admit = spyOn(boot, "admitProvidersAtBoot").mockImplementation(async (moduleMcpTools) => {
+      const admitted = await original(moduleMcpTools);
+      events.push("admitted");
+      return admitted;
+    });
+    // The re-seal classifies each stored connection by its engine's record, so the catalog is installed when it runs.
+    const reseal = spyOn(resealAtBoot, "resealStoreAtBoot").mockImplementation(async () => {
+      events.push(`re-seal, catalog ${serverCatalogInstalled() ? "installed" : "absent"}`);
+      return true;
+    });
+    try {
+      await register();
+    } finally {
+      admit.mockRestore();
+      reseal.mockRestore();
+    }
+
+    expect(events).toEqual(["admitted", "re-seal, catalog installed"]);
   });
 
   test("a boot a check refuses installs no host core", async () => {
