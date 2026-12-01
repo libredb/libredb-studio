@@ -52,4 +52,14 @@ export const census = {
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/network/snmp/agent-read.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal:
+    "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
+  exportNonFinite: null,
 } satisfies EngineCensus;

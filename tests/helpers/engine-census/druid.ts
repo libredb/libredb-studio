@@ -54,4 +54,13 @@ export const census = {
   // `jdbc:avatica:remote:url=...`), so there is no string a user could paste.
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/sql/druid/agent-boundary.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

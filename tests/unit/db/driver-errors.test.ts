@@ -11,6 +11,8 @@ import {
   classificationOf,
   corpusError,
 } from "../../fixtures/driver-errors/corpus";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 /**
  * Each driver's error classification is declared beside its provider, and the shared mapping reads them all in one
@@ -34,15 +36,16 @@ describe("driver error classification", () => {
   });
 
   test("reads the drivers' rows in one fixed order, each frozen", () => {
-    expect(DRIVER_ERROR_CLASSIFIERS.map((row) => row.driver)).toEqual([
-      "mysql2",
-      "mssql",
-      "oracledb",
-      "db2",
-      "mongodb",
-      "sqlite",
-      "pg",
-    ]);
+    // Each legacy engine's census states its row's driver and place; the order is theirs, sorted by place.
+    const stated = legacyEngineIds().flatMap((id) => {
+      const row = censusOf(id).driverErrorRow;
+      return row === null ? [] : [row];
+    });
+    expect(stated.length).toBeGreaterThan(0);
+    expect(new Set(stated.map((row) => row.rank)).size).toBe(stated.length);
+    expect(DRIVER_ERROR_CLASSIFIERS.map((row) => row.driver)).toEqual(
+      [...stated].sort((a, b) => a.rank - b.rank).map((row) => row.driver),
+    );
     for (const row of DRIVER_ERROR_CLASSIFIERS) expect(Object.isFrozen(row)).toBe(true);
     expect(Object.isFrozen(DRIVER_ERROR_CLASSIFIERS)).toBe(true);
   });

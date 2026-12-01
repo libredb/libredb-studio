@@ -60,4 +60,13 @@ export const census = {
   namedFunctions: { pasteReader: DATABEND_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::DOUBLE", "-Infinity": "'-inf'::FLOAT" },
 } satisfies EngineCensus;

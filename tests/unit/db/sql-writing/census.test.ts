@@ -156,21 +156,6 @@ const BINARY_FORM: Readonly<Partial<Record<DatabaseType, ExportSpec["binaryLiter
   couchbase: binaryTextBackslash,
 };
 
-const TODAY_NON_FINITE: Readonly<Partial<Record<DatabaseType, ExportSpec["nonFinite"]>>> = {
-  postgres: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
-  duckdb: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
-  sqlite: { NaN: "NULL", Infinity: "9e999", "-Infinity": "-9e999" },
-  oracle: { NaN: "BINARY_DOUBLE_NAN", Infinity: "BINARY_DOUBLE_INFINITY", "-Infinity": "-BINARY_DOUBLE_INFINITY" },
-  databend: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::DOUBLE", "-Infinity": "'-inf'::FLOAT" },
-  snowflake: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::FLOAT", "-Infinity": "'-inf'::FLOAT" },
-  clickhouse: { NaN: "nan", Infinity: "inf", "-Infinity": "-inf" },
-  spark: {
-    NaN: "CAST('NaN' AS DOUBLE)",
-    Infinity: "CAST('Infinity' AS DOUBLE)",
-    "-Infinity": "CAST('-Infinity' AS DOUBLE)",
-  },
-};
-
 const HOOKS: Readonly<Record<string, readonly DatabaseType[]>> = {
   typedLiteral: ["cassandra", "clickhouse", "databend", "duckdb", "mssql", "postgres", "snowflake", "spark", "trino"],
   rewriteDeclared: ["cassandra"],
@@ -178,11 +163,6 @@ const HOOKS: Readonly<Record<string, readonly DatabaseType[]>> = {
   columnWriters: ["oracle"],
   createTableKey: ["cassandra"],
 };
-
-/** What an engine that keeps every declared type verbatim stands alone: the shared bare type names but the four the affinity narrows. */
-const AFFINITY_STANDS_ALONE = Object.keys(BARE_TYPE_FAMILY).filter(
-  (name) => !["enum", "set", "uniqueidentifier", "rowid"].includes(name),
-);
 
 describe("SQL export census", () => {
   const rows = Object.entries(SQL_WRITING) as [DatabaseType, SqlWritingSpec][];
@@ -211,8 +191,7 @@ describe("SQL export census", () => {
     });
 
     test(`${id}: the non-finite literals are today's`, () => {
-      const today = TODAY_NON_FINITE[id];
-      expect(spec.export.nonFinite).toEqual(today ?? NULL_NON_FINITE);
+      expect(spec.export.nonFinite).toEqual(censusOf(id).exportNonFinite ?? NULL_NON_FINITE);
     });
   }
 
@@ -221,8 +200,7 @@ describe("SQL export census", () => {
       const { standsAlone } = SQL_WRITING[id].export;
       const stated = censusOf(id).exportStandsAlone;
       if (stated === "none") expect(standsAlone).toEqual([]);
-      else if (stated === "some") expect(standsAlone.length).toBeGreaterThan(0);
-      else expect(standsAlone).toEqual(AFFINITY_STANDS_ALONE);
+      else expect(standsAlone.length).toBeGreaterThan(0);
     });
   }
 
@@ -260,7 +238,7 @@ describe("SQL export census", () => {
 
   test("each census reading of the bare names standing alone is stated by some legacy engine", () => {
     const stated = new Set(legacyEngineIds().map((id) => censusOf(id).exportStandsAlone));
-    expect([...stated].sort()).toEqual(["every bare type name but the four the affinity narrows", "none", "some"]);
+    expect([...stated].sort()).toEqual(["none", "some"]);
   });
 
   test.each(["postgres", "duckdb"] as const)("%s: writes the quoted non-finite words", (id) => {

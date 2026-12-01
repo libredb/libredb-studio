@@ -61,4 +61,17 @@ export const census = {
   namedFunctions: { pasteReader: ORACLE_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/sql/oracle/agent-read.ts"],
+  driverErrorRow: { driver: "oracledb", rank: 3 },
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: {
+    NaN: "BINARY_DOUBLE_NAN",
+    Infinity: "BINARY_DOUBLE_INFINITY",
+    "-Infinity": "-BINARY_DOUBLE_INFINITY",
+  },
 } satisfies EngineCensus;

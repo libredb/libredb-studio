@@ -72,4 +72,13 @@ export const census = {
   namedFunctions: { urlTls: DB2_URL_TLS, pasteReader: DB2_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/sql/db2/agent-read.ts"],
+  driverErrorRow: { driver: "db2", rank: 4 },
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

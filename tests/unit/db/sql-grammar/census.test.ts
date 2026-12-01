@@ -38,19 +38,6 @@ describe("the SQL grammar registry", () => {
     expect(Object.values(SQL_GRAMMAR).some((spec) => spec.grammar === NO_CONNECTION_SQL_GRAMMAR.grammar)).toBe(false);
   });
 
-  test("sqlite states its grammar, with the confirmation forms of the INSERTs that replace rows", () => {
-    expect(SQL_GRAMMAR.sqlite.grammar.hash).toBe("code");
-    expect(SQL_GRAMMAR.sqlite.grammar.bracket).toBe("quoted-identifier");
-    expect(SQL_GRAMMAR.sqlite.grammar.script.blocks).toBe("trigger-body");
-    // OR REPLACE is the one conflict algorithm that deletes a row already there; OR ROLLBACK, OR ABORT, OR FAIL and OR
-    // IGNORE leave it (SQLite reference, "The ON CONFLICT Clause").
-    expect(SQL_GRAMMAR.sqlite.grammar.confirmForms).toEqual([
-      ["REPLACE", "INTO"],
-      ["INSERT", "OR", "REPLACE"],
-    ]);
-    expect(SQL_GRAMMAR.sqlite.grammar.confirmCodeForms).toBeUndefined();
-  });
-
   test("an absent type is the no-connection spec", () => {
     expect(sqlGrammarFor(undefined)).toBe(NO_CONNECTION_SQL_GRAMMAR);
   });

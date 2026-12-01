@@ -56,4 +56,13 @@ export const census = {
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/timeseries/prometheus/agent-read.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

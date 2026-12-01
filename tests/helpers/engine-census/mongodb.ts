@@ -51,4 +51,13 @@ export const census = {
     "src/lib/db/providers/document/mongodb/agent-read.ts",
     "src/lib/db/providers/document/mongodb/agent-boundary.ts",
   ],
+  driverErrorRow: { driver: "mongodb", rank: 5 },
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

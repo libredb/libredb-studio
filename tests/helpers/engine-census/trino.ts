@@ -62,4 +62,13 @@ export const census = {
   // Field-based: its canonical form is a JDBC URL.
   connectionStringToggle: false,
   agentBoundaryFiles: ["src/lib/db/providers/sql/trino/agent-boundary.ts"],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

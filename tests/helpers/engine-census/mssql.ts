@@ -52,4 +52,15 @@ export const census = {
   namedFunctions: { urlTls: MSSQL_URL_TLS, pasteReader: MSSQL_PASTE_READER },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: { driver: "mssql", rank: 2 },
+  opensLocalFile: false,
+  // It declares supportsConnectionString true for the form's paste, which splits the URI into fields, but builds
+  // from the fields only, so the record refuses the string.
+  connectionStringFlagDisagrees: true,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: null,
 } satisfies EngineCensus;

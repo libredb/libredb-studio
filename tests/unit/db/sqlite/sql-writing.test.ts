@@ -4,10 +4,16 @@
  * tests/unit/lib/table-count.test.ts, each with its title, describe path, inputs and assertions kept, the engine read
  * from the bundled catalog by SQLite's type as those files read it. The generators' rules over every engine stay in
  * those files. SQLite's switch removes tests/unit/db/sqlite/ whole and names each title here in its case table.
+ *
+ * SQLite's export keeps every declared type verbatim, so the bare type names it keeps standing alone are the shared
+ * ones but the four a SQLite type affinity narrows. The case was SQLite's reading of the shared SQL writing census
+ * (tests/unit/db/sql-writing/census.test.ts).
  */
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { sqlFormsOf } from "@/lib/db/query-generators";
+import { SQL_WRITING } from "@/lib/db/sql-writing";
+import { BARE_TYPE_FAMILY } from "@/lib/db/sql-writing/shared";
 import type { ProviderCapabilities } from "@/lib/db/types";
 import * as formatting from "@/lib/db/utils/pool-manager";
 import * as generators from "@/lib/query-generators";
@@ -67,5 +73,16 @@ describe("editable count queries (#702)", () => {
     } finally {
       db.close();
     }
+  });
+});
+
+/** What an engine that keeps every declared type verbatim stands alone: the shared bare type names but the four the affinity narrows. */
+const AFFINITY_STANDS_ALONE = Object.keys(BARE_TYPE_FAMILY).filter(
+  (name) => !["enum", "set", "uniqueidentifier", "rowid"].includes(name),
+);
+
+describe("SQLite's SQL writing", () => {
+  test("SQLite's export keeps every bare type name but the four its affinity narrows standing alone", () => {
+    expect(SQL_WRITING.sqlite.export.standsAlone).toEqual(AFFINITY_STANDS_ALONE);
   });
 });

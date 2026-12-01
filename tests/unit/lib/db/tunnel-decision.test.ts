@@ -13,7 +13,8 @@ import { decideTunnel as decideWithRecord } from "@/lib/db/tunnel-decision";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { shippedEngines } from "../../../helpers/shipped-engines";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds, shippedEngines } from "../../../helpers/shipped-engines";
 
 const sshTunnel = legacyRegisterTable("sshTunnel");
 
@@ -226,28 +227,12 @@ describe("decideTunnel, the one decision core takes about a record's SSH tunnel 
     expect<readonly string[]>([...refused].sort()).toEqual([...REFUSED_ENGINES].sort());
   });
 
-  test("each refused engine's sentence is written out here as users read it", () => {
-    expect(sshTunnel).toMatchObject({
-      rabbitmq:
-        "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
-      cassandra:
-        "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
-      couchbase:
-        "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
-      bigquery:
-        "BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
-      firestore:
-        "Firestore does not run through an SSH tunnel: every request goes over TLS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
-      snowflake:
-        "Snowflake does not run through an SSH tunnel: the driver reaches the account's Snowflake hosts over HTTPS, and a tunnel forwards one address. Turn the tunnel off.",
-      snmp: "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
-      sqlite:
-        "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      duckdb:
-        "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-      libredb:
-        "LibreDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
-    });
+  test("each refused engine's sentence is the one its census writes out as users read it", () => {
+    const refusing = legacyEngineIds().filter((id) => censusOf(id).sshTunnelRefusal !== null);
+    expect(refusing.length).toBeGreaterThan(0);
+    for (const id of legacyEngineIds()) {
+      expect({ id, refusal: sshTunnel[id] }).toEqual({ id, refusal: censusOf(id).sshTunnelRefusal });
+    }
   });
 
   test("no refusal quotes a value", () => {

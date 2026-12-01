@@ -47,4 +47,14 @@ export const census = {
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: null,
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: false,
+  declaredUnreadFields: [],
+  sshTunnelRefusal:
+    "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
+  exportNonFinite: null,
 } satisfies EngineCensus;

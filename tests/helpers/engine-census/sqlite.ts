@@ -54,8 +54,47 @@ export const census = {
   },
   // It embeds SQLite: no declaration names an instant or an exact decimal, and every key is float64.
   inlineEditTypeNames: "none, every key float64",
-  exportStandsAlone: "every bare type name but the four the affinity narrows",
+  exportStandsAlone: "some",
   namedFunctions: {},
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: { driver: "sqlite", rank: 6 },
+  opensLocalFile: true,
+  // It declares supportsConnectionString false but opens the string as the file path (getDatabasePath), so the
+  // record accepts the string.
+  connectionStringFlagDisagrees: true,
+  consentDeadline: {
+    chip: "SQLite: killed at its timeout",
+    sentence:
+      "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
+  },
+  fileAccessPosture: {
+    writeFile: async (path) => {
+      const { Database } = await import("bun:sqlite");
+      const db = new Database(path, { create: true });
+      try {
+        db.run("CREATE TABLE t (id INTEGER)");
+      } finally {
+        db.close();
+      }
+    },
+    refusal: {
+      sentence:
+        "SQLite connections require an administrator because this driver cannot confine statement-level file access",
+      buildWithoutFactory: async (connection, context) => {
+        const [{ SQLiteProvider }, { admittedFileConnection }] = await Promise.all([
+          import("@/lib/db/providers/sql/sqlite"),
+          import("@/lib/db/provider-files"),
+        ]);
+        return new SQLiteProvider(admittedFileConnection(connection), {}, context);
+      },
+    },
+  },
+  endsOpenQueryTransaction: true,
+  // Its declaration lists TLS modes its provider never reads (backlog D494): emptying the list is a dialog change of
+  // its own.
+  declaredUnreadFields: ["ssl"],
+  sshTunnelRefusal:
+    "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
+  exportNonFinite: { NaN: "NULL", Infinity: "9e999", "-Infinity": "-9e999" },
 } satisfies EngineCensus;

@@ -59,4 +59,13 @@ export const census = {
   },
   connectionStringToggle: false,
   agentBoundaryFiles: [],
+  driverErrorRow: { driver: "pg", rank: 7 },
+  opensLocalFile: false,
+  connectionStringFlagDisagrees: false,
+  consentDeadline: null,
+  fileAccessPosture: null,
+  endsOpenQueryTransaction: true,
+  declaredUnreadFields: [],
+  sshTunnelRefusal: null,
+  exportNonFinite: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
 } satisfies EngineCensus;

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { CENSUS_CONNECTION } from "../../helpers/census-connection";
+import { censusOf } from "../../helpers/engine-census";
+import { legacyEngineIds } from "../../helpers/shipped-engines";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 
 const readsFileAccessPosture = legacyRegisterTable("readsFileAccessPosture");
@@ -35,10 +37,11 @@ describe("the legacy rows' file-access posture against each provider's own decla
     expect([undefined, true]).toContain(provider.getCapabilities().readsFileAccessPosture);
   });
 
-  test("SQLite and DuckDB read the file-access posture", () => {
-    expect(readsFileAccessPosture.duckdb).toBe(true);
-    expect(readsFileAccessPosture.sqlite).toBe(true);
-    const others = [...SHIPPED_DATABASE_TYPES].filter((type) => type !== "duckdb" && type !== "sqlite");
-    expect(others.every((type) => readsFileAccessPosture[type] === false)).toBe(true);
+  test("the engines whose census states a file-access posture read it, and no other", () => {
+    const stating = legacyEngineIds().filter((id) => censusOf(id).fileAccessPosture !== null);
+    expect(stating.length).toBeGreaterThan(0);
+    for (const id of legacyEngineIds()) {
+      expect({ id, reads: readsFileAccessPosture[id] }).toEqual({ id, reads: stating.includes(id) });
+    }
   });
 });
