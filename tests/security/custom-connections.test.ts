@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
-import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import * as realAuth from "@/lib/auth";
+import { FakeLegacyProvider, fakeLegacyModule, LEGACY_STAND_IN } from "../helpers/fake-legacy-provider";
 import { discoverRoutes } from "./helpers/discover-routes";
 
 /**
@@ -29,7 +29,9 @@ import { discoverRoutes } from "./helpers/discover-routes";
  * The detector is the factory's own announcement: `createDatabaseProvider` logs `[DB] Creating <type> provider` for
  * every provider it builds, and `getOrCreateProvider`, `getOrCreateMetadataProvider` and
  * `acquireExecutionProfileProvider` all build through it. The control at the bottom proves the detector sees a build,
- * so a zero above it is a measurement and not a blind spot.
+ * so a zero above it is a measurement and not a blind spot. The connection is of a legacy engine the fake legacy
+ * provider of tests/helpers/fake-legacy-provider.ts is mounted on, so a build is a real factory build of a provider
+ * that connects without a network, and the databases it connected to are a second witness.
  *
  * The agent runtime and the MCP endpoint are not sent a connection here because neither accepts
  * one at all: an agent run is opened on a seed id and refuses an inline connection with 400
@@ -41,6 +43,9 @@ import { discoverRoutes } from "./helpers/discover-routes";
 const mockGetSession = mock(
   async (): Promise<{ role: string; username: string } | null> => ({ role: "admin", username: "admin" }),
 );
+
+// Before any route loads the factory, so a provider it builds for the stand-in's type is the fake.
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 // Spread over the real module: a partial replacement stays installed process-wide and breaks the
 // next importer of an export this one forgot. An admin session, so the admin-only routes reach
@@ -163,18 +168,26 @@ function calls(file: string, pattern: RegExp): boolean {
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "libredb-custom-connections-"));
-const REFUSED_FILE = join(scratch, "refused.db");
 
 /**
- * A connection that would really open if anything let it through: SQLite creates its file on
- * connect, so a refused request that reached a provider would also leave `refused.db` behind.
+ * A connection that would really open if anything let it through: the factory builds the fake legacy provider for it,
+ * and a refused request that reached a provider would leave its database among the ones the fake connected to.
  */
 const CUSTOM_CONNECTION = {
   id: "custom-target",
   name: "Custom target",
-  type: "sqlite",
-  database: REFUSED_FILE,
+  type: LEGACY_STAND_IN.type,
+  host: "db.example.test",
+  database: "refused",
   createdAt: "2026-10-04T00:00:00.000Z",
+};
+
+/** The database of every fake legacy provider that connected, in order. */
+const connectedDatabases: string[] = [];
+const fakeConnect = FakeLegacyProvider.prototype.connect;
+FakeLegacyProvider.prototype.connect = async function (this: FakeLegacyProvider) {
+  connectedDatabases.push(this.config.database ?? "");
+  return fakeConnect.call(this);
 };
 
 function post(path: string, body: unknown): Request {
@@ -266,8 +279,8 @@ describe("with ALLOW_CUSTOM_CONNECTIONS=false, no route builds a provider from a
     }
   });
 
-  test("and the database file the refused connection named was never opened", () => {
-    expect(existsSync(REFUSED_FILE)).toBe(false);
+  test("and the provider the refused connection named was never connected", () => {
+    expect(connectedDatabases).toEqual([]);
   });
 });
 
@@ -343,12 +356,12 @@ describe("the census reaches the whole API tree, not only src/app/api/db", () =>
 
 describe("the controls: the detector sees a build, and a seed still opens", () => {
   const seedFile = join(scratch, "seed-connections.json");
-  const shopFile = join(scratch, "shop.db");
   const originalSeedPath = process.env.SEED_CONFIG_PATH;
   const originalSeedTtl = process.env.SEED_CACHE_TTL_MS;
 
   beforeEach(() => {
     clearRateLimitState();
+    connectedDatabases.length = 0;
   });
 
   afterEach(() => {
@@ -362,30 +375,38 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
 
   test("with the switch unset, the same kind of connection is built and tested", async () => {
     const { POST } = await import("@/app/api/db/test-connection/route");
-    const allowedFile = join(scratch, "allowed.db");
     const log = spyOn(console, "log").mockImplementation(() => {});
     try {
-      const res = await POST(post("db/test-connection", { ...CUSTOM_CONNECTION, database: allowedFile }) as never);
+      const res = await POST(post("db/test-connection", { ...CUSTOM_CONNECTION, database: "allowed" }) as never);
 
       expect(res.status).toBe(200);
-      expect(((await res.json()) as { success?: boolean }).success).toBe(true);
+      expect(await res.json()).toEqual({
+        success: true,
+        message: "Connection successful",
+        latency: expect.any(Number),
+      });
       expect(providersBuilt(log)).toBe(1);
-      expect(existsSync(allowedFile)).toBe(true);
+      expect(connectedDatabases).toEqual(["allowed"]);
     } finally {
       log.mockRestore();
     }
   });
 
   test("with the switch off, a seed opens by its id and as an unmanaged seed's edited copy", async () => {
-    const shop = new Database(shopFile, { create: true });
-    shop.run("CREATE TABLE items (id INTEGER PRIMARY KEY)");
-    shop.close();
     writeFileSync(
       seedFile,
       JSON.stringify({
         version: "1",
         connections: [
-          { id: "shop", name: "Shop", type: "sqlite", database: shopFile, roles: ["admin"], managed: false },
+          {
+            id: "shop",
+            name: "Shop",
+            type: LEGACY_STAND_IN.type,
+            host: "db.example.test",
+            database: "shop",
+            roles: ["admin"],
+            managed: false,
+          },
         ],
       }),
     );
@@ -394,14 +415,13 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
     resetCache();
     process.env.ALLOW_CUSTOM_CONNECTIONS = "false";
     const { POST } = await import("@/app/api/db/test-connection/route");
-    const elsewhereFile = join(scratch, "elsewhere.db");
 
     const byId = await POST(post("db/test-connection", { connectionId: "seed:shop" }) as never);
-    // The copy keeps the seed's id, so the server resolves the seed file and ignores the copy's
-    // own database path: nothing is opened at `elsewhere.db`.
+    // The copy keeps the seed's id, so the server resolves the seed and ignores the copy's own database: nothing
+    // connects to `elsewhere`.
     const editedCopy = await POST(
       post("db/test-connection", {
-        connection: { ...CUSTOM_CONNECTION, id: "seed:shop", name: "My edited copy", database: elsewhereFile },
+        connection: { ...CUSTOM_CONNECTION, id: "seed:shop", name: "My edited copy", database: "elsewhere" },
       }) as never,
     );
 
@@ -409,6 +429,6 @@ describe("the controls: the detector sees a build, and a seed still opens", () =
     expect(((await byId.json()) as { success?: boolean }).success).toBe(true);
     expect(editedCopy.status).toBe(200);
     expect(((await editedCopy.json()) as { success?: boolean }).success).toBe(true);
-    expect(existsSync(elsewhereFile)).toBe(false);
+    expect(connectedDatabases).toEqual(["shop", "shop"]);
   });
 });
