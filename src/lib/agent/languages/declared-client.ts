@@ -8,7 +8,7 @@
  * browser module loads it: a registry with declared languages is composed on the server (`declared-registry.ts`), and a
  * declared language's words reach the browser in its engine's catalog entry (`agentRail`).
  *
- * Studio fixes everything a declared JSON request language's client facet holds besides its words and two members its
+ * Studio fixes everything a declared request language's client facet holds besides its words and two members its
  * text may state, each composed here and nowhere else: the investigation's plan deliverable (`planDeliverable`, prose
  * or, absent, the SQL variant's) and a plan arm of the posture (`posture.plan`, its words filled with no value, or,
  * absent or null, none, so the shared plan posture holds). The rest is fixed: its argument is `statement`; it has no

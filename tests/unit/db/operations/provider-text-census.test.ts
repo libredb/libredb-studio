@@ -672,8 +672,8 @@ const PACKAGE_IMPORT_FAILURE =
  * provider's text, is one a crossing already scrubbed, or is one no connection's credential can be in.
  */
 const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
-  [`${providerHost("package-functions.ts")}: failure: logger.error(named)`]:
-    "Studio's own names of a package function's failure: its engine, its slot and Studio's word for how it failed",
+  [`${providerHost("package-functions.ts")}: logFailure: logger.error(named)`]:
+    "Studio's own names of a package function's failure, its request reader's among them: its engine, its slot and Studio's word for how it failed",
   [`${agent("model-tuning", "index.ts")}: readOperatorDocument: error.message`]: "an operator document's parse error",
   [`${agent("capability-probe.ts")}: observeProbe: part.warnings`]: "the model SDK's warnings on a probe",
   [`${agent("inventory-objects.ts")}: unlistedInventoryReason: kinds[0].unavailable`]: SNAPSHOT_SENTENCE,

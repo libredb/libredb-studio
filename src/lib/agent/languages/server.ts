@@ -28,7 +28,7 @@
  * is known on the server.
  */
 import { packageServerDialect } from "../package-dialect";
-import { servedLanguageData } from "@/lib/db/operations/served-language-data";
+import { servedLanguageAdmission, servedLanguageData } from "@/lib/db/operations/served-language-data";
 import { servedEngines } from "@/lib/db/server-catalog";
 import {
   AGENT_REQUIREMENT_ENGINES,
@@ -99,7 +99,7 @@ function servedServerPacks(): ServedServerPacks {
     const packs: Readonly<Record<string, AgentLanguageServerPack>> = Object.fromEntries(
       declared.map(({ id, agent }) => [
         id,
-        composeDeclaredServerPack(id, agent, UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ),
+        composeDeclaredServerPack(id, agent, UNAVAILABLE_TEXT.ANSWER_NOT_A_DATA_READ, servedLanguageAdmission(id)),
       ]),
     );
     const clientPacks = clientPacksOf(declared);

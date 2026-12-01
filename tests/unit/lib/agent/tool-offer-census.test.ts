@@ -13,6 +13,7 @@ import { type AgentStatementLanguageId } from "@/lib/agent/agent-manifest";
 import { composeDeclaredLanguages, declaredClientPack } from "@/lib/agent/languages/declared-registry";
 import { composeDeclaredClientPack } from "@/lib/agent/languages/declared-client";
 import { composeDeclaredServerPack } from "@/lib/agent/languages/declared-server";
+import { composeDeclaredAdmission } from "@/lib/db/operations/declared-language-read";
 import { languageToolArms } from "@/lib/agent/languages/index";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { languageServer, workflowToolRules } from "@/lib/agent/languages/server";
@@ -116,7 +117,8 @@ describe("the SDK's vocabulary of each workflow's tools", () => {
     const agent = acmereadData(name).agent as NonNullable<ReturnType<typeof acmereadData>["agent"]>;
     holds(
       composeDeclaredClientPack(agent.text),
-      composeDeclaredServerPack(name, agent, "not a data read").workflowToolRules,
+      composeDeclaredServerPack(name, agent, "not a data read", composeDeclaredAdmission(agent.request, null))
+        .workflowToolRules,
       name,
     );
     // Every declared language the server composes now.

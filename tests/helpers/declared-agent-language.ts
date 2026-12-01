@@ -12,8 +12,9 @@ import { randomUUID } from "node:crypto";
 import type {
   AgentLanguageText,
   AgentMcpTool,
-  AgentRequestForm,
+  AgentRequestObjectForm,
   AgentRequestRefusal,
+  AgentRequestTextForm,
   StatementLanguageData,
 } from "@libredb/provider-sdk/manifest";
 
@@ -67,7 +68,7 @@ export function acmereadText(): AgentLanguageText {
  * The request form of `acmeread`: a JSON object naming one of two reads by `read`, with an optional `limit` of 1 to 500
  * whose default is 50; `topics` refuses a `topic`, and `offsets` requires one, a name of lower-case letters.
  */
-export function acmereadForm(): AgentRequestForm {
+export function acmereadForm(): AgentRequestObjectForm {
   return {
     kind: "json-object",
     maxCharacters: 256,
@@ -147,4 +148,47 @@ export function acmereadData(name = "acmeread", tool = "run_acme_read"): NonNull
     },
     agent: { request: acmereadForm(), text: acmereadText(), mcp: acmereadMcp(tool) },
   };
+}
+
+/**
+ * The statement language data `name` states with `acmeread`'s object form naming the package reader `readAcmeRequest`
+ * (tests/helpers/planted-request-readers.ts), its MCP statement tool named `tool`: the reader's generic refusal
+ * `reader-failed`, and the two refusals it answers by code, `withheld-topic` and `unreadable`, each sentence marked.
+ */
+export function acmereadReaderData(name: string, tool: string): NonNullable<StatementLanguageData> {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  return {
+    ...data,
+    agent: {
+      ...agent,
+      request: {
+        ...acmereadForm(),
+        reader: "readAcmeRequest",
+        readerRefusals: {
+          failed: refusal("reader-failed"),
+          answered: [refusal("withheld-topic"), refusal("unreadable")],
+        },
+      },
+    },
+  };
+}
+
+/**
+ * The statement language data `name` states with a text form of 256 code units read whole by the package reader
+ * `readAcmeText` (tests/helpers/planted-request-readers.ts), its MCP statement tool named `tool`: the form's two
+ * refusals, the reader's generic refusal `reader-failed` and the one refusal it answers by code, `not-a-get`, each
+ * sentence marked.
+ */
+export function acmetextData(name: string, tool: string): NonNullable<StatementLanguageData> {
+  const data = acmereadData(name, tool);
+  const agent = data.agent as NonNullable<NonNullable<StatementLanguageData>["agent"]>;
+  const form: AgentRequestTextForm = {
+    kind: "text",
+    maxCharacters: 256,
+    refusals: { tooLong: refusal("too-long"), empty: refusal("empty") },
+    reader: "readAcmeText",
+    readerRefusals: { failed: refusal("reader-failed"), answered: [refusal("not-a-get")] },
+  };
+  return { ...data, agent: { ...agent, request: form } };
 }

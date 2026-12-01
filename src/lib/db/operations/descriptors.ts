@@ -27,7 +27,7 @@ import { readMongoCommand } from "@/lib/db/providers/document/mongodb/envelope";
 import { OperationRegistry } from "./registry";
 import { cypherAgentReadInput } from "./cypher-admission";
 import { declaredLanguageReadDescriptor } from "./declared-language-read";
-import { servedLanguageData } from "./served-language-data";
+import { servedLanguageAdmission, servedLanguageData } from "./served-language-data";
 import { influxqlAgentReadInput } from "./influxql-admission";
 import { kubectlAgentReadInput } from "./kubectl-admission";
 import { libredbkvAgentReadInput } from "./libredbkv-admission";
@@ -1286,7 +1286,11 @@ function canonicalDescriptors(): readonly RegistrableOperationDescriptor[] {
   if (descriptors === undefined) {
     descriptors = Object.freeze([
       ...MODULE_DESCRIPTORS,
-      ...data.flatMap((language) => (language.agent === null ? [] : [declaredLanguageReadDescriptor(language)])),
+      ...data.flatMap((language) =>
+        language.agent === null
+          ? []
+          : [declaredLanguageReadDescriptor(language, servedLanguageAdmission(language.name))],
+      ),
     ]);
     SERVED_DESCRIPTORS.set(data, descriptors);
   }
