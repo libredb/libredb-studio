@@ -3072,9 +3072,11 @@ Its client facet's `evidenceEvents` also declares, per kind, what the timeline s
 Its evidence tools build the event a completed reading writes and the one a refusal writes, if any.
 The ledger's admitted kinds, the timeline, the resume narration and the citation check read those declarations through `AGENT_EVIDENCE_EVENTS`, `isPackEvidenceEvent` and `evidenceEventSpec` in `languages/client.ts`, and name none of the kinds.
 
-**Engine overlays.** An engine that speaks a statement language has an overlay module at `languages/<statement-language>/engines/<type-id>.ts` and a client row in that directory's `client.ts`.
+**Engine overlays.** An engine that speaks a statement language has an overlay module at `languages/<statement-language>/engines/<type-id>.ts`, its one agent leg file.
 `defineOverlay` applies an overlay to one facet of the family pack: a value replaces the member, a function derives it from the base member, nothing is merged deeper than one member, the result is frozen, and an empty overlay returns the base itself.
 A client overlay holds its `dialect` and nothing else.
+`bun run engines:generate` writes each engine's rows of both registries: its server overlay, imported from its overlay module, into `languages/engines/legacy-server-overlays.generated.ts`, which `languages/engines/server.ts` reads, and its client row into `languages/engines/legacy-client-overlays.generated.ts`, which `languages/engines/client.ts` reads.
+A client row's family is the language directory of the engine's overlay module, and its dialect says, member by member, whether the engine's declared `agent.overlay.dialect` states the catalog read, the plan estimate and the catalog capture.
 A server overlay holds its `dialect` and may override exactly the members `ENGINE_OVERRIDABLE_SERVER_MEMBERS` names, `grounding`, `workflowToolRules` and `answerNotADataRead`, because every consumer reads those through the run resolver, so an override reaches every reader.
 Every other server member stays the family's:
 
@@ -3141,11 +3143,12 @@ An engine whose grants hold agent execution must open at least one workflow that
 
 1. Author the type-id's statement language as `agent.statementLanguage` in its engine declaration, and review the same language as `statementLanguage` in the engine's legacy row of the grant register (`packages/grant-register/src/register.json`); the server's agent mode gates, the start of a run among them, read Studio's grant of it as the engine record's `grants.statementLanguage`, and the browser's posture and rail read the grant the engine's catalog entry serves (`grants.statementLanguage` of GET /api/engines).
 2. Set `agentExecution` true in the engine's legacy row of the grant register (`packages/grant-register/src/register.json`), with its `reasons.agentExecution` note stating the boundary, once its read-only statement path is reviewed; every agent and MCP statement gate reads Studio's grant of it, the engine record's `grants.agentExecution`, the start of a run included, and `agent-manifest.test.ts` fails while an engine has a language the record does not list.
-3. Write `languages/<statement-language>/engines/<type-id>.ts`, its server overlay declared `satisfies AgentEngineServerOverlay<...>`, with every dialect-bound member supplied or `"unsupported"`.
-4. Add its client row to `languages/<statement-language>/engines/client.ts`, and register both overlays in `languages/engines/server.ts` and `languages/engines/client.ts`; both registries are total, so the build fails until they hold the engine.
+3. Write `languages/<statement-language>/engines/<type-id>.ts`, the engine's one agent leg file, its server overlay `<TYPE-ID>_SERVER_OVERLAY` declared `satisfies AgentEngineServerOverlay<...>`, with every dialect-bound member supplied or `"unsupported"`.
+4. Edit neither registry: `bun run engines:generate` (step 7) writes the engine's rows of `languages/engines/server.ts` and `languages/engines/client.ts` into their generated modules.
+   Both registries are total and type each row with the language the engine's declaration requests, so the typecheck fails until the declaration and the overlay module's directory agree.
 5. Leave `docs/providers/<type-id>.md` as it is: a provider doc is frozen until its engine moves into its own package, where the doc is rewritten from the manifest.
 6. Run `engine-overlays.test.ts` and `engine-pack-contract.test.ts` under `tests/unit/lib/agent/`, which read the engine list from the manifest, so the new engine joins every case.
-7. Run `bun run engines:generate` and commit the regenerated engine declaration, whose `agent.overlay` states the server overlay (`docs/providers/CONTRACT.md`, M-67).
+7. Run `bun run engines:generate` and commit what it regenerates: the engine declaration, whose `agent.overlay` states the server overlay (`docs/providers/CONTRACT.md`, M-67), and the agent registries' two generated modules.
 
 **Where a new statement language's MCP tool lives.** In its own pack, at `languages/<statement-language>/mcp.ts`, registered in the module facets of `languages/mcp.ts`, which `agentLanguageMcpFacets()` reads.
 That registry is total over the module languages, `AgentModuleLanguageId`, so a new module language does not compile until it declares its facet, or `null` while it has no MCP tool.

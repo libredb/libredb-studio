@@ -36,8 +36,14 @@
  * src/lib/db/engine-catalog/legacy-engine-facets.generated.ts, each legacy engine's facets row imported from the module
  * beside its provider, which only src/lib/db/engine-facets/index.ts reads, and
  * src/lib/db/engine-catalog/legacy-migration-ddl.generated.ts, each legacy engine's own migration DDL functions, which
- * only src/lib/db/migration-ddl/index.ts reads. They import provider modules by value, so unlike every other module here
- * they are not literals and type imports only; each mode writes or checks them as it does the rest.
+ * only src/lib/db/migration-ddl/index.ts reads. It writes the legacy agent overlay index beside them, which
+ * `projectLegacyAgentOverlays` projects from the declarations and the file paths of src/lib/agent/languages:
+ * src/lib/agent/languages/engines/legacy-server-overlays.generated.ts, each legacy engine's server overlay imported
+ * from its agent leg, which only src/lib/agent/languages/engines/server.ts reads, and
+ * src/lib/agent/languages/engines/legacy-client-overlays.generated.ts, each one's family and client dialect as data,
+ * which only src/lib/agent/languages/engines/client.ts reads. The facets, migration DDL and server overlay modules
+ * import modules by value, so unlike every other module here they are not literals and type imports only; each mode
+ * writes or checks them as it does the rest.
  *
  * Admission happens here, once for every module, in `--check`: every `.json` file of src/lib/db/engine-declarations is
  * parsed and admitted through the SDK's `compileManifestValidator`, which checks the SHA-256 of the schema's bytes
@@ -128,12 +134,18 @@ import {
   projectStatementLanguageData,
 } from "../src/lib/db/engine-catalog/projection";
 import {
+  agentLanguageFiles,
+  LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_SERVER_OVERLAYS_MODULE,
+  projectLegacyAgentOverlays,
   projectLegacyModules,
   providerFiles,
+  renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyServerOverlays,
 } from "./legacy-module-index";
 
 /** The declarations' directory in the repository. */
@@ -985,6 +997,7 @@ function main(argv: readonly string[]): number {
     mode === "--check" ? admittedDeclarations() : authoredDeclarations();
   const tables = projectConnectionTables(declarations);
   const legacyModules = projectLegacyModules(declarations, providerFiles(REPO_ROOT));
+  const agentOverlays = projectLegacyAgentOverlays(declarations, agentLanguageFiles(REPO_ROOT));
   const modules = [
     { file: fileOf(ENGINE_CATALOG_MODULE), text: renderCatalog(projectCatalog(declarations)) },
     { file: fileOf(ENGINE_CONNECTION_MODULE), text: renderConnectionTables(tables) },
@@ -1010,6 +1023,8 @@ function main(argv: readonly string[]): number {
     },
     { file: fileOf(LEGACY_ENGINE_FACETS_MODULE), text: renderLegacyEngineFacets(legacyModules) },
     { file: fileOf(LEGACY_MIGRATION_DDL_MODULE), text: renderLegacyMigrationDdl(legacyModules) },
+    { file: fileOf(LEGACY_SERVER_OVERLAYS_MODULE), text: renderLegacyServerOverlays(agentOverlays) },
+    { file: fileOf(LEGACY_CLIENT_OVERLAYS_MODULE), text: renderLegacyClientOverlays(agentOverlays) },
   ];
 
   if (mode === "--check") {

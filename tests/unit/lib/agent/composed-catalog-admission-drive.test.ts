@@ -8,7 +8,7 @@ import { QueryError } from "@/lib/db/errors";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { QueryResult } from "@/lib/types";
 import * as DUCKDB from "@/lib/agent/languages/sql/engines/duckdb";
-import * as SQL_CLIENT_OVERLAYS from "@/lib/agent/languages/sql/engines/client";
+import * as LEGACY_CLIENT from "@/lib/agent/languages/engines/legacy-client-overlays.generated";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
@@ -25,11 +25,11 @@ afterAll(forgetHostCore);
  * claim: an overlay that does not declare its catalog read a command, or one that does on an engine whose register row
  * does not grant it, gets the ordinary refusal.
  *
- * No shipped engine is that engine yet, so this file substitutes DuckDB's engine modules with a double that declares
- * exactly that dialect, and plants DuckDB's grants: the grant reader's `legacyEngineGrants`, which DuckDB's legacy
- * record holds, answers DuckDB's real grants with `catalogReadCommandShaped` as `grantEngineClaims` grants it, true only
- * where the double's request, `declaresCommand`, and its register row's review, `rowGrantsCommand`, both are, read on
- * every use, and every other engine's real grants. The real grant reader is captured as
+ * No shipped engine is that engine yet, so this file substitutes DuckDB's agent leg and its generated client row with a
+ * double that declares exactly that dialect, and plants DuckDB's grants: the grant reader's `legacyEngineGrants`,
+ * which DuckDB's legacy record holds, answers DuckDB's real grants with `catalogReadCommandShaped` as
+ * `grantEngineClaims` grants it, true only where the double's request, `declaresCommand`, and its register row's
+ * review, `rowGrantsCommand`, both are, read on every use, and every other engine's real grants. The real grant reader is captured as
  * a plain object before the substitution, and the substitute reads only that object. `mock.module` is process-wide, so
  * the substitution is made before anything that reaches the engine registry or the legacy records is loaded: every
  * such module is imported dynamically below it, and the runner gives this file its own process.
@@ -72,7 +72,7 @@ const CATALOG_READ: AgentCatalogRead = Object.freeze({
 
 // Captured as plain objects before the substitution: a namespace follows its replacement.
 const REAL_DUCKDB = { ...DUCKDB };
-const REAL_SQL_CLIENT_OVERLAYS = { ...SQL_CLIENT_OVERLAYS };
+const REAL_LEGACY_CLIENT_OVERLAYS = { ...LEGACY_CLIENT.LEGACY_CLIENT_OVERLAYS };
 const REAL_CLAIM_GRANTS = { ...(await import("@/lib/db/claim-grants")) };
 const DUCKDB_GRANTS = Object.freeze(
   Object.defineProperty({ ...REAL_CLAIM_GRANTS.legacyEngineGrants("duckdb") }, "catalogReadCommandShaped", {
@@ -96,11 +96,20 @@ mock.module("@/lib/agent/languages/sql/engines/duckdb", () => ({
     }),
   },
 }));
-mock.module("@/lib/agent/languages/sql/engines/client", () => ({
-  ...REAL_SQL_CLIENT_OVERLAYS,
-  DUCKDB_CLIENT_OVERLAY: {
-    dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "unsupported" }),
-  },
+mock.module("@/lib/agent/languages/engines/legacy-client-overlays.generated", () => ({
+  LEGACY_CLIENT_OVERLAYS: Object.freeze({
+    ...REAL_LEGACY_CLIENT_OVERLAYS,
+    duckdb: Object.freeze({
+      family: "sql",
+      overlay: Object.freeze({
+        dialect: Object.freeze({
+          catalogRead: "supported",
+          planEstimate: "unsupported",
+          catalogCapture: "unsupported",
+        }),
+      }),
+    }),
+  }),
 }));
 
 const { persistedRunFacts } = await import("@/lib/agent/agent-manifest");

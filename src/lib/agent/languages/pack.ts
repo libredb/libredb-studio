@@ -860,7 +860,7 @@ export interface AgentLanguagePack {
 /** What an engine overlay says of a dialect-bound member it has no verified composition for. */
 export type Unsupported = "unsupported";
 
-/** What a client overlay says of a server member: present or not, as data a browser may hold. */
+/** What a client row says of a server member: present or not, as data a browser may hold. */
 export type Supported = "supported" | Unsupported;
 
 /**
@@ -905,18 +905,11 @@ export interface SqlServerDialect {
 }
 
 /**
- * The client view of a server dialect: the members a browser asks about, each only as present or not, so a client
- * learns which engines compose a catalog read or capture without loading the composition. Typed from the server
- * overlay itself (`languages/sql/engines/client.ts`), so a client `"unsupported"` beside a supplied member, or a
- * `"supported"` beside an unsupported one, does not compile.
+ * The client view of a SQL engine's dialect: which of its catalog read, plan estimate and catalog capture it supplies,
+ * each only as present or not, so a client learns which engines compose a catalog read or capture without loading the
+ * composition. Projected from the dialect the engine's declaration states, which the declaration generator writes from
+ * the server overlay, so a client `"unsupported"` beside a supplied member cannot be generated.
  */
-export type ClientDialectOf<D> = {
-  readonly [K in keyof D as K extends "catalogRead" | "planEstimate" | "catalogCapture"
-    ? K
-    : never]: D[K] extends Unsupported ? Unsupported : "supported";
-};
-
-/** The client view of a SQL engine's dialect: which of its catalog read, plan estimate and catalog capture it supplies. */
 export interface SqlClientDialect {
   readonly catalogRead: Supported;
   readonly planEstimate: Supported;
@@ -975,12 +968,18 @@ export type AgentEngineServerOverlay<F extends AgentModuleLanguageId> = FacetOve
 /** The client counterpart of `AgentEngineServerOverlay`. */
 export type AgentEngineClientOverlay<F extends AgentModuleLanguageId> = DialectSlot<AgentFamilyDialect[F]["client"]>;
 
-/** Every engine's server overlay, total over `AgentEngineType`: the registry in `engines/server.ts`. */
+/**
+ * Every engine's server overlay, total over `AgentEngineType`: the registry in `engines/server.ts`, whose rows
+ * `bun run engines:generate` writes.
+ */
 export type AgentEngineServerOverlays = {
   readonly [T in AgentEngineType]: AgentEngineServerOverlay<AgentEngineFamily<T>>;
 };
 
-/** Every engine's client overlay, with the family it overlays, total over `AgentEngineType`: the registry in `engines/client.ts`. */
+/**
+ * Every engine's client overlay, with the family it overlays, total over `AgentEngineType`: the registry in
+ * `engines/client.ts`, whose rows `bun run engines:generate` writes.
+ */
 export type AgentEngineClientOverlays = {
   readonly [T in AgentEngineType]: {
     readonly family: AgentEngineFamily<T>;

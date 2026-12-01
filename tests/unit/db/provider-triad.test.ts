@@ -66,17 +66,16 @@ test("every engine a repository provider package serves lives in the package lay
       layout: "package",
       agent: null,
     });
-    // A language stated as data keeps no leg in core: neither the engine's overlay nor its language's client overlays.
+    // A language stated as data keeps no leg in core: no overlay module of the engine.
     const language = engine.statementLanguageData?.name;
     if (language === undefined) continue;
     const engineDirectory = path.join(REPOSITORY_ROOT, "src", "lib", "agent", "languages", language, "engines");
-    for (const leg of [`${engine.id}.ts`, "client.ts"]) {
-      expect({ engine: engine.id, leg, exists: existsSync(path.join(engineDirectory, leg)) }).toEqual({
-        engine: engine.id,
-        leg,
-        exists: false,
-      });
-    }
+    const leg = `${engine.id}.ts`;
+    expect({ engine: engine.id, leg, exists: existsSync(path.join(engineDirectory, leg)) }).toEqual({
+      engine: engine.id,
+      leg,
+      exists: false,
+    });
   }
 
   // Every type-id that keeps an agent leg in core is in the legacy layout, and every package keeps none.
@@ -101,9 +100,9 @@ test("a type-id whose statement language is declared as data has no agent leg fi
   expect<readonly string[]>(SHIPPED_DATABASE_TYPES.filter((type) => declared(type) !== null)).toEqual(
     stating.filter(({ layout }) => layout === "legacy").map(({ id }) => id),
   );
-  // Redis's rediscli is still a module of Studio's: its overlay and its language's client overlays stay.
+  // Redis's rediscli is still a module of Studio's: its overlay module stays.
   expect(declared("redis")).toBeNull();
   const redis = providerTriad(REPOSITORY_ROOT, "redis").agent;
   expect(redis).not.toBeNull();
-  for (const leg of [redis?.overlay, redis?.client]) expect(existsSync(leg ?? "")).toBe(true);
+  expect(existsSync(redis?.overlay ?? "")).toBe(true);
 });

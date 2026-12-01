@@ -64,13 +64,20 @@ import {
   renderStatementLanguageData,
 } from "../../../scripts/generate-engine-catalog";
 import {
+  agentLanguageFiles,
+  agentOverlayModuleOf,
+  LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_SERVER_OVERLAYS_MODULE,
   legacyModuleOf,
+  projectLegacyAgentOverlays,
   projectLegacyModules,
   providerFiles,
+  renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { EXTERNAL_DATABASE_TYPES, isExternalDatabaseType, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { BUNDLED_CATALOG } from "@/lib/db/engine-catalog/catalog.generated";
@@ -128,6 +135,7 @@ import {
   rawManifest,
   withStatementLanguageData,
 } from "../../helpers/package-catalog";
+import { providerTriad } from "../../helpers/provider-layout";
 import { packageEngineIds, shippedEngines } from "../../helpers/shipped-engines";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -1962,8 +1970,10 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const statementLanguage = path.join(dir, "statement-language.generated.ts");
       const legacyFacets = path.join(dir, "legacy-engine-facets.generated.ts");
       const legacyDdl = path.join(dir, "legacy-migration-ddl.generated.ts");
+      const legacyServer = path.join(dir, "legacy-server-overlays.generated.ts");
+      const legacyClient = path.join(dir, "legacy-client-overlays.generated.ts");
       expect(written.stdout.toString()).toBe(
-        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\n`,
+        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\nWrote ${legacyServer}\nWrote ${legacyClient}\n`,
       );
       expect(readFileSync(connection, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_MODULE), "utf8"));
       expect(readFileSync(flags, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FLAGS_MODULE), "utf8"));
@@ -1971,7 +1981,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const current = run("--check", "--out", dir);
       expect(current.exitCode).toBe(0);
       expect(current.stdout.toString()).toBe(
-        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n`,
+        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n${legacyServer} is up to date\n${legacyClient} is up to date\n`,
       );
 
       const text = readFileSync(connection, "utf8");
@@ -3355,7 +3365,12 @@ describe("the legacy module index, projected from the declarations and the provi
     try {
       const written = run("--write", "--out", dir);
       expect(written.exitCode).toBe(0);
-      for (const generated of [LEGACY_ENGINE_FACETS_MODULE, LEGACY_MIGRATION_DDL_MODULE]) {
+      for (const generated of [
+        LEGACY_ENGINE_FACETS_MODULE,
+        LEGACY_MIGRATION_DDL_MODULE,
+        LEGACY_SERVER_OVERLAYS_MODULE,
+        LEGACY_CLIENT_OVERLAYS_MODULE,
+      ]) {
         const file = path.join(dir, path.basename(generated));
         expect(written.stdout.toString()).toContain(`Wrote ${file}\n`);
         const text = readFileSync(file, "utf8");
@@ -3443,6 +3458,192 @@ describe("the legacy module index, projected from the declarations and the provi
       expect(loaded.own).not.toContain(subject);
       for (const file of ["src/lib/db/engine-facets/index.ts", "src/lib/db/migration-ddl/index.ts"]) {
         expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
+      }
+    } finally {
+      copy.remove();
+    }
+    // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
+  }, 60000);
+});
+
+/** `base` as planted engine `id` whose agent overlay is `overlay`: the agent index reads only `id` and `agent.overlay`. */
+function plantedAgent(id: string, overlay: BundledDeclaration["agent"]["overlay"]): BundledDeclaration {
+  const base = planted(id);
+  return { ...base, agent: { ...base.agent, overlay } };
+}
+
+describe("the legacy agent overlay index, projected from the declarations and the agent languages' file paths", () => {
+  const FILES = agentLanguageFiles(ROOT);
+
+  test("a legacy engine's agent overlay module is found at its one placement, none is no agent leg, and two are refused by name", () => {
+    const leg = "src/lib/agent/languages/acmeql/engines/acmefoo.ts";
+    // Near misses: another engine's name that holds the id, a helper beside a leg, a test, a module outside a
+    // language's engines directory, one a directory deeper, and one in the registries' own directory.
+    const decoys = [
+      "src/lib/agent/languages/acmeql/engines/acmefoo3.ts",
+      "src/lib/agent/languages/acmeql/engines/acmefoo-ddl.ts",
+      "src/lib/agent/languages/acmeql/engines/acmefoo.test.ts",
+      "src/lib/agent/languages/acmeql/acmefoo.ts",
+      "src/lib/agent/languages/acmeql/engines/nested/acmefoo.ts",
+      "src/lib/agent/languages/engines/acmefoo.ts",
+    ];
+
+    expect(agentOverlayModuleOf("acmefoo", [...decoys, leg])).toEqual({
+      path: leg,
+      specifier: "@/lib/agent/languages/acmeql/engines/acmefoo",
+      language: "acmeql",
+    });
+    expect(agentOverlayModuleOf("acmefoo", decoys)).toBeNull();
+    const other = "src/lib/agent/languages/acmesql/engines/acmefoo.ts";
+    expect(() => agentOverlayModuleOf("acmefoo", [other, ...decoys, leg])).toThrow(
+      `acmefoo has more than one agent overlay module, ${leg} and ${other}: keep exactly one.`,
+    );
+    // The listing joins with `/` on every platform, so a backslash is a listing defect, never a path to compare.
+    const windows = "src\\lib\\agent\\languages\\acmeql\\engines\\acmefoo.ts";
+    expect(() => agentOverlayModuleOf("acmefoo", [leg, windows])).toThrow(
+      `${windows} is not a repository-relative path joined with /.`,
+    );
+  });
+
+  test("the agent overlay index names each legacy declaration with an agent leg in ascending id order, with its server overlay export and its client row projected from its declared dialect", () => {
+    const postgres = admitted("postgres").agent.overlay;
+    if (postgres === null || postgres.dialect === null) throw new Error("postgres's declaration states no dialect");
+    const files = [
+      "src/lib/agent/languages/acmeql/engines/acmezed.ts",
+      "src/lib/agent/languages/sql/engines/acmealpha.ts",
+      "src/lib/agent/languages/sql/engines/acmealpha-ddl.ts",
+    ];
+    const zed = plantedAgent("acmezed", { dialect: null, grounding: null });
+    const alpha = plantedAgent("acmealpha", { dialect: { ...postgres.dialect, planEstimate: null }, grounding: null });
+    // An engine with no agent leg and no overlay has no row.
+    const none = plantedAgent("acmenone", null);
+    const index = projectLegacyAgentOverlays([zed, none, alpha], files);
+
+    expect(index.server.map(({ id, exportName, specifier }) => `${id} ${exportName} ${specifier}`)).toEqual([
+      "acmealpha ACMEALPHA_SERVER_OVERLAY @/lib/agent/languages/sql/engines/acmealpha",
+      "acmezed ACMEZED_SERVER_OVERLAY @/lib/agent/languages/acmeql/engines/acmezed",
+    ]);
+    expect(index.client).toEqual([
+      {
+        id: "acmealpha",
+        family: "sql",
+        dialect: { catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "supported" },
+      },
+      { id: "acmezed", family: "acmeql", dialect: null },
+    ]);
+    expect(projectLegacyAgentOverlays([alpha, none, zed], [...files].reverse())).toEqual(index);
+    const rendered = renderLegacyClientOverlays(index);
+    expect(rendered).toContain(
+      '      dialect: Object.freeze({ catalogRead: "supported", planEstimate: "unsupported", catalogCapture: "supported" }),',
+    );
+    expect(rendered).toContain('  acmezed: Object.freeze({ family: "acmeql", overlay: Object.freeze({}) }),');
+    expect(renderLegacyServerOverlays(index)).toContain("  acmezed: Object.freeze({ ...ACMEZED_SERVER_OVERLAY }),");
+
+    // A leg found for a declaration that states no agent overlay is refused, naming the engine and the leg.
+    expect(() =>
+      projectLegacyAgentOverlays([none], [...files, "src/lib/agent/languages/acmeql/engines/acmenone.ts"]),
+    ).toThrow(
+      "acmenone states agent.overlay as null, so src/lib/agent/languages/acmeql/engines/acmenone.ts has no place: an engine that speaks no statement language keeps no agent leg.",
+    );
+  });
+
+  test("the agent overlay index names every bundled engine whose triad has an agent leg, and no package engine", () => {
+    const index = projectLegacyAgentOverlays(ADMITTED, FILES);
+    // The oracle is the provider triad's own reading of the agent leg (tests/helpers/provider-layout.ts).
+    const legs = ADMITTED.map(({ id }) => ({ id, agent: providerTriad(ROOT, id as DatabaseType).agent }))
+      .filter(({ agent }) => agent !== null)
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+    expect(legs.length).toBeGreaterThan(0);
+    expect(index.server.map(({ id }) => id)).toEqual(legs.map(({ id }) => id));
+    expect(index.client.map(({ id }) => id)).toEqual(legs.map(({ id }) => id));
+    for (const [position, entry] of index.server.entries()) {
+      expect(path.join(ROOT, ...entry.path.split("/"))).toBe(legs[position]?.agent?.overlay as string);
+      expect(entry.specifier).toBe(specifierOf(entry.path));
+      expect(entry.exportName).toBe(`${entry.id.toUpperCase()}_SERVER_OVERLAY`);
+      expect(index.client[position]?.family).toBe(entry.path.split("/")[4]);
+    }
+    const packages = packageEngineIds();
+    expect(packages.length).toBeGreaterThan(0);
+    for (const id of packages) {
+      expect(index.server.map((entry) => entry.id)).not.toContain(id);
+    }
+  });
+
+  test("the committed legacy agent overlay modules are what the generator renders from the admitted declarations and the agent languages' files", () => {
+    const index = projectLegacyAgentOverlays(ADMITTED, FILES);
+    const server = readFileSync(path.join(ROOT, LEGACY_SERVER_OVERLAYS_MODULE), "utf8");
+    const client = readFileSync(path.join(ROOT, LEGACY_CLIENT_OVERLAYS_MODULE), "utf8");
+
+    expect(server).toBe(renderLegacyServerOverlays(index));
+    expect(client).toBe(renderLegacyClientOverlays(index));
+    for (const text of [server, client]) {
+      expect(text).toContain("bun run engines:generate");
+      expect(text).toContain("never edit it by hand");
+    }
+    expect([...server.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["LEGACY_SERVER_OVERLAYS"]);
+    expect([...client.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["LEGACY_CLIENT_OVERLAYS"]);
+  });
+
+  test("deleting a legacy engine's declaration, its modules and its agent leg and rerunning the catalog generator leaves the agent registries unedited, their generated modules loading over the remaining engines", () => {
+    // The subject is chosen by shape, never by name: the first engine whose client row states a dialect. Once none
+    // states one, the first engine of the server index stands in; the case leaves with the index when the last legacy
+    // engine moves.
+    const index = projectLegacyAgentOverlays(ADMITTED, FILES);
+    const subject = index.client.find(({ dialect }) => dialect !== null)?.id ?? index.server[0]?.id;
+    if (subject === undefined) throw new Error("the legacy agent overlay index holds no engine");
+    const leg = index.server.find(({ id }) => id === subject)?.path as string;
+    const modules = projectLegacyModules(ADMITTED, providerFiles(ROOT));
+    const providerModules = [...modules.engineFacets, ...Object.values(modules.migrationDdl).flat()]
+      .filter(({ id }) => id === subject)
+      .map(({ path: file }) => file);
+    const registries = ["src/lib/agent/languages/engines/server.ts", "src/lib/agent/languages/engines/client.ts"];
+    const copy = generatingCopy();
+    try {
+      rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
+      for (const file of new Set([...providerModules, leg])) rmSync(path.join(copy.root, file));
+      const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(generated.stderr.toString()).toBe("");
+      expect(generated.exitCode).toBe(0);
+      for (const file of registries) {
+        expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
+      }
+
+      // A child process loads both generated modules from the copy; they import legs and types only. Its output is
+      // parsed as JSON, so a CRLF line end on Windows changes nothing, and the case relies on no file mode or link
+      // target but the copy's node_modules junction.
+      writeFileSync(
+        path.join(copy.root, "probe.ts"),
+        [
+          'import { LEGACY_CLIENT_OVERLAYS } from "@/lib/agent/languages/engines/legacy-client-overlays.generated";',
+          'import { LEGACY_SERVER_OVERLAYS } from "@/lib/agent/languages/engines/legacy-server-overlays.generated";',
+          "console.log(JSON.stringify({",
+          "  server: Object.keys(LEGACY_SERVER_OVERLAYS),",
+          "  client: Object.keys(LEGACY_CLIENT_OVERLAYS),",
+          "}));",
+          "",
+        ].join("\n"),
+      );
+      const probe = Bun.spawnSync([process.execPath, "probe.ts"], {
+        cwd: copy.root,
+        env: { ...process.env, SEED_CONFIG_PATH: "" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(probe.stderr.toString()).toBe("");
+      expect(probe.exitCode).toBe(0);
+      const loaded = JSON.parse(probe.stdout.toString()) as { server: string[]; client: string[] };
+      const remaining = index.server.map(({ id }) => id).filter((id) => id !== subject);
+      expect(loaded.server).toEqual(remaining);
+      expect(loaded.client).toEqual(remaining);
+      const specifier = index.server.find(({ id }) => id === subject)?.specifier as string;
+      for (const generatedModule of [LEGACY_SERVER_OVERLAYS_MODULE, LEGACY_CLIENT_OVERLAYS_MODULE]) {
+        expect(readFileSync(path.join(copy.root, generatedModule), "utf8")).not.toContain(specifier);
       }
     } finally {
       copy.remove();

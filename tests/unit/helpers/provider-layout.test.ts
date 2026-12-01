@@ -54,11 +54,10 @@ function legacyTriad(type: string, code: string): Record<string, string> {
   };
 }
 
-/** The agent leg's two core files for `type` speaking `language`. */
+/** The agent leg's one core file for `type` speaking `language`: its overlay module. */
 function agentLeg(type: string, language: string): Record<string, string> {
   return {
     [`src/lib/agent/languages/${language}/engines/${type}.ts`]: CODE,
-    [`src/lib/agent/languages/${language}/engines/client.ts`]: CODE,
   };
 }
 
@@ -125,7 +124,7 @@ describe("the legacy layout", () => {
       code: path.join(REPOSITORY_ROOT, ...PROVIDERS, "sql", "postgres.ts"),
       doc: path.join(REPOSITORY_ROOT, "docs", "providers", "postgres.md"),
       integrationTest: path.join(REPOSITORY_ROOT, "tests", "integration", "db", "postgres-provider.test.ts"),
-      agent: { overlay: path.join(engines, "postgres.ts"), client: path.join(engines, "client.ts") },
+      agent: { overlay: path.join(engines, "postgres.ts") },
     });
     expect(providerTriad(REPOSITORY_ROOT, "bigquery").agent).toBeNull();
   });
@@ -294,24 +293,16 @@ describe("the agent leg", () => {
     ...declaration("redis", null),
   };
   const overlay = "src/lib/agent/languages/rediscli/engines/redis.ts";
-  const client = "src/lib/agent/languages/rediscli/engines/client.ts";
 
   test("refuses a legacy provider without its overlay module", () => {
-    expect(refusal(root({ ...redis, [client]: CODE }), "redis")).toContain(overlay);
+    expect(refusal(root(redis), "redis")).toContain(overlay);
   });
 
-  test("refuses a legacy provider without its language's client overlays module", () => {
-    expect(refusal(root({ ...redis, [overlay]: CODE }), "redis")).toContain(client);
-  });
-
-  test("resolves a legacy provider with both", () => {
+  test("resolves a legacy provider with its overlay module", () => {
     const made = root({ ...redis, ...agentLeg("redis", "rediscli") });
     const engines = path.join(made, "src", "lib", "agent", "languages", "rediscli", "engines");
 
-    expect(providerTriad(made, "redis").agent).toEqual({
-      overlay: path.join(engines, "redis.ts"),
-      client: path.join(engines, "client.ts"),
-    });
+    expect(providerTriad(made, "redis").agent).toEqual({ overlay: path.join(engines, "redis.ts") });
   });
 
   test("refuses a legacy provider that speaks a statement language with no declaration to read it from", () => {
@@ -330,10 +321,7 @@ describe("the agent leg", () => {
 describe("the agent leg of a statement language declared as data", () => {
   // Redis's legacy row grants rediscli, a module of Studio's; each case plants a declaration or a manifest that
   // states it as data instead, so the rule is read apart from any engine that states its language as data today.
-  const legs = [
-    "src/lib/agent/languages/rediscli/engines/redis.ts",
-    "src/lib/agent/languages/rediscli/engines/client.ts",
-  ];
+  const legs = ["src/lib/agent/languages/rediscli/engines/redis.ts"];
   const redis = {
     ...legacyTriad("redis", "src/lib/db/providers/keyvalue/redis.ts"),
     ...declaration("redis", { name: "rediscli" }),
@@ -343,7 +331,7 @@ describe("the agent leg of a statement language declared as data", () => {
     expect(providerTriad(root(redis), "redis").agent).toBeNull();
   });
 
-  test("refuses, by name, an overlay module or a client overlays module left for the declared language", () => {
+  test("refuses, by name, an overlay module left for the declared language", () => {
     for (const leg of legs) {
       const message = refusal(root({ ...redis, [leg]: CODE }), "redis");
 

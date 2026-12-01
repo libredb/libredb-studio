@@ -148,7 +148,7 @@ describe("client modules reach no server module", () => {
     expect(server("src/lib/agent/languages/sql/engines/postgres.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/server.ts")).toBe(true);
     expect(server("src/lib/agent/languages/engines/index.ts")).toBe(true);
-    expect(server("src/lib/agent/languages/sql/engines/client.ts")).toBe(false);
+    expect(server("src/lib/agent/languages/engines/legacy-client-overlays.generated.ts")).toBe(false);
     expect(server("src/lib/agent/languages/engines/client.ts")).toBe(false);
   });
 

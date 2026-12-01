@@ -19,8 +19,10 @@
  * declaration or its projection by names, in a string literal, a template literal with no substitution, or the head, a
  * middle or the tail of a template literal with substitutions; when it reaches the SDK's `EngineDeclaration` type, by
  * importing or re-exporting it by name, naming it through a namespace import of the SDK, naming it in an inline import
- * type, or re-exporting with `export *` an SDK entry that exports it; or when it lies under
- * `src/lib/db/engine-catalog/`, where the projection is built and generated. A comment is trivia the parser attaches to
+ * type, or re-exporting with `export *` an SDK entry that exports it; when it lies under
+ * `src/lib/db/engine-catalog/`, where the projection is built and generated; or when it is a module the catalog
+ * generator writes elsewhere, the legacy agent overlay index under `src/lib/agent/languages/engines/`, whose paths
+ * scripts/legacy-module-index.ts exports. A comment is trivia the parser attaches to
  * no node, so a path written in a comment is passed over whatever its quoting. The scan finds a reader, not what it
  * reads: each listed reader's members are declared here by hand.
  */
@@ -29,6 +31,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { AUTHORED_MEMBERS } from "../../../scripts/generate-engine-declarations";
+import { LEGACY_CLIENT_OVERLAYS_MODULE, LEGACY_SERVER_OVERLAYS_MODULE } from "../../../scripts/legacy-module-index";
 import { CONFIRMATION_GATE_CLAIMS, SEGMENT_CLAIMS } from "./engine-declarations/claims";
 import { claim, ENGINE_TABLE_INVENTORY, type InventoryEntry } from "./engine-declarations/inventory";
 
@@ -195,6 +198,23 @@ const DECLARATION_READERS: readonly DeclarationReader[] = [
     members: ["objects", "editor.language"],
     reason:
       "the agent's view of a provider package's engine, read from its admitted declaration: the object model its grounding walks and whose foreign key claim it states, the query language its prose names, and its first relation kind's noun, its explain answer composed from the record as provider-meta composes it; none a claim, and each name held to Studio's tables",
+  },
+  {
+    path: "src/lib/agent/languages/engines/legacy-client-overlays.generated.ts",
+    members: [
+      "id",
+      "agent.overlay.dialect.catalogRead.compose",
+      "agent.overlay.dialect.planEstimate",
+      "agent.overlay.dialect.catalogCapture",
+    ],
+    reason:
+      "the legacy agent overlay index: each legacy engine's client row, keyed by its declaration's id, saying which of its catalog read's composition, its plan estimate and its catalog capture its declared dialect states; its family is the language directory of its agent leg, never its declared statement language",
+  },
+  {
+    path: "src/lib/agent/languages/engines/legacy-server-overlays.generated.ts",
+    members: ["id"],
+    reason:
+      "the legacy agent overlay index: each legacy engine's server overlay, keyed by its declaration's id and imported from its agent leg, whose language directory is its family",
   },
   {
     path: "src/lib/agent/languages/pack.ts",
@@ -630,9 +650,15 @@ function reachesTheDeclarationType(node: ts.Node, namespaces: ReadonlySet<string
   );
 }
 
-/** Whether `file` reads a declaration or a projection of the declarations, by the three rules of the docblock. */
+/**
+ * The modules the catalog generator writes outside `CATALOG_DIRECTORY`, each a projection of the declarations that names
+ * neither declaration directory: the legacy agent overlay index, which lives beside the agent registries that read it.
+ */
+const GENERATED_OUTSIDE_CATALOG: readonly string[] = [LEGACY_CLIENT_OVERLAYS_MODULE, LEGACY_SERVER_OVERLAYS_MODULE];
+
+/** Whether `file` reads a declaration or a projection of the declarations, by the four rules of the docblock. */
 function readsADeclaration(file: SourceText): boolean {
-  if (file.path.startsWith(CATALOG_DIRECTORY)) return true;
+  if (file.path.startsWith(CATALOG_DIRECTORY) || GENERATED_OUTSIDE_CATALOG.includes(file.path)) return true;
   const kind = file.path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, false, kind);
   const namespaces = sdkNamespaces(source);
