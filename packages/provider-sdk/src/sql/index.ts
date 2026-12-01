@@ -6,9 +6,14 @@
  * Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, with the fills of a declined change,
  * `MIGRATION_DECLINE_FILLS`, and their slot and name types (clause S-19).
  * The declared column types collector, `declaredColumnTypes`, with its answer type `DeclaredColumnTypes`.
+ * Studio's SQL span reader, `readSqlSpan` with the readings over it (`hasUnterminatedSpan`,
+ * `hasLoneCarriageReturnInLineComment`, `hasCodeCharacter`, `spanGrammarOf`), and its word readers, `readSqlWord`,
+ * `findCodeWord` and `indexCodeWords`; the grammar compiler, `grammarFromFacts`, which turns declared grammar facts into
+ * a `SqlGrammar`, and the canonical JSON text it compares a fact by, `canonicalJsonText`.
  * Studio's SQL readers, every engine's grammar row and Studio's SQL writing import them from
  * `@libredb/provider-sdk/sql` by name, and a provider package writes the literals its declaration names with them.
  */
+export { canonicalJsonText } from "./canonical-json";
 export { type DeclaredColumnTypes, declaredColumnTypes } from "./column-types";
 export {
   type BlockCommentGrammar,
@@ -22,6 +27,7 @@ export {
   type ScriptGrammar,
   type SqlGrammar,
 } from "./grammar";
+export { grammarFromFacts } from "./grammar-facts";
 export {
   MIGRATION_DECLINE_FILLS,
   type MigrationDdlSlot,
@@ -59,3 +65,25 @@ export {
   unquoteStandard,
   unquoteUnicode,
 } from "./sql-writing";
+export {
+  hasCodeCharacter,
+  hasLoneCarriageReturnInLineComment,
+  hasUnterminatedSpan,
+  IDENTIFIER_PART,
+  IDENTIFIER_START,
+  readSqlSpan,
+  SPAN_GRAMMAR_FACTS,
+  type SqlSpan,
+  type SqlSpanGrammar,
+  type SqlSpanKind,
+  spanGrammarOf,
+} from "./spans";
+export {
+  type CodeWord,
+  type CodeWordIndex,
+  type CodeWordQuery,
+  findCodeWord,
+  indexCodeWords,
+  readSqlWord,
+  type SqlWord,
+} from "./words";

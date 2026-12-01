@@ -1,6 +1,7 @@
 /**
  * The sql entry, `@libredb/provider-sdk/sql`, carries the declared column types collector, `declaredColumnTypes`, and its
- * answer type, `DeclaredColumnTypes`, the collector re-exported by the package root.
+ * answer type, `DeclaredColumnTypes`, the collector re-exported by the package root; and Studio's SQL span and word
+ * readers with the grammar compiler, `grammarFromFacts`, and the canonical JSON text it compares facts by.
  * No name the entry exports holds an engine id, as the isolation ratchet defines one: a reader of one engine's driver
  * answer stays in that engine's code, never in the SDK.
  * The entry's names are read from its source text with the TypeScript parser, so its type names count beside its
@@ -58,6 +59,47 @@ describe("the sql entry", () => {
     const ids = engineIds();
     expect(ids.size).toBeGreaterThan(40);
     expect(namesHoldingAnId(names, ids)).toEqual([]);
+  });
+
+  test("the sql entry exports the span and word readers and the grammar compiler, and names no engine", () => {
+    const readers = [
+      "IDENTIFIER_PART",
+      "IDENTIFIER_START",
+      "SPAN_GRAMMAR_FACTS",
+      "canonicalJsonText",
+      "findCodeWord",
+      "grammarFromFacts",
+      "hasCodeCharacter",
+      "hasLoneCarriageReturnInLineComment",
+      "hasUnterminatedSpan",
+      "indexCodeWords",
+      "readSqlSpan",
+      "readSqlWord",
+      "spanGrammarOf",
+    ];
+    const types = ["CodeWord", "CodeWordIndex", "CodeWordQuery", "SqlSpan", "SqlSpanGrammar", "SqlSpanKind", "SqlWord"];
+    expect(readers.map((name) => [name, typeof (sql as Record<string, unknown>)[name]])).toEqual([
+      ["IDENTIFIER_PART", "object"],
+      ["IDENTIFIER_START", "object"],
+      ["SPAN_GRAMMAR_FACTS", "object"],
+      ["canonicalJsonText", "function"],
+      ["findCodeWord", "function"],
+      ["grammarFromFacts", "function"],
+      ["hasCodeCharacter", "function"],
+      ["hasLoneCarriageReturnInLineComment", "function"],
+      ["hasUnterminatedSpan", "function"],
+      ["indexCodeWords", "function"],
+      ["readSqlSpan", "function"],
+      ["readSqlWord", "function"],
+      ["spanGrammarOf", "function"],
+    ]);
+
+    const { names, everyDeclarationNamed } = entryExports();
+    expect(everyDeclarationNamed).toBe(true);
+    for (const name of [...readers, ...types])
+      expect({ name, listed: names.includes(name) }).toEqual({ name, listed: true });
+    expect(Object.keys(sql).filter((name) => !names.includes(name))).toEqual([]);
+    expect(namesHoldingAnId(names, engineIds())).toEqual([]);
   });
 
   test("a name that holds an engine id is reported in any case, and one that holds none is not", () => {

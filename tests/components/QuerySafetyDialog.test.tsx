@@ -2188,7 +2188,8 @@ describe("isDangerousQuery", () => {
   // Both readings ask now, and for two different reasons - ClickHouse's because it
   // read the `DELETE`, the name reading because it could not read the statement at
   // all (#297), which is also what the dialog then tells the operator. Which
-  // reading resolves that text is pinned in tests/unit/sql/spans.test.ts.
+  // reading resolves that text is pinned in the "hasUnterminatedSpan" describe of
+  // packages/provider-sdk/tests/sql/spans.test.ts.
   test("prompts for a DELETE a nested array hid, whether or not the dialect is named", () => {
     const query = "WITH [[1,2],[3,4]] AS x DELETE FROM t";
 

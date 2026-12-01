@@ -1,8 +1,9 @@
 /**
  * One implementation: the row helpers, the shared SQL writing functions core exports and binds, the composed
- * statement primitives and catalog rows module of agent mode, and the declared column types collector the legacy SQL
- * providers import are the SDK's own, by identity, so Studio and a provider package built on the same SDK version
- * compute one answer, and core's `keyRowsByPosition` adds only its error class to the SDK's rule.
+ * statement primitives and catalog rows module of agent mode, the declared column types collector the legacy SQL
+ * providers import, and Studio's SQL span and word readers with the grammar compiler are the SDK's own, by identity,
+ * so Studio and a provider package built on the same SDK version compute one answer, and core's `keyRowsByPosition`
+ * adds only its error class to the SDK's rule.
  */
 import { describe, expect, test } from "bun:test";
 import * as sdkAgent from "@libredb/provider-sdk/agent";
@@ -11,11 +12,15 @@ import * as sdkSql from "@libredb/provider-sdk/sql";
 import { SHARED_SQL_WRITING_FUNCTIONS } from "@libredb/provider-sdk/sql";
 import * as catalogRows from "@/lib/agent/catalog-rows";
 import * as primitives from "@/lib/agent/composed-sql-primitives";
+import * as canonicalJson from "@/lib/db/canonical-json";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { QueryError } from "@/lib/db/errors";
 import * as columnTypes from "@/lib/db/providers/sql/column-types";
+import * as spans from "@/lib/sql/spans";
 import { quoteLiteral } from "@/lib/sql/values";
+import * as words from "@/lib/sql/words";
 import * as objectPath from "@/lib/db/object-path";
+import * as sqlGrammar from "@/lib/db/sql-grammar";
 import { SQL_WRITING_FUNCTIONS } from "@/lib/db/sql-writing";
 import * as exportShared from "@/lib/db/sql-writing/export-shared";
 import * as shared from "@/lib/db/sql-writing/shared";
@@ -123,5 +128,44 @@ describe("core's shared helpers are the SDK's", () => {
   test("the declared column types collector core's column types module exports is the SDK's, by identity", () => {
     expect(typeof sdkSql.declaredColumnTypes).toBe("function");
     expect(columnTypes.declaredColumnTypes).toBe(sdkSql.declaredColumnTypes);
+  });
+
+  test("each name core's spans and words modules export is the SDK's reader of that name, and core's grammar compiler is the SDK's", () => {
+    const modules: readonly [string, Readonly<Record<string, unknown>>, readonly string[]][] = [
+      [
+        "spans",
+        spans,
+        [
+          "IDENTIFIER_PART",
+          "IDENTIFIER_START",
+          "SPAN_GRAMMAR_FACTS",
+          "hasCodeCharacter",
+          "hasLoneCarriageReturnInLineComment",
+          "hasUnterminatedSpan",
+          "readSqlSpan",
+          "spanGrammarOf",
+        ],
+      ],
+      ["words", words, ["findCodeWord", "indexCodeWords", "readSqlWord"]],
+    ];
+    for (const [module, exported, expected] of modules) {
+      const names = Object.keys(exported).sort();
+      expect({ module, names }).toEqual({ module, names: [...expected] });
+      for (const name of names) {
+        const sdk = (sdkSql as Record<string, unknown>)[name];
+        expect({ module, name, defined: sdk !== undefined, same: exported[name] === sdk }).toEqual({
+          module,
+          name,
+          defined: true,
+          same: true,
+        });
+      }
+    }
+    expect(typeof sdkSql.grammarFromFacts).toBe("function");
+    expect(sqlGrammar.grammarFromFacts).toBe(sdkSql.grammarFromFacts);
+    // The compiler compares a declared fact with its absent reading by canonical JSON text, and the grant register's
+    // digests hash the same text, so core's canonical text is the SDK's too.
+    expect(typeof sdkSql.canonicalJsonText).toBe("function");
+    expect(canonicalJson.canonicalJsonText).toBe(sdkSql.canonicalJsonText);
   });
 });

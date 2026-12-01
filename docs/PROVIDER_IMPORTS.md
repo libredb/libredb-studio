@@ -153,11 +153,11 @@ Where that part mixes pure code with host state, the destination is the stricter
 | `src/lib/sql/mssql-read-only-refusals.ts` | provider package: mssql | The openings of the cut-value, serialised-result and time refusals the mssql provider raises as the classes of those error kinds, pure text; the provider imports only the openings, and core reads the module's two too-large answers through `read-only-refusals.ts`. |
 | `src/lib/sql/operative-keyword.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/result-order.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
-| `src/lib/sql/spans.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
+| `src/lib/sql/spans.ts` | SDK /sql | Studio's span reader, a pure reader that takes the grammar as an argument; the SDK's, re-exported here. |
 | `src/lib/sql/statement-end.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/statement-splitter.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
 | `src/lib/sql/values.ts` | core only | `quoteLiteral` and `unquoteLiteral` read core's SQL writing registry by type-id; a provider spells literals through its engine's SQL writing row. |
-| `src/lib/sql/words.ts` | SDK /sql | A pure reader that takes the grammar as an argument; it reaches no provider module, which the guard holds. |
+| `src/lib/sql/words.ts` | SDK /sql | Studio's word readers, pure readers that take the grammar as an argument; the SDK's, re-exported here. |
 | `src/lib/types.ts` | core only | The legacy connection and result types; a package reads the open context and answers SDK /calls's types. |
 
 ## Imports between provider directories
