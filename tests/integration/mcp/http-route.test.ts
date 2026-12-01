@@ -2,9 +2,11 @@
  * POST, GET and DELETE /api/mcp through the route module (#246), driven by the official SDK
  * client in process.
  *
- * Every request carries a scoped bearer token minted at run time; the Studio session opens nothing here.
+ * Every request carries a scoped bearer token minted at run time; the Studio session opens nothing here. The `shop`
+ * seed's provider is the fake legacy provider (tests/helpers/fake-legacy-provider.ts), mounted on its engine's provider
+ * module at the file's top, so a case counts the providers the factory builds by its connect.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +16,6 @@ import { logger } from "@/lib/logger";
 import {
   countMethod,
   createDuckdbFile,
-  createSqliteFile,
   gateMethod,
   pinMcpTestEnvironment,
   resetMcpTestState,
@@ -31,8 +32,17 @@ import {
 } from "../../helpers/mcp-harness";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames } from "../../helpers/mcp-tool-names";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+  resetFakeLegacy,
+} from "../../helpers/fake-legacy-provider";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -41,7 +51,6 @@ pinMcpTestEnvironment();
 
 const route = await import("@/app/api/mcp/route");
 const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-const { SQLiteProvider } = await import("@/lib/db/providers/sql/sqlite");
 const { getServerAuditBuffer } = await import("@/lib/audit");
 const serve = routeServe(route);
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-route-"));
@@ -50,10 +59,6 @@ let restoreChannel: () => void = () => {};
 let token = "";
 
 beforeAll(async () => {
-  createSqliteFile(join(dir, "shop.db"), [
-    "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)",
-    "INSERT INTO users VALUES (1, 'Ada'), (2, 'Grace')",
-  ]);
   await createDuckdbFile(join(dir, "slow.duckdb"), [
     "CREATE TABLE answers (answer INTEGER)",
     "INSERT INTO answers VALUES (42)",
@@ -64,18 +69,24 @@ beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken();
   writeSeedFile(dir, [
-    { id: "shop", type: "sqlite", database: join(dir, "shop.db") },
+    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
     { id: "slow", type: "duckdb", database: join(dir, "slow.duckdb") },
   ]);
+  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }, { id: 2 }], fields: ["id"], rowCount: 2, executionTime: 1 });
 });
 
 afterEach(async () => {
+  resetFakeLegacy();
   restoreChannel();
   await resetMcpTestState();
 });
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("the provider the factory built is the fake", async () => {
+  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
 });
 
 describe("a cancel sent in its own POST", () => {
@@ -140,7 +151,7 @@ describe("the route in front of the SDK", () => {
     const session = await connectClient(serve, { token });
     try {
       expect((await session.client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        listedMcpToolNames(new Set(["sqlite", "duckdb"])),
+        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])),
       );
     } finally {
       await session.close();
@@ -206,7 +217,7 @@ describe("the session cookie opens nothing on /api/mcp", () => {
   };
 
   test("a valid session cookie without a bearer gets 401 and constructs no provider", async () => {
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     try {
       const cookie = await signJWT({ username: "alice", role: "admin" });
       const response = await serve(legacyPost(runQuery, { headers: { cookie: `auth-token=${cookie}` } }));
@@ -320,7 +331,7 @@ describe("pre-processing at the route", () => {
       expect(posts[0].headers.get("mcp-protocol-version")).toBeNull();
       for (const later of posts.slice(1)) expect(later.headers.get("mcp-protocol-version")).toBe("2025-11-25");
       expect((await session.client.listTools()).tools).toHaveLength(
-        listedMcpToolNames(new Set(["sqlite", "duckdb"])).length,
+        listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length,
       );
     } finally {
       await session.close();
@@ -360,7 +371,7 @@ describe("pre-processing at the route", () => {
   });
 
   test("a batch of any size, one holding a modern claim included, gets the route's 400 -32600 with id null and builds no provider", async () => {
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     try {
       for (const batch of [
         [],
@@ -425,7 +436,7 @@ describe("pre-processing at the route", () => {
       expect(registrations.calls).toBe(0);
       // The control: a modern tools/list builds one server, which registers the token's tools.
       await readJsonRpc(await serve(modernPost("tools/list", {}, { token })));
-      expect(registrations.calls).toBe(listedMcpToolNames(new Set(["sqlite", "duckdb"])).length);
+      expect(registrations.calls).toBe(listedMcpToolNames(new Set([LEGACY_STAND_IN.type, "duckdb"])).length);
     } finally {
       registrations.restore();
     }
