@@ -163,6 +163,31 @@ export interface CallContext {
    * on every call; a context without it is one another host or a test built, and the package dials nothing under it.
    */
   readonly socketEgress?: SocketEgress;
+  /**
+   * The billed-read allowance of the agent run, or of the single call, the read-only execute belongs to. Studio's host
+   * passes it only on a read-only execute whose caller carries one; every other context carries none.
+   */
+  readonly readAllowance?: ReadAllowance;
+}
+
+/**
+ * The host's billed-read allowance service (`CallContext.readAllowance`): the ledger of what one agent run, or one call
+ * that has no run, may spend on an engine that bills every read. The unit is the engine's billed read.
+ *
+ * A package charges BEFORE it sends a request, with what the request may cost at most, so a read past the allowance is
+ * refused without being sent. `charge` is synchronous, so a package keeps its own check of `spent()` and its charge in
+ * one synchronous block, which no other statement of the run can split.
+ */
+export interface ReadAllowance {
+  /** The billed reads spent so far, what the run spent before this call included. */
+  spent(): number;
+  /**
+   * Spends `units` billed reads, or refuses the whole charge and spends nothing. The refusal it throws is the host's,
+   * which the package passes on unchanged, so Studio answers it as its own; a package never constructs one.
+   *
+   * @throws {RangeError} When `units` is no positive whole number, the package's own defect.
+   */
+  charge(units: number): void;
 }
 
 /**
@@ -384,7 +409,8 @@ export interface ReadBudget {
 /**
  * A read-only execute (clause C-78): the statement runs on the session's read-only boundary, its answer within the
  * budget's rows and bytes or refused, never truncated, in the mode asked for. Its time is the call's deadline, so it
- * carries none of its own.
+ * carries none of its own, and the billed-read allowance of the run it belongs to rides on the call's context
+ * (`CallContext.readAllowance`), never in the request.
  */
 export interface ReadOnlyExecute {
   readonly budget: ReadBudget;

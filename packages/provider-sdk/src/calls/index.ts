@@ -5,7 +5,8 @@
  * record a package's entry default-exports, the function table's slots `FUNCTION_TABLE_SLOTS` with
  * `readFunctionSlots`, the reader of the names an engine states there, and `checkFunctionAnswer`, which holds what a
  * function Studio calls answered to its slot's form and bound (clause M-32), `envReader`, the declared environment behind `ctx.env`, `SocketEgress`, the
- * host's socket egress service behind `ctx.socketEgress`, and the host's
+ * host's socket egress service behind `ctx.socketEgress`, `ReadAllowance`, the host's billed-read allowance service
+ * behind `ctx.readAllowance`, and the host's
  * checks of a call: `checkExecuteRequest`, which refuses a request field the session does not honour,
  * `checkReadOnlyRequest`, which refuses a read-only execute to a session not opened for one and any other execute to
  * one that is,

@@ -1,17 +1,19 @@
 /**
- * The host passes every context and request deep-frozen, leaving the signal, the environment reader and the socket
- * egress service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
+ * The host passes every context and request deep-frozen, leaving the signal, the environment reader, the socket
+ * egress service and the read allowance service as they are (docs/providers/CONTRACT.md, clauses C-11 and C-12).
  *
  * The test files are modules, so each write below runs in strict mode, where a write to a frozen object throws.
  */
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import {
+  type CallContext,
   type ExecuteRequest,
   envReader,
   freezeContext,
   freezeData,
   type OpenContext,
+  type ReadAllowance,
   type SocketEgress,
 } from "@libredb/provider-sdk/calls";
 import { encodeValue, ValueCodecError } from "@libredb/provider-sdk/values";
@@ -130,6 +132,26 @@ describe("freezeContext", () => {
     expect(Object.isFrozen(withService.egress)).toBe(true);
     // A context without the service freezes as before.
     expect(Object.isFrozen(freezeContext(openContext().ctx))).toBe(true);
+  });
+
+  test("freezeContext leaves the read allowance service exactly as the host passed it, as it leaves the socket egress service", () => {
+    const controller = new AbortController();
+    const readAllowance: ReadAllowance = Object.freeze({ spent: () => 0, charge: () => {} });
+    const ctx: CallContext = {
+      deadline: Date.now() + 60_000,
+      signal: controller.signal,
+      env: envReader([], () => undefined),
+      readAllowance,
+    };
+
+    expect(freezeContext(ctx)).toBe(ctx);
+
+    expect(ctx.readAllowance).toBe(readAllowance);
+    expect(Object.isFrozen(ctx)).toBe(true);
+    // A service object the host did not freeze is left unfrozen too: it is never walked.
+    const open: ReadAllowance = { spent: () => 0, charge: () => {} };
+    freezeContext({ ...ctx, readAllowance: open });
+    expect(Object.isFrozen(open)).toBe(false);
   });
 });
 

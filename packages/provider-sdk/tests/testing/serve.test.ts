@@ -51,6 +51,7 @@ import {
   type OpenAnswer,
   type OpenContext,
   PAGE_MAX_BYTES,
+  type ReadAllowance,
   ProviderDefinitionError,
   type ProviderImpl,
   type ProviderModule,
@@ -543,6 +544,27 @@ describe("serve", () => {
     );
     const close = refusing.seen.find((item) => item.call === "close");
     expect(close?.ctx?.socketEgress).toBe(socketEgress);
+  });
+
+  test("the memory transport hands the provider the host's read allowance by reference, never in a frame, and a context without one carries none", async () => {
+    const fx = fixture();
+    const { impl, frames } = served(fx);
+    const held = marker();
+    const readAllowance: ReadAllowance = Object.assign({ spent: () => 0, charge: () => {} }, { [held]: marker() });
+
+    const opened = await impl.open(openContext());
+    await impl.console.execute(opened.handle, request(), { ...callContext(), readAllowance });
+    await impl.console.execute(opened.handle, request(), callContext());
+    const executes = fx.seen.filter((item) => item.call === "console.execute");
+
+    expect(executes[0]?.ctx?.readAllowance).toBe(readAllowance);
+    expect(Object.isFrozen(readAllowance)).toBe(false);
+    expect(Object.hasOwn(executes[1]?.ctx as object, "readAllowance")).toBe(false);
+    expect(frames.length).toBeGreaterThan(0);
+    for (const frame of frames) {
+      expect(frame.text).not.toContain("readAllowance");
+      expect(frame.text).not.toContain(held);
+    }
   });
 
   test("the host's own context and request are left as the host built them, and the host receives decoded copies of each answer", async () => {
