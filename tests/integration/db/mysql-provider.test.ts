@@ -3582,12 +3582,12 @@ describe("MySQLProvider", () => {
     });
 
     // D26: the mode a pasted `?ssl=true` / `?useSSL=true` lands on. mysql2 gets
-    // `rejectUnauthorized: true` and no `ca`, which is what the driver does with `ssl: {}`
-    // itself - so the paste is honoured instead of quietly downgraded to `require`.
+    // `rejectUnauthorized: true` and no `ca`, so the paste is honoured instead of quietly
+    // downgraded to `require`, and `verifyIdentity`, so the certificate must name the host.
     test("ssl mode verify-system verifies against the runtime trust store with no ca", async () => {
       provider = new MySQLProvider(makeMySQLConfig({ ssl: { mode: "verify-system" } }));
       await provider.connect();
-      expect(lastPoolConfig.ssl).toEqual({ rejectUnauthorized: true });
+      expect(lastPoolConfig.ssl).toEqual({ rejectUnauthorized: true, verifyIdentity: true });
     });
 
     test("ssl mode require encrypts without checking the chain", async () => {

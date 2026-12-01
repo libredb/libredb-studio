@@ -104,6 +104,13 @@ export function withSSLMode(
   return parsed && { ...parsed, sslMode };
 }
 
+/** A URL's query parameters, keyed by their lowercased names, each kept as written: what a `readTls` reads. */
+export function queryParamsOf(url: URL): QueryParams {
+  const params = new Map<string, RawParam>();
+  for (const [name, value] of url.searchParams) params.set(name.toLowerCase(), { name, value });
+  return params;
+}
+
 /**
  * A URL with a host, port, user, password and database path, as the form's fields, or null when `new URL` rejects
  * it. The TLS its query string carries is read by the engine's own `readTls`, and with none it carries none: for
@@ -117,8 +124,7 @@ export function parseGenericURL(
 ): ParsedConnection | null {
   try {
     const url = new URL(uri);
-    const params = new Map<string, RawParam>();
-    for (const [name, value] of url.searchParams) params.set(name.toLowerCase(), { name, value });
+    const params = queryParamsOf(url);
 
     return {
       type,

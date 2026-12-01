@@ -94,7 +94,8 @@ import {
 } from "../../errors";
 import { mapDatabaseError } from "../../map-database-error";
 import { ApiErrorCode } from "@/lib/api/error-codes";
-import type { QueryResultSet } from "@/lib/types";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
+import { type QueryResultSet, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import {
   assertReadOnlyBudget,
   byteBudgetSentence,
@@ -111,6 +112,14 @@ import { measuredNullableAggregate } from "../../utils/measured-aggregate";
 import { CatalogSessions } from "../../utils/catalog-sessions";
 import { CACHE_HIT_RATIO_UNAVAILABLE, formatCacheHitRatio, measuredNumber } from "@/lib/monitoring-cache-ratio";
 import { logger } from "@/lib/logger";
+
+/**
+ * Why a connection that holds a connection string is refused through an SSH tunnel: the string names the server's
+ * address, which the driver would dial past the tunnel, while the tunnel forwards to Host and Port.
+ */
+const CONNECTION_STRING_BESIDE_TUNNEL =
+  "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
+  "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
 
 /**
  * PostgreSQL's identity for the shared container-path renderer.
@@ -3236,6 +3245,12 @@ export class PostgresProvider extends SQLBaseProvider {
       return;
     }
 
+    // pg dials the address a connection string names, so beside an SSH tunnel it would reach the server past the
+    // tunnel: refused here, before any socket opens. Core sets the far end only when it opened the tunnel.
+    if (this.config.connectionString && (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END]) {
+      throw new DatabaseConfigError(CONNECTION_STRING_BESIDE_TUNNEL, "postgres");
+    }
+
     try {
       const poolConfig = this.buildPoolConfig();
       this.pool = new Pool(poolConfig);
@@ -3498,6 +3513,20 @@ export class PostgresProvider extends SQLBaseProvider {
     };
   }
 
+  /**
+   * Through an SSH tunnel, the server name pg sends and the check of the server's certificate, both for the tunnel's
+   * far end (`tlsIdentityOf`): pg hands its `ssl` options to node:tls beside the host it dials, which through a tunnel
+   * is the local forward core wrote into `host`, so without them the certificate would be checked against 127.0.0.1.
+   * Directly, nothing: pg sends the host it dials as the server name and node:tls checks the certificate against it.
+   */
+  private tunnelledServerName(): ReturnType<typeof nodeTlsIdentityOptions> | Record<string, never> {
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    return identity.throughTunnel ? nodeTlsIdentityOptions(identity.name) : {};
+  }
+
   private buildSSLConfig(): PgPoolConfig["ssl"] {
     const connSSL = this.config.ssl;
 
@@ -3517,12 +3546,12 @@ export class PostgresProvider extends SQLBaseProvider {
       if (connSSL.clientCert) ssl.cert = connSSL.clientCert;
       if (connSSL.clientKey) ssl.key = connSSL.clientKey;
 
-      return ssl as PgPoolConfig["ssl"];
+      return { ...ssl, ...this.tunnelledServerName() } as PgPoolConfig["ssl"];
     }
 
     // Auto-detect for cloud providers
     if (this.shouldEnableSSL()) {
-      return { rejectUnauthorized: false };
+      return { rejectUnauthorized: false, ...this.tunnelledServerName() };
     }
 
     // Provider options fallback

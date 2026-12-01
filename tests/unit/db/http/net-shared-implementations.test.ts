@@ -54,12 +54,13 @@ afterEach(async () => {
 });
 
 describe("core's HTTP modules and the SDK's request", () => {
-  test("core's fetch failure wording, TLS failure code test, idle socket bound and TLS connect options are the SDK's, by identity", () => {
+  test("core's fetch failure wording, TLS failure code test, idle socket bound, TLS connect options and TLS identity options are the SDK's, by identity", () => {
     expect(fetchFailure.describeFetchFailure).toBe(net.describeFetchFailure);
     expect(fetchFailure.networkFailureKind).toBe(net.networkFailureKind);
     expect(nodeTransport.isTlsFailureCode).toBe(net.isTlsFailureCode);
     expect(nodeTransport.IDLE_SOCKET_MS).toBe(net.IDLE_SOCKET_MS);
     expect(nodeTransport.nodeTlsConnectOptions).toBe(net.tlsConnectOptions);
+    expect(nodeTransport.nodeTlsIdentityOptions).toBe(net.tlsIdentityOptions);
   });
 
   test("every name of the SDK's factory kit is imported by core's node transport", () => {

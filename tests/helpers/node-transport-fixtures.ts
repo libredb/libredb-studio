@@ -61,6 +61,8 @@ export interface TransportCertificates {
   readonly farName: Pair;
   /** IP:10.0.0.5: a tunnel's far end by address. */
   readonly farAddress: Pair;
+  /** DNS:db.far.test: a database server behind an SSH tunnel, by name. */
+  readonly farDatabase: Pair;
   /** DNS:guard.test: the host the guarded-lookup tests dial. */
   readonly guarded: Pair;
   /** A client certificate, for a server that requires one. */
@@ -224,6 +226,7 @@ export function makeCertificates(): TransportCertificates {
       second: make("second", "localhost", server("DNS:localhost"), "second-ca"),
       farName: make("far-name", "qdrant.test", server("DNS:qdrant.test"), "ca"),
       farAddress: make("far-address", "far-address", server("IP:10.0.0.5"), "ca"),
+      farDatabase: make("far-database", "db.far.test", server("DNS:db.far.test"), "ca"),
       guarded: make("guarded", "guard.test", server("DNS:guard.test"), "ca"),
       client: make("client", "reader", ["basicConstraints = CA:FALSE", "extendedKeyUsage = clientAuth"], "ca"),
     };

@@ -73,7 +73,8 @@
 
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { endpointUrl, type HttpOrigin, httpOrigin, rejectRedirect } from "@/lib/db/http/endpoint";
-import { httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { type HttpTransportTls, httpTransportFetch } from "@/lib/db/http/egress-policy";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import type { DatabaseConnection, EgressDecision } from "@/lib/db/types";
 import { quoteUnsafeIntegers } from "@libredb/provider-sdk/values";
 import { uniqueFieldNames } from "@/lib/db/utils/result-fields";
@@ -1786,6 +1787,8 @@ export class SearchHttpTransport implements SearchTransport {
   private readonly authorization: string | undefined;
   /** The egress decision the provider was built with, handed to the guarded fetch on every request. */
   private readonly egress: EgressDecision;
+  /** Through an SSH tunnel, the far end the certificate is checked against; null directly (`httpTransportFetch`). */
+  private readonly tls: HttpTransportTls | null;
 
   constructor(dialect: SearchDialectId, config: DatabaseConnection, egress: EgressDecision) {
     this.dialect = dialect;
@@ -1796,12 +1799,12 @@ export class SearchHttpTransport implements SearchTransport {
     // an explicit mode turns it on (the #264 lesson). No connection-string parsing:
     // this provider is configured by host and port, like Druid.
     const secure = config.ssl !== undefined && config.ssl.mode !== "disable";
-    this.origin = httpOrigin(
-      secure ? "https" : "http",
-      config.host ?? DEFAULT_HOST,
-      config.port ?? DEFAULT_PORT,
-      egress,
-    );
+    const host = config.host ?? DEFAULT_HOST;
+    this.origin = httpOrigin(secure ? "https" : "http", host, config.port ?? DEFAULT_PORT, egress);
+    // Through an SSH tunnel the URL names the tunnel's local forward, so the certificate is checked against the far
+    // end; directly the request checks it against the URL's host.
+    const identity = secure ? tlsIdentityOf(config, host) : null;
+    this.tls = identity?.throughTunnel ? { identity: identity.name } : null;
     // Measured on both probe clusters, which run with security disabled: a bogus
     // `Basic` header is IGNORED (HTTP 200), so credentials are optional and sending
     // none is the normal local case. When they are configured they are for the
@@ -2555,6 +2558,7 @@ export class SearchHttpTransport implements SearchTransport {
           ...(signal ? { signal } : {}),
         },
         this.egress,
+        this.tls,
       );
       text = bodyCap === undefined ? await response.text() : await readCappedText(response, bodyCap);
     } catch (error) {

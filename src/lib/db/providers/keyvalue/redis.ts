@@ -97,6 +97,8 @@ import {
   RefusedBeforeSendError,
 } from "../../errors";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
+import type { WithTunnelFarEnd } from "@/lib/types";
 import { uniqueFieldNames } from "../../utils/result-fields";
 
 /**
@@ -1507,6 +1509,11 @@ export class RedisProvider extends BaseDatabaseProvider {
    * refused ("Connection is closed."), and with `require` it reports connected in 1ms. The two
    * arms together are what make it a measurement rather than a shape — before `tls` reached the
    * driver, `require` failed exactly like `disable`.
+   *
+   * Through an SSH tunnel, the options also carry the server name and the check of the server's
+   * certificate for the tunnel's far end (`tlsIdentityOf`): ioredis dials the local forward core
+   * wrote into `host`, which node:tls would otherwise check the certificate against. Directly,
+   * neither: node:tls checks the host ioredis dials.
    */
   private buildTLSOptions(): RedisOptions["tls"] {
     const ssl = this.config.ssl;
@@ -1520,7 +1527,8 @@ export class RedisProvider extends BaseDatabaseProvider {
     if (ssl.caCert) tls.ca = ssl.caCert;
     if (ssl.clientCert) tls.cert = ssl.clientCert;
     if (ssl.clientKey) tls.key = ssl.clientKey;
-    return tls;
+    const identity = tlsIdentityOf(this.config as typeof this.config & WithTunnelFarEnd, this.config.host ?? "");
+    return identity.throughTunnel ? { ...tls, ...nodeTlsIdentityOptions(identity.name) } : tls;
   }
 
   /**

@@ -23,6 +23,7 @@ const REQUEST_NAMES = [
   "originHost",
   "redirectSentence",
   "tlsConnectOptions",
+  "tlsIdentityOptions",
   "validateHost",
   "validatePort",
 ];
