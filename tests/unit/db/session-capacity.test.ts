@@ -18,10 +18,12 @@ import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { sessionCapacity } from "@/lib/db/session-capacity";
 import { unknownTypeSentence } from "@/lib/db/type-id";
 import { ADMITTED_FILE, type DatabaseConnection, type DatabaseType, type WithAdmittedFile } from "@/lib/types";
+import { LEGACY_STAND_IN } from "../../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../../helpers/legacy-register";
 import {
   admittedFor,
   admittedManifest,
+  craftedCatalog,
   opensLocalFile as declaresLocalFile,
   packageRow,
   withCatalog,
@@ -37,6 +39,10 @@ const servesOneSession = legacyRegisterTable("servesOneSession");
  * the connection alone. The admission's reading of an in-memory name is the class's too, so the agreement case runs
  * the real admission against a storage location under its own scratch directory, as tests/unit/lib/db/provider-files.test.ts
  * does, and no file of this checkout is reserved or created.
+ *
+ * The legacy engine that accepts a connection string naming its file is the legacy stand-in
+ * (tests/helpers/fake-legacy-provider.ts) with its record crafted to open a local file (`FILED`), read inside
+ * `withCatalog`; outside it the same engine is Studio's own record, an engine that opens no local file.
  */
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
@@ -71,21 +77,30 @@ function connection(type: DatabaseType, overrides: Partial<DatabaseConnection> =
   } as DatabaseConnection;
 }
 
-/** The in-memory spellings the admission reads as `:memory:`, on the engines that accept them. */
+/** The legacy stand-in, read under `FILED` as an engine granted a local file. */
+const STAND_IN = LEGACY_STAND_IN.type;
+
+/** Studio's catalog with the stand-in's record crafted to open a local file, its other grants its own. */
+const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
+
+/** The in-memory spellings the admission reads as `:memory:`, on the engines that accept them, read under `FILED`. */
 const IN_MEMORY_CASES: readonly [string, DatabaseConnection][] = [
-  ['SQLite database ":memory:"', connection("sqlite", { database: ":memory:" })],
-  ['SQLite connection string "file::memory:"', connection("sqlite", { connectionString: "file::memory:" })],
+  ['a file engine\'s database ":memory:"', connection(STAND_IN, { database: ":memory:" })],
+  ['a file engine\'s connection string "file::memory:"', connection(STAND_IN, { connectionString: "file::memory:" })],
   ['DuckDB database ":memory:"', connection("duckdb", { database: ":memory:" })],
-  ['SQLite connection string ":memory:" without a scheme', connection("sqlite", { connectionString: ":memory:" })],
+  [
+    'a file engine\'s connection string ":memory:" without a scheme',
+    connection(STAND_IN, { connectionString: ":memory:" }),
+  ],
 ];
 
-/** Names that only look like memory: the admission resolves each as a relative file path. */
+/** Names that only look like memory, read under `FILED`: the admission resolves each as a relative file path. */
 const FILE_CASES: readonly [string, DatabaseConnection][] = [
-  ['SQLite database ":MEMORY:"', connection("sqlite", { database: ":MEMORY:" })],
-  ['SQLite database " :memory:"', connection("sqlite", { database: " :memory:" })],
-  ['SQLite database ":memory:x"', connection("sqlite", { database: ":memory:x" })],
-  ['SQLite connection string "file::MEMORY:"', connection("sqlite", { connectionString: "file::MEMORY:" })],
-  ['SQLite database "orders.db"', connection("sqlite")],
+  ['a file engine\'s database ":MEMORY:"', connection(STAND_IN, { database: ":MEMORY:" })],
+  ['a file engine\'s database " :memory:"', connection(STAND_IN, { database: " :memory:" })],
+  ['a file engine\'s database ":memory:x"', connection(STAND_IN, { database: ":memory:x" })],
+  ['a file engine\'s connection string "file::MEMORY:"', connection(STAND_IN, { connectionString: "file::MEMORY:" })],
+  ['a file engine\'s database "orders.db"', connection(STAND_IN, { database: "orders.db" })],
   ['DuckDB database ":memory:named"', connection("duckdb", { database: ":memory:named" })],
 ];
 
@@ -100,37 +115,43 @@ describe("sessionCapacity", () => {
     expect(one).toEqual(SHIPPED_DATABASE_TYPES.filter((type) => servesOneSession[type] !== null));
   });
 
-  test("an in-memory database serves one session on every engine that opens a local file", () => {
-    for (const [label, record] of IN_MEMORY_CASES) {
-      expect([label, sessionCapacity(record, record.type)]).toEqual([label, "one"]);
-    }
-    // SQLite is the engine whose record names no reason, so its in-memory answer is the connection's alone.
-    expect(servesOneSession.sqlite).toBeNull();
-    expect(sessionCapacity(connection("sqlite"), "sqlite")).toBe("several");
+  test("an in-memory database serves one session on every engine that opens a local file", async () => {
+    await withCatalog(FILED, () => {
+      for (const [label, record] of IN_MEMORY_CASES) {
+        expect([label, sessionCapacity(record, record.type)]).toEqual([label, "one"]);
+      }
+      // The crafted record names no reason, so its in-memory answer is the connection's alone.
+      expect(servedEngineRecord(STAND_IN).grants.servesOneSession).toBeNull();
+      expect(sessionCapacity(connection(STAND_IN, { database: "orders.db" }), STAND_IN)).toBe("several");
+    });
     // Every engine that opens a local file answers one for an in-memory name, whatever its record says.
     for (const type of SHIPPED_DATABASE_TYPES.filter((each) => opensLocalFile[each])) {
       expect([type, sessionCapacity(connection(type, { database: ":memory:" }), type)]).toEqual([type, "one"]);
     }
   });
 
-  test("a name the file admission reads as a file is a file, whatever it spells", () => {
-    for (const [label, record] of FILE_CASES.filter(([, each]) => each.type === "sqlite")) {
-      expect([label, sessionCapacity(record, record.type)]).toEqual([label, "several"]);
-    }
+  test("a name the file admission reads as a file is a file, whatever it spells", async () => {
+    await withCatalog(FILED, () => {
+      for (const [label, record] of FILE_CASES.filter(([, each]) => each.type === STAND_IN)) {
+        expect([label, sessionCapacity(record, record.type)]).toEqual([label, "several"]);
+      }
+    });
     // An engine that opens no local file never reads its database as memory, whatever it is named.
     expect(sessionCapacity(connection("postgres", { database: ":memory:" }), "postgres")).toBe("several");
     expect(namesInMemoryDatabase(connection("postgres", { database: ":memory:" }), "postgres")).toBe(false);
   });
 
-  test("the class and the file admission read one in-memory name", () => {
+  test("the class and the file admission read one in-memory name", async () => {
     const admitted = (record: DatabaseConnection) =>
       (admittedFileConnection(record) as DatabaseConnection & WithAdmittedFile)[ADMITTED_FILE];
-    for (const [label, record] of [...IN_MEMORY_CASES, ...FILE_CASES]) {
-      expect([label, namesInMemoryDatabase(record, record.type)]).toEqual([label, admitted(record) === ":memory:"]);
-    }
-    // Vacuity: both sides of the agreement are reached.
-    expect(IN_MEMORY_CASES.every(([, record]) => namesInMemoryDatabase(record, record.type))).toBe(true);
-    expect(FILE_CASES.some(([, record]) => namesInMemoryDatabase(record, record.type))).toBe(false);
+    await withCatalog(FILED, () => {
+      for (const [label, record] of [...IN_MEMORY_CASES, ...FILE_CASES]) {
+        expect([label, namesInMemoryDatabase(record, record.type)]).toEqual([label, admitted(record) === ":memory:"]);
+      }
+      // Vacuity: both sides of the agreement are reached.
+      expect(IN_MEMORY_CASES.every(([, record]) => namesInMemoryDatabase(record, record.type))).toBe(true);
+      expect(FILE_CASES.some(([, record]) => namesInMemoryDatabase(record, record.type))).toBe(false);
+    });
   });
 
   test("a package engine's in-memory database serves one session, and its file serves several", async () => {

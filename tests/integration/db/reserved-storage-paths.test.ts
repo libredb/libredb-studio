@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test, spyOn } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test, spyOn } from "bun:test";
+import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
@@ -8,9 +9,17 @@ import type { ProviderExecutionContext } from "@/lib/db/types";
 import { editorExecutionContext } from "@/lib/api/execution-context";
 import { forgetStorageLocation, isReservedStoragePath } from "@/lib/data-dir";
 import { RESERVED_STORAGE_PATH } from "@/lib/db/provider-files";
-import { SAMPLES } from "@/lib/seed/samples";
 import { resealBackupLabel } from "@/lib/storage/reseal";
-import type { DatabaseConnection } from "@/lib/types";
+import { ADMITTED_FILE, type DatabaseConnection, type WithAdmittedFile } from "@/lib/types";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+} from "../../helpers/fake-legacy-provider";
+import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /**
  * Studio's own storage files are refused by name when a SQLite, DuckDB or LibreDB provider is built, before any provider
@@ -18,6 +27,12 @@ import type { DatabaseConnection } from "@/lib/types";
  * connection names against the storage location this process keeps. Each test sets STORAGE_SQLITE_PATH to its own
  * scratch directory and takes the location again (`forgetStorageLocation`), and one that sets it later takes it again
  * there too.
+ *
+ * The cases of an engine whose record reads the file-access posture and refuses a denied handle run on the legacy stand-in
+ * (tests/helpers/fake-legacy-provider.ts), its provider module mounted with the fake legacy provider and its record
+ * crafted (`POSTURED`) inside `withCatalog` to open a local file and refuse a denied handle with a sentence generated at
+ * run time. The fake opens no file, so those cases read the file core admitted (`ADMITTED_FILE`) and the filesystem
+ * calls made, never a file the provider created.
  */
 let dir: string;
 let original: string | undefined;
@@ -34,12 +49,26 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const FILE_TYPES = ["sqlite", "duckdb", "libredb"] as const;
+const FILE_TYPES = ["duckdb", "libredb"] as const;
+
+/** The legacy stand-in, read under `POSTURED` as an engine granted a local file that refuses a denied handle. */
+const STAND_IN = LEGACY_STAND_IN.type;
+
+/** The sentence the crafted record refuses a denied handle with, generated for the run. */
+const DENIED = `The stand-in refuses a denied file-access posture ${randomUUID()}`;
+
+/** Studio's catalog with the stand-in's record crafted to open a local file and refuse a denied handle with `DENIED`. */
+const POSTURED = craftedCatalog({
+  [STAND_IN]: { opensLocalFile: true, readsFileAccessPosture: true, deniedFileAccessRefusal: DENIED },
+});
 
 /** The backup the credential re-seal writes beside the store, named as its writer names it: `<store file>.<label>`. */
 const BACKUP = `storage.db.${resealBackupLabel(new Date("2026-11-22T05:30:00Z"))}`;
 
-function fileConnection(type: (typeof FILE_TYPES)[number], fields: Partial<DatabaseConnection>): DatabaseConnection {
+function fileConnection(
+  type: (typeof FILE_TYPES)[number] | typeof STAND_IN,
+  fields: Partial<DatabaseConnection>,
+): DatabaseConnection {
   return { id: "reserved", name: "reserved", type, createdAt: new Date(), ...fields } as DatabaseConnection;
 }
 
@@ -148,10 +177,16 @@ for (const type of FILE_TYPES) {
   });
 }
 
-test("SQLite's file: connection string naming the storage file is refused before the provider is built", async () => {
-  await expectRefusedAtBuild(
-    fileConnection("sqlite", { database: ":memory:", connectionString: `file:${process.env.STORAGE_SQLITE_PATH}` }),
-    process.env.STORAGE_SQLITE_PATH!,
+test("the provider the factory built is the fake", async () => {
+  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+});
+
+test("a file: connection string naming the storage file is refused before the provider is built", async () => {
+  await withCatalog(POSTURED, () =>
+    expectRefusedAtBuild(
+      fileConnection(STAND_IN, { database: ":memory:", connectionString: `file:${process.env.STORAGE_SQLITE_PATH}` }),
+      process.env.STORAGE_SQLITE_PATH!,
+    ),
   );
 });
 
@@ -178,28 +213,32 @@ test("a symlink in the configured storage path is canonicalized", () => {
 });
 
 for (const readOnly of [false, true]) {
-  test(`SQLite refuses denied file access before the provider is built, readOnly=${readOnly}`, async () => {
-    const refused = await createDatabaseProvider(
-      { id: "denied", name: "denied", type: "sqlite", database: ":memory:", createdAt: new Date() },
-      {},
-      { allowExternalFileAccess: false, readOnly },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+  test(`an engine whose record refuses a denied handle refuses denied file access before the provider is built, readOnly=${readOnly}`, async () => {
+    const refused = await withCatalog(POSTURED, () =>
+      createDatabaseProvider(
+        { id: "denied", name: "denied", type: STAND_IN, database: ":memory:", createdAt: new Date() },
+        {},
+        { allowExternalFileAccess: false, readOnly },
+      ).then(
+        () => null,
+        (error: unknown) => error,
+      ),
     );
     expect(refused).toBeInstanceOf(DatabaseConfigError);
-    expect((refused as Error).message).toContain("require an administrator");
+    expect((refused as Error).message).toBe(DENIED);
   });
 }
 
-test("SQLite refuses denied file access before it reads the path the connection names, and creates nothing", async () => {
+test("an engine whose record refuses a denied handle refuses denied file access before it reads the path the connection names, and creates nothing", async () => {
   const target = path.join(dir, "missing", "user.db");
   const reads = (["realpathSync", "lstatSync", "statSync", "readlinkSync"] as const).map((name) => spyOn(fs, name));
   try {
-    const refused = await buildRefusal(fileConnection("sqlite", { database: target }), {
-      allowExternalFileAccess: false,
-    });
-    expect((refused as Error | null)?.message).toContain("require an administrator");
+    const refused = await withCatalog(POSTURED, () =>
+      buildRefusal(fileConnection(STAND_IN, { database: target }), {
+        allowExternalFileAccess: false,
+      }),
+    );
+    expect((refused as Error | null)?.message).toBe(DENIED);
     expect(reads.flatMap((spy) => spy.mock.calls.map((call) => String(call[0])))).toEqual([]);
   } finally {
     for (const spy of reads) spy.mockRestore();
@@ -207,19 +246,19 @@ test("SQLite refuses denied file access before it reads the path the connection 
   expect(fs.existsSync(path.join(dir, "missing"))).toBe(false);
 });
 
-// The provider refuses only an explicit `false`: an absent posture, which the published package's factory takes by
-// default, opens as before, and so does a granted one, such as the one an administrator's agent run carries.
+// The record refuses only an explicit `false`: an absent posture, which the published package's factory takes by
+// default, builds as before, and so does a granted one, such as the one an administrator's agent run carries.
 for (const [label, execution] of [
   ["absent", {}],
   ["granted", { allowExternalFileAccess: true }],
 ] as const) {
-  test(`SQLite with a file-access posture ${label} is built and opens its file`, async () => {
-    const provider = await createDatabaseProvider(
-      fileConnection("sqlite", { database: path.join(dir, "user.db") }),
-      {},
-      execution,
+  test(`an engine whose record refuses a denied handle is built under a file-access posture ${label} and handed the file core admitted`, async () => {
+    const target = path.join(dir, "user.db");
+    const provider = await withCatalog(POSTURED, () =>
+      createDatabaseProvider(fileConnection(STAND_IN, { database: target }), {}, execution),
     );
     try {
+      expect((provider.config as WithAdmittedFile)[ADMITTED_FILE]).toBe(target);
       await provider.connect();
       expect(provider.isConnected()).toBe(true);
     } finally {
@@ -249,55 +288,39 @@ test("filesystem identity failures fail closed", () => {
   }
 });
 
-test("administrator SQLite connections to user data remain writable", async () => {
-  const target = path.join(dir, "user.db");
-  const provider = await createDatabaseProvider(
-    { id: "user-data", name: "User data", type: "sqlite", database: target, createdAt: new Date() },
-    {},
-    { allowExternalFileAccess: true },
-  );
-  try {
-    await provider.connect();
-    await provider.query("CREATE TABLE example (value INTEGER)");
-    await provider.query("INSERT INTO example VALUES (1)");
-    expect((await provider.query("SELECT value FROM example")).rows).toEqual([{ value: 1 }]);
-  } finally {
-    await provider.disconnect();
-  }
-});
-
 for (const [role, id, roles] of [
   ["user", "inline", []],
   ["admin", "seed:shared", ["*"]],
   ["user", "seed:shared", ["user"]],
 ] as const) {
-  test(`SQLite denies server-derived posture for ${role} on ${id}`, async () => {
+  test(`an engine whose record refuses a denied handle denies server-derived posture for ${role} on ${id}`, async () => {
     const connection = {
       id,
-      name: "SQLite",
-      type: "sqlite" as const,
+      name: "Postured",
+      type: STAND_IN,
       database: ":memory:",
       roles: [...roles],
       createdAt: new Date(),
     };
     const context = editorExecutionContext({ role }, connection);
-    const refused = await buildRefusal(connection, context);
+    const refused = await withCatalog(POSTURED, () => buildRefusal(connection, context));
     expect(refused).toBeInstanceOf(DatabaseConfigError);
-    expect((refused as Error).message).toContain("require an administrator");
+    expect((refused as Error).message).toBe(DENIED);
   });
 }
 
-test("the built-in SQLite sample, offered to administrators alone, is built and opens for an administrator", async () => {
-  const sample = SAMPLES.get("sqlite")!;
+test("a seed offered to administrators alone, of an engine whose record refuses a denied handle, is built and opens for an administrator", async () => {
   const connection = {
-    id: `seed:${sample.seedId}`,
-    name: sample.name,
-    type: "sqlite" as const,
-    database: path.join(dir, sample.fileName),
-    roles: [...sample.roles],
+    id: "seed:administrators-only",
+    name: "Administrators only",
+    type: STAND_IN,
+    database: path.join(dir, "administrators-only.db"),
+    roles: ["admin"],
     createdAt: new Date(),
   };
-  const provider = await createDatabaseProvider(connection, {}, editorExecutionContext({ role: "admin" }, connection));
+  const provider = await withCatalog(POSTURED, () =>
+    createDatabaseProvider(connection, {}, editorExecutionContext({ role: "admin" }, connection)),
+  );
   try {
     await provider.connect();
     expect(provider.isConnected()).toBe(true);

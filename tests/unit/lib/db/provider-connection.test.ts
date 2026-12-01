@@ -327,7 +327,7 @@ describe("providerConnection, the connection a provider is built from (FND-2)", 
     },
   );
   test("hands a provider only its engine's received fields and core's markers", () => {
-    for (const type of ["postgres", "opcua", "sqlite"] as const) {
+    for (const type of ["postgres", "opcua"] as const) {
       const given: Record<string | symbol, unknown> = {
         ...CENSUS_CONNECTION[type],
         agentUser: "agent_ro",

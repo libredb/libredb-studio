@@ -37,7 +37,7 @@ const healthPosts = (fetchMock: ReturnType<typeof mockGlobalFetch>) =>
   fetchMock.mock.calls.filter((call) => String(call[0]).includes("/api/db/health"));
 
 /**
- * The repository's `setInterval` swap (tests/isolated/factory.test.ts): every pulse timer is
+ * The repository's `setInterval` swap (tests/isolated/factory-legacy-provider.test.ts): every pulse timer is
  * captured with its handler, and handed a real far-future timer so `clearInterval` behaves as it
  * would. Only timers at the pulse interval are the pulse's, and any other one runs for real:
  * Testing Library's `waitFor` polls with an interval of its own.

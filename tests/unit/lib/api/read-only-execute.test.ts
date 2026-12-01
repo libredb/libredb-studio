@@ -312,7 +312,7 @@ describe("runReadOnlyExecute", () => {
     const secret = marker();
     const pending = Promise.withResolvers<QueryResult>();
     const { provider } = providerOf(() => pending.promise);
-    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "sqlite" });
+    const call = callOf({ budget: budgetOf({ statementTimeoutMs: 50 }), type: "postgres" });
     let settledSeen = false;
 
     const warned = await warningsOf(async () => {
@@ -320,7 +320,7 @@ describe("runReadOnlyExecute", () => {
 
       expect(stopped).toBeInstanceOf(StudioTimeBudgetRefusal);
       expect((stopped as Error).message).toBe(timeSentence(50));
-      expect((stopped as QueryError).provider).toBe("sqlite");
+      expect((stopped as QueryError).provider).toBe("postgres");
       expect((stopped as QueryError).query).toBe(call.statement);
       expect(errorKind(stopped)).toBe("studio-time-budget-refusal");
       expect(errorOutcome(stopped)).toBe("unknown");
@@ -524,7 +524,7 @@ describe("runReadOnlyPage", () => {
     const applying = pagingProviderOf(true, result);
     const notApplying = pagingProviderOf(false, result);
     const seen: ExecuteRequest[] = [];
-    const call = callOf({ type: "sqlite" });
+    const call = callOf({ type: "postgres" });
 
     const [applied, notApplied] = await withCore(
       (real) => ({
@@ -566,7 +566,7 @@ describe("runReadOnlyPage", () => {
 
     const refused = await failure(() =>
       runReadOnlyPage(providerReadOnlyTarget(provider), {
-        ...callOf({ type: "sqlite" }),
+        ...callOf({ type: "postgres" }),
         page: { limit: 4, offset: 2 },
       }),
     );

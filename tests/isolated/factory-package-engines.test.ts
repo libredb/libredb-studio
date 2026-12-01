@@ -13,8 +13,9 @@
  * An admitted package's session lives in the factory's editor cache beside every legacy provider: cached under its
  * frame and its package's name, swept, removed, closed and counted as every entry is, its teardown read from the
  * entry's form. The package here is an in-memory record whose functions call the hooks a case sets, and the legacy
- * engine beside it is SQLite on an anonymous in-memory database. The cut of a close that never settles is read under
- * fake timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
+ * engine beside it is the legacy stand-in (tests/helpers/fake-legacy-provider.ts), its provider module mounted with the
+ * fake legacy provider, which connects without a network. The cut of a close that never settles is read under fake
+ * timers, advanced past the close deadline before the case awaits the close; no case awaits a timer.
  *
  * Three planted engines open a local file: one whose register row grants it, one that declares it with no row, and one
  * that declares none with no row, whose claim reads its restrictive value. Their reserved paths are Studio's storage
@@ -75,6 +76,14 @@ import {
   withEngineRecord,
 } from "../helpers/package-catalog";
 import { type ReservedScratch, reservedFileCases, takeReservedScratch } from "../helpers/reserved-file-paths";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+} from "../helpers/fake-legacy-provider";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
 
 /** The far end of each dial of the stood-in tunnel module, and each of its tunnels' closes, in order. */
 const tunnelEvents: string[] = [];
@@ -207,6 +216,10 @@ async function refusals(type: string, tunnelScope: boolean): Promise<{ errors: u
   return { errors, ran };
 }
 
+test("the provider the factory built is the fake", async () => {
+  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+});
+
 describe("the factory and a provider package's engine", () => {
   test("an engine whose package was refused answers PROVIDER_UNAVAILABLE naming the refusal at each factory entry point, before any cache, tunnel or build", async () => {
     const { errors, ran } = await refusals("acmefactorygone", true);
@@ -294,9 +307,15 @@ function packageConnection(type = "acmecached"): EngineConnection {
   return { id: `conn-${randomUUID()}`, name: "P", type, host: "db.local" } as unknown as EngineConnection;
 }
 
-/** A connection of SQLite on an anonymous in-memory database with a fresh id. */
-function sqliteConnection(): DatabaseConnection {
-  return { id: `sqlite-${randomUUID()}`, name: "S", type: "sqlite", database: ":memory:" } as DatabaseConnection;
+/** A connection of the legacy stand-in, which builds the fake legacy provider, with a fresh id. */
+function legacyConnection(): DatabaseConnection {
+  return {
+    id: `legacy-${randomUUID()}`,
+    name: "S",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
+  } as DatabaseConnection;
 }
 
 /** The warnings `warn` saw, as their lines and payloads. */
@@ -316,11 +335,11 @@ describe("the factory's editor cache and a provider package's engine", () => {
     const connection = packageConnection();
     const engine = engineOf("acmecached");
     const entry = await getOrCreateEditorSession(connection, engine, ADMIN);
-    const sqlite = sqliteConnection();
-    const provider = await getOrCreateProvider(sqlite, {}, ADMIN);
+    const standIn = legacyConnection();
+    const provider = await getOrCreateProvider(standIn, {}, ADMIN);
 
     expect(getProviderCacheStats().size).toBe(2);
-    expect(getProviderCacheStats().connections.toSorted()).toEqual([connection.id, sqlite.id].toSorted());
+    expect(getProviderCacheStats().connections.toSorted()).toEqual([connection.id, standIn.id].toSorted());
     const frame = await frameCacheKey(connection, {
       readsPosture: engine.grants.readsFileAccessPosture,
       allowExternalFileAccess: true,
@@ -331,7 +350,7 @@ describe("the factory's editor cache and a provider package's engine", () => {
     expect(openedSession(entry.opened).session.calls.console.execute).toBeDefined();
     // Each entry is found by its connection's id and its frame, the legacy one's frame being its key, byte for byte.
     expect(findCachedEditorEntry(connection.id, frame)).toBe(entry);
-    const legacy = findCachedEditorEntry(sqlite.id, await editorCacheKey(sqlite, ADMIN));
+    const legacy = findCachedEditorEntry(standIn.id, await editorCacheKey(standIn, ADMIN));
     expect(legacy?.opened.form === "provider" && legacy.opened.provider).toBe(provider);
     // A second call reads the cache: no second open.
     expect(await getOrCreateEditorSession(connection, engine, ADMIN)).toBe(entry);
@@ -369,11 +388,11 @@ describe("the factory's editor cache and a provider package's engine", () => {
 
   test("the editor session of a legacy record is the provider getOrCreateProvider answers, in one entry", async () => {
     await clearProviderCache();
-    const sqlite = sqliteConnection();
-    const entry = await getOrCreateEditorSession(sqlite, engineOf("sqlite"), ADMIN);
-    expect(openedProvider(entry.opened)).toBe(await getOrCreateProvider(sqlite, {}, ADMIN));
-    expect(entry.frame).toBe(await editorCacheKey(sqlite, ADMIN));
-    expect(getProviderCacheStats()).toEqual({ size: 1, connections: [sqlite.id] });
+    const standIn = legacyConnection();
+    const entry = await getOrCreateEditorSession(standIn, engineOf(LEGACY_STAND_IN.type), ADMIN);
+    expect(openedProvider(entry.opened)).toBe(await getOrCreateProvider(standIn, {}, ADMIN));
+    expect(entry.frame).toBe(await editorCacheKey(standIn, ADMIN));
+    expect(getProviderCacheStats()).toEqual({ size: 1, connections: [standIn.id] });
     await clearProviderCache();
   });
 
@@ -415,19 +434,19 @@ describe("the factory's editor cache and a provider package's engine", () => {
     const owned = { owner: "alice-subject", ownerPoolMax: 2 };
     const entry = await getOrCreateEditorSession(connection, engine, ADMIN);
     const ownedEntry = await getOrCreateEditorSession(connection, engine, owned);
-    const sqlite = sqliteConnection();
-    const provider = await getOrCreateProvider(sqlite, {}, ADMIN);
+    const standIn = legacyConnection();
+    const provider = await getOrCreateProvider(standIn, {}, ADMIN);
     const before = [entry.lastUsed, ownedEntry.lastUsed];
     const opens = seen.filter((name) => name === "open").length;
 
     // A package's entry by the frame `editorCacheKey` answers, each owner's its own; a legacy one by its key.
     expect(findCachedEditorEntry(connection.id, await editorCacheKey(connection, ADMIN))).toBe(entry);
     expect(findCachedEditorEntry(connection.id, await editorCacheKey(connection, owned))).toBe(ownedEntry);
-    const legacy = findCachedEditorEntry(sqlite.id, await editorCacheKey(sqlite, ADMIN));
+    const legacy = findCachedEditorEntry(standIn.id, await editorCacheKey(standIn, ADMIN));
     expect(legacy?.opened.form === "provider" && legacy.opened.provider).toBe(provider);
     // Another frame, or the frame under another connection's id, names no entry.
-    expect(findCachedEditorEntry(connection.id, await editorCacheKey(sqlite, ADMIN))).toBeNull();
-    expect(findCachedEditorEntry(sqlite.id, await editorCacheKey(connection, ADMIN))).toBeNull();
+    expect(findCachedEditorEntry(connection.id, await editorCacheKey(standIn, ADMIN))).toBeNull();
+    expect(findCachedEditorEntry(standIn.id, await editorCacheKey(connection, ADMIN))).toBeNull();
     expect(findCachedEditorEntry(connection.id, "another-frame")).toBeNull();
 
     // A lookup, not a use: no open, no entry added, and each entry's idle clock untouched.
@@ -440,7 +459,9 @@ describe("the factory's editor cache and a provider package's engine", () => {
   test("openEngineOnce answers a legacy record's provider built and not connected, and a package's connected session, never cached", async () => {
     await clearProviderCache();
     const within = () => ({ deadline: Date.now() + 1_000, signal: new AbortController().signal });
-    const legacy = openedProvider(await openEngineOnce(sqliteConnection(), engineOf("sqlite"), ADMIN, within(), {}));
+    const legacy = openedProvider(
+      await openEngineOnce(legacyConnection(), engineOf(LEGACY_STAND_IN.type), ADMIN, within(), {}),
+    );
     expect(legacy.isConnected()).toBe(false);
 
     hooks = packageHooks();
@@ -595,9 +616,9 @@ describe("the factory's metadata session of a provider package's engine", () => 
     expect(seen).toEqual(["open", "open"]);
 
     // A legacy record's metadata session is the provider getOrCreateMetadataProvider answers, in one entry.
-    const sqlite = sqliteConnection();
-    const legacy = await getOrCreateMetadataSession(sqlite, engineOf(sqlite.type), ADMIN);
-    expect(openedProvider(legacy.opened)).toBe(await getOrCreateMetadataProvider(sqlite, {}, ADMIN));
+    const standIn = legacyConnection();
+    const legacy = await getOrCreateMetadataSession(standIn, engineOf(standIn.type), ADMIN);
+    expect(openedProvider(legacy.opened)).toBe(await getOrCreateMetadataProvider(standIn, {}, ADMIN));
     await clearProviderCache();
   });
 

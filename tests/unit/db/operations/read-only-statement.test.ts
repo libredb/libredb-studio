@@ -179,8 +179,8 @@ describe("a statement read through runReadOnlyReading", () => {
     const { provider } = providerAnswering(async () => answer([row]));
     const error = await settled(
       readStatement(provider, {
-        type: "sqlite",
-        scrub: noForms("sqlite"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT text FROM t",
         budget: { ...budget, maxResultBytes: utf16 },
       }),
@@ -193,16 +193,16 @@ describe("a statement read through runReadOnlyReading", () => {
     const bytes = Buffer.byteLength(JSON.stringify({ n: "12345678901234567890" }));
     const { provider } = providerAnswering(async () => answer([row]));
     const admitted = await readStatement(provider, {
-      type: "sqlite",
-      scrub: noForms("sqlite"),
+      type: "postgres",
+      scrub: noForms("postgres"),
       statement: "SELECT n FROM t",
       budget: { ...budget, maxResultBytes: bytes },
     });
     expect(admitted.rows).toEqual([row]);
     const error = await settled(
       readStatement(provider, {
-        type: "sqlite",
-        scrub: noForms("sqlite"),
+        type: "postgres",
+        scrub: noForms("postgres"),
         statement: "SELECT n FROM t",
         budget: { ...budget, maxResultBytes: bytes - 1 },
       }),
