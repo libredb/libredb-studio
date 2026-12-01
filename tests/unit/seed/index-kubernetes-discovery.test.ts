@@ -39,9 +39,15 @@ import {
   writeKubernetesDiscoveryExport,
   type KubernetesDiscoveryExportFixture,
 } from "../../helpers/kubernetes-discovery-fixture";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  plantDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 
-const SQLITE_SAMPLE_SEED_ID = "sqlite-embedded-sample";
 const SAMPLE_SEED_ID = "libredb-embedded-sample";
 
 // The ids come from the golden fixture, which the implementation generated: no id is typed by hand here.
@@ -110,7 +116,7 @@ describe("seed/index with the Kubernetes discovery source", () => {
     delete process.env.SEED_CONFIG_PATH;
     delete process.env.KUBERNETES_ACCESS_REVIEW;
     delete process.env.GOVERNANCE_SOURCE;
-    delete process.env.SQLITE_EMBEDDED_SAMPLE_PATH;
+    delete process.env[PLANTED_SAMPLE_PATH];
     delete process.env.LIBREDB_EMBEDDED_SAMPLE_PATH;
     delete process.env.LIBREDB_EMBEDDED_SAMPLE;
     if (SETUP_AUTH_PROVIDER === undefined) delete process.env.NEXT_PUBLIC_AUTH_PROVIDER;
@@ -207,37 +213,39 @@ describe("seed/index with the Kubernetes discovery source", () => {
   });
 
   it("keeps the list's order: before, then the rows set apart, then the samples", async () => {
-    const sqliteSample = path.join(scratch, "sample-employees.db");
+    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    const planted = plantDeclaredSample(path.join(scratch, "artifact"));
+    const plantedSample = path.join(scratch, PLANTED_SAMPLE_FILE);
     const libredbSample = path.join(scratch, "sample.libredb");
-    writeFileSync(sqliteSample, "");
+    writeFileSync(plantedSample, "");
     writeFileSync(libredbSample, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteSample;
+    process.env[PLANTED_SAMPLE_PATH] = plantedSample;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
     // The review holds the LibreDB sample unless it is asked for, so it is asked for, to fill every section.
     process.env.LIBREDB_EMBEDDED_SAMPLE = "true";
-    await seedSamples();
+    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
     // Control: with the review off the admin role's list holds every section in this order.
     expect(seedIds(await getManagedConnections(["admin"]))).toEqual([
       "file-pg",
       "caprover-pg",
       ...KUBERNETES_IDS,
-      SQLITE_SAMPLE_SEED_ID,
+      PLANTED_SAMPLE_SEED_ID,
       SAMPLE_SEED_ID,
     ]);
 
     process.env.KUBERNETES_ACCESS_REVIEW = "on";
     // A server reads the review switch at boot, so it boots again with the review on.
-    await seedSamples();
+    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
     const { before, pendingReview, after } = await getSeedListing(["admin"]);
     expect([seedIds(before), seedIds(pendingReview), seedIds(after)]).toEqual([
       ["file-pg", "caprover-pg"],
       KUBERNETES_IDS,
-      [SQLITE_SAMPLE_SEED_ID, SAMPLE_SEED_ID],
+      [PLANTED_SAMPLE_SEED_ID, SAMPLE_SEED_ID],
     ]);
     expect(seedIds(await getManagedConnections(["admin"]))).toEqual([
       "file-pg",
       "caprover-pg",
-      SQLITE_SAMPLE_SEED_ID,
+      PLANTED_SAMPLE_SEED_ID,
       SAMPLE_SEED_ID,
     ]);
   });

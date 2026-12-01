@@ -8,11 +8,12 @@
  * Kept apart from ./engine-catalog, which every reader test imports, so those tests load no admission or composer.
  */
 import { randomUUID } from "node:crypto";
+import type { RegisterPackageRow } from "@libredb/grant-register";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
 import { clientCatalogOf } from "@/lib/catalog/client-catalog-of";
 import { canonicalJsonText } from "@/lib/db/canonical-json";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
-import { composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
+import { type AdmittedForCatalog, composeServerCatalog, type RefusedForCatalog } from "@/lib/db/server-catalog-compose";
 import type { ServerCatalog } from "@/lib/db/server-catalog";
 import { agentRailOfRecords } from "./bundled-agent-registry";
 import { readFileSync } from "node:fs";
@@ -182,6 +183,21 @@ export function withAgentRail(
  * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
  */
 export function publishedServerCatalog(): ServerCatalog {
+  const { admitted, rows } = publishedPackagesAdmitted();
+  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+}
+
+/**
+ * The packages {@link publishedServerCatalog} composes, each admitted from its committed manifest, and their grant rows.
+ * With `bundled`, each is admitted as boot admits the distribution's list, bundled and at its own directory, so the
+ * sample its manifest declares is read (`bundledPackageSamples` in src/lib/provider-host/declared-samples.ts).
+ *
+ * @throws {Error} Naming the package, for a listed package whose manifest the validator refuses or that has no row.
+ */
+export function publishedPackagesAdmitted(options: { readonly bundled?: boolean } = {}): {
+  readonly admitted: readonly AdmittedForCatalog[];
+  readonly rows: readonly RegisterPackageRow[];
+} {
   const root = path.resolve(import.meta.dir, "..", "..");
   const listed = bundledProviderPackages(root);
   if (!listed.ok) throw new Error(listed.refusal);
@@ -195,9 +211,10 @@ export function publishedServerCatalog(): ServerCatalog {
     return admittedFor(row.package.name, verdict.manifest, {
       version: row.package.version,
       digest: row.package.digest,
+      ...(options.bundled === true ? { bundled: true, directory: path.join(root, ...directory.split("/")) } : {}),
     });
   });
-  return composeServerCatalog(admitted, [], STUDIO_GRANT_REGISTER.withPackageRows(rows));
+  return { admitted, rows };
 }
 
 /** The browser's copy of {@link publishedServerCatalog}'s client catalog, as GET /api/engines answers it. */

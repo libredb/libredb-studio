@@ -4,7 +4,6 @@
  * explicit error on every tool and on tools/list, while initialize and server/discover, which read no connection, work.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +20,13 @@ import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-har
 import { plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
+import {
+  PLANTED_FIRST_ORDER,
+  PLANTED_SAMPLE_FILE,
+  PLANTED_SAMPLE_PATH,
+  PLANTED_SAMPLE_SEED_ID,
+  plantDeclaredSample,
+} from "../../helpers/planted-declared-sample";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
@@ -33,7 +39,7 @@ pinMcpTestEnvironment();
 const dir = mkdtempSync(join(tmpdir(), "libredb-mcp-opt-in-"));
 const admin = handlerServe(testAuthInfo({ username: "alice", role: "admin" }));
 const user = handlerServe(testAuthInfo({ username: "bob", role: "user" }));
-const SAMPLE_PATHS = ["SQLITE_EMBEDDED_SAMPLE_PATH", "LIBREDB_EMBEDDED_SAMPLE_PATH"] as const;
+const SAMPLE_PATHS = [PLANTED_SAMPLE_PATH, "LIBREDB_EMBEDDED_SAMPLE_PATH"];
 
 /** The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) every seed of this file is of. */
 const providers = scratchDirectory("studio-mcp-opt-in-planted-");
@@ -120,27 +126,24 @@ describe("the opt-in", () => {
   });
 
   test("never shows the built-in samples, even when both files exist", async () => {
-    const sqliteSample = join(dir, "sample-employees.db");
-    const sample = new Database(sqliteSample, { create: true });
-    try {
-      sample.run("CREATE TABLE employees (id INTEGER)");
-    } finally {
-      sample.close();
-    }
+    // A bundled package's declared sample, listed first, beside the sample table's LibreDB row.
+    const planted = plantDeclaredSample(join(dir, "artifact"));
+    const plantedSample = join(dir, PLANTED_SAMPLE_FILE);
+    writeFileSync(plantedSample, "");
     const libredbSample = join(dir, "sample.libredb");
     writeFileSync(libredbSample, "");
-    process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteSample;
+    process.env[PLANTED_SAMPLE_PATH] = plantedSample;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
-    await seedSamples();
+    await seedSamples(planted.packages, PLANTED_FIRST_ORDER);
     writeSeedFile(dir, [seed("opted-in")]);
     // Control: the seed listing offers both samples to an admin.
     expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([
       "opted-in",
-      "sqlite-embedded-sample",
+      PLANTED_SAMPLE_SEED_ID,
       "libredb-embedded-sample",
     ]);
     expect(await listedIds(admin)).toEqual(["seed:opted-in"]);
-    for (const connectionId of ["seed:sqlite-embedded-sample", "seed:libredb-embedded-sample"]) {
+    for (const connectionId of [`seed:${PLANTED_SAMPLE_SEED_ID}`, "seed:libredb-embedded-sample"]) {
       const result = await callTool(admin, "inspect_schema", { connection_id: connectionId });
       expect(result.content).toEqual([{ type: "text", text: MCP_NOT_VISIBLE_TEXT }]);
     }
