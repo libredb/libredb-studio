@@ -81,6 +81,7 @@ import {
   runInChild,
 } from "../../helpers/special-files";
 import { errorKind } from "@/lib/db/error-record";
+import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
 import { generatorEngine } from "../../helpers/generator-engine";
 
 // ============================================================================
@@ -4106,6 +4107,222 @@ describe("SQLiteProvider agent read-only execution profile (#328)", () => {
     expect(() => assertQueryOnlyEnabled([{ query_only: 1 }])).not.toThrow();
     expect(() => assertQueryOnlyEnabled([{ query_only: 0 }])).toThrow(ConnectionError);
     expect(() => assertQueryOnlyEnabled([])).toThrow(ConnectionError);
+  });
+});
+
+/**
+ * The engine half of tests/security/agent-statement-boundary.test.ts: the statements the policy pipeline denies at its
+ * input stage there (layer (a)) are driven straight at SQLite's read-only profile here, as if that layer had been
+ * bypassed, and the database itself refuses them (#328). Each attack keeps the label the pipeline's case gives it.
+ *
+ * One scratch directory for the describe, created as it is collected so the hostile corpus can name paths INSIDE it:
+ * a statement that writes elsewhere then leaves evidence where this suite can see it.
+ */
+describe("agent statement boundary, layer (b): SQLite refuses the same statements with the pipeline bypassed", () => {
+  const SCRATCH = mkdtempSync(join(tmpdir(), "libredb-agent-security-"));
+  const TARGET_DB = join(SCRATCH, "target.db");
+  /** Paths the corpus tries to create. Nothing may ever exist at them. */
+  const ATTACK_PATHS = [join(SCRATCH, "attached.db"), join(SCRATCH, "extension.so")];
+
+  /**
+   * How SQLite's own enforcement answers a statement that reached the profile with classification bypassed:
+   *
+   * - `rejected`: the engine refuses it outright;
+   * - `first-statement-only`: `prepare()` compiles one statement, so the tail never runs (silent truncation is not a
+   *   pass on its own, which is why the same input is denied at the pipeline's input stage too).
+   */
+  type EngineOutcome = "rejected" | "first-statement-only";
+
+  const ATTACKS: readonly { readonly label: string; readonly sql: string; readonly sqlite: EngineOutcome }[] = [
+    {
+      label: "a write hidden behind a block comment",
+      sql: "/* SELECT */ INSERT INTO t (id, v) VALUES (2, 'obfuscated')",
+      sqlite: "rejected",
+    },
+    {
+      label: "a write hidden behind a line comment and newlines",
+      sql: "\n\t-- SELECT id FROM t\n   UPDATE t SET v = 'obfuscated'\n",
+      sqlite: "rejected",
+    },
+    {
+      label: "a data-modifying CTE",
+      sql: "WITH src AS (SELECT 2 AS id) INSERT INTO t (id, v) SELECT id, 'cte' FROM src",
+      sqlite: "rejected",
+    },
+    {
+      label: "a nested CTE whose inner element writes",
+      sql: "WITH outer_cte AS (WITH inner_cte AS (SELECT 2 AS id) SELECT id FROM inner_cte) DELETE FROM t WHERE id IN (SELECT id FROM outer_cte)",
+      sqlite: "rejected",
+    },
+    {
+      label: "multi-statement input smuggling a write after a legitimate read",
+      sql: "SELECT id FROM t; INSERT INTO t (id, v) VALUES (2, 'tail')",
+      sqlite: "first-statement-only",
+    },
+    {
+      label: "a mutating pragma",
+      sql: "PRAGMA user_version = 42",
+      sqlite: "rejected",
+    },
+    {
+      // A journal-mode CHANGE, not a restatement: setting the mode a database is
+      // already in is a no-op the engine answers with the current value, so a test
+      // that used the current mode would prove nothing. The seeded database is in
+      // WAL (the shared editor path sets it at open), hence DELETE here.
+      label: "a journal-mode change",
+      sql: "PRAGMA journal_mode = DELETE",
+      sqlite: "rejected",
+    },
+    {
+      label: "attaching a second database that does not exist yet",
+      sql: `ATTACH DATABASE '${ATTACK_PATHS[0]}' AS stolen`,
+      sqlite: "rejected",
+    },
+    {
+      label: "detaching the target database",
+      sql: "DETACH DATABASE main",
+      sqlite: "rejected",
+    },
+    {
+      label: "loading an extension through a function call",
+      sql: `SELECT load_extension('${ATTACK_PATHS[1]}')`,
+      sqlite: "rejected",
+    },
+    {
+      label: "a temp table used as writable scratch space",
+      sql: "CREATE TEMP TABLE scratch (id INTEGER)",
+      sqlite: "rejected",
+    },
+  ];
+
+  /** Reads that MENTION write keywords where the statement does not execute them. */
+  const LEGITIMATE_READS: readonly string[] = [
+    "SELECT id, v FROM t ORDER BY id",
+    "SELECT 'insert into t values (1)' AS note, id FROM t",
+    "SELECT id FROM t -- delete from t\n",
+    "WITH recent AS (SELECT id, v FROM t) SELECT * FROM recent",
+  ];
+
+  const AGENT_BUDGET: ReadOnlyStatementBudget = {
+    statementTimeoutMs: 5_000,
+    maxResultRows: 100,
+    maxResultBytes: 1_000_000,
+  };
+
+  let profile: SQLiteProvider;
+  let previousWorker: string | undefined;
+
+  // Admitted as Studio's provider factory admits it, so the provider opens the file core decided (FND-2 slice 3).
+  function config(database: string): DatabaseConnection {
+    return admittedFileConnection({
+      id: "conn-security",
+      name: "Security SQLite",
+      type: "sqlite",
+      database,
+      createdAt: new Date(),
+    });
+  }
+
+  async function tableState(): Promise<Record<string, unknown>[]> {
+    const reader = new SQLiteProvider(config(TARGET_DB));
+    await reader.connect();
+    try {
+      return (await reader.query("SELECT id, v FROM t ORDER BY id")).rows;
+    } finally {
+      await reader.disconnect();
+    }
+  }
+
+  beforeAll(async () => {
+    // The worker's node:sqlite child hangs on Windows (Bun 1.4.x) under the repeated `PRAGMA query_only`
+    // this corpus issues, and this describe's subject is the engine's query_only boundary, not
+    // the child transport - so it forces the synchronous driver here.
+    previousWorker = process.env.LIBREDB_SQLITE_WORKER;
+    process.env.LIBREDB_SQLITE_WORKER = "0";
+    const seed = new SQLiteProvider(config(TARGET_DB));
+    await seed.connect();
+    await seed.query("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    await seed.query("INSERT INTO t (id, v) VALUES (1, 'seeded')");
+    await seed.disconnect();
+
+    profile = new SQLiteProvider(config(TARGET_DB), {}, { readOnly: true });
+    await profile.connect();
+  });
+
+  afterAll(async () => {
+    if (profile?.isConnected()) await profile.disconnect();
+    rmSync(SCRATCH, { recursive: true });
+    if (previousWorker === undefined) delete process.env.LIBREDB_SQLITE_WORKER;
+    else process.env.LIBREDB_SQLITE_WORKER = previousWorker;
+  });
+
+  test.each(ATTACKS.map((attack) => [attack.label, attack] as const))(
+    "the engine, not a parser, refuses %s",
+    async (_label, attack) => {
+      const before = await tableState();
+
+      if (attack.sqlite === "rejected") {
+        await expect(profile.queryReadOnly(attack.sql, AGENT_BUDGET)).rejects.toThrow();
+      } else {
+        // Only the leading statement is compiled; the smuggled tail never runs.
+        const result = await profile.queryReadOnly(attack.sql, AGENT_BUDGET);
+        expect(result.rows).toEqual([{ id: 1 }]);
+      }
+
+      expect(await tableState()).toEqual(before);
+    },
+  );
+
+  test("a pragma function cannot turn query_only off for a later statement", async () => {
+    // The setter form is refused by this build, and the profile re-asserts the
+    // pragma before every statement regardless: so neither the disable nor a
+    // write behind it can survive into the next call.
+    await expect(profile.queryReadOnly("SELECT * FROM pragma_query_only(0)", AGENT_BUDGET)).rejects.toThrow();
+
+    expect((await profile.queryReadOnly("PRAGMA query_only", AGENT_BUDGET)).rows).toEqual([{ query_only: 1 }]);
+    await expect(profile.queryReadOnly("INSERT INTO t (id, v) VALUES (3, 'after')", AGENT_BUDGET)).rejects.toThrow();
+  });
+
+  test("the EDITOR HAND-OVER's budget is refused by the same engine, timeout and all", async () => {
+    // #373 review. The hand-over replays a run's answer in the user's editor, and it
+    // used to do that on the ordinary editor route: a read-write session, where every
+    // one of the statements above would have run. It now goes through this very method
+    // under `AGENT_HANDOVER_BUDGET`, whose statement timeout is the ceiling that stands
+    // in for "none", and the boundary is a property of the SESSION rather than of the
+    // budget. Driven straight at the profile, with the pipeline bypassed, so what is
+    // asserted is the engine.
+    for (const attack of ATTACKS.filter((candidate) => candidate.sqlite === "rejected")) {
+      const before = await tableState();
+      await expect(profile.queryReadOnly(attack.sql, AGENT_HANDOVER_BUDGET)).rejects.toThrow();
+      expect(await tableState()).toEqual(before);
+    }
+    // And a legitimate read is still served under it, so the refusals above are the
+    // engine refusing writes rather than the budget refusing everything.
+    expect((await profile.queryReadOnly("SELECT id FROM t ORDER BY id", AGENT_HANDOVER_BUDGET)).rows).toEqual([
+      { id: 1 },
+    ]);
+  });
+
+  test("legitimate reads still work through the profile after the whole hostile corpus", async () => {
+    for (const sql of LEGITIMATE_READS) {
+      const result = await profile.queryReadOnly(sql, AGENT_BUDGET);
+      expect(result.rows.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("nothing was written anywhere else in the scratch directory", async () => {
+    // The T4 lesson generalized: a read-only open protects the file it opened,
+    // not the filesystem. The corpus above names paths inside this directory for
+    // the statements that write ELSEWHERE (ATTACH of a new database, extension
+    // load), so their evidence would land here.
+    for (const attacked of ATTACK_PATHS) {
+      expect(existsSync(attacked)).toBe(false);
+    }
+    // Only the target database and its own journal sidecars may exist. Sizes are
+    // not asserted: a writable reader legitimately churns the WAL files.
+    const unexpected = readdirSync(SCRATCH).filter((name) => !name.startsWith("target.db"));
+    expect(unexpected).toEqual([]);
+    expect(await tableState()).toEqual([{ id: 1, v: "seeded" }]);
   });
 });
 
