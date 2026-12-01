@@ -406,6 +406,19 @@ describe("SQLite object surface (#789)", () => {
     ]);
   });
 
+  test("a composite foreign key describes as one row per column pair, in key order", async () => {
+    // Studio's inspect_schema answers a composite key as the rows the describe hands it, so the pairs are SQLite's to
+    // answer: `pragma_foreign_key_list` gives one row per column of the constraint.
+    const objects = await connected([
+      "CREATE TABLE orders (id INTEGER, rev INTEGER, PRIMARY KEY (id, rev))",
+      "CREATE TABLE line_items (id INTEGER PRIMARY KEY, order_id INTEGER, order_rev INTEGER, FOREIGN KEY (order_id, order_rev) REFERENCES orders (id, rev))",
+    ]);
+    expect((await objects.describeObject(["line_items"], "table")).foreignKeys).toEqual([
+      { columnName: "order_id", referencedTable: "orders", referencedColumn: "id" },
+      { columnName: "order_rev", referencedTable: "orders", referencedColumn: "rev" },
+    ]);
+  });
+
   test("an index and a trigger describe as three empty arrays, without a round trip", async () => {
     const objects = await connectedWithObjects();
     for (const name of ["idx_orders_customer", "orders_stamp"]) {
