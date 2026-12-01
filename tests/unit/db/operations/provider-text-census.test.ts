@@ -54,6 +54,7 @@ const LEGACY_BRIDGE = join("src", "lib", "provider-host", "legacy-bridge.ts");
  * raised as data (docs/providers/CONTRACT.md, clause E-9), since the SDK gives a package none of Studio's classes.
  */
 const PACKAGE_KIND_ANSWER = `${join("src", "lib", "api", "package-errors.ts")}: kindErrorBuilder`;
+const PACKAGE_READ_ALLOWANCE_ANSWER = `${join("src", "lib", "provider-host", "package-read-allowance.ts")}: recordedReadAllowanceRefusal`;
 
 function sourceFiles(directory: string): string[] {
   const found: string[] = [];
@@ -361,13 +362,17 @@ describe("who wrote a refusal", () => {
     }
   });
 
-  test("outside provider code only the read allowance and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
+  test("outside provider code only the read allowance, the host's answer of a refusal it handed a package and the answer of a package's raised kind construct a RefusedBeforeSendError, and only that answer an OffsetUnsupportedError", () => {
     expect(constructed("RefusedBeforeSendError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
+    // The host's answer rebuilds the ledger's own refusal from its record, in the sentence the ledger raised.
     expect(
-      constructed("ReadAllowanceExceededError", (file) => !file.provider).every((finding) =>
-        finding.startsWith(`${READ_ALLOWANCE}: `),
+      constructed("ReadAllowanceExceededError", (file) => !file.provider).every(
+        (finding) => finding.startsWith(`${READ_ALLOWANCE}: `) || finding === PACKAGE_READ_ALLOWANCE_ANSWER,
       ),
     ).toBe(true);
+    expect(constructed("ReadAllowanceExceededError", (file) => !file.provider)).toContain(
+      PACKAGE_READ_ALLOWANCE_ANSWER,
+    );
     expect(constructed("ReadAllowanceExceededError", (file) => !file.provider).length).toBeGreaterThan(0);
     expect(constructed("OffsetUnsupportedError", (file) => !file.provider)).toEqual([PACKAGE_KIND_ANSWER]);
   });
@@ -772,6 +777,8 @@ const NOT_PROVIDER_TEXT: Readonly<Record<string, string>> = {
     "the grant register's refusal of a first-party manifest's grant, Studio's lines naming each rule and pointer and no value, read before any connection exists",
   [`${providerHost("socket-egress-refusals.ts")}: recordSocketEgressRefusal: refusal.message`]:
     "core's own egress refusal sentence, read when core's socket egress service raises it, before any package holds the object",
+  [`${providerHost("package-read-allowance.ts")}: recordReadAllowanceRefusal: refusal.message`]:
+    "core's own read allowance sentence, read when core's ledger raises it for a package's charge, before any package holds the object",
 };
 
 /**

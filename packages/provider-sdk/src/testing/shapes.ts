@@ -125,8 +125,11 @@ interface Optional {
 /** One entry per member of `T`, `required` or `optional` as the member is. */
 export type ShapeOf<T> = { readonly [K in keyof T]-?: Partial<Pick<T, K>> extends Pick<T, K> ? Optional : Required };
 
-/** The data a context carries in a frame: everything but its host services, `signal`, `env` and `socketEgress`. */
-export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "socketEgress">;
+/**
+ * The data a context carries in a frame: everything but its host services, `signal`, `env`, `socketEgress` and
+ * `readAllowance`.
+ */
+export type ContextData<C extends CallContext> = Omit<C, "signal" | "env" | "socketEgress" | "readAllowance">;
 
 /** The data a pull's limit carries in a frame: its numbers, without the host's measure. */
 export type BatchLimitData = Omit<BatchLimit, "measure">;

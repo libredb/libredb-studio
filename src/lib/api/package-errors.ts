@@ -3,9 +3,10 @@
  *
  * One function, `packageFailureAnswer`, answers every failure of a provider package's call on every route, whatever its
  * record grants. A package's error is any value one of its calls rejects with that is not Studio's own `DatabaseError`:
- * the SDK gives a package no error class to raise, and Studio's classes are outside a package's closure. The one Studio
- * error a package is handed is a refusal of core's socket egress service, which the package may change in place, so it
- * is answered from the host's record of what core raised (`studioFailureAnswer`), never from the object as it stands.
+ * the SDK gives a package no error class to raise, and Studio's classes are outside a package's closure. The two Studio
+ * errors a package is handed are a refusal of core's socket egress service and a refusal of the run's read allowance,
+ * which the package may change in place, so each is answered from the host's record of what core raised
+ * (`studioFailureAnswer`), never from the object as it stands.
  * A package raises a kind as data instead, the value the SDK's `providerError` returns
  * (docs/providers/CONTRACT.md, clause E-9), which `packageErrorKind` (src/lib/db/error-record.ts) reads and which is
  * answered as a fresh error of the Studio class of that kind (`raisedKindAnswer`); any other value is of kind internal.
@@ -85,6 +86,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { appendedBoundNoteOf } from "@/lib/db/utils/query-limiter";
 import { logger } from "@/lib/logger";
 import { HostDefectError } from "@/lib/provider-host/access";
+import { recordedReadAllowanceRefusal } from "@/lib/provider-host/package-read-allowance";
 import { recordedSocketEgressRefusal } from "@/lib/provider-host/socket-egress-refusals";
 import type { QueryWarning } from "@/lib/types";
 
@@ -319,9 +321,9 @@ function logPackageError(call: string, error: unknown, scrub: ProviderTextScrub,
 /**
  * Whether `error`, a failure of a provider package's call, is Studio's own: Studio's `DatabaseError` or
  * `StudioProfileRefusal` (a profile refusal is one only core constructs), or a host defect of Studio's own
- * (`isStudioDefect`). The SDK gives a package none of these classes; the one instance of them a package is handed is a
- * refusal of core's socket egress service. A caller answers it as Studio's own through `studioFailureAnswer`, never as
- * the package's.
+ * (`isStudioDefect`). The SDK gives a package none of these classes; the instances of them a package is handed are a
+ * refusal of core's socket egress service and a refusal of the run's read allowance. A caller answers each as Studio's
+ * own through `studioFailureAnswer`, never as the package's.
  */
 export function isStudioFailure(error: unknown): boolean {
   return error instanceof DatabaseError || error instanceof StudioProfileRefusal || isStudioDefect(error);
@@ -331,11 +333,13 @@ export function isStudioFailure(error: unknown): boolean {
  * The error Studio answers for `error`, a failure of a provider package's call that is not the package's
  * (`isPackageFailure`): a refusal core's socket egress service raised, answered from the host's record of it as a fresh
  * not-sent `DatabaseConfigError` in the sentence and code core raised it with (`recordedSocketEgressRefusal` in
- * src/lib/provider-host/socket-egress-refusals.ts), whatever the object the package held holds by then; any other
- * value as itself.
+ * src/lib/provider-host/socket-egress-refusals.ts), and a refusal the run's read allowance raised for a package's
+ * charge, answered from the host's record of it as a fresh `ReadAllowanceExceededError` in the sentence the ledger
+ * raised it with (`recordedReadAllowanceRefusal` in src/lib/provider-host/package-read-allowance.ts), each whatever
+ * the object the package held holds by then; any other value as itself.
  */
 export function studioFailureAnswer(error: unknown): unknown {
-  return recordedSocketEgressRefusal(error) ?? error;
+  return recordedSocketEgressRefusal(error) ?? recordedReadAllowanceRefusal(error) ?? error;
 }
 
 /**
