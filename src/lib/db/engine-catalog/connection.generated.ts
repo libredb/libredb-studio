@@ -8,7 +8,6 @@ import type { BundledEngineId } from "./catalog.generated";
 export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
   bigquery: Object.freeze(["database", "schema", "password", "location"] as const),
   cassandra: Object.freeze(["host", "port", "user", "password", "database", "localDataCenter"] as const),
-  clickhouse: Object.freeze(["host", "port", "user", "password", "database", "connectionString"] as const),
   couchbase: Object.freeze(["host", "port", "user", "password", "database", "connectionString"] as const),
   databend: Object.freeze(["host", "port", "user", "password", "database", "warehouse", "allowInsecureAuth"] as const),
   db2: Object.freeze(["host", "port", "user", "password", "database", "allowInsecureAuth"] as const),
@@ -77,7 +76,6 @@ export const BUNDLED_CONNECTION_FIELDS = Object.freeze({
 export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields | null>> = Object.freeze({
   bigquery: null,
   cassandra: null,
-  clickhouse: null,
   couchbase: null,
   databend: null,
   db2: null,
@@ -151,7 +149,6 @@ export const BUNDLED_SEED_ONLY: Readonly<Record<BundledEngineId, SeedOnlyFields 
 export const BUNDLED_REFUSED_FIELDS: Readonly<Record<BundledEngineId, RefusedFieldRow>> = Object.freeze({
   bigquery: Object.freeze({}),
   cassandra: Object.freeze({}),
-  clickhouse: Object.freeze({}),
   couchbase: Object.freeze({}),
   databend: Object.freeze({}),
   db2: Object.freeze({}),

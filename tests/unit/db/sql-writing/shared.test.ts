@@ -14,7 +14,6 @@ import {
 } from "@/lib/db/sql-writing/export-shared";
 import {
   BARE_TYPE_FAMILY,
-  CLICKHOUSE_WRAPPER,
   EXACT_DECIMAL_TYPE_NAMES,
   EXACT_NUMERIC_TYPE,
   FLOAT_TYPE,
@@ -30,6 +29,7 @@ import {
   literalStandard,
   literalUnicode,
   NO_BARE_SPELLING,
+  NO_TYPE_WRAPPER,
   NOTHING_STANDS_ALONE,
   NULL_NON_FINITE,
   placeholderAtP,
@@ -136,9 +136,12 @@ describe("SQL writing shared building blocks", () => {
     ]);
   });
 
-  test("unwrappedType lowers the type and takes its ClickHouse wrappers off", () => {
-    expect(unwrappedType(" Nullable(DateTime64(6, 'UTC')) ")).toBe("datetime64(6, 'utc')");
-    expect(unwrappedType("LowCardinality(Nullable(String))")).toBe("string");
+  test("unwrappedType lowers the type and takes off each wrapper the engine declares, and no other", () => {
+    const declared = /^\s*(?:Opt|Enc)\((.*)\)\s*$/;
+    expect(unwrappedType(" Opt(Stamp64(6, 'UTC')) ", declared)).toBe("stamp64(6, 'utc')");
+    expect(unwrappedType("Enc(Opt(Text))", declared)).toBe("text");
+    expect(unwrappedType("Nullable(String)", declared)).toBe("nullable(string)");
+    expect(unwrappedType(" Opt(Text) ", NO_TYPE_WRAPPER)).toBe("opt(text)");
   });
 
   test("firstWord reads the first word with its parameters off", () => {
@@ -224,13 +227,14 @@ describe("SQL export shared building blocks", () => {
     expect(STANDARD_TYPE_VOCABULARY.bareTypeFamily).toBe(BARE_TYPE_FAMILY);
     expect(STANDARD_TYPE_VOCABULARY.floatType).toBe(FLOAT_TYPE);
     expect(STANDARD_TYPE_VOCABULARY.exactNumericType).toBe(EXACT_NUMERIC_TYPE);
-    expect(STANDARD_TYPE_VOCABULARY.numericWrapper).toBe(CLICKHOUSE_WRAPPER);
+    expect(STANDARD_TYPE_VOCABULARY.numericWrapper).toBe(NO_TYPE_WRAPPER);
   });
 
   test("the type vocabulary patterns read today's spellings", () => {
     expect(FLOAT_TYPE.test("binary_double")).toBe(true);
     expect(EXACT_NUMERIC_TYPE.test("decfloat")).toBe(true);
-    expect(CLICKHOUSE_WRAPPER.exec("Nullable(Float64)")?.[1]).toBe("Float64");
+    expect(NO_TYPE_WRAPPER.exec("Nullable(Float64)")).toBeNull();
+    expect(NO_TYPE_WRAPPER.exec("")).toBeNull();
   });
 
   test("the shared patterns fill an export spec's type vocabulary", () => {
@@ -238,7 +242,7 @@ describe("SQL export shared building blocks", () => {
       bareTypeFamily: BARE_TYPE_FAMILY,
       floatType: FLOAT_TYPE,
       exactNumericType: EXACT_NUMERIC_TYPE,
-      numericWrapper: CLICKHOUSE_WRAPPER,
+      numericWrapper: NO_TYPE_WRAPPER,
     };
     expect(Object.keys(vocabulary.bareTypeFamily)).toHaveLength(42);
     expect(vocabulary.bareTypeFamily.varchar2).toBe("text");

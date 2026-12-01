@@ -44,11 +44,6 @@ src/lib/db/
 │   │   │   ├── catalog.ts      #   Every SYSCAT statement the provider sends
 │   │   │   └── objects.ts      #   Catalog rows -> the object surface
 │   │   ├── mssql.ts            # SQL Server Strategy
-│   │   ├── clickhouse/         # ClickHouse Strategy (SQL over HTTP, no driver)
-│   │   │   ├── index.ts        #   ClickHouseProvider
-│   │   │   ├── transport.ts    #   ClickHouseTransport seam + neutral result types
-│   │   │   ├── http-transport.ts # The one HTTP implementation (fetch)
-│   │   │   └── introspect.ts   #   system.* catalogs (databases/tables/columns/data_skipping_indices)
 │   │   ├── druid/              # Apache Druid Strategy (SQL over POST /druid/v2/sql, no driver)
 │   │   │   ├── index.ts        #   DruidProvider
 │   │   │   ├── transport.ts    #   DruidTransport seam + neutral result types + error categories
@@ -171,7 +166,6 @@ BaseDatabaseProvider (abstract)
 │   ├── OracleProvider                      │
 │   ├── Db2Provider                         │
 │   ├── MSSQLProvider                       │
-│   ├── ClickHouseProvider                  │
 │   ├── DruidProvider                       │
 │   ├── ElasticsearchProvider               │
 │   ├── OpenSearchProvider                  │
@@ -211,9 +205,9 @@ carries three dialect traps rather than one - no `OFFSET` at all, `ALLOW FILTERI
 and a line comment must be closed by a newline (CQL has `//` as well as `--`) - and the seam behind
 it is a driver adapter rather than an HTTP one. See [providers/cassandra.md](./providers/cassandra.md).
 
-Being driver-free and reached over HTTP is not what decides the base class. `ClickHouseProvider`, `DruidProvider` and `TrinoProvider` add no driver either, and all three extend `SQLBaseProvider`: double-quoted identifiers are correct in each dialect, so identifier escaping is inherited rather than rewritten. A placeholder helper is not inherited either — `SQLBaseProvider` no longer has one (#304 removed it). Two of them override only `prepareQuery()`, and for opposite reasons. Druid rejects `OFFSET n LIMIT m` — a statement that already ends in an `OFFSET` is therefore sent unlimited instead of being rewritten into a syntax error. Trino rejects the other order: its grammar is `[ OFFSET count ] [ LIMIT count ]`, so measured on 476 `... LIMIT 3 OFFSET 1` answers `mismatched input 'OFFSET'` while the transposed form returns the rows, and the override transposes what the shared limiter emitted rather than rewriting the statement. See [providers/clickhouse.md](./providers/clickhouse.md), [providers/druid.md](./providers/druid.md) and [providers/trino.md](./providers/trino.md).
+Being driver-free and reached over HTTP is not what decides the base class. `DruidProvider` and `TrinoProvider` add no driver either, and both extend `SQLBaseProvider`: double-quoted identifiers are correct in each dialect, so identifier escaping is inherited rather than rewritten. A placeholder helper is not inherited either: `SQLBaseProvider` no longer has one (#304 removed it). Both override only `prepareQuery()`, and for opposite reasons. Druid rejects `OFFSET n LIMIT m` — a statement that already ends in an `OFFSET` is therefore sent unlimited instead of being rewritten into a syntax error. Trino rejects the other order: its grammar is `[ OFFSET count ] [ LIMIT count ]`, so measured on 476 `... LIMIT 3 OFFSET 1` answers `mismatched input 'OFFSET'` while the transposed form returns the rows, and the override transposes what the shared limiter emitted rather than rewriting the statement. See [providers/druid.md](./providers/druid.md) and [providers/trino.md](./providers/trino.md).
 
-`DatabendProvider` is a fourth and overrides no `prepareQuery()` at all: `LIMIT n OFFSET m` is native, so the shared limiter's clauses run as written under the Databend grammar row, and its capabilities declare every name quoted in backticks (`identifierQuoting: "backtick-always"`). See [providers/databend.md](./providers/databend.md).
+`DatabendProvider` is a third and overrides no `prepareQuery()` at all: `LIMIT n OFFSET m` is native, so the shared limiter's clauses run as written under the Databend grammar row, and its capabilities declare every name quoted in backticks (`identifierQuoting: "backtick-always"`). See [providers/databend.md](./providers/databend.md).
 
 The search providers are the same pattern with one twist: **two type-ids, one module.** `ElasticsearchProvider` and `OpenSearchProvider` are thin subclasses of an internal base in `providers/sql/search/`, because measured against live servers the two products differ only in wire detail (endpoint path, envelope keys, fault names — one row each in the transport's dialect table) and in exactly one thing above the wire. That one thing is `OFFSET`: `LIMIT 2 OFFSET 1` is HTTP 200 on OpenSearch 3.8.0 and HTTP 400 `parsing_exception` on Elasticsearch 9.1.4, so `prepareQuery()` is overridden to **refuse** the second page on Elasticsearch rather than send a clause the grammar has no rule for, or silently drop it and hand the editor page one to append as if it were page two. The difference is declared as a per-product trait, never asked as `this.dialect === …` — the same rule `CLAUDE.md` states for `=== 'mongodb'`. See [providers/elasticsearch.md](./providers/elasticsearch.md) and [providers/opensearch.md](./providers/opensearch.md).
 
@@ -281,7 +275,7 @@ monitoring, limitations, …) see the prime docs in **[`docs/providers/`](./prov
 | MongoDB | `mongodb` | Document | [providers/mongodb.md](./providers/mongodb.md) |
 | Couchbase | `couchbase` | Document (SQL++) | [providers/couchbase.md](./providers/couchbase.md) |
 | Google Cloud Firestore | `firestore` | Document (the Admin SDK query chain, read-only) | [providers/firestore.md](./providers/firestore.md) |
-| ClickHouse | `clickhouse` | SQL | [providers/clickhouse.md](./providers/clickhouse.md) |
+| ClickHouse | `clickhouse` | SQL | [packages/provider-clickhouse/docs/clickhouse.md](../packages/provider-clickhouse/docs/clickhouse.md) |
 | Apache Druid | `druid` | SQL (analytics, over HTTP) | [providers/druid.md](./providers/druid.md) |
 | Elasticsearch | `elasticsearch` | Search (SQL) | [providers/elasticsearch.md](./providers/elasticsearch.md) |
 | OpenSearch | `opensearch` | Search (SQL) | [providers/opensearch.md](./providers/opensearch.md) |

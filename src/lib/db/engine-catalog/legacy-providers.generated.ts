@@ -7,8 +7,6 @@ import type { BundledEngineId } from "./catalog.generated";
 export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({
   bigquery: () => import("@/lib/db/providers/sql/bigquery/index").then((loaded) => loaded.BIGQUERY_LEGACY_PROVIDER),
   cassandra: () => import("@/lib/db/providers/sql/cassandra/index").then((loaded) => loaded.CASSANDRA_LEGACY_PROVIDER),
-  clickhouse: () =>
-    import("@/lib/db/providers/sql/clickhouse/index").then((loaded) => loaded.CLICKHOUSE_LEGACY_PROVIDER),
   couchbase: () =>
     import("@/lib/db/providers/document/couchbase/index").then((loaded) => loaded.COUCHBASE_LEGACY_PROVIDER),
   databend: () => import("@/lib/db/providers/sql/databend/index").then((loaded) => loaded.DATABEND_LEGACY_PROVIDER),

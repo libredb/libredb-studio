@@ -6,7 +6,6 @@ import type { BundledEngineId } from "./catalog.generated";
 export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   bigquery: false,
   cassandra: false,
-  clickhouse: false,
   couchbase: false,
   databend: false,
   db2: true,
@@ -48,7 +47,6 @@ export const BUNDLED_READS_TRUST_MATERIAL: Readonly<Record<BundledEngineId, bool
 export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   bigquery: false,
   cassandra: false,
-  clickhouse: true,
   couchbase: true,
   databend: false,
   db2: true,
@@ -90,7 +88,6 @@ export const BUNDLED_CONNECTION_STRING_ACCEPTED: Readonly<Record<BundledEngineId
 export const BUNDLED_DIALOG_OFFERS_URI: Readonly<Record<BundledEngineId, boolean>> = Object.freeze({
   bigquery: false,
   cassandra: false,
-  clickhouse: true,
   couchbase: true,
   databend: false,
   db2: false,

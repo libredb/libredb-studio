@@ -83,7 +83,7 @@ type KeyColumnKind = "date-time" | "float64" | "decimal" | "declared" | "undecla
 function keyColumnKind(declaredType: string | undefined, writing: SqlWritingSpec): KeyColumnKind {
   if (declaredType === undefined) return "undeclared";
   const { instantTypeNames, float64TypeNames, exactDecimalTypeNames } = writing.inlineEdit;
-  const name = unwrappedType(declaredType);
+  const name = unwrappedType(declaredType, writing.export.typeVocabulary.numericWrapper);
   const first = firstWord(name);
   if (instantTypeNames.has(first)) return "date-time";
   if (float64TypeNames === "all" || float64TypeNames.has(first)) return "float64";

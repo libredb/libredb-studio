@@ -437,4 +437,4 @@ insert("TIMESTAMP(6) WITH TIME ZONE", "not a date") => "INSERT INTO t (\"c\") VA
 insert("TIMESTAMP WITH LOCAL TIME ZONE", "not a date") => "INSERT INTO t (\"c\") VALUES ('not a date');"
 insert("VARCHAR2(20)", "not a date") => "INSERT INTO t (\"c\") VALUES ('not a date');"
 insert(undefined, "not a date") => "INSERT INTO t (\"c\") VALUES ('not a date');"
-csv(numeric) => "nf,lc,df,nm,bd,tx,none\n-Infinity,-Infinity,-Infinity,-Infinity,-Infinity,\"'-Infinity\",\"'-Infinity\"\n\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\""
+csv(numeric) => "nf,lc,df,nm,bd,tx,none\n\"'-Infinity\",\"'-Infinity\",-Infinity,-Infinity,-Infinity,\"'-Infinity\",\"'-Infinity\"\n\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\",\"'=1+1\""

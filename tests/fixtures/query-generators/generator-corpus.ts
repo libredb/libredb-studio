@@ -125,7 +125,6 @@ const TYPE_OF_PORT: ReadonlyMap<number | null, DatabaseType | undefined> = new M
   [1521, "oracle"],
   [8091, "couchbase"],
   [8888, "druid"],
-  [8123, "clickhouse"],
 ]);
 
 /** A declaration and the type it is read under. */

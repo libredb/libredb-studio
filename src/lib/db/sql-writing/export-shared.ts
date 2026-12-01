@@ -188,7 +188,7 @@ export function unwrappedNumericType(declared: string, wrapper: RegExp): string 
   return type;
 }
 
-export const NUMERIC_TEXT = /^-?\d+(\.\d+)?$/;
+const NUMERIC_TEXT = /^-?\d+(\.\d+)?$/;
 
 /** A number, or the text of one (how a JSON result keeps a wide integer's digits), written bare. */
 export function bareNumber(value: unknown): string | undefined {

@@ -115,12 +115,6 @@ export const READ_QUERY_FORMS: Readonly<Record<BundledEngineId, ReadQueryForms |
     paging: "ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY",
     pagesWithOffset: true,
   },
-  // A bare VALUES and TABLE are syntax errors (code 62); EXPLAIN runs.
-  clickhouse: {
-    statements: "a SELECT (a WITH is fine), or EXPLAIN without ANALYZE",
-    paging: LIMIT_OFFSET,
-    pagesWithOffset: true,
-  },
   druid: null,
   trino: null,
   // CQL: no WITH, VALUES, TABLE or EXPLAIN, and no OFFSET (each a syntax error), so the next page is asked for by token

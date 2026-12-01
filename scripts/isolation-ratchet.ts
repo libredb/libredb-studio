@@ -648,6 +648,7 @@ export const EXCEPTIONS: readonly Exception[] = [
   { file: "src/lib/db/types.ts", ids: ["sparkplug"], line: '| "sparkplug";', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["libsql"], line: '| "libsql"', reason: PUBLISHED_UNION },
   { file: "src/lib/types.ts", ids: ["sqlite"], line: '| "sqlite"', reason: PUBLISHED_UNION },
+  { file: "src/lib/types.ts", ids: ["clickhouse"], line: '| "clickhouse"', reason: PUBLISHED_UNION },
 ];
 
 const GOVERNANCE_STORE =
@@ -731,10 +732,33 @@ export const SECOND_CONSUMER_PENDING: readonly SecondConsumerPending[] = [
       "each legacy provider reads environment variables of its own from process.env, which this member declares when it moves: BigQuery's BIGQUERY_EMULATOR_HOST and credential policy (credential-policy.ts, transport.ts), Firestore's FIRESTORE_ENV_NAMES (readFirestoreEnv in seams.ts), Kubernetes's connection option flags (flag in connection-options.ts) and Oracle's ORACLE_CLIENT_LIB_DIR",
   },
   {
-    member: "engines[].connection.connectionString.paste.urlForm",
-    engines: ["clickhouse", "oracle", "redis"],
+    member: "engines[].presentation.labels.vacuumActionOperation",
+    engines: ["db2", "mssql", "mysql", "oracle"],
     reason:
-      "each legacy engine's pasted connection string is read by a reader of its own that fills host, port and password from a URL of its schemes: CLICKHOUSE_PASTE_READER, ORACLE_PASTE_READER and REDIS_PASTE_READER, bound in src/lib/db/connection-string/index.ts",
+      "each legacy provider's labels point the vacuum action at another maintenance operation, vacuumActionOperation \"optimize\": Db2's db2Labels (capabilities.ts) and the getLabels() of MSSQLProvider, MySQLProvider and OracleProvider",
+  },
+  {
+    member: "engines[].presentation.labels.slowQueriesEmptyState",
+    engines: [
+      "couchbase",
+      "databend",
+      "mongodb",
+      "mssql",
+      "mysql",
+      "oracle",
+      "postgres",
+      "redis",
+      "snowflake",
+      "trino",
+    ],
+    reason:
+      "each legacy provider's labels state where its query statistics come from in the slow queries panel's empty state: the getLabels() of CouchbaseProvider, MongoDBProvider, RedisProvider, MSSQLProvider, MySQLProvider, OracleProvider, PostgresProvider and TrinoProvider, Databend's DATABEND_LABELS and Snowflake's SNOWFLAKE_LABELS",
+  },
+  {
+    member: "engines[].sqlWriting.export.compositeLiterals",
+    engines: ["duckdb", "trino"],
+    reason:
+      "each legacy typed literal writer writes the engine's array, map and row containers from their declared types, which this member states as data when it moves: duckdbLiteral (lists, MAP and STRUCT) and trinoLiteral (ARRAY, MAP and ROW), bound in src/lib/db/sql-writing/index.ts",
   },
 ];
 

@@ -19,15 +19,6 @@ import {
   CASSANDRA_MODIFY_COLUMN,
 } from "@/lib/db/providers/sql/cassandra/migration-ddl";
 import {
-  CLICKHOUSE_ADD_FOREIGN_KEY,
-  CLICKHOUSE_COLUMN_DEF,
-  CLICKHOUSE_CREATE_INDEX,
-  CLICKHOUSE_CREATE_TABLE_FOREIGN_KEY,
-  CLICKHOUSE_DROP_FOREIGN_KEY,
-  CLICKHOUSE_DROP_INDEX,
-  CLICKHOUSE_MODIFY_COLUMN,
-} from "@/lib/db/providers/sql/clickhouse/migration-ddl";
-import {
   DATABEND_ADD_FOREIGN_KEY,
   DATABEND_CREATE_INDEX,
   DATABEND_CREATE_TABLE_FOREIGN_KEY,
@@ -90,7 +81,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   createTableForeignKey: Object.freeze({
     bigquery: BIGQUERY_CREATE_TABLE_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_CREATE_TABLE_FOREIGN_KEY,
     databend: DATABEND_CREATE_TABLE_FOREIGN_KEY,
     duckdb: DUCKDB_CREATE_TABLE_FOREIGN_KEY,
     spark: SPARK_CREATE_TABLE_FOREIGN_KEY,
@@ -101,12 +91,10 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   columnDef: Object.freeze({
     cassandra: CASSANDRA_COLUMN_DEF,
-    clickhouse: CLICKHOUSE_COLUMN_DEF,
     oracle: ORACLE_COLUMN_DEF,
   }),
   createIndex: Object.freeze({
     bigquery: BIGQUERY_CREATE_INDEX,
-    clickhouse: CLICKHOUSE_CREATE_INDEX,
     databend: DATABEND_CREATE_INDEX,
     snowflake: SNOWFLAKE_CREATE_INDEX,
     spark: SPARK_CREATE_INDEX,
@@ -114,7 +102,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   }),
   dropIndex: Object.freeze({
     bigquery: BIGQUERY_DROP_INDEX,
-    clickhouse: CLICKHOUSE_DROP_INDEX,
     databend: DATABEND_DROP_INDEX,
     db2: DB2_DROP_INDEX,
     mssql: MSSQL_DROP_INDEX,
@@ -127,7 +114,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   addForeignKey: Object.freeze({
     bigquery: BIGQUERY_ADD_FOREIGN_KEY,
     cassandra: CASSANDRA_ADD_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_ADD_FOREIGN_KEY,
     databend: DATABEND_ADD_FOREIGN_KEY,
     duckdb: DUCKDB_ADD_FOREIGN_KEY,
     spark: SPARK_ADD_FOREIGN_KEY,
@@ -136,7 +122,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   dropForeignKey: Object.freeze({
     bigquery: BIGQUERY_DROP_FOREIGN_KEY,
     cassandra: CASSANDRA_DROP_FOREIGN_KEY,
-    clickhouse: CLICKHOUSE_DROP_FOREIGN_KEY,
     databend: DATABEND_DROP_FOREIGN_KEY,
     db2: DB2_DROP_FOREIGN_KEY,
     duckdb: DUCKDB_DROP_FOREIGN_KEY,
@@ -156,7 +141,6 @@ export const LEGACY_MIGRATION_DDL_FUNCTIONS = Object.freeze({
   modifyColumn: Object.freeze({
     bigquery: BIGQUERY_MODIFY_COLUMN,
     cassandra: CASSANDRA_MODIFY_COLUMN,
-    clickhouse: CLICKHOUSE_MODIFY_COLUMN,
     databend: DATABEND_MODIFY_COLUMN,
     db2: DB2_MODIFY_COLUMN,
     mssql: MSSQL_MODIFY_COLUMN,

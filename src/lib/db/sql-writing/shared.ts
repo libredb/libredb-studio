@@ -178,22 +178,23 @@ export const EXACT_DECIMAL_TYPE_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * One declared type in lower case with its wrappers off.
+ * One declared type in lower case with its engine's wrappers off.
  *
- * ClickHouse spells a nullable or dictionary-encoded column by WRAPPING the real type —
- * `Nullable(DateTime64(6, 'UTC'))`, `LowCardinality(Nullable(String))` — so the wrappers
- * come off before anything else is read.
+ * An engine that spells a nullable or encoded column by WRAPPING the real type states the
+ * wrapper as its export type vocabulary's `numericWrapper`, whose one capturing group is the
+ * wrapped type; each wrapper it matches comes off before anything else is read, and a type it
+ * does not match is read as it stands.
  */
-export function unwrappedType(declaredType: string): string {
-  let name = declaredType.trim().toLowerCase();
-  for (;;) {
-    // Each turn strips a whole `wrapper(` and its `)`, so the name shortens every time and
-    // this cannot spin on a type it fails to unwrap.
-    const wrapper = /^(?:nullable|lowcardinality)\((.*)\)$/.exec(name);
-    if (wrapper === null) break;
-    name = wrapper[1].trim();
+export function unwrappedType(declaredType: string, wrapper: RegExp): string {
+  let name = declaredType.trim();
+  for (let match = wrapper.exec(name); match !== null; match = wrapper.exec(name)) {
+    // Each turn takes a strictly shorter wrapped type, so this cannot spin on a pattern that
+    // matches a type without shortening it.
+    const inner = match[1]?.trim();
+    if (inner === undefined || inner.length >= name.length) break;
+    name = inner;
   }
-  return name;
+  return name.toLowerCase();
 }
 
 /**
@@ -335,13 +336,18 @@ export const FLOAT_TYPE = /^(double( precision)?|real|float\d*|binary_(double|fl
  */
 export const EXACT_NUMERIC_TYPE = /^(numeric|decimal|number|decfloat)(\s*\(\s*\d+\s*(,\s*-?\d+\s*)?\))?$/i;
 
-/** ClickHouse's wrappers, which change nothing about whether the column holds numbers. */
-export const CLICKHOUSE_WRAPPER = /^\s*(?:Nullable|LowCardinality)\((.*)\)\s*$/;
+/**
+ * The wrapper of a writing that names no engine: it matches no declared type, so every type is
+ * read as it stands. A wrapper is an engine's fact, stated as its own `numericWrapper`; the empty
+ * negative lookahead `(?!)` fails at every position, and the one capturing group is there because
+ * a wrapper names the wrapped type by its one group.
+ */
+export const NO_TYPE_WRAPPER = /(?!)(.*)/;
 
-/** The patterns every engine reads a declared type with: the four above, shared by name. */
+/** The patterns a writing that names no engine reads a declared type with: the four above, shared by name. */
 export const STANDARD_TYPE_VOCABULARY: ExportTypeVocabulary = {
   bareTypeFamily: BARE_TYPE_FAMILY,
   floatType: FLOAT_TYPE,
   exactNumericType: EXACT_NUMERIC_TYPE,
-  numericWrapper: CLICKHOUSE_WRAPPER,
+  numericWrapper: NO_TYPE_WRAPPER,
 };
