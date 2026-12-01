@@ -122,6 +122,14 @@ function panelMode(ssl: Partial<Pick<SSLConfig, "mode">>): SSLMode {
 }
 
 /**
+ * Why a connection that holds a connection string is refused through an SSH tunnel: the string names the server's
+ * address, which the driver would dial past the tunnel, while the tunnel forwards to Host and Port.
+ */
+const CONNECTION_STRING_BESIDE_TUNNEL =
+  "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
+  "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
+
+/**
  * MySQL's identity for the shared container-path renderer.
  *
  * Which paths this engine accepts is not a field here: it is `containerPathShapes` in
@@ -3239,6 +3247,11 @@ export class MySQLProvider extends SQLBaseProvider {
       return;
     }
 
+    // mysql2 dials the address a connection string names, so beside an SSH tunnel it would reach the server past the
+    // tunnel: refused here, before any socket opens. Core sets the far end only when it opened the tunnel.
+    if (this.config.connectionString && (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END]) {
+      throw new DatabaseConfigError(CONNECTION_STRING_BESIDE_TUNNEL, "mysql");
+    }
     // A name mysql2 cannot check is refused here, before any socket opens.
     this.checkedServerName();
 

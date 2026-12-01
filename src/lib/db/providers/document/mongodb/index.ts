@@ -82,6 +82,7 @@ import {
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import { AGENT_VERIFY_MAX_TIME_MS, agentHostsOf, verifyAgentProfile } from "./agent-boundary";
 import { parseExtendedJson, reviveEnvelope } from "./extended-json";
+import { TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { readMongoCommand } from "./envelope";
 import { bsonTypeOf, serializeMongoDocument, uuidText } from "./values";
 import type {
@@ -412,6 +413,14 @@ const MONGODB_RESERVED_DATABASES: readonly string[] = Object.freeze(["admin", "c
  * bound and not the selection loop's.
  */
 const MONGODB_SERVER_SELECTION_TIMEOUT_MS = 30_000;
+
+/**
+ * Why a connection that holds a connection string is refused through an SSH tunnel: the string names the server's
+ * address, which the driver would dial past the tunnel, while the tunnel forwards to Host and Port.
+ */
+const CONNECTION_STRING_BESIDE_TUNNEL =
+  "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
+  "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
 
 /**
  * The `listDatabases` command, as one frozen document so the count and the listing of
@@ -906,6 +915,12 @@ export class MongoDBProvider extends BaseDatabaseProvider {
   public async connect(): Promise<void> {
     if (this.client && this.db) {
       return;
+    }
+
+    // The driver dials the hosts a connection string names, so beside an SSH tunnel it would reach the server past the
+    // tunnel: refused here, before any socket opens. Core sets the far end only when it opened the tunnel.
+    if (this.config.connectionString && (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END]) {
+      throw new DatabaseConfigError(CONNECTION_STRING_BESIDE_TUNNEL, "mongodb");
     }
 
     // The refusal the driver's monitoring saw, kept from the heartbeat events the

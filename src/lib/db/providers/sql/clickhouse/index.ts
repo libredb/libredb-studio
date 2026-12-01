@@ -74,6 +74,7 @@ import {
   type TableStats,
   type LegacyProviderBuild,
 } from "@/lib/db/types";
+import { TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import { requireEgressDecision } from "@/lib/db/http/egress-policy";
 import { formatCacheHitRatio } from "@/lib/monitoring-cache-ratio";
 import { formatBytes } from "@libredb/provider-sdk/values";
@@ -430,6 +431,14 @@ function hasTrailingClause(sql: string, grammar: SqlGrammar): boolean {
   return TRAILING_FORMAT.test(statement) || TRAILING_SETTINGS.test(statement);
 }
 
+/**
+ * Why a tunnelled connection whose URL names another host is refused, in the words
+ * of ClickHouse's package, so its switch carries no answer change.
+ */
+const TUNNELLED_URL_REFUSAL =
+  "This connection's SSH tunnel forwards to its Host field, but its connection string names another host, so " +
+  "nothing was sent. Make the connection string's host the Host field's, or remove the connection string.";
+
 function parseUrl(connectionString: string | undefined): URL | null {
   if (connectionString === undefined || connectionString === "") return null;
   try {
@@ -448,22 +457,54 @@ function parseUrl(connectionString: string | undefined): URL | null {
  * fills the fields and stores no connection string - so this runs only for the
  * hand-typed case. Each component still falls back to its field, which is what
  * keeps an unparsable string from emptying a working connection.
+ *
+ * Through an SSH tunnel core rewrote `host` and `port` to the tunnel's local end,
+ * so on that path the fields are dialled and the URL's authority is not; a URL
+ * that names another host than the tunnel's far end is refused at connect
+ * (`assertUrlNamesFarEnd`).
  */
-function resolveConnection(config: DatabaseConnection): DatabaseConnection {
+function resolveConnection(config: DatabaseConnection & WithTunnelFarEnd): DatabaseConnection {
   const url = parseUrl(config.connectionString);
   if (url === null) return config;
+  const tunnelled = config[TUNNEL_FAR_END] !== undefined;
 
   return {
     ...config,
-    host: url.hostname || config.host,
+    host: tunnelled ? config.host : url.hostname || config.host,
     // Left undefined when the URL names no port, so the transport picks the
     // default for the scheme instead of the plain-HTTP port for an https URL.
-    port: url.port === "" ? config.port : Number(url.port),
+    port: tunnelled || url.port === "" ? config.port : Number(url.port),
     user: decodeURIComponent(url.username) || config.user,
     password: decodeURIComponent(url.password) || config.password,
     database: decodeURIComponent(url.pathname.slice(1)) || config.database,
     ssl: sslForScheme(url, config.ssl),
   };
+}
+
+/**
+ * Through an SSH tunnel, a URL that names a host other than the tunnel's far end is
+ * refused before anything is sent, rather than read as the far end it does not
+ * name. This is the rule ClickHouse's package states, in its words. Run at
+ * connect, as the other transport rules are, since a provider is also built only
+ * to read its capabilities.
+ */
+function assertUrlNamesFarEnd(config: DatabaseConnection & WithTunnelFarEnd): void {
+  const farEnd = config[TUNNEL_FAR_END];
+  const url = parseUrl(config.connectionString);
+  if (farEnd === undefined || url === null || url.hostname === "") return;
+  if (url.hostname.toLowerCase() !== asUrlHostname(farEnd.host, url)) {
+    throw new DatabaseConfigError(TUNNELLED_URL_REFUSAL, "clickhouse");
+  }
+}
+
+/**
+ * A host as a URL of `url`'s protocol spells its authority, in lower case, so a far
+ * end compares with a URL's hostname as a host and not as a text: an IPv6 literal
+ * bracketed and compressed, a name in either case. Null for a text that is no host.
+ */
+function asUrlHostname(host: string, url: URL): string | null {
+  const authority = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  return parseUrl(`${url.protocol}//${authority}`)?.hostname.toLowerCase() ?? null;
 }
 
 /**
@@ -720,6 +761,7 @@ export class ClickHouseProvider extends SQLBaseProvider {
   }
 
   public async connect(): Promise<void> {
+    assertUrlNamesFarEnd(this.config);
     const transport = new ClickHouseHttpTransport(this.connection, requireEgressDecision(this.egress));
 
     try {
