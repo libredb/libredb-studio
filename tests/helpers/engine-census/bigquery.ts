@@ -52,4 +52,6 @@ export const census = {
   sshTunnelRefusal:
     "BigQuery does not run through an SSH tunnel: every request goes over HTTPS to Google's API hosts, and a tunnel forwards one address of the several the provider reaches. Turn the tunnel off.",
   exportNonFinite: null,
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

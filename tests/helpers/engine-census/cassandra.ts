@@ -78,4 +78,7 @@ export const census = {
   sshTunnelRefusal:
     "Apache Cassandra does not run through an SSH tunnel: the tunnel forwards one address, and the driver reaches every other node of the ring at the address that node advertises. Connect to the cluster directly, or turn the tunnel off.",
   exportNonFinite: null,
+  // The catalog-only workflows open on Cassandra and offer both; CQL has no EXPLAIN.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

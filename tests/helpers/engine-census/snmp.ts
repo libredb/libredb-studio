@@ -62,4 +62,6 @@ export const census = {
   sshTunnelRefusal:
     "SNMP does not run through an SSH tunnel: the tunnel forwards TCP, and SNMP reads travel as UDP datagrams. Turn the tunnel off.",
   exportNonFinite: null,
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

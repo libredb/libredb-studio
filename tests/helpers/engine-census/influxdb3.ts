@@ -72,4 +72,6 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: null,
+  unservedAgentOffers: ["profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

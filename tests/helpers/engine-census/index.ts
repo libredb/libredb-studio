@@ -22,6 +22,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AgentEngineServerDialect } from "@/lib/agent/languages/pack";
+import type { AgentToolName } from "@/lib/agent/tools";
 import type { ExportSpec } from "@/lib/db/sql-writing/types";
 import type {
   CreateTableSpec,
@@ -327,6 +328,17 @@ export interface EngineCensus {
    * (tests/unit/db/sql-writing/census.test.ts).
    */
   readonly exportNonFinite: ExportSpec["nonFinite"] | null;
+  /**
+   * The dialect-bound tools a workflow offers on the engine whose server dialect member is unsupported, exactly; empty
+   * where every one it offers is served (tests/unit/lib/agent/engine-pack-contract.test.ts). Held both ways, so an
+   * entry goes when the engine's dialect gains the member.
+   */
+  readonly unservedAgentOffers: readonly AgentToolName[];
+  /**
+   * Whether the engine's provider declares `supportsInlineRowEdit: true` in its own file, the engines a listing may
+   * claim data management on (tests/unit/marketplace-copy.test.ts).
+   */
+  readonly declaresInlineRowEdit: boolean;
 }
 
 /** Every `EngineCensus` key, held equal to the interface by the compiler. */
@@ -376,6 +388,8 @@ const KEYS = {
   declaredUnreadFields: true,
   sshTunnelRefusal: true,
   exportNonFinite: true,
+  unservedAgentOffers: true,
+  declaresInlineRowEdit: true,
 } as const satisfies Record<keyof EngineCensus, true>;
 
 /** The census keys every module states, the runtime list tests/unit/engine-census-modules.test.ts reads. */

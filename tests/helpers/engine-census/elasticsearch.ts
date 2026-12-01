@@ -72,4 +72,7 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: null,
+  // The catalog-only workflows open on Elasticsearch and offer both; it composes no estimating plan and no profile.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

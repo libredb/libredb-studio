@@ -61,4 +61,6 @@ export const census = {
     Infinity: "CAST('Infinity' AS DOUBLE)",
     "-Infinity": "CAST('-Infinity' AS DOUBLE)",
   },
+  unservedAgentOffers: [],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;

@@ -91,4 +91,7 @@ export const census = {
   sshTunnelRefusal:
     "DuckDB opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
   exportNonFinite: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
+  // `profile_table` on DuckDB is offered and refuses with `UNSUPPORTED_DIALECT` (B111).
+  unservedAgentOffers: ["profile_table"],
+  declaresInlineRowEdit: true,
 } satisfies EngineCensus;

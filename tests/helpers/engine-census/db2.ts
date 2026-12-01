@@ -81,4 +81,8 @@ export const census = {
   declaredUnreadFields: [],
   sshTunnelRefusal: null,
   exportNonFinite: null,
+  // The catalog-only workflows open on Db2 and offer both; its EXPLAIN writes into the explain tables, which the agent
+  // user may not write.
+  unservedAgentOffers: ["inspect_plan", "profile_table"],
+  declaresInlineRowEdit: false,
 } satisfies EngineCensus;
