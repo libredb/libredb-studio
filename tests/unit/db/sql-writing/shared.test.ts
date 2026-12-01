@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { ClientEngine } from "@/lib/catalog/client-catalog";
 import {
   asBytes as exportSharedAsBytes,
   binaryBinaryHex,
@@ -52,6 +53,7 @@ import { positionalPlaceholder, quoteLiteral, unquoteLiteral } from "@/lib/sql/v
 import type { DatabaseType } from "@/lib/types";
 import { IDENTIFIER_NAMES, LITERAL_VALUES, PLACEHOLDER_POSITIONS, RAW_LITERALS } from "./fixtures";
 import { generatorEngine } from "../../../helpers/generator-engine";
+import { plantedSqlEngine } from "../../../helpers/planted-sql-engine";
 
 /**
  * Each shared building block answers what today's public function answers for one engine
@@ -146,34 +148,57 @@ describe("SQL writing shared building blocks", () => {
   });
 });
 
-/** One engine of each binary literal form, with the literal it writes for `BYTES` and for no bytes. */
+/**
+ * One engine of each binary literal form, a bundled engine by its id or, for `binaryUnhex`, a planted SQL package engine
+ * stating it, each with the label its title prints and the literal it writes for `BYTES` and for no bytes.
+ */
 const BYTES = new Uint8Array([0x01, 0x02, 0xde, 0xad, 0xbe, 0xef]);
 const NO_BYTES = new Uint8Array([]);
 
-const BINARY_FORMS: ReadonlyArray<readonly [DatabaseType, (bytes: Uint8Array) => string, string, string]> = [
-  ["postgres", binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
-  ["mssql", binaryZeroX, "0x0102deadbeef", "0x"],
-  ["db2", binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
-  ["oracle", binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
-  ["clickhouse", binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
-  ["mysql", binaryStandardHex, "X'0102deadbeef'", "X''"],
-  ["bigquery", binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+/** The bundled engine `dialect` as the page's catalog serves it, labelled as its title prints it. */
+const bundled = (dialect: DatabaseType): readonly [string, () => ClientEngine] => [
+  `${dialect} writes today`,
+  () => generatorEngine(dialect),
 ];
 
-/** The literal today's INSERT export writes for a one-cell binary row on `dialect`. */
-function exportedBinary(dialect: DatabaseType, bytes: Uint8Array): string | undefined {
+/** A planted SQL package engine stating `binaryLiteral` as its binary literal. */
+const stating = (binaryLiteral: string): readonly [string, () => ClientEngine] => [
+  "a package engine stating it writes",
+  () =>
+    plantedSqlEngine({
+      edit: (engine) => {
+        (engine.sqlWriting as { export: Record<string, unknown> }).export.binaryLiteral = binaryLiteral;
+      },
+    }).engine,
+];
+
+const BINARY_FORMS: ReadonlyArray<
+  readonly [readonly [string, () => ClientEngine], (bytes: Uint8Array) => string, string, string]
+> = [
+  [bundled("postgres"), binaryPgBytea, "'\\x0102deadbeef'::bytea", "'\\x'::bytea"],
+  [bundled("mssql"), binaryZeroX, "0x0102deadbeef", "0x"],
+  [bundled("db2"), binaryBinaryHex, "BX'0102deadbeef'", "BX''"],
+  [bundled("oracle"), binaryHexToRaw, "HEXTORAW('0102deadbeef')", "HEXTORAW('')"],
+  [stating("binaryUnhex"), binaryUnhex, "unhex('0102deadbeef')", "unhex('')"],
+  [bundled("mysql"), binaryStandardHex, "X'0102deadbeef'", "X''"],
+  [bundled("bigquery"), binaryTextBackslash, "'\\\\x0102deadbeef'", "'\\\\x'"],
+];
+
+/** The literal today's INSERT export writes for a one-cell binary row on `engine`. */
+function exportedBinary(engine: ClientEngine, bytes: Uint8Array): string | undefined {
   const { content } = buildResultExport("sql-insert", {
     rows: [{ b: bytes }],
     fields: ["b"],
     tabName: "t",
-    engine: generatorEngine(dialect),
+    engine,
   });
   return /VALUES \((.*)\);$/.exec(content)?.[1];
 }
 
 describe("SQL export shared building blocks", () => {
-  for (const [engine, write, full, empty] of BINARY_FORMS) {
-    test(`${write.name} writes what ${engine} writes today`, () => {
+  for (const [[label, engineOf], write, full, empty] of BINARY_FORMS) {
+    test(`${write.name} writes what ${label}`, () => {
+      const engine = engineOf();
       expect(write(BYTES)).toBe(full);
       expect(write(NO_BYTES)).toBe(empty);
       expect(write(BYTES)).toBe(exportedBinary(engine, BYTES) as string);
