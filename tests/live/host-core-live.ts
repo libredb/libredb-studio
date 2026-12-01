@@ -9,12 +9,15 @@
  * core answers becomes the route's own class. A route that found no core would answer `500 INTERNAL_ERROR` naming the
  * boot order, and a class from another bundle would answer `500` with kind `internal`.
  *
- * The script starts one server with `node server.js` from `LIBREDB_LIVE_STANDALONE_DIR`, a directory holding
- * `server.js`: a local `.next/standalone` after `DOCKER_BUILD=true bun run build`, or the CI payload tarball extracted
- * with `--strip-components=1`. The server gets an explicit environment, with only PATH and HOME taken from the caller,
- * so a developer's `.env` keys or `SEED_CONFIG_PATH` never reach it: its own free port and data directory, SQLite
- * storage, both samples off, and a JWT secret and passwords drawn at run time. It signs in as the admin and runs each
- * case on an inline SQLite connection whose file lives in a temporary directory, so no database service is needed:
+ * The script starts one server with `node server.js` from `LIBREDB_LIVE_STANDALONE_DIR`, a payload directory holding
+ * `server.js` and the bundled providers directory `providers/`: the payload `scripts/build-standalone-payload.sh`
+ * builds, extracted with `--strip-components=1` as CI does. The server gets an explicit environment, with only PATH and
+ * HOME taken from the caller, so a developer's `.env` keys or `SEED_CONFIG_PATH` never reach it: its own free port and
+ * data directory, SQLite storage, both samples off, a JWT secret and passwords drawn at run time, and
+ * `LIBREDB_BUNDLED_PROVIDERS_DIR` set to the payload's `providers/`, as every launcher sets it (docs/DISTRIBUTION.md,
+ * "Bundled providers directory"), since SQLite is served by its bundled provider package. It signs in as the admin and
+ * runs each case on an inline SQLite connection whose file lives in a temporary directory, so no database service is
+ * needed:
  *
  * - L1: `SELECT 1` answers 200 with one row, so the route ran the core the boot installed.
  * - L2: a value larger than a page's 32 MiB answers `400 QUERY_ERROR` with kind `studio-byte-budget-refusal` and
@@ -28,7 +31,7 @@
  * It is NOT in `bun run test`: the runner excludes `tests/live/` by name (`EXCLUDED` in `tests/runner/discover.ts`).
  * CI runs it in the "Host Core Live Check" job of .github/workflows/ci.yml, against the engine smoke payload.
  *
- *   LIBREDB_LIVE_STANDALONE_DIR="$PWD/.next/standalone" bun tests/live/host-core-live.ts
+ *   LIBREDB_LIVE_STANDALONE_DIR=/path/to/extracted/payload bun tests/live/host-core-live.ts
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -38,13 +41,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { SESSION_COOKIE } from "@/lib/auth-cookies";
 
-/** The directory holding the standalone server.js, from `LIBREDB_LIVE_STANDALONE_DIR`. */
+/** The payload directory holding the standalone server.js and its bundled providers, from `LIBREDB_LIVE_STANDALONE_DIR`. */
 function standaloneDir(): string {
   const dir = process.env.LIBREDB_LIVE_STANDALONE_DIR;
-  if (!dir || !existsSync(path.join(dir, "server.js"))) {
-    throw new Error("LIBREDB_LIVE_STANDALONE_DIR must name a directory holding the standalone server.js");
+  if (!dir || !existsSync(path.join(dir, "server.js")) || !existsSync(path.join(dir, "providers"))) {
+    throw new Error(
+      "LIBREDB_LIVE_STANDALONE_DIR must name a payload directory holding the standalone server.js and its bundled providers directory providers/",
+    );
   }
-  return dir;
+  return path.resolve(dir);
 }
 
 const STANDALONE_DIR = standaloneDir();
@@ -107,6 +112,7 @@ function startServer(port: number): Server {
     ADMIN_EMAIL,
     ADMIN_PASSWORD: password,
     USER_PASSWORD: randomUUID(),
+    LIBREDB_BUNDLED_PROVIDERS_DIR: path.join(STANDALONE_DIR, "providers"),
   };
   const child = spawn("node", ["server.js"], { cwd: STANDALONE_DIR, env, stdio: ["ignore", "pipe", "pipe"] });
   let output = "";

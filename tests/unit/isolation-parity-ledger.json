@@ -1276,7 +1276,7 @@
       "engine": "sqlite",
       "surface": "governance",
       "openedBy": "#2856",
-      "legacy": "The row admission in src/lib/governance/admission.ts@5fe58b6e6 admitted a governed SQLite connection, and GOVERNANCE_ALLOWED_ENGINES could name sqlite (src/lib/governance/preflight.ts@5fe58b6e6).",
+      "legacy": "The row admission in src/lib/governance/admission.ts@5fe58b6e6 skipped a governed SQLite connection as ENGINE_UNSUPPORTED, since its engine record granted opensLocalFile, and GOVERNANCE_ALLOWED_ENGINES could name sqlite (src/lib/governance/preflight.ts@5fe58b6e6).",
       "now": "Governance mode admits no provider package engine: a governed SQLite row is skipped as PROVIDER_UNKNOWN, and a deployment whose GOVERNANCE_ALLOWED_ENGINES names sqlite does not start, refused in the sentence No provider for the connection type \"sqlite\" is installed in this LibreDB Studio.",
       "why": "The owner's exclusion of 2026-11-30: governance opens to every engine after the provider plugin separation, so until then SQLite leaves governance mode, as Kafka, MQTT, Sparkplug B and libSQL did; no item of this milestone closes it, so it is recorded here and opens no gap."
     },
