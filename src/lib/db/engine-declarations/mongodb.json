@@ -12,6 +12,7 @@
       "connectionString",
       "authSource"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 27017
     },

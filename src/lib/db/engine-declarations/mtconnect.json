@@ -8,6 +8,7 @@
       "port",
       "apiPath"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 5000
     },

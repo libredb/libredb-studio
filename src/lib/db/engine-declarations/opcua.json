@@ -10,6 +10,7 @@
       "securityMode",
       "serverCertificateThumbprint"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 4840
     },

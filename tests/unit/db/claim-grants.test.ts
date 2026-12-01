@@ -25,6 +25,7 @@ import type { McpClaims, PolicyClaims } from "@libredb/provider-sdk/manifest";
 import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import {
   AGENT_READING_NAMES,
+  type ConnectionFieldRequest,
   type EngineGrants,
   grantEngineClaims,
   type LanguageDataRequest,
@@ -100,7 +101,7 @@ function request(
 }
 
 /** The seed-only fields `grantEngineClaims` reads the restrictive host path fields from: the shipped ones by default. */
-type SeedOnlyRows = Parameters<typeof grantEngineClaims>[5];
+type SeedOnlyRows = Parameters<typeof grantEngineClaims>[6];
 
 /**
  * The SQL text request of `engine` as the grant reader makes a legacy engine's: its bundled readsSqlText and exempt
@@ -168,16 +169,26 @@ function legacyGrantTable<M extends keyof EngineGrants>(member: M): Readonly<Rec
 
 /**
  * The grants of one engine `engine` requesting `requested` against the register row `row`, its legacy row by default
- * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request and
- * `languageDataOf(engine)` as its statement language data request.
+ * and none for an id with none, with `seedOnly` as its seed-only rows, `sqlTextOf(engine)` as its SQL text request,
+ * `languageDataOf(engine)` as its statement language data request and `connectionFields` as the fields it declares for
+ * itself, none by default, as every legacy engine declares.
  */
 function grantOf(
   engine: string,
   requested: ClaimRequestEntry,
   row: RegisterRow | null = shippedRow(engine),
   seedOnly: SeedOnlyRows = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
+  connectionFields: ConnectionFieldRequest = { declaredFields: [] },
 ) {
-  return grantEngineClaims(engine, requested, sqlTextOf(engine), languageDataOf(engine), row, seedOnly);
+  return grantEngineClaims(
+    engine,
+    requested,
+    sqlTextOf(engine),
+    languageDataOf(engine),
+    connectionFields,
+    row,
+    seedOnly,
+  );
 }
 
 describe("Studio's grant of each policy and MCP claim", () => {
@@ -598,6 +609,62 @@ describe("Studio's grant of each connection claim", () => {
     expect(of("postgres", { offered: true })).toBeNull();
     expect(UNGRANTED_SSH_TUNNEL_SENTENCE).toBe(
       "This engine does not run through an SSH tunnel: Studio holds no grant that its provider reaches its server only through the one address a tunnel forwards. Turn the tunnel off.",
+    );
+  });
+
+  test("a declared connection field is granted its class only where the row grants that class, and secret otherwise", () => {
+    const declaredFields: ConnectionFieldRequest["declaredFields"] = [
+      { name: "brokerMode", class: "identity" },
+      { name: "shownNote", class: "public" },
+      { name: "tenantToken", class: "secret" },
+      { name: "plannedRoute", class: "identity" },
+    ];
+    const granting = rowWith("postgres", {
+      connectionFieldClasses: [
+        { field: "brokerMode", class: "identity" },
+        { field: "shownNote", class: "identity" },
+        { field: "tenantToken", class: "public" },
+      ],
+    });
+    const seedOnly = { ...SEED_ONLY_FIELDS, [UNRECORDED]: null };
+    const classesOf = (row: RegisterRow | null, engine = "postgres") =>
+      grantOf(engine, BASE, row, seedOnly, { declaredFields }).connectionFieldClasses;
+
+    // brokerMode: requested and granted identity. shownNote: requested public, granted identity, a different class.
+    // tenantToken: requested secret, which no row loosens. plannedRoute: requested identity, which the row does not list.
+    expect(classesOf(granting)).toEqual([
+      { field: "brokerMode", class: "identity" },
+      { field: "shownNote", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+      { field: "plannedRoute", class: "secret" },
+    ]);
+    // No row, and a row listing nothing: every declared field is secret.
+    expect(classesOf(null, UNRECORDED).map((granted) => granted.class)).toEqual([
+      "secret",
+      "secret",
+      "secret",
+      "secret",
+    ]);
+    expect(classesOf(shippedRow("postgres")).map((granted) => granted.class)).toEqual([
+      "secret",
+      "secret",
+      "secret",
+      "secret",
+    ]);
+    const granted = classesOf(granting);
+    expect(Object.isFrozen(granted)).toBe(true);
+    expect(granted.every((entry) => Object.isFrozen(entry))).toBe(true);
+    // Every legacy engine declares no field of its own, so each is granted none.
+    for (const type of SHIPPED_DATABASE_TYPES) {
+      expect({ type, classes: legacyEngineGrants(type).connectionFieldClasses }).toEqual({ type, classes: [] });
+    }
+    // A class outside the declared vocabulary is refused by name, naming the claim and the engine.
+    expect(() =>
+      grantOf("postgres", BASE, shippedRow("postgres"), seedOnly, {
+        declaredFields: [{ name: "brokerMode", class: "nested" as "secret" }],
+      }),
+    ).toThrow(
+      'postgres requests connection.declaredFields [{"name":"brokerMode","class":"nested"}], which is not a value of the claim',
     );
   });
 
@@ -1039,6 +1106,7 @@ describe("Studio's grant of each SQL text claim", () => {
       BASE,
       requested,
       languageDataOf("postgres"),
+      { declaredFields: [] },
       row,
       SEED_ONLY_FIELDS,
     );
@@ -1161,6 +1229,7 @@ describe("Studio's grant of each SQL text claim", () => {
         BASE,
         sqlText({ redaction: requested, grammarSha256: reviewed }),
         languageDataOf(UNRECORDED),
+        { declaredFields: [] },
         row,
         { ...SEED_ONLY_FIELDS, [UNRECORDED]: null },
       ).redaction;
@@ -1194,6 +1263,7 @@ describe("Studio's grant of each SQL text claim", () => {
           BASE,
           sqlText(changes as Partial<SqlTextRequest>),
           languageDataOf("postgres"),
+          { declaredFields: [] },
           legacyRow("postgres"),
           SEED_ONLY_FIELDS,
         ),
@@ -1241,6 +1311,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         REQUESTED,
         { readsSqlText: false, confirmExemptForms: FORMS, redaction: NAMES, grammarSha256: GRAMMAR },
         { languageSha256: requested as string | null },
+        { declaredFields: [] },
         plantedRow({ languageSha256: reviewed }),
         SEED_ONLY,
       );
@@ -1273,6 +1344,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       request({}, {}, {}, {}, { statementLanguage: "acmeql" as never }),
       UNRECORDED_SQL_TEXT,
       { languageSha256: reviewed },
+      { declaredFields: [] },
       null,
       SEED_ONLY,
     );
@@ -1306,6 +1378,7 @@ describe("Studio's grant of an engine's statement language data", () => {
         REQUESTED,
         UNRECORDED_SQL_TEXT,
         { languageSha256: requested },
+        { declaredFields: [] },
         row,
         SEED_ONLY,
       );
@@ -1342,6 +1415,7 @@ describe("Studio's grant of an engine's statement language data", () => {
       REQUESTED,
       { ...UNRECORDED_SQL_TEXT, grammarSha256: digest() },
       { languageSha256: reviewed },
+      { declaredFields: [] },
       plantedRow({ grammarSha256: null, languageSha256: reviewed }),
       SEED_ONLY,
     );
@@ -1489,6 +1563,7 @@ describe("the claims of an admitted provider package's engine", () => {
       serverLevelAtCatalogChoice: false,
       sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
       agentCredential: null,
+      connectionFieldClasses: [],
       statementLanguage: null,
       agentReadings: [],
       ownWords: "code-only",

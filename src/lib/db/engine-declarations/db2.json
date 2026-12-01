@@ -11,6 +11,7 @@
       "database",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 50000
     },

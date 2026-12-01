@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "0068e74ffcef3b2bce4b58be867dd6f6e2465cecd110d22c7b5120a3722fece4";
+export const MANIFEST_SCHEMA_SHA256 = "4c57eb3888a9c918d826e9ac490bbf9271fb26eb8ac53f264e773afde09481e6";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -243,6 +243,14 @@ export interface GrantClaims {
   readonly grammarSha256: string | null;
   /** The SHA-256, in lower-case hex, of the canonical text of the statement language data LibreDB reviewed the engine with, in the form grammarSha256 states, or null where the row reviewed the engine as stating none. For an engine that states such data, the statement language, decidesAlone and readsSqlText false are granted only where this is the digest of the data it states. */
   readonly languageSha256: string | null;
+  /** The storage class granted to each connection field the engine declares for itself that is looser than secret, each field at most once: public, a readable value outside the identity binding, or identity, a readable value bound into every sealed value of its record. A declared field this list does not name, or names with another class than its declaration, is stored as secret. */
+  readonly connectionFieldClasses: readonly GrantConnectionFieldClass[];
+}
+
+/** One declared connection field and the class granted to it: field, the field's name in the form of the SDK manifest's declaredFieldName; class, public or identity. */
+export interface GrantConnectionFieldClass {
+  readonly field: string;
+  readonly class: "public" | "identity";
 }
 
 /** Why the row grants what it does, by grant member: LibreDB's review notes, each a sentence or more. */
@@ -275,6 +283,7 @@ export interface GrantReasons {
   readonly decidesAlone?: GrantText;
   readonly grammarSha256?: GrantText;
   readonly languageSha256?: GrantText;
+  readonly connectionFieldClasses?: GrantText;
 }
 
 export type GrantMaskingExemptColumns = {
@@ -312,8 +321,10 @@ export type EngineLocation = "external" | "embedded";
 
 /** What a connection to the engine is made of. */
 export interface Connection {
-  /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in. */
-  readonly fields: readonly FieldName[];
+  /** The fields the connection dialog draws and a save writes, in the order the VS Code extension prompts in: each a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
+  readonly fields: readonly (FieldName | DeclaredFieldName)[];
+  /** The connection fields the engine alone uses, which the contract's closed vocabulary does not name, each with every fact core reads about it; empty where the engine declares none. Each entry's name is one of fields, and every name of fields outside the closed vocabulary has exactly one entry. */
+  readonly declaredFields: readonly DeclaredConnectionField[];
   readonly defaults: ConnectionDefaults;
   readonly seedOnly: SeedOnly;
   /** The fields the engine refuses by name, each with the sentence core refuses a connection that sets it with, in the order core checks them: core refuses such a connection before any provider is built, so no provider receives one. None of them is one of the engine's fields, and each is listed once. */
@@ -631,6 +642,36 @@ export type FieldName =
   | "clientCertificatePath"
   | "clientPrivateKeyPath"
   | "agentReadRoots";
+
+/** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
+export type DeclaredFieldName = string;
+
+/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. */
+export interface DeclaredConnectionField {
+  readonly name: DeclaredFieldName;
+  readonly class: "secret" | "public" | "identity";
+}
+
+/** The members of a stored connection that are no connection field: names core reads itself, which no engine declares as a field of its own. */
+export type ConnectionRecordMember =
+  | "id"
+  | "name"
+  | "type"
+  | "createdAt"
+  | "color"
+  | "environment"
+  | "group"
+  | "ssl"
+  | "sshTunnel"
+  | "queryTimeout"
+  | "skipObjectScan"
+  | "readOnly"
+  | "managed"
+  | "seedId"
+  | "agentUser"
+  | "agentPassword"
+  | "mcp"
+  | "roles";
 
 /** The field names only a seed file or an embedder's own code sets, which no connection dialog draws. */
 export type SeedOnlyFieldName =

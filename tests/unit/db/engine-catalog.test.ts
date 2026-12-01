@@ -1379,7 +1379,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
     try {
       const { directory } = scratch;
       const mongodb = admitted("mongodb");
-      const fields: FieldName[] = [
+      const fields: string[] = [
         ...mongodb.connection.fields.filter((field) => field !== "authSource"),
         "localDataCenter",
       ];

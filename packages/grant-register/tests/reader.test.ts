@@ -293,6 +293,50 @@ describe("refusals", () => {
     }
   });
 
+  test("a row grants a connection field class at most once", () => {
+    const rowWith = (classes: unknown) => [
+      legacyRow(ENGINE_A, { grants: grants({ connectionFieldClasses: classes }) }),
+    ];
+
+    expect(
+      refusalLines(() =>
+        parseGrantRegister(
+          rowWith([
+            { field: "brokerMode", class: "identity" },
+            { field: "brokerMode", class: "public" },
+          ]),
+          SERVED,
+        ),
+      ),
+    ).toEqual([
+      "connection-field-repeated at /0/grants/connectionFieldClasses/1: the row grants this connection field a class at /0/grants/connectionFieldClasses/0 already",
+    ]);
+    // A class outside the two a row grants, a field name outside the declared form, and a member outside the entry.
+    expect(refusalLines(() => parseGrantRegister(rowWith([{ field: "brokerMode", class: "secret" }]), SERVED))).toEqual(
+      [
+        'value-not-allowed at /0/grants/connectionFieldClasses/0/class: the value is not one the schema allows here, "public", "identity"',
+      ],
+    );
+    expect(refusalLines(() => parseGrantRegister(rowWith([{ field: "Broker", class: "public" }]), SERVED))).toEqual([
+      "pattern-mismatch at /0/grants/connectionFieldClasses/0/field: the value does not have the form the schema defines here",
+    ]);
+    expect(
+      refusalLines(() => parseGrantRegister(rowWith([{ field: "brokerMode", class: "public", why: "a" }]), SERVED)),
+    ).toEqual(['unknown-key at /0/grants/connectionFieldClasses/0: the key "why" is not one the schema defines here']);
+    // Vacuity: two fields, each granted once, are read in their order.
+    const register = parseGrantRegister(
+      rowWith([
+        { field: "brokerMode", class: "identity" },
+        { field: "shownNote", class: "public" },
+      ]),
+      SERVED,
+    );
+    expect(register.rowFor({ legacy: LEGACY_KEY, engine: ENGINE_A })?.grants.connectionFieldClasses).toEqual([
+      { field: "brokerMode", class: "identity" },
+      { field: "shownNote", class: "public" },
+    ]);
+  });
+
   test("a register that is not a list is refused at the top level", () => {
     expect(refusalLines(() => parseGrantRegister({ rows: [] }, SERVED))).toEqual([
       "wrong-type at the top level: the value is not of the type the schema defines here, array",

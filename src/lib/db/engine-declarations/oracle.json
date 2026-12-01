@@ -11,6 +11,7 @@
       "database",
       "serviceName"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 1521
     },

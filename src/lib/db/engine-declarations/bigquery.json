@@ -9,6 +9,7 @@
       "password",
       "location"
     ],
+    "declaredFields": [],
     "defaults": {},
     "seedOnly": null,
     "refused": [],

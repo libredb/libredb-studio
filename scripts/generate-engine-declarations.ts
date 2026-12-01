@@ -5,11 +5,11 @@
  * (docs/providers/CONTRACT.md, clause M-15).
  *
  * A declaration's authored members, `AUTHORED_MEMBERS` (`id`, `displayName`, `location`, and of `connection` its
- * `fields`, `defaults`, `seedOnly`, `refused`, of its `connectionString` the `accepted`, `dialogOffersUri`, `scheme`,
- * `urlTls`, `paste` and `seedCheck`, and its `tls`, `readsTrustMaterial`, `dialog`, `hostUriSchemes`,
- * `credentialWarnings`, `fieldRules`, `hostHint`, `hostIdentity`, `import` and `connectBudgetMs`, and its claims
- * `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevelWithoutDatabase` and `agentCredential`, of `facets` its
- * `monitoring`, `maintenance`, `maintenanceSpecs` and `agentReadings`, of `agent` its `statementLanguage` and
+ * `fields`, `declaredFields`, `defaults`, `seedOnly`, `refused`, of its `connectionString` the `accepted`,
+ * `dialogOffersUri`, `scheme`, `urlTls`, `paste` and `seedCheck`, and its `tls`, `readsTrustMaterial`, `dialog`,
+ * `hostUriSchemes`, `credentialWarnings`, `fieldRules`, `hostHint`, `hostIdentity`, `import` and `connectBudgetMs`, and
+ * its claims `sshTunnel`, `hostPathFields`, `opensLocalFile`, `serverLevelWithoutDatabase` and `agentCredential`, of
+ * `facets` its `monitoring`, `maintenance`, `maintenanceSpecs` and `agentReadings`, of `agent` its `statementLanguage` and
  * `overlay`, the whole `statementLanguageData`, of `editor` its `commitKeyword`, `consentDeadline`,
  * `fenceAliases`, `dialect` and `language`, of `sqlText` its `readsSqlText`, `grammar`, `redaction`, `updateTarget`
  * and `completion`, and the whole `sqlWriting`, `migrationDdl`, `sqlGenerators`, `policy`, `mcp` and `safeguards`), are
@@ -521,6 +521,7 @@ export function buildEngineDeclaration(
     location: authored.location,
     connection: {
       fields: authored.connection.fields,
+      declaredFields: authored.connection.declaredFields,
       defaults: authored.connection.defaults,
       seedOnly: authored.connection.seedOnly,
       refused: authored.connection.refused,

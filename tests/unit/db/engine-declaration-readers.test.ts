@@ -172,7 +172,7 @@ const CLAIM_READERS: Readonly<Record<string, readonly string[]>> = {
   "src/lib/db/claim-grants.ts": CLAIM_REQUEST_MEMBERS,
   "src/lib/db/engine-catalog/claims.generated.ts": CLAIM_REQUEST_MEMBERS,
   "src/lib/db/engine-catalog/projection.ts": CLAIM_REQUEST_MEMBERS,
-  "src/lib/db/server-catalog-compose.ts": [...CLAIM_REQUEST_MEMBERS, "sqlText.redaction"],
+  "src/lib/db/server-catalog-compose.ts": [...CLAIM_REQUEST_MEMBERS, "sqlText.redaction", "connection.declaredFields"],
 };
 
 /** The paths `CLAIM_READERS` lists, in its order, written out so a reader added to it is a reviewed change here too. */
@@ -761,11 +761,13 @@ function authoredClaims(authored: readonly string[], claims: readonly string[]):
 }
 
 /**
- * The problems `authoredClaims` names, in `AUTHORED_MEMBERS` order, for the authored connection and agent mode claims,
- * the authored SQL text redaction and the authored `policy` and `mcp` segments holding the claims `requested`.
+ * The problems `authoredClaims` names, in `AUTHORED_MEMBERS` order, for the authored declared connection fields, the
+ * authored connection and agent mode claims, the authored SQL text redaction and the authored `policy` and `mcp`
+ * segments holding the claims `requested`.
  */
 function authoredRequests(requested: readonly string[]): string[] {
-  return [...CONNECTION_CLAIMS, ...AGENT_MODE_CLAIMS, "sqlText.redaction", "policy", "mcp"].flatMap((member) =>
+  const members = ["connection.declaredFields", ...CONNECTION_CLAIMS, ...AGENT_MODE_CLAIMS, "sqlText.redaction"];
+  return [...members, "policy", "mcp"].flatMap((member) =>
     requested
       .filter((claim) => claim === member || claim.startsWith(`${member}.`))
       .map((claim) => `${member} is authored, and it holds the claim ${claim}, ${AUTHORED_CLAIM_RULE}`),
@@ -920,13 +922,16 @@ describe("engine declaration readers", () => {
     expect(claimReaders(widened, claims)).toEqual([
       `src/lib/db/engine-catalog/projection.ts reads sqlText.redaction, which holds the claim sqlText.redaction, ${CLAIM_READ_RULE}`,
     ]);
-    // The authored claims are exactly the policy, MCP, connection and agent mode claims and the SQL text's redaction,
-    // which no projection reads: the server catalog's composition hands an admitted declaration's to the grant reader,
-    // and a legacy engine's request is its register row's. Any other claim authored still fails.
-    expect(authoredClaims(AUTHORED_MEMBERS, claims)).toEqual(authoredRequests([...requested, "sqlText.redaction"]));
+    // The authored claims are exactly the policy, MCP, connection and agent mode claims, the SQL text's redaction and
+    // the classes of the declared connection fields, which no projection reads: the server catalog's composition hands
+    // an admitted declaration's to the grant reader, and a legacy engine's request is its register row's, or none for
+    // the declared fields, which the catalog generator refuses in a bundled declaration. Any other claim authored still
+    // fails.
+    const unprojected = ["sqlText.redaction", "connection.declaredFields"];
+    expect(authoredClaims(AUTHORED_MEMBERS, claims)).toEqual(authoredRequests([...requested, ...unprojected]));
     // Vacuity: a whole segment authored holds every claim inside it.
     expect(authoredClaims([...AUTHORED_MEMBERS, "agent"], claims)).toEqual([
-      ...authoredRequests([...requested, "sqlText.redaction"]),
+      ...authoredRequests([...requested, ...unprojected]),
       `agent is authored, and it holds the claim agent.statementLanguage, ${AUTHORED_CLAIM_RULE}`,
       `agent is authored, and it holds the claim agent.overlay.dialect.catalogRead.commandShaped, ${AUTHORED_CLAIM_RULE}`,
     ]);

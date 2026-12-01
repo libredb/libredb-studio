@@ -882,9 +882,9 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
  * seed schema takes these members and the listed connection carries them (`projectPackageSeedConnection` in
  * ./connection-filter), so a member the schema admits never vanishes before the open reads it.
  */
-export function packageSeedFields(engine: EngineRecord): readonly FieldName[] {
+export function packageSeedFields(engine: EngineRecord): readonly string[] {
   return [
-    ...new Set<FieldName>([
+    ...new Set<string>([
       ...engine.connection.fields,
       ...(engine.connection.seedOnly?.fields ?? []),
       ...(engine.connection.connectionStringAccepted && engine.grants.opensLocalFile

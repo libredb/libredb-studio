@@ -1302,6 +1302,12 @@ const FIELD_NAME_PATH = "engines[].connection.fields[]";
 /** The prefix of a field name member's name; the name follows it. */
 const FIELD_NAME_MEMBER = "engines[].connection.fields=";
 
+/**
+ * The reference of the branch at `FIELD_NAME_PATH` that holds a field an engine declares for itself, a free name of a
+ * pattern: such a name is the engine's own, no member of the contract, so the walk counts none there.
+ */
+const DECLARED_FIELD_NAME_REFERENCE = "#/$defs/declaredFieldName";
+
 /** Refuses the contract member walk by name. */
 function refuseWalk(problem: string): never {
   throw new Error(`${LANGUAGE_SCHEMA_FILE}: the contract member walk ${problem}`);
@@ -1315,13 +1321,16 @@ interface ContractMembers {
 
 /**
  * The contract members of the manifest schema, walked from the root through `$ref`, `properties`, `items`, `oneOf`
- * and a schema-valued `additionalProperties`: every property some node leaves out of its `required` is an optional
- * member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold the field names, every name of each.
+ * and a schema-valued `additionalProperties`, and at `FIELD_NAME_PATH` through `anyOf` too: every property some node
+ * leaves out of its `required` is an optional member, and the string enums the walk reaches at `FIELD_NAME_PATH` hold
+ * the field names, every name of each. The one branch there that references `DECLARED_FIELD_NAME_REFERENCE` holds the
+ * names an engine declares for itself, which are no contract member, so the walk counts none of them.
  * Refused by name, so a schema the walk cannot read never counts as fewer members: a recursive definition, a reference
- * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS`, a walk that never reaches
- * `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves either updates the walk in the same pull
- * request), and a node at `FIELD_NAME_PATH` that holds no string enum and no `$ref` or `oneOf` the walk follows to
- * nodes that do, so a `oneOf` branch with a free string name is refused even beside a branch holding an enum.
+ * not of the form `#/$defs/<name>` or naming no member, a keyword of `UNREAD_KEYWORDS` (`anyOf` but at
+ * `FIELD_NAME_PATH`), a walk that never reaches `ENGINE_MEMBER_ROOT` or `FIELD_NAME_PATH` (a schema change that moves
+ * either updates the walk in the same pull request), and a node at `FIELD_NAME_PATH` that holds no string enum and no
+ * `$ref`, `oneOf` or `anyOf` the walk follows to nodes that do, so a branch with a free string name is refused even
+ * beside a branch holding an enum, but for the declared name branch.
  */
 function contractMembers(schema: Record<string, unknown>): ContractMembers {
   const definitions = isObject(schema.$defs) ? schema.$defs : {};
@@ -1332,13 +1341,17 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
     if (!isObject(node)) return;
     const name = memberName(steps);
     const at = name === "" ? "the root" : name;
+    const atFieldNames = name === FIELD_NAME_PATH;
     for (const keyword of UNREAD_KEYWORDS) {
+      if (keyword === "anyOf" && atFieldNames) continue;
       if (Object.hasOwn(node, keyword)) refuseWalk(`does not read the keyword ${keyword}, at ${at}`);
     }
     reached.add(name);
-    if (name === FIELD_NAME_PATH) {
+    if (atFieldNames && node.$ref === DECLARED_FIELD_NAME_REFERENCE) return;
+    if (atFieldNames) {
       const values = node.enum;
-      const follows = Object.hasOwn(node, "$ref") || (Array.isArray(node.oneOf) && node.oneOf.length > 0);
+      const branches = (keyword: "oneOf" | "anyOf") => Array.isArray(node[keyword]) && node[keyword].length > 0;
+      const follows = Object.hasOwn(node, "$ref") || branches("oneOf") || branches("anyOf");
       if (Array.isArray(values) && values.length > 0 && values.every((value) => typeof value === "string")) {
         for (const value of values) fieldNames.add(value);
       } else if (Object.hasOwn(node, "enum") || !follows) {
@@ -1362,6 +1375,7 @@ function contractMembers(schema: Record<string, unknown>): ContractMembers {
       walk(definitions[definition], steps, new Set([...onPath, definition]));
     }
     if (Array.isArray(node.oneOf)) for (const branch of node.oneOf) walk(branch, steps, onPath);
+    if (atFieldNames && Array.isArray(node.anyOf)) for (const branch of node.anyOf) walk(branch, steps, onPath);
     if (isObject(node.items)) walk(node.items, [...steps, "[]"], onPath);
     if (isObject(node.additionalProperties)) walk(node.additionalProperties, [...steps, "{}"], onPath);
     if (isObject(node.properties)) {

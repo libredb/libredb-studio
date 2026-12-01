@@ -174,6 +174,7 @@
  */
 import type {
   CredentialWarning,
+  EngineDeclaration,
   FieldName,
   ObjectModel,
   Presentation,
@@ -232,7 +233,8 @@ export type EngineConnection = Omit<DatabaseConnection, "type"> & { readonly typ
 
 /** The engine's own row of each data-only connection table. */
 export interface EngineConnectionTables {
-  readonly fields: readonly FieldName[];
+  /** The fields the engine takes, each of the contract's closed vocabulary or one the engine declares for itself. */
+  readonly fields: EngineDeclaration["connection"]["fields"];
   readonly seedOnly: SeedOnlyTemplate | null;
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];

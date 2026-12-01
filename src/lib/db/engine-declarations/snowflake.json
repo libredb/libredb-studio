@@ -15,6 +15,7 @@
       "schema",
       "role"
     ],
+    "declaredFields": [],
     "defaults": {
       "host": ""
     },

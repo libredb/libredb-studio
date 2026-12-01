@@ -261,6 +261,7 @@ export const AUTHORED_MEMBERS = [
   "displayName",
   "location",
   "connection.fields",
+  "connection.declaredFields",
   "connection.defaults",
   "connection.seedOnly",
   "connection.refused",
@@ -372,6 +373,21 @@ function holds(value: unknown, member: string): value is Record<string, unknown>
 }
 
 /**
+ * The fields the declaration file `file` declares for its engine alone, `connection.declaredFields`, which a bundled
+ * declaration states empty: the catalog projects no declared field of a legacy engine (its storage class, its grant and
+ * its dialog facts), so a legacy declaration that declares one is refused by name rather than served without them. A
+ * package engine's declared fields are read from its admitted manifest (src/lib/db/server-catalog-compose.ts).
+ *
+ * @throws {Error} Naming the file, for a list that is not empty.
+ */
+function legacyDeclaredFields(file: string, declared: Connection["declaredFields"]): Connection["declaredFields"] {
+  if (Array.isArray(declared) && declared.length === 0) return declared;
+  throw new Error(
+    `${file} declares connection fields of its own in connection.declaredFields, which the engine catalog does not project for a bundled engine: state the list empty`,
+  );
+}
+
+/**
  * The authored members of `value`, the parsed text of the declaration file `file`, each read at its dotted path and
  * given as the file states it; the SDK's validator, which admits the whole file once the declaration generator has
  * written it, holds each to its type.
@@ -399,6 +415,7 @@ export function authoredMembersOf(value: unknown, file: string): AuthoredMembers
     location: read("location") as EngineDeclaration["location"],
     connection: {
       fields: read("connection.fields") as Connection["fields"],
+      declaredFields: legacyDeclaredFields(file, read("connection.declaredFields") as Connection["declaredFields"]),
       defaults: read("connection.defaults") as Connection["defaults"],
       seedOnly: read("connection.seedOnly") as Connection["seedOnly"],
       refused: read("connection.refused") as Connection["refused"],

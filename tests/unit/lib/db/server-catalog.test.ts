@@ -70,6 +70,7 @@ import {
   catalogConflicts,
   composeServerCatalog,
   declaredSqlTextRequest,
+  loosenedClaims,
   moduleMcpToolConflicts,
   type RefusedForCatalog,
 } from "@/lib/db/server-catalog-compose";
@@ -111,6 +112,7 @@ import {
   withFieldRules,
   withLegacyProviderOffers,
   withLoosestClaims,
+  withDeclaredFields,
   withDeclaredRelative,
   withHostPaging,
   withReadQueryForms,
@@ -2167,6 +2169,7 @@ describe("a package engine's register row", () => {
     serverLevelAtCatalogChoice: false,
     sshTunnel: UNGRANTED_SSH_TUNNEL_SENTENCE,
     agentCredential: null,
+    connectionFieldClasses: [],
     statementLanguage: null,
     agentReadings: [],
     ownWords: "code-only",
@@ -2217,6 +2220,7 @@ describe("a package engine's register row", () => {
     decidesAlone: false,
     grammarSha256: null,
     languageSha256: null,
+    connectionFieldClasses: [],
   } as const satisfies RegisterGrants;
 
   test("a package record's grants are its register row for its name, version, digest and engine, and the restrictive value of every claim where no row exists", () => {
@@ -2245,6 +2249,7 @@ describe("a package engine's register row", () => {
       serverLevelAtCatalogChoice: true,
       sshTunnel: null,
       agentCredential: { form: "pair", supersededBy: [] },
+      connectionFieldClasses: [],
       statementLanguage: "sql",
       // The request's readings the row holds, in the row's order.
       agentReadings: ["health", "sessions"],
@@ -2288,6 +2293,43 @@ describe("a package engine's register row", () => {
       NO_ROW_GRANTS,
     );
     expect(grantsOf([loose], STUDIO_GRANT_REGISTER, "acmerow")).toEqual(NO_ROW_GRANTS);
+  });
+
+  test("a package engine's record carries the classes its manifest grants", () => {
+    const declared = admittedFor(
+      "acme-fields",
+      admittedManifest(
+        "acmefields",
+        withDeclaredFields([
+          { name: "plannedRoute", class: "identity" },
+          { name: "shownNote", class: "public" },
+          { name: "ungrantedRoute", class: "identity" },
+          { name: "tenantToken", class: "secret" },
+        ]),
+      ),
+    );
+    const row = packageRow(declared, "acmefields", {
+      connectionFieldClasses: [
+        { field: "plannedRoute", class: "identity" },
+        { field: "shownNote", class: "public" },
+      ],
+    });
+
+    expect(grantsOf([declared], registerOf(row), "acmefields").connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+      { field: "ungrantedRoute", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+    ]);
+    // With no row, every declared field is stored as secret.
+    expect(grantsOf([declared], STUDIO_GRANT_REGISTER, "acmefields").connectionFieldClasses).toEqual([
+      { field: "plannedRoute", class: "secret" },
+      { field: "shownNote", class: "secret" },
+      { field: "ungrantedRoute", class: "secret" },
+      { field: "tenantToken", class: "secret" },
+    ]);
+    // The row loosens a claim, so boot names it when an operator's lock grants it.
+    expect(loosenedClaims(declared, "acmefields", registerOf(row))).toContain("connectionFieldClasses");
   });
 
   test("a package record's SQL text grants are its register row's for the grammar the row reviewed, and restrictive without a row or for another grammar", () => {

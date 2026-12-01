@@ -10,6 +10,7 @@
       "database",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 8181
     },
