@@ -759,6 +759,13 @@
           ]
         },
         "color": "hue-cyan"
+      },
+      "sample": {
+        "name": "Sample (Employees)",
+        "fileName": "sample-employees.db",
+        "asset": "sample/employee.db",
+        "sha256": "e640f759c20119081cbe7493f4bb2f812f965970aacc636fdfd4e8f8b5142acb",
+        "bytes": 815104
       }
     }
   ],

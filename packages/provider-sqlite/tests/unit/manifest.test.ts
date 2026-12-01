@@ -47,8 +47,9 @@ describe("the manifest", () => {
   test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
     // Each difference is a member a capability item made data, or the move's own: Studio's shared migration forms and
     // SQLite's four declines in place of its own functions (LP-10), host paging (LP-05), the read query forms of
-    // run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), and the object model, the grants
-    // and the presentation the legacy provider stated in code and in the register. The grounding capture is the
+    // run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), the object model, the grants
+    // and the presentation the legacy provider stated in code and in the register, and the built-in sample Studio's
+    // sample table stated (SP-04). The grounding capture is the
     // declaration's, its builder served in the record's function table (./overlay.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/editor/schemaRefresh (added)",
@@ -66,6 +67,7 @@ describe("the manifest", () => {
       "/migrationDdl/modifyColumn",
       "/objects (added)",
       "/presentation (added)",
+      "/sample (added)",
       "/sqlText/paging (added)",
       "/sqlText/readQueryForms (added)",
       "/sqlWriting/forms (added)",
@@ -169,6 +171,19 @@ describe("the manifest", () => {
       .map(([panel]) => panel);
     expect(panels).toEqual(["overview", "tables", "indexes", "storage"]);
     expect(engine?.facets.maintenance).toEqual(["vacuum", "analyze", "reindex", "check"]);
+  });
+
+  test("the sample is the one Studio's sample table stated: its name, its copy's file name, and the package's own asset with the pinned digest and size", () => {
+    // SQLite's row of SAMPLES in src/lib/seed/samples.ts at 7852e6c63; the seed id, the two variables and the roles
+    // follow from the engine id and the grants, so the member states none of them. ./sample-asset.test.ts holds the
+    // asset's bytes to the digest and size.
+    expect(engine?.sample).toEqual({
+      name: "Sample (Employees)",
+      fileName: "sample-employees.db",
+      asset: "sample/employee.db",
+      sha256: "e640f759c20119081cbe7493f4bb2f812f965970aacc636fdfd4e8f8b5142acb",
+      bytes: 815104,
+    });
   });
 
   test("the declared environment is the two worker variables and exactly the names the child is handed", () => {

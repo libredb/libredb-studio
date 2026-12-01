@@ -13,6 +13,7 @@ import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildPackage, refuseDependencies, USAGE } from "../../build-steps.mjs";
+import manifest from "../../libredb-provider.json" with { type: "json" };
 
 const PACKAGE = path.resolve(import.meta.dir, "../..");
 const BUILTINS = new Set(builtinModules);
@@ -48,7 +49,12 @@ describe("the build", () => {
   test(
     "the build writes one ES module with no createRequire, no file read by URL and no import but Node's built-ins",
     () => {
-      expect(filesUnder(path.join(scratch, "out"))).toEqual(["THIRD_PARTY_NOTICES.txt", "dist/index.mjs"]);
+      expect(filesUnder(path.join(scratch, "out"))).toEqual([
+        "THIRD_PARTY_NOTICES.txt",
+        "dist/index.mjs",
+        "sample/ATTRIBUTION.md",
+        "sample/employee.db",
+      ]);
       expect(bundle).not.toContain("createRequire");
       expect(bundle).not.toContain("import.meta.url");
       expect(bundle).not.toContain("typeof require");
@@ -58,6 +64,18 @@ describe("the build", () => {
       const imported = [...bundle.matchAll(/^import\s[^;]*?from\s*"([^"]+)";?$/gm)].map((match) => match[1] as string);
       expect(imported.length).toBeGreaterThan(0);
       expect(imported.filter((name) => !BUILTINS.has(name.replace(/^node:/, "")))).toEqual([]);
+    },
+    BUILD_BOUND_MS,
+  );
+
+  test(
+    "the build writes the sample's asset the manifest names, and its attribution beside it, byte for byte the package's",
+    () => {
+      const asset = manifest.engines[0]?.sample?.asset;
+      if (asset === undefined) throw new Error("The manifest states no sample.");
+      for (const file of [asset, `${path.posix.dirname(asset)}/ATTRIBUTION.md`]) {
+        expect(readFileSync(path.join(scratch, "out", file)).equals(readFileSync(path.join(PACKAGE, file)))).toBe(true);
+      }
     },
     BUILD_BOUND_MS,
   );

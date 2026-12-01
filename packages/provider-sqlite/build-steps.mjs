@@ -1,9 +1,11 @@
 /**
  * The package's build, which build.mjs runs and its test imports: src/index.ts and everything it reaches, the SDK
  * included, bundled by esbuild's JS API into one ES module at the manifest's `runtime.entry` under the output
- * directory, and beside it, at the directory's root, THIRD_PARTY_NOTICES.txt (notices.mjs says how), and nothing else
- * written there. esbuild's default for legal comments is kept, so a licence banner an input carries stays in the
- * bundle too.
+ * directory; beside it, at the directory's root, THIRD_PARTY_NOTICES.txt (notices.mjs says how); and the built-in
+ * sample, the file the manifest's `sample` member names as its `asset`, copied from the package at that same relative
+ * path with the ATTRIBUTION.md beside it, since Studio copies the sample from the artifact and its licence asks that
+ * the attribution travel with it. Nothing else is written there. esbuild's default for legal comments is kept, so a
+ * licence banner an input carries stays in the bundle too.
  *
  * The package has no run-time dependency: the driver is Node's own `node:sqlite`, and the child process that runs a
  * file's statements is started from `node:child_process` with its program inline. So the bundle includes no package from
@@ -15,7 +17,7 @@
  * as the SDK's own build compiles (packages/provider-sdk/tsconfig.build.json) and as a repository of the package's
  * own would, so the bundle's bytes do not depend on the repository that holds the package.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -87,5 +89,19 @@ export async function buildPackage({ outdir, metafile }) {
     path.join(outdir, "THIRD_PARTY_NOTICES.txt"),
     renderNotices(result.metafile, here, { name: owner.name, license: owner.license }),
   );
+  copySample(manifest.engines[0].sample.asset, outdir);
   if (metafile !== undefined) writeFileSync(metafile, JSON.stringify(result.metafile));
+}
+
+/**
+ * Copies the sample's `asset`, a package-relative POSIX path, and the ATTRIBUTION.md beside it from the package into
+ * `outdir` at the same relative paths. A file that is missing fails the build with the filesystem's own error, naming
+ * it.
+ */
+function copySample(asset, outdir) {
+  for (const file of [asset, path.posix.join(path.posix.dirname(asset), "ATTRIBUTION.md")]) {
+    const target = path.join(outdir, ...file.split("/"));
+    mkdirSync(path.dirname(target), { recursive: true });
+    copyFileSync(path.join(here, ...file.split("/")), target);
+  }
 }
