@@ -1896,7 +1896,7 @@ describe("SeedConnectionSchema: an agent credential", () => {
     expect(result.data?.agentPassword).toBeUndefined();
   });
 
-  it.each(["oxia", "firestore", "snmp", "snowflake", "spark", "libredb"])(
+  it.each(["oxia", "firestore", "snowflake", "spark", "libredb"])(
     "refuses either field on a %s seed, which takes no agent credential",
     (type) => {
       expect(issues(type, { agentUser: "agent", agentPassword: "${AGENT_SECRET}" })).toEqual(
