@@ -45,6 +45,8 @@ import {
   type ReadOnlyStatementMode,
   type LegacyProviderBuild,
 } from "../../../types";
+import type { SSLConfig, SSLMode, WithTunnelFarEnd } from "@/lib/types";
+import { tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { applySourceBound } from "@libredb/provider-sdk/calls";
 import {
   assertContainerPathShape,
@@ -126,6 +128,17 @@ const ORACLE_IMPLICIT_COMMIT_STATEMENTS: readonly string[] = [
 
 /** `ALTER SESSION` and `ALTER SYSTEM` are session and system control, not DDL, and commit nothing. */
 const ORACLE_IMPLICIT_COMMIT_EXCEPTIONS: readonly string[] = ["ALTER SESSION", "ALTER SYSTEM"];
+
+/** The TLS modes that set `sslServerDNMatch`, so the driver checks the server's name as well as the chain. */
+const CHECKS_SERVER_NAME: ReadonlySet<SSLMode> = new Set<SSLMode>(["verify-system", "verify-full"]);
+
+/**
+ * The mode a TLS panel asks for. A seed file may write a panel with no mode (the seed schema makes it optional), and
+ * that panel reads as verify-full, as `nodeTlsMaterial` and the gRPC panel reader read it.
+ */
+function panelMode(ssl: Partial<Pick<SSLConfig, "mode">>): SSLMode {
+  return ssl.mode ?? "verify-full";
+}
 
 const CACHE_HIT_RATIO_SQL = `SELECT ROUND(
             (1 - (SUM(DECODE(NAME, 'physical reads', VALUE, 0)) /
@@ -1940,9 +1953,35 @@ export class OracleProvider extends SQLBaseProvider {
       // `verify-system` asks for the same server-name match as `verify-full`; what it does
       // NOT ask for is a wallet, so with no PEM pasted `tls.connect` falls back to Node's
       // bundled roots for the chain - which is exactly what the mode means (D26).
-      sslServerDNMatch: ssl.mode === "verify-full" || ssl.mode === "verify-system",
+      sslServerDNMatch: CHECKS_SERVER_NAME.has(panelMode(ssl)),
       ...(wallet ? { walletContent: wallet } : {}),
     };
+  }
+
+  /**
+   * Through an SSH tunnel, a mode that checks the server's name is refused before any socket opens. The Thin driver
+   * checks the name against the address it dials (`dnMatch` in `oracledb/lib/thin/sqlnet/ntTcp.js`) and offers no
+   * option that names another host, so through a tunnel it would check the tunnel's local forward rather than the
+   * server the tunnel forwards to. verify-ca and require check no name, so they dial the tunnel as before, and a
+   * direct connection checks the host it dials, which is the right name. The driver's version is written into the
+   * sentence, and a test fails when the installed one differs, so an upgrade revisits this refusal.
+   */
+  private assertServerNameCheckable(): void {
+    const ssl = this.config.ssl;
+    if (!ssl) return;
+    const mode = panelMode(ssl);
+    if (!CHECKS_SERVER_NAME.has(mode)) return;
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    if (!identity.throughTunnel) return;
+    throw new DatabaseConfigError(
+      `TLS mode "${mode}" checks the server's name, and through an SSH tunnel node-oracledb 26.0.0 can only check ` +
+        `the tunnel's local address rather than ${identity.name}. Use verify-ca with the server's CA certificate ` +
+        "through a tunnel, or connect without the tunnel.",
+      "oracle",
+    );
   }
 
   /** What a session signs in with, pooled or standalone: the user, the password, the connect string and TLS. */
@@ -1959,6 +1998,7 @@ export class OracleProvider extends SQLBaseProvider {
     if (this.pool) {
       return;
     }
+    this.assertServerNameCheckable();
 
     try {
       // No pool `error` listener here, unlike the PostgreSQL and SQL Server providers
