@@ -248,3 +248,49 @@ describe("MySQL TLS identity, through an SSH tunnel", () => {
     expect(tunnelledLocal.tlsRequests() - before).toBe(1);
   });
 });
+
+/**
+ * mysql2 reads no TLS mode from a connection string: `ssl-mode`, `sslmode` and `useSSL` become options it ignores, so a
+ * string that asks for TLS through one of them would connect in plaintext. Such a string is refused by name before any
+ * socket opens; a string that asks for no TLS, or for PREFERRED, connects as before, without TLS.
+ */
+describe("MySQL TLS a connection string asks for", () => {
+  const STRING_TLS_REFUSAL = (parameter: string): string =>
+    `The connection string asks for TLS with ${parameter}, which the MySQL driver does not read, so the connection ` +
+    "would not be encrypted. Remove it from the connection string and choose the TLS mode under SSL / TLS instead.";
+
+  const stringRecord = (query: string): DatabaseConnection =>
+    mysqlRecord({ connectionString: `mysql://reader@127.0.0.1:${tunnelledLocal.port}/app${query}` });
+
+  for (const parameter of [
+    "ssl-mode=REQUIRED",
+    "ssl-mode=VERIFY_CA",
+    "ssl-mode=VERIFY_IDENTITY",
+    "sslmode=required",
+    "sslmode=verify_ca",
+    "sslmode=Verify_Identity",
+    "useSSL=true",
+    "usessl=TRUE",
+    // mysql2 reads `ssl` by that exact name only, so `SSL=true` is an option it ignores as well.
+    "SSL=true",
+  ]) {
+    test(`mysql: a connection string with ${parameter} is refused by name before any socket opens`, async () => {
+      const before = tunnelledLocal.accepted();
+      const error = await failedOpen(stringRecord(`?${parameter}`));
+      expect(error).toBeInstanceOf(DatabaseConfigError);
+      expect(error.message).toBe(STRING_TLS_REFUSAL(parameter));
+      expect(tunnelledLocal.accepted()).toBe(before);
+    });
+  }
+
+  for (const query of ["?ssl-mode=DISABLED", "?sslmode=PREFERRED", "?useSSL=false", ""]) {
+    test(`mysql: a connection string with ${query === "" ? "no TLS parameter" : query.slice(1)} connects as before, without TLS`, async () => {
+      const accepted = tunnelledLocal.accepted();
+      const tlsRequests = tunnelledLocal.tlsRequests();
+      const error = await failedOpen(stringRecord(query));
+      expect(error).not.toBeInstanceOf(DatabaseConfigError);
+      expect(tunnelledLocal.accepted() - accepted).toBe(1);
+      expect(tunnelledLocal.tlsRequests() - tlsRequests).toBe(0);
+    });
+  }
+});

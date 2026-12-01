@@ -76,6 +76,7 @@ import {
 } from "../../errors";
 import { mapDatabaseError } from "../../map-database-error";
 import { MYSQL_ACCOUNT_LIMIT_ERRNOS } from "./mysql-driver-errors";
+import { mysqlStringTLSTheDriverIgnores } from "./mysql-connection-string";
 import type { ProviderExecutionContext, ReadOnlyStatementBudget, ReadOnlyStatementMode } from "../../types";
 import {
   assertReadOnlyBudget,
@@ -128,6 +129,11 @@ function panelMode(ssl: Partial<Pick<SSLConfig, "mode">>): SSLMode {
 const CONNECTION_STRING_BESIDE_TUNNEL =
   "This connection names its server twice: in Host and Port, which the SSH tunnel forwards to, and in its " +
   "connection string, which would be dialled past the tunnel. Remove the connection string, or turn the tunnel off.";
+
+/** Why a connection string that asks for TLS through `parameter`, a parameter mysql2 does not read, is refused. */
+const connectionStringTLSIgnored = (parameter: string): string =>
+  `The connection string asks for TLS with ${parameter}, which the MySQL driver does not read, so the connection ` +
+  "would not be encrypted. Remove it from the connection string and choose the TLS mode under SSL / TLS instead.";
 
 /**
  * MySQL's identity for the shared container-path renderer.
@@ -3251,6 +3257,12 @@ export class MySQLProvider extends SQLBaseProvider {
     // tunnel: refused here, before any socket opens. Core sets the far end only when it opened the tunnel.
     if (this.config.connectionString && (this.config as typeof this.config & WithTunnelFarEnd)[TUNNEL_FAR_END]) {
       throw new DatabaseConfigError(CONNECTION_STRING_BESIDE_TUNNEL, "mysql");
+    }
+    // mysql2 reads no TLS mode from a connection string, so a string that asks for TLS through one would connect in
+    // plaintext: refused here, before any socket opens.
+    const ignoredTLS = this.config.connectionString && mysqlStringTLSTheDriverIgnores(this.config.connectionString);
+    if (ignoredTLS) {
+      throw new DatabaseConfigError(connectionStringTLSIgnored(ignoredTLS), "mysql");
     }
     // A name mysql2 cannot check is refused here, before any socket opens.
     this.checkedServerName();
