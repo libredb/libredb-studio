@@ -34,7 +34,6 @@ import { getDBConfig } from "@/lib/db-ui-config";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import type { DatabaseProvider } from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
-import { censusConnection } from "../../helpers/census-connection";
 import { craftedCatalog, withCatalog } from "../../helpers/package-catalog";
 import { servedResolveOver } from "../../helpers/served-resolve";
 import {
@@ -1912,7 +1911,7 @@ describe("POST /api/agent/runs on a server-level connection (#1530)", () => {
     expect(mockStart).not.toHaveBeenCalled();
   });
 
-  /** The postgres or clickhouse provider's own `getCapabilities`, spied to declare catalog sessions on every connection. */
+  /** The postgres provider's own `getCapabilities`, spied to declare catalog sessions on every connection. */
   async function declaringCatalogSessions(connection: DatabaseConnection): Promise<{ mockRestore(): void }> {
     const prototype = Object.getPrototypeOf(await createDatabaseProvider(connection)) as DatabaseProvider;
     const original = prototype.getCapabilities;
@@ -1941,20 +1940,18 @@ describe("POST /api/agent/runs on a server-level connection (#1530)", () => {
   });
 
   test("a provider that declares catalog sessions on an engine Studio's record does not hold is not read: a catalog is refused by name", async () => {
-    const clickhouse: DatabaseConnection = {
-      ...censusConnection("clickhouse"),
-      id: SERVER.id,
-      name: SERVER.name,
-      database: "",
-      connectionString: undefined,
-    };
-    mockResolveConnection.mockImplementation(async () => clickhouse);
-    const capabilities = await declaringCatalogSessions(clickhouse);
+    // The route reads a provider's declaration only on a record that offers a catalog, which a package record never
+    // does, so the legacy stand-in carries the case on a crafted record of it that holds no catalog sessions.
+    const server = SERVER as DatabaseConnection;
+    mockResolveConnection.mockImplementation(async () => server);
+    const capabilities = await declaringCatalogSessions(server);
     try {
-      const refused = await POST(startRequest({ ...VALID_BODY, catalog: "shop" }));
+      const refused = await withCatalog(craftedCatalog({ postgres: { serverLevelAtCatalogChoice: false } }), () =>
+        POST(startRequest({ ...VALID_BODY, catalog: "shop" })),
+      );
       expect(refused.status).toBe(400);
       expect((await parseResponseJSON<{ error: string }>(refused)).error).toBe(
-        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: its provider declares a session per database, which Studio grants no clickhouse connection",
+        "catalog names a database only on a connection that reaches a whole server, and Studio does not read this one as one: its provider declares a session per database, which Studio grants no postgres connection",
       );
       expect(mockForCatalog).not.toHaveBeenCalled();
       expect(mockStart).not.toHaveBeenCalled();

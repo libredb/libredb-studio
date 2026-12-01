@@ -3,11 +3,11 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import React from "react";
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { QueriesTab } from "@/components/monitoring/tabs/QueriesTab";
 import type { MonitoringData, ProviderLabels } from "@/lib/db/types";
-import { ClickHouseProvider } from "@/lib/db/providers/sql/clickhouse/index";
 import { PostgresProvider } from "@/lib/db/providers/sql/postgres";
 
 mock.module("@/components/ui/tooltip", () => ({
@@ -164,15 +164,7 @@ describe("QueriesTab", () => {
 
   test("the provider's wording is irrelevant once statistics exist", () => {
     // The label answers "why is this empty", so it must not leak into a populated panel.
-    const labels = new ClickHouseProvider({
-      id: "ch",
-      name: "t",
-      type: "clickhouse",
-      host: "localhost",
-      port: 1,
-      database: "app",
-      createdAt: new Date(0),
-    }).getLabels();
+    const labels = { slowQueriesEmptyState: `The slow log is not readable here (${randomUUID()}).` } as ProviderLabels;
     const sentence = labels.slowQueriesEmptyState as string;
     const { queryByText } = render(<QueriesTab data={makeData()} loading={false} labels={labels} />);
     expect(sentence.length).toBeGreaterThan(0);

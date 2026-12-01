@@ -677,13 +677,6 @@ describe("createDatabaseProvider", () => {
     expect(provider.type).toBe("opensearch");
   });
 
-  test('creates provider for type "clickhouse"', async () => {
-    const conn = makeConnection("clickhouse", { port: 8123, database: "demo" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("clickhouse");
-  });
-
   test("the execution context rides along to elasticsearch: queryReadOnly answers only under the agent profile", async () => {
     const conn = makeConnection("elasticsearch", { port: 9200 });
     const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
@@ -974,40 +967,6 @@ describe("createDatabaseProvider", () => {
     expect(sent).toEqual([]);
     await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
     expect(sent.at(-1)).toBe("SELECT 1");
-  });
-
-  test("the execution context rides along to clickhouse: queryReadOnly answers only under the agent profile", async () => {
-    const conn = makeConnection("clickhouse", { port: 8123, database: "demo" });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const editor = await createDatabaseProvider(conn);
-    if (profiled.queryReadOnly === undefined || editor.queryReadOnly === undefined) throw new Error("no queryReadOnly");
-    // A transport in place of a connection, answering one row, so only the context tells the two apart.
-    const sent: string[] = [];
-    const transport = {
-      kind: "http",
-      query: async (sql: string) => {
-        sent.push(sql);
-        return {
-          rows: [{ x: 1 }],
-          fieldNames: ["x"],
-          columnTypes: null,
-          executionTimeMs: 1,
-          mutationCount: 0,
-          rawText: null,
-        };
-      },
-      close: async () => undefined,
-    };
-    for (const provider of [profiled, editor]) {
-      Object.assign(provider, { transport, connected: true });
-      Object.assign(provider, { ensureConnected: () => undefined });
-    }
-    await expect(editor.queryReadOnly("SELECT 1", AGENT_BUDGET)).rejects.toThrow(
-      "Read-only execution requires a provider opened under the agent read-only profile",
-    );
-    expect(sent).toEqual([]);
-    await expect(profiled.queryReadOnly("SELECT 1", AGENT_BUDGET)).resolves.toMatchObject({ rows: [{ x: 1 }] });
-    expect(sent).toEqual(["SELECT 1"]);
   });
 
   test("the execution context rides along to influxdb3: queryReadOnly answers only under the agent profile", async () => {
