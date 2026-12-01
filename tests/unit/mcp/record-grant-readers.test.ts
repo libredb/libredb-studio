@@ -12,6 +12,7 @@
  * then forgotten in `finally`, so no case leaves a catalog behind for the next.
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterGrants } from "@libredb/grant-register";
 import { ExecutionProfileError } from "@/lib/db/errors";
 import { serverCatalogInstalled } from "@/lib/db/server-catalog";
@@ -115,7 +116,7 @@ afterEach(() => {
 describe("the MCP readers of a grant", () => {
   test("each MCP reader answers the engine record's installed grant, not Studio's table", async () => {
     // Studio's grants, read with nothing installed: what each crafted grant below differs from.
-    expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+    expect(mcpConnectionUnavailable(USER, userCopy("mssql"))).toBeNull();
     expect(thrownBy(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBeNull();
     expect(thrownBy(() => assertReadRootsWhereRequired(listed("postgres")))).toBeNull();
     expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toBe(MCP_READ_ONLY_ANNOTATIONS);
@@ -124,13 +125,13 @@ describe("the MCP readers of a grant", () => {
     expect(mcpWithholdsDatabase("mysql")).toBe(false);
 
     const catalog = craftedCatalog({
-      sqlite: { deniedFileAccessRefusal: null },
       postgres: { agentCredentialRequired: true, readRootsRequired: true, metadataReadChangesState: true },
       duckdb: { statementRead: false },
+      mssql: { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` },
       mysql: { statementLanguage: null },
     });
     await withCatalog(catalog, () => {
-      expect(mcpConnectionUnavailable(USER, userCopy("sqlite"))).toBeNull();
+      expect(mcpConnectionUnavailable(USER, userCopy("mssql"))).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
       expect(denyCode(() => assertAgentCredentialWhereRequired(listed("postgres")))).toBe("AGENT_CREDENTIAL_REQUIRED");
       expect(denyCode(() => assertReadRootsWhereRequired(listed("postgres")))).toBe("READ_ROOTS_REQUIRED");
       expect(metadataReadAnnotations(new Set<DatabaseType>(["postgres"]))).toEqual(STATE_CHANGING);

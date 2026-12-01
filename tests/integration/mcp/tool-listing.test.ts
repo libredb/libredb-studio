@@ -4,6 +4,9 @@
  * presentation only: a call to a tool it leaves out still reaches Studio's own checks and audit. A seed file that
  * cannot be read or parsed answers tools/list with -32603, never a list, and a discovery export, which opts nothing in,
  * changes no answer. Every case runs in both protocol eras, against the production dispatcher.
+ *
+ * A token's cases read seeds of the planted SQL and file engines (tests/helpers/mcp-planted-sql-seed.ts), whose catalog
+ * each of them installs; the cases after them install catalogs of their own.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test, beforeAll } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +22,10 @@ import {
   beginServerCatalogBoot,
   forgetServerCatalog,
   installServerCatalog,
+  type ServerCatalog,
   servedEngineRecord,
+  servedEngines,
+  unavailableEngines,
 } from "@/lib/db/server-catalog";
 import {
   listedStatementArms,
@@ -56,6 +62,8 @@ import { mcpPackageLanguageCatalog } from "../../helpers/agent-package-catalog";
 import { acmereadData } from "../../helpers/declared-agent-language";
 import { mintTestToken, useMcpChannel } from "../../helpers/mcp-token";
 import { listedMcpToolNames, registeredMcpToolNames } from "../../helpers/mcp-tool-names";
+import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 
@@ -100,7 +108,19 @@ afterEach(async () => {
   resetKubernetesDiscoveryCache();
 });
 
+const providers = scratchDirectory("studio-mcp-tool-listing-");
+let planted: PlantedMcpSqlSeeds;
+/** The catalog the planted packages compose, taken whole from the install their admission made. */
+let plantedCatalog: ServerCatalog;
+
+beforeAll(async () => {
+  planted = await plantMcpSqlSeeds(providers);
+  plantedCatalog = Object.freeze({ engines: servedEngines(), unavailable: unavailableEngines() });
+  forgetServerCatalog();
+});
+
 afterAll(() => {
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -165,11 +185,19 @@ const rows = async (caller: Caller, era: Era): Promise<Row[]> =>
   ((await listConnections(caller, era))?.connections as Row[] | undefined) ?? [];
 
 const reach = (...types: DatabaseType[]) => new Set<DatabaseType>(types);
-const sqliteShop = (roles?: readonly string[]): SeedEntry => ({
+/** A seed of the planted SQL engine. */
+const shop = (roles?: readonly string[]): SeedEntry => ({
   id: "shop",
-  type: "sqlite",
-  database: join(dir, "shop.db"),
+  type: planted.sql.id,
+  host: "db.example.test",
   ...(roles === undefined ? {} : { roles }),
+});
+/** A seed of the planted file engine, whose record refuses denied file access. */
+const fileShop = (roles: readonly string[]): SeedEntry => ({
+  id: "shop",
+  type: planted.file.id,
+  database: join(dir, "shop.db"),
+  roles,
 });
 const mongo = (roles?: readonly string[]): SeedEntry => ({
   id: "mongo",
@@ -181,16 +209,24 @@ const mongo = (roles?: readonly string[]): SeedEntry => ({
 });
 
 describe.each(ERAS)("a token's tools/list (%s)", (era) => {
+  beforeEach(() => {
+    installServerCatalog(plantedCatalog);
+  });
+
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
   test(`a user token lists the statement tool of a DuckDB seed offered to every role (${era})`, async () => {
     writeSeedFile(dir, [{ id: "warehouse", type: "duckdb", database: join(dir, "w.duckdb"), roles: ["*"] }]);
     expect(await names(bob, era)).toEqual(listedMcpToolNames(reach("duckdb")));
   });
 
-  test(`an admin token lists the tools of an admin-only SQLite seed and a MongoDB seed, in record order (${era})`, async () => {
-    writeSeedFile(dir, [sqliteShop(), mongo()]);
+  test(`an admin token lists the tools of an admin-only SQL seed and a MongoDB seed, in record order (${era})`, async () => {
+    writeSeedFile(dir, [shop(), mongo()]);
     const listedNames = await names(alice, era);
-    expect(listedNames).toEqual(listedMcpToolNames(reach("sqlite", "mongodb")));
-    const statementTools: string[] = listedStatementArms(reach("sqlite", "mongodb")).map((arm) => arm.tool);
+    expect(listedNames).toEqual(listedMcpToolNames(reach(planted.sql.id, "mongodb")));
+    const statementTools: string[] = listedStatementArms(reach(planted.sql.id, "mongodb")).map((arm) => arm.tool);
     expect(listedNames.slice(2)).toEqual(statementTools);
     // The statement tools listed are the read tools list_connections names for the same token, in the list's order.
     const readTools = new Set((await rows(alice, era)).map((row) => row.read_tool).filter((tool) => tool !== null));
@@ -199,7 +235,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`a token that reaches no connection lists the metadata tools alone (${era})`, async () => {
-    writeSeedFile(dir, [sqliteShop(["admin"]), mongo(["admin"])]);
+    writeSeedFile(dir, [shop(["admin"]), mongo(["admin"])]);
     expect(await names(bob, era)).toEqual(listedMcpToolNames(reach()));
     // An absent seed file lists no connection.
     process.env.SEED_CONFIG_PATH = join(dir, "never-written.json");
@@ -212,7 +248,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       [bob, ["user"]],
       [alice, ["*"]],
     ] as const) {
-      writeSeedFile(dir, [sqliteShop(roles)]);
+      writeSeedFile(dir, [fileShop(roles)]);
       // oxlint-disable-next-line no-await-in-loop -- one caller after the other, each on its own seed file
       expect(await names(caller, era)).toEqual(listedMcpToolNames(reach()));
       // oxlint-disable-next-line no-await-in-loop -- the same caller's row, on the same seed file
@@ -293,7 +329,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       const invalid = join(dir, "invalid.json");
       writeFileSync(
         invalid,
-        JSON.stringify({ version: "1", connections: [{ ...sqliteShop(), name: "Shop", roles: ["*"], mcp: "yes" }] }),
+        JSON.stringify({ version: "1", connections: [{ ...shop(), name: "Shop", roles: ["*"], mcp: "yes" }] }),
       );
       for (const path of [directory, notJson, invalid]) {
         process.env.SEED_CONFIG_PATH = path;
@@ -335,10 +371,10 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`a failing discovery export changes neither tools/list nor list_connections (${era})`, async () => {
-    writeSeedFile(dir, [sqliteShop(), mongo()]);
+    writeSeedFile(dir, [shop(), mongo()]);
     const expectedNames = await names(alice, era);
     const expectedRows = await listConnections(alice, era);
-    expect(expectedNames).toEqual(listedMcpToolNames(reach("sqlite", "mongodb")));
+    expect(expectedNames).toEqual(listedMcpToolNames(reach(planted.sql.id, "mongodb")));
     const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
 
     const exports: Array<{ readonly label: string; make(variable: string): { path: string; remove(): void } }> = [
@@ -405,11 +441,12 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`a call to a statement tool the list leaves out gets Studio's refusal and its decision event (${era})`, async () => {
-    writeSeedFile(dir, [sqliteShop()]);
+    writeSeedFile(dir, [shop()]);
     const arm = servingStatementArms().find(
-      (serving) => !serving.types.some((id) => id === "sqlite") && serving.argument === "statement",
+      (serving) => !serving.types.some((id) => id === planted.sql.id) && serving.argument === "statement",
     );
-    if (arm === undefined) throw new Error("no serving statement tool that takes statement leaves SQLite out");
+    if (arm === undefined)
+      throw new Error("no serving statement tool that takes statement leaves the planted engine out");
     const session = await connectClient(handlerServe(auth(alice)), { negotiation: era });
     try {
       const listedNames = (await session.client.listTools()).tools.map((tool) => tool.name);
@@ -421,7 +458,7 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
       })) as { isError?: boolean; content: Array<{ type: string; text: string }> };
       expect(result.isError).toBe(true);
       const text = result.content.map((part) => part.text).join("\n");
-      expect(text).toContain("this tool does not serve SQLite; use run_read_query there");
+      expect(text).toContain(`this tool does not serve ${planted.sql.record.displayName}; use run_read_query there`);
       expect(text).not.toContain("not found");
     } finally {
       await session.close();
@@ -435,6 +472,8 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`an admin seeded on every served engine lists exactly every registered tool (${era})`, async () => {
+    // Studio's own catalog: a planted engine has no row in servedEngineSeeds, which seeds every engine Studio serves.
+    forgetServerCatalog();
     writeSeedFile(dir, servedEngineSeeds(dir));
     expect(await names(alice, era)).toEqual(registeredMcpToolNames());
   });
@@ -463,10 +502,10 @@ describe.each(ERAS)("a token's tools/list (%s)", (era) => {
   });
 
   test(`a seed edit shows at the next tools/list (${era})`, async () => {
-    writeSeedFile(dir, [sqliteShop()]);
-    expect(await names(alice, era)).toEqual(listedMcpToolNames(reach("sqlite")));
-    writeSeedFile(dir, [sqliteShop(), mongo()]);
-    expect(await names(alice, era)).toEqual(listedMcpToolNames(reach("sqlite", "mongodb")));
+    writeSeedFile(dir, [shop()]);
+    expect(await names(alice, era)).toEqual(listedMcpToolNames(reach(planted.sql.id)));
+    writeSeedFile(dir, [shop(), mongo()]);
+    expect(await names(alice, era)).toEqual(listedMcpToolNames(reach(planted.sql.id, "mongodb")));
   });
 });
 
@@ -531,7 +570,7 @@ test("a catalog installed after the MCP modules load lists a package's statement
   const tool = data.agent?.mcp?.tool as string;
   const id = "acmelisting";
   // The package engine's fieldless listed entry, beside a legacy seed.
-  writeSeedFile(dir, [{ id: "acme", type: id }, sqliteShop()]);
+  writeSeedFile(dir, [{ id: "acme", type: id }, mongo()]);
   const listedTools = async () =>
     (await listed(alice, "legacy")) as ReadonlyArray<ListedTool & { readonly description?: string }>;
   expect((await listedTools()).map((listedTool) => listedTool.name)).not.toContain(tool);
@@ -557,7 +596,9 @@ test("a catalog installed after the MCP modules load lists a package's statement
     const displayName = servedEngineRecord(id).displayName;
     // A token's tools/list: the package's tool, its description naming the engine, beside the legacy seed's.
     const after = await listedTools();
-    expect(after.map((listedTool) => listedTool.name)).toEqual(listedMcpToolNames(reach("sqlite", id as DatabaseType)));
+    expect(after.map((listedTool) => listedTool.name)).toEqual(
+      listedMcpToolNames(reach("mongodb", id as DatabaseType)),
+    );
     expect(after.map((listedTool) => listedTool.name)).toContain(tool);
     expect(after.find((listedTool) => listedTool.name === tool)?.description).toContain(`Runs on ${displayName}.`);
     // The full handler registers it too: a call with a key its strict schema refuses is answered by that schema, never
@@ -589,14 +630,14 @@ test("a catalog installed after the MCP modules load lists a package's statement
 test("the 2026-07-28 answer to tools/list carries ttlMs 0 and cacheScope private", async () => {
   const restoreChannel = useMcpChannel();
   try {
-    writeSeedFile(dir, [sqliteShop()]);
+    writeSeedFile(dir, [mongo()]);
     const token = await mintTestToken();
     const serve: ServeRequest = routeServe(route);
     const answer = await readJsonRpc(await serve(modernPost("tools/list", {}, { token })));
     expect(answer.result?.ttlMs).toBe(0);
     expect(answer.result?.cacheScope).toBe("private");
     expect(answer.result?.tools.map((tool: { name: string }) => tool.name)).toEqual(
-      listedMcpToolNames(reach("sqlite")),
+      listedMcpToolNames(reach("mongodb")),
     );
   } finally {
     restoreChannel();

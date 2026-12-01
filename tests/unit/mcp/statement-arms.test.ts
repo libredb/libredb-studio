@@ -367,11 +367,11 @@ describe("the SQL arm", () => {
     expect(RUN_READ_QUERY_ARM.inputSchema.shape).toHaveProperty("offset");
     expect(RUN_READ_QUERY_ARM.canonicalize("SELECT 1")).toBe("SELECT 1");
     expect(RUN_READ_QUERY_ARM.canonicalize({ sql: "SELECT 1" })).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "sqlite")).toBeNull();
-    expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "sqlite")).toStartWith(
+    expect(RUN_READ_QUERY_ARM.fence("SELECT 1", "postgres")).toBeNull();
+    expect(RUN_READ_QUERY_ARM.fence("DROP TABLE users", "postgres")).toStartWith(
       "The statement was refused before it reached the database (",
     );
-    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "sqlite")).toEqual({});
+    expect(RUN_READ_QUERY_ARM.tooLarge("SELECT 1", "postgres")).toEqual({});
     // Elasticsearch SQL has no OFFSET, so its row refusal does not tell the client to page with offset.
     expect(RUN_READ_QUERY_ARM.tooLarge("SELECT k FROM probe_buckets LIMIT 2000", "elasticsearch")).toEqual({
       rows: "The result has more than 1000 rows, the most this server reads for one call. Add a LIMIT of 1000 or less, and page it in SQL: ORDER BY a unique field, and for the next page add WHERE that field > the last value read.",
@@ -1461,14 +1461,14 @@ describe("the tool each engine is read with", () => {
       arms,
     );
     expect(reachMongo.mock.calls).toEqual([]);
-    const reachSqlite = mock<(name: string) => undefined>(() => undefined);
+    const reachSql = mock<(name: string) => undefined>(() => undefined);
     registerStatementTools(
-      { registerTool: reachSqlite } as unknown as McpServer,
+      { registerTool: reachSql } as unknown as McpServer,
       {} as McpConnectionContext,
-      new Set(["sqlite"]),
+      new Set(["postgres"]),
       arms,
     );
-    expect(reachSqlite.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
+    expect(reachSql.mock.calls.map(([name]) => name)).toEqual(["run_read_query"]);
   });
 });
 
@@ -1601,7 +1601,7 @@ describe("listedStatementArms", () => {
   });
 
   test("lists each arm once, in record order, however many of its engines are reached", () => {
-    expect(listedStatementArms(new Set(["redis", "duckdb", "sqlite"]))).toEqual([
+    expect(listedStatementArms(new Set(["redis", "duckdb", "postgres"]))).toEqual([
       RUN_READ_QUERY_ARM,
       RUN_REDIS_READ_ARM,
     ]);
@@ -1614,7 +1614,7 @@ describe("listedStatementArms", () => {
       sql: RUN_READ_QUERY_ARM,
       mongo: idle,
     } as unknown as McpStatementSurface["arms"];
-    expect(listedStatementArms(new Set(["mongodb", "sqlite"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
+    expect(listedStatementArms(new Set(["mongodb", "postgres"]), arms)).toEqual([RUN_READ_QUERY_ARM]);
   });
 
   test("lists every serving arm for a reach of every served engine", () => {

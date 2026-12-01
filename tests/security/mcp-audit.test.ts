@@ -6,13 +6,13 @@
  * line, the channel an operator's log pipeline consumes. The two cancellation exits need a signal
  * the test controls, so they call the tool handlers with a context built for the token's user.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as route from "@/app/api/mcp/route";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
-import { SQLiteProvider } from "@/lib/db/providers/sql/sqlite";
 import { logger } from "@/lib/logger";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { InspectSchemaInputSchema, inspectSchema } from "@/lib/mcp/tools/inspect-schema";
@@ -21,7 +21,6 @@ import type { McpStatementInput } from "@/lib/mcp/tools/run-statement";
 import {
   countMethod,
   createDuckdbFile,
-  createSqliteFile,
   failNextCall,
   gateMethod,
   pinMcpTestEnvironment,
@@ -33,6 +32,25 @@ import { mintTestToken, useMcpChannel } from "../helpers/mcp-token";
 import { registeredMcpToolNames } from "../helpers/mcp-tool-names";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
+import {
+  builtLegacyStandIn,
+  FakeLegacyProvider,
+  fakeLegacyModule,
+  LEGACY_STAND_IN,
+  resetFakeLegacy,
+} from "../helpers/fake-legacy-provider";
+
+mock.module(LEGACY_STAND_IN.module, fakeLegacyModule);
+
+/** The fake's read answers one row; a case that reads rows reads these. */
+beforeEach(() => {
+  FakeLegacyProvider.answer = () => ({ rows: [{ id: 1 }], fields: ["id"], rowCount: 1, executionTime: 1 });
+});
+afterEach(resetFakeLegacy);
+
+test("the provider the factory built is the fake", async () => {
+  expect(await builtLegacyStandIn()).toBeInstanceOf(FakeLegacyProvider);
+});
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);
@@ -49,10 +67,6 @@ let restoreChannel: () => void = () => {};
 let sink: ReturnType<typeof spyOn<Console, "log">>;
 
 beforeAll(async () => {
-  createSqliteFile(join(dir, "shop.db"), [
-    "CREATE TABLE numbers (id INTEGER PRIMARY KEY)",
-    "INSERT INTO numbers VALUES (1), (2)",
-  ]);
   await createDuckdbFile(join(dir, "warehouse.duckdb"), ["CREATE TABLE facts (id INTEGER)"]);
 });
 
@@ -61,7 +75,7 @@ beforeEach(async () => {
   restoreChannel = useMcpChannel();
   token = await mintTestToken({ username: "alice", role: "admin" });
   writeSeedFile(dir, [
-    { id: "shop", type: "sqlite", database: join(dir, "shop.db") },
+    { id: "shop", type: LEGACY_STAND_IN.type, host: "db.example.test", database: "shop" },
     { id: "warehouse", type: "duckdb", database: join(dir, "warehouse.duckdb") },
   ]);
   sink = spyOn(console, "log").mockImplementation(() => {});
@@ -109,7 +123,7 @@ async function callTool(name: string, args: Record<string, unknown>, id: number 
 describe("a call whose decision cannot be recorded does not run", () => {
   test("run_read_query never reaches queryReadOnly, and the client reads only the fixed sentence", async () => {
     failAuditLines("audit sink unavailable at the log volume");
-    const reads = countMethod(SQLiteProvider.prototype, "queryReadOnly");
+    const reads = countMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT id FROM numbers" });
@@ -124,7 +138,7 @@ describe("a call whose decision cannot be recorded does not run", () => {
 
   test("inspect_schema never reaches its provider", async () => {
     failAuditLines("audit sink unavailable");
-    const connects = countMethod(SQLiteProvider.prototype, "connect");
+    const connects = countMethod(FakeLegacyProvider.prototype, "connect");
     const errorLog = spyOn(logger, "error").mockImplementation(() => {});
     try {
       const reply = await callTool("inspect_schema", { connection_id: "seed:shop" });
@@ -163,7 +177,7 @@ describe("every refusal exit writes one event with its reason", () => {
     [
       "an offset on a query that cannot be paged",
       "run_read_query",
-      { connection_id: "seed:shop", sql: "VALUES (1)", offset: 1 },
+      { connection_id: "seed:shop", sql: "EXPLAIN SELECT 1", offset: 1 },
       "mcp/execution",
       "mcp_offset_unsupported",
     ],
@@ -188,7 +202,7 @@ describe("every refusal exit writes one event with its reason", () => {
   });
 
   test("an abort during acquisition is the outcome mcp_cancelled", async () => {
-    const gate = gateMethod(SQLiteProvider.prototype, "connect");
+    const gate = gateMethod(FakeLegacyProvider.prototype, "connect");
     try {
       const controller = new AbortController();
       const context = new McpConnectionContext({ username: "alice", role: "admin" });
@@ -279,14 +293,15 @@ describe("what the trail records", () => {
   });
 
   test("a provider failure writes mcp_execution_failed, and the client reads it redacted", async () => {
+    const secret = randomUUID();
     const failing = failNextCall(
-      SQLiteProvider.prototype,
+      FakeLegacyProvider.prototype,
       "queryReadOnly",
-      new Error("login failed for postgres://reader:hunter-two@db.internal/app"),
+      new Error(`login failed for ${LEGACY_STAND_IN.type}://reader:${secret}@db.example.test/app`),
     );
     try {
       const reply = await callTool("run_read_query", { connection_id: "seed:shop", sql: "SELECT 1" });
-      expect(JSON.stringify(reply)).not.toContain("hunter-two");
+      expect(JSON.stringify(reply)).not.toContain(secret);
       expect(mcpLines().at(-1)).toMatchObject({ outcome: "failure", reason: "mcp_execution_failed" });
     } finally {
       failing.restore();

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { getDBConfig } from "@/lib/db-ui-config";
@@ -17,7 +18,6 @@ import { filterByRoles } from "@/lib/seed/connection-filter";
 import { seedRolesOf } from "@/lib/seed/roles";
 import { type SeedConnection, SeedConnectionSchema } from "@/lib/seed/types";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import type { DatabaseType } from "@/lib/types";
 import {
   admittedFor,
   admittedManifest,
@@ -27,17 +27,32 @@ import {
   withCatalog,
 } from "../../helpers/package-catalog";
 import { namedLabels } from "../../helpers/repo-text-scope";
-import { legacyRegisterTable } from "../../helpers/legacy-register";
-import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-
-const deniedFileAccessRefusal = legacyRegisterTable("deniedFileAccessRefusal");
 
 const ADMIN: McpCaller = { username: "alice", role: "admin" };
 const USER: McpCaller = { username: "bob", role: "user" };
 
+/** Requests MCP exposure in a declaration, so only the register row decides it. */
+const requestsExposure = (engine: EditableEngine) => {
+  engine.mcp = { ...engine.mcp, exposable: true };
+};
+const EXPOSED = { exposable: true, agentCredentialRequired: false, readRootsRequired: false } as const;
+
+/**
+ * A package engine whose register row offers it to MCP and refuses a handle opened with file access denied, every
+ * other claim at its restrictive value: the engine the posture cases read, installed by `withFiles`.
+ */
+const FILES = "acmeavailposture";
+
+/** Runs `read` with a catalog of `FILES` installed, and forgets it. */
+function withFiles<T>(read: () => T): Promise<T> {
+  const files = admittedFor("acme-avail-posture", admittedManifest(FILES, requestsExposure));
+  const register = parseGrantRegister([packageRow(files, FILES, EXPOSED)], LEGACY_ENGINE_IDS);
+  return withCatalog(composeServerCatalog([files], [], register), read);
+}
+
 /** The copy `caller` lists of an operator's seed of `type` offered to `roles`, built by the product's projection. */
-function copyFor(caller: McpCaller, type: BundledEngineId, roles: string[]): ManagedConnection {
-  const entry: SeedConnection = { id: "files", name: "Files", type, database: "/srv/data/files.db", roles };
+function copyFor(caller: McpCaller, type: string, roles: string[]): ManagedConnection {
+  const entry = { id: "files", name: "Files", type, database: "/srv/data/files.db", roles } as SeedConnection;
   const [copy] = filterByRoles([entry], seedRolesOf(caller));
   if (copy === undefined) throw new Error(`a ${caller.role} token cannot list a seed offered to ${roles.join(", ")}`);
   return copy;
@@ -63,33 +78,39 @@ describe("mcpConnectionUnavailable", () => {
     expect(mcpConnectionUnavailable(USER, copyFor(USER, "duckdb", ["*"]))).toBeNull();
   });
 
-  test("answers null wherever the record it is given holds the engine null", () => {
-    const grantsOf = (type: DatabaseType) => ({
-      exposable: true,
-      deniedFileAccessRefusal: type === "sqlite" ? null : deniedFileAccessRefusal[type],
+  test("answers null wherever the record it is given holds the engine null", async () => {
+    // The installed record refuses a denied handle; the record handed in holds no refusal.
+    const grantsOf = () => ({ exposable: true, deniedFileAccessRefusal: null });
+    await withFiles(() => {
+      expect(mcpConnectionUnavailable(USER, copyFor(USER, FILES, ["*"]), grantsOf)).toBeNull();
     });
-    expect(mcpConnectionUnavailable(USER, copyFor(USER, "sqlite", ["*"]), grantsOf)).toBeNull();
   });
 
-  test("answers null for an admin on a SQLite seed offered to admins alone", () => {
-    expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "sqlite", ["admin"]))).toBeNull();
+  test("answers null for an admin on a seed of an engine that refuses denied file access, offered to admins alone", async () => {
+    await withFiles(() => {
+      expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, FILES, ["admin"]))).toBeNull();
+    });
   });
 
   test.each([
-    ["an admin on a SQLite seed offered to every role", ADMIN, ["*"]],
-    ["a user on a SQLite seed offered to every role", USER, ["*"]],
-    ["a user on a SQLite seed offered to the user role", USER, ["user"]],
-  ] as const)("answers the sentence for %s", (_, caller, roles) => {
-    expect(mcpConnectionUnavailable(caller, copyFor(caller, "sqlite", [...roles]))).toBe(
-      MCP_CONNECTION_UNAVAILABLE_TEXT,
-    );
+    ["an admin on a seed of an engine that refuses denied file access, offered to every role", ADMIN, ["*"]],
+    ["a user on a seed of an engine that refuses denied file access, offered to every role", USER, ["*"]],
+    ["a user on a seed of an engine that refuses denied file access, offered to the user role", USER, ["user"]],
+  ] as const)("answers the sentence for %s", async (_, caller, roles) => {
+    await withFiles(() => {
+      expect(mcpConnectionUnavailable(caller, copyFor(caller, FILES, [...roles]))).toBe(
+        MCP_CONNECTION_UNAVAILABLE_TEXT,
+      );
+    });
   });
 
-  test("reads whom the operator offers a seed to from the copy, not from its narrowed roles", () => {
-    // A seed another role can use opens for no caller, admin included (docs/providers/sqlite.md).
-    const copy = copyFor(ADMIN, "sqlite", ["admin", "user"]);
-    expect(copy.roles).toEqual(["admin"]);
-    expect(mcpConnectionUnavailable(ADMIN, copy)).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+  test("reads whom the operator offers a seed to from the copy, not from its narrowed roles", async () => {
+    // A seed another role can use opens for no caller, admin included.
+    await withFiles(() => {
+      const copy = copyFor(ADMIN, FILES, ["admin", "user"]);
+      expect(copy.roles).toEqual(["admin"]);
+      expect(mcpConnectionUnavailable(ADMIN, copy)).toBe(MCP_CONNECTION_UNAVAILABLE_TEXT);
+    });
   });
 
   // A refused package's engine is answered the server catalog's refusal naming its code, and an admitted package's engine
@@ -103,7 +124,8 @@ describe("mcpConnectionUnavailable", () => {
         STUDIO_GRANT_REGISTER,
       ),
     );
-    const listed = (type: string) => ({ ...copyFor(ADMIN, "sqlite", ["admin"]), type }) as unknown as ManagedConnection;
+    const listed = (type: string) =>
+      ({ ...copyFor(ADMIN, "acmeavailserved", ["admin"]), type }) as unknown as ManagedConnection;
     expect(mcpConnectionUnavailable(ADMIN, listed("acmeavailgone"))).toBe(
       'The connection type "acmeavailgone" is served by a provider package this LibreDB Studio refused when it started (PROVIDER_LOAD_FAILED), so no provider can open it; the server\'s log names the package and why.',
     );
@@ -111,26 +133,20 @@ describe("mcpConnectionUnavailable", () => {
   });
 
   test("a package engine's connection is available, refused by tool by its grants where no row exists", () => {
-    // Each declaration requests exposure, so only the register row decides it.
-    const requestsExposure = (engine: EditableEngine) => {
-      engine.mcp = { ...engine.mcp, exposable: true };
-    };
     const bare = admittedFor("acme-avail-bare", admittedManifest("acmeavailbare", requestsExposure));
     const open = admittedFor("acme-avail-open", admittedManifest("acmeavailopen", requestsExposure));
     const files = admittedFor("acme-avail-files", admittedManifest("acmeavailfiles", requestsExposure));
-    const exposed = { exposable: true, agentCredentialRequired: false, readRootsRequired: false } as const;
     const register = parseGrantRegister(
       [
-        packageRow(open, "acmeavailopen", { ...exposed, deniedFileAccessRefusal: null }),
+        packageRow(open, "acmeavailopen", { ...EXPOSED, deniedFileAccessRefusal: null }),
         // Every other claim at its restrictive value, the denied file access refusal among them.
-        packageRow(files, "acmeavailfiles", exposed),
+        packageRow(files, "acmeavailfiles", EXPOSED),
       ],
       LEGACY_ENGINE_IDS,
     );
     installServerCatalog(composeServerCatalog([bare, open, files], [], register));
-    const adminOnly = (type: string) =>
-      ({ ...copyFor(ADMIN, "sqlite", ["admin"]), type }) as unknown as ManagedConnection;
-    const everyRole = (type: string) => ({ ...copyFor(USER, "sqlite", ["*"]), type }) as unknown as ManagedConnection;
+    const adminOnly = (type: string) => copyFor(ADMIN, type, ["admin"]);
+    const everyRole = (type: string) => copyFor(USER, type, ["*"]);
 
     // No row: no MCP client is offered the engine, ahead of any posture, for an admin on an admin-only seed too.
     expect(mcpConnectionUnavailable(ADMIN, adminOnly("acmeavailbare"))).toBe(MCP_ENGINE_NOT_OFFERED_TEXT);
@@ -142,11 +158,19 @@ describe("mcpConnectionUnavailable", () => {
   });
 
   test("a legacy engine whose record grants no exposure is refused by the exposure sentence before any posture", async () => {
-    // Read from the record, never a type branch: SQLite's record with its exposure withdrawn.
-    expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "sqlite", ["admin"]))).toBeNull();
-    await withCatalog(craftedCatalog({ sqlite: { exposable: false } }), () => {
-      expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, "sqlite", ["admin"]))).toBe(MCP_ENGINE_NOT_OFFERED_TEXT);
-      expect(mcpConnectionUnavailable(USER, copyFor(USER, "sqlite", ["*"]))).toBe(MCP_ENGINE_NOT_OFFERED_TEXT);
+    // Read from the record, never a type branch: an exposed legacy engine's record, made to refuse a denied handle,
+    // answers null on an admin-only seed; with its exposure withdrawn too it answers the exposure sentence for every seed.
+    const legacy = [...servedEngines().values()].find(
+      (engine) => engine.offers.legacyProvider && engine.grants.exposable,
+    );
+    if (legacy === undefined) throw new Error("no legacy engine is offered to MCP");
+    const refusing = { deniedFileAccessRefusal: `A refusal ${randomUUID()}.` };
+    await withCatalog(craftedCatalog({ [legacy.id]: refusing }), () => {
+      expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, legacy.id, ["admin"]))).toBeNull();
+    });
+    await withCatalog(craftedCatalog({ [legacy.id]: { ...refusing, exposable: false } }), () => {
+      expect(mcpConnectionUnavailable(ADMIN, copyFor(ADMIN, legacy.id, ["admin"]))).toBe(MCP_ENGINE_NOT_OFFERED_TEXT);
+      expect(mcpConnectionUnavailable(USER, copyFor(USER, legacy.id, ["*"]))).toBe(MCP_ENGINE_NOT_OFFERED_TEXT);
     });
   });
 
@@ -172,12 +196,12 @@ describe("mcpConnectionUnavailable", () => {
 
   // A connection whose type names no provider (FND-1) has no row in any table, so its refusal is the one sentence every
   // surface gives it, before any posture is asked; an inherited key such as `constructor` reads no row either.
-  test("answers the refusal's sentence for a connection whose type names no provider, before any posture", () => {
-    const listed = (type: unknown) =>
-      ({ ...copyFor(ADMIN, "sqlite", ["admin"]), type }) as unknown as ManagedConnection;
+  test("answers the refusal's sentence for a connection whose type names no provider, before any posture", async () => {
+    const base = await withFiles(() => copyFor(ADMIN, FILES, ["admin"]));
+    const listed = (type: unknown) => ({ ...base, type }) as unknown as ManagedConnection;
     expect(mcpConnectionUnavailable(ADMIN, listed("acmefoo"))).toBe(unknownTypeSentence("acmefoo"));
     expect(mcpConnectionUnavailable(USER, listed("constructor"))).toBe(unknownTypeSentence("constructor"));
-    const untyped = { ...copyFor(ADMIN, "sqlite", ["admin"]) } as Record<string, unknown>;
+    const untyped = { ...base } as Record<string, unknown>;
     delete untyped.type;
     expect(mcpConnectionUnavailable(ADMIN, untyped as unknown as ManagedConnection)).toBe(
       typeIdRefusal(undefined)?.sentence as string,

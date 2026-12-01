@@ -115,7 +115,7 @@ describe("the texts", () => {
     expect(inSqlPaging("mssql")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("oracle")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
     expect(inSqlPaging("db2")).toBe("Page it in SQL: ORDER BY ... OFFSET m ROWS FETCH NEXT n ROWS ONLY.");
-    expect(moreRowsThanPageableHint("sqlite")).toBe(
+    expect(moreRowsThanPageableHint("postgres")).toBe(
       "More rows exist than this result holds, and this query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m.",
     );
     expect(moreRowsThanPageableHint("elasticsearch")).toBe(
@@ -135,9 +135,9 @@ describe("the texts", () => {
       "The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE.",
     );
     expect(
-      profileRefusalText("the engine has no read-only statement path", "PostgreSQL and SQLite", "run_read_query"),
+      profileRefusalText("the engine has no read-only statement path", "PostgreSQL and DuckDB", "run_read_query"),
     ).toBe(
-      "run_read_query cannot run on this connection: the engine has no read-only statement path. It runs on PostgreSQL and SQLite.",
+      "run_read_query cannot run on this connection: the engine has no read-only statement path. It runs on PostgreSQL and DuckDB.",
     );
   });
 
@@ -170,8 +170,8 @@ describe("the texts", () => {
 });
 
 /**
- * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQLite 3.53.4 and
- * SQL Server 2022 refuse `TABLE`, SQL Server also refuses a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
+ * The statements each served engine takes, among those the fence admits, as measured on 2026-10-27: SQL Server 2022
+ * refuses `TABLE` and a bare `VALUES` and has no `EXPLAIN`, and MariaDB 11.8
  * refuses `TABLE` where MySQL runs it, so a refusal names only what the connection's engine runs. ClickHouse
  * 26.7.1.1315, measured on 2026-11-01, answers a bare `VALUES` and `TABLE` with a syntax error (code 62) and runs
  * `EXPLAIN`. InfluxDB 3 Core 3.12.0, measured on 2026-11-01 through the agent read-only path, runs a bare `VALUES`
@@ -196,7 +196,6 @@ describe("the texts", () => {
 describe("the accepted forms each engine's refusal names", () => {
   test.each([
     ["postgres", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
-    ["sqlite", "a SELECT (a WITH is fine), VALUES, or EXPLAIN"],
     ["duckdb", "a SELECT (a WITH is fine), VALUES, TABLE, or EXPLAIN without ANALYZE"],
     ["mssql", "a SELECT (a WITH is fine)"],
     ["mysql", "a SELECT (a WITH is fine), VALUES, TABLE (MySQL, not MariaDB), or EXPLAIN without ANALYZE"],
@@ -218,10 +217,6 @@ describe("the accepted forms each engine's refusal names", () => {
     expect(fenceRefusalText("NON_READ_STATEMENT", type)).toBe(
       `The statement was refused before it reached the database (NON_READ_STATEMENT). On this engine run_read_query runs one read-only statement: ${statements}.`,
     );
-  });
-
-  test("a SQLite refusal no longer offers TABLE", () => {
-    expect(fenceRefusalText("NON_READ_STATEMENT", "sqlite")).not.toContain("TABLE");
   });
 
   test("every engine run_read_query serves has a row", () => {
@@ -337,9 +332,7 @@ describe("a package engine's read query forms", () => {
 
 describe("the offset rule", () => {
   test.each([
-    ["SELECT id FROM numbers LIMIT 10", "sqlite", OWN_LIMIT],
     ["SELECT TOP 5 id FROM numbers", "mssql", OWN_LIMIT_MSSQL],
-    ["SELECT id FROM numbers", "sqlite", "This query cannot be paged with offset. Page it in SQL: LIMIT n OFFSET m."],
     [
       "SELECT id FROM numbers",
       "mssql",
@@ -423,7 +416,6 @@ describe("the offset rule", () => {
       "couchbase",
       "This statement's result cannot be paged. Call again without offset.",
     ],
-    ["VALUES (1), (2), (3)", "sqlite", "This statement's result cannot be paged. Call again without offset."],
     ["TABLE numbers", "postgres", "This statement's result cannot be paged. Call again without offset."],
     ["EXPLAIN SELECT id FROM numbers", "duckdb", "This statement's result cannot be paged. Call again without offset."],
   ] as const)("answers %p on %s with the case that applies", (sql, type, expected) => {
@@ -690,8 +682,8 @@ describe("raceDeadline", () => {
 
 describe("acquireWithinCall", () => {
   const soon = () => Date.now() + 1_000;
-  const listed = { id: "seed:shop", type: "sqlite" } as ManagedConnection;
-  const provider = { type: "sqlite" } as DatabaseProvider;
+  const listed = { id: "seed:shop", type: "acmeengine" } as unknown as ManagedConnection;
+  const provider = { type: "acmeengine" } as unknown as DatabaseProvider;
 
   /** A call whose context's acquisition is `acquire`, under the request signal `signal`. */
   function callWith(
