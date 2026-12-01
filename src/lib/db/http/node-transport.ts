@@ -59,6 +59,9 @@
  *
  * `nodeTlsMaterial` is the TLS mapping D37 counts, shared here so that a new REST provider takes it instead of
  * writing another copy. It is Studio's and not the SDK's: a provider package states its own verification.
+ * `tlsIdentityOf` answers the name a legacy provider checks its server's certificate against, the SSH tunnel's far end
+ * when a tunnel carries the connection, and `nodeTlsIdentityOptions` is the SDK's `tlsIdentityOptions`, the server name
+ * and the check for that name, for a driver that keeps its own TLS mapping and needs only the name added.
  *
  * A measured limit, not worked around: the first request on a new keep-alive TLS socket costs about 40 ms more than on
  * a socket that is closed after one request, with no cause found.
@@ -96,6 +99,7 @@ import {
   type TransportFailureKind,
   type TransportFailures,
   tlsConnectOptions,
+  tlsIdentityOptions,
   tooLarge,
   transportCore,
 } from "@libredb/provider-sdk/net";
@@ -103,7 +107,13 @@ import { ConnectionError, DatabaseConfigError, waitedSeconds } from "@/lib/db/er
 import { requireEgressDecision, socketEgress } from "@/lib/db/http/egress-policy";
 import { endpointUrl, type HttpOrigin, originHost } from "@/lib/db/http/endpoint";
 import type { EgressDecision } from "@/lib/db/types";
-import type { SSLConfig, SSLMode } from "@/lib/types";
+import {
+  type DatabaseConnection,
+  type SSLConfig,
+  type SSLMode,
+  TUNNEL_FAR_END,
+  type WithTunnelFarEnd,
+} from "@/lib/types";
 
 export { IDLE_SOCKET_MS, isTlsFailureCode } from "@libredb/provider-sdk/net";
 export type { JsonContentType, RequestSigner, ResponseHeader, SigningInput };
@@ -277,6 +287,37 @@ function pem(value: unknown, field: string): Buffer | undefined {
 /** A host without the brackets an IPv6 literal is written in; any other host unchanged. */
 function unbracketed(host: string): string {
   return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+}
+
+/** The name a server's certificate is checked against, and whether an SSH tunnel carries the connection. */
+export interface TlsIdentity {
+  readonly name: string;
+  readonly throughTunnel: boolean;
+}
+
+/**
+ * The name a legacy provider checks its server's certificate against: through an SSH tunnel the tunnel's far end,
+ * which only core sets (`TUNNEL_FAR_END`), since the socket dials the local forward core wrote into `host`; otherwise
+ * `dialledHost`, the host the provider itself dials, its own default included, so no engine's default lives here. An
+ * IPv6 literal is answered without its brackets. Nothing is defaulted: a far end or a host that names nothing is
+ * refused by name, never read as the local forward.
+ */
+export function tlsIdentityOf(config: DatabaseConnection & WithTunnelFarEnd, dialledHost: string): TlsIdentity {
+  const farEnd = config[TUNNEL_FAR_END];
+  if (farEnd !== undefined) {
+    if (typeof farEnd.host !== "string" || farEnd.host === "") {
+      throw new DatabaseConfigError(
+        "The SSH tunnel's far end names no host, so there is no name to check the server's certificate against.",
+      );
+    }
+    return { name: unbracketed(farEnd.host), throughTunnel: true };
+  }
+  if (typeof dialledHost !== "string" || dialledHost === "") {
+    throw new DatabaseConfigError(
+      "The connection names no host, so there is no name to check the server's certificate against.",
+    );
+  }
+  return { name: unbracketed(dialledHost), throughTunnel: false };
 }
 
 /**
@@ -493,6 +534,9 @@ export function selectedHeaders(
 
 export type NodeTlsConnectOptions = TlsConnectOptions;
 export const nodeTlsConnectOptions: (tls: NodeTlsMaterial) => NodeTlsConnectOptions = tlsConnectOptions;
+export const nodeTlsIdentityOptions: (
+  identity: string,
+) => Pick<NodeTlsConnectOptions, "servername" | "checkServerIdentity"> = tlsIdentityOptions;
 
 /**
  * One connection's text transport: the SDK's `createTextTransport`, built with core's lookup source and failure
