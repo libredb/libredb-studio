@@ -16,8 +16,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spy
 import { randomUUID } from "node:crypto";
 import type { CallContext, ExecuteRequest, OpenContext } from "@libredb/provider-sdk/calls";
 import { AGENT_ENABLED_ENV } from "@/lib/agent/config";
-import { AGENT_HANDOVER_BUDGET } from "@/lib/agent/execution-policy";
+import { AGENT_HANDOVER_BUDGET, AGENT_HANDOVER_READ_ALLOWANCE } from "@/lib/agent/execution-policy";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
+import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -183,7 +184,7 @@ function hooksFor(
   options: {
     hold?: boolean;
     open?: () => Promise<unknown>;
-    execute?: (request: ExecuteRequest) => Promise<unknown>;
+    execute?: (request: ExecuteRequest, ctx: CallContext) => Promise<unknown>;
   } = {},
 ): Seen {
   const opened = Promise.withResolvers<void>();
@@ -208,7 +209,7 @@ function hooksFor(
     health: push("health", () =>
       Promise.resolve({ databaseSize: "1", cacheHitRatio: "1", slowQueries: [], activeSessions: [] }),
     ),
-    execute: push("execute", (_handle, request) =>
+    execute: push("execute", (_handle, request, ctx) =>
       options.execute === undefined
         ? Promise.resolve({
             results: [
@@ -224,7 +225,7 @@ function hooksFor(
             executionTimeMs: 14,
             pageApplied: false,
           })
-        : options.execute(request as ExecuteRequest),
+        : options.execute(request as ExecuteRequest, ctx as CallContext),
     ),
   });
   return seen;
@@ -401,6 +402,52 @@ describe("the hand-over on a provider package's engine", () => {
       expect(JSON.stringify(body)).not.toContain("r0");
     } finally {
       quiet.mockRestore();
+    }
+  });
+
+  test("a package engine's replay hands its package a read allowance of the request's own, and a charge past it is answered as Studio's own refusal", async () => {
+    // Each replay's package reads what its allowance has spent, then charges one billed read.
+    const spentBefore: number[] = [];
+    const charging = (_request: ExecuteRequest, ctx: CallContext) => {
+      const allowance = ctx.readAllowance;
+      if (allowance === undefined) throw new Error("the replay's execute carried no read allowance");
+      spentBefore.push(allowance.spent());
+      allowance.charge(1);
+      return Promise.resolve({
+        results: [source(["region"], [["north"]])],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      });
+    };
+    hooksFor(MAIN, { execute: charging });
+    expect((await POST(request(), params())).status).toBe(200);
+    expect((await POST(request(), params())).status).toBe(200);
+    // Two replays, two allowances: each opened unspent, so one replay's spend never reaches the next.
+    expect(spentBefore).toEqual([0, 0]);
+
+    // A charge past the replay's allowance is refused before the database, in Studio's sentence, not the package's.
+    await factory.clearProviderCache();
+    clearRateLimitState();
+    hooksFor(MAIN, {
+      execute: (_request, ctx) => {
+        ctx.readAllowance?.charge(AGENT_HANDOVER_READ_ALLOWANCE + 1);
+        throw new Error("a charge past the allowance was not refused");
+      },
+    });
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const res = await POST(request(), params());
+      const body = await parseResponseJSON<AnswerBody>(res);
+      expect(body.kind).toBe("read-allowance-exceeded");
+      expect(body.error).toBe(
+        `${READ_ALLOWANCE_PREFIX}: the provider package's read needs ${AGENT_HANDOVER_READ_ALLOWANCE + 1} billed reads, and ${AGENT_HANDOVER_READ_ALLOWANCE} of the ${AGENT_HANDOVER_READ_ALLOWANCE} this call may spend is left`,
+      );
+      expect(body.outcome).toBe("not-sent");
+      // Studio's refusal, never logged as the package's failure.
+      expect(error.mock.calls.filter(([line]) => line === "A provider package's execute failed")).toEqual([]);
+    } finally {
+      error.mockRestore();
     }
   });
 

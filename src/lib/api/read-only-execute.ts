@@ -23,6 +23,7 @@ import { type BudgetView, budgetRefusalError, budgetStopError } from "@/lib/prov
 import type { HostCore } from "@/lib/provider-host/core/host-core";
 import { hostCore } from "@/lib/provider-host/instance";
 import { bridgedReadOnlyStatements } from "@/lib/provider-host/legacy-bridge";
+import { packageReadAllowance } from "@/lib/provider-host/package-read-allowance";
 import type { DatabaseType, QueryResult } from "@/lib/types";
 
 /*
@@ -84,7 +85,10 @@ import type { DatabaseType, QueryResult } from "@/lib/types";
  * page writer and sent as the arm's every-row call, `pageApplied` answered by Studio exactly where it wrote the bound,
  * and a non-zero offset on a statement it did not bound is refused as `StudioOffsetRefusal`, not-sent, before the call
  * (`hostPagedRequest`); an every-row call and an estimating plan are sent as written. The request carries the budget's rows and bytes and the caller's mode in `readOnly` and no billed-read
- * allowance, which stays with the host (clause C-78). The page is read into a result (`readOnlyPageResult` in
+ * allowance (clause C-78): where the budget carries the run's or the call's ledger, the call's context carries the host's
+ * service over it, `readAllowance` (`packageReadAllowance` in src/lib/provider-host/package-read-allowance.ts), whose
+ * refusal of a package's charge is answered as Studio's own from the host's record of it (`studioFailureAnswer` in
+ * ./package-errors), and a context of a budget without one carries none. The page is read into a result (`readOnlyPageResult` in
  * ./session-target), under the first result's columns, or the stated operation's column names with no type for a page
  * the host held to a metadata-only operation (clause M-62), a page the host cut at its 32 MiB refused as `StudioByteBudgetRefusal` with none of its rows, held
  * again to the budget as the provider arm's, and its warnings answered by the engine record's words grant: as Studio's
@@ -309,7 +313,11 @@ async function readOnlySessionPage(
       core.executeCall(
         session,
         request,
-        contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
+        {
+          ...contextOn(deadline, deadlineSignal(deadline, call.caller), target.env, target.socketEgress),
+          // The run's or the call's ledger, the one a legacy provider is handed in its budget, as a host service.
+          ...(budget.readAllowance !== undefined && { readAllowance: packageReadAllowance(budget.readAllowance) }),
+        },
         pumpLimits,
         hostPorts(call.route),
       ),

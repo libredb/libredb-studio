@@ -10,8 +10,9 @@
  * connection or session through `checkoutPhase` in src/lib/db/errors.ts, which writes it on what the checkout raised.
  *
  * One core kind reaches a caller through a provider: `read-allowance-exceeded`, raised by the read allowance core hands
- * a provider when the provider charges it. The provider code that calls a `charge` method is recorded here, so a new
- * charge is a reviewed change to this file.
+ * a provider when the provider charges it, a legacy provider in its budget and a provider package on its call context
+ * (`ctx.readAllowance`). The provider code that calls a `charge` method is recorded here, a package's by file and
+ * declaration like a legacy one's, so a new charge is a reviewed change to this file.
  *
  * The scans read the TypeScript syntax tree, so a comment naming a class is never a finding, and a finding names its
  * file and innermost named declaration, never a line. Only the files whose text names what a scan looks for are parsed.
@@ -266,8 +267,12 @@ describe("the one core kind a provider passes on", () => {
         path: "packages/provider-planted/src/read.ts",
         text: [
           "// budget.readAllowance.charge(1, 'a read') is named here only in a comment.",
-          "export function read(budget: { readAllowance: { charge(units: number, label: string): void } }): void {",
+          "export function read(",
+          "  budget: { readAllowance: { charge(units: number, label: string): void } },",
+          "  ctx: { readAllowance: { charge(units: number): void } },",
+          "): void {",
           '  budget.readAllowance.charge(1, "a read");',
+          "  ctx.readAllowance.charge(2);",
           "  const charge = budget.readAllowance.charge;",
           "  void charge;",
           "}",
@@ -277,6 +282,7 @@ describe("the one core kind a provider passes on", () => {
 
     expect(chargeCalls(planted)).toEqual([
       { file: "packages/provider-planted/src/read.ts", declaration: "read", what: "budget.readAllowance.charge" },
+      { file: "packages/provider-planted/src/read.ts", declaration: "read", what: "ctx.readAllowance.charge" },
     ]);
   });
 });

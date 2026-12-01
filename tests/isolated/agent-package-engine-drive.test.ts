@@ -36,7 +36,7 @@ import {
 } from "@/lib/agent/agent-manifest";
 import { type AgentCatalogSelector, type CatalogRows, emptyTable, type TableIndex } from "@libredb/provider-sdk/agent";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
-import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { AGENT_RUN_READ_ALLOWANCE, AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { noAdapterSentence } from "@/lib/agent/posture";
 import { forgetHeldSnapshots } from "@/lib/agent/context-snapshot";
 import type { AgentModel } from "@/lib/agent/model-adapter";
@@ -44,6 +44,7 @@ import type { AgentRunEvent, AgentRunMode, AgentRunWorkflowType, AgentToolProtoc
 import { ApiErrorCode } from "@/lib/api/error-codes";
 import { ConnectionError, ExecutionProfileError, StudioProfileRefusal } from "@/lib/db/errors";
 import { languageDataSha256 } from "@/lib/db/language-digest";
+import { READ_ALLOWANCE_PREFIX } from "@/lib/db/read-allowance";
 import { PROVIDER_TEXT_WITHHELD } from "@/lib/db/operations/provider-text";
 import { type EngineConnection, servedEngineRecord, servedEngines } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
@@ -1005,6 +1006,81 @@ describe("an agent run's drive on a provider package's engine", () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  test("an agent-mode run on a package engine charges its read-only executes to the run's read allowance, records what they spent, and a spent allowance refuses the next read as Studio's own refusal", async () => {
+    const answered = () =>
+      Promise.resolve({
+        results: [
+          {
+            columns: [{ name: "topic" }],
+            next: () => Promise.resolve({ rows: [["orders"]], done: true }),
+            close: () => Promise.resolve(),
+          },
+        ],
+        warnings: [],
+        executionTimeMs: 1,
+        pageApplied: false,
+      });
+    // Each execute charges two billed reads before it answers, through the service its context carries.
+    const spentBefore: number[] = [];
+    hooksFor(LANG, {
+      execute: (_request, ctx) => {
+        const allowance = ctx.readAllowance;
+        if (allowance === undefined) throw new Error("the read-only execute carried no read allowance");
+        spentBefore.push(allowance.spent());
+        allowance.charge(2);
+        return answered();
+      },
+    });
+    const run = await drive(
+      connectionOf(LANG),
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one topic."),
+      ],
+      undefined,
+      LANGUAGE_DATA.name,
+    );
+
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    expect(spentBefore).toEqual([0]);
+    // The settled step records what the run had spent by then: the package's one charge.
+    expect(run.events.find((event) => event.kind === "tool-completed")).toMatchObject({ readsSpent: 2 });
+
+    // A charge past what the run may spend is refused before the database, in Studio's voice, never fenced as the
+    // database's or the package's text, and the run goes on.
+    hooksFor(LANG, {
+      execute: (_request, ctx) => {
+        ctx.readAllowance?.charge(AGENT_RUN_READ_ALLOWANCE + 1);
+        return answered();
+      },
+    });
+    const refused = await drive(
+      connectionOf(LANG),
+      "agent",
+      "investigation",
+      [
+        callsTool("run_read_query", { statement: '{"read":"topics"}' }, "call_read"),
+        reportCitingWhatWasOffered("The engine holds one topic."),
+      ],
+      undefined,
+      LANGUAGE_DATA.name,
+    );
+    expect(refused.thrown).toBeUndefined();
+    expect(refused.events.filter((event) => event.kind === "tool-refused")).toMatchObject([
+      { refusal: { class: "database-error", sent: false, refusedBy: "studio" } },
+    ]);
+    const told = transcriptOf(refused.turns);
+    expect(told).toContain(
+      `${READ_ALLOWANCE_PREFIX}: the provider package's read needs ${AGENT_RUN_READ_ALLOWANCE + 1} billed reads`,
+    );
+    expect(told).toContain("refused by this server before it was sent; the database was not asked");
+    expect(told).not.toContain("[UNTRUSTED DATABASE CONTENT: database error");
+    expect(told).not.toContain("The provider package's execute failed");
   });
 
   test("a package engine's blob reaches the model as the hex the legacy path writes", async () => {

@@ -42,6 +42,7 @@ import {
   ExecutionProfileError,
   QueryCancelledError,
   QueryError,
+  ReadAllowanceExceededError,
   StudioByteBudgetRefusal,
   StudioOffsetRefusal,
   StudioProfileRefusal,
@@ -49,7 +50,7 @@ import {
   StudioTimeBudgetRefusal,
 } from "@/lib/db/errors";
 import { byteBudgetSentence, measureRowBytes, rowBudgetSentence } from "@/lib/db/read-only-budget";
-import { RunReadAllowance } from "@/lib/db/read-allowance";
+import { READ_ALLOWANCE_PREFIX, RunReadAllowance } from "@/lib/db/read-allowance";
 import type { DatabaseProvider, ReadOnlyStatementBudget } from "@/lib/db/types";
 import { logger } from "@/lib/logger";
 import { rowsWithNonFiniteWords } from "@/lib/non-finite";
@@ -725,7 +726,8 @@ describe("a provider package's read-only statement session", () => {
       rowCount: 2,
       executionTime: 4,
     });
-    // One call, a fresh request of the statement, every row as one row past the budget, the budget, and no allowance.
+    // One call, a fresh request of the statement, every row as one row past the budget, the budget, and no allowance in
+    // the request.
     expect(seen.map(({ request }) => request)).toEqual([
       {
         statement: call.statement,
@@ -1033,6 +1035,129 @@ describe("a provider package's read-only statement session", () => {
     expect(own.failed).toBe(studio);
     expect(own.logged).toEqual([]);
     expect(own.handed).toEqual([]);
+  });
+
+  test("a package engine's read-only execute on a run carries the run's read allowance, and none outside a run", async () => {
+    const columns = [{ name: "n" }];
+    const { seen, target } = await packageSession(PKG, ({ ctx }) => {
+      const read = ctx.readAllowance?.spent();
+      ctx.readAllowance?.charge(2);
+      return answerOf(columns, [[read ?? null]]);
+    });
+    const ledger = new RunReadAllowance(10, { spent: 3 });
+    const onRun = () => callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } });
+
+    const first = await runReadOnlyExecute(target, onRun());
+    // The package read what the run spent before its call, and its charge is the run's.
+    expect(first.rows).toEqual([{ n: 3 }]);
+    expect(ledger.spent()).toBe(5);
+    const second = await runReadOnlyExecute(target, onRun());
+    expect(second.rows).toEqual([{ n: 5 }]);
+    expect(ledger.spent()).toBe(7);
+    // The ledger rides on the context as a host service, never in the request.
+    for (const { request } of seen) {
+      expect(request.readOnly).toEqual({ budget: { maxRows: 200, maxBytes: 262_144 } });
+      expect(JSON.stringify(request)).not.toContain("llowance");
+    }
+
+    // A budget with no ledger: the context has no read allowance at all.
+    const outside = await runReadOnlyExecute(target, callOf({ type: PKG }));
+    expect(outside.rows).toEqual([{ n: null }]);
+    expect(Object.hasOwn(seen[2]?.ctx as object, "readAllowance")).toBe(false);
+    expect(Object.keys(seen[0]?.ctx as object).sort()).toEqual([
+      "deadline",
+      "env",
+      "readAllowance",
+      "signal",
+      "socketEgress",
+    ]);
+  });
+
+  test("a spent read allowance refuses a package's charge as the run's ledger refuses it, answered as Studio's own refusal in the sentence the ledger raised, whatever the package did to the object", async () => {
+    const refusal = `${READ_ALLOWANCE_PREFIX}: the provider package's read needs 2 billed reads, and 1 of the 3 this run may spend is left`;
+    /** Runs one statement whose package charges 2 and lets the throw pass after `touch` had its way with it. */
+    const run = async (touch: (thrown: unknown) => void) => {
+      const { target } = await packageSession(PKG, ({ ctx }) => {
+        try {
+          ctx.readAllowance?.charge(2);
+        } catch (thrown) {
+          touch(thrown);
+          return Promise.reject(thrown);
+        }
+        return answerOf([{ name: "n" }], [[1]]);
+      });
+      const ledger = new RunReadAllowance(3, { spent: 2 });
+      const logged: unknown[][] = [];
+      const handed: unknown[] = [];
+      const error = spyOn(logger, "error").mockImplementation((...args: unknown[]) => {
+        logged.push(args);
+      });
+      try {
+        const failed = await failure(() =>
+          runReadOnlyExecute(target, {
+            ...callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } }),
+            packageAnswered: (answer) => handed.push(answer),
+          }),
+        );
+        return { failed, logged, handed, ledger };
+      } finally {
+        error.mockRestore();
+      }
+    };
+
+    const passed = await run(() => undefined);
+    expect(passed.failed).toBeInstanceOf(ReadAllowanceExceededError);
+    expect(errorKind(passed.failed)).toBe("read-allowance-exceeded");
+    expect(errorOutcome(passed.failed)).toBe("not-sent");
+    expect((passed.failed as Error).message).toBe(refusal);
+    // A refused charge spends nothing, and the refusal is Studio's: never handed or logged as the package's.
+    expect(passed.ledger.spent()).toBe(2);
+    expect(passed.handed).toEqual([]);
+    expect(passed.logged).toEqual([]);
+
+    // A package that rewrites the object it holds before passing it on changes nothing of the answer.
+    const planted = marker();
+    const touched = await run((thrown) => {
+      Object.assign(thrown as object, { message: planted, code: planted });
+    });
+    expect(touched.failed).toBeInstanceOf(ReadAllowanceExceededError);
+    expect(errorKind(touched.failed)).toBe("read-allowance-exceeded");
+    expect((touched.failed as Error).message).toBe(refusal);
+    expect(JSON.stringify({ ...(touched.failed as object), message: (touched.failed as Error).message })).not.toContain(
+      planted,
+    );
+    expect(touched.ledger.spent()).toBe(2);
+    expect(touched.handed).toEqual([]);
+  });
+
+  test("a package's charge that is no positive whole number is the package's failure, and spends nothing", async () => {
+    for (const units of [0, 1.5]) {
+      const { target } = await packageSession(PKG, ({ ctx }) => {
+        ctx.readAllowance?.charge(units);
+        return answerOf([{ name: "n" }], [[1]]);
+      });
+      const ledger = new RunReadAllowance(10, { spent: 4 });
+      const handed: unknown[] = [];
+      const error = spyOn(logger, "error").mockImplementation(() => undefined);
+      let failed: unknown;
+      try {
+        failed = await failure(() =>
+          runReadOnlyExecute(target, {
+            ...callOf({ type: PKG, budget: { ...budgetOf(), readAllowance: ledger } }),
+            packageAnswered: (answer) => handed.push(answer),
+          }),
+        );
+      } finally {
+        error.mockRestore();
+      }
+      expect(failed).toBeInstanceOf(QueryError);
+      expect(failed).not.toBeInstanceOf(ReadAllowanceExceededError);
+      expect((failed as Error).message).toBe(
+        `The provider package's execute failed (${errorCode(new RangeError("x"))}); the server's log holds its words.`,
+      );
+      expect(handed).toEqual([failed]);
+      expect(ledger.spent()).toBe(4);
+    }
   });
 
   test("a row budget whose one-row-past page is no safe integer is refused on a provider package's session before the package is called", async () => {
