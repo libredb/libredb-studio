@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { Column, ProviderImpl } from "@libredb/provider-sdk/calls";
 import type { ServedHandle } from "@libredb/provider-sdk/testing";
 import { AGENT_STATEMENTS, answered, callContext, type Opening, opened, query } from "../helpers/served";
+import { MISSING_IN_PROCESS_WAL_READ_ONLY, titleUnless } from "../helpers/special-files";
 
 let dir: string;
 
@@ -294,24 +295,33 @@ describe.each(HANDLES)("result column names on %s", (_label, pathOf) => {
 });
 
 describe("result column names on the read-only profile", () => {
-  test.each([
-    ["a file's child process", {}],
-    ["the in-process driver (LIBREDB_SQLITE_WORKER=0)", { LIBREDB_SQLITE_WORKER: "0" }],
-  ] as const)("the read-only profile keys a repeated column the same way, on %s", async (_label, env) => {
-    const file = fileAt("names");
-    await withSession(file, async (session) => {
-      await run(session, "CREATE TABLE t (id INTEGER)");
-    });
-    await withSession(
-      file,
-      async (session) => {
-        const result = await readOnly(session, 'SELECT 1 AS a, 2 AS a, 3 AS ""');
-        expect(result.fields).toEqual(["a", "a (2)", "(No column name)"]);
-        expect(result.rows).toEqual([{ a: 1, "a (2)": 2, "(No column name)": 3 }]);
+  const placements = [
+    ["a file's child process", {}, null],
+    [
+      titleUnless("the in-process driver (LIBREDB_SQLITE_WORKER=0)", MISSING_IN_PROCESS_WAL_READ_ONLY),
+      { LIBREDB_SQLITE_WORKER: "0" },
+      MISSING_IN_PROCESS_WAL_READ_ONLY,
+    ],
+  ] as const;
+  for (const [label, env, missing] of placements)
+    test.skipIf(missing !== null)(
+      `the read-only profile keys a repeated column the same way, on ${label}`,
+      async () => {
+        const file = fileAt("names");
+        await withSession(file, async (session) => {
+          await run(session, "CREATE TABLE t (id INTEGER)");
+        });
+        await withSession(
+          file,
+          async (session) => {
+            const result = await readOnly(session, 'SELECT 1 AS a, 2 AS a, 3 AS ""');
+            expect(result.fields).toEqual(["a", "a (2)", "(No column name)"]);
+            expect(result.rows).toEqual([{ a: 1, "a (2)": 2, "(No column name)": 3 }]);
+          },
+          { policy: AGENT_STATEMENTS, env },
+        );
       },
-      { policy: AGENT_STATEMENTS, env },
     );
-  });
 });
 
 // SQLite's INTEGER is signed 64-bit, so an id past 2^53 has no exact JavaScript number. The driver reads 64-bit integers
