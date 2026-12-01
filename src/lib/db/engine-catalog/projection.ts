@@ -912,10 +912,10 @@ export interface LanguageConfirmationEntry {
  *   browser binds each name in Studio's SQL writing function table under the engine's id (`sqlWritingOf`,
  *   src/lib/db/sql-writing/index.ts), and a package names only Studio's shared functions, which admission holds it to
  *   (docs/providers/CONTRACT.md, clause S-16);
- * - `migrationDdl`: the migration DDL its declaration states, each function as its name and each declined change as
- *   its line, null where it states none. The schema diff composes its row once per entry (`migrationDdlOf`,
- *   src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared functions, which the manifest
- *   validator holds it to (docs/providers/CONTRACT.md, clause S-19);
+ * - `migrationDdl`: the migration DDL its declaration states, each function as its name, each declined change as
+ *   its line and each column statement as its data, null where it states none. The schema diff composes its row once
+ *   per entry (`migrationDdlOf`, src/lib/db/migration-ddl/index.ts), and a package names only Studio's shared
+ *   functions, which the manifest validator holds it to (docs/providers/CONTRACT.md, clause S-19);
  * - `languageConfirmation`: its statement language data's name and confirmation part, or null where it states none,
  *   never its agent part;
  * - `monitoring`: the seven monitoring panels, each offered or not, the panels its session reads (a legacy engine's

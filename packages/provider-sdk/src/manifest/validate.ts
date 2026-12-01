@@ -18,7 +18,12 @@
 import { createHash } from "node:crypto";
 import Ajv2020, { type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import { AGENT_READING_PANELS } from "../calls/types";
-import { MIGRATION_DECLINE_FILLS, type MigrationDdlSlot, SHARED_MIGRATION_DDL_FUNCTIONS } from "../sql/migration-ddl";
+import {
+  MIGRATION_DECLINE_FILLS,
+  MIGRATION_REMOVAL_FILLS,
+  type MigrationDdlSlot,
+  SHARED_MIGRATION_DDL_FUNCTIONS,
+} from "../sql/migration-ddl";
 import {
   type AgentCredentialForm,
   type AgentCredentialFormClaim,
@@ -28,6 +33,9 @@ import {
   type AgentText,
   type AgentRequestKeyCheck,
   type CaptureKindWord,
+  type ColumnDefinitionForm,
+  type ColumnRestatement,
+  type CompositeLiterals,
   type ConnectionStringUrlForm,
   type EngineDeclaration,
   MANIFEST_SCHEMA_SHA256,
@@ -104,6 +112,10 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "engine-id-generic",
   "wrapper-group-count",
   "type-name-duplicate",
+  "composite-literals-beside-typed-literal",
+  "composite-literals-empty",
+  "composite-name-duplicate",
+  "composite-map-arrays-without-array",
   "statement-read-unexposed",
   "agent-credential-form-missing",
   "agent-credential-seed-form-differs",
@@ -175,6 +187,7 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "caution-sentence-one-unslotted",
   "migration-decline-fill-unknown",
   "migration-ddl-without-sql-writing",
+  "column-removal-kind-undeclared",
   "create-table-key-type-unlisted",
   "icon-stroke-unfilled",
   "sample-without-local-file",
@@ -589,7 +602,8 @@ function capturingGroups(pattern: RegExp): number {
  * with its flags, the wrapper pattern captures exactly one group, the type it wraps, and no type name is named twice in
  * one table, either under two bare type families, the later kind in the schema's order refused, or by two bare
  * spellings, the later refused. The kinds are read in the schema's order, whatever order the declaration writes them in.
- * An engine whose `sqlWriting` is null states none of these facts, so none is refused.
+ * Its composite literal forms are held by `compositeLiteralRefusals`. An engine whose `sqlWriting` is null states none
+ * of these facts, so none is refused.
  */
 function sqlWritingRuleRefusals(
   engine: EngineDeclaration,
@@ -623,6 +637,42 @@ function sqlWritingRuleRefusals(
     if (spelled.has(name)) refusals.push(schemaRefusal("type-name-duplicate", `${base}/bareSpelling/${index}/name`));
     spelled.add(name);
   });
+  const { compositeLiterals, typedLiteral } = engine.sqlWriting.export;
+  if (compositeLiterals !== undefined) {
+    refusals.push(...compositeLiteralRefusals(compositeLiterals, typedLiteral, `${base}/compositeLiterals`));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of an engine's composite literal forms the schema cannot state, at pointers under `at`: the forms stand only
+ * beside a null `typedLiteral`, so one cell has one writer; at least one container is stated, since leaving the member
+ * out is the one way to state none; no two containers share a call name without regard to ASCII case, the later
+ * refused, since a declared type is recognised by its name alone; a map spelled as two arrays stands only beside an
+ * array container, whose text writes each array; and the bare number pattern compiles with its flags.
+ */
+function compositeLiteralRefusals(forms: CompositeLiterals, typedLiteral: string | null, at: string): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  if (typedLiteral !== null) refusals.push(schemaRefusal("composite-literals-beside-typed-literal", at));
+  const { array, map, row, numberType } = forms;
+  if (array === null && map === null && row === null) refusals.push(schemaRefusal("composite-literals-empty", at));
+  const named = new Set<string>();
+  for (const [member, form] of [
+    ["array", array],
+    ["map", map],
+    ["row", row],
+  ] as const) {
+    if (form === null || !("name" in form)) continue;
+    const name = form.name.toLowerCase();
+    if (named.has(name)) refusals.push(schemaRefusal("composite-name-duplicate", `${at}/${member}/name`));
+    named.add(name);
+  }
+  if (map?.spelled === "arrays" && array === null) {
+    refusals.push(schemaRefusal("composite-map-arrays-without-array", `${at}/map/spelled`));
+  }
+  if (compiled(numberType.source, numberType.flags) === null) {
+    refusals.push(schemaRefusal("pattern-invalid", `${at}/numberType/source`));
+  }
   return refusals;
 }
 
@@ -1587,12 +1637,13 @@ function cautionRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefus
 interface MigrationDdlSlotValue {
   readonly slot: MigrationDdlSlot;
   readonly path: string;
-  readonly value: MigrationSlot;
+  readonly value: MigrationSlot | ColumnDefinitionForm | ColumnRestatement;
 }
 
 /**
- * The function slots `engine`'s migration DDL states, in the schema's member order, each a name or a declined change;
- * none for an engine that states no migration DDL or the refused form. `columnDef` is always a name.
+ * The function slots `engine`'s migration DDL states, in the schema's member order, each a name, a declined change, or
+ * at `columnDef` and `modifyColumn` the data Studio writes the statement from; none for an engine that states no
+ * migration DDL or the refused form. `columnDef` is a name or its own-clause default kinds, never a declined change.
  */
 function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
   const ddl = engine.migrationDdl;
@@ -1629,18 +1680,46 @@ function migrationDdlSlots(engine: EngineDeclaration): MigrationDdlSlotValue[] {
  * The rules of an engine's migration DDL the schema cannot state (docs/providers/CONTRACT.md, clauses S-17 and S-19), at
  * pointers under `at`: a written form stands only beside an `sqlWriting`, whose identifier quoting quotes every name the
  * migration writes, and a declined change names only the fills Studio fills at its slot (`MIGRATION_DECLINE_FILLS`).
+ * A column restatement's removal is held by `columnRemovalRefusals`.
  */
 function migrationDdlRuleRefusals(engine: EngineDeclaration, at: string): SchemaRefusal[] {
   const refusals: SchemaRefusal[] = [];
-  if (engine.migrationDdl?.tableDdl === "written" && engine.sqlWriting === null) {
+  const ddl = engine.migrationDdl;
+  if (ddl?.tableDdl === "written" && engine.sqlWriting === null) {
     refusals.push(schemaRefusal("migration-ddl-without-sql-writing", `${at}/migrationDdl`));
   }
   for (const { slot, path, value } of migrationDdlSlots(engine)) {
-    if (typeof value === "string" || slot === "columnDef") continue;
+    if (typeof value === "string" || slot === "columnDef" || !("decline" in value)) continue;
     const fills: readonly string[] = MIGRATION_DECLINE_FILLS[slot];
     if ([...cautionSlots(value.decline)].some((fill) => !fills.includes(fill))) {
       refusals.push(schemaRefusal("migration-decline-fill-unknown", `${at}/migrationDdl/${path}`));
     }
+  }
+  if (ddl?.tableDdl === "written" && typeof ddl.modifyColumn === "object" && "restate" in ddl.modifyColumn) {
+    const ownClause = typeof ddl.columnDef === "string" ? [] : ddl.columnDef.ownClauseDefaultKinds;
+    refusals.push(...columnRemovalRefusals(ddl.modifyColumn, ownClause, `${at}/migrationDdl/modifyColumn/restate`));
+  }
+  return refusals;
+}
+
+/**
+ * The rules of a column restatement's removal of a dropped default the schema cannot state, at pointers under `at`:
+ * each kind it removes is `DEFAULT` or one of the `columnDef` slot's own-clause default kinds `ownClause`, since no other
+ * kind is ever read off a default, and the line of a kind it does not remove names only the fills Studio fills into it
+ * (`MIGRATION_REMOVAL_FILLS`).
+ */
+function columnRemovalRefusals(form: ColumnRestatement, ownClause: readonly string[], at: string): SchemaRefusal[] {
+  const removal = form.restate.removeDroppedDefault;
+  if (removal === null) return [];
+  const refusals: SchemaRefusal[] = [];
+  removal.kinds.forEach((kind, index) => {
+    if (kind !== "DEFAULT" && !ownClause.includes(kind)) {
+      refusals.push(schemaRefusal("column-removal-kind-undeclared", `${at}/removeDroppedDefault/kinds/${index}`));
+    }
+  });
+  const fills: readonly string[] = MIGRATION_REMOVAL_FILLS;
+  if ([...cautionSlots(removal.otherKind.decline)].some((fill) => !fills.includes(fill))) {
+    refusals.push(schemaRefusal("migration-decline-fill-unknown", `${at}/removeDroppedDefault/otherKind`));
   }
   return refusals;
 }
@@ -2223,6 +2302,16 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The one-count sentence at ${at} has no slot for its caution's one value.`;
     case "migration-decline-fill-unknown":
       return `The declined change at ${at} names a fill Studio does not fill into a line at that slot.`;
+    case "composite-literals-beside-typed-literal":
+      return `The composite literal forms at ${at} stand beside a typedLiteral that is not null, and one cell has one writer.`;
+    case "composite-literals-empty":
+      return `The composite literal forms at ${at} state no container: leave the member out where the engine has none.`;
+    case "composite-name-duplicate":
+      return `The container name at ${at} repeats an earlier container's name without regard to case, so a declared type would name both.`;
+    case "composite-map-arrays-without-array":
+      return `The map at ${at} is spelled as two arrays, and the composite literal forms state no array container to write them.`;
+    case "column-removal-kind-undeclared":
+      return `The removed default kind at ${at} is neither DEFAULT nor one of the columnDef slot's own-clause default kinds, so no dropped default is ever of that kind.`;
     case "migration-ddl-without-sql-writing":
       return `The written migration DDL at ${at} stands beside no SQL writing, whose identifier quoting quotes every name the migration writes.`;
     case "create-table-key-type-unlisted":

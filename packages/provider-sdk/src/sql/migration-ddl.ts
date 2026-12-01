@@ -1,6 +1,7 @@
 /**
- * The vocabulary of Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, and the values Studio
- * fills into a declined change's line, `MIGRATION_DECLINE_FILLS` (docs/providers/CONTRACT.md, clause S-19). The
+ * The vocabulary of Studio's shared migration DDL functions, `SHARED_MIGRATION_DDL_FUNCTIONS`, the values Studio
+ * fills into a declined change's line, `MIGRATION_DECLINE_FILLS` (docs/providers/CONTRACT.md, clause S-19), and those it
+ * fills into the line of a dropped default a column restatement cannot remove, `MIGRATION_REMOVAL_FILLS`. The
  * functions themselves are Studio's: the schema diff writes a migration in the browser from the engine's catalog entry,
  * and no package code runs for it, so the SDK carries only their names.
  * The module imports nothing.
@@ -88,3 +89,17 @@ export type MigrationDeclineSlot = keyof typeof MIGRATION_DECLINE_FILLS;
 
 /** The fills a declined change at slot `S` may name; `never` for a slot that takes none. */
 export type MigrationDeclineFill<S extends MigrationDeclineSlot> = (typeof MIGRATION_DECLINE_FILLS)[S][number];
+
+/**
+ * The values Studio fills into the line a column restatement writes for a dropped default whose kind it does not remove
+ * (`modifyColumn.restate.removeDroppedDefault.otherKind`), each with every line break made a space:
+ *
+ * - `kind`: the dropped default's kind, an own-clause kind its text starts with, or `DEFAULT`.
+ * - `name`: the column's name as the schema read it, unquoted.
+ *
+ * Frozen.
+ */
+export const MIGRATION_REMOVAL_FILLS = Object.freeze(["kind", "name"] as const);
+
+/** A fill the line of an unremovable dropped default may name. */
+export type MigrationRemovalFill = (typeof MIGRATION_REMOVAL_FILLS)[number];

@@ -19,7 +19,8 @@
  * The schema diff reads no row by type: it reads an engine's row from its catalog entry with `migrationDdlOf`, which
  * composes the entry's declared migration DDL once per entry under the engine's id, so a bundled engine and a provider
  * package's engine, whose entry names only Studio's shared functions or states declined changes
- * (docs/providers/CONTRACT.md, clause S-19), are written by the same path.
+ * (docs/providers/CONTRACT.md, clause S-19), or at `columnDef` and `modifyColumn` the data Studio writes the statement
+ * from (./column-statements), are written by the same path.
  */
 import type {
   MigrationDdlSlot,
@@ -32,6 +33,7 @@ import { LEGACY_MIGRATION_DDL_FUNCTIONS } from "@/lib/db/engine-catalog/legacy-m
 import { BUNDLED_MIGRATION_DDL } from "@/lib/db/engine-catalog/migration-ddl.generated";
 import type { MigrationDdlEntry } from "@/lib/db/engine-catalog/projection";
 import { boundFunction, type FunctionTable, slotFunctionTable } from "@/lib/db/function-table";
+import { declaredColumnDef, restatedModifyColumn } from "./column-statements";
 import {
   declinedLine,
   insideCreateTableForeignKey,
@@ -134,7 +136,8 @@ function frozenSlots<T extends object>(table: T): T {
  *
  * Every migration DDL function runs in the browser, in the schema diff panel, so only Studio's own functions are bound
  * here (clause S-19): a package's engine names shared functions only, which the manifest validator holds it to, or
- * states a declined change, and a name this table does not hold is refused when the row is composed.
+ * states a declined change, or at `columnDef` and `modifyColumn` the data a column statement is written from, and a
+ * name this table does not hold is refused when the row is composed.
  */
 export const MIGRATION_DDL_FUNCTIONS: MigrationDdlFunctions = Object.freeze({
   shared: frozenSlots({
@@ -279,9 +282,31 @@ function createTableOf(
   });
 }
 
+/** The column definition `entry` states: its named function bound by `bound`, or the writer of its own-clause kinds. */
+function columnDefOf(id: string, entry: WrittenEntry, functions: MigrationDdlFunctions): TableDdlWritten["columnDef"] {
+  const value = entry.columnDef;
+  return typeof value === "string" ? bound(id, functions, "columnDef", value) : declaredColumnDef(value);
+}
+
+/**
+ * The column change `entry` states: a column restatement's writer, reading the own-clause kinds its `columnDef` states
+ * or none where that slot names a function, or its named function or declined change bound by `bound`.
+ */
+function modifyColumnOf(
+  id: string,
+  entry: WrittenEntry,
+  functions: MigrationDdlFunctions,
+): TableDdlWritten["modifyColumn"] {
+  const value = entry.modifyColumn;
+  if (typeof value !== "object" || !("restate" in value)) return bound(id, functions, "modifyColumn", value);
+  const { columnDef } = entry;
+  return restatedModifyColumn(value, typeof columnDef === "string" ? [] : columnDef.ownClauseDefaultKinds);
+}
+
 /**
  * The written row `entry` declares: its wrapper a frozen `{ begin, commit }` or null, its CREATE TABLE by
- * `createTableOf`, its nine writers bound by `bound`, and its reasons a frozen copy in their order.
+ * `createTableOf`, its nine writers bound by `bound`, `columnDef` and `modifyColumn` by `columnDefOf` and
+ * `modifyColumnOf` where a slot states the data Studio writes it from, and its reasons a frozen copy in their order.
  */
 function writtenOf(id: string, entry: WrittenEntry, functions: MigrationDdlFunctions): TableDdlWritten {
   const wrapper = entry.transactionWrapper;
@@ -289,14 +314,14 @@ function writtenOf(id: string, entry: WrittenEntry, functions: MigrationDdlFunct
     tableDdl: "written",
     transactionWrapper: wrapper === null ? null : Object.freeze({ begin: wrapper.begin, commit: wrapper.commit }),
     createTable: createTableOf(id, entry.createTable, functions),
-    columnDef: bound(id, functions, "columnDef", entry.columnDef),
+    columnDef: columnDefOf(id, entry, functions),
     createIndex: bound(id, functions, "createIndex", entry.createIndex),
     dropIndex: bound(id, functions, "dropIndex", entry.dropIndex),
     addForeignKey: bound(id, functions, "addForeignKey", entry.addForeignKey),
     dropForeignKey: bound(id, functions, "dropForeignKey", entry.dropForeignKey),
     addColumn: bound(id, functions, "addColumn", entry.addColumn),
     dropColumn: bound(id, functions, "dropColumn", entry.dropColumn),
-    modifyColumn: bound(id, functions, "modifyColumn", entry.modifyColumn),
+    modifyColumn: modifyColumnOf(id, entry, functions),
     dropTable: bound(id, functions, "dropTable", entry.dropTable),
     reasons: Object.freeze([...entry.reasons]),
   });
@@ -343,8 +368,8 @@ export const MIGRATION_DDL: Readonly<Record<BundledEngineId, MigrationDdlSpec>> 
 );
 
 /**
- * What `migrationDdlOf` reads of an engine: its id and its catalog entry's migration DDL, each function as its name and
- * each declined change as its line, null where it states none. A served engine of the browser's catalog
+ * What `migrationDdlOf` reads of an engine: its id and its catalog entry's migration DDL, each function as its name,
+ * each declined change as its line and each column statement as its data, null where it states none. A served engine of the browser's catalog
  * (`ClientEngine`, src/lib/catalog/client-catalog.ts) is one.
  */
 export interface MigrationDdlEngine {
@@ -362,8 +387,9 @@ const COMPOSED_MIGRATION_DDL = new WeakMap<object, Map<string, MigrationDdlSpec>
 /**
  * `engine`'s migration DDL row: null where its catalog entry states none, and otherwise its row composed by
  * `composeMigrationDdl` from its entry under its id and Studio's migration DDL function table, once per entry. A
- * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names only Studio's shared functions or
- * states declined changes (docs/providers/CONTRACT.md, clause S-19), so it composes with no package code.
+ * bundled engine's row is its row of `MIGRATION_DDL`, and a package's entry names only Studio's shared functions,
+ * states declined changes (docs/providers/CONTRACT.md, clause S-19) or states the data its column statements are
+ * written from, so it composes with no package code.
  *
  * @throws {Error} `composeMigrationDdl`'s sentence naming the engine and the name, for a name Studio holds no function
  * for under the engine's id: a host defect, since the manifest validator refuses it first.

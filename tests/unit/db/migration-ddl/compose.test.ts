@@ -56,10 +56,13 @@ const written = (entry: MigrationDdlEntry) => (entry.tableDdl === "written" ? en
 /** An engine's own slot kinds of the table, every member but the shared functions. */
 type OwnKind = Exclude<keyof MigrationDdlFunctions, "shared">;
 
-/** The name a committed declaration gives at a slot: each names a function there, never a declined change. */
-function nameAt(value: string | { readonly decline: string } | undefined): string | null {
+/**
+ * The name a committed declaration gives at a slot: each names a function there, never a declined change or the data
+ * of a column statement.
+ */
+function nameAt(value: string | object | undefined): string | null {
   if (value === undefined) return null;
-  if (typeof value !== "string") throw new Error(`a committed declaration states a declined change: ${value.decline}`);
+  if (typeof value !== "string") throw new Error(`a committed declaration states no name: ${JSON.stringify(value)}`);
   return value;
 }
 

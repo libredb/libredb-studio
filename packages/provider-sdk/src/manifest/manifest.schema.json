@@ -3860,7 +3860,7 @@
       ]
     },
     "exportFacts": {
-      "description": "What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null.",
+      "description": "What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, and stands only beside a null typedLiteral.",
       "type": "object",
       "properties": {
         "ddlTypes": {
@@ -3919,7 +3919,7 @@
           ]
         },
         "typedLiteral": {
-          "description": "The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell.",
+          "description": "The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals writes the composite cells.",
           "oneOf": [
             {
               "$ref": "#/$defs/functionName"
@@ -3942,6 +3942,9 @@
         },
         "createTableKey": {
           "$ref": "#/$defs/createTableKey"
+        },
+        "compositeLiterals": {
+          "$ref": "#/$defs/compositeLiterals"
         }
       },
       "required": [
@@ -3959,6 +3962,229 @@
         "createTableKey"
       ],
       "additionalProperties": false
+    },
+    "compositeLiterals": {
+      "description": "How the SQL INSERT export writes a cell of an array, a map or a row column as the engine reads it back: each container by the declared type it is recognised by and the text around its elements, or null where the engine has no such container, and numberType, the element types whose number, or numeric text, is written bare. A container's declared type is read through the type vocabulary's numericWrapper; an element is written by its declared type: NULL for null, a container as its own form, a non-finite in a floatType element as nonFinite's literal, a number in a numberType element bare, and anything else as the generic writer writes it. Elements are joined with a comma and a space; a cell that does not have its container's shape skips its row with a comment naming the column. At least one container is stated, no two containers share a name without regard to case, and a map spelled as two arrays stands only beside an array container.",
+      "type": "object",
+      "properties": {
+        "array": {
+          "description": "The array container: declared by a call name, Name(T), or by a suffix, T[] or T[n]; its cell is a list.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/compositeArrayCall"
+            },
+            {
+              "$ref": "#/$defs/compositeArraySuffix"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "map": {
+          "description": "The map container, declared Name(K, V), and how its entries are spelled.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/compositeMapInterleaved"
+            },
+            {
+              "$ref": "#/$defs/compositeMapPairs"
+            },
+            {
+              "$ref": "#/$defs/compositeMapArrays"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "row": {
+          "description": "The row container, declared Name(T1, ...) or Name(a T1, ...), its fields by position or by name.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/compositeRowPositional"
+            },
+            {
+              "$ref": "#/$defs/compositeRowNamed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "numberType": {
+          "$ref": "#/$defs/typePattern"
+        }
+      },
+      "required": ["array", "map", "row", "numberType"],
+      "additionalProperties": false
+    },
+    "compositeArrayCall": {
+      "description": "An array declared by its call name, Name(T): written open, its elements, then close.",
+      "type": "object",
+      "properties": {
+        "declared": {
+          "const": "call"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["declared", "name", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeArraySuffix": {
+      "description": "An array declared by a suffix, its element type followed by [] or by [ and digits and ]: written open, its elements, then close.",
+      "type": "object",
+      "properties": {
+        "declared": {
+          "const": "suffix"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["declared", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeMapInterleaved": {
+      "description": "A map written open, each key and its value as two arguments, k1, v1, k2, v2, then close.",
+      "type": "object",
+      "properties": {
+        "spelled": {
+          "const": "interleaved"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "cell": {
+          "$ref": "#/$defs/compositeMapCell"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["spelled", "name", "cell", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeMapPairs": {
+      "description": "A map written open, each key, separator and its value, the pairs joined by a comma and a space, then close.",
+      "type": "object",
+      "properties": {
+        "spelled": {
+          "const": "pairs"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "cell": {
+          "$ref": "#/$defs/compositeMapCell"
+        },
+        "separator": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["spelled", "name", "cell", "separator", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeMapArrays": {
+      "description": "A map written open, its keys as an array, a comma and a space, its values as an array, then close, each array in the array container's form; an empty map is open then close.",
+      "type": "object",
+      "properties": {
+        "spelled": {
+          "const": "arrays"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "cell": {
+          "$ref": "#/$defs/compositeMapCell"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["spelled", "name", "cell", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeMapCell": {
+      "description": "How a map cell arrives: record, an object keyed by each key's text; entries, a list of objects each holding key and value.",
+      "type": "string",
+      "enum": ["record", "entries"]
+    },
+    "compositeRowPositional": {
+      "description": "A row written open, its values by position, then close: from a list of the declared length, or from an object keyed by every declared field name, read in the declared order.",
+      "type": "object",
+      "properties": {
+        "spelled": {
+          "const": "positional"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["spelled", "name", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeRowNamed": {
+      "description": "A row written open, each field name as the engine's literal, separator and its value, in the declared order, then close: from an object keyed by every declared field name.",
+      "type": "object",
+      "properties": {
+        "spelled": {
+          "const": "named"
+        },
+        "name": {
+          "$ref": "#/$defs/compositeTypeName"
+        },
+        "separator": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "open": {
+          "$ref": "#/$defs/compositeText"
+        },
+        "close": {
+          "$ref": "#/$defs/compositeText"
+        }
+      },
+      "required": ["spelled", "name", "separator", "open", "close"],
+      "additionalProperties": false
+    },
+    "compositeTypeName": {
+      "description": "The call name a container's declared type is recognised by, compared without regard to ASCII case: a letter, then up to 31 letters, digits or underscores.",
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+    },
+    "compositeText": {
+      "description": "Text written around a container's elements, 1 to 16 printable ASCII characters or spaces, with no quote, backtick, backslash, semicolon, # or $, no two hyphens in a row, and no slash beside an asterisk, so it can never open or end a literal, end a statement, or open or close a comment.",
+      "type": "string",
+      "pattern": "^(?!.*--)(?!.*/\\*)(?!.*\\*/)[ !%&(-:<-\\[\\]^_a-~]{1,16}$"
     },
     "ddlTypeSpellings": {
       "description": "How the engine spells each inferred kind of column in a CREATE TABLE.",
@@ -4238,7 +4464,7 @@
       "pattern": "^(?:-- [^\\r\\n\\u2028\\u2029]*\\n)+$"
     },
     "migrationDdl": {
-      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes.",
+      "description": "What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes.",
       "oneOf": [
         {
           "$ref": "#/$defs/migrationDdlRefused"
@@ -4273,7 +4499,7 @@
       "additionalProperties": false
     },
     "migrationDdlWritten": {
-      "description": "Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, always a function. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print.",
+      "description": "Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. reasons: every refusal sentence the writers print.",
       "type": "object",
       "properties": {
         "tableDdl": {
@@ -4286,7 +4512,15 @@
           "$ref": "#/$defs/createTable"
         },
         "columnDef": {
-          "$ref": "#/$defs/functionName"
+          "description": "One column's definition: the function that writes it, or the default kinds that name their own clause, which Studio writes it from.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/functionName"
+            },
+            {
+              "$ref": "#/$defs/columnDefinitionForm"
+            }
+          ]
         },
         "createIndex": {
           "$ref": "#/$defs/migrationSlot"
@@ -4307,7 +4541,7 @@
           "$ref": "#/$defs/migrationSlot"
         },
         "modifyColumn": {
-          "$ref": "#/$defs/migrationSlot"
+          "$ref": "#/$defs/modifyColumnSlot"
         },
         "dropTable": {
           "$ref": "#/$defs/migrationSlot"
@@ -4411,6 +4645,112 @@
           "$ref": "#/$defs/migrationDecline"
         }
       ]
+    },
+    "modifyColumnSlot": {
+      "description": "The modifyColumn slot: the name of one of Studio's shared migration DDL functions for it, or in a bundled engine's declaration of a function Studio holds for that engine, a declined change, or a column restatement Studio writes the change from.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/functionName"
+        },
+        {
+          "$ref": "#/$defs/migrationDecline"
+        },
+        {
+          "$ref": "#/$defs/columnRestatement"
+        }
+      ]
+    },
+    "columnDefinitionForm": {
+      "description": "A column definition Studio writes as <column> <type>, then NOT NULL for a column that takes no null, then its default: a default whose text starts with one of ownClauseDefaultKinds and a space names its own clause and is written as it is, and any other default is written after DEFAULT. The type falls back to the source type, then TEXT.",
+      "type": "object",
+      "properties": {
+        "ownClauseDefaultKinds": {
+          "description": "The default kinds that name their own clause, each once, DEFAULT never among them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ownClauseDefaultKind"
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": ["ownClauseDefaultKinds"],
+      "additionalProperties": false
+    },
+    "ownClauseDefaultKind": {
+      "description": "A default kind that names its own clause: an upper-case letter, then up to 31 upper-case letters or underscores, and never DEFAULT.",
+      "type": "string",
+      "pattern": "^(?!DEFAULT$)[A-Z][A-Z_]{0,31}$"
+    },
+    "columnDefaultKind": {
+      "description": "A column default kind: DEFAULT, or a kind that names its own clause; an upper-case letter, then up to 31 upper-case letters or underscores.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z_]{0,31}$"
+    },
+    "columnRestatement": {
+      "description": "A column change written as one restated statement, from the facts restate states.",
+      "type": "object",
+      "properties": {
+        "restate": {
+          "$ref": "#/$defs/columnRestatementFacts"
+        }
+      },
+      "required": ["restate"],
+      "additionalProperties": false
+    },
+    "columnRestatementFacts": {
+      "description": "A column change Studio writes as ALTER TABLE <table> <words> <column> <type>, then its nullability, then its default as the columnDef slot's own-clause default kinds write it, or after DEFAULT where columnDef names a function, then a semicolon; the type falls back to the source type, then TEXT. nullability: inType writes nothing, since the type states it; nullOrNotNull writes NOT NULL for a column that takes no null and NULL otherwise. removeDroppedDefault: null where restating the column drops its default, or the statement that removes a default the column had and no longer has.",
+      "type": "object",
+      "properties": {
+        "words": {
+          "$ref": "#/$defs/ddlWords"
+        },
+        "nullability": {
+          "type": "string",
+          "enum": ["inType", "nullOrNotNull"]
+        },
+        "removeDroppedDefault": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/droppedDefaultRemoval"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["words", "nullability", "removeDroppedDefault"],
+      "additionalProperties": false
+    },
+    "droppedDefaultRemoval": {
+      "description": "The statement that removes a dropped default, written after the restated change: ALTER TABLE <table> <words> <column> <removal words> <kind>; where the kind of the dropped default, an own-clause kind its text starts with and a space or else DEFAULT, is one of kinds, each a DEFAULT or one of the columnDef slot's own-clause default kinds, and otherwise otherKind's line, its fills replaced by the values the SDK's MIGRATION_REMOVAL_FILLS names.",
+      "type": "object",
+      "properties": {
+        "words": {
+          "$ref": "#/$defs/ddlWords"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/columnDefaultKind"
+          },
+          "minItems": 1,
+          "maxItems": 9,
+          "uniqueItems": true
+        },
+        "otherKind": {
+          "$ref": "#/$defs/migrationDecline"
+        }
+      },
+      "required": ["words", "kinds", "otherKind"],
+      "additionalProperties": false
+    },
+    "ddlWords": {
+      "description": "One to four upper-case words separated by one space, written between two names of a statement, so they never end it.",
+      "type": "string",
+      "pattern": "^[A-Z]+(?: [A-Z]+){0,3}$"
     },
     "migrationDecline": {
       "description": "A change the engine declines: decline, the one comment line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's MIGRATION_DECLINE_FILLS names for its slot with every line break made a space.",

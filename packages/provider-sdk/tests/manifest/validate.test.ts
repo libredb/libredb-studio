@@ -8088,3 +8088,164 @@ describe("an engine's sample", () => {
     );
   });
 });
+
+describe("declared composite literals and column statements", () => {
+  const EXPORT = `${SQL_WRITING}/export`;
+  const COMPOSITES = `${EXPORT}/compositeLiterals`;
+
+  /** The three measured composite spellings: containers by call name, a list by suffix, and keyword containers. */
+  const callForms = (): Json => ({
+    array: { declared: "call", name: "Array", open: "[", close: "]" },
+    map: { spelled: "interleaved", name: "Map", cell: "record", open: "map(", close: ")" },
+    row: { spelled: "positional", name: "Tuple", open: "tuple(", close: ")" },
+    numberType: typePattern("^(U?Int\\d+|Float\\d+|BFloat16|Decimal\\d*(\\(.*\\))?)$"),
+  });
+  const suffixForms = (): Json => ({
+    array: { declared: "suffix", open: "[", close: "]" },
+    map: { spelled: "pairs", name: "MAP", cell: "entries", separator: ": ", open: "MAP {", close: "}" },
+    row: { spelled: "named", name: "STRUCT", separator: ": ", open: "{", close: "}" },
+    numberType: typePattern("^(tinyint|smallint|integer|bigint|double|decimal(\\(.*\\))?)$", "i"),
+  });
+  const keywordForms = (): Json => ({
+    array: { declared: "call", name: "array", open: "ARRAY[", close: "]" },
+    map: { spelled: "arrays", name: "map", cell: "record", open: "MAP(", close: ")" },
+    row: { spelled: "positional", name: "row", open: "ROW(", close: ")" },
+    numberType: typePattern("^(tinyint|smallint|integer|int|bigint|double)$", "i"),
+  });
+
+  /** The minimal fixture whose one engine states `forms` as its composite literals. */
+  const composing = (forms: Json): Json => manifest((m) => (sqlWritingOf(m).export.compositeLiterals = forms));
+
+  test("a composite literal form states each container's text, and one that holds a quote or a line break is refused", () => {
+    for (const forms of [callForms(), suffixForms(), keywordForms()]) {
+      const admitted = composing(forms);
+      expect(refusalsFor(admitted)).toEqual([]);
+      expect(validator.validateEngine(admitted.engines[0]).admitted).toBe(true);
+    }
+    const onlyArray = callForms();
+    onlyArray.map = null;
+    onlyArray.row = null;
+    expect(refusalsFor(composing(onlyArray))).toEqual([]);
+
+    // A text that could end a literal, end a statement or the line, or open a comment is no form of a container.
+    const bent = (bend: (forms: Json) => void): Json => {
+      const forms = callForms();
+      bend(forms);
+      return composing(forms);
+    };
+    expect(refusalsFor(bent((f) => (f.array.open = "['")))).toEqual([refusal("no-variant", `${COMPOSITES}/array`)]);
+    expect(refusalsFor(bent((f) => (f.map.close = ")\n")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    for (const text of ['"', "`", "\\", ";", "#", "$", "--", "/*", "*/", "\u2028"]) {
+      expect([text, refusalsFor(bent((f) => (f.row.open = `tuple(${text}`)))]).toEqual([
+        text,
+        [refusal("no-variant", `${COMPOSITES}/row`)],
+      ]);
+    }
+    for (const text of ["", "a".repeat(17)]) {
+      expect(refusalsFor(bent((f) => (f.row.close = text)))).toEqual([refusal("no-variant", `${COMPOSITES}/row`)]);
+    }
+    const suffix = suffixForms();
+    suffix.map.separator = " -- ";
+    expect(refusalsFor(composing(suffix))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => (f.map.name = "Map Of")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => (f.map.cell = "pairs")))).toEqual([refusal("no-variant", `${COMPOSITES}/map`)]);
+    expect(refusalsFor(bent((f) => delete f.numberType))).toEqual([refusal("missing-key", COMPOSITES, "numberType")]);
+
+    // The rules the schema cannot state.
+    const typed = composing(callForms());
+    sqlWritingOf(typed).export.typedLiteral = "typedLiteral";
+    expect(refusalsFor(typed)).toEqual([refusal("composite-literals-beside-typed-literal", COMPOSITES)]);
+    const empty = bent((f) => Object.assign(f, { array: null, map: null, row: null }));
+    expect(refusalsFor(empty)).toEqual([refusal("composite-literals-empty", COMPOSITES)]);
+    expect(refusalsFor(bent((f) => (f.row.name = "map")))).toEqual([
+      refusal("composite-name-duplicate", `${COMPOSITES}/row/name`),
+    ]);
+    const unlisted = keywordForms();
+    unlisted.array = null;
+    expect(refusalsFor(composing(unlisted))).toEqual([
+      refusal("composite-map-arrays-without-array", `${COMPOSITES}/map/spelled`),
+    ]);
+    expect(refusalsFor(bent((f) => (f.numberType = typePattern("^(Int$"))))).toEqual([
+      refusal("pattern-invalid", `${COMPOSITES}/numberType/source`),
+    ]);
+    const declaration = composing(callForms()).engines[0];
+    declaration.sqlWriting.export.typedLiteral = "typedLiteral";
+    expect(validator.validateEngine(declaration)).toEqual({
+      admitted: false,
+      refusals: [refusal("composite-literals-beside-typed-literal", "/sqlWriting/export/compositeLiterals")],
+    });
+  });
+
+  /** A column change restated in one statement that removes a dropped default of a removable kind. */
+  const restating = (otherKind = "-- Acme: Cannot remove the {kind} property of column {name}."): Json => ({
+    restate: {
+      words: "MODIFY COLUMN",
+      nullability: "inType",
+      removeDroppedDefault: {
+        words: "REMOVE",
+        kinds: ["DEFAULT", "MATERIALIZED", "ALIAS"],
+        otherKind: declined(otherKind),
+      },
+    },
+  });
+  const OWN_CLAUSE = { ownClauseDefaultKinds: ["MATERIALIZED", "ALIAS", "EPHEMERAL"] };
+
+  /** The minimal fixture whose one engine states `columnDef` and `modifyColumn`. */
+  const columns = (columnDef: unknown, modifyColumn: unknown): Json =>
+    manifest((m) => Object.assign(migrationDdlOf(m), { columnDef, modifyColumn }));
+
+  test("a column statement form states its default kinds and its removal, and an unknown nullability spelling is refused", () => {
+    const owned = columns(OWN_CLAUSE, restating());
+    expect(refusalsFor(owned)).toEqual([]);
+    expect(validator.validateEngine(owned.engines[0]).admitted).toBe(true);
+    const nullOrNotNull = {
+      restate: { words: "MODIFY COLUMN", nullability: "nullOrNotNull", removeDroppedDefault: null },
+    };
+    expect(refusalsFor(columns("columnDefStandard", nullOrNotNull))).toEqual([]);
+
+    // The migration DDL is one of its forms, so a shape no form takes is one refusal at the segment.
+    const bentRestatement = (bend: (facts: Json) => void): Json => {
+      const form = restating();
+      bend(form.restate);
+      return columns(OWN_CLAUSE, form);
+    };
+    for (const shaped of [
+      bentRestatement((r) => (r.nullability = "notNull")),
+      bentRestatement((r) => (r.words = "MODIFY COLUMN;")),
+      bentRestatement((r) => (r.removeDroppedDefault.words = "REMOVE;")),
+      bentRestatement((r) => (r.removeDroppedDefault.kinds = ["Default"])),
+      bentRestatement((r) => (r.removeDroppedDefault.otherKind = declined("-- Acme\nDROP TABLE t;"))),
+      bentRestatement((r) => delete r.removeDroppedDefault),
+      columns({ ownClauseDefaultKinds: ["DEFAULT"] }, restating()),
+      columns({ ownClauseDefaultKinds: ["materialized"] }, restating()),
+      columns({ ownClauseDefaultKinds: [] }, restating()),
+      columns(restating(), "modifyColumnStandard"),
+      manifest((m) => Object.assign(migrationDdlOf(m), { createIndex: restating() })),
+      manifest((m) => Object.assign(migrationDdlOf(m), { addColumn: OWN_CLAUSE })),
+    ]) {
+      expect(refusalsFor(shaped)).toEqual([refusal("no-variant", MIGRATION_DDL)]);
+    }
+
+    // The rules the schema cannot state: a removal kind names a default kind, and the declined line names only its fills.
+    const REMOVAL = `${MIGRATION_DDL}/modifyColumn/restate/removeDroppedDefault`;
+    expect(refusalsFor(columns("columnDefStandard", restating()))).toEqual([
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/1`),
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/2`),
+    ]);
+    const unknownKind = restating();
+    unknownKind.restate.removeDroppedDefault.kinds = ["DEFAULT", "CODEC"];
+    expect(refusalsFor(columns(OWN_CLAUSE, unknownKind))).toEqual([
+      refusal("column-removal-kind-undeclared", `${REMOVAL}/kinds/1`),
+    ]);
+    expect(
+      refusalsFor(columns(OWN_CLAUSE, restating("-- Acme: Cannot remove the {kind} property of {column}."))),
+    ).toEqual([refusal("migration-decline-fill-unknown", `${REMOVAL}/otherKind`)]);
+    expect(validator.validateEngine(columns("columnDefStandard", restating()).engines[0])).toEqual({
+      admitted: false,
+      refusals: [
+        refusal("column-removal-kind-undeclared", "/migrationDdl/modifyColumn/restate/removeDroppedDefault/kinds/1"),
+        refusal("column-removal-kind-undeclared", "/migrationDdl/modifyColumn/restate/removeDroppedDefault/kinds/2"),
+      ],
+    });
+  });
+});

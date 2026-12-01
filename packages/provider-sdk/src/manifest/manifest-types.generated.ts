@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "adb61442f3565430d68b7ed2e3d728a1f14c420a2fe269d92c530c78421f32a0";
+export const MANIFEST_SCHEMA_SHA256 = "0068e74ffcef3b2bce4b58be867dd6f6e2465cecd110d22c7b5120a3722fece4";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1439,7 +1439,7 @@ export type KeyTypeName = string;
 /** The type names that make a key column float64, or all where every key column of the engine is float64. */
 export type Float64TypeNames = KeyTypeNames | "all";
 
-/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. */
+/** What the result export writes for the engine: the CREATE TABLE type of each inferred kind, the declared type names kept as they are, the bare names written with a spelling of their own, the patterns a declared type is read with, the literal NaN and the infinities are written as, and whether an INSERT takes VALUES or SELECT. A hook the engine lacks is null. compositeLiterals, which an engine may leave out, states how an INSERT writes the engine's array, map and row cells, and stands only beside a null typedLiteral. */
 export interface ExportFacts {
   readonly ddlTypes: DdlTypeSpellings;
   /** The bare declared type names the engine stands behind, written through as they are; empty where every bare name is re-spelled from its family. */
@@ -1454,12 +1454,93 @@ export interface ExportFacts {
   readonly rewriteDeclared: FunctionName | null;
   /** The pure function that answers a column's type from its declared type and its first value, or none to leave it; null where no type is read from a value. */
   readonly declareFromSample: FunctionName | null;
-  /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell. */
+  /** The pure function that writes a cell from its column's declared type, or none to leave it to the generic writer; null where the generic writer writes every cell, or where compositeLiterals writes the composite cells. */
   readonly typedLiteral: FunctionName | null;
   /** The pure function that prepares one literal writer per column from the declared types; null where no column has a writer of its own. */
   readonly columnWriters: FunctionName | null;
   readonly createTableKey: CreateTableKey;
+  readonly compositeLiterals?: CompositeLiterals;
 }
+
+/** How the SQL INSERT export writes a cell of an array, a map or a row column as the engine reads it back: each container by the declared type it is recognised by and the text around its elements, or null where the engine has no such container, and numberType, the element types whose number, or numeric text, is written bare. A container's declared type is read through the type vocabulary's numericWrapper; an element is written by its declared type: NULL for null, a container as its own form, a non-finite in a floatType element as nonFinite's literal, a number in a numberType element bare, and anything else as the generic writer writes it. Elements are joined with a comma and a space; a cell that does not have its container's shape skips its row with a comment naming the column. At least one container is stated, no two containers share a name without regard to case, and a map spelled as two arrays stands only beside an array container. */
+export interface CompositeLiterals {
+  /** The array container: declared by a call name, Name(T), or by a suffix, T[] or T[n]; its cell is a list. */
+  readonly array: CompositeArrayCall | CompositeArraySuffix | null;
+  /** The map container, declared Name(K, V), and how its entries are spelled. */
+  readonly map: CompositeMapInterleaved | CompositeMapPairs | CompositeMapArrays | null;
+  /** The row container, declared Name(T1, ...) or Name(a T1, ...), its fields by position or by name. */
+  readonly row: CompositeRowPositional | CompositeRowNamed | null;
+  readonly numberType: TypePattern;
+}
+
+/** An array declared by its call name, Name(T): written open, its elements, then close. */
+export interface CompositeArrayCall {
+  readonly declared: "call";
+  readonly name: CompositeTypeName;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** An array declared by a suffix, its element type followed by [] or by [ and digits and ]: written open, its elements, then close. */
+export interface CompositeArraySuffix {
+  readonly declared: "suffix";
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, each key and its value as two arguments, k1, v1, k2, v2, then close. */
+export interface CompositeMapInterleaved {
+  readonly spelled: "interleaved";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, each key, separator and its value, the pairs joined by a comma and a space, then close. */
+export interface CompositeMapPairs {
+  readonly spelled: "pairs";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly separator: CompositeText;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A map written open, its keys as an array, a comma and a space, its values as an array, then close, each array in the array container's form; an empty map is open then close. */
+export interface CompositeMapArrays {
+  readonly spelled: "arrays";
+  readonly name: CompositeTypeName;
+  readonly cell: CompositeMapCell;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** How a map cell arrives: record, an object keyed by each key's text; entries, a list of objects each holding key and value. */
+export type CompositeMapCell = "record" | "entries";
+
+/** A row written open, its values by position, then close: from a list of the declared length, or from an object keyed by every declared field name, read in the declared order. */
+export interface CompositeRowPositional {
+  readonly spelled: "positional";
+  readonly name: CompositeTypeName;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** A row written open, each field name as the engine's literal, separator and its value, in the declared order, then close: from an object keyed by every declared field name. */
+export interface CompositeRowNamed {
+  readonly spelled: "named";
+  readonly name: CompositeTypeName;
+  readonly separator: CompositeText;
+  readonly open: CompositeText;
+  readonly close: CompositeText;
+}
+
+/** The call name a container's declared type is recognised by, compared without regard to ASCII case: a letter, then up to 31 letters, digits or underscores. */
+export type CompositeTypeName = string;
+
+/** Text written around a container's elements, 1 to 16 printable ASCII characters or spaces, with no quote, backtick, backslash, semicolon, # or $, no two hyphens in a row, and no slash beside an asterisk, so it can never open or end a literal, end a statement, or open or close a comment. */
+export type CompositeText = string;
 
 /** How the engine spells each inferred kind of column in a CREATE TABLE. */
 export interface DdlTypeSpellings {
@@ -1564,7 +1645,7 @@ export type CreateTableKey = {
 /** Whole SQL comment lines, each -- and a space, then text with no line break, then a line feed, up to 1024 characters in all, so the text written above a statement never becomes one. */
 export type CommentLines = string;
 
-/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
+/** What the schema diff's migration writes for the engine, in one of two forms: refused, where the engine writes no table DDL and the migration is one comment line saying why, or written, with its transaction wrapper, its CREATE TABLE form and a statement writer for each change, or null where the engine has no migration DDL. One member per member of Studio's migration DDL row in that form, each slot naming one of Studio's shared migration DDL functions for its slot, the SDK's SHARED_MIGRATION_DDL_FUNCTIONS, which is all a package's engine may name, or stating a declined change, or at columnDef and modifyColumn stating the data Studio writes the statement from. A written form stands only beside an sqlWriting, whose quoteIdentifier quotes every name the migration writes. */
 export type MigrationDdl = MigrationDdlRefused | MigrationDdlWritten | null;
 
 /** Migration DDL of an engine that writes no table DDL: the one comment line the migration holds in place of any statement, no transaction wrapper, and the reasons the line gives. */
@@ -1576,19 +1657,20 @@ export interface MigrationDdlRefused {
   readonly reasons: DdlReasons;
 }
 
-/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, always a function. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
+/** Migration DDL of an engine that writes table DDL: its transaction wrapper or null, its CREATE TABLE form, and for each statement the function that writes it from names the migration has already quoted, or a declined change, whose line Studio writes in the statement's place. columnDef: one column's definition, a function or the own-clause default kinds Studio writes it from. createIndex and dropIndex: an index's CREATE and DROP. addForeignKey and dropForeignKey: a foreign key added to or dropped from a table. addColumn, dropColumn and modifyColumn: a column added, dropped or changed, the last as one statement or several, or as one restated statement Studio writes from its stated words. dropTable: a table dropped. reasons: every refusal sentence the writers print. */
 export interface MigrationDdlWritten {
   readonly tableDdl: "written";
   readonly transactionWrapper: TransactionWrapper;
   readonly createTable: CreateTable;
-  readonly columnDef: FunctionName;
+  /** One column's definition: the function that writes it, or the default kinds that name their own clause, which Studio writes it from. */
+  readonly columnDef: FunctionName | ColumnDefinitionForm;
   readonly createIndex: MigrationSlot;
   readonly dropIndex: MigrationSlot;
   readonly addForeignKey: MigrationSlot;
   readonly dropForeignKey: MigrationSlot;
   readonly addColumn: MigrationSlot;
   readonly dropColumn: MigrationSlot;
-  readonly modifyColumn: MigrationSlot;
+  readonly modifyColumn: ModifyColumnSlot;
   readonly dropTable: MigrationSlot;
   readonly reasons: DdlReasons;
 }
@@ -1623,6 +1705,43 @@ export type MigrationRefusal = string;
 
 /** One slot of a migration DDL: the name of one of Studio's shared migration DDL functions for the slot, or in a bundled engine's declaration of a function Studio holds for that engine, or a declined change. */
 export type MigrationSlot = FunctionName | MigrationDecline;
+
+/** The modifyColumn slot: the name of one of Studio's shared migration DDL functions for it, or in a bundled engine's declaration of a function Studio holds for that engine, a declined change, or a column restatement Studio writes the change from. */
+export type ModifyColumnSlot = FunctionName | MigrationDecline | ColumnRestatement;
+
+/** A column definition Studio writes as <column> <type>, then NOT NULL for a column that takes no null, then its default: a default whose text starts with one of ownClauseDefaultKinds and a space names its own clause and is written as it is, and any other default is written after DEFAULT. The type falls back to the source type, then TEXT. */
+export interface ColumnDefinitionForm {
+  /** The default kinds that name their own clause, each once, DEFAULT never among them. */
+  readonly ownClauseDefaultKinds: readonly OwnClauseDefaultKind[];
+}
+
+/** A default kind that names its own clause: an upper-case letter, then up to 31 upper-case letters or underscores, and never DEFAULT. */
+export type OwnClauseDefaultKind = string;
+
+/** A column default kind: DEFAULT, or a kind that names its own clause; an upper-case letter, then up to 31 upper-case letters or underscores. */
+export type ColumnDefaultKind = string;
+
+/** A column change written as one restated statement, from the facts restate states. */
+export interface ColumnRestatement {
+  readonly restate: ColumnRestatementFacts;
+}
+
+/** A column change Studio writes as ALTER TABLE <table> <words> <column> <type>, then its nullability, then its default as the columnDef slot's own-clause default kinds write it, or after DEFAULT where columnDef names a function, then a semicolon; the type falls back to the source type, then TEXT. nullability: inType writes nothing, since the type states it; nullOrNotNull writes NOT NULL for a column that takes no null and NULL otherwise. removeDroppedDefault: null where restating the column drops its default, or the statement that removes a default the column had and no longer has. */
+export interface ColumnRestatementFacts {
+  readonly words: DdlWords;
+  readonly nullability: "inType" | "nullOrNotNull";
+  readonly removeDroppedDefault: DroppedDefaultRemoval | null;
+}
+
+/** The statement that removes a dropped default, written after the restated change: ALTER TABLE <table> <words> <column> <removal words> <kind>; where the kind of the dropped default, an own-clause kind its text starts with and a space or else DEFAULT, is one of kinds, each a DEFAULT or one of the columnDef slot's own-clause default kinds, and otherwise otherKind's line, its fills replaced by the values the SDK's MIGRATION_REMOVAL_FILLS names. */
+export interface DroppedDefaultRemoval {
+  readonly words: DdlWords;
+  readonly kinds: readonly ColumnDefaultKind[];
+  readonly otherKind: MigrationDecline;
+}
+
+/** One to four upper-case words separated by one space, written between two names of a statement, so they never end it. */
+export type DdlWords = string;
 
 /** A change the engine declines: decline, the one comment line Studio writes in the statement's place, after the statement for a CREATE TABLE key, each fill replaced by the value the SDK's MIGRATION_DECLINE_FILLS names for its slot with every line break made a space. */
 export interface MigrationDecline {
