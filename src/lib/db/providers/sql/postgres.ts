@@ -94,6 +94,7 @@ import {
 } from "../../errors";
 import { mapDatabaseError } from "../../map-database-error";
 import { ApiErrorCode } from "@/lib/api/error-codes";
+import { nodeTlsIdentityOptions, tlsIdentityOf } from "@/lib/db/http/node-transport";
 import { type QueryResultSet, TUNNEL_FAR_END, type WithTunnelFarEnd } from "@/lib/types";
 import {
   assertReadOnlyBudget,
@@ -3512,6 +3513,20 @@ export class PostgresProvider extends SQLBaseProvider {
     };
   }
 
+  /**
+   * Through an SSH tunnel, the server name pg sends and the check of the server's certificate, both for the tunnel's
+   * far end (`tlsIdentityOf`): pg hands its `ssl` options to node:tls beside the host it dials, which through a tunnel
+   * is the local forward core wrote into `host`, so without them the certificate would be checked against 127.0.0.1.
+   * Directly, nothing: pg sends the host it dials as the server name and node:tls checks the certificate against it.
+   */
+  private tunnelledServerName(): ReturnType<typeof nodeTlsIdentityOptions> | Record<string, never> {
+    const identity = tlsIdentityOf(
+      this.config as typeof this.config & WithTunnelFarEnd,
+      this.config.host || "localhost",
+    );
+    return identity.throughTunnel ? nodeTlsIdentityOptions(identity.name) : {};
+  }
+
   private buildSSLConfig(): PgPoolConfig["ssl"] {
     const connSSL = this.config.ssl;
 
@@ -3531,12 +3546,12 @@ export class PostgresProvider extends SQLBaseProvider {
       if (connSSL.clientCert) ssl.cert = connSSL.clientCert;
       if (connSSL.clientKey) ssl.key = connSSL.clientKey;
 
-      return ssl as PgPoolConfig["ssl"];
+      return { ...ssl, ...this.tunnelledServerName() } as PgPoolConfig["ssl"];
     }
 
     // Auto-detect for cloud providers
     if (this.shouldEnableSSL()) {
-      return { rejectUnauthorized: false };
+      return { rejectUnauthorized: false, ...this.tunnelledServerName() };
     }
 
     // Provider options fallback
