@@ -1,11 +1,12 @@
 /**
- * The harness of the tunnel TLS identity tests (tests/security/tunnel-tls-identity-*.test.ts): run-time certificates,
- * a TLS listener that speaks an engine's plaintext preamble before its handshake, a stood-in SSH tunnel pool, and a
- * child process whose runtime trusts the run-time CA.
+ * The harness of the tunnel TLS identity tests (tests/security/tunnel-tls-identity-*.test.ts): run-time certificates, a
+ * TLS listener that speaks an engine's plaintext preamble before its handshake, a stood-in SSH tunnel pool, and a child
+ * process whose runtime trusts the run-time CA.
  *
  * Every certificate is made with openssl when a test file asks for it (`makeCertificates`), never committed. The far
  * end is `db.far.test`; the impostor is the tunnel's local forward, whose certificate names only `localhost`,
- * `127.0.0.1` and `::1`. Both leaves are signed by one CA, so the chain is trusted either way and only the name decides.
+ * `127.0.0.1` and `::1`. Both leaves are signed by one CA, so the chain is trusted either way and only the name
+ * decides.
  *
  * "Accepted" is measured on the server side: the listener completed the handshake and then received application data,
  * which a client sends only once it took the certificate. "Refused" is the opposite, plus the client's error. Every
@@ -16,7 +17,8 @@ import { type AddressInfo, createServer, type Server, type Socket } from "node:n
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { TLSSocket } from "node:tls";
-import type { SSHTunnelConfig } from "@/lib/types";
+import type { ProviderOptions } from "@/lib/db/types";
+import type { DatabaseConnection, SSHTunnelConfig } from "@/lib/types";
 import { makeCertificates, type Pair } from "./node-transport-fixtures";
 
 /** The name of the database server the tunnel forwards to, which the far leaf names. */
@@ -40,15 +42,18 @@ export function tunnelTlsCertificates(): TunnelTlsCertificates {
 /**
  * The plaintext exchange before the handshake. `mysql`: the server's greeting first, then the client's first packet,
  * which asks for TLS when its capability flags carry CLIENT_SSL (an SSLRequest, 4 header bytes and 32 payload bytes);
- * mysql2 sends its ClientHello right behind it, possibly in the same chunk. A client that asks for no TLS is closed.
+ * mysql2 sends its ClientHello right behind it, possibly in the same chunk. `postgres`: the client's SSLRequest (an
+ * 8-byte packet with the code 80877103), answered `S`, after which the client starts its handshake. `none`: the
+ * handshake from the first byte, as Redis, MongoDB and Modbus/TCP Security speak it. A client that asks for no TLS is
+ * closed.
  */
-export type ListenerPreamble = "mysql";
+export type ListenerPreamble = "mysql" | "postgres" | "none";
 
 export interface TlsListener {
   readonly port: number;
   /** TCP connections accepted. */
   accepted(): number;
-  /** Connections whose client asked for TLS in the preamble. */
+  /** Connections whose client asked for TLS in the preamble; with no preamble, every connection. */
   tlsRequests(): number;
   /** Connections that completed the handshake and then received application data: the client took the certificate. */
   applicationData(): number;
@@ -59,6 +64,9 @@ export interface TlsListener {
 const MYSQL_CLIENT_SSL = 0x800;
 /** The length of a MySQL SSLRequest packet: a 4-byte header and a 32-byte payload. */
 const MYSQL_SSL_REQUEST_BYTES = 36;
+/** The length of a PostgreSQL SSLRequest packet, and the code its second 4 bytes carry. */
+const POSTGRES_SSL_REQUEST_BYTES = 8;
+const POSTGRES_SSL_REQUEST_CODE = 80877103;
 
 /** A MySQL 8.0 server greeting offering TLS and mysql_native_password. */
 function mysqlGreeting(): Buffer {
@@ -95,27 +103,48 @@ export function tlsListener(options: {
   let tlsRequests = 0;
   let applicationData = 0;
   const sockets = new Set<Socket>();
+  /** Completes the handshake on `raw` with the leaf; `rest` is what the client sent behind its request for TLS. */
+  const handshake = (raw: Socket, rest: Buffer) => {
+    tlsRequests += 1;
+    raw.pause();
+    if (rest.length > 0) raw.unshift(rest);
+    const secure = new TLSSocket(raw, { isServer: true, cert: options.leaf.cert, key: options.leaf.key });
+    secure.on("error", () => {});
+    secure.once("data", () => {
+      applicationData += 1;
+      secure.destroy();
+    });
+  };
   const server: Server = createServer((raw) => {
     accepted += 1;
     sockets.add(raw);
     raw.on("close", () => sockets.delete(raw));
     raw.on("error", () => {});
-    raw.write(mysqlGreeting());
+    if (options.preamble === "none") {
+      handshake(raw, Buffer.alloc(0));
+      return;
+    }
+    if (options.preamble === "mysql") raw.write(mysqlGreeting());
     raw.once("data", (chunk: Buffer) => {
-      const asksForTls = chunk.length >= 8 && (chunk.readUInt32LE(4) & MYSQL_CLIENT_SSL) !== 0;
+      if (options.preamble === "mysql") {
+        const asksForTls = chunk.length >= 8 && (chunk.readUInt32LE(4) & MYSQL_CLIENT_SSL) !== 0;
+        if (!asksForTls) {
+          raw.destroy();
+          return;
+        }
+        handshake(raw, chunk.subarray(MYSQL_SSL_REQUEST_BYTES));
+        return;
+      }
+      const asksForTls =
+        chunk.length >= POSTGRES_SSL_REQUEST_BYTES &&
+        chunk.readUInt32BE(0) === POSTGRES_SSL_REQUEST_BYTES &&
+        chunk.readUInt32BE(4) === POSTGRES_SSL_REQUEST_CODE;
       if (!asksForTls) {
         raw.destroy();
         return;
       }
-      tlsRequests += 1;
-      raw.pause();
-      if (chunk.length > MYSQL_SSL_REQUEST_BYTES) raw.unshift(chunk.subarray(MYSQL_SSL_REQUEST_BYTES));
-      const secure = new TLSSocket(raw, { isServer: true, cert: options.leaf.cert, key: options.leaf.key });
-      secure.on("error", () => {});
-      secure.once("data", () => {
-        applicationData += 1;
-        secure.destroy();
-      });
+      raw.write("S");
+      handshake(raw, chunk.subarray(POSTGRES_SSL_REQUEST_BYTES));
     });
   });
   return new Promise((resolve, reject) => {
@@ -133,6 +162,29 @@ export function tlsListener(options: {
       });
     });
   });
+}
+
+/**
+ * Opens `record` through `getOrCreateProvider` and answers the error the open raised. Every listener closes a
+ * connection once the client sends application data, so an open that reaches a server fails; one that does not fail is
+ * a fault of the test. The factory is imported here, at the call, so that `tls-trust-child.ts` can import this module
+ * before it stands the tunnel pool in.
+ */
+export async function failedOpen(record: DatabaseConnection, options: ProviderOptions = {}): Promise<Error> {
+  const { getOrCreateProvider } = await import("@/lib/db/factory");
+  try {
+    await getOrCreateProvider(record, options);
+  } catch (error) {
+    return error as Error;
+  }
+  throw new Error("expected the open to fail: every listener closes the connection after the handshake");
+}
+
+/** How many connections `listener` saw take its certificate while `run` ran. */
+export async function applicationDataDuring(listener: TlsListener, run: () => Promise<unknown>): Promise<number> {
+  const before = listener.applicationData();
+  await run();
+  return listener.applicationData() - before;
 }
 
 /** One dial the factory asked the stood-in pool for: the far end it forwards to. */
@@ -199,14 +251,28 @@ export interface ChildOpen {
   readonly message: string;
 }
 
+/** How the child opens its record, beside the CA it trusts. */
+export interface TrustingChildOpen {
+  /** The local end of the stood-in SSH tunnel, on 127.0.0.1, for a record whose tunnel is on. */
+  readonly forwardTo?: number;
+  /** The provider options `getOrCreateProvider` is handed, such as a shorter `queryTimeout`. */
+  readonly providerOptions?: { readonly queryTimeout?: number };
+  readonly timeoutMs?: number;
+}
+
 /**
  * Opens `record` through `getOrCreateProvider` in a child bun process whose runtime trusts `ca` through
  * NODE_EXTRA_CA_CERTS, which a runtime reads only at start, so a mode that verifies against the runtime's store
- * (verify-system) meets the run-time CA. The record carries no tunnel: a symbol key does not cross a process. The
- * child writes its report to a file, since its standard output carries Studio's log lines, and is killed after
- * `timeoutMs`.
+ * (verify-system) meets the run-time CA. A symbol key does not cross a process, so a record whose SSH tunnel is on
+ * reaches the far end through the child's own stood-in tunnel pool (`fakeTunnel`), whose local end is `forwardTo`, and
+ * core sets the far end there as it does here. The child writes its report to a file, since its standard output
+ * carries Studio's log lines, and is killed after `timeoutMs`.
  */
-export async function openInTrustingChild(ca: string, record: object, timeoutMs = 20_000): Promise<ChildOpen> {
+export async function openInTrustingChild(
+  ca: string,
+  record: object,
+  open: TrustingChildOpen = {},
+): Promise<ChildOpen> {
   const dir = mkdtempSync(path.join(tmpdir(), "tunnel-tls-trust-"));
   try {
     const caFile = path.join(dir, "ca.pem");
@@ -218,11 +284,13 @@ export async function openInTrustingChild(ca: string, record: object, timeoutMs 
         ...process.env,
         NODE_EXTRA_CA_CERTS: caFile,
         LIBREDB_TLS_CHILD_RECORD: JSON.stringify(record),
+        LIBREDB_TLS_CHILD_OPTIONS: JSON.stringify(open.providerOptions ?? {}),
         LIBREDB_TLS_CHILD_REPORT: reportFile,
+        ...(open.forwardTo === undefined ? {} : { LIBREDB_TLS_CHILD_FORWARD_TO: String(open.forwardTo) }),
       },
       stdout: "ignore",
       stderr: "pipe",
-      timeout: timeoutMs,
+      timeout: open.timeoutMs ?? 20_000,
     });
     const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
     if (exitCode !== 0) throw new Error(`the trust child exited ${exitCode}: ${stderr.trim().split("\n")[0]}`);

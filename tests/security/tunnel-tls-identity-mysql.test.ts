@@ -16,16 +16,18 @@
  * The direct cases dial `localhost`, so each listener binds the address the resolver answers first for it (127.0.0.1 or
  * ::1, which differs between Linux, macOS and Windows), the address mysql2's own connect reaches; the tunnel cases bind
  * 127.0.0.1, the same step on every platform. verify-system trusts the runtime's store, which the runtime reads only at
- * start, so its case runs in a child process started with NODE_EXTRA_CA_CERTS naming the run-time CA.
+ * start, so its cases run in a child process started with NODE_EXTRA_CA_CERTS naming the run-time CA.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { DatabaseConfigError } from "@/lib/db/errors";
-import { clearProviderCache, getOrCreateProvider } from "@/lib/db/factory";
+import { clearProviderCache } from "@/lib/db/factory";
 import type { DatabaseConnection, SSLConfig } from "@/lib/types";
 import {
+  applicationDataDuring,
   FAR_END_HOST,
+  failedOpen,
   fakeTunnel,
   openInTrustingChild,
   type TlsListener,
@@ -88,23 +90,6 @@ function verifying(mode: SSLConfig["mode"]): SSLConfig {
  */
 function panelWithNoMode(): SSLConfig {
   return { caCert: certificates.ca } as SSLConfig;
-}
-
-/** Opens `record` and answers the error the open raised; the listeners close every connection, so none opens. */
-async function failedOpen(record: DatabaseConnection): Promise<Error> {
-  try {
-    await getOrCreateProvider(record);
-  } catch (error) {
-    return error as Error;
-  }
-  throw new Error("expected the open to fail: every listener closes the connection after the handshake");
-}
-
-/** How many connections `listener` saw take its certificate while `run` ran. */
-async function applicationDataDuring(listener: TlsListener, run: () => Promise<unknown>): Promise<number> {
-  const before = listener.applicationData();
-  await run();
-  return listener.applicationData() - before;
 }
 
 const IP_REFUSAL = (mode: string, address: string): string =>
@@ -197,6 +182,21 @@ describe("MySQL TLS identity, through an SSH tunnel", () => {
     expect(tunnelledFar.accepted() - before).toBe(1);
     expect(tunnel.dials.at(-1)).toEqual({ host: FAR_END_HOST, port: 3306 });
   });
+
+  test("mysql: through an SSH tunnel, verify-system refuses a certificate that names only the tunnel's local address", async () => {
+    const record = mysqlRecord({ host: FAR_END_HOST, sshTunnel: tunnelOn(), ssl: { mode: "verify-system" } });
+    let refused: { outcome: string; message: string } | undefined;
+    const takenLocal = await applicationDataDuring(tunnelledLocal, async () => {
+      refused = await openInTrustingChild(certificates.ca, record, { forwardTo: tunnelledLocal.port });
+    });
+    expect(takenLocal).toBe(0);
+    expect(refused?.message).toContain(`Host: ${FAR_END_HOST}.`);
+    // The child's runtime trusts the run-time CA: the far end's own leaf is taken.
+    const takenFar = await applicationDataDuring(tunnelledFar, () =>
+      openInTrustingChild(certificates.ca, record, { forwardTo: tunnelledFar.port }),
+    );
+    expect(takenFar).toBe(1);
+  }, 60_000);
 
   test("mysql: through an SSH tunnel, a panel with no mode checks the far end's name as verify-full does", async () => {
     tunnel.forwardTo(tunnelledLocal.port);
