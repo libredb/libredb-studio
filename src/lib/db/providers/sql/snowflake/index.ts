@@ -57,6 +57,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { MAX_UNLIMITED_ROWS } from "@/lib/db/utils/query-limiter";
 import { SQLBaseProvider } from "../sql-base";
@@ -666,3 +667,12 @@ export class SnowflakeProvider extends SQLBaseProvider {
     throw new QueryError(SNOWFLAKE_PROVIDER_SENTENCES.maintenanceRefused, this.type);
   }
 }
+
+/**
+ * The `snowflake` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `SnowflakeProvider`, unconnected. The build context is third; the transport deps are a fourth argument, a test's seam
+ * this build never passes, and the origin comes from the Account field alone.
+ */
+export const SNOWFLAKE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new SnowflakeProvider(connection, options, context);

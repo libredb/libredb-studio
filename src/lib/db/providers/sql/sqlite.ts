@@ -37,6 +37,7 @@ import {
   type TableStats,
   type IndexStats,
   type StorageStats,
+  type LegacyProviderBuild,
 } from "../../types";
 import {
   ByteBudgetRefusal,
@@ -2651,3 +2652,11 @@ export class SQLiteProvider extends SQLBaseProvider {
     return stats;
   }
 }
+
+/**
+ * The `sqlite` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `SQLiteProvider`,
+ * unconnected.
+ */
+export const SQLITE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new SQLiteProvider(connection, options, context);

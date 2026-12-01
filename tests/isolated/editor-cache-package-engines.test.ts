@@ -6,8 +6,9 @@
  * package.
  *
  * Fixture packages are written into a scratch providers directory and admitted by Studio's boot admission
- * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. Every module the
- * legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) imports a legacy provider from is replaced by a
+ * (tests/helpers/package-session-fixture.ts); each function of a package calls the hook the case sets. Every entry
+ * module the legacy adapter's open (src/lib/provider-host/legacy-adapter/open.ts) loads a legacy provider build from,
+ * through the generated legacy provider index (tests/helpers/legacy-provider-builds.ts reads it), is replaced by a
  * module that records its import, so a case reads whether the legacy path was reached. Nothing awaits a timer: every
  * wait settles on a promise a case resolves, the deadline cases run on a record whose budget is 50 ms, and the cut of a
  * close is read under fake timers here and in a bounded child. The names a close reports not closed are read from the
@@ -17,7 +18,6 @@
 // oxlint-disable no-await-in-loop -- each check runs after the one before, so its hooks read one open at a time.
 import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   type CallContext,
@@ -29,20 +29,15 @@ import {
 import type { ObjectModel } from "@libredb/provider-sdk/manifest";
 import { boundedChild } from "../helpers/bounded-node-child";
 import { setEgressFlag } from "../helpers/egress-flag";
+import { legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { admitSessionPackages, hooksKey, type SessionHooks, setHooks } from "../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../helpers/provider-artifacts";
 import { UNGRANTED_SSH_TUNNEL_SENTENCE } from "@/lib/db/claim-grants";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..");
-const OPEN_SOURCE = readFileSync(
-  path.join(REPOSITORY_ROOT, "src", "lib", "provider-host", "legacy-adapter", "open.ts"),
-  "utf8",
-);
 
-/** Every module the legacy adapter's open imports a legacy provider from, as the open module names it. */
-const LEGACY_MODULES = [...OPEN_SOURCE.matchAll(/await import\("(@\/lib\/db\/providers\/[^"]+)"\)/g)].map(
-  (match) => match[1] as string,
-);
+/** Every entry module the legacy adapter's open loads a legacy provider build from, as the generated index names it. */
+const LEGACY_MODULES = [...new Set(legacyProviderRows().map(({ specifier }) => specifier))];
 const imported: string[] = [];
 for (const specifier of LEGACY_MODULES) {
   mock.module(specifier, () => {

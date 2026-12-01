@@ -69,6 +69,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { assertReadOnlyBudget } from "@/lib/db/read-only-budget";
 import { DEFAULT_QUERY_LIMIT } from "@/lib/db/utils/query-limiter";
@@ -673,3 +674,11 @@ export class PrometheusProvider extends BaseDatabaseProvider {
     return { provider: this.type, query, timeoutMs: this.queryTimeout, host: this.config.host, port: this.config.port };
   }
 }
+
+/**
+ * The `prometheus` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `PrometheusProvider`, unconnected. The execution context decides whether the handle answers agent reads.
+ */
+export const PROMETHEUS_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new PrometheusProvider(connection, options, context);

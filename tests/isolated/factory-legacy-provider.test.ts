@@ -78,7 +78,14 @@ class RecordedLegacyProvider extends FakeLegacyProvider {
   }
 }
 
-mock.module(LEGACY_STAND_IN.module, () => ({ [LEGACY_STAND_IN.exportName]: RecordedLegacyProvider }));
+mock.module(LEGACY_STAND_IN.module, () => ({
+  [LEGACY_STAND_IN.exportName]: RecordedLegacyProvider,
+  [LEGACY_STAND_IN.buildName]: (
+    connection: { readonly type: DatabaseConnection["type"] },
+    options: unknown,
+    context: ProviderBuildContext,
+  ) => new RecordedLegacyProvider(connection, options, context),
+}));
 
 const mockCloseSSHTunnel = mock<(connectionId: string) => Promise<void>>(async () => {});
 mock.module("@/lib/ssh/tunnel", () => ({

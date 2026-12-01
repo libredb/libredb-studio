@@ -48,6 +48,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   createRunRegistry,
@@ -620,3 +621,11 @@ export class OxiaProvider extends BaseDatabaseProvider {
     throw new QueryError(OXIA_LABELS.vacuumGlobalDesc, OXIA_TYPE);
   }
 }
+
+/**
+ * The `oxia` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs an `OxiaProvider`,
+ * unconnected. The execution context rides along, so a refusal names the read-only mode an execution profile set (O1).
+ */
+export const OXIA_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new OxiaProvider(connection, options, context);

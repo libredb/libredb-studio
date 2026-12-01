@@ -69,14 +69,18 @@ import {
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_PROVIDERS_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
   legacyModuleOf,
+  legacyProviderModuleOf,
   projectLegacyAgentOverlays,
   projectLegacyModules,
+  projectLegacyProviders,
   providerFiles,
   renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyProviders,
   renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { EXTERNAL_DATABASE_TYPES, isExternalDatabaseType, SHIPPED_DATABASE_TYPES } from "@/lib/db/compatibility";
@@ -1970,10 +1974,11 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const statementLanguage = path.join(dir, "statement-language.generated.ts");
       const legacyFacets = path.join(dir, "legacy-engine-facets.generated.ts");
       const legacyDdl = path.join(dir, "legacy-migration-ddl.generated.ts");
+      const legacyProviders = path.join(dir, "legacy-providers.generated.ts");
       const legacyServer = path.join(dir, "legacy-server-overlays.generated.ts");
       const legacyClient = path.join(dir, "legacy-client-overlays.generated.ts");
       expect(written.stdout.toString()).toBe(
-        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\nWrote ${legacyServer}\nWrote ${legacyClient}\n`,
+        `Wrote ${catalog}\nWrote ${connection}\nWrote ${flags}\nWrote ${form}\nWrote ${strings}\nWrote ${editor}\nWrote ${queryEditor}\nWrote ${sqlText}\nWrote ${sqlWriting}\nWrote ${migrationDdl}\nWrote ${sqlGenerators}\nWrote ${claims}\nWrote ${statementLanguage}\nWrote ${legacyFacets}\nWrote ${legacyDdl}\nWrote ${legacyProviders}\nWrote ${legacyServer}\nWrote ${legacyClient}\n`,
       );
       expect(readFileSync(connection, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_MODULE), "utf8"));
       expect(readFileSync(flags, "utf8")).toBe(readFileSync(path.join(ROOT, ENGINE_CONNECTION_FLAGS_MODULE), "utf8"));
@@ -1981,7 +1986,7 @@ describe("the engine catalog, projected from the admitted declarations", () => {
       const current = run("--check", "--out", dir);
       expect(current.exitCode).toBe(0);
       expect(current.stdout.toString()).toBe(
-        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n${legacyServer} is up to date\n${legacyClient} is up to date\n`,
+        `${catalog} is up to date\n${connection} is up to date\n${flags} is up to date\n${form} is up to date\n${strings} is up to date\n${editor} is up to date\n${queryEditor} is up to date\n${sqlText} is up to date\n${sqlWriting} is up to date\n${migrationDdl} is up to date\n${sqlGenerators} is up to date\n${claims} is up to date\n${statementLanguage} is up to date\n${legacyFacets} is up to date\n${legacyDdl} is up to date\n${legacyProviders} is up to date\n${legacyServer} is up to date\n${legacyClient} is up to date\n`,
       );
 
       const text = readFileSync(connection, "utf8");
@@ -3368,6 +3373,7 @@ describe("the legacy module index, projected from the declarations and the provi
       for (const generated of [
         LEGACY_ENGINE_FACETS_MODULE,
         LEGACY_MIGRATION_DDL_MODULE,
+        LEGACY_PROVIDERS_MODULE,
         LEGACY_SERVER_OVERLAYS_MODULE,
         LEGACY_CLIENT_OVERLAYS_MODULE,
       ]) {
@@ -3401,7 +3407,7 @@ describe("the legacy module index, projected from the declarations and the provi
     // Each run admits every declaration, a fraction of a second; well inside ten times that.
   }, 20000);
 
-  test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, with no hand-written file changed", () => {
+  test("deleting a legacy engine's declaration and its modules and rerunning the catalog generator leaves the engine facets and migration DDL tables loading over the remaining engines, and the legacy adapter's open loading unedited, with no hand-written file changed", () => {
     // The subject is chosen by shape, never by name: the first engine naming a migration DDL function of its own. Once
     // no legacy engine names one, the first engine of the facets index stands in, and the case then holds the facets
     // table alone; it leaves with the index when the last legacy engine moves.
@@ -3412,10 +3418,35 @@ describe("the legacy module index, projected from the declarations and the provi
     const modules = [...index.engineFacets, ...Object.values(index.migrationDdl).flat()]
       .filter(({ id }) => id === subject)
       .map(({ path: file }) => file);
+    // The subject's provider entry module leaves with it, unless another engine's entry is the same file: a directory
+    // serving two engines is deleted by the move of its last engine.
+    const providers = projectLegacyProviders(ADMITTED, FILES);
+    const entry = providers.find(({ id }) => id === subject);
+    if (entry === undefined) throw new Error(`the legacy provider index holds no row of ${subject}`);
+    const sharedEntry = providers.some(({ id, path: file }) => id !== subject && file === entry.path);
     const copy = generatingCopy();
     try {
       rmSync(path.join(copy.root, ENGINE_DECLARATIONS_DIRECTORY, `${subject}.json`));
-      for (const file of new Set(modules)) rmSync(path.join(copy.root, file));
+      for (const file of new Set([...modules, ...(sharedEntry ? [] : [entry.path])]))
+        rmSync(path.join(copy.root, file));
+      // A switch also deletes the engine's legacy row from the grant register. The copy's node_modules junction resolves
+      // `@libredb/grant-register` to the repository's own package, whose register still holds the row and refuses it
+      // once the engine has left, so the copy's tsconfig maps the package to the copy's own source, which bun reads
+      // before node_modules.
+      const register = path.join(copy.root, "packages/grant-register/src/register.json");
+      const rows = JSON.parse(readFileSync(register, "utf8")) as { legacy?: string; engine: string }[];
+      writeFileSync(
+        register,
+        `${JSON.stringify(
+          rows.filter((row) => !(row.legacy !== undefined && row.engine === subject)),
+          null,
+          2,
+        )}\n`,
+      );
+      const tsconfigFile = path.join(copy.root, "tsconfig.json");
+      const tsconfig = JSON.parse(readFileSync(tsconfigFile, "utf8"));
+      tsconfig.compilerOptions.paths["@libredb/grant-register"] = ["./packages/grant-register/src/index.ts"];
+      writeFileSync(tsconfigFile, JSON.stringify(tsconfig, null, 2));
       const generated = Bun.spawnSync([process.execPath, "scripts/generate-engine-catalog.ts", "--write"], {
         cwd: copy.root,
         env: { ...process.env, SEED_CONFIG_PATH: "" },
@@ -3432,11 +3463,18 @@ describe("the legacy module index, projected from the declarations and the provi
         [
           'import { ENGINE_FACETS } from "@/lib/db/engine-facets";',
           'import { MIGRATION_DDL, MIGRATION_DDL_FUNCTIONS } from "@/lib/db/migration-ddl";',
+          'import { LEGACY_PROVIDERS } from "@/lib/db/engine-catalog/legacy-providers.generated";',
+          'import { openLegacyEngine } from "@/lib/provider-host/legacy-adapter/open";',
           'const own = Object.entries(MIGRATION_DDL_FUNCTIONS).filter(([kind]) => kind !== "shared");',
+          "const providers = Object.keys(LEGACY_PROVIDERS) as (keyof typeof LEGACY_PROVIDERS)[];",
+          "const [first] = providers;",
           "console.log(JSON.stringify({",
           "  facets: Object.keys(ENGINE_FACETS),",
           "  ddl: Object.keys(MIGRATION_DDL),",
           "  own: [...new Set(own.flatMap(([, table]) => Object.keys(table)))],",
+          "  open: typeof openLegacyEngine,",
+          "  providers,",
+          "  build: first === undefined ? null : typeof (await LEGACY_PROVIDERS[first]()),",
           "}));",
           "",
         ].join("\n"),
@@ -3449,14 +3487,30 @@ describe("the legacy module index, projected from the declarations and the provi
       });
       expect(probe.stderr.toString()).toBe("");
       expect(probe.exitCode).toBe(0);
-      const loaded = JSON.parse(probe.stdout.toString()) as { facets: string[]; ddl: string[]; own: string[] };
+      const loaded = JSON.parse(probe.stdout.toString()) as {
+        facets: string[];
+        ddl: string[];
+        own: string[];
+        open: string;
+        providers: string[];
+        build: string | null;
+      };
       const remaining = ADMITTED.map(({ id }) => id)
         .filter((id) => id !== subject)
         .sort();
       expect(loaded.facets).toEqual(remaining);
       expect(loaded.ddl).toEqual(remaining);
       expect(loaded.own).not.toContain(subject);
-      for (const file of ["src/lib/db/engine-facets/index.ts", "src/lib/db/migration-ddl/index.ts"]) {
+      expect(loaded.open).toBe("function");
+      expect(loaded.providers).toEqual(remaining);
+      expect(loaded.build).toBe("function");
+      const regenerated = readFileSync(path.join(copy.root, LEGACY_PROVIDERS_MODULE), "utf8");
+      expect(regenerated.includes(`"${entry.specifier}"`)).toBe(sharedEntry);
+      for (const file of [
+        "src/lib/db/engine-facets/index.ts",
+        "src/lib/db/migration-ddl/index.ts",
+        "src/lib/provider-host/legacy-adapter/open.ts",
+      ]) {
         expect(readFileSync(path.join(copy.root, file), "utf8")).toBe(readFileSync(path.join(ROOT, file), "utf8"));
       }
     } finally {
@@ -3464,6 +3518,146 @@ describe("the legacy module index, projected from the declarations and the provi
     }
     // Copying the sources, one generator run and one child load take a few seconds; well inside ten times that.
   }, 60000);
+});
+
+describe("the legacy provider index, projected from the declarations and the provider directory's file paths", () => {
+  const FILES = providerFiles(ROOT);
+
+  test("a legacy engine's provider entry module is found at exactly one of its three placements, and none or two are refused by name", () => {
+    const flat = "src/lib/db/providers/sql/acmefoo.ts";
+    const nested = "src/lib/db/providers/sql/acmefoo/index.ts";
+    const shared = "src/lib/db/providers/sql/acmeduo/index.ts";
+    const sharedFacets = "src/lib/db/providers/sql/acmeduo/acmefoo-engine-facets.ts";
+    // Near misses: another engine's name that holds the id, a test, a module one directory deeper, a directory that
+    // holds no facets module of the engine, and one that holds another engine's facets module whose name holds the id.
+    const decoys = [
+      "src/lib/db/providers/sql/acmefoo3.ts",
+      "src/lib/db/providers/sql/xacmefoo.ts",
+      "src/lib/db/providers/sql/acmefoo.test.ts",
+      "src/lib/db/providers/sql/acmefoo/console/index.ts",
+      "src/lib/db/providers/sql/acmefoo/index.test.ts",
+      "src/lib/db/providers/sql/acmetrio/index.ts",
+      "src/lib/db/providers/sql/acmetrio/acmefoo3-engine-facets.ts",
+    ];
+    for (const files of [[flat], [nested], [shared, sharedFacets]]) {
+      const [entry] = files as [string];
+      expect(legacyProviderModuleOf("acmefoo", [...decoys, ...files])).toEqual({
+        path: entry,
+        specifier: specifierOf(entry),
+      });
+    }
+    // A directory named after the engine that also holds its prefixed facets module is found once, by two shapes.
+    const named = "src/lib/db/providers/timeseries/acmefoo/index.ts";
+    expect(
+      legacyProviderModuleOf("acmefoo", [
+        ...decoys,
+        named,
+        "src/lib/db/providers/timeseries/acmefoo/acmefoo-engine-facets.ts",
+      ]),
+    ).toEqual({ path: named, specifier: "@/lib/db/providers/timeseries/acmefoo/index" });
+
+    expect(() => legacyProviderModuleOf("acmefoo", decoys)).toThrow(
+      "acmefoo has no provider entry module: src/lib/db/providers holds none of <family>/acmefoo.ts, <family>/acmefoo/index.ts and <family>/<directory>/index.ts beside <family>/<directory>/acmefoo-engine-facets.ts.",
+    );
+    expect(() => legacyProviderModuleOf("acmefoo", [nested, ...decoys, flat])).toThrow(
+      `acmefoo has more than one provider entry module, ${flat} and ${nested}: keep exactly one.`,
+    );
+    // The listing joins with `/` on every platform, so a backslash is a listing defect, never a path to compare.
+    const windows = "src\\lib\\db\\providers\\sql\\acmefoo.ts";
+    expect(() => legacyProviderModuleOf("acmefoo", [flat, windows])).toThrow(
+      `${windows} is not a repository-relative path joined with /.`,
+    );
+  });
+
+  test("the legacy provider index names each legacy declaration's entry module in ascending id order, with its build export, and no package engine", () => {
+    const rows = projectLegacyProviders(ADMITTED, FILES);
+    expect(rows.map(({ id }) => id)).toEqual(ADMITTED.map(({ id }) => id).sort());
+    for (const row of rows) {
+      expect(FILES).toContain(row.path);
+      expect(row.specifier).toBe(specifierOf(row.path));
+      expect(row.exportName).toBe(`${row.id.toUpperCase()}_LEGACY_PROVIDER`);
+    }
+    // No row and no module of an engine served from a provider package, read from the packages, never typed here.
+    const packages = packageEngineIds();
+    expect(packages.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      for (const id of packages) {
+        expect(row.id).not.toBe(id);
+        expect(row.specifier.includes(id)).toBe(false);
+      }
+    }
+
+    const files = ["src/lib/db/providers/sql/acmefoo.ts", "src/lib/db/providers/vector/acmebar/index.ts"];
+    expect(projectLegacyProviders([planted("acmefoo"), planted("acmebar")], files)).toEqual([
+      {
+        id: "acmebar",
+        path: "src/lib/db/providers/vector/acmebar/index.ts",
+        specifier: "@/lib/db/providers/vector/acmebar/index",
+        exportName: "ACMEBAR_LEGACY_PROVIDER",
+      },
+      {
+        id: "acmefoo",
+        path: "src/lib/db/providers/sql/acmefoo.ts",
+        specifier: "@/lib/db/providers/sql/acmefoo",
+        exportName: "ACMEFOO_LEGACY_PROVIDER",
+      },
+    ]);
+  });
+
+  test("each legacy engine's entry module is its triad's code: the file, or the index of its directory", () => {
+    for (const { id, path: file } of projectLegacyProviders(ADMITTED, FILES)) {
+      const code = path
+        .relative(ROOT, providerTriad(ROOT, id as DatabaseType).code)
+        .split(path.sep)
+        .join("/");
+      expect(file).toBe(code.endsWith(".ts") ? code : `${code}/index.ts`);
+    }
+  });
+
+  test("the committed legacy provider index module is what the generator renders from the admitted declarations and the provider files", () => {
+    const rows = projectLegacyProviders(ADMITTED, FILES);
+    const text = readFileSync(path.join(ROOT, LEGACY_PROVIDERS_MODULE), "utf8");
+
+    expect(text).toBe(renderLegacyProviders(rows));
+    expect(text).toContain("bun run engines:generate");
+    expect(text).toContain("never edit it by hand");
+    expect([...text.matchAll(/^export const (\w+)/gm)].map((match) => match[1])).toEqual(["LEGACY_PROVIDERS"]);
+    // Two type imports and no import by value: every provider module is loaded by its row's thunk, on demand.
+    expect([...text.matchAll(/^import .*$/gm)].map((match) => match[0])).toEqual([
+      'import type { LegacyProviderBuild } from "@/lib/db/types";',
+      'import type { BundledEngineId } from "./catalog.generated";',
+    ]);
+    // Each row's thunk names its module by one literal specifier, which every build output traces into a chunk.
+    expect([...text.matchAll(/import\("([^"]+)"\)/g)].map((match) => match[1])).toEqual(
+      rows.map(({ specifier }) => specifier),
+    );
+  });
+
+  test("the legacy provider index lays out a row as the formatter does: one line, the import on its own line, or the then callback on its own line", () => {
+    const rows = ["acmefoo", "acmemiddlename", "acmeverylongenginename"].map((id) => ({
+      id,
+      path: `src/lib/db/providers/sql/${id}.ts`,
+      specifier: `@/lib/db/providers/sql/${id}`,
+      exportName: `${id.toUpperCase()}_LEGACY_PROVIDER`,
+    }));
+    const text = renderLegacyProviders(rows);
+    expect(text.slice(text.indexOf("export const"))).toBe(
+      [
+        "export const LEGACY_PROVIDERS: Readonly<Record<BundledEngineId, () => Promise<LegacyProviderBuild>>> = Object.freeze({",
+        '  acmefoo: () => import("@/lib/db/providers/sql/acmefoo").then((loaded) => loaded.ACMEFOO_LEGACY_PROVIDER),',
+        "  acmemiddlename: () =>",
+        '    import("@/lib/db/providers/sql/acmemiddlename").then((loaded) => loaded.ACMEMIDDLENAME_LEGACY_PROVIDER),',
+        "  acmeverylongenginename: () =>",
+        '    import("@/lib/db/providers/sql/acmeverylongenginename").then(',
+        "      (loaded) => loaded.ACMEVERYLONGENGINENAME_LEGACY_PROVIDER,",
+        "    ),",
+        "});",
+        "",
+      ].join("\n"),
+    );
+    for (const line of text.slice(text.indexOf("export const")).split("\n"))
+      expect(line.length).toBeLessThanOrEqual(120);
+  });
 });
 
 /** `base` as planted engine `id` whose agent overlay is `overlay`: the agent index reads only `id` and `agent.overlay`. */

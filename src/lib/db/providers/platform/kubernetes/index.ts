@@ -51,6 +51,7 @@ import type {
   TableStats,
   WorkloadProfileInput,
   WorkloadProfileReading,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { createRunRegistry, type RunRegistry } from "@/lib/db/utils/bounded-limiter";
 import type { DatabaseConnection, QueryWarning, WithTunnelFarEnd } from "@/lib/types";
@@ -453,3 +454,13 @@ export class KubernetesProvider extends BaseDatabaseProvider {
     throw new QueryError(KUBERNETES_LABELS.vacuumGlobalDesc, KUBERNETES_TYPE);
   }
 }
+
+/**
+ * The `kubernetes` provider build, which the legacy adapter's open loads through the generated legacy provider index
+ * and calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `KubernetesProvider`, unconnected. Read-only whatever the flag says. The seams are the third argument, empty here, so
+ * it runs on its production client; the execution context is fourth, so `queryReadOnly` answers only under an agent
+ * profile.
+ */
+export const KUBERNETES_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new KubernetesProvider(connection, options, {}, context);

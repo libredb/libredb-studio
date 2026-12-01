@@ -52,6 +52,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { proveNeo4jAgentPrincipal } from "./agent-boundary";
 import { readNeo4jAgentStatement } from "./agent-statement";
@@ -327,3 +328,12 @@ export class Neo4jProvider extends GraphBaseProvider {
     }
   }
 }
+
+/**
+ * The `neo4j` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `Neo4jProvider`,
+ * unconnected. The execution context decides whether the open proves the user reads only, for the agent read-only
+ * profile.
+ */
+export const NEO4J_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new Neo4jProvider(connection, options, context);

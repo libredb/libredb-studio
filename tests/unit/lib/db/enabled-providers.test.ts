@@ -10,12 +10,15 @@ import { DatabaseConfigError, ProviderUnavailableError } from "@/lib/db/errors";
 import type { DatabaseConnection } from "@/lib/db/types";
 
 const evaluated: string[] = [];
+/** A provider module standing in for `name`'s: its class, and the build beside it that the legacy open loads. */
 const providerModule = (name: string, exportName: string) => () => {
   evaluated.push(name);
+  const Provider = class {
+    constructor(public config: unknown) {}
+  };
   return {
-    [exportName]: class {
-      constructor(public config: unknown) {}
-    },
+    [exportName]: Provider,
+    [`${name.toUpperCase()}_LEGACY_PROVIDER`]: (connection: unknown) => new Provider(connection),
   };
 };
 mock.module("@/lib/db/providers/sql/duckdb", providerModule("duckdb", "DuckDBProvider"));

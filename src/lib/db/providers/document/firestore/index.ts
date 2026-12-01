@@ -59,6 +59,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import { createRunRegistry, type RunRegistry } from "@/lib/db/utils/bounded-limiter";
 import { secretForms } from "@/lib/db/utils/server-text";
@@ -581,3 +582,12 @@ export class FirestoreProvider extends BaseDatabaseProvider {
     throw new QueryError(S.maintenance, FIRESTORE_TYPE);
   }
 }
+
+/**
+ * The `firestore` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a
+ * `FirestoreProvider`, unconnected. The execution context decides whether the handle answers agent reads, and every
+ * surface of an agent-mode handle reads metadata only.
+ */
+export const FIRESTORE_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new FirestoreProvider(connection, options, context);

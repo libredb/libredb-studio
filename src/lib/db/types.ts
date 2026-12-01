@@ -3020,6 +3020,30 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
   readonly trust?: TrustMaterial;
 }
 
+/**
+ * What core decides for a legacy provider build beyond its context, handed by the legacy adapter's open to every build
+ * (`LEGACY_PROVIDER_HOST` in `./provider-files`): `opcuaPkiRoot` answers OPC UA's PKI root, read at the build, or
+ * refuses a relative `LIBREDB_OPCUA_PKI_ROOT` with a `DatabaseConfigError` naming `type`. A provider module cannot read
+ * it itself, since no provider module reaches Studio's data directory. Internal: the package exports neither this type
+ * nor `LegacyProviderBuild`.
+ */
+export interface LegacyProviderHost {
+  readonly opcuaPkiRoot: (type: DatabaseType) => string;
+}
+
+/**
+ * A legacy engine's provider build, exported by its provider entry module as `<ID>_LEGACY_PROVIDER` and loaded through
+ * the generated legacy provider index (src/lib/db/engine-catalog/legacy-providers.generated.ts): it constructs the
+ * engine's provider, unconnected, from the connection copy, the options and the build context the legacy adapter's open
+ * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) prepared, and the host.
+ */
+export type LegacyProviderBuild = (
+  connection: DatabaseConnection,
+  options: ProviderOptions,
+  context: ProviderBuildContext,
+  host: LegacyProviderHost,
+) => DatabaseProvider;
+
 // ============================================================================
 // Internal Types
 // ============================================================================

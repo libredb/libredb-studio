@@ -93,6 +93,7 @@ import { DruidTransportError } from "@/lib/db/providers/sql/druid/transport";
 import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusConnection } from "../helpers/census-connection";
 import { censusOf } from "../helpers/engine-census";
+import { legacyProviderBuild, legacyProviderRows } from "../helpers/legacy-provider-builds";
 import { legacyEngineIds } from "../helpers/shipped-engines";
 import { NEO4J_FIXTURES, recordedGraphClient } from "../helpers/neo4j-fixtures";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
@@ -4286,16 +4287,12 @@ describe("acquireExecutionProfileProvider", () => {
   test("opens each profile's provider under its own context, and only a statement-sending one is told it sends statements", async () => {
     // A provider that proves its statement boundary at open (MongoDB) keys that proof on the flag, so the flag
     // has to arrive in the context the provider is built with: all three profiles carry `readOnly`, so a proof
-    // read off it would refuse the operations profile, which sends no statement. The spy constructs the real
-    // class, so it records the argument and changes nothing else about the open.
+    // read off it would refuse the operations profile, which sends no statement.
+    // The spy stands in for the build the legacy provider index loads, which the open reads off the module's exports;
+    // it calls the real build, so it records the arguments and changes nothing else about the open.
     const postgres = await import("@/lib/db/providers/sql/postgres");
-    const RealProvider = postgres.PostgresProvider;
-    // bun types a spied class as `Mock<never>`, since a class has no call signature, hence the cast.
-    const constructed = spyOn(postgres, "PostgresProvider").mockImplementation(function (
-      ...args: ConstructorParameters<typeof RealProvider>
-    ) {
-      return new RealProvider(...args);
-    } as never);
+    const realBuild = postgres.POSTGRES_LEGACY_PROVIDER;
+    const constructed = spyOn(postgres, "POSTGRES_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
     try {
       const operations = await acquireExecutionProfileProvider(pgConn(), "agent-operations");
       const readOnly = await acquireExecutionProfileProvider(pgConn(), "agent-read-only");
@@ -7212,13 +7209,13 @@ describe("the Snowflake provider in the factory", () => {
   }
 
   test("builds SnowflakeProvider with three arguments, the third the build context, so no deps reach it from a connection", async () => {
-    const source = readFileSync(join(import.meta.dir, "../../src/lib/provider-host/legacy-adapter/open.ts"), "utf8");
-    const start = source.indexOf('case "snowflake": {');
-    expect(start).toBeGreaterThan(-1);
-    // The case block ends at its own closing brace, the first one at the case's indentation.
-    const block = source.slice(start, source.indexOf("\n    }", start));
-    expect(block).toContain("new SnowflakeProvider(connection, options, context)");
-    expect(block).not.toMatch(/new SnowflakeProvider\([^)]*,[^)]*,[^)]*,/);
+    // The build the legacy provider index loads for snowflake, as its entry module declares it.
+    const row = legacyProviderRows().find(({ id }) => id === "snowflake");
+    if (row === undefined) throw new Error("the legacy provider index holds no snowflake row");
+    expect(legacyProviderBuild(row)).toEqual({
+      className: "SnowflakeProvider",
+      args: ["connection", "options", "context"],
+    });
 
     const provider = await createDatabaseProvider(snowflake());
     expect(provider).toBeInstanceOf(SnowflakeProvider);
@@ -7518,14 +7515,11 @@ describe("createDatabaseProvider refuses an execution context that is not plain 
   });
 
   test("a plain context, with a null prototype too, reaches the provider with every field and core's decision", async () => {
+    // The spy stands in for the build the legacy provider index loads, which the open reads off the module's exports;
+    // it calls the real build, so it records the arguments and changes nothing else about the open.
     const postgres = await import("@/lib/db/providers/sql/postgres");
-    const RealProvider = postgres.PostgresProvider;
-    // bun types a spied class as `Mock<never>`, since a class has no call signature, hence the cast.
-    const constructed = spyOn(postgres, "PostgresProvider").mockImplementation(function (
-      ...args: ConstructorParameters<typeof RealProvider>
-    ) {
-      return new RealProvider(...args);
-    } as never);
+    const realBuild = postgres.POSTGRES_LEGACY_PROVIDER;
+    const constructed = spyOn(postgres, "POSTGRES_LEGACY_PROVIDER").mockImplementation((...args) => realBuild(...args));
     try {
       const bare = Object.assign(Object.create(null) as ProviderExecutionContext, { allowExternalFileAccess: true });
       await createDatabaseProvider(makeConnection("postgres", { id: "plain-literal" }), {}, { readOnly: true });

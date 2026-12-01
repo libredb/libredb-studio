@@ -47,13 +47,16 @@ import {
   LEGACY_CLIENT_OVERLAYS_MODULE,
   LEGACY_ENGINE_FACETS_MODULE,
   LEGACY_MIGRATION_DDL_MODULE,
+  LEGACY_PROVIDERS_MODULE,
   LEGACY_SERVER_OVERLAYS_MODULE,
   projectLegacyAgentOverlays,
   projectLegacyModules,
+  projectLegacyProviders,
   providerFiles,
   renderLegacyClientOverlays,
   renderLegacyEngineFacets,
   renderLegacyMigrationDdl,
+  renderLegacyProviders,
   renderLegacyServerOverlays,
 } from "../../../scripts/legacy-module-index";
 import { defaultConnection, savedConnectionNotice, shownConnection } from "@/lib/connection-availability";
@@ -500,6 +503,46 @@ describe("each projection of the admitted declarations, built with and without a
       expect(JSON.stringify(index)).toBe(JSON.stringify(built));
       expect(renderLegacyEngineFacets(index)).toBe(renderLegacyEngineFacets(built));
       expect(renderLegacyMigrationDdl(index)).toBe(renderLegacyMigrationDdl(built));
+    }
+  });
+
+  test("the legacy provider index built with the fixture engine holds its entry module, and with it removed is exactly a fresh build from the remaining set and the committed module", () => {
+    const files = providerFiles(ROOT);
+    // The fixture's entry module, planted in the file listing only: the index reads paths, never a file's text.
+    const entry = "src/lib/db/providers/sql/acmefoo.ts";
+    const shipped = projectLegacyProviders(ADMITTED, files);
+    const withFixture = projectLegacyProviders([...ADMITTED, FIXTURE], [...files, entry]);
+
+    expect(withFixture.find(({ id }) => id === "acmefoo")).toEqual({
+      id: "acmefoo",
+      path: entry,
+      specifier: "@/lib/db/providers/sql/acmefoo",
+      exportName: "ACMEFOO_LEGACY_PROVIDER",
+    });
+    expect(withFixture).toHaveLength(ADMITTED.length + 1);
+    expect(renderLegacyProviders(withFixture)).toContain(
+      '  acmefoo: () => import("@/lib/db/providers/sql/acmefoo").then((loaded) => loaded.ACMEFOO_LEGACY_PROVIDER),',
+    );
+
+    const removed = projectLegacyProviders(
+      [...ADMITTED, FIXTURE].filter((d) => d.id !== FIXTURE.id),
+      [...files, entry].filter((file) => file !== entry),
+    );
+    expect(removed).toEqual(shipped);
+    expect(renderLegacyProviders(removed)).toBe(readFileSync(path.join(ROOT, LEGACY_PROVIDERS_MODULE), "utf8"));
+  });
+
+  test("the legacy provider index is the same whatever order the declarations and the provider files are given in", () => {
+    const files = providerFiles(ROOT);
+    const built = projectLegacyProviders(ADMITTED, files);
+
+    for (const [declarations, listing] of [
+      [[...ADMITTED].reverse(), [...files].reverse()],
+      [shuffled(ADMITTED), shuffled(files)],
+    ] as const) {
+      const rows = projectLegacyProviders(declarations, listing);
+      expect(rows).toEqual(built);
+      expect(renderLegacyProviders(rows)).toBe(renderLegacyProviders(built));
     }
   });
 

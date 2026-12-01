@@ -112,6 +112,7 @@ import {
   type SlowQueryStats,
   type StorageStats,
   type TableStats,
+  type LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   assertReadOnlyBudget,
@@ -2390,3 +2391,11 @@ export class TrinoProvider extends SQLBaseProvider {
     };
   }
 }
+
+/**
+ * The `trino` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `TrinoProvider`,
+ * unconnected.
+ */
+export const TRINO_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new TrinoProvider(connection, options, context);

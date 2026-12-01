@@ -31,7 +31,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
 import { type BranchFinding, findEngineBranches } from "./no-engine-branches/scan";
-import { legacyEngineIds } from "../../helpers/shipped-engines";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
 const SOURCE_FILE = /\.(c|m)?(t|j)sx?$/;
@@ -143,6 +142,13 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason:
       "each legacy engine's facets row, imported by the generated legacy module index and compile-enforced over the bundled ids",
+  },
+  {
+    path: "src/lib/db/engine-catalog/legacy-providers.generated.ts",
+    declaration: "LEGACY_PROVIDERS",
+    count: 1,
+    reason:
+      "each legacy engine's provider build, loaded on demand by the generated legacy provider index and compile-enforced over the bundled ids",
   },
   {
     path: "src/lib/db/engine-catalog/migration-ddl.generated.ts",
@@ -270,12 +276,6 @@ export const REGISTRIES: readonly Listed[] = [
     count: 1,
     reason:
       "the confirmation gate's registry, each row declared in its statement language's family module or beside its provider",
-  },
-  {
-    path: "src/lib/provider-host/legacy-adapter/open.ts",
-    declaration: "openLegacyEngine",
-    count: legacyEngineIds().length,
-    reason: "the legacy adapter's composition root, which maps each legacy type id to its provider class",
   },
   {
     path: "src/lib/db/type-id.ts",

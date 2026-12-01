@@ -53,6 +53,7 @@ import type {
   SlowQueryStats,
   StorageStats,
   TableStats,
+  LegacyProviderBuild,
 } from "@/lib/db/types";
 import {
   createRunRegistry,
@@ -562,3 +563,11 @@ export class QdrantProvider extends BaseDatabaseProvider {
     throw new QueryError(NO_MAINTENANCE, this.type);
   }
 }
+
+/**
+ * The `qdrant` provider build, which the legacy adapter's open loads through the generated legacy provider index and
+ * calls with the connection's copy, the options, the build context and core's host: it constructs a `QdrantProvider`,
+ * unconnected. The execution context rides along, so an execution profile opens it read-only, as etcd's does.
+ */
+export const QDRANT_LEGACY_PROVIDER: LegacyProviderBuild = (connection, options, context) =>
+  new QdrantProvider(connection, options, context);

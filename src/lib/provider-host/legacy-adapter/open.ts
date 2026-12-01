@@ -1,6 +1,6 @@
 /**
  * The legacy adapter's open (issue #2537): the open of an engine whose record offers a legacy provider, and the only
- * core module that constructs a legacy provider class. `openEngine` (../open-engine) calls `openLegacyEngine` after the
+ * core module that builds a legacy provider, through the engine's own build. `openEngine` (../open-engine) calls `openLegacyEngine` after the
  * one ordered open check (`assertOpenable` in src/lib/db/open-check.ts) passed the connection, so nothing here repeats
  * what that check refuses; the provider factory's entry points (src/lib/db/factory.ts) open through `openEngine`.
  *
@@ -14,19 +14,23 @@
  *    `connection.readsTrustMaterial` is true, core's trust material (src/lib/db/trust-material.ts);
  * 5. the log line `[DB] Creating <type> provider for "<name>"`;
  * 6. the options: the connection's query timeout unless the caller's options name one, and an owner's pool;
- * 7. the switch: one case per legacy engine, each importing its provider module from src/lib/db/providers/ and
- *    constructing its class. A build connects nothing: the caller connects the provider it is answered.
+ * 7. the build: the engine's provider build, loaded from the generated legacy provider index
+ *    (src/lib/db/engine-catalog/legacy-providers.generated.ts) and called with the connection's copy, the options, the
+ *    build context and core's host (`LEGACY_PROVIDER_HOST` in src/lib/db/provider-files.ts). A build connects nothing:
+ *    the caller connects the provider it is answered.
  *
- * The switch has no `default`: it runs over the record's id, a `BundledEngineId` (`legacyProviderType` in
- * src/lib/db/server-catalog.ts), which the guards held equal to the connection's type, and the compiler holds the
- * switch exhaustive over that union, so a bundled engine id without a case fails the typecheck (TS2366). The published
- * `DatabaseType` is wider: it keeps the id of an engine a provider package serves until the one release. Each case's dynamic import names its module by a literal specifier, which every
- * build output (Next.js, the library build and the VS Code backend child) traces into a chunk of its own and loads on
- * demand.
+ * The open imports no provider module and names no engine. The index is a record over `BundledEngineId`, one thunk per
+ * legacy engine, so the record's id (`legacyProviderType` in src/lib/db/server-catalog.ts), which the guards held equal
+ * to the connection's type, always has a row, and a bundled engine id without one fails the typecheck at the generated
+ * module. Each row's dynamic import names the engine's entry module by a literal specifier, which every build output
+ * (Next.js, the library build and the VS Code backend child) traces into a chunk of its own and loads on demand; the
+ * build itself is declared in that module, with the arguments its class takes, so it leaves with the engine. The
+ * published `DatabaseType` is wider: it keeps the id of an engine a provider package serves until the one release.
  */
 import { egressDecision } from "@/lib/db/egress-decision";
+import { LEGACY_PROVIDERS } from "@/lib/db/engine-catalog/legacy-providers.generated";
 import { providerConnection } from "@/lib/db/provider-connection";
-import { admittedFileConnection, admittedHostPathConnection, opcuaPkiRoot } from "@/lib/db/provider-files";
+import { admittedFileConnection, admittedHostPathConnection, LEGACY_PROVIDER_HOST } from "@/lib/db/provider-files";
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { quoteTypeId } from "@/lib/db/type-id";
@@ -52,7 +56,7 @@ function namesType(connection: EngineConnection, type: DatabaseType): connection
  * when `given`'s type is not the record's id.
  * @throws {DatabaseConfigError} When the local file or a host path the connection names is refused, when the trust
  * material an engine that reads it needs is invalid, or when an OPC UA connection is built while
- * `LIBREDB_OPCUA_PKI_ROOT` is relative; or a provider constructor's own error.
+ * `LIBREDB_OPCUA_PKI_ROOT` is relative; or a provider build's own error.
  */
 export async function openLegacyEngine(
   engine: EngineRecord,
@@ -96,8 +100,8 @@ export async function openLegacyEngine(
   // whose record's `connection.readsTrustMaterial` is true, the trust material core read from the file
   // NODE_EXTRA_CA_CERTS names, which that provider's own TLS library would never read (FND-2, the provider plugins
   // design section 0.1). The material is read only for such an engine, so an invalid bundle refuses that build here,
-  // before the log line, and no other. One rule for every case below, and never a caller's `egress` or `trust`: both
-  // are set here, last.
+  // before the log line, and no other. One rule for every build, and never a caller's `egress` or `trust`: both are
+  // set here, last.
   const context: ProviderBuildContext = {
     ...execution,
     egress,
@@ -114,311 +118,6 @@ export async function openLegacyEngine(
     options = { ...options, pool: { ...options.pool, min: 0, max: execution.ownerPoolMax } };
   }
 
-  // No `default`: the guards above held the connection's type to the record's id, a `BundledEngineId`, and the compiler
-  // holds this switch exhaustive over that union, so a type id without a case fails the typecheck (TS2366) rather than
-  // reaching the end of the function at run time.
-  switch (type) {
-    // SQL Databases - dynamically imported to reduce memory
-    case "postgres": {
-      const { PostgresProvider } = await import("@/lib/db/providers/sql/postgres");
-      return new PostgresProvider(connection, options, context);
-    }
-
-    case "mysql": {
-      const { MySQLProvider } = await import("@/lib/db/providers/sql/mysql");
-      return new MySQLProvider(connection, options, context);
-    }
-
-    case "sqlite": {
-      const { SQLiteProvider } = await import("@/lib/db/providers/sql/sqlite");
-      return new SQLiteProvider(connection, options, context);
-    }
-
-    case "duckdb": {
-      const { DuckDBProvider } = await import("@/lib/db/providers/sql/duckdb");
-      return new DuckDBProvider(connection, options, context);
-    }
-
-    case "oracle": {
-      const { OracleProvider } = await import("@/lib/db/providers/sql/oracle/index");
-      return new OracleProvider(connection, options, context);
-    }
-
-    case "db2": {
-      const { Db2Provider } = await import("@/lib/db/providers/sql/db2/index");
-      return new Db2Provider(connection, options, context);
-    }
-
-    case "mssql": {
-      const { MSSQLProvider } = await import("@/lib/db/providers/sql/mssql");
-      return new MSSQLProvider(connection, options, context);
-    }
-
-    case "clickhouse": {
-      // The explicit /index specifier keeps this dynamic import statically analysable: a bare directory resolves
-      // only at runtime, which the bundler cannot trace into a chunk. The execution context's `readOnly` and
-      // `sendsStatements` together are what the open-time proof keys on.
-      const { ClickHouseProvider } = await import("@/lib/db/providers/sql/clickhouse/index");
-      return new ClickHouseProvider(connection, options, context);
-    }
-
-    case "druid": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { DruidProvider } = await import("@/lib/db/providers/sql/druid/index");
-      return new DruidProvider(connection, options, context);
-    }
-
-    case "trino": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { TrinoProvider } = await import("@/lib/db/providers/sql/trino/index");
-      return new TrinoProvider(connection, options, context);
-    }
-
-    case "databend": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The constructor validates
-      // nothing and opens nothing; the connection's rules run in connect(), before any socket.
-      const { DatabendProvider } = await import("@/lib/db/providers/sql/databend/index");
-      return new DatabendProvider(connection, options, context);
-    }
-
-    case "bigquery": {
-      const { BigQueryProvider } = await import("@/lib/db/providers/sql/bigquery/index");
-      return new BigQueryProvider(connection, options, context);
-    }
-
-    case "snowflake": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The build context is third;
-      // the transport deps are a fourth argument, a test's seam this open never passes, and the origin comes from
-      // the Account field alone.
-      const { SnowflakeProvider } = await import("@/lib/db/providers/sql/snowflake/index");
-      return new SnowflakeProvider(connection, options, context);
-    }
-
-    case "spark": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. Two arguments only: the
-      // third, the wire transport, is a test's seam this open never passes.
-      const { SparkProvider } = await import("@/lib/db/providers/sql/spark/index");
-      return new SparkProvider(connection, options);
-    }
-
-    case "cassandra": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { CassandraProvider } = await import("@/lib/db/providers/sql/cassandra/index");
-      return new CassandraProvider(connection, options, context);
-    }
-
-    // Search engines - two type-ids, ONE implementation module (issue #424 Phase 1).
-    // The explicit /index specifier keeps this dynamic import statically
-    // analysable: a bare directory resolves only at runtime, which the bundler
-    // cannot trace into a chunk.
-    case "elasticsearch": {
-      const { ElasticsearchProvider } = await import("@/lib/db/providers/sql/search/index");
-      return new ElasticsearchProvider(connection, options, context);
-    }
-
-    case "opensearch": {
-      const { OpenSearchProvider } = await import("@/lib/db/providers/sql/search/index");
-      return new OpenSearchProvider(connection, options, context);
-    }
-
-    // Document Databases - dynamically imported. The execution context reaches the
-    // MongoDB constructor like the SQL engines' and Kubernetes': its `readOnly` and
-    // `sendsStatements` together are what the connect-time verification keys on (issue #1614).
-    case "mongodb": {
-      const { MongoDBProvider } = await import("@/lib/db/providers/document/mongodb");
-      return new MongoDBProvider(connection, options, context);
-    }
-
-    case "couchbase": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { CouchbaseProvider } = await import("@/lib/db/providers/document/couchbase/index");
-      return new CouchbaseProvider(connection, options, context);
-    }
-
-    case "firestore": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context decides
-      // whether the handle answers agent reads, and every surface of an agent-mode handle reads metadata only.
-      const { FirestoreProvider } = await import("@/lib/db/providers/document/firestore/index");
-      return new FirestoreProvider(connection, options, context);
-    }
-
-    // Key-Value Stores - dynamically imported
-    case "redis": {
-      const { RedisProvider } = await import("@/lib/db/providers/keyvalue/redis");
-      return new RedisProvider(connection, options, context);
-    }
-
-    case "etcd": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The
-      // execution context rides along, so an execution profile opens it read-only (#1089 E6).
-      const { EtcdProvider } = await import("@/lib/db/providers/keyvalue/etcd/index");
-      return new EtcdProvider(connection, options, context);
-    }
-
-    case "oxia": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context rides
-      // along, so a refusal names the read-only mode an execution profile set (O1).
-      const { OxiaProvider } = await import("@/lib/db/providers/keyvalue/oxia/index");
-      return new OxiaProvider(connection, options, context);
-    }
-
-    // Time-series stores - dynamically imported
-    case "prometheus": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk. The execution context decides whether the handle answers agent reads.
-      const { PrometheusProvider } = await import("@/lib/db/providers/timeseries/prometheus/index");
-      return new PrometheusProvider(connection, options, context);
-    }
-
-    // Two type-ids served by one directory, one per query language (InfluxDB spec I2, I23). Both are read-only
-    // whatever the flag says. The execution context decides whether the open proves the principal reads only, for
-    // the agent read-only profile.
-    case "influxdb": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { InfluxDBProvider } = await import("@/lib/db/providers/timeseries/influxdb/index");
-      return new InfluxDBProvider(connection, options, context);
-    }
-
-    case "influxdb3": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { InfluxDB3Provider } = await import("@/lib/db/providers/timeseries/influxdb/index");
-      return new InfluxDB3Provider(connection, options, context);
-    }
-
-    // Graph databases - dynamically imported
-    case "neo4j": {
-      // The explicit /index specifier keeps this dynamic import statically
-      // analysable: a bare directory resolves only at runtime, which the bundler
-      // cannot trace into a chunk.
-      const { Neo4jProvider } = await import("@/lib/db/providers/graph/neo4j/index");
-      // The execution context decides whether the open proves the user reads only, for the agent read-only profile.
-      return new Neo4jProvider(connection, options, context);
-    }
-
-    // Vector databases - dynamically imported
-    case "milvus": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context
-      // rides along, so an execution profile opens it read-only (vector-family spec E8).
-      const { MilvusProvider } = await import("@/lib/db/providers/vector/milvus/index");
-      return new MilvusProvider(connection, options, context);
-    }
-
-    case "qdrant": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context
-      // rides along, so an execution profile opens it read-only, as etcd's does.
-      const { QdrantProvider } = await import("@/lib/db/providers/vector/qdrant/index");
-      return new QdrantProvider(connection, options, context);
-    }
-
-    case "weaviate": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context
-      // rides along, so an execution profile opens it read-only, as Qdrant's does.
-      const { WeaviateProvider } = await import("@/lib/db/providers/vector/weaviate/index");
-      return new WeaviateProvider(connection, options, context);
-    }
-
-    // Object storage - dynamically imported
-    case "s3": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. The execution context rides
-      // along, so an execution profile opens it read-only, as Qdrant's does.
-      const { S3Provider } = await import("@/lib/db/providers/objectstore/s3/index");
-      return new S3Provider(connection, options, context);
-    }
-
-    // RabbitMQ: the second member of the stream family, read-only whatever the flag says. It reads the execution
-    // context for its agent read path; no seam is passed: it runs on its production transport, AMQP dial and clock.
-    case "rabbitmq": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { RabbitMQProvider } = await import("@/lib/db/providers/stream/rabbitmq/index");
-      return new RabbitMQProvider(connection, options, context);
-    }
-
-    // OPC UA: an address space browsed level by level, read-only by its seam of eight read services. The execution
-    // context decides whether the handle answers agent reads; an agent-mode handle holds no session.
-    case "opcua": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { OpcuaProvider } = await import("@/lib/db/providers/industrial/opcua/index");
-      // THE LIBRARY IS IMPORTED BY THE FIRST CONNECT, NOT BY CONSTRUCTION, and that is measured
-      // rather than tidy: `node-opcua-hostname` calls `prepareFQDN()` at import time, un-awaited,
-      // and its `dns.lookupService` throws inside a callback where the library's own try/catch
-      // cannot see it. Under Node 24.14.0 here the hostname resolves to `::1` and nothing happens;
-      // under Bun 1.4.2 it resolved to a zone-indexed link-local address
-      // (`fe80::…%15`) and the error surfaced as an uncaught one. Constructing a provider must not
-      // depend on that, so the import happens when a session is actually opened.
-      //
-      // The PKI root is core's decision (FND-2 slice 3): `LIBREDB_OPCUA_PKI_ROOT`, or `opcua-pki` under Studio's data
-      // directory, read now and handed over, so nothing the environment says at connect reaches the provider; a
-      // relative
-      // variable is refused here, before the provider is built.
-      return new OpcuaProvider(
-        connection,
-        options,
-        context,
-        async (read) => {
-          const { openLibrarySession } = await import("@/lib/db/providers/industrial/opcua/library");
-          return openLibrarySession(read);
-        },
-        opcuaPkiRoot(connection.type),
-      );
-    }
-
-    // MTConnect: an agent in front of machine tools, read over HTTP, read-only by its closed table of nine GET routes.
-    // The execution context decides whether the handle answers agent reads. No library: the client is this
-    // repository's own over the shared transport, so the import is the provider module and nothing else.
-    case "mtconnect": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { MTConnectProvider } = await import("@/lib/db/providers/industrial/mtconnect/index");
-      return new MTConnectProvider(connection, options, context);
-    }
-    // SNMP: an agent on a device, read over UDP by this repository's own client through the shared egress rule.
-    // Read-only by construction: the outgoing valve parses every datagram and refuses any PDU that is not a Get,
-    // GetNext or GetBulk, so a Set never reaches the socket. No library, so the import is the provider module itself.
-    // The execution context decides whether the handle answers agent reads; an agent-mode handle refuses the console.
-    case "snmp": {
-      const { SnmpProvider } = await import("@/lib/db/providers/network/snmp/index");
-      return new SnmpProvider(connection, options, context);
-    }
-
-    // Modbus TCP: a device or a gateway, read over a raw socket by this repository's own client through the shared
-    // egress rule. Read-only by construction: the valve refuses every function code but the four reads and 43/14. No
-    // library, so the import is the provider module. The execution context decides whether the handle answers agent
-    // reads; an agent-mode handle refuses the console and paces the device.
-    case "modbus": {
-      // The explicit /index specifier keeps this dynamic import statically analysable.
-      const { ModbusProvider } = await import("@/lib/db/providers/industrial/modbus/index");
-      return new ModbusProvider(connection, options, context);
-    }
-
-    // Platforms - dynamically imported
-    case "kubernetes": {
-      // The explicit /index specifier keeps this dynamic import statically analysable. Read-only whatever the flag
-      // says; the execution context rides along, so `queryReadOnly` answers only under an agent profile.
-      const { KubernetesProvider } = await import("@/lib/db/providers/platform/kubernetes/index");
-      return new KubernetesProvider(connection, options, {}, context);
-    }
-
-    // Network devices - dynamically imported
-    case "netconf": {
-      // The explicit /index specifier keeps this import statically analysable; the context gates agent reads.
-      const { NetconfProvider } = await import("@/lib/db/providers/network/netconf/index");
-      return new NetconfProvider(connection, options, context);
-    }
-
-    // Embedded databases - dynamically imported
-    case "libredb": {
-      // The execution context decides the open: an acquisition that sends statements opens the file through the
-      // read-only adapter, with no writer lock, beside the editor's writer.
-      const { LibreDBProvider } = await import("@/lib/db/providers/embedded/libredb");
-      return new LibreDBProvider(connection, options, context);
-    }
-  }
+  const build = await LEGACY_PROVIDERS[type]();
+  return build(connection, options, context, LEGACY_PROVIDER_HOST);
 }
