@@ -84,6 +84,8 @@ export type { SocketEgress } from "./egress";
 export { type EnvReader, envReader, UndeclaredEnvironmentError } from "./env";
 export {
   type AnsweredFunctionSlot,
+  CAPTURE_NAME_MAX_CHARACTERS,
+  CAPTURE_TEXT_MAX_CHARACTERS,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
   ESTIMATE_NAME_MAX_CHARACTERS,

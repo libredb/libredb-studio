@@ -2,7 +2,8 @@
  * A provider package engine's SQL agent dialect, composed from its record (docs/providers/CONTRACT.md, clauses M-32 and
  * M-67 to M-69): its catalog read, plan estimate, profile and statistics are composed through the functions its
  * manifest names, called by Studio from its own copy of the package's table with the literal writer and identifier
- * writer its declared SQL writing names; the SQL workflows' requirement lists hold it where its dialect supplies what
+ * writer its declared SQL writing names; a declared catalog capture reads its kinds in order and builds its tables
+ * through the package's capture builder; the SQL workflows' requirement lists hold it where its dialect supplies what
  * each requires; and a restated estimating prefix it declares is stripped under the catalog that serves it.
  *
  * Every engine is planted (tests/helpers/planted-sql-overlay.ts), its id generated at run time.
@@ -111,6 +112,70 @@ describe("a package engine's SQL dialect", () => {
     });
     expect(refusals.filter(({ rule }) => rule.startsWith("function"))).toEqual([
       expect.objectContaining({ rule: "function-missing" }),
+    ]);
+  });
+
+  test("a package's declared capture reads its kinds in order and builds its tables through the package's function, and a builder the manifest names and the package does not export is refused at admission", async () => {
+    const built = new Map([["orders", { name: "orders", kind: "table", columns: [], indexes: [], foreignKeys: [] }]]);
+    const planted = plantedSqlOverlay({
+      capture: {
+        kinds: ["indexes", "columns"],
+        kindWords: [
+          { word: "base", kind: "table" },
+          { word: "virtual", kind: "view" },
+          { word: "constructor", kind: "table" },
+        ],
+        build: (_rows, kindOf) => {
+          kindOf("base");
+          return built as never;
+        },
+      },
+    });
+    await withCatalog(planted.catalog, () => {
+      const capture = engineServerDialect(planted.id).catalogCapture;
+      if (capture === "unsupported") throw new Error("the planted overlay states a capture");
+      expect(capture.kinds).toEqual(["indexes", "columns"]);
+      expect(Object.isFrozen(capture.kinds)).toBe(true);
+      // The words as a record of the declared entries only: no word an object inherits has an entry.
+      expect(Object.getPrototypeOf(capture.kindWords)).toBeNull();
+      expect({ ...capture.kindWords }).toEqual({ base: "table", virtual: "view", constructor: "table" });
+      expect(capture.kindWords.toString).toBeUndefined();
+      expect(Object.isFrozen(capture.kindWords)).toBe(true);
+
+      const rows = new Map([["indexes", [{ index_name: "orders_pk" }]]] as const);
+      const tables = capture.build(rows, (word) => (word === "base" ? "table" : undefined));
+      expect([...tables]).toEqual([...built]);
+      expect(tables).not.toBe(built);
+      const calls = planted.calls.filter(({ name }) => name === "captureBuild");
+      expect(calls).toHaveLength(1);
+      const handed = calls[0]?.args[0];
+      expect(handed).toBeInstanceOf(Map);
+      expect([...(handed as Map<string, unknown>)]).toEqual([...rows]);
+
+      // A capture changes neither requirement list: the engine is held as one with none is.
+      const availability = servedAvailabilityTables();
+      expect(availability.requirementEngines["sql-catalog"]).toContain(planted.id);
+      expect(availability.requirementEngines["sql-composers"]).toContain(planted.id);
+    });
+
+    // The admission half: a capture builder the manifest names and the table does not export is refused.
+    const served = planted.record.source.package;
+    if (served === null) throw new Error("the planted engine is a package's");
+    const exported = { ...served.record.functions[planted.id] };
+    delete exported.captureBuild;
+    const impl = {
+      open: async () => ({ handle: {} }),
+      close: async () => {},
+      console: { execute: async () => ({ results: [], warnings: [], executionTimeMs: 0, pageApplied: false }) },
+    } as unknown as ProviderImpl<unknown>;
+    const refusals = checkProviderModule({
+      contract: "0.1",
+      manifest: served.record.manifest,
+      impl,
+      functions: { [planted.id]: exported },
+    });
+    expect(refusals.filter(({ rule }) => rule.startsWith("function"))).toEqual([
+      expect.objectContaining({ rule: "function-missing", pointer: expect.stringContaining("/catalogCapture/build") }),
     ]);
   });
 

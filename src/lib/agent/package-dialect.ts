@@ -10,11 +10,14 @@
  * (`callPackageFunction` in src/lib/provider-host/package-functions.ts), by the slot it fills, never by a name, and
  * answers what that entry answers: a composer is handed the selector and the literal writer the engine's SQL writing names
  * (`EngineRecord.sqlWriting`, `escapeLiteral`), by reference, which a dialect is stated only beside (clause M-68); the
- * schema fold, the two shape tests and the statistics builder their own arguments. Every other member is the declared
- * data: the estimating plan as stated, the profile's type patterns compiled here once, and the statistics probe and
- * limit note, data of the exact bytes the engine's register row grants the language under, said where a bundled engine's
- * are. A member the declaration states as null is `"unsupported"`, and so is a catalog capture, which Studio calls for no
- * package engine yet (clause M-68 refuses its function at admission). The catalog read states no `commandShaped`: whether
+ * schema fold, the two shape tests and the statistics builder their own arguments; and the capture builder the rows of
+ * each kind its capture read and a resolver of the declared kind words, through `callCaptureBuilder`. Every other member
+ * is the declared data: the estimating plan as stated, the profile's type patterns compiled here once, the statistics
+ * probe and limit note, data of the exact bytes the engine's register row grants the language under, said where a
+ * bundled engine's are, and a capture's kinds in declared order and its kind words as a null-prototype record, so a word
+ * the declaration does not state, one an object inherits included, has no entry. Whether a capture's reads can be sent
+ * is the read-only statement session's own answer, as for a bundled engine's capture. A member the declaration states as
+ * null is `"unsupported"`. The catalog read states no `commandShaped`: whether
  * its statement is admitted as a command is the engine record's grant, `grants.catalogReadCommandShaped`, which the
  * catalog read's admission reads (`catalogReadAdmission` in ./tools.ts), as it does for a bundled engine.
  *
@@ -22,16 +25,20 @@
  * engine's dialect is one object.
  */
 import type {
+  AgentCatalogCapture,
   AgentCatalogKind,
   AgentCatalogRead,
   AgentCatalogSelector,
   AgentPlanEstimate,
   AgentProfileComposition,
   AgentStatisticsReading,
+  CatalogRows,
+  ComposedKindResolver,
 } from "@libredb/provider-sdk/agent";
 import type { ProfileTypePattern, SqlDialect } from "@libredb/provider-sdk/manifest";
+import { grantedDialect } from "@/lib/db/granted-dialect";
 import { type EngineRecord, servedEngines } from "@/lib/db/server-catalog";
-import { callPackageFunction } from "@/lib/provider-host/package-functions";
+import { callCaptureBuilder, callPackageFunction } from "@/lib/provider-host/package-functions";
 import type { AgentEngineServerDialect } from "./languages/pack";
 
 /** Each package engine's composed dialect, by its record. */
@@ -51,20 +58,9 @@ function compiled(pattern: ProfileTypePattern): RegExp {
 }
 
 /**
- * The dialect `engine`'s admitted declaration states, where `engine` is a provider package's engine whose register row
- * grants the statement language its declaration requests; undefined otherwise. The SDK's validator admits a dialect only
- * on an engine of the SQL family (`agent-dialect-unspoken`), so a stated dialect names that family.
- */
-function grantedDialect(engine: EngineRecord): NonNullable<SqlDialect> | undefined {
-  const agent = engine.source.package?.record.manifest.engines.find(({ id }) => id === engine.id)?.agent;
-  const granted = engine.grants.statementLanguage;
-  if (agent === undefined || granted === null || granted !== agent.statementLanguage) return undefined;
-  return agent.overlay?.dialect ?? undefined;
-}
-
-/**
  * The server dialect of `engine` where it is a provider package's engine whose register row grants the statement
- * language its declaration requests and whose declaration states a dialect (`grantedDialect`), composed from that
+ * language its declaration requests and whose declaration states a dialect (`grantedDialect` in
+ * src/lib/db/granted-dialect.ts), composed from that
  * dialect once per record; undefined for any other engine.
  *
  * @throws {Error} A host defect, for a dialect stated beside no SQL writing, which the SDK's validator refuses before
@@ -149,5 +145,24 @@ function composedDialect(engine: EngineRecord, declared: NonNullable<SqlDialect>
           ...(reading.limitNote !== null && { limitNote: reading.limitNote }),
         });
 
-  return Object.freeze({ catalogRead, planEstimate, profileComposition, statistics, catalogCapture: "unsupported" });
+  const capture = declared.catalogCapture;
+  const catalogCapture: AgentCatalogCapture | "unsupported" =
+    capture === null
+      ? "unsupported"
+      : Object.freeze({
+          kinds: Object.freeze([...capture.kinds]),
+          kindWords: kindWordRecord(capture.kindWords),
+          build: (rows: CatalogRows, kindOf: ComposedKindResolver) => callCaptureBuilder(engine, rows, kindOf),
+        });
+
+  return Object.freeze({ catalogRead, planEstimate, profileComposition, statistics, catalogCapture });
+}
+
+/** The declared kind words as a frozen null-prototype record of each word's kind, in declared order. */
+function kindWordRecord(
+  words: NonNullable<NonNullable<SqlDialect>["catalogCapture"]>["kindWords"],
+): Readonly<Record<string, string>> {
+  const record: Record<string, string> = Object.create(null);
+  for (const { word, kind } of words) record[word] = kind;
+  return Object.freeze(record);
 }

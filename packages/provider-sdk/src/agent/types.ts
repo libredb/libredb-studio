@@ -3,6 +3,7 @@
  * statistics read answers and how it is read back, how a table profile is composed, and the signature of each function
  * a package exports for a dialect slot Studio calls.
  */
+import type { CatalogRows, ComposedKindResolver, TableIndex } from "./catalog-rows";
 import type { AgentCatalogSelector } from "./composed-sql";
 
 /** One column's distribution, exactly as the engine reported it. Nothing is derived here. */
@@ -74,3 +75,16 @@ export type AgentDigitRunShapeTest = AgentProfileComposition["shapeTests"]["digi
 
 /** The statistics builder a package exports for `agent.overlay.dialect.statistics.build`. */
 export type AgentStatisticsBuilder = AgentStatisticsReading["build"];
+
+/**
+ * The capture builder a package exports for `agent.overlay.dialect.catalogCapture.build`: the rows of each kind the
+ * capture states, read in its order, and the resolver of the engine's word for a relation; it answers the tables those
+ * rows read as, keyed by each table's own name.
+ *
+ * Studio calls it synchronously, with `this` undefined, and it answers at once, never a promise. The rows it is handed
+ * are frozen copies, so a write into a list or a row throws; the map that holds them is the builder's own copy, so a
+ * write into it changes neither the run's rows nor the count of rows its answer is bounded by. The resolver answers
+ * only during the call: it keeps neither argument past its return, since the resolver throws from then on, and a
+ * table's `kind` is one the resolver answered in that call, or absent.
+ */
+export type AgentCaptureBuilder = (rows: CatalogRows, kindOf: ComposedKindResolver) => TableIndex;

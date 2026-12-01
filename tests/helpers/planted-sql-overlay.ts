@@ -2,11 +2,12 @@
  * A planted provider package SQL engine that states an agent overlay (docs/providers/CONTRACT.md, clauses M-32 and
  * M-67 to M-69), for the tests of a package engine's agent dialect: its manifest is the SDK's minimal manifest with its
  * agent segment requesting the SQL language and stating a dialect, eight function names, an estimating prefix no
- * bundled engine states, a statistics probe and a limit note; its package exports a function table of those names, each
- * a recorder around the case's own function or the plant's default; its console execute honours `readOnly` unless a
- * case names other fields; and, where the language is granted, a register row grants it, agent execution, the grammar
- * its manifest declares and, where its execute honours `readOnly`, no read roots, so its read-only statement session
- * opens.
+ * bundled engine states, a statistics probe and a limit note, and, where a case states one, a catalog capture built
+ * by a ninth function beside an object model stating its words' kinds; its package exports a function table of those
+ * names, each a recorder around the case's own function or the plant's default; its console execute honours
+ * `readOnly` unless a case names other fields; and, where the language is granted, a register row grants it, agent
+ * execution, the grammar its manifest declares and, where its execute honours `readOnly`, no read roots, so its
+ * read-only statement session opens.
  *
  * Built in memory (tests/helpers/package-catalog.ts): no file is written and no package is imported. The engine's id,
  * its package's name and digest, and the marker its probe and limit note carry are generated at run time; no engine id
@@ -15,6 +16,7 @@
 import { randomUUID } from "node:crypto";
 import { parseGrantRegister, type RegisterRow } from "@libredb/grant-register";
 import {
+  type AgentCaptureBuilder,
   type AgentCatalogComposer,
   type AgentDeclaredSchemaFold,
   type AgentDigitRunShapeTest,
@@ -44,14 +46,21 @@ import { createTargetScope } from "@/lib/db/operations/policy";
 import { providerTextScrub } from "@/lib/db/operations/provider-text";
 import type { EngineConnection, EngineRecord, ServerCatalog } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
-import type { ProviderCapabilities } from "@/lib/db/types";
+import type { ObjectKindSpec, ProviderCapabilities } from "@/lib/db/types";
 import type { ConsoleSession } from "@/lib/provider-host/core/console";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
 import type { DatabaseConnection, QueryResult } from "@/lib/types";
 import { TABLE_LABELS } from "../fixtures/provider-labels";
 import { plantedEngineId } from "./generator-engine";
-import { admittedFor, admittedManifest, type EditableEngine, generatedDigest, packageRow } from "./package-catalog";
-import { plantedSqlAgent } from "./planted-sql-agent";
+import {
+  admittedFor,
+  admittedManifest,
+  type EditableEngine,
+  generatedDigest,
+  kindWordsModel,
+  packageRow,
+} from "./package-catalog";
+import { type PlantedCaptureDeclaration, plantedSqlAgent } from "./planted-sql-agent";
 
 /** The functions the planted overlay names, by the names its manifest states. */
 export interface PlantedOverlayFunctions {
@@ -86,8 +95,21 @@ export const PLANTED_OVERLAY_DEFAULTS: PlantedOverlayFunctions = Object.freeze({
     ),
 });
 
+/** The name of a function of the planted table: one of the eight, or the capture builder where a capture is stated. */
+export type PlantedFunctionName = keyof PlantedOverlayFunctions | "captureBuild";
+
+/** A planted catalog capture: its declaration and the builder the table exports as `captureBuild`. */
+export interface PlantedCapture extends PlantedCaptureDeclaration {
+  readonly build: AgentCaptureBuilder;
+}
+
 /** How a planted overlay differs from the plant's defaults. */
 export interface PlantedSqlOverlayOptions {
+  /**
+   * The catalog capture the dialect states, its builder exported as `captureBuild` and the words' kinds stated by the
+   * engine's object model (`kindWordsModel`); none by default, so the plant states eight names and no capture.
+   */
+  readonly capture?: PlantedCapture;
   /** Functions replacing the defaults, by name. */
   readonly functions?: Partial<PlantedOverlayFunctions>;
   /** The statistics probe the manifest declares; a single read of a planted table by default. */
@@ -110,7 +132,7 @@ export interface PlantedSqlOverlay {
   readonly probe: string | null;
   readonly limitNote: string;
   /** Every call of a function of the table, by its name, with the arguments it was handed, in order. */
-  readonly calls: { readonly name: keyof PlantedOverlayFunctions; readonly args: readonly unknown[] }[];
+  readonly calls: { readonly name: PlantedFunctionName; readonly args: readonly unknown[] }[];
 }
 
 /** The planted SQL overlay engine `options` describe, beside Studio's own engines. */
@@ -124,15 +146,22 @@ export function plantedSqlOverlay(options: PlantedSqlOverlayOptions = {}): Plant
   const manifest = admittedManifest(
     id,
     (engine) => {
-      engine.agent = plantedSqlAgent(probe, limitNote);
+      engine.agent = plantedSqlAgent(probe, limitNote, options.capture ?? null);
+      if (options.capture !== undefined) {
+        (engine as Record<string, unknown>).objects = kindWordsModel(options.capture.kindWords);
+      }
       options.edit?.(engine);
     },
     honours,
   );
-  const calls: { name: keyof PlantedOverlayFunctions; args: readonly unknown[] }[] = [];
-  const chosen = { ...PLANTED_OVERLAY_DEFAULTS, ...options.functions };
+  const calls: { name: PlantedFunctionName; args: readonly unknown[] }[] = [];
+  const chosen: Partial<Record<PlantedFunctionName, unknown>> = {
+    ...PLANTED_OVERLAY_DEFAULTS,
+    ...options.functions,
+    ...(options.capture !== undefined && { captureBuild: options.capture.build }),
+  };
   const table = Object.fromEntries(
-    (Object.keys(chosen) as (keyof PlantedOverlayFunctions)[]).map((name) => [
+    (Object.keys(chosen) as PlantedFunctionName[]).map((name) => [
       name,
       (...args: unknown[]) => {
         calls.push({ name, args });
@@ -198,6 +227,8 @@ export interface PlantedRunOptions {
   readonly estimates?: number;
   /** What the session's execute answers instead of the plant's answers. */
   readonly answer?: (request: ExecuteRequest) => Promise<ExecuteAnswer>;
+  /** The object kinds the run's capabilities declare; none by default. */
+  readonly objectKinds?: readonly ObjectKindSpec[];
 }
 
 /** A run on a planted overlay engine, its session a fake, and what reached that session. */
@@ -272,7 +303,10 @@ export function plantedOverlayRun(planted: PlantedSqlOverlay, options: PlantedRu
       ...(options.statementLanguage === undefined ? {} : { statementLanguage: options.statementLanguage }),
       actor: { sessionId: "session-1", role: "user" },
       connection,
-      capabilities: PLANTED_CAPABILITIES,
+      capabilities:
+        options.objectKinds === undefined
+          ? PLANTED_CAPABILITIES
+          : Object.freeze({ ...PLANTED_CAPABILITIES, objectKinds: options.objectKinds }),
       labels: TABLE_LABELS,
       registry: createCanonicalOperationRegistry(),
       scope: createTargetScope("conn-1"),

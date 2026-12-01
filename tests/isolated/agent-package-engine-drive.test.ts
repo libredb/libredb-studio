@@ -9,7 +9,8 @@
  * package's read-only statement session, a failure of its statement repairable as a legacy engine's, and reads the
  * operations workflow's granted readings on the package's read-only metadata session, a reading's failure answered by
  * the engine's record and logged once; each read-only session opens as the seed's agent credential where the
- * connection states one the engine's grant takes.
+ * connection states one the engine's grant takes; and grounds a plan-mode run on a package SQL engine that states a
+ * catalog capture on its composed catalog read, through its read-only statement session and its capture builder.
  *
  * The packages are written into a scratch providers directory and admitted by Studio's boot admission
  * (tests/helpers/package-session-fixture.ts), each function calling the hook a case sets; the ledger is a local world in
@@ -33,7 +34,7 @@ import {
   notReviewedSentence,
   workflowAvailability,
 } from "@/lib/agent/agent-manifest";
-import type { AgentCatalogSelector } from "@libredb/provider-sdk/agent";
+import { type AgentCatalogSelector, type CatalogRows, emptyTable, type TableIndex } from "@libredb/provider-sdk/agent";
 import { servedAvailabilityTables } from "@/lib/agent/languages/server";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
 import { noAdapterSentence } from "@/lib/agent/posture";
@@ -234,6 +235,24 @@ const SQL_ARM_PACKAGE: SessionPackage = {
     engine.agent = plantedSqlAgent(null, SQL_ARM_LIMIT_NOTE);
   },
 };
+/**
+ * A package SQL engine stating the planted SQL dialect with a catalog capture of its columns, the word `base` naming
+ * its object model's collection, its execute honouring `readOnly` and its row granted as the SQL arm's is.
+ */
+const SQL_CAPTURE = "acmedrivesqlcapture";
+const SQL_CAPTURE_PACKAGE: SessionPackage = {
+  name: "acme-drive-sqlcapture",
+  engine: SQL_CAPTURE,
+  offered: ["objects.tree"],
+  honours: ["readOnly"],
+  edit: (engine) => {
+    withModel(engine);
+    engine.agent = plantedSqlAgent(null, SQL_ARM_LIMIT_NOTE, {
+      kinds: ["columns"],
+      kindWords: [{ word: "base", kind: "collection" }],
+    });
+  },
+};
 const LANG_TOKEN = "acmedrivelangtoken";
 const LANG_TOKEN_DATA = acmereadData("acmedrivetokenread", "run_acmedrivetoken_read");
 const PAIR_FORM = plantedAgentCredential("pair");
@@ -341,6 +360,7 @@ beforeAll(async () => {
         },
       },
       SQL_ARM_PACKAGE,
+      SQL_CAPTURE_PACKAGE,
       {
         name: "acme-drive-lang-token",
         engine: LANG_TOKEN,
@@ -399,6 +419,13 @@ beforeAll(async () => {
         ...OPEN,
         statementLanguage: "sql",
         grammarSha256: declaredGrammarSha256(SQL_ARM_PACKAGE),
+        agentExecution: true,
+        readRootsRequired: false,
+      },
+      [SQL_CAPTURE]: {
+        ...OPEN,
+        statementLanguage: "sql",
+        grammarSha256: declaredGrammarSha256(SQL_CAPTURE_PACKAGE),
         agentExecution: true,
         readRootsRequired: false,
       },
@@ -1661,6 +1688,88 @@ describe("an agent run's drive on a provider package's engine", () => {
         `The function the provider package engine "${SQL_ARM}" names for its catalog read of columns threw, so Studio composed nothing from it.`,
       );
       expect(finishedOf(failed.events)).toMatchObject({ status: "failed", reason: "internal" });
+      expect(JSON.stringify(failed.events)).not.toContain(marker);
+      expect(transcriptOf(failed.turns)).not.toContain(marker);
+      expect(JSON.stringify(error.mock.calls)).not.toContain(marker);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  test("a plan-mode run on a package SQL engine that states a capture grounds on its composed catalog read through its read-only statement session, and a builder whose answer is refused ends the run failed in Studio's sentence with no inventory recorded", async () => {
+    const executes: { request: ExecuteRequest; policy: OpenContext["policy"] | undefined }[] = [];
+    const opened = new Map<string, OpenContext["policy"]>();
+    const handedRows: CatalogRows[] = [];
+    const captureHooks = (build: (rows: CatalogRows, kindOf: (word: unknown) => string | undefined) => unknown) => ({
+      open: (ctx: OpenContext) => {
+        const handle = { session: randomUUID() };
+        opened.set(handle.session, ctx.policy);
+        return Promise.resolve({ handle });
+      },
+      execute: (request: ExecuteRequest, _ctx: CallContext, handle: unknown) => {
+        executes.push({ request, policy: opened.get((handle as { session: string }).session) });
+        return sqlArmAnswer();
+      },
+      functions: {
+        ...sqlArmFunctions(),
+        captureBuild: (...args: unknown[]) => build(args[0] as CatalogRows, args[1] as (word: unknown) => string),
+      },
+    });
+
+    // The builder folds each columns row into a table of the word `base`'s kind.
+    const seen = hooksFor(
+      SQL_CAPTURE,
+      captureHooks((rows, kindOf) => {
+        handedRows.push(rows);
+        const tables: TableIndex = new Map();
+        for (const row of rows.get("columns") ?? []) {
+          tables.set(String(row.name), { ...emptyTable(String(row.name)), kind: kindOf("base") });
+        }
+        return tables;
+      }),
+    );
+    const run = await drive(connectionOf(SQL_CAPTURE), "planning", "investigation", [
+      answersProse("No plan."),
+      answersProse("No plan."),
+    ]);
+
+    expect(run.thrown).toBeUndefined();
+    expect(finishedOf(run.events)).toMatchObject({ status: "succeeded" });
+    expect(seen.filter((call) => call === "captureBuild")).toEqual(["captureBuild"]);
+    expect([...(handedRows[0] ?? new Map())]).toEqual([["columns", [{ name: "orders", detail: "id int" }]]]);
+    const captured = run.events.find((event) => event.kind === "context-captured");
+    expect(captured).toMatchObject({ tableCount: 1 });
+    expect(JSON.stringify(captured)).toContain('"kind":"collection"');
+    expect(JSON.stringify(captured)).not.toContain("provider-inventory");
+    // The capture's read went first, composed, on the read-only statement session; the tree was never read.
+    expect(executes[0]?.request.statement).toBe("SELECT name, detail FROM acme_columns WHERE schema_name = 'main'");
+    for (const { policy } of executes) {
+      expect(policy).toEqual(expect.objectContaining({ readOnly: true, sendsStatements: true }));
+    }
+    expect(seen).not.toContain("tree");
+    expect(acquired).not.toHaveBeenCalled();
+
+    // A builder whose answer is refused ends the run failed in Studio's sentence, no inventory recorded, and nothing of
+    // its answer reaches the ledger, the model or the log.
+    const marker = randomUUID();
+    hooksFor(
+      SQL_CAPTURE,
+      captureHooks(() => new Map([["orders", { ...emptyTable(`orders ${marker}`) }]])),
+    );
+    const error = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const failed = await drive(connectionOf(SQL_CAPTURE), "planning", "investigation", [
+        answersProse("No plan."),
+        answersProse("No plan."),
+      ]);
+      expect(failed.thrown).toBeUndefined();
+      const thrown = failed.outcome?.kind === "failed" ? failed.outcome.error : undefined;
+      expect(thrown).toBeInstanceOf(PackageFunctionError);
+      expect((thrown as Error).message).toBe(
+        `The function the provider package engine "${SQL_CAPTURE}" names for its catalog capture answered a value of another form than its slot's, so Studio composed nothing from it.`,
+      );
+      expect(finishedOf(failed.events)).toMatchObject({ status: "failed", reason: "internal" });
+      expect(failed.events.some((event) => event.kind === "context-captured")).toBe(false);
       expect(JSON.stringify(failed.events)).not.toContain(marker);
       expect(transcriptOf(failed.turns)).not.toContain(marker);
       expect(JSON.stringify(error.mock.calls)).not.toContain(marker);

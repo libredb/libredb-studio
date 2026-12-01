@@ -6,7 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import {
+  ANSWER_LIST_MAX,
   type AnsweredFunctionSlot,
+  CAPTURE_NAME_MAX_CHARACTERS,
+  CAPTURE_TEXT_MAX_CHARACTERS,
   checkFunctionAnswer,
   COMPOSED_STATEMENT_MAX_BYTES,
   ESTIMATE_NAME_MAX_CHARACTERS,
@@ -20,6 +23,20 @@ const COLUMNS = "/agent/overlay/dialect/catalogRead/compose/columns";
 const SCHEMA = "/agent/overlay/dialect/catalogRead/declaredSchema";
 const EMAIL = "/agent/overlay/dialect/profileComposition/shapeTests/email";
 const BUILD = "/agent/overlay/dialect/statistics/build";
+const CAPTURE = "/agent/overlay/dialect/catalogCapture/build";
+
+/** Rows of two kinds, three rows in all, as Studio hands a capture builder. */
+function captureRows(): Map<string, readonly Record<string, unknown>[]> {
+  return new Map<string, readonly Record<string, unknown>[]>([
+    ["columns", [{ t: "a" }, { t: "b" }]],
+    ["indexes", [{ t: "a" }]],
+  ]);
+}
+
+/** A table of the capture's form, named `name`. */
+function capturedTable(name: string): Record<string, unknown> {
+  return { name, columns: [], indexes: [], foreignKeys: [] };
+}
 
 /** What `checkFunctionAnswer` answered for `answer` at `slot`, as `read` or the refusal. */
 function verdict(slot: AnsweredFunctionSlot, answer: unknown, handed: readonly unknown[] = []): string {
@@ -202,6 +219,177 @@ describe("checkFunctionAnswer", () => {
       expect({ name, verdict: verdict(BUILD, answer, [rows]) }).toEqual({ name, verdict: refusal });
     }
     expect(calls).toBe(0);
-    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(8);
+    expect(Object.keys(FUNCTION_ANSWER_FORMS)).toHaveLength(9);
+  });
+
+  test("a capture builder's answer is held to its form: tables by name, each with columns, indexes and foreign keys, within the bounds", () => {
+    const column = {
+      name: "id",
+      type: "integer",
+      baseType: "integer",
+      declaredType: "INTEGER",
+      nullable: false,
+      isPrimary: true,
+      defaultValue: "1",
+      defaultExpression: undefined,
+      provenance: "sampled",
+      projectable: true,
+      extra: "dropped",
+    };
+    const orders = {
+      name: "main.orders",
+      kind: "table",
+      columns: [
+        column,
+        { name: "note", type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS), nullable: true, isPrimary: false },
+      ],
+      indexes: [{ name: "orders_pk", columns: ["id", "lower(note)"], unique: true, extra: 1 }],
+      foreignKeys: [{ columnName: "id", referencedTable: "main.items", referencedColumn: "order_id" }],
+      extra: "dropped",
+    };
+    const answer = new Map<string, unknown>([
+      ["main.orders", orders],
+      ["main.items", { ...capturedTable("main.items"), kind: undefined }],
+    ]);
+    const check = checkFunctionAnswer(CAPTURE, answer, [captureRows(), () => undefined]);
+
+    expect(check.kind).toBe("read");
+    if (check.kind !== "read") return;
+    expect(check.answer).not.toBe(answer);
+    expect([...check.answer]).toEqual([
+      [
+        "main.orders",
+        {
+          name: "main.orders",
+          kind: "table",
+          columns: [
+            {
+              name: "id",
+              type: "integer",
+              baseType: "integer",
+              declaredType: "INTEGER",
+              nullable: false,
+              isPrimary: true,
+              defaultValue: "1",
+              provenance: "sampled",
+              projectable: true,
+            },
+            { name: "note", type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS), nullable: true, isPrimary: false },
+          ],
+          indexes: [{ name: "orders_pk", columns: ["id", "lower(note)"], unique: true }],
+          foreignKeys: [{ columnName: "id", referencedTable: "main.items", referencedColumn: "order_id" }],
+        },
+      ],
+      ["main.items", { name: "main.items", columns: [], indexes: [], foreignKeys: [] }],
+    ]);
+    const read = check.answer.get("main.orders");
+    // A member present as undefined is read as absent, so the copy carries no such member.
+    expect(Object.hasOwn(check.answer.get("main.items") ?? {}, "kind")).toBe(false);
+    expect(Object.hasOwn(read?.columns[0] ?? {}, "defaultExpression")).toBe(false);
+    expect(
+      [
+        read,
+        read?.columns,
+        read?.columns[0],
+        read?.indexes,
+        read?.indexes[0],
+        read?.indexes[0]?.columns,
+        read?.foreignKeys,
+        read?.foreignKeys[0],
+      ].map((value) => Object.isFrozen(value)),
+    ).toEqual([true, true, true, true, true, true, true, true]);
+    // The package's own objects are left as they were.
+    expect(Object.isFrozen(orders)).toBe(false);
+    // A statistics read's estimates are keyed by the names a capture's tables carry, so the two name bounds are one.
+    expect(CAPTURE_NAME_MAX_CHARACTERS).toBe(ESTIMATE_NAME_MAX_CHARACTERS);
+  });
+
+  test("a capture builder's answer that is no Map, is past a bound, holds a getter or holds a member of another form is refused, and its getter is never called", () => {
+    let calls = 0;
+    const getter = <T>(value: T) => ({
+      enumerable: true,
+      get() {
+        calls += 1;
+        return value;
+      },
+    });
+    const column = { name: "id", type: "integer", nullable: false, isPrimary: false };
+    const withColumns = (columns: unknown): Map<string, unknown> =>
+      new Map([["a", { ...capturedTable("a"), columns }]]);
+    const withIndexes = (indexes: unknown): Map<string, unknown> =>
+      new Map([["a", { ...capturedTable("a"), indexes }]]);
+    class Tables extends Map<string, unknown> {}
+    const ownSize = new Map([["a", capturedTable("a")]]);
+    Object.defineProperty(ownSize, "size", { value: 0 });
+    const holed: unknown[] = [];
+    holed.length = 1;
+    const overColumns: unknown[] = [];
+    overColumns.length = ANSWER_LIST_MAX.columns + 1;
+    const cases: [string, unknown, string][] = [
+      ["a promise", Promise.resolve(new Map()), "thenable"],
+      ["a plain object", { a: capturedTable("a") }, "wrong-form"],
+      ["a subclass of Map", new Tables([["a", capturedTable("a")]]), "wrong-form"],
+      ["a Map with an own size", ownSize, "wrong-form"],
+      [
+        "more tables than rows handed",
+        new Map(["a", "b", "c", "d"].map((name) => [name, capturedTable(name)])),
+        "over-bound",
+      ],
+      ["a key that is no text", new Map([[1, capturedTable("1")]]), "wrong-form"],
+      [
+        "a key past the name bound",
+        new Map([
+          ["t".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1), capturedTable("t".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1))],
+        ]),
+        "over-bound",
+      ],
+      ["a table that is no plain record", new Map([["a", ["a", [], [], []]]]), "wrong-form"],
+      ["a name that differs from its key", new Map([["a", capturedTable("b")]]), "wrong-form"],
+      ["a kind that is no text", new Map([["a", { ...capturedTable("a"), kind: 1 }]]), "wrong-form"],
+      [
+        "a getter at name",
+        new Map([["a", Object.defineProperty({ columns: [], indexes: [], foreignKeys: [] }, "name", getter("a"))]]),
+        "wrong-form",
+      ],
+      [
+        "a getter at columns",
+        new Map([["a", Object.defineProperty({ name: "a", indexes: [], foreignKeys: [] }, "columns", getter([]))]]),
+        "wrong-form",
+      ],
+      [
+        "a getter inside a column",
+        withColumns([Object.defineProperty({ ...column }, "type", getter("integer"))]),
+        "wrong-form",
+      ],
+      ["a column missing nullable", withColumns([{ name: "id", type: "integer", isPrimary: false }]), "wrong-form"],
+      [
+        "a column type past the text bound",
+        withColumns([{ ...column, type: "t".repeat(CAPTURE_TEXT_MAX_CHARACTERS + 1) }]),
+        "over-bound",
+      ],
+      [
+        "a column name past the name bound",
+        withColumns([{ ...column, name: "c".repeat(CAPTURE_NAME_MAX_CHARACTERS + 1) }]),
+        "over-bound",
+      ],
+      ["a provenance of another word", withColumns([{ ...column, provenance: "guessed" }]), "wrong-form"],
+      ["columns that are no list", withColumns({}), "wrong-form"],
+      ["a list with a hole", withColumns(holed), "wrong-form"],
+      ["a list past its bound", withColumns(overColumns), "over-bound"],
+      ["an index column that is no text", withIndexes([{ name: "i", columns: [1], unique: false }]), "wrong-form"],
+      ["an index whose unique is no boolean", withIndexes([{ name: "i", columns: [], unique: "yes" }]), "wrong-form"],
+      [
+        "a foreign key missing its referenced column",
+        new Map([["a", { ...capturedTable("a"), foreignKeys: [{ columnName: "id", referencedTable: "b" }] }]]),
+        "wrong-form",
+      ],
+    ];
+    for (const [name, answer, refusal] of cases) {
+      expect({ name, verdict: verdict(CAPTURE, answer, [captureRows(), () => undefined]) }).toEqual({
+        name,
+        verdict: refusal,
+      });
+    }
+    expect(calls).toBe(0);
   });
 });

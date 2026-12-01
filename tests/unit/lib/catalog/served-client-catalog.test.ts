@@ -1,7 +1,8 @@
 /**
  * The server's composition of what the browser reads of the served engines (src/lib/catalog/served-client-catalog.ts):
- * the client catalog `GET /api/engines` answers, composed once per installed catalog from the served records, and the
- * facts the login page draws, composed from the same records. A read while boot composes the catalog, or after a boot
+ * the client catalog `GET /api/engines` answers, composed once per installed catalog from the served records, each entry
+ * stating whether its package declares a catalog capture where the server composes one, and the facts the login page
+ * draws, composed from the same records. A read while boot composes the catalog, or after a boot
  * that did not finish, is refused by name, never answered from the bundled set.
  *
  * Every package here is built in memory (tests/helpers/package-catalog.ts), its ids neutral; each case forgets the
@@ -13,6 +14,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseGrantRegister } from "@libredb/grant-register";
 import { AGENT_WORKFLOW_BUDGETS } from "@/lib/agent/execution-policy";
+import { engineServerDialect } from "@/lib/agent/languages/engines/server";
 import { MODULE_CLIENT_PACKS } from "@/lib/agent/languages/client";
 import type { AgentLanguageClientPack } from "@/lib/agent/languages/pack";
 import { servedClientPacks } from "@/lib/agent/languages/server";
@@ -48,9 +50,12 @@ import {
   packageRow,
   plantedPresentation,
   presenting,
+  withCatalog,
   withDeclaredRelative,
   withEngineRecord,
 } from "../../../helpers/package-catalog";
+import { agentRailOfRecords } from "../../../helpers/bundled-agent-registry";
+import { plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 import { legacyRegisterEngines } from "../../../helpers/legacy-register";
 import { publishedServerCatalog } from "../../../helpers/planted-client-catalog";
 
@@ -117,6 +122,7 @@ describe("served client catalog", () => {
       expect(Object.keys(engine).sort()).toEqual([
         "agentRail",
         "client",
+        "declaredCatalogCapture",
         "grants",
         "id",
         "presentation",
@@ -160,6 +166,38 @@ describe("served client catalog", () => {
       true,
       true,
     ]);
+  });
+
+  test("an entry states its package's declared capture exactly where the server's dialect composes one", async () => {
+    const capture = { kinds: ["columns"] as const, kindWords: [], build: () => new Map() };
+    const plants = [
+      plantedSqlOverlay({ capture }),
+      plantedSqlOverlay({ capture, grantsLanguage: false }),
+      plantedSqlOverlay(),
+    ];
+    for (const planted of plants) {
+      const catalog = clientCatalogOf(
+        planted.catalog.engines,
+        planted.catalog.unavailable,
+        agentRailOfRecords(planted.catalog.engines),
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one installed catalog at a time.
+      await withCatalog(planted.catalog, () => {
+        for (const entry of catalog.engines) {
+          const composed = engineServerDialect(entry.id).catalogCapture !== "unsupported";
+          const bundled = planted.catalog.engines.get(entry.id)?.source.package === null;
+          // A bundled engine's capture is its row of the client registry, so its entry states none.
+          expect([entry.id, entry.declaredCatalogCapture]).toEqual([entry.id, bundled ? false : composed]);
+        }
+      });
+    }
+    const declaring = plants.map(
+      (planted) =>
+        clientCatalogOf(planted.catalog.engines, planted.catalog.unavailable, () => null).engines.find(
+          ({ id }) => id === planted.id,
+        )?.declaredCatalogCapture,
+    );
+    expect(declaring).toEqual([true, false, false]);
   });
 
   test("the client catalog composes each engine's rail words from the server's registry of client facets", () => {

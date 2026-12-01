@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import {
   AGENT_CONTEXT_PACK_MAX_CHARS,
   captureContextSnapshot,
@@ -75,6 +75,19 @@ import type { EngineConnection } from "@/lib/db/server-catalog";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
 import { forgetHostCore, installHostCore } from "@/lib/provider-host/instance";
 import { LEGACY_RUN_SESSIONS } from "../../../helpers/agent-engine-sessions";
+import {
+  attach,
+  type CatalogRows,
+  type ComposedKindResolver,
+  emptyTable,
+  type TableIndex,
+} from "@libredb/provider-sdk/agent";
+import { type Column, type ExecuteRequest, rowsSource } from "@libredb/provider-sdk/calls";
+import { randomUUID } from "node:crypto";
+import { logger } from "@/lib/logger";
+import { PackageFunctionError } from "@/lib/provider-host/package-functions";
+import { withCatalog } from "../../../helpers/package-catalog";
+import { plantedOverlayRun, plantedSqlOverlay } from "../../../helpers/planted-sql-overlay";
 
 // The agent's statements run through the host core's read-only execute, so this file installs one for its runs.
 beforeAll(() => installHostCore(createHostCore(), "test"));
@@ -4187,5 +4200,158 @@ describe("scrubSnapshotSentences", () => {
   test("adds no field a snapshot did not carry", () => {
     const scrubbed = scrubSnapshotSentences(base, scrub);
     expect(Object.keys(scrubbed).sort()).toEqual(Object.keys(base).sort());
+  });
+});
+
+/**
+ * A provider package SQL engine that states a catalog capture (tests/helpers/planted-sql-overlay.ts): its declared kinds
+ * are read in order on its read-only statement session, its rows are folded into tables by the package's builder, and
+ * each table's kind is the declared word's kind where the run's capabilities declare it. The engine is planted.
+ */
+describe("captureContextSnapshot, a package engine's declared capture", () => {
+  const CATALOG_COLUMNS: readonly Column[] = [
+    { name: "table_name", type: "text" },
+    { name: "column_name", type: "text" },
+    { name: "word", type: "text" },
+  ];
+  const INDEX_COLUMNS: readonly Column[] = [
+    { name: "table_name", type: "text" },
+    { name: "index_name", type: "text" },
+  ];
+  const KIND_WORDS = [
+    { word: "base", kind: "table" },
+    { word: "virtual", kind: "view" },
+    { word: "derived", kind: "summary" },
+  ];
+
+  /** The planted catalog's answer: a columns row per table, one index of `orders`, by the statement's catalog table. */
+  function catalogAnswer(columnRows: readonly (readonly string[])[]) {
+    return async (request: ExecuteRequest) => ({
+      results: [
+        request.statement.includes("acme_indexes")
+          ? rowsSource(INDEX_COLUMNS, [["orders", "orders_pk"]])
+          : rowsSource(
+              CATALOG_COLUMNS,
+              columnRows.map((row) => [...row]),
+            ),
+      ],
+      warnings: [],
+      executionTimeMs: 1,
+      pageApplied: false,
+    });
+  }
+
+  /** A builder of the SDK's helpers: a table per columns row, its column and its word's kind, then its indexes. */
+  function sdkBuilder(rows: CatalogRows, kindOf: ComposedKindResolver): TableIndex {
+    const tables: TableIndex = new Map();
+    for (const row of rows.get("columns") ?? []) {
+      const name = String(row.table_name);
+      const table = tables.get(name) ?? { ...emptyTable(name), kind: kindOf(row.word) };
+      table.columns.push({ name: String(row.column_name), type: "text", nullable: true, isPrimary: false });
+      tables.set(name, table);
+    }
+    for (const row of rows.get("indexes") ?? []) {
+      attach(tables, String(row.table_name), (table) => {
+        table.indexes.push({ name: String(row.index_name), columns: ["id"], unique: true });
+      });
+    }
+    return tables;
+  }
+
+  test("a package SQL engine that states a capture is grounded by the composed catalog read, under the read-only profile", async () => {
+    for (const mode of ["planning", "agent"] as const) {
+      const builds: CatalogRows[] = [];
+      const planted = plantedSqlOverlay({
+        capture: {
+          kinds: ["columns", "indexes"],
+          kindWords: KIND_WORDS,
+          build: (rows, kindOf) => {
+            builds.push(rows);
+            return sdkBuilder(rows, kindOf);
+          },
+        },
+      });
+      await withCatalog(planted.catalog, async () => {
+        const run = plantedOverlayRun(planted, {
+          mode,
+          // The run declares `table` and `view`, not `summary`, which the package's object model states.
+          objectKinds: [
+            { id: "table", role: "relation", label: "Table", labelPlural: "Tables" },
+            { id: "view", role: "relation", label: "View", labelPlural: "Views" },
+          ],
+          answer: catalogAnswer([
+            ["orders", "id", "base"],
+            ["recent", "id", "virtual"],
+            ["totals", "sum", "derived"],
+            ["odd", "x", "constructor"],
+            ["lost", "y", "unheard"],
+          ]),
+        });
+
+        const capture = await captureContextSnapshot(run.context);
+
+        expect(capture.kind).toBe("captured");
+        if (capture.kind !== "captured") return;
+        // The declared kinds, in declared order, each one statement on the read-only statement session.
+        expect(run.requests.map(({ statement }) => statement)).toEqual([
+          "SELECT name, detail FROM acme_columns WHERE kind = 'object'",
+          "SELECT name, detail FROM acme_indexes WHERE kind = 'object'",
+        ]);
+        expect(run.opened).toEqual({ metadataTree: 0, monitoring: 0, readOnlyStatements: 2, composedStatements: 0 });
+        expect(builds).toHaveLength(1);
+        expect([...(builds[0]?.keys() ?? [])]).toEqual(["columns", "indexes"]);
+        // Each kind the resolver's: a word with no entry, an inherited name and an undeclared kind resolve to none.
+        expect(capture.snapshot.objects.map(({ name, kind }) => [name, kind])).toEqual([
+          ["lost", undefined],
+          ["odd", undefined],
+          ["orders", "table"],
+          ["recent", "view"],
+          ["totals", undefined],
+        ]);
+        expect(capture.snapshot.objects.find(({ name }) => name === "lost")).not.toHaveProperty("kind");
+        expect(capture.snapshot.objects.find(({ name }) => name === "orders")).toMatchObject({
+          columns: [{ name: "id", type: "text", nullable: true, isPrimary: false }],
+          indexes: [{ name: "orders_pk", columns: ["id"], unique: true }],
+          foreignKeys: [],
+        });
+        expect((capture.snapshot.kinds ?? []).map(({ id }) => id)).toEqual(["table", "view"]);
+        expect(capture.snapshot.fingerprint).toBe(
+          fingerprintInventory({ objects: capture.snapshot.objects, kinds: capture.snapshot.kinds }),
+        );
+        expect(capture.charged?.statements).toBe(2);
+      });
+    }
+  });
+
+  test("a package engine's capture builder whose answer is refused leaves the run no inventory, and nothing of its answer or of the rows is in the error", async () => {
+    const logged = spyOn(logger, "error").mockImplementation(() => undefined);
+    try {
+      const marker = `marker${randomUUID().replaceAll("-", "")}`;
+      const planted = plantedSqlOverlay({
+        capture: {
+          kinds: ["columns"],
+          kindWords: KIND_WORDS,
+          // A table keyed by a row's cell under another name: a value of another form.
+          build: (rows) =>
+            new Map([[String(rows.get("columns")?.[0]?.table_name), { ...emptyTable(`${marker}-other`) }]]),
+        },
+      });
+      await withCatalog(planted.catalog, async () => {
+        const run = plantedOverlayRun(planted, { answer: catalogAnswer([[marker, "id", "base"]]) });
+
+        const error = await captureContextSnapshot(run.context).then(
+          () => undefined,
+          (thrown: unknown) => thrown,
+        );
+
+        expect(error).toBeInstanceOf(PackageFunctionError);
+        expect(error).toMatchObject({ engine: planted.id, kind: "wrong-form" });
+        expect((error as Error).message).toContain("its catalog capture");
+        expect(`${(error as Error).message} ${(error as Error).stack} ${JSON.stringify(error)}`).not.toContain(marker);
+        expect(JSON.stringify(logged.mock.calls)).not.toContain(marker);
+      });
+    } finally {
+      logged.mockRestore();
+    }
   });
 });

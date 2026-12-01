@@ -1,6 +1,7 @@
 /**
  * The client catalog of a set of engine records: what the browser reads of each served engine and of each engine only
- * refused packages name (`ClientCatalog` in ./client-catalog). Pure, with type imports only, so it loads nothing: the
+ * refused packages name (`ClientCatalog` in ./client-catalog). Pure, and it loads only the pure reader of a package
+ * engine's granted dialect (src/lib/db/granted-dialect.ts), whose imports are types: the
  * server composes `GET /api/engines` with it from the served records (./served-client-catalog), and the published
  * library composes the catalog it serves with it from the legacy records its bundle carries when the bundle loads
  * (src/workspace/library-catalog.ts) and from its packages' records at build time (scripts/library-providers.ts). Each
@@ -15,6 +16,7 @@ import type {
   ClientSqlText,
   UnavailableEngine,
 } from "@/lib/catalog/client-catalog";
+import { grantedDialect } from "@/lib/db/granted-dialect";
 import type { EngineRecord } from "@/lib/db/server-catalog";
 
 /**
@@ -61,8 +63,9 @@ function clientSqlTextOf(record: EngineRecord): ClientSqlText | null {
 
 /**
  * The client catalog of `engines` and `unavailable`, in their order: each record's id, its client facts by reference
- * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, and
- * its declared relatives and presentation by reference, then each unavailable id with its codes.
+ * and its grants the browser reads, its SQL text where a register row reviewed its grammar, its agent rail words, its
+ * declared relatives and presentation by reference, and whether the dialect its register row grants declares a catalog
+ * capture (`grantedDialect`), then each unavailable id with its codes.
  * `agentRailOf` answers a record's agent rail words, each caller's `agentRailOf` of src/lib/agent/posture.ts over its
  * registry of client facets. Pure.
  */
@@ -83,6 +86,7 @@ export function clientCatalogOf(
             agentRail: agentRailOf(record),
             relatives: record.relatives,
             presentation: record.presentation,
+            declaredCatalogCapture: (grantedDialect(record)?.catalogCapture ?? null) !== null,
           }),
       ),
     ),

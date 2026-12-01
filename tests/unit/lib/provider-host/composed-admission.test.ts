@@ -356,8 +356,8 @@ const BOUND_NAMES = [
 ] as const;
 
 /**
- * `manifest`'s one engine as an SQL engine naming the eight overlay functions Studio binds, its column and relation
- * composers one function under one name, changed by `change` on the dialect.
+ * `manifest`'s one engine as an SQL engine naming eight of the nine overlay functions Studio binds, its column and
+ * relation composers one function under one name, changed by `change` on the dialect.
  */
 function withSqlOverlay(
   manifest: ReturnType<typeof rawManifest>,
@@ -437,6 +437,50 @@ describe("the composed admission's function table", () => {
     const none = names();
     const noneRefused = await refusalOf([withFunctions(none, withSqlOverlay(rawManifest(none.engine)), undefined).row]);
     expect([noneRefused.refusal.rule, noneRefused.refusal.more]).toEqual(["function-missing", 7]);
+  });
+
+  test("a composed package's capture builder the manifest names is admitted with its function, refused as function-missing without it, and a function exported under no stated name is refused as function-undeclared", async () => {
+    const withCapture = (manifest: ReturnType<typeof rawManifest>): ReturnType<typeof rawManifest> =>
+      withSqlOverlay(manifest, (dialect) => {
+        dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
+      });
+
+    const stated = names();
+    const answer = await composedAdmission(
+      [
+        withFunctions(stated, withCapture(rawManifest(stated.engine)), {
+          [stated.engine]: engineTable([...BOUND_NAMES, "captureBuild"]),
+        }).row,
+      ],
+      options(),
+    );
+    expect(answer.refused).toEqual([]);
+    const [admitted] = answer.admitted;
+    if (admitted === undefined) throw new Error("nothing admitted");
+    expect(Object.keys(admitted.record.functions[stated.engine] ?? {}).sort()).toEqual(
+      [...BOUND_NAMES, "captureBuild"].sort(),
+    );
+
+    const missing = names();
+    const missingRefused = await refusalOf([
+      withFunctions(missing, withCapture(rawManifest(missing.engine)), { [missing.engine]: engineTable() }).row,
+    ]);
+    expect([missingRefused.code, missingRefused.refusal.rule, missingRefused.refusal.more]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-missing",
+      0,
+    ]);
+
+    const undeclared = names();
+    const undeclaredRefused = await refusalOf([
+      withFunctions(undeclared, withSqlOverlay(rawManifest(undeclared.engine)), {
+        [undeclared.engine]: engineTable([...BOUND_NAMES, "captureBuild"]),
+      }).row,
+    ]);
+    expect([undeclaredRefused.code, undeclaredRefused.refusal.rule]).toEqual([
+      "PROVIDER_RECORD_INVALID",
+      "function-undeclared",
+    ]);
   });
 
   test("an admitted composed package's function table is Studio's own null-prototype frozen copy, so a later write to the package's table is never called", async () => {
@@ -522,15 +566,6 @@ describe("the composed admission's function table", () => {
             (dialect.catalogRead as Record<string, unknown>).mapRows = "mapRows";
           }),
         `${DIALECT_AT}/catalogRead/mapRows`,
-        0,
-      ],
-      [
-        "catalogCapture",
-        (manifest) =>
-          withSqlOverlay(manifest, (dialect) => {
-            dialect.catalogCapture = { kinds: ["columns"], build: "captureBuild", kindWords: [] };
-          }),
-        `${DIALECT_AT}/catalogCapture/build`,
         0,
       ],
       [
