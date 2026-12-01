@@ -133,6 +133,22 @@ describe("a package engine's declared column statements", () => {
     expect(sql).toContain('ALTER TABLE "t" MODIFY COLUMN "c" Int32;\nALTER TABLE "t" MODIFY COLUMN "c" REMOVE ALIAS;');
   });
 
+  test("a default's own-clause kind is read from the SQL text it is written with, not from its value", () => {
+    const engine = ownClauseEngine();
+    // The value names no kind; the SQL text written for it does, so the kind is read from the text.
+    const computed = column({ targetDefault: "toYear(d)", targetDefaultSql: "MATERIALIZED toYear(d)" });
+    expect(modified(engine, computed)).toEqual(['ALTER TABLE "t" MODIFY COLUMN "c" Int32 MATERIALIZED toYear(d);']);
+    expect(written(engine).columnDef({ ...computed, action: "added" }, '"c"')).toBe('"c" Int32 MATERIALIZED toYear(d)');
+    const diff: SchemaDiff = {
+      hasChanges: true,
+      summary: { added: 0, removed: 0, modified: 1 },
+      tables: [{ action: "modified", tableName: "t", columns: [computed], indexes: [], foreignKeys: [] }],
+    };
+    const sql = generateMigrationSQL(diff, engine);
+    expect(sql).toContain('ALTER TABLE "t" MODIFY COLUMN "c" Int32 MATERIALIZED toYear(d);');
+    expect(sql).not.toContain("DEFAULT MATERIALIZED");
+  });
+
   test("a dropped default of a kind outside the removal list writes the engine's declined line with its kind and name", () => {
     expect(modified(ownClauseEngine(), column({ columnName: "c\nd", sourceDefault: "EPHEMERAL now()" }))).toEqual([
       'ALTER TABLE "t" MODIFY COLUMN "c" Int32;',

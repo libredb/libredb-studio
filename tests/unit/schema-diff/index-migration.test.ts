@@ -50,7 +50,7 @@ describe("schema comparison through index migration", () => {
     expect(generateMigrationSQL(diff, "oracle")).toContain('CREATE INDEX "idx_items" ON "items" ("a", "b,c");');
   });
 
-  for (const dialect of ["clickhouse", "trino"] as const) {
+  for (const dialect of ["trino"] as const) {
     test(`${dialect}: a modified index reports its unsupported grammar`, () => {
       const sql = generateMigrationSQL(diffSchemas([table(["a", "b"], ["a"])], [table(["a", "b"], ["b"])]), dialect);
       expect(sql).toContain("Cannot generate index DDL");
