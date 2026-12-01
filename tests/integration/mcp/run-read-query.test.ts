@@ -1127,8 +1127,8 @@ describe("the host core", () => {
 
   test("a statement runs through the host core's read-only execute on a read-only statement session, never the provider's plain query", async () => {
     answers(SHOP.numbers);
-    // The fake has no plain query at all, so a statement that ran took the read-only path.
-    expect("query" in FakeLegacyProvider.prototype).toBe(false);
+    // The fake's plain query and its read-only read are both counted: a statement that ran took the read-only path.
+    const plain = countMethod(FakeLegacyProvider.prototype, "query");
     const reads = countMethod(FakeLegacyProvider.prototype, "queryReadOnly");
     try {
       await withRecordingHostCore(async ({ executes }) => {
@@ -1151,8 +1151,10 @@ describe("the host core", () => {
         expect(deadline).toBeLessThanOrEqual(after + 5_000);
       });
       expect(reads.calls).toBe(1);
+      expect(plain.calls).toBe(0);
     } finally {
       reads.restore();
+      plain.restore();
     }
   });
 

@@ -15,7 +15,8 @@
  * (tests/helpers/package-session-fixture.ts); each function calls the hook a case sets. Only `@/lib/auth` is mocked;
  * the editor's open, the gate and the run are wrapped to record what each was handed, each calling the real function,
  * the query events sink's recording is replaced to capture what the route hands it, and the legacy provider's own
- * entry points reject by name.
+ * entry points reject by name. The legacy engine is the fake legacy provider (tests/helpers/fake-legacy-provider.ts)
+ * mounted on `LEGACY_STAND_IN`'s module, its record the engine's own, answering the rows a case states.
  * Nothing awaits a timer: the cancel case waits on a promise the package's execute resolves when it starts, and on one
  * its cancel resolves.
  */
@@ -26,7 +27,12 @@ import { type CallRefusal, callRefusalSentence } from "@libredb/provider-sdk/cal
 import { PACKAGE_DEFECT_PREFIX } from "@/lib/api/package-errors";
 import { clearRateLimitState } from "@/lib/api/rate-limit";
 import { EXTERNAL_DATABASE_TYPES } from "@/lib/db/compatibility";
-import { type EngineRecord, forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import {
+  type EngineRecord,
+  forgetServerCatalog,
+  installServerCatalog,
+  servedEngineRecord,
+} from "@/lib/db/server-catalog";
 import { rowTextByteLimit } from "@/lib/db/statement-language-row";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
 import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
@@ -59,6 +65,23 @@ import { getExplainStrategy } from "@/lib/explain";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { bundledProviderError } from "../../helpers/bundled-provider-error";
 import { legacyRow, PACKAGE_BODY_ROWS_TEXT, TAGGED_COLUMNS, taggedRow } from "../../helpers/package-cells";
+import { FakeLegacyProvider, LEGACY_STAND_IN, resetFakeLegacy } from "../../helpers/fake-legacy-provider";
+
+/**
+ * The fake legacy provider, stating the plan format its engine's provider states, so a legacy plan request is answered
+ * by that format's strategy. It is mounted under the module's class and build exports, which the legacy adapter's open
+ * loads.
+ */
+class ExplainingFakeLegacy extends FakeLegacyProvider {
+  override getCapabilities(): Record<string, unknown> {
+    return { ...super.getCapabilities(), supportsExplain: true, explainFormat: "postgres-json" };
+  }
+}
+mock.module(LEGACY_STAND_IN.module, () => ({
+  [LEGACY_STAND_IN.exportName]: ExplainingFakeLegacy,
+  [LEGACY_STAND_IN.buildName]: (connection: ConstructorParameters<typeof FakeLegacyProvider>[0]) =>
+    new ExplainingFakeLegacy(connection),
+}));
 
 const realAuth = await import("@/lib/auth");
 mock.module("@/lib/auth", () => ({
@@ -360,6 +383,22 @@ afterAll(async () => {
   removeScratch(providers);
 });
 
+/** A connection of the legacy engine the fake stands in for, with its own id. */
+function legacyConnection(): Record<string, unknown> {
+  return {
+    id: `conn-${randomUUID()}`,
+    name: "Scratch",
+    type: LEGACY_STAND_IN.type,
+    host: "db.example.test",
+    database: "app",
+  };
+}
+
+/** The fake legacy provider answers every statement with one row `{ one: 1 }`. */
+function answerOneRow(): void {
+  FakeLegacyProvider.answer = () => ({ rows: [{ one: 1 }], fields: ["one"], rowCount: 1, executionTime: 1 });
+}
+
 /** What one package's hooks saw, by call name, with each call's arguments. */
 interface Seen {
   readonly calls: { name: string; args: unknown[] }[];
@@ -484,6 +523,7 @@ async function post(
 
 beforeEach(() => {
   delete process.env.LIBREDB_RUN_CONFIRMATION;
+  resetFakeLegacy();
 });
 
 describe("POST /api/db/query on an engine a provider package serves", () => {
@@ -534,10 +574,8 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     const seen = hooksFor(REVIEWED);
     for (const list of [opens, gates, runs]) list.length = 0;
 
-    const legacy = await post({
-      connection: { id: `conn-${randomUUID()}`, name: "Scratch", type: "sqlite", database: ":memory:" },
-      sql: "SELECT 1 AS one",
-    });
+    answerOneRow();
+    const legacy = await post({ connection: legacyConnection(), sql: "SELECT 1 AS one" });
     const served = await post({ connection: connectionOf(REVIEWED), sql: "SELECT 1", options: { limit: 5 } });
 
     expect(legacy.status).toBe(200);
@@ -554,8 +592,8 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
       executionTime: 3,
       pagination: { limit: 5, offset: 0, hasMore: false, totalReturned: 2, wasLimited: false },
     });
-    expect(opens).toEqual(["sqlite", REVIEWED]);
-    expect(gates).toEqual(["sqlite", REVIEWED]);
+    expect(opens).toEqual([LEGACY_STAND_IN.type, REVIEWED]);
+    expect(gates).toEqual([LEGACY_STAND_IN.type, REVIEWED]);
     expect(runs).toEqual(["provider", "session"]);
     expect(names(seen)).toEqual(["open", "execute"]);
   });
@@ -983,37 +1021,43 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
 
     // A legacy engine's record offers the editor statement and all four fields, so none is refused by name: each answers
     // as the engine answers it.
-    const sqlite = { id: `conn-${randomUUID()}`, name: "Local", type: "sqlite", database: ":memory:" };
-    const legacy = async (fields: Record<string, unknown>) => answer(fields, sqlite);
+    answerOneRow();
+    const standIn = legacyConnection();
+    const legacy = async (fields: Record<string, unknown>) => answer(fields, standIn);
     expect(await legacy({ options: { unlimited: true } })).toMatchObject({
       status: 200,
-      body: { rows: [{ "1": 1 }], pagination: { limit: 100_000, hasMore: false } },
+      body: { rows: [{ one: 1 }], pagination: { limit: 100_000, hasMore: false } },
     });
     expect(await legacy({ database: 2 })).toEqual({
       status: 400,
       body: {
-        error:
-          'sqlite declares no key-space walk: "database" names the database a key was walked in, and only an engine that needs such a name accepts it',
+        error: `${LEGACY_STAND_IN.type} declares no key-space walk: "database" names the database a key was walked in, and only an engine that needs such a name accepts it`,
       },
     });
     expect(await legacy({ catalog: "other" })).toEqual({
       status: 400,
       body: {
-        error: 'This sqlite connection runs every request in its own database and cannot run one in "other"',
+        error: `This ${LEGACY_STAND_IN.type} connection runs every request in its own database and cannot run one in "other"`,
         code: "CONFIG_ERROR",
         statusCode: 400,
         kind: "config",
         outcome: "unknown",
       },
     });
+    // The plan request is the statement the stated format's strategy builds under the engine's record's grammar.
+    const grammar = servedEngineRecord(LEGACY_STAND_IN.type).statementGrammar;
+    const strategy = getExplainStrategy("postgres-json");
+    if (grammar === null || strategy === null) {
+      throw new Error(`${LEGACY_STAND_IN.type} holds no grammar or postgres-json no strategy`);
+    }
+    FakeLegacyProvider.statements = [];
     expect(await legacy({ explain: { mode: "estimate" } })).toMatchObject({
       status: 200,
-      body: {
-        rows: [{ id: 1, parent: 0, notused: 0, detail: "SCAN CONSTANT ROW" }],
-        fields: ["id", "parent", "notused", "detail"],
-        explainFormat: "sqlite-queryplan",
-      },
+      body: { rows: [{ one: 1 }], fields: ["one"], explainFormat: "postgres-json" },
     });
+    const plan = strategy.buildSql("SELECT 1", "estimate", grammar);
+    if (plan === null) throw new Error("postgres-json declines to explain SELECT 1");
+    expect(FakeLegacyProvider.statements).toEqual([plan]);
   });
 
   test("a package's error answers Studio's sentence naming its code, and its words go to the log only", async () => {
@@ -1371,10 +1415,8 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
     recordedEvents.length = 0;
     try {
       hooksFor(MAIN);
-      const legacy = await post({
-        connection: { id: `conn-${randomUUID()}`, name: "Scratch", type: "sqlite", database: ":memory:" },
-        sql: "SELECT 1 AS one",
-      });
+      answerOneRow();
+      const legacy = await post({ connection: legacyConnection(), sql: "SELECT 1 AS one" });
       const served = await post({ connection, sql: "SELECT 1" });
       hooksFor(MAIN, { execute: () => Promise.reject(new Error(`no such key, as ${secret} said`)) });
       const failed = await post({ connection, sql: "SELECT 1" });
@@ -1392,7 +1434,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         status,
       ]),
     ).toEqual([
-      ["editor", "sqlite", "SELECT 1 AS one", "success"],
+      ["editor", LEGACY_STAND_IN.type, "SELECT 1 AS one", "success"],
       ["editor", MAIN, "SELECT 1", "success"],
       ["editor", MAIN, "SELECT 1", "error"],
     ]);
@@ -1427,7 +1469,7 @@ describe("POST /api/db/query on an engine a provider package serves", () => {
         error_message,
       ]),
     ).toEqual([
-      ["sqlite", "SELECT 1 AS one", "SELECT", null],
+      [LEGACY_STAND_IN.type, "SELECT 1 AS one", "SELECT", null],
       [MAIN, null, "OTHER", null],
       [MAIN, null, "OTHER", null],
     ]);
