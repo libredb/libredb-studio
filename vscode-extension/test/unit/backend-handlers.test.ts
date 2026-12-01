@@ -3340,7 +3340,7 @@ describe("a provider package's engine", () => {
     assert.deepEqual(answered, expected);
   });
 
-  it("objects/selectStatement writes the request a package engine's request function wrote", async () => {
+  it("objects/selectStatement writes the request a package engine's request function wrote, and answers its decline as a 422 refusal", async () => {
     const handlers = realHandlers();
     await handlers.openConnection({ connection: plantedWire("p-requests", requesting.engine), posture: POSTURE });
     await handlers.openConnection({ connection: plantedWire("p-declining", declining.engine), posture: POSTURE });
@@ -3350,8 +3350,10 @@ describe("a provider package's engine", () => {
     });
     await assert.rejects(handlers.selectStatement({ connectionId: "p-declining", object }, idle), (failure) => {
       assert.ok(failure instanceof ResponseError, `expected a ResponseError, got ${String(failure)}`);
+      // As POST /api/db/objects/request answers it: a refusal the user reads, not a failure of the generator.
+      assert.equal(failure.code, 422);
       assert.equal(failure.message, PACKAGE_REQUEST_DECLINED_SENTENCE);
-      assert.equal((failure.data as BackendErrorData).code, "INTERNAL_ERROR");
+      assert.deepEqual(failure.data, { code: "REQUEST_DECLINED" });
       return true;
     });
   });

@@ -73,7 +73,7 @@ import { HostDefectError } from "@/lib/provider-host/access";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { writePackageRequest } from "@/lib/provider-host/dialect-requests";
 import { packageConnectBudget } from "@/lib/provider-host/open-context";
-import { requestWrittenOnServer } from "@/lib/db/query-generators";
+import { GeneratorRefusedError, requestWrittenOnServer } from "@/lib/db/query-generators";
 import { generateTableQuery } from "@/lib/query-generators";
 import { type SqlSpanGrammar, spanGrammarOf } from "@/lib/sql/spans";
 import { type RunTarget, runnableTarget } from "@/lib/sql/run-target";
@@ -775,7 +775,8 @@ export function createHandlers(
     // What the web's tree click writes (handleTableClick), with the columns read only where the engine declares a
     // projection for a kind that has them (part 3, "Backend additions" 1), through the host core's tree call under the
     // request's cancellation. A package engine whose dialect row names request functions is written by its package's
-    // function in this process, from the object's path alone (writePackageRequest), as the web's server writes it.
+    // function in this process, from the object's path alone (writePackageRequest), as the web's server writes it, and
+    // the function's decline is answered as POST /api/db/objects/request answers it: 422 with Studio's fixed sentence.
     async selectStatement(params, token) {
       const connectionId = connectionIdOf(params);
       const object = databaseObjectOf(fieldOf(params, "object"));
@@ -787,11 +788,18 @@ export function createHandlers(
           throw refusal(500, "INTERNAL_ERROR", (error as Error).message);
         }
       };
+      const packageStatementOf = (engine: EngineRecord) => {
+        try {
+          return { statement: writePackageRequest(engine, "table", object.path) };
+        } catch (error) {
+          if (error instanceof GeneratorRefusedError) throw refusal(422, "REQUEST_DECLINED", error.message);
+          throw refusal(500, "INTERNAL_ERROR", (error as Error).message);
+        }
+      };
       return await underCancellation(token, (signal) =>
         answeringFor(record.connection, async () => {
           const engine = engineOf(record);
-          if (requestWrittenOnServer(engine))
-            return statementOf(() => writePackageRequest(engine, "table", object.path));
+          if (requestWrittenOnServer(engine)) return packageStatementOf(engine);
           const entry = await openTreeEntry(record, METHODS.selectStatement);
           const { capabilities } = await declarationsOf(record.connection, engine, () =>
             factory.getOrCreateMetadataProvider(record.connection, {}, record.posture),
