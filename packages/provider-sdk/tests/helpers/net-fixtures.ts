@@ -152,6 +152,62 @@ export async function proxyListener(): Promise<ProxyListener> {
   return { ...listener, requests };
 }
 
+/** One request a raw listener read: its head as sent, request line and header lines, and its body's bytes. */
+export interface RawRequest {
+  /** The request line, then each header line, as the client wrote them. */
+  readonly lines: readonly string[];
+  readonly body: Buffer;
+}
+
+/** What a raw listener writes back: the bytes, and whether it then ends the connection or holds it open. */
+export interface RawAnswer {
+  readonly bytes: Buffer;
+  readonly end: boolean;
+}
+
+export interface RawListener extends Listener {
+  /** Every request read whole, in order. */
+  readonly requests: RawRequest[];
+}
+
+const HEAD_END = Buffer.from("\r\n\r\n");
+
+/**
+ * A TCP listener that reads each request's head and its Content-Length bytes of body as the client wrote them, and
+ * writes back the bytes `answer` gives, byte for byte: a response whose header lines repeat a name, mix its case or
+ * hold a byte outside ASCII, which node:http's own server would normalise. A connection serves one request.
+ */
+export async function rawListener(answer: (request: RawRequest) => RawAnswer): Promise<RawListener> {
+  const requests: RawRequest[] = [];
+  const server = createTcpServer((socket) => {
+    let received = Buffer.alloc(0);
+    let answered = false;
+    socket.on("data", (chunk: Buffer) => {
+      if (answered) return;
+      received = Buffer.concat([received, chunk]);
+      const headEnd = received.indexOf(HEAD_END);
+      if (headEnd === -1) return;
+      const lines = received.subarray(0, headEnd).toString("latin1").split("\r\n");
+      const length = lines
+        .slice(1)
+        .map((line) => /^content-length:\s*(\d+)$/i.exec(line))
+        .find((match) => match !== null);
+      const bodyStart = headEnd + HEAD_END.length;
+      const bodyLength = length === undefined || length === null ? 0 : Number(length[1]);
+      if (received.length < bodyStart + bodyLength) return;
+      answered = true;
+      const request: RawRequest = { lines, body: received.subarray(bodyStart, bodyStart + bodyLength) };
+      requests.push(request);
+      const { bytes, end } = answer(request);
+      if (end) socket.end(bytes);
+      else socket.write(bytes);
+    });
+    socket.on("error", () => socket.destroy());
+  });
+  const listener = await observe(server, []);
+  return { ...listener, requests };
+}
+
 /** Closes every listener this process opened. */
 export async function closeAll(): Promise<void> {
   await Promise.all(closers.splice(0).map((close) => close()));

@@ -2,6 +2,12 @@
  * The request a provider dials HTTP with: one connection's text transport, GET and POST to a URL on the connection's
  * origin, the answer decoded as UTF-8.
  *
+ * - A request carries a JSON body under the transport's JSON content type, form fields, or a text body under the
+ *   `text/*` content type the caller states, each sent with its byte length; a request with two of them is refused
+ *   before any socket, never sent with one dropped.
+ * - A transport built with `responseHeaderNames` answers those response headers and no other, each value visible ASCII
+ *   or space of at most 8192 bytes; any other value refuses the response unread, never cut. A transport built without
+ *   them answers the status, the content type, Retry-After and the text only.
  * - One Agent per connection, `keepAlive: true`, at most `maxSockets` sockets, an idle socket closed after
  *   IDLE_SOCKET_MS so a server's keep-alive timeout never closes one under a request, destroyed by close(). Never the
  *   global agent, which routes through a proxy variable (HTTP_PROXY under NODE_USE_ENV_PROXY=1 on Node, and under
@@ -33,10 +39,13 @@ import {
   tooLarge,
 } from "./failures";
 import {
+  answeredHeaders,
   checkedSigner,
+  isTextContentType,
   lowerCased,
   perRequestHeaders,
   type RequestSigner,
+  responseHeaderNamesOf,
   SIGNER_FAILED,
   signedHeaders,
 } from "./headers";
@@ -53,6 +62,9 @@ import {
 
 const FOREIGN_URL = "Invalid host: the request URL would not address the configured host, so it was not sent";
 const BODY_AND_FORM = "Invalid request: give a body or form fields, not both";
+const TWO_BODIES = "Invalid request: give a text body, a JSON body or form fields, not two";
+const INVALID_TEXT_BODY =
+  "Invalid text body: expected a string text and a content type text/<subtype> of visible ASCII and space, at most 1024 bytes";
 const INVALID_TEXT_METHOD = "Invalid method: this transport sends GET and POST only";
 const INVALID_JSON_CONTENT_TYPE =
   "Invalid jsonContentType: expected application/json, application/x-amz-json-1.0 or application/x-amz-json-1.1";
@@ -93,6 +105,11 @@ export interface TextRequest {
   /** UTF-8 JSON text, already serialised. */
   readonly body?: string;
   /**
+   * A text sent as written, UTF-8, under the content type stated with it, with its byte length; checked before any
+   * socket. A request with a text body and a JSON body or form fields is refused, never sent with one dropped.
+   */
+  readonly textBody?: TextBody;
+  /**
    * Form fields, serialised by the transport with URLSearchParams and sent under
    * `content-type: application/x-www-form-urlencoded` with its byte length; a request with both `body` and `form` is
    * refused before any socket, never sent with one of them dropped.
@@ -108,6 +125,16 @@ export interface TextRequest {
   readonly maxResponseBytes: number;
 }
 
+/** A text request body and the content type it is sent under. */
+export interface TextBody {
+  /**
+   * `text/` and a token subtype, then optionally `;` and parameters, every character visible ASCII or space, at most
+   * 1024 bytes; the type word is lower-case `text` as written. Anything else is refused by its rule, never by its value.
+   */
+  readonly contentType: string;
+  readonly text: string;
+}
+
 export interface TextResponse {
   readonly status: number;
   readonly contentType: string | null;
@@ -116,8 +143,17 @@ export interface TextResponse {
   readonly text: string;
 }
 
-export interface TextTransport {
-  request(request: TextRequest): Promise<TextResponse>;
+/** The answer of a transport built with `responseHeaderNames`: the four members, and the headers it named. */
+export interface TextResponseWithHeaders<Name extends string = string> extends TextResponse {
+  /**
+   * Every named header, lower-case: null when the answer did not carry it, "" when it carried an empty value, and a
+   * repeated one its values joined with ", " in the order received. A frozen record; an unnamed header is never a key.
+   */
+  readonly headers: Readonly<Record<Name, string | null>>;
+}
+
+export interface TextTransport<Response extends TextResponse = TextResponse> {
+  request(request: TextRequest): Promise<Response>;
   close(): void;
 }
 
@@ -135,10 +171,27 @@ interface Payload {
 }
 
 /**
- * The request's payload: a form serialised here, a JSON body as given under the transport's JSON content type, or
- * undefined for neither.
+ * A request's text body as checked before any socket, read once: undefined when absent, else a copy of its content type
+ * and text, so a getter cannot send another than was checked.
  */
-function payloadOf(request: TextRequest, jsonContentType: JsonContentType): Payload | undefined {
+function textBodyOf(failures: TransportFailures, value: unknown): Payload | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null) throw failures.refusal(INVALID_TEXT_BODY);
+  const { contentType, text } = value as { contentType: unknown; text: unknown };
+  if (!isTextContentType(contentType) || typeof text !== "string") throw failures.refusal(INVALID_TEXT_BODY);
+  return { text, contentType };
+}
+
+/**
+ * The request's payload: a text body as checked, a form serialised here, a JSON body as given under the transport's
+ * JSON content type, or undefined for none.
+ */
+function payloadOf(
+  request: TextRequest,
+  jsonContentType: JsonContentType,
+  textBody: Payload | undefined,
+): Payload | undefined {
+  if (textBody !== undefined) return textBody;
   if (request.form !== undefined) {
     return { text: new URLSearchParams(request.form).toString(), contentType: "application/x-www-form-urlencoded" };
   }
@@ -178,16 +231,31 @@ function parsedUrl(text: string): URL | null {
 }
 
 /**
+ * One connection's text transport that answers the response headers `responseHeaderNames` lists: at most eight
+ * lower-case tokens, none the transport reads or sets and none that carries a credential or a cookie, checked when it
+ * is built and read once, so a list changed afterwards changes nothing. Every answer then carries `headers`.
+ */
+export function createTextTransport<const Name extends string>(
+  options: TextTransportOptions & { readonly responseHeaderNames: readonly Name[] },
+): TextTransport<TextResponseWithHeaders<Name>>;
+/**
  * One connection's text transport: GET and POST to a URL on the connection's origin, the answer decoded as UTF-8.
  * Any other method is refused before any socket.
  * The constructor opens nothing; the first request opens the first socket.
+ * Options typed as TextTransportOptions take this signature even when they hold `responseHeaderNames` at run time; the
+ * answer then carries `headers` its type does not show, so a caller that reads headers names them in the call.
  */
-export function createTextTransport(options: TextTransportOptions): TextTransport {
+export function createTextTransport(options: TextTransportOptions): TextTransport;
+export function createTextTransport(
+  options: TextTransportOptions & { readonly responseHeaderNames?: readonly string[] },
+): TextTransport<TextResponse | TextResponseWithHeaders> {
   const failures = failuresOf(options.failures);
   // Read once and checked before anything else, so a refused value builds nothing.
   const refusesUpgrade = optedIn(failures, options.refusesUpgrade, "refusesUpgrade");
   const reportsUnreachable = optedIn(failures, options.reportsUnreachable, "reportsUnreachable");
   const jsonContentType = jsonContentTypeOf(failures, options.jsonContentType);
+  // Before the lookup source is asked and before any Agent, as the byte transport checks its header selection first.
+  const responseHeaderNames = responseHeaderNamesOf(failures, options.responseHeaderNames);
   const {
     address: { origin: connectionOrigin, host },
     connectionHeaders,
@@ -214,10 +282,11 @@ export function createTextTransport(options: TextTransportOptions): TextTranspor
     method: "GET" | "POST",
     target: URL,
     perRequest: Readonly<Record<string, string>>,
-  ): Promise<TextResponse> =>
-    core.queue<TextResponse>(request.signal, (pending) => {
+    textBody: Payload | undefined,
+  ): Promise<TextResponse | TextResponseWithHeaders> =>
+    core.queue<TextResponse | TextResponseWithHeaders>(request.signal, (pending) => {
       const { hostname, port, path } = urlToHttpOptions(target);
-      const payload = payloadOf(request, jsonContentType);
+      const payload = payloadOf(request, jsonContentType, textBody);
       // A signed request's headers, built and signed here; an unsigned one's are built inside dispatch, as before.
       let signedRequestHeaders: Readonly<Record<string, string>> | undefined;
       if (signer !== undefined) {
@@ -274,6 +343,15 @@ export function createTextTransport(options: TextTransportOptions): TextTranspor
             pending.fail(encodingRefusal(failures, encoding));
             return;
           }
+          // Read before a byte of the body, so a refused value leaves the body unread; never read when none is named.
+          const headers =
+            responseHeaderNames === undefined
+              ? undefined
+              : answeredHeaders(failures, answer.rawHeaders, responseHeaderNames);
+          if (headers instanceof Error) {
+            pending.fail(headers);
+            return;
+          }
           const chunks: Buffer[] = [];
           let received = 0;
           answer.on("data", (chunk: Buffer) => {
@@ -293,6 +371,7 @@ export function createTextTransport(options: TextTransportOptions): TextTranspor
               contentType: answer.headers["content-type"] ?? null,
               retryAfter: retryAfterOf(answer.headers["retry-after"]),
               text: Buffer.concat(chunks).toString("utf8"),
+              ...(headers === undefined ? {} : { headers }),
             });
           });
         },
@@ -308,13 +387,19 @@ export function createTextTransport(options: TextTransportOptions): TextTranspor
       if (!isPositiveInteger(request.maxResponseBytes)) throw failures.refusal(INVALID_MAX_RESPONSE_BYTES);
       // Neither is dropped silently: a request naming both is refused before any socket.
       if (request.body !== undefined && request.form !== undefined) throw failures.refusal(BODY_AND_FORM);
+      // Read once, so the body checked is the body sent.
+      const givenTextBody: unknown = request.textBody;
+      if (givenTextBody !== undefined && (request.body !== undefined || request.form !== undefined)) {
+        throw failures.refusal(TWO_BODIES);
+      }
+      const textBody = textBodyOf(failures, givenTextBody);
       const perRequest = perRequestHeaders(failures, request.headers, requestHeaderNames);
       const target = parsedUrl(request.url);
       // A URL carrying userinfo would send it as an Authorization header, so it is refused like another origin.
       if (target === null || target.origin !== connectionOrigin || target.username !== "" || target.password !== "") {
         throw failures.refusal(FOREIGN_URL);
       }
-      return exchange(request, method, target, perRequest);
+      return exchange(request, method, target, perRequest, textBody);
     },
     close() {
       core.close();
