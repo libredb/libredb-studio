@@ -253,8 +253,8 @@ export interface ChildOpen {
 
 /** How the child opens its record, beside the CA it trusts. */
 export interface TrustingChildOpen {
-  /** The local end of the stood-in SSH tunnel, on 127.0.0.1, for a record whose tunnel is on. */
-  readonly forwardTo?: number;
+  /** The port on 127.0.0.1 the child's stood-in SSH tunnel forwards to, for a record whose tunnel is on. */
+  readonly tunnelLocalPort?: number;
   /** The provider options `getOrCreateProvider` is handed, such as a shorter `queryTimeout`. */
   readonly providerOptions?: { readonly queryTimeout?: number };
   readonly timeoutMs?: number;
@@ -263,10 +263,11 @@ export interface TrustingChildOpen {
 /**
  * Opens `record` through `getOrCreateProvider` in a child bun process whose runtime trusts `ca` through
  * NODE_EXTRA_CA_CERTS, which a runtime reads only at start, so a mode that verifies against the runtime's store
- * (verify-system) meets the run-time CA. A symbol key does not cross a process, so a record whose SSH tunnel is on
- * reaches the far end through the child's own stood-in tunnel pool (`fakeTunnel`), whose local end is `forwardTo`, and
- * core sets the far end there as it does here. The child writes its report to a file, since its standard output
- * carries Studio's log lines, and is killed after `timeoutMs`.
+ * (verify-system, or every verifying mode of a driver that reads no CA from the panel) meets the run-time CA. A
+ * symbol key does not cross a process, so a record whose SSH tunnel is on reaches the far end through the child's
+ * own stood-in tunnel pool (`fakeTunnel`), forwarding to 127.0.0.1 at `tunnelLocalPort`, and core sets the far end
+ * there as it does here. The child writes its report to a file, since its standard output carries Studio's log
+ * lines, and is killed after `timeoutMs`.
  */
 export async function openInTrustingChild(
   ca: string,
@@ -286,7 +287,7 @@ export async function openInTrustingChild(
         LIBREDB_TLS_CHILD_RECORD: JSON.stringify(record),
         LIBREDB_TLS_CHILD_OPTIONS: JSON.stringify(open.providerOptions ?? {}),
         LIBREDB_TLS_CHILD_REPORT: reportFile,
-        ...(open.forwardTo === undefined ? {} : { LIBREDB_TLS_CHILD_FORWARD_TO: String(open.forwardTo) }),
+        ...(open.tunnelLocalPort === undefined ? {} : { LIBREDB_TLS_CHILD_TUNNEL_PORT: String(open.tunnelLocalPort) }),
       },
       stdout: "ignore",
       stderr: "pipe",

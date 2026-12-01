@@ -5,7 +5,7 @@
  * "opened", as JSON to the file LIBREDB_TLS_CHILD_REPORT names: its standard output carries Studio's log lines. It
  * exits on its own after writing.
  *
- * When LIBREDB_TLS_CHILD_FORWARD_TO names a port, the SSH tunnel pool is stood in by `fakeTunnel` with its local end on
+ * When LIBREDB_TLS_CHILD_TUNNEL_PORT names a port, the SSH tunnel pool is stood in by `fakeTunnel` forwarding to
  * 127.0.0.1 at that port, through bun's `mock.module`, which a plain bun process honours for a module imported after
  * it; so the factory is imported only after the stand-in is in place.
  */
@@ -22,10 +22,10 @@ const optionsText = process.env.LIBREDB_TLS_CHILD_OPTIONS;
 if (optionsText === undefined) throw new Error("LIBREDB_TLS_CHILD_OPTIONS names no provider options");
 const record = { ...(JSON.parse(text) as DatabaseConnection), createdAt: new Date() };
 
-const forwardTo = process.env.LIBREDB_TLS_CHILD_FORWARD_TO;
-if (forwardTo !== undefined) {
+const tunnelPort = process.env.LIBREDB_TLS_CHILD_TUNNEL_PORT;
+if (tunnelPort !== undefined) {
   const tunnel = fakeTunnel();
-  tunnel.forwardTo(Number(forwardTo));
+  tunnel.forwardTo(Number(tunnelPort));
   mock.module("@/lib/ssh/tunnel", () => tunnel.exports);
 }
 const { clearProviderCache, getOrCreateProvider } = await import("@/lib/db/factory");

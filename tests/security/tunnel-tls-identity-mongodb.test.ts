@@ -149,7 +149,7 @@ describe("MongoDB TLS identity, through an SSH tunnel", () => {
     let refused: { outcome: string; message: string } | undefined;
     const takenLocal = await applicationDataDuring(tunnelledLocal, async () => {
       refused = await openInTrustingChild(certificates.ca, record, {
-        forwardTo: tunnelledLocal.port,
+        tunnelLocalPort: tunnelledLocal.port,
         providerOptions: OPEN_OPTIONS,
       });
     });
@@ -157,7 +157,10 @@ describe("MongoDB TLS identity, through an SSH tunnel", () => {
     expect(refused?.message).toContain(`Host: ${FAR_END_HOST}.`);
     // The child's runtime trusts the run-time CA: the far end's own leaf is taken.
     const takenFar = await applicationDataDuring(tunnelledFar, () =>
-      openInTrustingChild(certificates.ca, record, { forwardTo: tunnelledFar.port, providerOptions: OPEN_OPTIONS }),
+      openInTrustingChild(certificates.ca, record, {
+        tunnelLocalPort: tunnelledFar.port,
+        providerOptions: OPEN_OPTIONS,
+      }),
     );
     expect(takenFar).toBeGreaterThan(0);
   }, 60_000);

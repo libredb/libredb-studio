@@ -187,13 +187,13 @@ describe("MySQL TLS identity, through an SSH tunnel", () => {
     const record = mysqlRecord({ host: FAR_END_HOST, sshTunnel: tunnelOn(), ssl: { mode: "verify-system" } });
     let refused: { outcome: string; message: string } | undefined;
     const takenLocal = await applicationDataDuring(tunnelledLocal, async () => {
-      refused = await openInTrustingChild(certificates.ca, record, { forwardTo: tunnelledLocal.port });
+      refused = await openInTrustingChild(certificates.ca, record, { tunnelLocalPort: tunnelledLocal.port });
     });
     expect(takenLocal).toBe(0);
     expect(refused?.message).toContain(`Host: ${FAR_END_HOST}.`);
     // The child's runtime trusts the run-time CA: the far end's own leaf is taken.
     const takenFar = await applicationDataDuring(tunnelledFar, () =>
-      openInTrustingChild(certificates.ca, record, { forwardTo: tunnelledFar.port }),
+      openInTrustingChild(certificates.ca, record, { tunnelLocalPort: tunnelledFar.port }),
     );
     expect(takenFar).toBe(1);
   }, 60_000);
