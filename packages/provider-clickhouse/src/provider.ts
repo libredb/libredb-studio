@@ -4,7 +4,8 @@
  *
  * COMPOSITION AND DELEGATION ONLY. The connection's resolution lives in `connection.ts`, the tree in `objects.ts`, the
  * panels and health in `monitoring.ts`, maintenance in `maintenance.ts`, the cancel in `cancel.ts`, the agent's
- * boundary in `agent-boundary.ts` and its request settings in `agent-read.ts`, and the error kinds in `errors.ts`.
+ * boundary in `agent-boundary.ts` and its request settings, fence and budget reading in `agent-read.ts`, and the error
+ * kinds in `errors.ts`.
  * What stays here is the session's lifecycle, which read each call makes, and the mapping of a transport failure to its
  * kind.
  *

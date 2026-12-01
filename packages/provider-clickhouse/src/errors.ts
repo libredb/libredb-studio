@@ -6,7 +6,8 @@
  * contract's edge (`toThrown`): a configuration refused before any request is a configuration error, a server that
  * could not be reached a connection error, a credential or a grant the server refused an authentication error, a
  * statement the engine refused a query error, a deadline the engine enforced a timeout, a statement the server killed a
- * cancellation, and the agent read-only boundary's refusals the execution profile's kind with its deny code. The words
+ * cancellation, the agent read-only boundary's refusals the execution profile's kind with its deny code, and the agent
+ * read path's own refusals a refusal before send (its table function fence) or a row or byte budget refusal. The words
  * are the legacy provider's sentences unchanged, and none holds the connection's credential.
  */
 import { type ProviderErrorKind, type ProviderProfileDenyCode, providerError } from "@libredb/provider-sdk/errors";
@@ -15,7 +16,17 @@ import { ClickHouseTransportError } from "./transport";
 /** The contract kinds the package raises. */
 export type ClickHouseErrorKind = Extract<
   ProviderErrorKind,
-  "database" | "config" | "connection" | "authentication" | "query" | "timeout" | "cancelled" | "execution-profile"
+  | "database"
+  | "config"
+  | "connection"
+  | "authentication"
+  | "query"
+  | "refused-before-send"
+  | "row-budget-refusal"
+  | "byte-budget-refusal"
+  | "timeout"
+  | "cancelled"
+  | "execution-profile"
 >;
 
 /** A failure of this package, carrying the contract kind Studio answers it as. */
@@ -58,6 +69,25 @@ export class ClickHouseQueryError extends ClickHouseError {
   constructor(message: string) {
     super(message, "query");
     this.name = "ClickHouseQueryError";
+  }
+}
+
+/**
+ * A statement the agent read-only path refuses before any request is sent (`agent-read.ts`): the contract's
+ * `refused-before-send` kind, thrown with the not-sent outcome, since the server never saw the statement.
+ */
+export class ClickHouseRefusedBeforeSendError extends ClickHouseError {
+  constructor(message: string) {
+    super(message, "refused-before-send");
+    this.name = "ClickHouseRefusedBeforeSendError";
+  }
+}
+
+/** An agent read's answer past its row or byte budget, refused rather than cut (`agent-read.ts`). */
+export class ClickHouseBudgetRefusal extends ClickHouseError {
+  constructor(message: string, kind: Extract<ClickHouseErrorKind, "row-budget-refusal" | "byte-budget-refusal">) {
+    super(message, kind);
+    this.name = "ClickHouseBudgetRefusal";
   }
 }
 
@@ -136,7 +166,8 @@ export function mapClickHouseError(error: unknown): unknown {
 
 /**
  * A failure as the record throws it: a `ClickHouseError` as `providerError`'s value of its kind and words, a
- * `ClickHouseProfileError`'s with its reason as the record's `reasonCode`, carrying the failure as its `cause`
+ * `ClickHouseProfileError`'s with its reason as the record's `reasonCode`, a `ClickHouseRefusedBeforeSendError`'s with
+ * the not-sent outcome, carrying the failure as its `cause`
  * (installed as the `Error` constructor's `cause` option installs it: writable, configurable and not enumerable, since
  * `providerError`'s details hold no cause), and anything else as itself, so a refusal of the egress service or a defect
  * of ours surfaces as itself and is never dressed up as the server's answer.
@@ -146,7 +177,9 @@ export function toThrown(error: unknown): unknown {
   const thrown =
     error instanceof ClickHouseProfileError
       ? providerError(error.kind, { message: error.message, reasonCode: error.reasonCode })
-      : providerError(error.kind, { message: error.message });
+      : error instanceof ClickHouseRefusedBeforeSendError
+        ? providerError(error.kind, { message: error.message, outcome: "not-sent" })
+        : providerError(error.kind, { message: error.message });
   Object.defineProperty(thrown, "cause", { value: error, writable: true, enumerable: false, configurable: true });
   return thrown;
 }
