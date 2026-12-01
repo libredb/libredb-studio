@@ -3,6 +3,7 @@ import "../../helpers/mock-sonner";
 import "../../helpers/mock-navigation";
 
 import React from "react";
+import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, waitFor, act, type RenderResult } from "@testing-library/react";
 import {
@@ -11,6 +12,7 @@ import {
   renderWithEngineCatalog as render,
 } from "../../helpers/engine-catalog";
 import { withGrants } from "../../helpers/planted-client-catalog";
+import { plantedSqlOverlay } from "../../helpers/planted-sql-overlay";
 import { AgentRail } from "@/components/agent/AgentRail";
 import { useConnectionManager } from "@/hooks/use-connection-manager";
 import {
@@ -55,6 +57,28 @@ import { WORKSPACE_OWNER_KEY } from "@/lib/storage/local-storage";
  *  - **The timeline survives a stream that does not arrive in whole lines**, which is
  *    the normal case for NDJSON over a real connection.
  */
+
+/**
+ * A planted provider package SQL engine whose row grants the SQL language and agent execution, and whose editor
+ * declares a consent deadline, its chip and sentence generated at run time; with the browser's copy of the catalog
+ * serving it beside Studio's engines, read from the catalog route's own body. The server catalog is installed only
+ * while that body is read.
+ */
+function deadlineEngine() {
+  const deadline = { chip: `chip-${randomUUID()}`, sentence: `sentence-${randomUUID()}` };
+  const planted = plantedSqlOverlay({
+    edit: (engine) => {
+      engine.editor = { ...engine.editor, consentDeadline: deadline };
+    },
+  });
+  installServerCatalog(planted.catalog);
+  try {
+    const catalog = JSON.parse(servedClientCatalog().text) as ClientCatalog;
+    return { record: planted.record, catalog, deadline };
+  } finally {
+    forgetServerCatalog();
+  }
+}
 
 const encoder = new TextEncoder();
 
@@ -3862,12 +3886,15 @@ describe("AgentRail", () => {
      * alone. A test that still rendered the default rail would be asserting the
      * defect this scoping removes.
      */
-    function analyze(props: Record<string, unknown> = {}) {
+    function analyze(props: Record<string, unknown> = {}, catalog?: ClientCatalog) {
       // A runner by default, because the consent step is offered only to a host that
       // has one: what the checkbox promises is a run in the user's editor, and a host
       // with no way to run one cannot keep that promise. Tests about a host without a
       // runner pass `onRunStatement: undefined` explicitly.
-      const view = render(<AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} {...props} />);
+      const view = render(
+        <AgentRail {...DEFAULT_PROPS} onRunStatement={() => {}} {...props} />,
+        catalog === undefined ? {} : { catalog },
+      );
       // Both axes, because the rail opens in PLANNING mode on Automatic and the consent
       // step belongs to neither. Naming the workflow here rather than letting the
       // classifier reach it keeps these tests about the hand-over: an explicit choice
@@ -4007,9 +4034,9 @@ describe("AgentRail", () => {
     });
 
     /** Reaches the consent step, where the terms are now stated. */
-    async function consentOf(props: Record<string, unknown>) {
+    async function consentOf(props: Record<string, unknown>, catalog?: ClientCatalog) {
       mockAgentFetch([OPENED_LINE, STARTED_LINE]);
-      const view = analyze(props);
+      const view = analyze(props, catalog);
       fireEvent.change(view.getByTestId("agent-objective"), { target: { value: "sales by region" } });
       await act(async () => {
         fireEvent.click(view.getByTestId("agent-start"));
@@ -4017,14 +4044,13 @@ describe("AgentRail", () => {
       return view;
     }
 
-    test("a SQLite connection is told what a long read there costs; another engine is not", async () => {
-      const sqlite = await consentOf({ connectionType: "sqlite" });
-      expect(sqlite.getByTestId("agent-auto-execute-sqlite").textContent).toBe(
-        "On SQLite a read that runs past its timeout is now killed mid-flight; the in-memory database is the exception and still blocks this application until the read finishes.",
-      );
+    test("a connection whose engine's entry states a consent deadline is told what a long read there costs; another engine is not", async () => {
+      const planted = deadlineEngine();
+      const told = await consentOf({ connectionType: planted.record.id }, planted.catalog);
+      expect(told.getByTestId("agent-auto-execute-sqlite").textContent).toBe(planted.deadline.sentence);
       cleanup();
 
-      const postgres = await consentOf({ connectionType: "postgres" });
+      const postgres = await consentOf({ connectionType: "postgres" }, planted.catalog);
       expect(postgres.queryByTestId("agent-auto-execute-sqlite")).toBeNull();
     });
 
@@ -4182,7 +4208,14 @@ describe("AgentRail", () => {
         expect(view.getByTestId("agent-consent")).toBeTruthy();
       });
 
-      test.each([undefined, null, "postgres", "sqlite"])(
+      test("a package SQL engine's connection is stated the terms of SQL, the language the rail resolved for it", async () => {
+        const planted = deadlineEngine();
+        const view = await consentOf({ connectionType: planted.record.id }, planted.catalog);
+
+        expect(view.getByTestId("agent-auto-execute-terms").textContent).toBe(autoExecuteTerms("data-analysis", "sql"));
+      });
+
+      test.each([undefined, null, "postgres"])(
         "a connection type of %p is stated the terms of SQL, the language the rail resolved for it",
         async (connectionType) => {
           const view = await consentOf({ connectionType });
@@ -5364,10 +5397,14 @@ describe("AgentRail", () => {
 
       test("the consent copy names that connection, and keeps naming it when the shell moves", async () => {
         // The copy promises the statement runs "on the connection the run was opened
-        // on", and the SQLite line is true of one engine only. Both have to describe the
+        // on", and the deadline line is true of one engine only. Both have to describe the
         // run that will actually open, not the rail's surroundings when Open is pressed.
         mockClassifiedFetch(classified("data-analysis"));
-        const view = render(<AgentRail {...DEFAULT_PROPS} connectionType="sqlite" onRunStatement={() => {}} />);
+        const planted = deadlineEngine();
+        const view = render(
+          <AgentRail {...DEFAULT_PROPS} connectionType={planted.record.id as never} onRunStatement={() => {}} />,
+          { catalog: planted.catalog },
+        );
         fireEvent.click(view.getByTestId("agent-mode-agent"));
 
         await startWith(view);
@@ -6352,7 +6389,7 @@ describe("AgentRail", () => {
       });
 
       test("an engine agent mode CAN execute on is not warned about, and neither is an unresolved one", () => {
-        const executable = render(<AgentRail {...DEFAULT_PROPS} connectionType="sqlite" />);
+        const executable = render(<AgentRail {...DEFAULT_PROPS} connectionType="postgres" />);
         fireEvent.click(executable.getByTestId("agent-mode-agent"));
         expect(executable.queryByTestId("agent-engine-unsupported-notice")).toBeNull();
         cleanup();

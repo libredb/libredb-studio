@@ -2582,38 +2582,6 @@ describe("planning mode runs no statement of the user's", () => {
       ungrounded path, because the live defect appeared on one of each.
     */
     describe("an operations plan is told which engine its readings would come from", () => {
-      /**
-       * A SQLite catalog, keyed the way `composed-sql.ts` composes it.
-       *
-       * The statistics probe answers with NO ROW, which on this engine means the
-       * database has never been analysed rather than that anything failed — so this
-       * fixture also holds the grounded-without-statistics arm, which is the arm a real
-       * SQLite file most often presents.
-       */
-      const sqliteCatalog = async (sql: string): Promise<QueryResult> => {
-        if (sql.includes("type IN ('table', 'view')")) {
-          return queryResult({
-            rows: [{ name: "payment", type: "table", sql: "CREATE TABLE payment (amount NUMERIC)" }],
-            fields: ["name", "type", "sql"],
-            rowCount: 1,
-          });
-        }
-        if (sql.includes("type = 'index'")) {
-          return queryResult({
-            rows: [
-              {
-                name: "idx_payment_amount",
-                tbl_name: "payment",
-                sql: "CREATE INDEX idx_payment_amount ON payment (amount)",
-              },
-            ],
-            fields: ["name", "tbl_name", "sql"],
-            rowCount: 1,
-          });
-        }
-        return queryResult({ rows: [], fields: [], rowCount: 0 });
-      };
-
       /** The rules of an operations plan opened on one engine, with that engine's catalog. */
       const operationsPlanRulesOn = async (
         type: DatabaseType,
@@ -2634,14 +2602,28 @@ describe("planning mode runs no statement of the user's", () => {
         return { rules: rulesOfTurn(turn), transcript: turn.transcript };
       };
 
-      test("a grounded operations plan on SQLite may name only readings SQLite offers", async () => {
-        const { rules } = await operationsPlanRulesOn("sqlite", { answer: sqliteCatalog });
+      test("a grounded operations plan on MySQL may name only readings MySQL offers", async () => {
+        // Grounded through the provider's own description of its objects (`OBJECT_CAPABILITIES`), so the
+        // inventory holds one table whatever the engine's catalog SQL would be.
+        const { rules } = await operationsPlanRulesOn(
+          "mysql",
+          {
+            describesSchema: async () => [
+              {
+                name: "payment",
+                columns: [{ name: "amount", type: "numeric", nullable: true, isPrimary: false }],
+                indexes: [],
+              },
+            ],
+          },
+          OBJECT_CAPABILITIES,
+        );
 
         // Grounded, so this is the arm that produced the live defect: it names the real
         // tables AND the wrong engine's views.
         expect(rules).toContain("A schema inventory for this database is in this conversation");
-        expect(rules).toContain("This database is sqlite and nothing else");
-        expect(rules).toContain("every reading you name must be one a sqlite engine actually offers");
+        expect(rules).toContain("This database is mysql and nothing else");
+        expect(rules).toContain("every reading you name must be one a mysql engine actually offers");
         // The constraint has to bite on the readings rather than on the engine's name,
         // because naming the engine alone is what was already happening.
         expect(rules).toContain("belongs to a different engine");
@@ -2652,7 +2634,7 @@ describe("planning mode runs no statement of the user's", () => {
 
       /*
         The same rule on the other grounded engine, so the type is spliced from the
-        connection rather than written into the sentence. A rule that said "sqlite" for
+        connection rather than written into the sentence. A rule that said "mysql" for
         every engine would pass the test above and be worse than saying nothing.
       */
       test("the same plan on PostgreSQL names PostgreSQL, and no other engine", async () => {
@@ -2660,7 +2642,7 @@ describe("planning mode runs no statement of the user's", () => {
 
         expect(rules).toContain("This database is postgres and nothing else");
         expect(rules).toContain("every reading you name must be one a postgres engine actually offers");
-        expect(rules).not.toContain("sqlite");
+        expect(rules).not.toContain("mysql");
       });
 
       /*
