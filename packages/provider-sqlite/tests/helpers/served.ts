@@ -21,7 +21,7 @@ import type { EnvDeclaration } from "@libredb/provider-sdk/manifest";
 import { type ServedHandle, serve } from "@libredb/provider-sdk/testing";
 import manifest from "../../libredb-provider.json" with { type: "json" };
 import { SQLITE_FUNCTIONS } from "../../src/overlay";
-import { sqliteProviderImpl } from "../../src/provider";
+import { type SQLiteSession, sqliteProviderImpl } from "../../src/provider";
 
 const EDITOR: OpenPolicy = {
   readOnly: false,
@@ -58,7 +58,7 @@ export interface Opening {
 }
 
 /** The open context over `file`, admitted as Studio admits it, the opening's members beside it. */
-function openContext(file: string, opening: Opening = {}): OpenContext {
+export function openContext(file: string, opening: Opening = {}): OpenContext {
   const admitted = opening.admittedFile === undefined ? file : opening.admittedFile;
   return {
     ...callContext(60_000, declaredEnv(opening.env)),
@@ -82,6 +82,32 @@ export async function opened(file: string, opening: Opening = {}) {
   const provider = served();
   const answer = await provider.open(openContext(file, opening));
   return { provider, handle: answer.handle, answer };
+}
+
+/**
+ * A served session opened on `file` with `opening`, and the package's own session object its open answered, for a test
+ * that must reach the child a statement runs on (to wait until a statement is the one it runs, or to kill it).
+ */
+export async function openedWithSession(file: string, opening: Opening = {}) {
+  const impl = sqliteProviderImpl();
+  let session: SQLiteSession | undefined;
+  const provider = serve(
+    defineProvider(
+      manifest,
+      {
+        ...impl,
+        open: async (ctx) => {
+          const answer = await impl.open(ctx);
+          session = answer.handle;
+          return answer;
+        },
+      },
+      SQLITE_FUNCTIONS,
+    ),
+  );
+  const answer = await provider.open(openContext(file, opening));
+  if (session === undefined) throw new Error("the open answered no session");
+  return { provider, handle: answer.handle, answer, session };
 }
 
 /** The one result of an execute answer: its columns, its rows keyed by column, its row count. */

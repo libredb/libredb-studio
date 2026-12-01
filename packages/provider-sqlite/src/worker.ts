@@ -378,7 +378,14 @@ export class SQLiteWorkerClient implements SQLiteHandle {
     child.stdout.on("error", (error) => this.onStreamError("stdout", error));
     child.stderr.on("error", (error) => this.onStreamError("stderr", error));
     child.on("error", (error) => this.failAll(new SQLiteWorkerError(`SQLite worker failed: ${error.message}`)));
-    child.on("exit", (code, signal) => {
+    // The child is dead from its `exit`, so nothing more is written to it; the requests still waiting are answered on
+    // `close`, which Node emits once the child's stdio streams have closed as well (documented for `ChildProcess`). The
+    // exit can be delivered before the last of the child's stderr, which arrives on another descriptor, so answering
+    // on `exit` could leave out what the child wrote on its way down.
+    child.on("exit", () => {
+      this.alive = false;
+    });
+    child.on("close", (code, signal) => {
       this.alive = false;
       const stderr = this.stderrTail.trim();
       this.failAll(

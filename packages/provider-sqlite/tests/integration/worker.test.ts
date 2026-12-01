@@ -8,13 +8,27 @@
  * has not carried yet. No case awaits a timer and then asserts a rejection a later timer settles: each outcome is
  * captured with a handler attached before the kill, which is what keeps windows-latest from spinning (PR 2331).
  */
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import * as childProcess from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ValueCodecError } from "@libredb/provider-sdk/values";
+import type { SQLiteSession } from "../../src/provider";
 import { SQLiteWorkerClient, type SQLiteWorkerOpen, workerEnvironment } from "../../src/worker";
-import { callContext, declaredEnv, opened, query, refusalOf, rejection } from "../helpers/served";
+import {
+  AGENT_STATEMENTS,
+  answered,
+  callContext,
+  declaredEnv,
+  opened,
+  openedWithSession,
+  query,
+  refusalOf,
+  rejection,
+} from "../helpers/served";
 
 /** A statement that cannot finish before it is killed: one billion recursive steps. */
 const SLOW =
@@ -42,6 +56,87 @@ function start(name: string, timeoutMs?: number, open: Partial<SQLiteWorkerOpen>
     env: workerEnvironment(declaredEnv()),
     timeoutMs,
   });
+}
+
+/**
+ * A statement far larger than the 64 KiB pipe buffer, so most of its write is still queued on the child's stdin when
+ * the child is killed, and that write then fails (EPIPE on Linux and macOS) or, when the exit reaches the client first,
+ * is dropped by the runtime.
+ */
+const LARGE = `SELECT '${"x".repeat(8 * 1024 * 1024)}' AS v`;
+
+/** The child process a client talks to. */
+function childOf(client: SQLiteWorkerClient): ChildProcessWithoutNullStreams {
+  return (client as unknown as { child: ChildProcessWithoutNullStreams }).child;
+}
+
+/**
+ * Resolve when the worker's stdin, the stream a request is written to, has closed: by then a failed write has already
+ * been reported. Not `events.once`, which would reject on that very `error` event.
+ */
+function stdinClosed(client: SQLiteWorkerClient): Promise<void> {
+  const stdin = childOf(client).stdin;
+  return new Promise((resolve) => stdin.once("close", () => resolve()));
+}
+
+/** What the runtime delivered on the worker's pipes and child, in its order. */
+type WorkerEvent =
+  | { readonly event: "stream-error"; readonly stream: "stdin" | "stdout" | "stderr"; readonly error: Error }
+  | { readonly event: "stdin-close" }
+  | { readonly event: "exit" };
+
+/**
+ * Record the worker's pipe failures, its stdin closing and its exit, in the order the runtime delivers them. When the
+ * child dies under a large write, either the failed write or the exit can reach the client first: Linux and macOS fail
+ * the write first, and windows-latest can deliver the exit first. Node's and Bun's `ChildProcess` both destroy stdin
+ * just before they emit `exit`, so after an exit that came first the rest of the write is dropped without a stdin error.
+ *
+ * A pipe's events are read where the stream emits them, by wrapping its `emit`, and NOT with an `error` listener of the
+ * test's own: a stream with no `error` listener throws the error out of its event handler, and a listener here would
+ * hide a client that lost its own, which is the regression these cases hold.
+ */
+function recordWorkerEvents(client: SQLiteWorkerClient): WorkerEvent[] {
+  const child = childOf(client);
+  const events: WorkerEvent[] = [];
+  for (const stream of ["stdin", "stdout", "stderr"] as const) {
+    const target = child[stream];
+    const emit = target.emit.bind(target) as (event: string | symbol, ...args: unknown[]) => boolean;
+    target.emit = ((event: string | symbol, ...args: unknown[]) => {
+      if (event === "error") events.push({ event: "stream-error", stream, error: args[0] as Error });
+      if (stream === "stdin" && event === "close") events.push({ event: "stdin-close" });
+      return emit(event, ...args);
+    }) as typeof target.emit;
+  }
+  child.once("exit", () => events.push({ event: "exit" }));
+  return events;
+}
+
+/** Record every uncaught exception and unhandled rejection until `stop()`. */
+function watchUncaught(): { readonly seen: unknown[]; stop(): void } {
+  const seen: unknown[] = [];
+  const record = (error: unknown): void => {
+    seen.push(error);
+  };
+  process.on("uncaughtException", record);
+  process.on("unhandledRejection", record);
+  return {
+    seen,
+    stop() {
+      process.off("uncaughtException", record);
+      process.off("unhandledRejection", record);
+    },
+  };
+}
+
+/** One turn of the event loop. */
+function nextTurn(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** Resolve once the statement under `runId` is the one the session's child is running, one loop turn at a time. */
+async function whileRunning(session: SQLiteSession, runId: string): Promise<void> {
+  // oxlint-disable-next-line no-await-in-loop -- polls one turn of the event loop at a time.
+  while (session.worker?.isRunning(runId) !== true) await nextTurn();
 }
 
 /** The settled outcome of `promise`: its value, or the error it rejected with. */
@@ -188,6 +283,194 @@ describe("SQLite child-process worker", () => {
     expect(await outcome(client.all("SELECT 1 AS one"))).toMatchObject({ message: "SQLite worker is not running" });
   });
 
+  test("a stdout line that is not a response is skipped, and the next answer still arrives", async () => {
+    // The child writes only JSON lines, so this is the parent's guard against anything else that reaches the pipe; it
+    // is fed here straight into the child's stdout stream.
+    const client = await start("noise.db");
+    try {
+      childOf(client).stdout.emit("data", "not a response line\n");
+      expect(await client.all("SELECT 1 AS one")).toEqual([{ one: 1 }]);
+    } finally {
+      await client.close();
+    }
+  });
+
+  // The child's bootstrap throws on a request line that is not an object, and dies with its stack on stderr: the
+  // statement waiting behind that line is rejected with the exit, and the stderr text the child wrote rides in its
+  // message, where a reader of that failure looks for it. The runtime may deliver the child's exit before the last of
+  // its stderr (the two arrive on separate descriptors, and a Windows pipe is asynchronous), so the client answers once
+  // the child's pipes have closed; this case makes that order certain by holding the parent's read of stderr until the
+  // exit has been delivered.
+  test("a child that dies writing to stderr carries what it wrote in the failure of the statement in flight", async () => {
+    const client = await start("stderr-tail.db");
+    const child = childOf(client);
+    try {
+      child.stderr.pause();
+      child.once("exit", () => child.stderr.resume());
+      child.stdin.write("null\n");
+      const failure = (await outcome(client.all("SELECT 1 AS one"))) as Error;
+      expect(failure.name).toBe("SQLiteWorkerError");
+      expect(failure.message).toMatch(/^SQLite worker exited \(code \d+, signal none\): [\s\S]*TypeError/);
+      expect(client.isAlive()).toBe(false);
+    } finally {
+      client.terminate();
+    }
+  });
+
+  test("terminating the worker while a large statement is still being written rejects it with the worker's named error", async () => {
+    const watch = watchUncaught();
+    const client = await start("large-terminate.db");
+    try {
+      const events = recordWorkerEvents(client);
+      const closed = stdinClosed(client);
+      const exited = once(childOf(client), "exit");
+      const pending = outcome(client.queryRows(LARGE, []));
+
+      client.terminate();
+
+      const failure = (await pending) as Error;
+      expect(failure.name).toBe("SQLiteWorkerError");
+      expect(failure.message).toBe("SQLite worker was terminated");
+      await closed;
+      await exited;
+      await nextTurn();
+      // A write that failed once the child was gone is dropped by the client, not thrown out of its event handler.
+      expect(watch.seen).toEqual([]);
+      // The stream did not close cleanly before the child died. When the exit comes first this cannot tell a dropped
+      // write from a finished one; terminate() right after the write is what keeps the write queued.
+      expect(events[0]?.event).not.toBe("stdin-close");
+    } finally {
+      watch.stop();
+      client.terminate();
+    }
+  });
+
+  test("a large statement written to a child that has already died is rejected with the worker's named error", async () => {
+    const watch = watchUncaught();
+    const client = await start("large-dead.db");
+    try {
+      const events = recordWorkerEvents(client);
+      const closed = stdinClosed(client);
+      const exited = once(childOf(client), "exit");
+      // Killed from outside the client, so the client still believes it is alive and writes the statement into a pipe
+      // nobody reads any more.
+      childOf(client).kill("SIGKILL");
+      const failure = (await outcome(client.queryRows(LARGE, []))) as Error;
+
+      await closed;
+      await exited;
+      await nextTurn();
+      expect(watch.seen).toEqual([]);
+      // Either the exit or the failed write reaches the client first, and whichever does rejects the request with the
+      // worker's named error in its own words. Windows reports a killed child with an exit code and no signal.
+      const [first] = events.filter((entry) => entry.event !== "stdin-close");
+      expect(failure.name).toBe("SQLiteWorkerError");
+      if (first?.event === "stream-error") {
+        expect(failure.message).toBe(`SQLite worker ${first.stream} failed: ${first.error.message}`);
+      } else {
+        expect(failure.message).toMatch(/^SQLite worker exited \(code (null|\d+), signal (SIGKILL|none)\)$/);
+      }
+    } finally {
+      watch.stop();
+      client.terminate();
+    }
+  });
+
+  test("a child whose exit reaches the client before its large write fails rejects the statement with the exit, reported once", async () => {
+    const watch = watchUncaught();
+    const client = await start("large-exit-first.db");
+    const child = childOf(client);
+    try {
+      const events = recordWorkerEvents(client);
+      const closed = stdinClosed(client);
+      const exited = once(child, "exit");
+      // The order windows-latest can deliver, made certain here: the statement's write is held until the runtime has
+      // delivered the child's exit, and only then handed to the stream, which the runtime destroyed on that exit.
+      const held: string[] = [];
+      const write = spyOn(child.stdin, "write").mockImplementation(((chunk: string) => {
+        held.push(chunk);
+        return false;
+      }) as unknown as typeof child.stdin.write);
+      child.kill("SIGKILL");
+      const pending = outcome(client.queryRows(LARGE, []));
+      await exited;
+      write.mockRestore();
+      expect(held).toHaveLength(1);
+      child.stdin.write(held[0]);
+
+      const failure = (await pending) as Error;
+      await closed;
+      await nextTurn();
+      expect(watch.seen).toEqual([]);
+      expect(failure.name).toBe("SQLiteWorkerError");
+      expect(failure.message).toMatch(/^SQLite worker exited \(code (null|\d+), signal (SIGKILL|none)\)$/);
+      // The runtime closed stdin without an error, so the exit is the only report.
+      expect(events.map((entry) => entry.event)).toEqual(["exit", "stdin-close"]);
+    } finally {
+      watch.stop();
+      client.terminate();
+    }
+  });
+
+  test.each(["stdout", "stderr"] as const)(
+    "an error on the worker's %s rejects the request in flight with the worker's named error and stops the child",
+    async (stream) => {
+      const client = await start(`${stream}-error.db`);
+      try {
+        const pending = outcome(client.queryRows(SLOW, []));
+        childOf(client)[stream].emit("error", new Error(`${stream} broke`));
+
+        const failure = (await pending) as Error;
+        expect(failure.name).toBe("SQLiteWorkerError");
+        expect(failure.message).toBe(`SQLite worker ${stream} failed: ${stream} broke`);
+        // A child whose pipe broke cannot answer again, so the next statement starts a new one.
+        expect(client.isAlive()).toBe(false);
+      } finally {
+        client.terminate();
+      }
+    },
+  );
+
+  test("a worker whose executable cannot be found fails to start with the worker's named error", async () => {
+    const watch = watchUncaught();
+    const realSpawn = childProcess.spawn;
+    const spawn = spyOn(childProcess, "spawn").mockImplementation(((
+      _command: string,
+      args: readonly string[],
+      options: childProcess.SpawnOptions,
+    ) => realSpawn("libredb-missing-sqlite-worker", args, options)) as unknown as typeof childProcess.spawn);
+    try {
+      const failure = (await outcome(start("missing-executable.db"))) as Error;
+      expect(failure.name).toBe("SQLiteWorkerError");
+      expect(failure.message).toMatch(/^SQLite worker failed: .*libredb-missing-sqlite-worker/);
+      expect(watch.seen).toEqual([]);
+    } finally {
+      watch.stop();
+      spawn.mockRestore();
+    }
+  });
+
+  test("a spawn that cannot create the worker's pipes fails to start with the worker's named error", async () => {
+    // Out of file descriptors (EMFILE, ENFILE), Node returns a child with no pipes and reports the reason as the
+    // child's `error` event on the next tick.
+    const watch = watchUncaught();
+    const spawn = spyOn(childProcess, "spawn").mockImplementation((() => {
+      const child = new EventEmitter();
+      process.nextTick(() => child.emit("error", Object.assign(new Error("spawn node EMFILE"), { code: "EMFILE" })));
+      return child;
+    }) as unknown as typeof childProcess.spawn);
+    try {
+      const failure = (await outcome(start("no-pipes.db"))) as Error;
+      expect(failure.name).toBe("SQLiteWorkerError");
+      expect(failure.message).toBe("SQLite worker failed: spawn node EMFILE");
+      await nextTurn();
+      expect(watch.seen).toEqual([]);
+    } finally {
+      watch.stop();
+      spawn.mockRestore();
+    }
+  });
+
   test("a child killed from outside rejects its statement with the exit, naming the code and signal", async () => {
     const client = await start("killed.db");
     const child = (client as unknown as { child: { kill(signal: string): boolean } }).child;
@@ -224,6 +507,71 @@ describe("the worker through the provider", () => {
     }
   });
 
+  // The statement is the one the child runs before the cancel is sent, so the cancel has to stop the child itself.
+  test("a cancel stops the statement the child is running, and the next statement starts a fresh child", async () => {
+    const { provider, handle, session } = await openedWithSession(await seeded("cancel-running.db"));
+    try {
+      const first = session.worker;
+      const slow = outcome(query(provider, handle, SLOW, undefined, { runId: "run-running" }));
+      await whileRunning(session, "run-running");
+      expect(await provider.console.cancel?.(handle, { runId: "run-running" }, callContext())).toEqual({
+        cancelled: true,
+      });
+      expect(refusalOf(await slow)).toMatchObject({ kind: "cancelled" });
+      expect(first?.isAlive()).toBe(false);
+      expect((await query(provider, handle, "SELECT v FROM t")).rows).toEqual([{ v: "seeded" }]);
+      expect(session.worker).not.toBe(first);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
+  test("parallel restarts after a cancel share one child", async () => {
+    const { provider, handle, session } = await openedWithSession(await seeded("restart.db"));
+    const starts = spyOn(SQLiteWorkerClient, "start");
+    try {
+      const slow = outcome(query(provider, handle, SLOW, undefined, { runId: "restart-q" }));
+      await whileRunning(session, "restart-q");
+      expect(await provider.console.cancel?.(handle, { runId: "restart-q" }, callContext())).toEqual({
+        cancelled: true,
+      });
+      expect(refusalOf(await slow)).toMatchObject({ kind: "cancelled" });
+
+      // Two statements racing to restart must share the one pending start.
+      const [a, b] = await Promise.all([
+        query(provider, handle, "SELECT 1 AS one"),
+        query(provider, handle, "SELECT 2 AS two"),
+      ]);
+      expect(a.rows).toEqual([{ one: 1 }]);
+      expect(b.rows).toEqual([{ two: 2 }]);
+      expect(starts).toHaveBeenCalledTimes(1);
+    } finally {
+      starts.mockRestore();
+      await provider.close(handle, callContext());
+    }
+  });
+
+  test("the read-only path serves two statements after a deadline kills the worker", async () => {
+    const { provider, handle } = await opened(await seeded("readonly-restart.db"), { policy: AGENT_STATEMENTS });
+    /** A read-only execute of `statement` under the call's deadline. */
+    const readOnly = async (statement: string, deadlineMs = 30_000) =>
+      answered(
+        await provider.console.execute(
+          handle,
+          { statement, page: { unlimited: true }, readOnly: { budget: { maxRows: 10, maxBytes: 1024 } } },
+          callContext(deadlineMs),
+        ),
+      );
+    try {
+      expect(refusalOf(await rejection(readOnly(SLOW, 50))).kind).toBe("time-budget-refusal");
+      // The kill left the worker dead; these two restart it and both succeed.
+      expect((await readOnly("SELECT 1 AS one")).rows).toEqual([{ one: 1 }]);
+      expect((await readOnly("SELECT 2 AS two")).rows).toEqual([{ two: 2 }]);
+    } finally {
+      await provider.close(handle, callContext());
+    }
+  });
+
   test("the editor's deadline kills an overrunning statement", async () => {
     const { provider, handle } = await opened(await seeded("deadline.db"));
     try {
@@ -243,4 +591,58 @@ describe("the worker through the provider", () => {
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(refusalOf(await slow).kind).toBe("database");
   });
+
+  /**
+   * A statement larger than the pipe buffer, stopped while it is still being written. The child is given a statement
+   * it takes minutes to answer first, written to its stdin by the test itself under an id the client never issues, so
+   * the statement under test stays queued in the pipe however late the stop comes: the child answers one line at a
+   * time, and while it counts it reads nothing more. Without it the child could read the whole statement before a late
+   * stop, as it did on a slow windows-latest runner, and then no write was left to fail.
+   */
+  test.each([
+    ["the call's deadline", "deadline.db", "timeout"],
+    ["a cancel", "cancel.db", "cancelled"],
+    ["a disconnect", "disconnect.db", "database"],
+  ] as const)(
+    "%s rejects it with the worker's named error, and the failed write is dropped rather than thrown",
+    async (trigger, name, kind) => {
+      const watch = watchUncaught();
+      const { provider, handle, session } = await openedWithSession(join(dir, `large-${name}`));
+      const worker = session.worker;
+      try {
+        if (worker === null) throw new Error("a file session runs on a child");
+        const events = recordWorkerEvents(worker);
+        const closed = stdinClosed(worker);
+        childOf(worker).stdin.write(`${JSON.stringify({ id: 0, op: "get", sql: SLOW })}\n`);
+        const pending = outcome(
+          query(provider, handle, LARGE, undefined, {
+            runId: "large-q",
+            ...(trigger === "the call's deadline" ? { deadlineMs: 200 } : {}),
+          }),
+        );
+        if (trigger === "a cancel") {
+          await whileRunning(session, "large-q");
+          expect(await provider.console.cancel?.(handle, { runId: "large-q" }, callContext())).toEqual({
+            cancelled: true,
+          });
+        } else if (trigger === "a disconnect") {
+          await whileRunning(session, "large-q");
+          await provider.close(handle, callContext());
+        }
+
+        expect(refusalOf(await pending).kind).toBe(kind);
+        await closed;
+        await nextTurn();
+        expect(watch.seen).toEqual([]);
+        // The stream did not close cleanly before the child died: the queued statement is what keeps the write
+        // pending, so the case is not passing vacuously.
+        expect(events[0]?.event).not.toBe("stdin-close");
+      } finally {
+        // A case that fails before its stop leaves the child counting for minutes.
+        worker?.terminate();
+        watch.stop();
+        if (trigger !== "a disconnect") await provider.close(handle, callContext());
+      }
+    },
+  );
 });

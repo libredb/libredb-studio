@@ -239,8 +239,16 @@ function editorPragmas(db: SQLiteDatabase): void {
   db.exec("PRAGMA busy_timeout = 0");
 }
 
+/**
+ * What an open decided before it failed, for the failure's description: the file it opened read-only because this
+ * process cannot write it, once the file checks passed and that decision was made; null before then and otherwise.
+ */
+interface OpenAttempt {
+  unwritableFilePath: string | null;
+}
+
 /** The session an open builds, before its handle is opened. */
-async function openSession(ctx: OpenContext): Promise<SQLiteSession> {
+async function openSession(ctx: OpenContext, attempt: OpenAttempt): Promise<SQLiteSession> {
   const dbPath = ctx.admittedFile;
   if (dbPath === undefined) throw new SQLiteConfigError(SQLITE_NO_ADMITTED_FILE);
   const memory = dbPath === ":memory:";
@@ -266,6 +274,7 @@ async function openSession(ctx: OpenContext): Promise<SQLiteSession> {
   // WAL pair, since `PRAGMA journal_mode = WAL` is a write. Every other editor open creates the file's folder, one level
   // at a time.
   const unwritable = !readOnlyProfile && isUnwritableExistingFile(dbPath);
+  if (unwritable) attempt.unwritableFilePath = dbPath;
   if (!readOnlyProfile && !unwritable) createMissingDirectories(path.dirname(dbPath));
   const open: SQLiteWorkerOpen = { dbPath, readonly: readOnlyProfile || unwritable, queryOnly: readOnlyProfile };
 
@@ -295,38 +304,37 @@ async function openSession(ctx: OpenContext): Promise<SQLiteSession> {
 
 /**
  * A failure of the open as the error it is: the package's configuration and profile refusals as themselves, and every
- * other failure a connection error in the legacy provider's words, with the WAL hint where the file is open read-only
- * because this process cannot write it and the file is in WAL journal mode: SQLite reads one only with a `-shm` file
- * beside it, and has nowhere to make one.
+ * other failure a connection error in the legacy provider's words, with the WAL hint where the open decided to open the
+ * file read-only because this process cannot write it and the file is in WAL journal mode: SQLite reads one only with a
+ * `-shm` file beside it, and has nowhere to make one. The hint reads the decision the open recorded rather than asking
+ * the filesystem again, so a failure of the file checks themselves (a FIFO at the path, a write check that failed for
+ * another reason) is described as it came and never re-raised from here.
  */
-function describeOpenFailure(error: unknown, ctx: OpenContext): unknown {
+function describeOpenFailure(error: unknown, attempt: OpenAttempt): unknown {
   if (error instanceof SQLiteConfigError || error instanceof SQLiteProfileError) return error;
   if (!(error instanceof Error)) return error;
-  const dbPath = ctx.admittedFile;
+  const dbPath = attempt.unwritableFilePath;
   const walHint =
-    dbPath !== undefined &&
-    dbPath !== ":memory:" &&
-    !ctx.policy.readOnly &&
-    isUnwritableExistingFile(dbPath) &&
-    isWalModeFile(dbPath)
+    dbPath !== null && isWalModeFile(dbPath)
       ? `${dbPath} is open read-only because this process cannot write the file or its directory, and a file in WAL journal mode cannot be read without a -shm file beside it; switch it to a rollback journal (PRAGMA journal_mode = DELETE) where it is writable, or make its directory writable: `
       : "";
   return new SQLiteConnectionError(`Failed to open SQLite database: ${walHint}${error.message}`);
 }
 
 async function open(ctx: OpenContext): Promise<OpenAnswer<SQLiteSession>> {
+  const attempt: OpenAttempt = { unwritableFilePath: null };
   let session: SQLiteSession;
   try {
-    session = await openSession(ctx);
+    session = await openSession(ctx, attempt);
   } catch (error) {
-    throw toThrown(describeOpenFailure(error, ctx));
+    throw toThrown(describeOpenFailure(error, attempt));
   }
   try {
     if (session.readOnlyProfile) await session.enforceQueryOnly();
   } catch (error) {
     // Released now: a refused profile that left the file held open would be a lock on a database nobody is using.
     await session.close();
-    throw toThrown(error instanceof SQLiteError ? error : describeOpenFailure(error, ctx));
+    throw toThrown(error instanceof SQLiteError ? error : describeOpenFailure(error, attempt));
   }
   // A statement that runs in process cannot be stopped, so such a session offers no cancel.
   return session.worker === null
@@ -420,6 +428,11 @@ async function executeReadOnly(
   readOnly: ReadOnlyExecute,
   ctx: CallContext,
 ): Promise<ExecuteAnswer> {
+  // Studio's host refuses a read-only request on a session not opened read-only before it reaches the package; this
+  // refusal holds the same line here, before `query_only` is set on an editor's handle.
+  if (!session.readOnlyProfile) {
+    throw new SQLiteQueryError("Read-only execution requires a session opened under the agent read-only profile");
+  }
   if (readOnly.mode !== undefined && readOnly.mode !== "execute") {
     throw new SQLiteQueryError(
       "SQLite composes its estimating plan as a statement, so the estimate-plan session mode is refused",

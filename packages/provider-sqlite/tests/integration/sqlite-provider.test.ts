@@ -7,23 +7,36 @@
  * has not carried yet. A legacy title that asked `getCapabilities()` asks the manifest or the open's refinement here;
  * one that asked a `DatabaseError` class asks the error record's kind, as the host reads it.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { ProviderImpl } from "@libredb/provider-sdk/calls";
 import type { ServedHandle } from "@libredb/provider-sdk/testing";
+import { sqliteProviderImpl } from "../../src/provider";
+import { SQLiteWorkerClient } from "../../src/worker";
 import {
   AGENT_METADATA,
   AGENT_STATEMENTS,
   answered,
   callContext,
   type Opening,
+  openContext,
   opened,
   query,
   refusalOf,
   rejection,
 } from "../helpers/served";
+import {
+  CHILD_TEST_TIMEOUT_MS,
+  MISSING_POSIX_SPECIAL_FILES,
+  MISSING_UNWRITABLE_FILE,
+  makeFifo,
+  runInChild,
+  SERVED_MODULE,
+} from "../helpers/special-files";
 
 let dir: string;
 
@@ -500,37 +513,48 @@ describe("the object surface", () => {
   });
 });
 
-describe("the agent read-only execution profile", () => {
-  /** A file holding `t` with three rows, written by an editor session first. */
-  async function seeded(): Promise<string> {
-    const file = fileAt("profile");
-    await withSession(file, async (provider, handle) => {
-      await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-      await query(provider, handle, "INSERT INTO t (v) VALUES ('a'), ('b'), ('c')");
-    });
-    return file;
-  }
+/** A file holding `t` with three rows, written by an editor session first. */
+async function seededProfileFile(): Promise<string> {
+  const file = fileAt("profile");
+  await withSession(file, async (provider, handle) => {
+    await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
+    await query(provider, handle, "INSERT INTO t (v) VALUES ('a'), ('b'), ('c')");
+  });
+  return file;
+}
 
-  /** A read-only execute of `statement` under `budget`. */
-  async function readOnly(
-    provider: ProviderImpl<ServedHandle>,
-    handle: ServedHandle,
-    statement: string,
-    budget = { maxRows: 1000, maxBytes: 1_000_000 },
-    deadlineMs = 30_000,
-  ) {
-    return answered(
-      await provider.console.execute(
-        handle,
-        { statement, page: { unlimited: true }, readOnly: { budget } },
-        callContext(deadlineMs),
-      ),
-    );
-  }
+/** A read-only execute of `statement` under `budget`. */
+async function readOnly(
+  provider: ProviderImpl<ServedHandle>,
+  handle: ServedHandle,
+  statement: string,
+  budget = { maxRows: 1000, maxBytes: 1_000_000 },
+  deadlineMs = 30_000,
+) {
+  return answered(
+    await provider.console.execute(
+      handle,
+      { statement, page: { unlimited: true }, readOnly: { budget } },
+      callContext(deadlineMs),
+    ),
+  );
+}
+
+/**
+ * The two handles the profile opens: a file's child, and the in-process driver a host that turned the worker off runs
+ * it on. Each opens the file under SQLite's read-only open and sets `query_only`, so every case below runs on both.
+ */
+const PROFILE_PLACEMENTS = [
+  ["a file's child process", {}],
+  ["the in-process driver (LIBREDB_SQLITE_WORKER=0)", { LIBREDB_SQLITE_WORKER: "0" }],
+] as const;
+
+describe.each(PROFILE_PLACEMENTS)("the agent read-only execution profile on %s", (_label, env) => {
+  const profile: Opening = { policy: AGENT_STATEMENTS, env };
 
   test("returns rows for a legitimate SELECT", async () => {
     await withSession(
-      await seeded(),
+      await seededProfileFile(),
       async (provider, handle) => {
         expect((await readOnly(provider, handle, "SELECT v FROM t ORDER BY id")).rows).toEqual([
           { v: "a" },
@@ -538,48 +562,80 @@ describe("the agent read-only execution profile", () => {
           { v: "c" },
         ]);
       },
-      { policy: AGENT_STATEMENTS },
+      profile,
+    );
+  });
+
+  test("PRAGMA query_only reads back enabled after open", async () => {
+    await withSession(
+      await seededProfileFile(),
+      async (provider, handle) => {
+        expect((await readOnly(provider, handle, "PRAGMA query_only")).rows).toEqual([{ query_only: 1 }]);
+      },
+      profile,
     );
   });
 
   test("the database itself rejects a write through the profile", async () => {
+    const file = await seededProfileFile();
     await withSession(
-      await seeded(),
+      file,
       async (provider, handle) => {
         const error = await rejection(readOnly(provider, handle, "INSERT INTO t (v) VALUES ('x')"));
         expect(refusalOf(error).message).toMatch(/readonly|query_only/);
       },
-      { policy: AGENT_STATEMENTS },
+      profile,
+    );
+    await withSession(file, async (provider, handle) => {
+      expect((await query(provider, handle, "SELECT COUNT(*) AS n FROM t")).rows).toEqual([{ n: 3 }]);
+    });
+  });
+
+  test("the database itself rejects a schema change through the profile", async () => {
+    await withSession(
+      await seededProfileFile(),
+      async (provider, handle) => {
+        for (const statement of ["CREATE TABLE injected (id INTEGER)", "DROP TABLE t"]) {
+          const error = await rejection(readOnly(provider, handle, statement));
+          expect(refusalOf(error).message).toMatch(/readonly|query_only/);
+        }
+        expect((await readOnly(provider, handle, "SELECT name FROM sqlite_master WHERE type = 'table'")).rows).toEqual([
+          { name: "t" },
+        ]);
+      },
+      profile,
     );
   });
 
+  // The read-only open is what creates nothing: `query_only` is set only after the open, which would already have
+  // created the file under a read-write open.
   test("a missing file in an existing directory is not created", async () => {
     const file = fileAt("profile-missing");
-    await rejection(opened(file, { policy: AGENT_STATEMENTS }));
+    await rejection(opened(file, profile));
     expect(existsSync(file)).toBe(false);
   });
 
   test("query_only is re-asserted before every statement, so a disable cannot persist", async () => {
     await withSession(
-      await seeded(),
+      await seededProfileFile(),
       async (provider, handle) => {
         await readOnly(provider, handle, "PRAGMA query_only = false");
-        const error = await rejection(readOnly(provider, handle, "DELETE FROM t"));
-        expect(refusalOf(error).message).toMatch(/readonly|query_only/);
+        // The next statement finds it enabled again: only the re-assert sets it back.
+        expect((await readOnly(provider, handle, "PRAGMA query_only")).rows).toEqual([{ query_only: 1 }]);
       },
-      { policy: AGENT_STATEMENTS },
+      profile,
     );
   });
 
   test("VACUUM INTO cannot copy the database to another path, even after disabling query_only", async () => {
     const target = fileAt("vacuum-into");
     await withSession(
-      await seeded(),
+      await seededProfileFile(),
       async (provider, handle) => {
         await readOnly(provider, handle, "PRAGMA query_only = false");
         await rejection(readOnly(provider, handle, `VACUUM INTO '${target}'`));
       },
-      { policy: AGENT_STATEMENTS },
+      profile,
     );
     // KNOWN LIMITATION, as in Studio's suite: the engine creates the target file before refusing the copy, so an empty
     // file can still appear at an agent-chosen path. What must never happen is readable data landing in it.
@@ -587,19 +643,51 @@ describe("the agent read-only execution profile", () => {
   });
 
   test("executes only the first statement of multi-statement input; the tail never runs", async () => {
-    const file = await seeded();
+    const file = await seededProfileFile();
     await withSession(
       file,
       async (provider, handle) => {
         await readOnly(provider, handle, "SELECT 1; DELETE FROM t");
       },
-      { policy: AGENT_STATEMENTS },
+      profile,
     );
     await withSession(file, async (provider, handle) => {
       expect((await query(provider, handle, "SELECT COUNT(*) AS n FROM t")).rows).toEqual([{ n: 3 }]);
     });
   });
 
+  test("enforces the row budget with a typed error instead of truncating", async () => {
+    await withSession(
+      await seededProfileFile(),
+      async (provider, handle) => {
+        const error = await rejection(
+          readOnly(provider, handle, "SELECT * FROM t", { maxRows: 2, maxBytes: 1_000_000 }),
+        );
+        expect(refusalOf(error)).toEqual({
+          kind: "row-budget-refusal",
+          message: "Read-only execution exceeded the row budget: 3 rows > 2 allowed",
+        });
+      },
+      profile,
+    );
+  });
+
+  test("enforces the byte budget with a typed error instead of truncating", async () => {
+    await withSession(
+      await seededProfileFile(),
+      async (provider, handle) => {
+        const error = await rejection(readOnly(provider, handle, "SELECT v FROM t", { maxRows: 100, maxBytes: 10 }));
+        expect(refusalOf(error)).toEqual({
+          kind: "byte-budget-refusal",
+          message: "Read-only execution exceeded the byte budget: 31 bytes > 10 allowed",
+        });
+      },
+      profile,
+    );
+  });
+});
+
+describe("the agent read-only execution profile's boundary", () => {
   test("refuses an in-memory database under the read-only profile", async () => {
     for (const policy of [AGENT_STATEMENTS, AGENT_METADATA]) {
       const error = await rejection(opened(":memory:", { policy }));
@@ -611,39 +699,9 @@ describe("the agent read-only execution profile", () => {
     }
   });
 
-  test("enforces the row budget with a typed error instead of truncating", async () => {
-    await withSession(
-      await seeded(),
-      async (provider, handle) => {
-        const error = await rejection(
-          readOnly(provider, handle, "SELECT * FROM t", { maxRows: 2, maxBytes: 1_000_000 }),
-        );
-        expect(refusalOf(error)).toEqual({
-          kind: "row-budget-refusal",
-          message: "Read-only execution exceeded the row budget: 3 rows > 2 allowed",
-        });
-      },
-      { policy: AGENT_STATEMENTS },
-    );
-  });
-
-  test("enforces the byte budget with a typed error instead of truncating", async () => {
-    await withSession(
-      await seeded(),
-      async (provider, handle) => {
-        const error = await rejection(readOnly(provider, handle, "SELECT v FROM t", { maxRows: 100, maxBytes: 10 }));
-        expect(refusalOf(error)).toEqual({
-          kind: "byte-budget-refusal",
-          message: "Read-only execution exceeded the byte budget: 31 bytes > 10 allowed",
-        });
-      },
-      { policy: AGENT_STATEMENTS },
-    );
-  });
-
   test("rejects a statement that overruns the timeout budget, killing its child", async () => {
     await withSession(
-      await seeded(),
+      await seededProfileFile(),
       async (provider, handle) => {
         const started = Date.now();
         const error = await rejection(
@@ -662,5 +720,437 @@ describe("the agent read-only execution profile", () => {
       },
       { policy: AGENT_STATEMENTS },
     );
+  });
+
+  test("under the synchronous driver a statement past the time budget has its result refused after it ends", async () => {
+    // With the worker turned off nothing can interrupt the statement, so the deadline is checked once it has run. Two
+    // million recursive steps take far longer than the 20 ms the call is given, on any machine.
+    await withSession(
+      await seededProfileFile(),
+      async (provider, handle) => {
+        const error = await rejection(
+          readOnly(
+            provider,
+            handle,
+            "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 2000000) SELECT COUNT(*) AS n FROM c",
+            { maxRows: 10, maxBytes: 10_000 },
+            20,
+          ),
+        );
+        expect(refusalOf(error)).toMatchObject({ kind: "time-budget-refusal" });
+        expect(refusalOf(error).message).toMatch(
+          /^Read-only execution exceeded the time budget: \d+ms > \d+ms allowed$/,
+        );
+      },
+      { policy: AGENT_STATEMENTS, env: { LIBREDB_SQLITE_WORKER: "0" } },
+    );
+  });
+
+  // Studio's host refuses a read-only request on a session that was not opened read-only before it reaches the package
+  // (the SDK's serve does the same), so this case calls the implementation itself: the package refuses it too, before
+  // it sets query_only on an editor's handle, rather than trusting the host's check alone.
+  test("refuses queryReadOnly on a provider that was not opened read-only (fail closed)", async () => {
+    const file = await seededProfileFile();
+    const impl = sqliteProviderImpl();
+    const { handle: session } = await impl.open(openContext(file));
+    try {
+      for (const statement of ["SELECT 1 AS one", "INSERT INTO t (v) VALUES ('x')"]) {
+        const error = await rejection(
+          impl.console.execute(
+            session,
+            { statement, page: { unlimited: true }, readOnly: { budget: { maxRows: 10, maxBytes: 10_000 } } },
+            callContext(),
+          ),
+        );
+        expect(refusalOf(error)).toEqual({
+          kind: "query",
+          message: "Read-only execution requires a session opened under the agent read-only profile",
+        });
+      }
+      // Nothing ran: the row count is the seed's, and the editor's handle still writes, so query_only was never set.
+      const write = await impl.console.execute(
+        session,
+        { statement: "INSERT INTO t (v) VALUES ('editor')", page: { unlimited: true } },
+        callContext(),
+      );
+      expect((await answered(write)).rowCount).toBe(1);
+    } finally {
+      await impl.close(session, callContext());
+    }
+  });
+
+  /** A spy on the child's `all` that answers `readback` for the query_only readback and runs every other read. */
+  function spyReadback(readback: unknown[]) {
+    const realAll = SQLiteWorkerClient.prototype.all;
+    return spyOn(SQLiteWorkerClient.prototype, "all").mockImplementation(async function (
+      this: SQLiteWorkerClient,
+      sql: string,
+      params?: readonly unknown[],
+    ) {
+      if (sql === "PRAGMA query_only") return readback;
+      return realAll.call(this, sql, params);
+    });
+  }
+
+  test("a worker whose query_only does not read back enabled is refused, and its file released", async () => {
+    const file = await seededProfileFile();
+    const all = spyReadback([{ query_only: 0 }]);
+    const close = spyOn(SQLiteWorkerClient.prototype, "close");
+    try {
+      const error = await rejection(opened(file, { policy: AGENT_STATEMENTS }));
+      expect(refusalOf(error)).toEqual({
+        kind: "connection",
+        message: "SQLite read-only profile could not enable query_only (read back 0)",
+      });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      all.mockRestore();
+      close.mockRestore();
+    }
+  });
+
+  test("an in-process driver that refuses query_only is refused too, and its file released", async () => {
+    const file = await seededProfileFile();
+    const realExec = DatabaseSync.prototype.exec;
+    const exec = spyOn(DatabaseSync.prototype, "exec").mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === "PRAGMA query_only = true") throw new Error("query_only refused");
+      return realExec.call(this, sql);
+    });
+    const close = spyOn(DatabaseSync.prototype, "close");
+    try {
+      const error = await rejection(opened(file, { policy: AGENT_STATEMENTS, env: { LIBREDB_SQLITE_WORKER: "0" } }));
+      expect(refusalOf(error)).toEqual({
+        kind: "connection",
+        message: "Failed to open SQLite database: query_only refused",
+      });
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      exec.mockRestore();
+      close.mockRestore();
+    }
+  });
+
+  // A driver that accepts `PRAGMA query_only = true` and ignores it: the readback is what refuses the session.
+  test.each([
+    ["a readback of 0", [{ query_only: 0 }], "0"],
+    ["no readback row", [], "null"],
+  ] as const)(
+    "refuses a handle whose query_only pragma does not read back enabled: %s",
+    async (_label, readback, shown) => {
+      const file = await seededProfileFile();
+      const all = spyReadback([...readback]);
+      try {
+        const error = await rejection(opened(file, { policy: AGENT_STATEMENTS }));
+        expect(refusalOf(error)).toEqual({
+          kind: "connection",
+          message: `SQLite read-only profile could not enable query_only (read back ${shown})`,
+        });
+      } finally {
+        all.mockRestore();
+      }
+    },
+  );
+});
+
+// A database path that exists and is not a regular file. A FIFO opened for reading waits for a writer that never comes:
+// the agent's read-only open, and the editor's read-only open of a file it cannot write, never returned (measured on bun
+// 1.4.2). Each case opens in a child under a hard limit, so a regression fails here instead of hanging. Windows has no
+// FIFO, so these run on Linux and macOS.
+describe.skipIf(MISSING_POSIX_SPECIAL_FILES !== null)("a FIFO", () => {
+  /** A fresh directory of its own, so a case can list everything the open left in it. */
+  function specialDir(): string {
+    return mkdtempSync(join(dir, "special-"));
+  }
+
+  /** Open `file` under `policy` in a child, and report the refusal's kind and message, or that it opened. */
+  function openInChild(file: string, policy: "editor" | "agent") {
+    return runInChild(
+      [
+        `const served = await import(${JSON.stringify(SERVED_MODULE)});`,
+        `const opening = ${policy === "agent" ? "{ policy: served.AGENT_STATEMENTS }" : "{}"};`,
+        "try {",
+        `  const { provider, handle } = await served.opened(${JSON.stringify(file)}, opening);`,
+        "  await provider.close(handle, served.callContext());",
+        "  report({ opened: true });",
+        "} catch (error) {",
+        "  report({ opened: false, ...served.refusalOf(error) });",
+        "}",
+      ].join("\n"),
+    );
+  }
+
+  /** A database file under a rollback journal, holding one row, written through node:sqlite directly. */
+  function seedRollbackFile(file: string): void {
+    const seed = new DatabaseSync(file);
+    seed.exec("PRAGMA journal_mode = DELETE; CREATE TABLE t (a INTEGER); INSERT INTO t VALUES (1);");
+    seed.close();
+  }
+
+  test.each([
+    ["the editor", "644", "editor"],
+    ["the editor, on a FIFO it cannot write and would open read-only", "444", "editor"],
+    ["the agent read-only profile", "644", "agent"],
+  ] as const)(
+    "%s refuses it at once, naming the path, and leaves no file beside it",
+    async (_who, mode, policy) => {
+      const special = specialDir();
+      const fifo = join(special, "nobody-writes.db");
+      makeFifo(fifo, mode);
+      expect(await openInChild(fifo, policy)).toEqual({
+        report: {
+          opened: false,
+          kind: "connection",
+          message: `Failed to open SQLite database: ${fifo} is a named pipe (FIFO), not a regular file`,
+        },
+        failure: null,
+      });
+      expect(readdirSync(special)).toEqual(["nobody-writes.db"]);
+      expect(statSync(fifo).isFIFO()).toBe(true);
+    },
+    CHILD_TEST_TIMEOUT_MS,
+  );
+
+  // SQLite opens a `-journal` beside the database read-only to see whether it is hot, and that open of a FIFO never
+  // returned, in the worker and in process alike. A FIFO `-wal` or `-shm` let the open through, and the first write then
+  // failed with "disk I/O error" (measured on bun 1.4.2).
+  test.each([
+    ["the editor", "-journal", "editor"],
+    ["the editor", "-wal", "editor"],
+    ["the editor", "-shm", "editor"],
+    ["the agent read-only profile", "-journal", "agent"],
+  ] as const)(
+    "%s refuses a FIFO at the database's %s at once, naming it",
+    async (_who, suffix, policy) => {
+      const special = specialDir();
+      const dbPath = join(special, "beside-a-fifo.db");
+      seedRollbackFile(dbPath);
+      makeFifo(`${dbPath}${suffix}`);
+      expect(await openInChild(dbPath, policy)).toEqual({
+        report: {
+          opened: false,
+          kind: "connection",
+          message: `Failed to open SQLite database: ${dbPath}${suffix} is a named pipe (FIFO), not a regular file`,
+        },
+        failure: null,
+      });
+      expect(readdirSync(special).sort()).toEqual(["beside-a-fifo.db", `beside-a-fifo.db${suffix}`]);
+    },
+    CHILD_TEST_TIMEOUT_MS,
+  );
+
+  // A child a cancel or a deadline killed is started again on the same path, which may have been replaced since the
+  // open checked it. On a FIFO the agent's restarted read-only open never returned, and the statement waiting on it
+  // never answered; the editor's answered "disk I/O error" (measured on bun 1.4.2).
+  test.each([
+    ["the editor", "editor"],
+    ["the agent read-only profile", "agent"],
+  ] as const)(
+    "%s checks the path again when it restarts a killed worker, refusing a FIFO renamed onto it",
+    async (_who, policy) => {
+      const special = specialDir();
+      const dbPath = join(special, "replaced.db");
+      seedRollbackFile(dbPath);
+      const fifo = join(special, "stand-in");
+      makeFifo(fifo);
+      const statement =
+        policy === "agent"
+          ? `{ statement: "SELECT 1 AS one", page: { unlimited: true }, readOnly: { budget: { maxRows: 10, maxBytes: 10000 } } }`
+          : `{ statement: "SELECT 1 AS one", page: { unlimited: true } }`;
+      const outcome = await runInChild(
+        [
+          'const fs = await import("node:fs");',
+          `const served = await import(${JSON.stringify(SERVED_MODULE)});`,
+          `const opening = ${policy === "agent" ? "{ policy: served.AGENT_STATEMENTS }" : "{}"};`,
+          `const { provider, handle, session } = await served.openedWithSession(${JSON.stringify(dbPath)}, opening);`,
+          `fs.renameSync(${JSON.stringify(fifo)}, ${JSON.stringify(dbPath)});`,
+          "session.worker.terminate();",
+          "try {",
+          `  await provider.console.execute(handle, ${statement}, served.callContext());`,
+          "  report({ answered: true });",
+          "} catch (error) {",
+          "  report({ answered: false, ...served.refusalOf(error) });",
+          "}",
+        ].join("\n"),
+      );
+      expect(outcome).toEqual({
+        report: {
+          answered: false,
+          kind: "connection",
+          message: `Failed to open SQLite database: ${dbPath} is a named pipe (FIFO), not a regular file`,
+        },
+        failure: null,
+      });
+    },
+    CHILD_TEST_TIMEOUT_MS,
+  );
+});
+
+// A database file this process cannot write: a read-only Docker mount, or a file owned by another user. The editor used
+// to open every file read-write with `PRAGMA journal_mode = WAL`, so such a file could not be opened at all: health,
+// inventory and counts all answered "attempt to write a readonly database", while the agent's read-only handle read it
+// fine (reproduced 2026-09-26 in Docker as uid 1001 with the file mounted `:ro`).
+
+/**
+ * A database of three orders in `dir`, then made unwritable: 0444 on the file and 0555 on the directory. Written with
+ * node:sqlite directly rather than through the provider, because the provider leaves a file in WAL mode, and that is its
+ * own fixture. A WAL fixture is the file alone, with no `-wal` or `-shm` beside it, unless `keepWal` leaves an empty
+ * `-wal`, as a checkpointed `PERSIST_WAL` handle does.
+ */
+function writeUnwritableFixture(fixtureDir: string, journalMode: "delete" | "wal", keepWal = false): string {
+  mkdirSync(fixtureDir, { recursive: true });
+  const file = join(fixtureDir, "shop.db");
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA journal_mode = ${journalMode}`);
+  db.exec("CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT NOT NULL, total REAL)");
+  db.exec("INSERT INTO orders VALUES (1, 'ada', 10.5), (2, 'bob', 20), (3, 'cy', 30.25)");
+  if (journalMode === "wal") db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.close();
+  rmSync(`${file}-wal`, { force: true });
+  rmSync(`${file}-shm`, { force: true });
+  if (keepWal) writeFileSync(`${file}-wal`, "");
+  chmodSync(file, 0o444);
+  chmodSync(fixtureDir, 0o555);
+  return file;
+}
+
+/** The reason a refused WAL-mode file is given, before SQLite's own words. */
+const WAL_REFUSAL = (file: string) =>
+  `Failed to open SQLite database: ${file} is open read-only because this process cannot write the file or its directory, and a file in WAL journal mode cannot be read without a -shm file beside it; switch it to a rollback journal (PRAGMA journal_mode = DELETE) where it is writable, or make its directory writable: `;
+
+const READ_ONLY_INSERT_MESSAGE = (file: string) =>
+  `SQLite database ${file} is open read-only because this process cannot write the file or its directory: attempt to write a readonly database`;
+
+describe("on a database file this process cannot write", () => {
+  let root: string;
+
+  beforeAll(() => {
+    root = mkdtempSync(join(dir, "unwritable-"));
+  });
+
+  afterAll(() => {
+    // The fixtures took the write bit off their directories, and the removal needs it back.
+    for (const entry of readdirSync(root)) chmodSync(join(root, entry), 0o755);
+  });
+
+  // The mode bits are the fixture, so these cannot run where they mean nothing: root passes every permission check,
+  // and Windows enforces no directory mode.
+  describe.skipIf(MISSING_UNWRITABLE_FILE !== null)("with file mode 0444 in a directory with mode 0555", () => {
+    test("connects read-only, answers health, lists objects and runs a SELECT", async () => {
+      const fixtureDir = join(root, "readonly");
+      const file = writeUnwritableFixture(fixtureDir, "delete");
+      await withSession(file, async (provider, handle) => {
+        const health = await provider.health(handle, callContext());
+        expect(health.slowQueries.find((row) => row.query.startsWith("Integrity"))?.query).toBe("Integrity: OK");
+        // Still the file's own rollback journal: nothing tried to switch it to WAL.
+        expect((await query(provider, handle, "PRAGMA journal_mode")).rows).toEqual([{ journal_mode: "delete" }]);
+        expect(
+          await provider.objects?.tree?.(handle, { action: "list", container: [], kind: "table" }, callContext()),
+        ).toEqual({ objects: [{ path: ["orders"], name: "orders", kind: "table" }] });
+        expect((await query(provider, handle, "SELECT customer, total FROM orders ORDER BY id")).rows).toEqual([
+          { customer: "ada", total: 10.5 },
+          { customer: "bob", total: 20 },
+          { customer: "cy", total: 30.25 },
+        ]);
+      });
+      // A read-only open leaves no sidecar behind, and could not create one anyway.
+      expect(readdirSync(fixtureDir)).toEqual(["shop.db"]);
+    });
+
+    test("the in-process driver opens it read-only too, and lists no WAL or shared-memory file", async () => {
+      const file = writeUnwritableFixture(join(root, "readonly-in-process"), "delete");
+      await withSession(
+        file,
+        async (provider, handle) => {
+          expect((await query(provider, handle, "SELECT COUNT(*) AS n FROM orders")).rows).toEqual([{ n: 3 }]);
+          const answer = await provider.monitoring?.panel?.(handle, { panel: "storage" }, callContext());
+          const storage = (answer as unknown as { storage: { name: string }[] }).storage;
+          expect(storage.map((row) => row.name)).toEqual(["Main Database"]);
+        },
+        { env: { LIBREDB_SQLITE_WORKER: "0" } },
+      );
+    });
+
+    test.each([
+      ["a file's child process", {}],
+      ["the in-process driver", { LIBREDB_SQLITE_WORKER: "0" }],
+    ] as const)("an INSERT fails with SQLite's read-only error, named as such, on %s", async (_label, env) => {
+      const file = writeUnwritableFixture(join(root, `insert-${crypto.randomUUID()}`), "delete");
+      await withSession(
+        file,
+        async (provider, handle) => {
+          const error = await rejection(query(provider, handle, "INSERT INTO orders VALUES (4, 'dee', 1)"));
+          expect(refusalOf(error)).toEqual({ kind: "query", message: READ_ONLY_INSERT_MESSAGE(file) });
+          expect((await query(provider, handle, "SELECT COUNT(*) AS n FROM orders")).rows).toEqual([{ n: 3 }]);
+        },
+        { env },
+      );
+    });
+
+    // SQLite reads a WAL-mode file only with a `-shm` file beside it, and a directory it cannot write gives it nowhere to
+    // make one, so even a read-only handle is refused (measured on node:sqlite, 2026-09-26). The provider cannot change
+    // that, but it says why instead of passing on SQLite's bare refusal.
+    test("a WAL-mode file is refused with the reason and the way out", async () => {
+      const file = writeUnwritableFixture(join(root, "wal"), "wal");
+      const error = await rejection(opened(file));
+      expect(refusalOf(error)).toEqual({
+        kind: "connection",
+        message: `${WAL_REFUSAL(file)}attempt to write a readonly database`,
+      });
+    });
+
+    test("a WAL-mode file with its -wal left and no -shm is refused with the same reason", async () => {
+      const fixtureDir = join(root, "wal-left");
+      const file = writeUnwritableFixture(fixtureDir, "wal", true);
+      expect(readdirSync(fixtureDir).sort()).toEqual(["shop.db", "shop.db-wal"]);
+      const error = await rejection(opened(file));
+      expect(refusalOf(error)).toEqual({
+        kind: "connection",
+        message: `${WAL_REFUSAL(file)}unable to open database file`,
+      });
+    });
+
+    // The control: a refusal that has nothing to do with WAL keeps SQLite's words alone.
+    test("a file this process cannot read is refused without the WAL reason", async () => {
+      const fixtureDir = join(root, "unreadable");
+      const file = writeUnwritableFixture(fixtureDir, "delete");
+      chmodSync(fixtureDir, 0o755);
+      chmodSync(file, 0o000);
+      chmodSync(fixtureDir, 0o555);
+      const error = await rejection(opened(file));
+      expect(refusalOf(error)).toMatchObject({ kind: "connection" });
+      expect(refusalOf(error).message).toMatch(/^Failed to open SQLite database: unable to open database file$/);
+    });
+  });
+
+  // The control: the write check must not turn an ordinary file read-only.
+  test("a writable file still opens read-write in WAL mode", async () => {
+    const fixtureDir = join(root, "writable");
+    mkdirSync(fixtureDir);
+    await withSession(join(fixtureDir, "shop.db"), async (provider, handle) => {
+      expect((await query(provider, handle, "PRAGMA journal_mode")).rows).toEqual([{ journal_mode: "wal" }]);
+      await query(provider, handle, "CREATE TABLE t (id INTEGER PRIMARY KEY)");
+      expect((await query(provider, handle, "INSERT INTO t VALUES (1)")).rowCount).toBe(1);
+    });
+  });
+
+  // The write check only turns "you may not write this" into a read-only open. Any other answer from the filesystem is
+  // a real failure and surfaces as one.
+  test("a write check that fails for another reason is raised, not read as read-only", async () => {
+    const fixtureDir = join(root, "eio");
+    mkdirSync(fixtureDir);
+    const file = join(fixtureDir, "shop.db");
+    writeFileSync(file, "");
+    const access = spyOn(fs, "accessSync").mockImplementation(() => {
+      throw Object.assign(new Error("EIO: i/o error, access"), { code: "EIO" });
+    });
+    try {
+      const error = await rejection(opened(file));
+      expect(refusalOf(error)).toEqual({
+        kind: "connection",
+        message: "Failed to open SQLite database: EIO: i/o error, access",
+      });
+    } finally {
+      access.mockRestore();
+    }
   });
 });
