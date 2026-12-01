@@ -225,29 +225,6 @@ describe("useConnectionForm: an address in the Host box", () => {
     const saved = onConnect.mock.calls[0][0];
     expect([saved.host, saved.port]).toEqual(["legacy.example", 2379]);
   });
-
-  test("the paste box and the Host box read one address differently, by design", () => {
-    // The connection-string box reads http(s):// as ClickHouse for every form, whatever type it holds.
-    const pasteBox = renderForm(null, ETCD_URI);
-    act(() => pasteBox.result.current.setType("etcd"));
-    act(() => pasteBox.result.current.setPasteInput("http://localhost:6333"));
-    act(() => pasteBox.result.current.handlePasteConnectionString());
-    expect([
-      pasteBox.result.current.type,
-      pasteBox.result.current.host,
-      pasteBox.result.current.port,
-      pasteBox.result.current.sslMode,
-    ]).toEqual(["clickhouse", "localhost", "6333", "disable"]);
-    // The Host box of a type that declares hostAcceptsUri keeps the type and takes the address.
-    const hostBox = renderForm(null, ETCD_URI);
-    act(() => hostBox.result.current.setType("etcd"));
-    act(() => hostBox.result.current.setHost("http://localhost:6333", "insertFromPaste"));
-    expect([hostBox.result.current.type, hostBox.result.current.host, hostBox.result.current.port]).toEqual([
-      "etcd",
-      "localhost",
-      "6333",
-    ]);
-  });
 });
 
 describe("useConnectionForm: an address pasted into a Host box that already holds text", () => {

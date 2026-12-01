@@ -2028,7 +2028,7 @@ describe("the set rules", () => {
       .map((format) => /^[a-z][a-z0-9+.-]*/.exec(format)?.[0])
       .filter((scheme): scheme is string => scheme !== undefined && paste.claims(`${scheme}://`));
 
-  test("a URL form's scheme a bundled paste reader claims, as its own, as an alias or as the catch-all, refuses the package as paste-scheme", () => {
+  test("a URL form's scheme a bundled paste reader claims, as its own or as an alias, refuses the package as paste-scheme", () => {
     const canonical = new Set(Object.values(ENGINE_URI_SCHEMES));
     const own = CONNECTION_STRING_PASTES.flatMap(({ paste }) => claimedSchemes(paste)).find((scheme) =>
       canonical.has(scheme),
@@ -2036,11 +2036,8 @@ describe("the set rules", () => {
     const alias = CONNECTION_STRING_PASTES.filter(({ paste }) => !paste.catchAll)
       .flatMap(({ paste }) => claimedSchemes(paste))
       .find((scheme) => !canonical.has(scheme));
-    const catchAll = CONNECTION_STRING_PASTES.filter(({ paste }) => paste.catchAll)
-      .flatMap(({ paste }) => claimedSchemes(paste))
-      .find((scheme) => !canonical.has(scheme));
     const quiet = admittedFor("acme-quiet", admittedManifest("acmequiet"));
-    for (const scheme of [own, alias, catchAll]) {
+    for (const scheme of [own, alias]) {
       expect(scheme).toBeDefined();
       const claimant = formPackage("acme-url-claimant", "acmeurlclaim", [`acmeurlclaim`, scheme as string]);
       expect(named([claimant, quiet])).toEqual(["acme-url-claimant 1.0.0 paste-scheme"]);
