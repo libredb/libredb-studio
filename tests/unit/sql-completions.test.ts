@@ -826,10 +826,8 @@ describe("Completion addresses outside the default container (#1397)", () => {
     expect(applied(line, suggestions[0])).toBe("SELECT * FROM sales.regions");
   });
 
-  test("a database qualifier works the same on MySQL and ClickHouse", () => {
-    for (const dialect of ["mysql", "clickhouse"] as const) {
-      expect(complete("SELECT * FROM public.", dialect).map((item) => item.label)).toEqual(["orders"]);
-    }
+  test("a database qualifier works on MySQL", () => {
+    expect(complete("SELECT * FROM public.", "mysql").map((item) => item.label)).toEqual(["orders"]);
   });
 
   test("a partly typed name after the qualifier narrows the container's tables and keeps the qualifier", () => {

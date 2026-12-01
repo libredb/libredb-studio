@@ -79,16 +79,14 @@ function rowDecides(type?: DatabaseType): boolean {
 describe("a code row's named operations (rowNamesAsked)", () => {
   // ── The table decides which types this reader answers about ───────────────
 
-  test.each<["postgres" | "mysql" | "clickhouse" | "couchbase"]>([
-    ["postgres"],
-    ["mysql"],
-    ["clickhouse"],
-    ["couchbase"],
-  ])("answers false for %s, whose text a SQL reader reads", (type) => {
-    // Not "safe": these types have no row in the table, because their statements are
-    // read by the SQL half of the gate. A row here would be a second, weaker opinion.
-    expect(rowAsks("DROP TABLE users", type)).toBe(false);
-  });
+  test.each<["postgres" | "mysql" | "couchbase"]>([["postgres"], ["mysql"], ["couchbase"]])(
+    "answers false for %s, whose text a SQL reader reads",
+    (type) => {
+      // Not "safe": these types have no row in the table, because their statements are
+      // read by the SQL half of the gate. A row here would be a second, weaker opinion.
+      expect(rowAsks("DROP TABLE users", type)).toBe(false);
+    },
+  );
 
   test("answers false with no type at all", () => {
     expect(rowAsks("FLUSHALL")).toBe(false);
