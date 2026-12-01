@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "7fe63c98347f203f21a9c3763da04014b7f8bb15eb3285d775959c2c8e03f7db";
+export const MANIFEST_SCHEMA_SHA256 = "05c7816915126a24e49062716b7c9cafb0d589b27095965b0e46c9418b63400b";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -367,7 +367,7 @@ export type FunctionName = string;
 
 /** The checks on one field: a blank field is refused with required; a field that is not blank must match format, then hold a length within charRange, then pass check. A rule states at least one of them. */
 export interface FieldRule {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   /** The sentence a blank field is refused with; null where a blank field passes. */
   readonly required: string | null;
   readonly format: FieldFormat;
@@ -414,7 +414,7 @@ export interface RefusedField {
 /** How the connection dialog presents the engine's fields. Each list holds at most one entry per field, each naming a field the engine takes; a field with no entry keeps the dialog's own word. */
 export interface ConnectionDialog {
   /** The order the dialog draws the fields in, the fields left out drawn after them; null where the dialog keeps its own order. */
-  readonly order: readonly FieldName[] | null;
+  readonly order: readonly DialogFieldName[] | null;
   readonly labels: readonly FieldLabel[];
   readonly hints: readonly FieldHint[];
   readonly placeholders: readonly FieldPlaceholder[];
@@ -430,19 +430,19 @@ export interface ConnectionDialog {
 
 /** The label the dialog draws for a field in place of its own. */
 export interface FieldLabel {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
 /** The sentence the dialog draws under a field. */
 export interface FieldHint {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
 /** The example the dialog draws in an empty field in place of its own; the empty string means no example. */
 export interface FieldPlaceholder {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly text: string;
 }
 
@@ -463,7 +463,7 @@ export type SelectFieldName = "saslMechanism" | "authMethod";
 
 /** The choices of one select field, in the order the dialog lists them. */
 export interface FieldOptions {
-  readonly field: SelectFieldName;
+  readonly field: DialogSelectFieldName;
   readonly choices: readonly FieldChoice[];
 }
 
@@ -475,19 +475,19 @@ export interface FieldChoice {
 
 /** A field the dialog draws only while its condition holds. */
 export interface FieldShownWhen {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly when: FieldCondition;
 }
 
 /** One field equals one value, the field's absent value standing for a value the connection leaves absent. */
 export interface FieldCondition {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly equals: string;
 }
 
 /** The value a connection that leaves the field absent is read as, by the dialog, by core and by the provider. */
 export interface FieldAbsentValue {
-  readonly field: FieldName;
+  readonly field: DialogFieldName;
   readonly value: string;
 }
 
@@ -652,11 +652,46 @@ export type FieldName =
 /** The name of a connection field an engine declares for itself: a lower-case letter, then up to 63 letters or digits. It is none of fieldName, seedOnlyFieldName and connectionRecordMember, and no name of Object.prototype, which the validator refuses by name. */
 export type DeclaredFieldName = string;
 
-/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. */
+/** One connection field an engine declares for itself. name: the field's name, also listed in fields. class: how a stored value of the field is kept, a claim Studio grants: secret, sealed at rest and never sent to a browser; public, readable; identity, readable and bound into every sealed value of its record. A class looser than secret is honoured only where Studio's grant of the engine lists the field with that class, and the field is stored as secret otherwise. dialog: how the connection dialog draws and saves the field. */
 export interface DeclaredConnectionField {
   readonly name: DeclaredFieldName;
   readonly class: "secret" | "public" | "identity";
+  readonly dialog: DeclaredFieldDialog;
 }
+
+/** How the connection dialog draws and saves a field an engine declares for itself, always in the open. control: the box drawn. save: what a save writes to the connection property of the field's name: always, the text as typed, even when empty; nonEmpty, the text unless it is empty; typed, the text unless it holds only spaces; trimmed, the trimmed text unless that leaves nothing; a box that writes nothing leaves the property out. icon: the icon drawn beside the label, or null for none. The field's label, which the engine must declare, and its hint, placeholder, choices, rule and condition are the engine's connection.dialog and connection.fieldRules entries naming it. A text box is masked exactly where Studio stores the field as secret, whatever its typing. */
+export interface DeclaredFieldDialog {
+  readonly control: DeclaredSelectControl | DeclaredTextControl | DeclaredTextareaControl;
+  readonly save: "always" | "nonEmpty" | "typed" | "trimmed";
+  readonly icon: "key" | "shield" | "server" | "globe" | "database" | null;
+}
+
+/** A select of the choices the engine declares for the field in connection.dialog.options; offerNone: whether an empty None choice that stores nothing comes first. A select that offers no None starts at the field's absent value where the engine declares one, else at its first choice. */
+export interface DeclaredSelectControl {
+  readonly kind: "select";
+  readonly offerNone: boolean;
+}
+
+/** A one-line text box. typing: what the browser may do with the text: free, nothing switched off; unfilled, no autofill; unchecked, no autofill and no spell check; verbatim, no autofill, spell check, autocorrection or capitalisation. monospace: drawn in a fixed-width font. numeric: a touch keyboard offers digits. compact: the smaller box with no icon. */
+export interface DeclaredTextControl {
+  readonly kind: "text";
+  readonly typing: "free" | "unfilled" | "unchecked" | "verbatim";
+  readonly monospace: boolean;
+  readonly numeric: boolean;
+  readonly compact: boolean;
+}
+
+/** A multi-line box whose text is taken verbatim, for a document such as a map; rows: its height in lines. It is never masked, so a field declared secret is not drawn by one. */
+export interface DeclaredTextareaControl {
+  readonly kind: "textarea";
+  readonly rows: number;
+}
+
+/** A field a connection dialog entry or a field rule names: a field of the contract's closed vocabulary, or a field the engine declares for itself in declaredFields. */
+export type DialogFieldName = FieldName | DeclaredFieldName;
+
+/** A field whose choices a connection dialog entry lists: a select field of the contract's closed vocabulary, or a field the engine declares for itself and draws as a select. */
+export type DialogSelectFieldName = SelectFieldName | DeclaredFieldName;
 
 /** The members of a stored or listed connection that are no connection field: names core reads itself, the server markers core sets on a listed connection in code included, which no engine declares as a field of its own. */
 export type ConnectionRecordMember =

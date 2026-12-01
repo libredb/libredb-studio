@@ -13,7 +13,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { RegisterGrants, RegisterPackageRow } from "@libredb/grant-register";
 import type { ProviderFunctions, ProviderImpl } from "@libredb/provider-sdk/calls";
-import type { Presentation, ProviderManifest, StatementLanguageData } from "@libredb/provider-sdk/manifest";
+import type {
+  DeclaredFieldDialog,
+  Presentation,
+  ProviderManifest,
+  StatementLanguageData,
+} from "@libredb/provider-sdk/manifest";
 import {
   type EngineGrants,
   STUDIO_GRANT_REGISTER,
@@ -528,20 +533,42 @@ export function withSaslMechanismField(
   };
 }
 
-/** One connection field a planted engine declares for itself: its name and the class it asks to be stored as. */
+/**
+ * One connection field a planted engine declares for itself: its name, the class it asks to be stored as, how the
+ * dialog draws and saves it (a free text box saved as typed, with no icon, where left out), and its label (its name
+ * where left out).
+ */
 export interface PlantedDeclaredField {
   readonly name: string;
   readonly class: "secret" | "public" | "identity";
+  readonly dialog?: DeclaredFieldDialog;
+  readonly label?: string;
 }
+
+/** The dialog of a planted declared field that states none: a free text box, saved as typed, with no icon. */
+export const PLANTED_TEXT_DIALOG: DeclaredFieldDialog = Object.freeze({
+  control: Object.freeze({ kind: "text", typing: "free", monospace: false, numeric: false, compact: false }),
+  save: "typed",
+  icon: null,
+});
 
 /**
  * An engine edit that declares `declared` for the engine alone (`connection.declaredFields`), each name appended to
- * its `fields` after the fields it takes, in order.
+ * its `fields` after the fields it takes, in order, and labelled in its dialog after the labels it has.
  */
 export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (engine: EditableEngine) => void {
   return (engine) => {
     engine.connection.fields = [...(engine.connection.fields as string[]), ...declared.map(({ name }) => name)];
-    engine.connection.declaredFields = declared.map((entry) => ({ name: entry.name, class: entry.class }));
+    engine.connection.declaredFields = declared.map((entry) => ({
+      name: entry.name,
+      class: entry.class,
+      dialog: entry.dialog ?? PLANTED_TEXT_DIALOG,
+    }));
+    const dialog = engine.connection.dialog as { labels: readonly unknown[] };
+    engine.connection.dialog = {
+      ...dialog,
+      labels: [...dialog.labels, ...declared.map((entry) => ({ field: entry.name, text: entry.label ?? entry.name }))],
+    };
   };
 }
 

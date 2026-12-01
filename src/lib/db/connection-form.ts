@@ -28,7 +28,7 @@
  * tests/unit/lib/db/connection-form.test.ts holds both: the run-time import graph, and `DB_UI_CONFIG` as this table
  * plus an icon and a colour.
  */
-import type { EngineDeclaration, FieldName, FieldRule } from "@libredb/provider-sdk/manifest";
+import type { DialogFieldName, EngineDeclaration, FieldRule } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
@@ -273,7 +273,7 @@ function dialogField(id: string, field: string): ConnectionField {
 }
 
 /** The entries of `list` as a frozen record keyed by each entry's field in list order, or undefined where it is empty. */
-function perField<Entry extends { readonly field: FieldName }, Value>(
+function perField<Entry extends { readonly field: DialogFieldName }, Value>(
   id: string,
   list: readonly Entry[],
   read: (entry: Entry) => Value,
