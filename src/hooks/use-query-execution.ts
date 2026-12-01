@@ -108,7 +108,7 @@ interface UseQueryExecutionParams {
    * Reads the connection's run controls again where they are still the declared ones (`readRunControls` of
    * `useProviderMetadata`), so the Cancel control of a run sent after a provider package's session opened is the one
    * that session states. Awaited once per run, after `onStatementSent` and before the run's first request; it never
-   * rejects.
+   * rejects. A run cancelled while it waits sends nothing.
    */
   readRunControls?: () => Promise<void>;
   queryEditorRef: RefObject<QueryEditorRef | null>;
@@ -166,6 +166,15 @@ const RUN_NOT_CANCELLABLE = {
   description:
     "A statement inside a transaction cannot be cancelled on the server, so it keeps running there until it ends.",
   variant: "destructive" as const,
+};
+
+/**
+ * Cancel of a run that has sent nothing yet: it was still waiting for the connection's run controls
+ * (`readRunControls`), so no statement reached the server and no cancel is posted there.
+ */
+const RUN_NOT_SENT = {
+  title: "Query Cancelled",
+  description: "The run was cancelled before it was sent, so nothing ran on the server.",
 };
 
 /** Whether one `POST /api/db/cancel` answer says the engine stopped the statement. */
@@ -308,6 +317,8 @@ export function useQueryExecution({
         planQueryId: string | undefined;
         /** Whether the run went to the one route that hands the provider its `queryId`. */
         serverCancellable: boolean;
+        /** Whether the run is past its run controls read and sends its requests; until then a Cancel sends nothing. */
+        sent: boolean;
       }
     >(),
   );
@@ -678,7 +689,7 @@ export function useQueryExecution({
         explainStrategy.backgroundPlan !== false &&
         explainStrategy.buildSql(queryToExecute, "estimate", sqlText.grammar) !== null;
       const planQueryId = sendsPlan ? `${queryId}-plan` : undefined;
-      const run = { controller: abortController, queryId, planQueryId, serverCancellable: false };
+      const run = { controller: abortController, queryId, planQueryId, serverCancellable: false, sent: false };
       runsRef.current.set(targetTabId, run);
       lastRunRef.current.set(targetTabId, queryId);
 
@@ -763,6 +774,13 @@ export function useQueryExecution({
       try {
         // Awaited only where a reader is handed, so a run with none sends its first request in the same turn.
         if (readRunControls !== undefined) await readRunControls();
+        // Cancelled (or superseded) while the read was pending: nothing was sent, so nothing is sent now, a SANDBOX
+        // run's transaction begin included, and there is nothing to roll back. `cancelQuery` said so already.
+        if (abortController.signal.aborted) {
+          commitToTab((t) => ({ ...t, isExecuting: false, isLoadingMore: false }));
+          return false;
+        }
+        run.sent = true;
         if (isPlaygroundRun) {
           const beginRes = await appFetch("/api/db/transaction", {
             method: "POST",
@@ -1443,6 +1461,12 @@ export function useQueryExecution({
       // The abort's own `AbortError` branch says nothing: the toast below waits for the
       // server's answer, because the abort stops nothing but this tab's wait for the response.
       run.controller.abort();
+
+      // The run had sent nothing yet, so the abort stopped all of it and there is nothing on the server to ask.
+      if (!run.sent) {
+        if (!silent) toast(RUN_NOT_SENT);
+        return;
+      }
 
       // Nothing on the server can be asked: say what the abort did, and that the statement
       // goes on. Asked of the declared capability first, so a provider with no cancel at

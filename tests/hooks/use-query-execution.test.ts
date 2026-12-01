@@ -3283,6 +3283,60 @@ describe("useQueryExecution", () => {
       expect(fetchMock.mock.calls.length).toBeGreaterThan(0);
     });
 
+    // A Cancel pressed while the read is pending reaches a run that has sent nothing: no sentence may say a statement
+    // keeps running on the server, no cancel is posted, and once the read answers the run sends nothing, a SANDBOX
+    // run's transaction begin and rollback included.
+    for (const playgroundMode of [false, true]) {
+      test(`a Cancel before the run is sent sends nothing and says so${playgroundMode ? " (SANDBOX)" : ""}`, async () => {
+        const fetchMock = mockGlobalFetch({
+          "/api/db/query": { ok: true, json: mockQueryResult },
+          "/api/db/transaction": { ok: true, json: mockQueryResult },
+          "/api/db/cancel": { ok: true, json: { cancelled: true } },
+        });
+        mockToastDefault.mockClear();
+        mockToastLoading.mockClear();
+        let release!: () => void;
+        let asked!: () => void;
+        const reached = new Promise<void>((resolve) => {
+          asked = resolve;
+        });
+        const readRunControls = mock(() => {
+          asked();
+          return new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        });
+        const { result } = renderHook(() =>
+          useQueryExecution(createDefaultParams({ readRunControls, playgroundMode })),
+        );
+
+        let running!: Promise<boolean>;
+        act(() => {
+          running = result.current.executeQuery("SELECT * FROM users");
+        });
+        await reached;
+        await act(async () => {
+          await result.current.cancelQuery();
+        });
+        let outcome!: boolean;
+        await act(async () => {
+          release();
+          outcome = await running;
+        });
+
+        expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([]);
+        expect(outcome).toBe(false);
+        const sentences = [...mockToastError.mock.calls, ...mockToastDefault.mock.calls].map((call) =>
+          JSON.stringify(call),
+        );
+        expect(sentences.filter((sentence) => sentence.includes("keeps running"))).toEqual([]);
+        expect(mockToastLoading).not.toHaveBeenCalled();
+        expect(mockToastSuccess).toHaveBeenCalledWith("Query Cancelled", {
+          description: "The run was cancelled before it was sent, so nothing ran on the server.",
+        });
+      });
+    }
+
     test("a run that sends nothing reads nothing", async () => {
       mockGlobalFetch({ "/api/db/query": { ok: true, json: mockQueryResult } });
       const readRunControls = mock(() => Promise.resolve());
