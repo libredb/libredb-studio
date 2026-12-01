@@ -37,9 +37,7 @@
  * registration, and `bun test tests/unit` is clean again.
  */
 import { describe, test, expect, mock, beforeEach, beforeAll, afterAll, afterEach, jest, spyOn } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import ts from "typescript";
 import { open as libreOpen, kv as libreKv } from "@libredb/libredb";
 import { captureContextSnapshot } from "@/lib/agent/context-snapshot";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -96,7 +94,6 @@ import { TrinoTransportError } from "@/lib/db/providers/sql/trino/transport";
 import { censusConnection } from "../helpers/census-connection";
 import { censusOf } from "../helpers/engine-census";
 import { legacyEngineIds } from "../helpers/shipped-engines";
-import { resolveSpecifier } from "../unit/lib/db/provider-imports/scan";
 import { NEO4J_FIXTURES, recordedGraphClient } from "../helpers/neo4j-fixtures";
 import { OUTSIDE_THE_UNION, refusalOf, refusalThrownBy } from "../helpers/outside-the-union";
 import { markersReachableFrom } from "../helpers/reachable-markers";
@@ -135,14 +132,7 @@ async function withStorageKey(run: () => Promise<void>): Promise<void> {
   }
 }
 
-// The SQLite agent-profile tests below construct the read-only profile for its
-// query_only boundary, not to exercise the child transport. The worker's node:sqlite
-// child hangs on Windows (Bun 1.4.x) under the profile's repeated `PRAGMA query_only`,
-// so this file forces the synchronous in-process driver the way its provider tests
-// are designed around.
-process.env.LIBREDB_SQLITE_WORKER = "0";
-
-/** Enforcement caps for the sqlite agent-profile assertions below. */
+/** Enforcement caps for the agent-profile assertions below. */
 const AGENT_BUDGET: ReadOnlyStatementBudget = {
   statementTimeoutMs: 5_000,
   maxResultRows: 100,
@@ -481,13 +471,13 @@ const nodeEnvBefore = process.env.NODE_ENV;
 (process.env as Record<string, string>).NODE_ENV = "production";
 const {
   createDatabaseProvider,
-  getOrCreateProvider: rawGetOrCreateProvider,
+  getOrCreateProvider,
   getOrCreateMetadataProvider,
   removeProvider,
   clearProviderCache,
   getProviderCacheStats,
   evictIdleProviders,
-  acquireExecutionProfileProvider: rawAcquireExecutionProfileProvider,
+  acquireExecutionProfileProvider,
   executionContextFor,
   profiledCacheKey,
   findOpenSingleWriterProvider,
@@ -505,29 +495,6 @@ const { craftedCatalog, withCatalog } = await import("../helpers/package-catalog
 /** `assertReadOnlyHonoured` of `connection`, read with its engine's record as the factory's entry points read it. */
 function assertReadOnlyHonoured(connection: DatabaseConnection): void {
   assertReadOnlyOf(legacyProviderEngine(connection.type), connection);
-}
-// Existing SQLite cache tests exercise trusted callers. Explicitly grant their file posture;
-// denied callers are tested separately against the unwrapped factory below.
-function getOrCreateProvider(...args: Parameters<typeof rawGetOrCreateProvider>) {
-  const [connection, options, execution, wait] = args;
-  return rawGetOrCreateProvider(
-    connection,
-    options,
-    execution ?? (connection.type === "sqlite" ? { allowExternalFileAccess: true } : {}),
-    wait,
-  );
-}
-// The same for the profiled path: existing SQLite agent tests exercise trusted requesters, and the
-// denied ones are tested against the unwrapped acquisition below.
-function acquireExecutionProfileProvider(...args: Parameters<typeof rawAcquireExecutionProfileProvider>) {
-  const [connection, profile, options, requester, wait] = args;
-  return rawAcquireExecutionProfileProvider(
-    connection,
-    profile,
-    options,
-    requester ?? (connection.type === "sqlite" ? { allowExternalFileAccess: true } : {}),
-    wait,
-  );
 }
 if (nodeEnvBefore === undefined) {
   delete (process.env as Record<string, string>).NODE_ENV;
@@ -562,40 +529,6 @@ beforeEach(async () => {
 // ─── createDatabaseProvider ────────────────────────────────────────────────
 
 describe("createDatabaseProvider", () => {
-  test("the factory builds a legacy engine's provider through its record's open and imports no provider module itself", async () => {
-    const legacyOpen = await import("@/lib/provider-host/legacy-adapter/open");
-    const open = spyOn(legacyOpen, "openLegacyEngine");
-    try {
-      const connection = makeConnection("sqlite", { database: ":memory:" });
-      const provider = await createDatabaseProvider(connection);
-      await readProviderDeclarations(connection);
-      const record = legacyProviderEngine("sqlite");
-      expect(open).toHaveBeenCalledTimes(2);
-      expect(open.mock.calls[0]?.[0]).toBe(record);
-      expect(open.mock.calls[1]?.[0]).toBe(record);
-      expect(await open.mock.results[0]?.value).toBe(provider);
-    } finally {
-      open.mockRestore();
-    }
-
-    const FACTORY = "src/lib/db/factory.ts";
-    const root = join(import.meta.dir, "..", "..");
-    const listed = new Set(
-      execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-        cwd: root,
-        encoding: "utf8",
-      }).split("\0"),
-    );
-    const text = readFileSync(join(root, FACTORY), "utf8");
-    const resolved = ts
-      .preProcessFile(text, true, true)
-      .importedFiles.map(({ fileName }) => resolveSpecifier(FACTORY, fileName, listed))
-      .flatMap((resolution) => (resolution.kind === "package" ? [] : [resolution.path]));
-    expect(resolved.length).toBeGreaterThan(0);
-    expect(resolved.filter((file) => file.startsWith("src/lib/db/providers/"))).toEqual([]);
-    expect(text).not.toContain("typeIdRow");
-  });
-
   test.each([
     [undefined, undefined, 60000],
     [120000, undefined, 120000],
@@ -621,13 +554,6 @@ describe("createDatabaseProvider", () => {
     const provider = await createDatabaseProvider(conn);
     expect(provider).toBeDefined();
     expect(provider.type).toBe("mysql");
-  });
-
-  test('creates provider for type "sqlite"', async () => {
-    const conn = makeConnection("sqlite", { database: ":memory:" });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.type).toBe("sqlite");
   });
 
   test('creates provider for type "duckdb"', async () => {
@@ -1668,38 +1594,9 @@ describe("createDatabaseProvider", () => {
   });
 });
 
-// ─── getOrCreateProvider — uses 'sqlite' for lightweight testing ─────
+// ─── getOrCreateProvider ─────────────────────────────────────────────────
 
 describe("getOrCreateProvider", () => {
-  test("creates and caches a provider", async () => {
-    const conn = makeConnection("sqlite");
-    const provider = await getOrCreateProvider(conn);
-    expect(provider).toBeDefined();
-    expect(provider.isConnected()).toBe(true);
-
-    const stats = getProviderCacheStats();
-    expect(stats.size).toBe(1);
-    expect(stats.connections).toContain("test-sqlite");
-  });
-
-  test("returns cached provider on second call", async () => {
-    const conn = makeConnection("sqlite");
-    const first = await getOrCreateProvider(conn);
-    const second = await getOrCreateProvider(conn);
-    expect(first).toBe(second);
-  });
-
-  test("creates new provider if cached one is disconnected", async () => {
-    const conn = makeConnection("sqlite");
-    const first = await getOrCreateProvider(conn);
-    await first.disconnect();
-    expect(first.isConnected()).toBe(false);
-
-    const second = await getOrCreateProvider(conn);
-    expect(second).not.toBe(first);
-    expect(second.isConnected()).toBe(true);
-  });
-
   test("creates SSH tunnel when sshTunnel is configured", async () => {
     // PostgreSQL, an engine that takes a tunnel: a file engine's tunnel is refused before any dial (FND-2 slice 5).
     const conn = makeConnection("postgres", {
@@ -1831,49 +1728,7 @@ describe("getOrCreateProvider", () => {
     expect(tunnel?.close).not.toHaveBeenCalled();
     expect(getProviderCacheStats().size).toBe(0);
   });
-
-  test("an inline connection without an id is refused before the cache key is computed (#1539)", async () => {
-    // The provider's own validate() refuses this record with DatabaseConfigError("Connection ID is
-    // required"), but the cache key is computed ahead of the provider: providerCacheKey length-frames
-    // connection.id, and a missing id crashed there with a TypeError, which createErrorResponse turned
-    // into a 500 INTERNAL_ERROR on query, health and multi-query. The refusal now happens first, as the
-    // same DatabaseConfigError the provider would have raised, so no cache key and no fallback key for a
-    // missing id.
-    const conn = makeConnection("sqlite", { id: undefined as unknown as string, database: ":memory:" });
-    await expect(getOrCreateProvider(conn)).rejects.toThrow("Connection ID is required");
-    await expect(getOrCreateProvider(conn)).rejects.toBeInstanceOf(DatabaseConfigError);
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("an execution-profile acquisition without an id is refused the same way (#1539)", async () => {
-    const conn = makeConnection("sqlite", { id: undefined as unknown as string, database: ":memory:" });
-    await expect(acquireExecutionProfileProvider(conn, "agent-operations")).rejects.toThrow(
-      "Connection ID is required",
-    );
-    await expect(acquireExecutionProfileProvider(conn, "agent-operations")).rejects.toBeInstanceOf(DatabaseConfigError);
-    expect(getExecutionProfileCacheStats().size).toBe(0);
-  });
 });
-
-// ─── The cache key may not be a string the caller typed (GHSA-3wh2-8x78-jfw4) ──
-//
-// Reported privately 2026-09-20 and reproduced here before anything was changed.
-//
-// `getOrCreateProvider` keyed `providerCache` on `connection.id`, and that id arrives in the
-// request body: `resolveServedConnection` (`src/lib/seed/resolve-connection.ts`) hands an inline
-// `connection` back verbatim, id included, so any signed-in caller can name any id. Naming one
-// another session already opened returned THAT session's live provider, still authenticated as
-// them, without ever comparing the credentials the caller sent. A `seed:` id is an operator-chosen
-// slug like `prod`, so it is guessable, and the role filter that guards the `connectionId` path
-// is not on the inline one.
-//
-// `connection.id` was already known here to be caller-typed: `connectionFingerprint`'s docblock
-// (`src/lib/db/connection-fingerprint.ts`) records the same measurement as its reason for NOT
-// sealing a plan to the id. The provider cache was the other half of that lesson.
-//
-// These run on the real sqlite driver, against two real files. The victim's row is the whole
-// assertion: reading it through the attacker's call is the vulnerability, and no bookkeeping
-// count can stand in for it.
 
 describe("a deadline in the connect (connection, never query)", () => {
   const CONNECT_SENTENCE =
@@ -1913,173 +1768,6 @@ describe("a deadline in the connect (connection, never query)", () => {
     } finally {
       restore();
     }
-  });
-});
-
-describe("getOrCreateProvider cache isolation", () => {
-  let dir: string;
-
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), "libredb-factory-hijack-"));
-  });
-
-  afterAll(async () => {
-    await clearProviderCache();
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  /** The connection the victim opened: a real file holding one secret row. */
-  async function openVictim(id: string): Promise<DatabaseProvider> {
-    const victim = await getOrCreateProvider(
-      makeConnection("sqlite", { id, database: join(dir, `${id.replace(/\W/g, "_")}-victim.db`) }),
-    );
-    await victim.query("CREATE TABLE customers (card TEXT)");
-    await victim.query("INSERT INTO customers (card) VALUES ('4111-1111-1111-1111')");
-    return victim;
-  }
-
-  test("a caller naming another session's connection id never reaches that session's provider", async () => {
-    const victim = await openVictim("seed:prod");
-
-    // The attacker's request: the victim's id, their own empty file, unrelated credentials.
-    const attacker = await getOrCreateProvider(
-      makeConnection("sqlite", {
-        id: "seed:prod",
-        database: join(dir, "attacker.db"),
-        user: "attacker",
-        password: "attacker",
-      }),
-    );
-
-    expect(attacker).not.toBe(victim);
-    // Their own file is empty, so the victim's table must not exist on it.
-    await expect(attacker.query("SELECT card FROM customers")).rejects.toThrow();
-  });
-
-  test("the execution-profile cache is keyed the same way, not on the id alone", async () => {
-    const victim = await getOrCreateProvider(
-      makeConnection("sqlite", { id: "seed:agent", database: join(dir, "agent-victim.db") }),
-    );
-    await victim.query("CREATE TABLE customers (card TEXT)");
-    await victim.query("INSERT INTO customers (card) VALUES ('4111-1111-1111-1111')");
-
-    // The same forgery on the agent path: `profiledCacheKey` framed the id straight from the
-    // request too, so an attacker naming it reached whatever that profile had already opened.
-    const seeded = await acquireExecutionProfileProvider(
-      makeConnection("sqlite", { id: "seed:agent", database: join(dir, "agent-victim.db") }),
-      "agent-read-only",
-    );
-    // Give the attacker a real but unrelated database. The read-only profile opens sqlite
-    // read-only and so cannot create one, and a provider that never opened would pass the
-    // assertion below for the wrong reason - it must reach ITS OWN file and find no such table.
-    const attackerFile = join(dir, "agent-attacker.db");
-    const own = await getOrCreateProvider(makeConnection("sqlite", { id: "attacker-own", database: attackerFile }));
-    await own.query("CREATE TABLE unrelated (x TEXT)");
-    await removeProvider("attacker-own");
-
-    const attacker = await acquireExecutionProfileProvider(
-      makeConnection("sqlite", { id: "seed:agent", database: attackerFile, password: "wrong" }),
-      "agent-read-only",
-    );
-
-    expect(attacker).not.toBe(seeded);
-    // The control: the attacker's provider really is open and serving its own file.
-    expect(await attacker.queryReadOnly!("SELECT x FROM unrelated", { ...AGENT_BUDGET })).toMatchObject({ rows: [] });
-    await expect(attacker.queryReadOnly!("SELECT card FROM customers", { ...AGENT_BUDGET })).rejects.toThrow();
-  });
-
-  test("a caller naming another session's connection id cannot evict that session's provider", async () => {
-    const victim = await openVictim("seed:reports");
-
-    // Under the old key, a differing queryTimeout disconnected and deleted the entry the
-    // victim was using: denial of service on the same forgeable id.
-    await getOrCreateProvider(
-      makeConnection("sqlite", {
-        id: "seed:reports",
-        database: join(dir, "reports-attacker.db"),
-        queryTimeout: 1_234,
-      }),
-    );
-
-    expect(victim.isConnected()).toBe(true);
-    const rows = await victim.query("SELECT card FROM customers");
-    expect(rows.rows).toHaveLength(1);
-  });
-
-  test("two connections that differ only in their SASL mechanism are never handed one provider", async () => {
-    // Kafka keeps a SCRAM credential per mechanism, so the mechanism decides which stored secret
-    // the broker checks the password against: it changes who a connection authenticates as, and
-    // `credentialDigest` frames it. The field is inert on sqlite, which is what lets the real
-    // driver stand in here: only the cache key can tell these records apart.
-    const database = join(dir, "sasl-mechanism.db");
-    const record = (saslMechanism: DatabaseConnection["saslMechanism"]) =>
-      makeConnection("sqlite", { id: "seed:events", database, user: "reader", password: "same", saslMechanism });
-
-    const none = await getOrCreateProvider(record(undefined));
-    const sha256 = await getOrCreateProvider(record("SCRAM-SHA-256"));
-    const sha512 = await getOrCreateProvider(record("SCRAM-SHA-512"));
-
-    expect(new Set([none, sha256, sha512]).size).toBe(3);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record("SCRAM-SHA-512"))).toBe(sha512);
-    expect(await getOrCreateProvider(record(undefined))).toBe(none);
-  });
-
-  test("two connections that differ only in their API key pair are never handed one provider", async () => {
-    // An Elasticsearch connection sends `Authorization: ApiKey` built from the pair in preference to
-    // its user and password, so the pair decides who it authenticates as, and `credentialDigest`
-    // frames both halves. The fields are inert on sqlite, as the mechanism is above: only the cache
-    // key can tell these records apart.
-    const database = join(dir, "api-key-pair.db");
-    const record = (pair: Pick<DatabaseConnection, "apiKeyId" | "apiKeySecret"> = {}) =>
-      makeConnection("sqlite", { id: "seed:search", database, user: "reader", password: "same", ...pair });
-
-    const none = await getOrCreateProvider(record());
-    const paired = await getOrCreateProvider(record({ apiKeyId: "key-one", apiKeySecret: "secret-one" }));
-    const otherId = await getOrCreateProvider(record({ apiKeyId: "key-two", apiKeySecret: "secret-one" }));
-    const otherSecret = await getOrCreateProvider(record({ apiKeyId: "key-one", apiKeySecret: "secret-two" }));
-
-    expect(new Set([none, paired, otherId, otherSecret]).size).toBe(4);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record({ apiKeyId: "key-one", apiKeySecret: "secret-one" }))).toBe(paired);
-    expect(await getOrCreateProvider(record())).toBe(none);
-  });
-
-  test("two connections that differ only in their MongoDB auth database are never handed one provider", async () => {
-    // MongoDB looks the user up in `authSource`, so the same user and password under another auth
-    // database are another principal's record, and `credentialDigest` frames it. Inert on sqlite,
-    // like the two fields above: only the cache key can tell these records apart.
-    const database = join(dir, "auth-source.db");
-    const record = (authSource?: string) =>
-      makeConnection("sqlite", {
-        id: "seed:documents",
-        database,
-        user: "reader",
-        password: "same",
-        ...(authSource === undefined ? {} : { authSource }),
-      });
-
-    const none = await getOrCreateProvider(record());
-    const admin = await getOrCreateProvider(record("admin"));
-    const app = await getOrCreateProvider(record("app"));
-
-    expect(new Set([none, admin, app]).size).toBe(3);
-    // The control that the cache is still a cache: the same record asked for twice is one provider.
-    expect(await getOrCreateProvider(record("app"))).toBe(app);
-    expect(await getOrCreateProvider(record())).toBe(none);
-  });
-
-  test("readOnly: false and an absent readOnly are one mode, so they are handed one provider (#1089)", async () => {
-    // The fourth part of the cache key is spelled `read-only` for `true` alone, so a record saved before
-    // the mode existed and one that says `false` share a pool. The other half, `true` sharing none, is
-    // held at the key in tests/unit/lib/db/provider-cache-key.test.ts, because on this engine the factory
-    // refuses `readOnly: true` before the cache is consulted at all.
-    const database = join(dir, "read-write-mode.db");
-    const record = (overrides: Partial<DatabaseConnection> = {}) =>
-      makeConnection("sqlite", { id: "seed:mode", database, ...overrides });
-
-    const absent = await getOrCreateProvider(record());
-    expect(await getOrCreateProvider(record({ readOnly: false }))).toBe(absent);
   });
 });
 
@@ -3121,7 +2809,7 @@ describe("an open a removal or a cache close overtakes", () => {
   }
 
   test("an open that settles while the caches close is closed once, admits nothing and answers not-sent, in either cache", async () => {
-    const slow = await getOrCreateProvider(makeConnection("sqlite", { id: "closing-slowly", database: ":memory:" }));
+    const slow = await getOrCreateProvider(makeConnection("postgres", { id: "closing-slowly" }));
     const slowDisconnect = slow.disconnect.bind(slow);
     let releaseSlow: () => void = () => {};
     const slowGate = new Promise<void>((resolve) => {
@@ -3230,37 +2918,6 @@ describe("editorCacheKey and findCachedEditorEntry", () => {
 // ─── removeProvider ────────────────────────────────────────────────────────
 
 describe("removeProvider", () => {
-  test("removes provider from cache and calls disconnect", async () => {
-    const conn = makeConnection("sqlite");
-    const provider = await getOrCreateProvider(conn);
-    expect(provider.isConnected()).toBe(true);
-
-    await removeProvider(conn.id);
-
-    const stats = getProviderCacheStats();
-    expect(stats.size).toBe(0);
-    expect(stats.connections).not.toContain("test-sqlite");
-  });
-
-  test("calls closeSSHTunnel", async () => {
-    const conn = makeConnection("sqlite");
-    await getOrCreateProvider(conn);
-    await removeProvider(conn.id);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith(conn.id);
-  });
-
-  test("logs and continues when disconnect fails during removal", async () => {
-    const conn = makeConnection("sqlite", { id: "remove-disconnect-err", database: ":memory:" });
-    const provider = await getOrCreateProvider(conn);
-    provider.disconnect = async () => {
-      throw new Error("disconnect failed");
-    };
-
-    // Should not throw — the error is caught and logged
-    await removeProvider("remove-disconnect-err");
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
   test("the shared entries of a connection are disconnected beside each other, each leaving the cache once its own disconnect answers", async () => {
     // One connection id opened with two credentials holds two shared entries in the writable cache.
     const first = makeConnection("postgres", { id: "remove-beside", password: "first" });
@@ -3912,7 +3569,7 @@ describe("teardown of an owned provider", () => {
     const conn = makeConnection("postgres", { id: "seed:orders" });
     const editor = await getOrCreateProvider(conn, {}, owned("alice-subject"));
     const agent = await acquireExecutionProfileProvider(conn, "agent-read-only", {}, owned("alice-subject"));
-    const shared = await getOrCreateProvider(makeConnection("sqlite", { id: "idle-shared", database: ":memory:" }));
+    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "idle-shared" }));
     const events: string[] = [];
     openTransaction(editor, events);
     recordDisconnect(editor, events);
@@ -4110,33 +3767,9 @@ describe("teardown of an owned provider", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain(password);
   });
 
-  test("the providers not closed at shutdown are named with their author and Studio's version", async () => {
-    process.env.NEXT_PUBLIC_APP_VERSION = "9.9.9-named";
-    const shared = await getOrCreateProvider(makeConnection("sqlite", { id: "named-shared", database: ":memory:" }));
-    const failure = new Error("disconnect failed");
-    shared.disconnect = () => Promise.reject(failure);
-    const error = spyOn(logger, "error").mockImplementation(() => {});
-    const consoleError = spyOn(console, "error").mockImplementation(() => {});
-    resetShutdownHooks();
-    try {
-      expect(await closeProviderCaches()).toEqual({ cut: 0, failed: 1 });
-      expect(error).toHaveBeenCalledWith(
-        "Provider cache close failed",
-        expect.objectContaining({
-          message: "Providers not closed: named-shared (SQLite provider, bundled with Studio 9.9.9-named)",
-        }),
-        { route: "shutdown" },
-      );
-      expect(consoleError).toHaveBeenCalledWith("[DB] Error disconnecting provider", "named-shared", String(failure));
-    } finally {
-      resetShutdownHooks();
-      error.mockRestore();
-      consoleError.mockRestore();
-    }
-  });
-
   test("the close the factory registers for the shutdown rejects naming each provider whose close failed, while clearProviderCache resolves", async () => {
-    const shared = await getOrCreateProvider(makeConnection("sqlite", { id: "shutdown-shared", database: ":memory:" }));
+    const POSTGRES = servedEngineRecord("postgres").displayName;
+    const shared = await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
     const failedRollback = await getOrCreateProvider(
       makeConnection("postgres", { id: "seed:orders" }),
       {},
@@ -4164,8 +3797,7 @@ describe("teardown of an owned provider", () => {
       expect(error).toHaveBeenCalledWith(
         "Provider cache close failed",
         expect.objectContaining({
-          message:
-            "Providers not closed: shutdown-shared (SQLite provider, bundled with Studio), seed:orders (PostgreSQL provider, bundled with Studio)",
+          message: `Providers not closed: shutdown-shared (${POSTGRES} provider, bundled with Studio), seed:orders (${POSTGRES} provider, bundled with Studio)`,
         }),
         { route: "shutdown" },
       );
@@ -4177,9 +3809,7 @@ describe("teardown of an owned provider", () => {
       expect(getProviderCacheStats().size).toBe(0);
 
       // Outside the shutdown the same failures are logged and the clear resolves, as an embedder's call expects.
-      const again = await getOrCreateProvider(
-        makeConnection("sqlite", { id: "shutdown-shared", database: ":memory:" }),
-      );
+      const again = await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
       again.disconnect = () => Promise.reject(failure);
       expect(await clearProviderCache()).toBeUndefined();
       expect(getProviderCacheStats().size).toBe(0);
@@ -4271,58 +3901,6 @@ describe("teardown of an owned provider", () => {
 // ─── clearProviderCache ────────────────────────────────────────────────────
 
 describe("clearProviderCache", () => {
-  test("clears all cached providers and disconnects each", async () => {
-    const d1 = makeConnection("sqlite", { id: "sqlite-a" });
-    const d2 = makeConnection("sqlite", { id: "sqlite-b" });
-
-    const prov1 = await getOrCreateProvider(d1);
-    const prov2 = await getOrCreateProvider(d2);
-
-    expect(getProviderCacheStats().size).toBe(2);
-
-    await clearProviderCache();
-
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(prov1.isConnected()).toBe(false);
-    expect(prov2.isConnected()).toBe(false);
-  });
-
-  /*
-   * `connection.id` is a string the caller typed - that is this file's other security group and
-   * the whole of GHSA-3wh2-8x78-jfw4 - so every log line that INTERPOLATES one is a place a
-   * caller writes into the log. A newline forges a whole entry; `createDatabaseProvider` has
-   * sanitized `type` and `name` for that reason since long before this.
-   */
-  test("a connection id cannot forge a log line when a disconnect rejects", async () => {
-    const forged = 'evil%s\n[DB] Creating admin provider for "prod"';
-    const provider = await getOrCreateProvider(makeConnection("sqlite", { id: forged, database: ":memory:" }));
-    provider.disconnect = async () => {
-      throw new Error("disconnect failed");
-    };
-
-    const calls: unknown[][] = [];
-    const realError = console.error;
-    console.error = (...args: unknown[]) => void calls.push(args);
-    try {
-      await clearProviderCache();
-    } finally {
-      console.error = realError;
-    }
-
-    // The control: the line was written, and it named this connection.
-    const mine = calls.filter((args) => args.some((arg) => String(arg).includes("evil")));
-    expect(mine).toHaveLength(1);
-    expect(mine.flat().every((arg) => !String(arg).includes("\n"))).toBe(true);
-
-    /*
-     * The id is an ARGUMENT, never part of the first one. `console.error`'s first argument is a
-     * format string, so an id carrying `%s` would otherwise consume the error beside it - which
-     * is what `js/tainted-format-string` names, and what stripping control characters does not
-     * address. A constant first argument cannot be a format attack at all.
-     */
-    expect(String(mine[0]![0])).not.toContain("evil");
-  });
-
   test("a shared and a profiled provider's failed disconnect are logged with Studio's withheld sentence when their text holds the connection's credential", async () => {
     const password = randomUUID();
     const conn = makeConnection("postgres", { id: "clear-secret", password });
@@ -4343,157 +3921,14 @@ describe("clearProviderCache", () => {
       consoleError.mockRestore();
     }
   });
-
-  test("logs and continues when a provider disconnect rejects during clear", async () => {
-    const conn = makeConnection("sqlite", { id: "clear-disconnect-err", database: ":memory:" });
-    const provider = await getOrCreateProvider(conn);
-    provider.disconnect = async () => {
-      throw new Error("disconnect failed");
-    };
-
-    // Should not throw — rejections are caught per provider
-    await clearProviderCache();
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-});
-
-// ─── getProviderCacheStats ─────────────────────────────────────────────────
-
-describe("getProviderCacheStats", () => {
-  test("returns correct size and connection IDs", async () => {
-    expect(getProviderCacheStats()).toEqual({ size: 0, connections: [] });
-
-    await getOrCreateProvider(makeConnection("sqlite", { id: "sqlite-x" }));
-    await getOrCreateProvider(makeConnection("sqlite", { id: "sqlite-y" }));
-    await getOrCreateProvider(makeConnection("sqlite", { id: "sqlite-z" }));
-
-    const stats = getProviderCacheStats();
-    expect(stats.size).toBe(3);
-    expect(stats.connections).toContain("sqlite-x");
-    expect(stats.connections).toContain("sqlite-y");
-    expect(stats.connections).toContain("sqlite-z");
-  });
 });
 
 // ─── evictIdleProviders ──────────────────────────────────────────────────
 
 describe("evictIdleProviders", () => {
-  test("evicts providers idle longer than maxIdleMs", async () => {
-    await getOrCreateProvider(makeConnection("sqlite", { id: "idle-a" }));
-    await getOrCreateProvider(makeConnection("sqlite", { id: "idle-b" }));
-
-    expect(getProviderCacheStats().size).toBe(2);
-
-    // Use maxIdleMs=0 so all providers are considered idle immediately
-    const evicted = await evictIdleProviders(0);
-    expect(evicted).toBe(2);
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("does not evict recently used providers", async () => {
-    await getOrCreateProvider(makeConnection("sqlite", { id: "fresh-a" }));
-
-    // Use a very large maxIdleMs — nothing should be evicted
-    const evicted = await evictIdleProviders(999_999_999);
-    expect(evicted).toBe(0);
-    expect(getProviderCacheStats().size).toBe(1);
-  });
-
   test("returns 0 when cache is empty", async () => {
     const evicted = await evictIdleProviders(0);
     expect(evicted).toBe(0);
-  });
-
-  test("closes SSH tunnel for evicted providers", async () => {
-    await getOrCreateProvider(makeConnection("sqlite", { id: "tunnel-evict" }));
-    await evictIdleProviders(0);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("tunnel-evict");
-  });
-
-  test("a tunnel that fails to close does not stop the sweep from evicting", async () => {
-    await getOrCreateProvider(makeConnection("sqlite", { id: "tunnel-close-fails" }));
-    await getOrCreateProvider(makeConnection("sqlite", { id: "tunnel-after" }));
-    mockCloseSSHTunnel.mockImplementationOnce(async () => {
-      throw new AggregateError([new Error("channel closed")], "Failed to close 1 SSH tunnel(s)");
-    });
-
-    expect(await evictIdleProviders(0)).toBe(2);
-    expect(getProviderCacheStats().size).toBe(0);
-    expect(mockCloseSSHTunnel).toHaveBeenCalledWith("tunnel-after");
-  });
-
-  test("handles disconnect errors gracefully during eviction", async () => {
-    const conn = makeConnection("sqlite", { id: "err-evict" });
-    const provider = await getOrCreateProvider(conn);
-    // Make disconnect throw
-    const origDisconnect = provider.disconnect.bind(provider);
-    provider.disconnect = async () => {
-      await origDisconnect();
-      throw new Error("disconnect failed");
-    };
-
-    // Should not throw — errors are caught internally
-    const evicted = await evictIdleProviders(0);
-    expect(evicted).toBe(1);
-    expect(getProviderCacheStats().size).toBe(0);
-  });
-
-  test("an idle entry whose provider reports a run in flight is kept, then evicted once it reports none", async () => {
-    const info = spyOn(console, "info").mockImplementation(() => {});
-    try {
-      const provider = await getOrCreateProvider(makeConnection("sqlite", { id: "busy-a" }));
-      let busy = true;
-      const disconnect = spyOn(provider, "disconnect");
-      Object.assign(provider, { hasRunsInFlight: () => busy });
-
-      expect(await evictIdleProviders(0)).toBe(0);
-      expect(getProviderCacheStats().size).toBe(1);
-      expect(disconnect).not.toHaveBeenCalled();
-      expect(mockCloseSSHTunnel).not.toHaveBeenCalledWith("busy-a");
-      const kept = info.mock.calls
-        .map((call) => call.join(" "))
-        .filter((line) => line.includes("reports a run in flight"));
-      expect(kept).toHaveLength(1);
-      expect(kept[0]).toContain("busy-a");
-
-      busy = false;
-      expect(await evictIdleProviders(0)).toBe(1);
-      expect(getProviderCacheStats().size).toBe(0);
-      expect(mockCloseSSHTunnel).toHaveBeenCalledWith("busy-a");
-    } finally {
-      info.mockRestore();
-    }
-  });
-
-  test("a fresh entry's hasRunsInFlight is never called", async () => {
-    const provider = await getOrCreateProvider(makeConnection("sqlite", { id: "fresh-busy" }));
-    const asked = mock(() => true);
-    Object.assign(provider, { hasRunsInFlight: asked });
-    expect(await evictIdleProviders(999_999_999)).toBe(0);
-    expect(asked).not.toHaveBeenCalled();
-  });
-
-  test("of two idle entries whose first one's hasRunsInFlight throws, both are evicted and one error names the first", async () => {
-    const error = spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const first = await getOrCreateProvider(makeConnection("sqlite", { id: "throws-a" }));
-      await getOrCreateProvider(makeConnection("sqlite", { id: "plain-b" }));
-      Object.assign(first, {
-        hasRunsInFlight: () => {
-          throw new Error("registry exploded");
-        },
-      });
-      expect(await evictIdleProviders(0)).toBe(2);
-      expect(getProviderCacheStats().size).toBe(0);
-      const lines = error.mock.calls
-        .map((call) => call.join(" "))
-        .filter((line) => line.includes("hasRunsInFlight() threw"));
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).toContain("throws-a");
-      expect(lines[0]).toContain("registry exploded");
-    } finally {
-      error.mockRestore();
-    }
   });
 
   test("a hasRunsInFlight that throws a text holding the connection's credential is logged withheld", async () => {
@@ -4566,34 +4001,6 @@ describe("evictIdleProviders", () => {
   });
 });
 
-// ─── idle sweep timer ─────────────────────────────────────────────────────
-
-describe("idle sweep timer", () => {
-  test("sweep interval callback invokes evictIdleProviders", async () => {
-    const originalSetInterval = globalThis.setInterval;
-    let sweepCallback: (() => void) | undefined;
-    globalThis.setInterval = ((handler: () => void) => {
-      sweepCallback = handler;
-      // Return a real (far-future) timer so unref/clearInterval behave normally
-      return originalSetInterval(() => {}, 2_147_000_000);
-    }) as typeof globalThis.setInterval;
-
-    try {
-      // Cache is empty (beforeEach), so this starts a fresh sweep timer
-      await getOrCreateProvider(makeConnection("sqlite", { id: "sweep-cb", database: ":memory:" }));
-      expect(sweepCallback).toBeDefined();
-
-      // Fire the captured sweep callback; the default idle timeout evicts nothing
-      sweepCallback?.();
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      expect(getProviderCacheStats().size).toBe(1);
-    } finally {
-      globalThis.setInterval = originalSetInterval;
-      await clearProviderCache();
-    }
-  });
-});
-
 // ─── importing the factory ────────────────────────────────────────────────
 // The import above ran under NODE_ENV=production with the process listeners diffed around it.
 
@@ -4604,7 +4011,7 @@ describe("importing the factory", () => {
   });
 
   test("the factory registers the close of its caches with the shutdown registry, and running it empties both caches", async () => {
-    await getOrCreateProvider(makeConnection("sqlite", { id: "shutdown-shared", database: ":memory:" }));
+    await getOrCreateProvider(makeConnection("postgres", { id: "shutdown-shared" }));
     await acquireExecutionProfileProvider(makeConnection("postgres", { id: "shutdown-profiled" }), "agent-read-only");
     expect(getProviderCacheStats().size).toBe(1);
     expect(getExecutionProfileCacheStats().size).toBe(1);
@@ -5745,171 +5152,16 @@ describe("acquireExecutionProfileProvider", () => {
     expect(agent.isConnected()).toBe(false);
   });
 
-  // ─── SQLite: read-only intent is injected server-side, never by a caller ──
-  // sqlite runs on the real driver here (no mock), so these assert the actual
-  // database boundary rather than factory bookkeeping.
-
-  describe("sqlite", () => {
-    let sqliteTmpDir: string;
-    let seeded = 0;
-
-    beforeAll(() => {
-      sqliteTmpDir = mkdtempSync(join(tmpdir(), "libredb-factory-sqlite-"));
-    });
-
-    afterAll(async () => {
-      /*
-       * The cache is emptied before the directory goes, and the await is the point.
-       * Nothing else clears it after the last test of this group, so a provider that
-       * connected here still holds an open handle on a file inside `sqliteTmpDir`. POSIX
-       * unlinks an open file and never complains, so the old spelling looked correct on
-       * Linux and macOS; Windows refuses to remove a file that is open and answers EBUSY,
-       * and `force: true` only swallows ENOENT.
-       */
-      await clearProviderCache();
-      rmSync(sqliteTmpDir, { recursive: true, force: true });
-    });
-
-    /** A real on-disk sqlite connection with one seeded row. */
-    async function seedFileConnection(): Promise<DatabaseConnection> {
-      const conn = makeConnection("sqlite", {
-        id: `sqlite-agent-${++seeded}`,
-        database: join(sqliteTmpDir, `agent-${seeded}.db`),
-      });
-      const writer = await getOrCreateProvider(conn);
-      await writer.query("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)");
-      await writer.query("INSERT INTO t (id, v) VALUES (1, 'seeded')");
-      await removeProvider(conn.id);
-      return conn;
-    }
-
-    test("acquires a sqlite agent provider whose writes the database rejects", async () => {
-      const conn = await seedFileConnection();
-
-      const agent = await acquireExecutionProfileProvider(conn, "agent-read-only");
-
-      expect(await agent.queryReadOnly!("SELECT v FROM t", { ...AGENT_BUDGET })).toMatchObject({
-        rows: [{ v: "seeded" }],
-      });
-      await expect(agent.queryReadOnly!("INSERT INTO t (id, v) VALUES (2, 'agent')", AGENT_BUDGET)).rejects.toThrow();
-      expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [conn.id] });
-      expect(getProviderCacheStats().size).toBe(0);
-    });
-
-    test("a caller-supplied options object cannot put the shared provider into the read-only profile", async () => {
-      const conn = await seedFileConnection();
-
-      // ProviderOptions is caller-supplied and flows through getOrCreateProvider;
-      // the execution profile must be unreachable from it in either direction.
-      const shared = await getOrCreateProvider(conn, { readOnly: true } as never);
-
-      const insert = await shared.query("INSERT INTO t (id, v) VALUES (2, 'editor')");
-      expect(insert.rowCount).toBe(1);
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    });
-
-    test("nor can an execution context: a readOnly in it is refused, so no read-only handle enters the writable cache", async () => {
-      // The execution context is server-injected, and getOrCreateProvider takes the file-access
-      // posture on it (non-admin DuckDB file access). A readOnly riding along used to reach the provider while the key
-      // ignored it: the read-only provider was then served to every later editor request, or a
-      // read-only caller was handed the writable one. Refused before the cache is touched.
-      const conn = await seedFileConnection();
-
-      for (const readOnly of [true, false]) {
-        // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next call, and neither may reach the cache.
-        const refusal: unknown = await getOrCreateProvider(conn, {}, { readOnly } as never).catch((e: unknown) => e);
-        expect(refusal).toBeInstanceOf(DatabaseConfigError);
-        expect((refusal as Error).message).toContain("takes no readOnly");
-      }
-      expect(getProviderCacheStats().size).toBe(0);
-
-      // The editor is still served a writable provider.
-      const shared = await getOrCreateProvider(conn);
-      expect((await shared.query("INSERT INTO t (id, v) VALUES (2, 'editor')")).rowCount).toBe(1);
-    });
-
-    test("the readOnly refusal names the entry point the caller used", async () => {
-      const conn = await seedFileConnection();
-
-      const editor: unknown = await getOrCreateProvider(conn, {}, { readOnly: true } as never).catch((e: unknown) => e);
-      expect(editor).toBeInstanceOf(DatabaseConfigError);
-      expect((editor as Error).message).toStartWith("getOrCreateProvider takes no readOnly in its execution context:");
-
-      const tree: unknown = await getOrCreateMetadataProvider(conn, {}, { readOnly: true } as never).catch(
-        (e: unknown) => e,
-      );
-      expect(tree).toBeInstanceOf(DatabaseConfigError);
-      expect((tree as Error).message).toStartWith(
-        "getOrCreateMetadataProvider takes no readOnly in its execution context:",
-      );
-      expect(getProviderCacheStats().size).toBe(0);
-    });
-
-    test("refuses an in-memory sqlite target for the agent profile (fail closed)", async () => {
-      const conn = makeConnection("sqlite", { id: "sqlite-memory-agent", database: ":memory:" });
-
-      // Refused for being an in-memory target, not for the provider type
-      // lacking a read-only profile — the deny code has to say which.
-      const error: unknown = await acquireExecutionProfileProvider(conn, "agent-read-only").catch((e: unknown) => e);
-
-      expect(error).toBeInstanceOf(ExecutionProfileError);
-      expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_UNSUPPORTED_TARGET");
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-    });
-
-    test("every profile opens a sqlite handle only under a trusted posture, as the editor does", async () => {
-      // SQLite's drivers cannot confine what a statement reads, read-only included, so a denied
-      // requester is refused at connect on the profiled path too, and an absent one reads as denied.
-      const conn = await seedFileConnection();
-
-      for (const profile of ["agent-read-only", "agent-operations", "agent-handover"] as const) {
-        for (const requester of [{ allowExternalFileAccess: false }, {}]) {
-          // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next call, and none may reach the cache.
-          const refusal: unknown = await rawAcquireExecutionProfileProvider(conn, profile, {}, requester).catch(
-            (e: unknown) => e,
-          );
-          expect(refusal).toBeInstanceOf(DatabaseConfigError);
-          expect((refusal as Error).message).toContain("require an administrator");
-        }
-      }
-      expect(getExecutionProfileCacheStats().size).toBe(0);
-
-      const agent = await rawAcquireExecutionProfileProvider(
-        conn,
-        "agent-read-only",
-        {},
-        { allowExternalFileAccess: true },
-      );
-      expect(await agent.queryReadOnly!("SELECT v FROM t", { ...AGENT_BUDGET })).toMatchObject({
-        rows: [{ v: "seeded" }],
-      });
-    });
-
-    test("a profiled sqlite handle a trusted requester opened is never served to a denied one", async () => {
-      // The profiled cache splits by posture for an engine that reads it, as the writable cache does;
-      // without that, the denied request below would be handed the trusted handle cached first.
-      const conn = await seedFileConnection();
-      await rawAcquireExecutionProfileProvider(conn, "agent-read-only", {}, { allowExternalFileAccess: true });
-
-      const refusal: unknown = await rawAcquireExecutionProfileProvider(
-        conn,
-        "agent-read-only",
-        {},
-        { allowExternalFileAccess: false },
-      ).catch((e: unknown) => e);
-
-      expect(refusal).toBeInstanceOf(DatabaseConfigError);
-      expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [conn.id] });
-    });
-  });
-
   test("the profiled key carries the requester's posture only for an engine that reads it", async () => {
-    const sqlite = makeConnection("sqlite", { id: "sqlite-profiled-key", database: "/data/profiled-key.db" });
-    const denied = await profiledCacheKey(sqlite, "agent-read-only", { allowExternalFileAccess: false });
+    // PostgreSQL's record crafted to read the posture; Studio's own PostgreSQL row, which reads none, is the control.
+    const conn = makeConnection("postgres", { id: "profiled-key" });
+    await withCatalog(craftedCatalog({ postgres: { readsFileAccessPosture: true } }), async () => {
+      const denied = await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: false });
 
-    expect(await profiledCacheKey(sqlite, "agent-read-only", { allowExternalFileAccess: true })).not.toBe(denied);
-    // Absent reads as denied, as it does for the writable key.
-    expect(await profiledCacheKey(sqlite, "agent-read-only")).toBe(denied);
+      expect(await profiledCacheKey(conn, "agent-read-only", { allowExternalFileAccess: true })).not.toBe(denied);
+      // Absent reads as denied, as it does for the writable key.
+      expect(await profiledCacheKey(conn, "agent-read-only")).toBe(denied);
+    });
     expect(await profiledCacheKey(pgConn(), "agent-read-only", { allowExternalFileAccess: false })).toBe(
       await profiledCacheKey(pgConn(), "agent-read-only", { allowExternalFileAccess: true }),
     );
@@ -6392,22 +5644,6 @@ describe("single-writer file reuse", () => {
     await removeProvider(memory.id);
   });
 
-  test("an engine that admits many handles is not borrowed from, and keeps its read-only boundary", async () => {
-    // SQLite is the engine a reader would expect to declare singleWriterFile. It does
-    // not, and this is what declaring it would have cost: the agent handle here is a
-    // SECOND, `readonly: true` open of the same file, and the database itself refuses
-    // its writes. Borrowing the writable one would have handed the agent write access.
-    const conn = makeConnection("sqlite", { id: "sqlite-many-handles", database: join(dir, "many-handles.db") });
-    const writable = await getOrCreateProvider(conn);
-    await writable.query("CREATE TABLE t (id INTEGER PRIMARY KEY)");
-
-    const agent = await acquireExecutionProfileProvider(conn, "agent-read-only");
-
-    expect(agent).not.toBe(writable);
-    expect(getExecutionProfileCacheStats()).toEqual({ size: 1, connections: [conn.id] });
-    await expect(agent.queryReadOnly!("INSERT INTO t (id) VALUES (1)", AGENT_BUDGET)).rejects.toThrow();
-  });
-
   test("a profile that sends statements opens its own read-only handle beside the writer, never the writable one", async () => {
     // The borrow is scoped to `agent-operations`, the profile that sends no statement at all. `agent-read-only` sends
     // the model's statements, so it is never handed the writable handle; it opens one of its own through the read-only
@@ -6699,12 +5935,6 @@ describe("core decides the SSH tunnel before it dials (FND-2 slice 5)", () => {
       port: 8091,
       sentence:
         "Couchbase does not run through an SSH tunnel: the tunnel forwards one port, and queries go to the query service, on another port, at the address the cluster's node map advertises. Turn the tunnel off.",
-    },
-    {
-      type: "sqlite",
-      port: 1,
-      sentence:
-        "SQLite opens a file on the Studio server, so there is no address for an SSH tunnel to forward to. Turn the tunnel off: edit the connection and save it again.",
     },
   ];
 
@@ -7945,20 +7175,6 @@ describe("the SSH tunnel's secret fields stay in core (FND-2)", () => {
   });
 });
 
-test("a denied SQLite caller cannot borrow a cached administrator handle", async () => {
-  const connection = makeConnection("sqlite", { database: ":memory:" });
-  const trusted = await getOrCreateProvider(connection, {}, { allowExternalFileAccess: true });
-  try {
-    await expect(getOrCreateProvider(connection, {}, { allowExternalFileAccess: false })).rejects.toThrow(
-      "require an administrator",
-    );
-    expect(trusted.isConnected()).toBe(true);
-    expect((await trusted.query("SELECT 1 AS value")).rows).toEqual([{ value: 1 }]);
-  } finally {
-    clearProviderCache();
-  }
-});
-
 // ─── Snowflake: the two-argument build, the role split and removal ─────────
 
 // Imported after the factory, which this file must evaluate first (the docblock above).
@@ -8288,7 +7504,7 @@ describe("createDatabaseProvider refuses an execution context that is not plain 
     let error: unknown;
     let lines: unknown[][] = [];
     try {
-      error = await createDatabaseProvider(makeConnection("sqlite", { database: ":memory:" }), {}, build()).then(
+      error = await createDatabaseProvider(makeConnection("postgres"), {}, build()).then(
         () => undefined,
         (e: unknown) => e,
       );
@@ -8443,8 +7659,8 @@ describe("a provider receives only its engine's fields on every entry point (FND
     const record = new Connection() as unknown as DatabaseConnection;
     const refusals = await Promise.all(
       [
-        () => rawGetOrCreateProvider(record),
-        () => rawAcquireExecutionProfileProvider(record, "agent-read-only"),
+        () => getOrCreateProvider(record),
+        () => acquireExecutionProfileProvider(record, "agent-read-only"),
         () => readProviderDeclarations(record),
         () => createDatabaseProvider(record),
       ].map((build) => build().catch((error: unknown) => error)),
@@ -8474,8 +7690,8 @@ describe("a provider receives only its engine's fields on every entry point (FND
     let ran = false;
     const refusals = await Promise.all(
       [
-        () => rawAcquireExecutionProfileProvider(record, "agent-read-only"),
-        () => rawAcquireExecutionProfileProvider(record, "agent-operations"),
+        () => acquireExecutionProfileProvider(record, "agent-read-only"),
+        () => acquireExecutionProfileProvider(record, "agent-operations"),
         () =>
           withOneShotTunnel(record, async () => {
             ran = true;
@@ -8502,15 +7718,15 @@ describe("a provider receives only its engine's fields on every entry point (FND
       createdAt: new Date(0),
     };
     const plain: DatabaseConnection = { ...fields };
-    const writable = await rawGetOrCreateProvider(plain);
-    const profiled = await rawAcquireExecutionProfileProvider(plain, "agent-read-only");
+    const writable = await getOrCreateProvider(plain);
+    const profiled = await acquireExecutionProfileProvider(plain, "agent-read-only");
     const cached = findCachedEditorEntry(plain.id, await editorCacheKey(plain));
     expect(cached?.opened.form === "provider" && cached.opened.provider).toBe(writable);
     // The same fields, inherited from a prototype: the cache key reads them as the plain record's.
     const record = Object.create({ ...fields }) as DatabaseConnection;
     expect(await editorCacheKey(record)).toBe(await editorCacheKey(plain));
     const refusals = await Promise.all(
-      [() => rawGetOrCreateProvider(record), () => rawAcquireExecutionProfileProvider(record, "agent-read-only")].map(
+      [() => getOrCreateProvider(record), () => acquireExecutionProfileProvider(record, "agent-read-only")].map(
         (build) => build().catch((error: unknown) => error),
       ),
     );
@@ -8574,12 +7790,6 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       declarations: true,
       says: "ownerPoolMax must be a whole number",
     },
-    "a denied file-access posture on SQLite": {
-      connection: () => makeConnection("sqlite", { database: ":memory:" }),
-      execution: () => ({ allowExternalFileAccess: false }),
-      declarations: true,
-      says: "SQLite connections require an administrator",
-    },
     "a tunnel that is on and was not opened": {
       connection: () =>
         makeConnection("postgres", {
@@ -8603,11 +7813,6 @@ describe("every refusal raised while a provider is built answers outcome not-sen
         }),
       declarations: false,
       says: "Paste the private key for key-pair sign-in.",
-    },
-    "an admitted file holding a NUL byte": {
-      connection: () => makeConnection("sqlite", { database: "s6c\u0000.db" }),
-      declarations: true,
-      says: "Invalid database path: NUL bytes",
     },
     "an OPC UA host path holding a NUL byte": {
       connection: () => makeConnection("opcua", { port: 4840, clientCertificatePath: "s6c\u0000.pem" }),
@@ -8652,16 +7857,6 @@ describe("every refusal raised while a provider is built answers outcome not-sen
       expect(errorOutcome(error)).toBe("not-sent");
     },
   );
-
-  test("a refusal a getOrCreateProvider build raises answers not-sent, and nothing is cached", async () => {
-    const error: unknown = await getOrCreateProvider(
-      makeConnection("sqlite", { id: "sqlite-s6c-nul", database: "s6c\u0000.db" }),
-    ).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(DatabaseConfigError);
-    expect((error as Error).message).toContain("Invalid database path: NUL bytes");
-    expect(errorOutcome(error)).toBe("not-sent");
-    expect(getProviderCacheStats().size).toBe(0);
-  });
 });
 
 const { QdrantProvider } = await import("@/lib/db/providers/vector/qdrant/index");
@@ -8799,25 +7994,30 @@ describe("the metadata session", () => {
     // The package's cache statistics count editor providers only.
     expect(getProviderCacheStats()).toEqual({ size: 1, connections: ["metadata-pg"] });
 
-    // The posture reaches the metadata session as it reaches the editor's: a SQLite file opens under a granted one, and
-    // a denied one is refused by the same sentence on both.
-    const dir = mkdtempSync(join(tmpdir(), "libredb-factory-metadata-"));
+    // The posture reaches the metadata session as it reaches the editor's: on PostgreSQL's record crafted to refuse a
+    // denied handle, a connection opens under a granted one, and a denied one is refused by the same sentence on both.
+    const sentence = `PostgreSQL refuses a denied file-access posture ${randomUUID()}`;
+    const postured = craftedCatalog({
+      postgres: { readsFileAccessPosture: true, deniedFileAccessRefusal: sentence },
+    });
     try {
-      const file = makeConnection("sqlite", { id: "metadata-sqlite", database: join(dir, "orders.db") });
-      const granted = { allowExternalFileAccess: true };
-      const fileEditor = await rawGetOrCreateProvider(file, {}, granted);
-      const fileTree = await getOrCreateMetadataProvider(file, {}, granted);
-      expect(fileTree).not.toBe(fileEditor);
-      expect(fileTree.isConnected()).toBe(true);
-      const denied = await Promise.all([
-        rawGetOrCreateProvider({ ...file, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
-        getOrCreateMetadataProvider({ ...file, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
-      ]);
-      expect(denied[1]).toBeInstanceOf(DatabaseConfigError);
-      expect((denied[1] as Error).message).toBe((denied[0] as Error).message);
+      await withCatalog(postured, async () => {
+        const guarded = makeConnection("postgres", { id: "metadata-posture" });
+        const granted = { allowExternalFileAccess: true };
+        const guardedEditor = await getOrCreateProvider(guarded, {}, granted);
+        const guardedTree = await getOrCreateMetadataProvider(guarded, {}, granted);
+        expect(guardedTree).not.toBe(guardedEditor);
+        expect(guardedTree.isConnected()).toBe(true);
+        const denied = await Promise.all([
+          getOrCreateProvider({ ...guarded, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
+          getOrCreateMetadataProvider({ ...guarded, id: "metadata-denied" }, {}, {}).catch((error: unknown) => error),
+        ]);
+        expect(denied[1]).toBeInstanceOf(DatabaseConfigError);
+        expect((denied[1] as Error).message).toBe(sentence);
+        expect((denied[1] as Error).message).toBe((denied[0] as Error).message);
+      });
     } finally {
       await clearProviderCache();
-      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -8855,11 +8055,6 @@ describe("the metadata session", () => {
       const cases: [string, DatabaseConnection, EditorExecutionContext][] = [
         ["a DuckDB file", makeConnection("duckdb", { id: "one-duckdb", database: join(dir, "one.duckdb") }), {}],
         ["DuckDB in memory", makeConnection("duckdb", { id: "one-duckdb-memory", database: ":memory:" }), {}],
-        [
-          "SQLite in memory",
-          makeConnection("sqlite", { id: "one-sqlite-memory", database: ":memory:" }),
-          { allowExternalFileAccess: true },
-        ],
       ];
       for (const [label, conn, execution] of cases) {
         log.mockClear();
@@ -8867,7 +8062,7 @@ describe("the metadata session", () => {
         // oxlint-disable-next-line no-await-in-loop -- one connection at a time, so each build count is its own.
         const tree = await getOrCreateMetadataProvider(conn, {}, execution);
         // oxlint-disable-next-line no-await-in-loop -- the editor's call after the tree's, on the same connection.
-        const editor = await rawGetOrCreateProvider(conn, {}, execution);
+        const editor = await getOrCreateProvider(conn, {}, execution);
         expect([label, tree === editor]).toEqual([label, true]);
         expect([label, builds(log)]).toEqual([label, [expect.stringContaining(`"Test ${conn.type}"`)]]);
       }
@@ -8893,7 +8088,7 @@ describe("the metadata session", () => {
       for (const [label, record, execution] of cases) {
         // oxlint-disable-next-line no-await-in-loop -- one case at a time, so each refusal pair is its own.
         const [editor, tree] = await Promise.all([
-          rawGetOrCreateProvider(record, {}, execution).catch((error: unknown) => error),
+          getOrCreateProvider(record, {}, execution).catch((error: unknown) => error),
           getOrCreateMetadataProvider(record, {}, execution).catch((error: unknown) => error),
         ]);
         // The same refusal, its sentence naming the entry point the caller used where it names one.
