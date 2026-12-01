@@ -48,7 +48,7 @@ const PLANTED: Record<string, string> = {
     "  const value = process.env[name]?.trim().toLowerCase();",
     "  return value;",
     "}",
-    "// From src/lib/db/providers/sql/sqlite-worker.ts, workerEnvironment.",
+    "// From SQLite's worker module, workerEnvironment.",
     "export function workerEnvironment(): Record<string, string | undefined> {",
     "  const parent = process.env;",
     "  return { ...parent };",

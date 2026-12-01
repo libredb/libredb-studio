@@ -4,18 +4,22 @@
  * explicit error on every tool and on tools/list, while initialize and server/discover, which read no connection, work.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getServerAuditBuffer } from "@/lib/audit";
+import { forgetServerCatalog } from "@/lib/db/server-catalog";
 import { logger } from "@/lib/logger";
 import { MCP_CONNECTIONS_UNREADABLE_TEXT } from "@/lib/mcp/context";
 import { MCP_NOT_VISIBLE_TEXT } from "@/lib/mcp/output";
 import { servingStatementArms } from "@/lib/mcp/tools/statement-arms";
 import { getManagedConnections, resetCache } from "@/lib/seed";
 import { resetSampleSeedStates } from "@/lib/seed/samples";
-import { createSqliteFile, pinMcpTestEnvironment, resetMcpTestState, writeSeedFile } from "../../helpers/mcp-fixtures";
+import { pinMcpTestEnvironment, resetMcpTestState, type SeedEntry, writeSeedFile } from "../../helpers/mcp-fixtures";
 import { connectClient, handlerServe, testAuthInfo } from "../../helpers/mcp-harness";
+import { plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
+import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { registeredMcpToolNames } from "../../helpers/mcp-tool-names";
 import { seedSamples } from "../../helpers/sample-seeding";
 import { createHostCore } from "@/lib/provider-host/core/host-core";
@@ -31,8 +35,20 @@ const admin = handlerServe(testAuthInfo({ username: "alice", role: "admin" }));
 const user = handlerServe(testAuthInfo({ username: "bob", role: "user" }));
 const SAMPLE_PATHS = ["SQLITE_EMBEDDED_SAMPLE_PATH", "LIBREDB_EMBEDDED_SAMPLE_PATH"] as const;
 
-beforeAll(() => {
-  createSqliteFile(join(dir, "shop.db"), ["CREATE TABLE users (id INTEGER PRIMARY KEY)"]);
+/** The planted SQL engine (tests/helpers/mcp-planted-sql-seed.ts) every seed of this file is of. */
+const providers = scratchDirectory("studio-mcp-opt-in-planted-");
+let sql = "";
+
+/** A seed of the planted SQL engine named `id`, with `fields` beside it. */
+const seed = (id: string, fields: Partial<SeedEntry> = {}): SeedEntry => ({
+  id,
+  type: sql,
+  host: "db.example.test",
+  ...fields,
+});
+
+beforeAll(async () => {
+  sql = (await plantMcpSqlSeeds(providers)).sql.id;
 });
 
 afterEach(async () => {
@@ -42,6 +58,8 @@ afterEach(async () => {
 });
 
 afterAll(() => {
+  forgetServerCatalog();
+  removeScratch(providers);
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -80,20 +98,14 @@ const listedIds = async (serve: typeof admin) =>
 
 describe("the opt-in", () => {
   test("lists a seed with mcp: true, and neither one without it nor one with mcp: false", async () => {
-    const database = join(dir, "shop.db");
-    writeSeedFile(dir, [
-      { id: "opted-in", type: "sqlite", database },
-      { id: "silent", type: "sqlite", database, mcp: null },
-      { id: "opted-out", type: "sqlite", database, mcp: false },
-    ]);
+    writeSeedFile(dir, [seed("opted-in"), seed("silent", { mcp: null }), seed("opted-out", { mcp: false })]);
     expect(await listedIds(admin)).toEqual(["seed:opted-in"]);
   });
 
   test.each(["inspect_schema", "run_read_query"])(
     "%s answers a seed that did not opt in exactly as a made-up id",
     async (tool) => {
-      const database = join(dir, "shop.db");
-      writeSeedFile(dir, [{ id: "silent", type: "sqlite", database, mcp: null }]);
+      writeSeedFile(dir, [seed("silent", { mcp: null })]);
       for (const connectionId of ["seed:silent", "seed:made-up"]) {
         const result = await callTool(admin, tool, { connection_id: connectionId, sql: "SELECT 1" });
         expect(result.content).toEqual([{ type: "text", text: MCP_NOT_VISIBLE_TEXT }]);
@@ -102,20 +114,25 @@ describe("the opt-in", () => {
   );
 
   test("keeps the role filter: an admin-only seed is visible to an admin token and not to a user token", async () => {
-    writeSeedFile(dir, [{ id: "admins", type: "sqlite", database: join(dir, "shop.db"), roles: ["admin"] }]);
+    writeSeedFile(dir, [seed("admins", { roles: ["admin"] })]);
     expect(await listedIds(admin)).toEqual(["seed:admins"]);
     expect(await listedIds(user)).toEqual([]);
   });
 
   test("never shows the built-in samples, even when both files exist", async () => {
     const sqliteSample = join(dir, "sample-employees.db");
-    createSqliteFile(sqliteSample, ["CREATE TABLE employees (id INTEGER)"]);
+    const sample = new Database(sqliteSample, { create: true });
+    try {
+      sample.run("CREATE TABLE employees (id INTEGER)");
+    } finally {
+      sample.close();
+    }
     const libredbSample = join(dir, "sample.libredb");
     writeFileSync(libredbSample, "");
     process.env.SQLITE_EMBEDDED_SAMPLE_PATH = sqliteSample;
     process.env.LIBREDB_EMBEDDED_SAMPLE_PATH = libredbSample;
     await seedSamples();
-    writeSeedFile(dir, [{ id: "opted-in", type: "sqlite", database: join(dir, "shop.db") }]);
+    writeSeedFile(dir, [seed("opted-in")]);
     // Control: the seed listing offers both samples to an admin.
     expect((await getManagedConnections(["admin"])).map((c) => c.seedId)).toEqual([
       "opted-in",
@@ -139,9 +156,7 @@ describe("a seed file that cannot be loaded", () => {
         ? "{ this is not json"
         : JSON.stringify({
             version: "1",
-            connections: [
-              { id: "shop", name: "Shop", type: "sqlite", database: join(dir, "shop.db"), roles: ["*"], mcp: "yes" },
-            ],
+            connections: [{ ...seed("shop"), name: "Shop", roles: ["*"], mcp: "yes" }],
           }),
     );
     process.env.SEED_CONFIG_PATH = file;
