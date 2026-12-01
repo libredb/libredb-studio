@@ -7,7 +7,8 @@
  * (`callPackageFunction`, ./package-functions), synchronously, with a frozen copy of the object's path and nothing else:
  * no connection, column or scope is handed, so the request is the package's composition from the path alone. Its answer
  * is held to the request form by the SDK's `checkFunctionAnswer`: a text of 1 to `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes
- * holding no control character but a line feed, or null where the function writes no request for that object.
+ * holding no control character but a line feed, no format character and no line or paragraph separator, or null where
+ * the function writes no request for that object.
  *
  * The browser never calls a package's function: it fetches the text from the server (`POST /api/db/objects/request`),
  * and the VS Code extension's backend calls `writePackageRequest` in its own process. Which engines are written here is

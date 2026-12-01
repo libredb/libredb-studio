@@ -267,6 +267,30 @@ describe("checkFunctionAnswer", () => {
     }
   });
 
+  test("a request answer holding a format character (category Cf) or a line or paragraph separator is refused", () => {
+    for (const slot of [TREE_CLICK, GENERATE_QUERY] as const) {
+      const cases: [string, string][] = [
+        ["soft hyphen", "\u00ad"],
+        ["zero width space", "\u200b"],
+        ["right-to-left override", "\u202e"],
+        ["left-to-right isolate", "\u2066"],
+        ["byte order mark", "\ufeff"],
+        ["line separator", "\u2028"],
+        ["paragraph separator", "\u2029"],
+      ];
+      for (const [name, character] of cases) {
+        expect({ slot, name, verdict: verdict(slot, `walk ${character}coil`) }).toEqual({
+          slot,
+          name,
+          verdict: "format-character",
+        });
+      }
+      // A line feed is a request's own line break, so it is still read; so is a letter outside ASCII.
+      expect(verdict(slot, "walk\ncoil")).toBe("read");
+      expect(verdict(slot, "walk caf\u00e9")).toBe("read");
+    }
+  });
+
   test("a statistics builder's answer is copied into Studio's own map of frozen plain objects, held to the rows it was handed", () => {
     const rows = [{ t: "a" }, { t: "b" }, { t: "c" }];
     const answer = new Map([

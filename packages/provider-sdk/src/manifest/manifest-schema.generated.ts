@@ -3170,7 +3170,7 @@ export const MANIFEST_SCHEMA_TEXT = [
   '      "additionalProperties": false',
   "    },",
   '    "dialectRequestFunctions": {',
-  "      \"description\": \"The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed, or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run.\",",
+  "      \"description\": \"The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run.\",",
   '      "type": "object",',
   '      "properties": {',
   '        "table": {',

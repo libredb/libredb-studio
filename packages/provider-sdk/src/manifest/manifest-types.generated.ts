@@ -4,7 +4,7 @@
 // scripts/generate-manifest-types.ts. tests/unit/provider-sdk/manifest-types.test.ts fails on drift.
 
 /** The SHA-256 of the schema file's bytes: `compileManifestValidator` refuses a schema with any other. */
-export const MANIFEST_SCHEMA_SHA256 = "73adf2011e8e27df861255d27b8f0a723bd3ebe84b562eb6667c019bacf56f0d";
+export const MANIFEST_SCHEMA_SHA256 = "587ff9e7ac0c0045ee61890efb734fc8c01276ab75c8773c525f18550bc8b75c";
 
 /** A provider package's manifest under provider contract 0.1 (docs/providers/CONTRACT.md). The package's name, version, licence, Node range and entry metadata live in its own package.json, and its publisher is computed from verified provenance, so none of them is declared here. */
 export interface ProviderManifest {
@@ -1217,7 +1217,7 @@ export type QueryDialectRow = {
   readonly requestFunctions?: DialectRequestFunctions;
 } | null;
 
-/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed, or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
+/** The functions of the engine's own function table that write a dialect's requests, each called on Studio's server with the object's path alone and answering the request's text, at most 4096 UTF-8 bytes holding no control character but a line feed (U+0000 to U+0009, U+000B to U+001F, U+007F to U+009F), no format character (Unicode category Cf) and no line or paragraph separator (U+2028, U+2029), or null where it writes none for that object. table: the request a tree click writes and runs on the user's behalf. select: the request Generate Query writes into a tab, not run. */
 export interface DialectRequestFunctions {
   readonly table: FunctionName;
   readonly select: FunctionName;

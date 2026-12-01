@@ -77,6 +77,7 @@ describe("writePackageRequest", () => {
       const cases: [string, ProviderFunction, PackageFunctionError["kind"]][] = [
         ["over its bound", () => `${marker}${"x".repeat(4_096)}`, "over-bound"],
         ["holding a tab", () => `walk\t${marker}`, "control-character"],
+        ["holding a line separator", () => `walk\u2028${marker}`, "format-character"],
         ["a promise", () => Promise.resolve(`walk ${marker}`), "thenable"],
         [
           "a throw",

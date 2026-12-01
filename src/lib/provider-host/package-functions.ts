@@ -146,6 +146,7 @@ const FAILURE_WORDS: Readonly<Record<PackageFunctionFailure, string>> = Object.f
   empty: "answered an empty text",
   "over-bound": "answered past its slot's bound",
   "control-character": "answered a text holding a control character other than a line feed",
+  "format-character": "answered a text holding a format character or a line or paragraph separator",
 });
 
 /**

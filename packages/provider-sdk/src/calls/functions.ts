@@ -210,9 +210,16 @@ export type FunctionAnswer<Slot extends AnsweredFunctionSlot> = AnswerForms[(typ
 
 /**
  * Why an answer is refused: a promise, where every slot answers synchronously; a value of another form; an empty text;
- * a text, a list or a map past its bound; or a request holding a control character other than a line feed.
+ * a text, a list or a map past its bound; a request holding a control character other than a line feed; or a request
+ * holding a format character or a line or paragraph separator.
  */
-export type FunctionAnswerRefusal = "thenable" | "wrong-form" | "empty" | "over-bound" | "control-character";
+export type FunctionAnswerRefusal =
+  | "thenable"
+  | "wrong-form"
+  | "empty"
+  | "over-bound"
+  | "control-character"
+  | "format-character";
 
 /** An answer held to its slot's form: the value Studio reads, or why it is refused. */
 export type FunctionAnswerCheck<Slot extends AnsweredFunctionSlot> =
@@ -241,14 +248,24 @@ function textRefusal(answer: unknown, max: number, characters = false): Function
 const REQUEST_CONTROL_CHARACTER = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/;
 
 /**
+ * A format character of Unicode category Cf (a soft hyphen, a zero width character, a byte order mark, a bidirectional
+ * mark, embedding, override or isolate, among others), or the line separator U+2028 or the paragraph separator U+2029.
+ * Each is drawn as nothing or as a break where a reader looks for none, so the text a reader sees could differ from the
+ * text that runs; a request's one line break is the line feed.
+ */
+const REQUEST_FORMAT_CHARACTER = /[\p{Cf}\u2028\u2029]/u;
+
+/**
  * A request answer held to its form: null, a decline, is read; otherwise a text of at least one and at most
- * `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes holding no control character but a line feed.
+ * `DIALECT_REQUEST_MAX_BYTES` UTF-8 bytes holding no control character but a line feed, no format character and no
+ * line or paragraph separator.
  */
 function requestRefusal(answer: unknown): FunctionAnswerRefusal | undefined {
   if (answer === null) return undefined;
   const refusal = textRefusal(answer, DIALECT_REQUEST_MAX_BYTES);
   if (refusal !== undefined) return refusal;
-  return REQUEST_CONTROL_CHARACTER.test(answer as string) ? "control-character" : undefined;
+  if (REQUEST_CONTROL_CHARACTER.test(answer as string)) return "control-character";
+  return REQUEST_FORMAT_CHARACTER.test(answer as string) ? "format-character" : undefined;
 }
 
 /**
