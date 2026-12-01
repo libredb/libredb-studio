@@ -133,7 +133,9 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   sshTunnel: legacyRegisterTable("sshTunnel"),
   agentCredential: legacyAgentCredentialTable(),
   // No legacy engine declares a connection field of its own, so none is granted a class.
-  connectionFieldClasses: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, []])),
+  connectionFieldClasses: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, []])) as Readonly<
+    Record<DatabaseType, unknown>
+  >,
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),
   agentReadings: legacyRegisterTable("agentReadings"),

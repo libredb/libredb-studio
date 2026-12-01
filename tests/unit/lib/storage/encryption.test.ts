@@ -55,7 +55,7 @@ const record = (overrides: Record<string, unknown> = {}): SecretFieldRecord =>
   }) as SecretFieldRecord;
 
 /** The binding every case seals under unless it says otherwise. */
-const HERE = (): EnvelopeBinding => connectionBinding("alice", record()).field("password");
+const HERE = (): EnvelopeBinding => connectionBinding("alice", record(), null).field("password");
 
 /** An envelope sealed by hand from the documented format, with the components of its binding chosen by the caller. */
 function sealByHand(plaintext: string, aad: Record<string, unknown>): string {
@@ -167,10 +167,10 @@ describe("the binding", () => {
   test("a value sealed through the module opens only under the same binding", () => {
     const sealed = sealSecret(randomUUID(), HERE());
     const elsewhere: Record<string, EnvelopeBinding> = {
-      identity: connectionBinding("alice", record({ host: "elsewhere.internal" })).field("password"),
-      field: connectionBinding("alice", record()).field("sshTunnel.password"),
-      owner: connectionBinding("bob", record()).field("password"),
-      record: connectionBinding("alice", record({ id: "c2" })).field("password"),
+      identity: connectionBinding("alice", record({ host: "elsewhere.internal" }), null).field("password"),
+      field: connectionBinding("alice", record(), null).field("sshTunnel.password"),
+      owner: connectionBinding("bob", record(), null).field("password"),
+      record: connectionBinding("alice", record({ id: "c2" }), null).field("password"),
       table: accountBinding("alice").field("totpSecret"),
     };
 
@@ -311,7 +311,7 @@ describe("readStoredSecret", () => {
 
   test("readStoredSecret omits a value that does not open, and never returns it", () => {
     const sealed = sealSecret(randomUUID(), HERE());
-    const elsewhere = connectionBinding("bob", record()).field("password");
+    const elsewhere = connectionBinding("bob", record(), null).field("password");
 
     for (const state of ["v1-accepted", "v1-retired"] as const) {
       expect(readStoredSecret(sealed, elsewhere, state)).toEqual({ kind: "refused", reason: "unopenable" });

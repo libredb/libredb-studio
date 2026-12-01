@@ -29,7 +29,7 @@ function isPlaceable(field: ConnectionField): field is PlaceableField {
  * SDK's validator refuses in an engine's `connection.fields` (`field-seed-only`), so only a record no admission
  * composed reaches this refusal; no legacy engine does.
  */
-function dialogField(id: string, field: FieldName): ConnectionField {
+function dialogField(id: string, field: string): ConnectionField {
   if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) {
     throw new Error(`${id} declares the connection field ${field}, which Studio's connection dialog does not draw.`);
   }

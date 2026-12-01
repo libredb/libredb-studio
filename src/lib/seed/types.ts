@@ -842,7 +842,9 @@ const PACKAGE_SEED_SCHEMAS: Readonly<Record<"resolved" | "literal", WeakMap<Engi
  *   connection fields, its declared seed-only names and `connectionString` where its record accepts one and grants
  *   `opensLocalFile`; every other
  *   key an entry writes is refused by its name (`seedEntrySchema`);
- * - `fields`: `PackageSeedFieldsSchema`, each member checked as `SeedConnectionSchema` checks it;
+ * - `fields`: `PackageSeedFieldsSchema`, each member checked as `SeedConnectionSchema` checks it, with each field the
+ *   engine declares for itself (its grants' `connectionFieldClasses`, which list every one) as optional text, so zod
+ *   keeps it for the copy rather than stripping a name core's schema does not hold;
  * - `entry`: `fields` with the engine's own rules, in this order: its field rules in that mode (`refuseByFieldRules`), its
  *   declared choices of each select field in that mode (`refuseUndeclaredChoices`), its seed check (`refuseUnboundSeedCheck`), the agent credential and read-only refusals over the record's grants
  *   (`servedGrants`), and the read-only credential refusal over the record's declared warnings (clause M-30). No
@@ -856,7 +858,13 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
   const schemas = PACKAGE_SEED_SCHEMAS[literalValues ? "literal" : "resolved"];
   const known = schemas.get(engine);
   if (known !== undefined) return known;
-  const entry = PackageSeedFieldsSchema.superRefine(refuseByFieldRules(engine, literalValues))
+  const fields = PackageSeedFieldsSchema.and(
+    z.object(
+      Object.fromEntries(engine.grants.connectionFieldClasses.map(({ field }) => [field, z.string().optional()])),
+    ),
+  );
+  const entry = fields
+    .superRefine(refuseByFieldRules(engine, literalValues))
     .superRefine(refuseUndeclaredChoices(engine, literalValues))
     .superRefine(refuseUnboundSeedCheck(engine))
     .superRefine(refuseInvalidAgentCredential(servedGrants))
@@ -864,7 +872,7 @@ function packageSeedSchema(engine: EngineRecord, literalValues: boolean): Packag
     .superRefine(refuseReadOnlyCredential(servedReadOnlySeedRefusal));
   const schema: PackageSeedSchema = Object.freeze({
     entry,
-    fields: PackageSeedFieldsSchema,
+    fields,
     members: new Set([...COMMON_SEED_MEMBERS, ...packageSeedFields(engine)]),
   });
   schemas.set(engine, schema);

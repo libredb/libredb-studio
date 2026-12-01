@@ -592,6 +592,10 @@ Eleven fields on a saved connection, and an account's two second-factor fields (
 | `sshTunnel.passphrase` | The passphrase that unlocks the key above |
 | `accounts.totp_secret`, `accounts.totp_pending` | An account's confirmed TOTP secret, and an enrolment not yet confirmed |
 
+A connection may also hold a field its engine declares for itself, in its declaration or its provider package's manifest (`connection.declaredFields`).
+Such a field is sealed unless Studio's grant of the engine lists it as readable (`public` or `identity`), and any other field of a stored connection that holds text and that neither core nor the engine names is sealed too.
+The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding such a field, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
+
 Everything else stays readable, deliberately: `host`, `port`, `user`, `agentUser`, `database`,
 `name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert` — certificates are public by
 construction). An
@@ -609,13 +613,14 @@ The previous release wrote `v1:<iv>:<ciphertext>`; this one reads that form unti
 Each sealed value opens only in the place it was sealed for: the row owner, the connection (or the account), the field, and the connection's identity fields.
 Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw.
 
-Four more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
+Five more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
 
 - A list element that is not an object is not a connection, and is left exactly as it is.
 - A secret field holding a value that is neither text nor null, such as a number, a list or an object, is omitted on read as `not-text`, refused on write with a `400` that names the list index and the field, and left and named by the re-seal.
 - This version seals every secret of a connection on every write, so a version 1 or unsealed value beside a `v2` value of the same connection was put there outside Studio.
   It is omitted as `mixed`, whatever the store's envelope state, and the re-seal leaves and names it.
 - A connection whose `id` or identity fields nest deeper than 32 levels has no binding, since no connection does: its secrets are omitted as `unbindable`, a write of it is refused with a `400` that names the list index, and the re-seal leaves and names it.
+- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, a write of it is kept exactly as given when each of core's secret fields is empty or sealed and otherwise refused with a `400` that names the list index, and the re-seal leaves and names it.
 
 The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of the RFC 8785 canonical JSON of `{d, f, o, r, s, t}` (`src/lib/storage/envelope-binding.ts`):
 
@@ -625,11 +630,11 @@ The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of
 | `t` | `"connections"` or `"accounts"`, where the value is stored |
 | `o` | The owner: the `user_id` of the `user_storage` row for a connection, the account's email for a factor |
 | `r` | The record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor |
-| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `apiKeyId`, `apiKeySecret`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, `totpSecret` or `totpPending` |
+| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `apiKeyId`, `apiKeySecret`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, the name of another sealed field of the connection, `totpSecret` or `totpPending` |
 | `d` | The unpadded base64url SHA-256 of the UTF-8 canonical JSON of the connection's identity fields as the store holds them; for an account, of `{}` |
 
 The identity fields are the readable fields `src/lib/storage/secret-fields.ts` classifies `identity`: the ones that decide where a connection's credentials are sent, as whom they authenticate, and how safely they travel.
-There are thirty:
+Core names thirty, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`:
 
 | Where | Identity fields |
 |-------|-----------------|

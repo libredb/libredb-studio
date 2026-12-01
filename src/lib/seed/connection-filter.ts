@@ -1,5 +1,7 @@
 import { SEED_ONLY_FIELDS, seedOnlyProjectionRefusal } from "@/lib/db/connection-fields";
 import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
+import { withoutSecretFields } from "@/lib/storage/secret-fields";
 import type { DatabaseConnection, DatabaseType, SSLConfig } from "@/lib/types";
 import { KUBERNETES_REVIEWED_ROLE } from "./roles";
 import {
@@ -90,6 +92,15 @@ function assertAgentCredentialNotSuperseded(conn: SeedFileConnection): void {
   throw new Error(
     `Seed connection "${conn.id}" carries an agent credential beside ${superseding}, which the ${conn.type} provider signs in with in preference to a user and password. The seed is refused rather than projected as an agent credential the agent would not sign in with.`,
   );
+}
+
+/**
+ * A copy of `connection`, a listed connection, without every secret field: core's, and those its engine declares
+ * secret under Studio's grant (`storedFieldClasses`). What GET /api/connections/managed hands a reader that may use a
+ * connection but must not hold its credentials, as `withoutSecretFields` (src/lib/storage/secret-fields.ts) walks it.
+ */
+export function withoutListedSecrets(connection: ManagedConnection): ManagedConnection {
+  return withoutSecretFields(connection, storedFieldClasses(connection.type));
 }
 
 /**
@@ -262,8 +273,9 @@ function projectPackageSeedConnection(
   assertAgentCredentialSeedIsManaged(conn);
   assertAgentCredentialNotSuperseded(conn);
   const declared: Record<string, unknown> = {};
+  const written = conn as Readonly<Record<string, unknown>>;
   for (const field of packageSeedFields(engine)) {
-    if (conn[field] !== undefined) declared[field] = conn[field];
+    if (written[field] !== undefined) declared[field] = written[field];
   }
   return {
     ...declared,

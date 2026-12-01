@@ -7,6 +7,13 @@ import type { ConnectionEnvironment, SSLMode } from "@/lib/types";
 import type { WireConnection } from "../../protocol";
 import { ID_PATTERN, isPlainObject, SECRET_PATHS, secretPathsIn } from "./secret-keys";
 
+/**
+ * The classes the split reads a profile's fields under: none, so it walks core's fields only, as before engines declared
+ * fields of their own. No engine the extension offers declares one yet; the add-connection flow reads an engine's
+ * declared fields from engines/list once the dialog draws them.
+ */
+const NO_ENGINE_CLASSES = null;
+
 /** A valid libredb.connections entry: a WireConnection's public fields, plus the paths of the secrets it keeps in SecretStorage. */
 export type ProfileEntry = WireConnection & { secretFields?: readonly string[] };
 
@@ -134,13 +141,13 @@ function holdsSecretFields(entry: Record<string, unknown>, secretFields: unknown
 export function toWireConnection(entry: ProfileEntry, secrets: Readonly<Record<string, string>>): WireConnection {
   const connection = { ...entry };
   delete connection.secretFields;
-  return withSecretFieldValues(connection, secrets);
+  return withSecretFieldValues(connection, secrets, NO_ENGINE_CLASSES);
 }
 
 /** Splits a connection into the setting's entry and its non-empty secrets; throws if a secret key would stay in the entry. */
 export function toEntry(connection: WireConnection): { entry: ProfileEntry; secrets: Record<string, string> } {
-  const secrets = secretFieldValues(connection);
-  const entry: ProfileEntry = withoutSecretFields(connection);
+  const secrets = secretFieldValues(connection, NO_ENGINE_CLASSES);
+  const entry: ProfileEntry = withoutSecretFields(connection, NO_ENGINE_CLASSES);
   // The walk skips an empty value, which would stay in the setting as a secret key.
   const left = secretPathsIn(entry)[0];
   if (left !== undefined) throw new Error(`${left} is a secret field and cannot be saved in the setting.`);

@@ -54,6 +54,7 @@ import type { EngineRecord } from "@/lib/db/server-catalog";
 import { typeIdRow } from "@/lib/db/type-id";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
+import { storedFieldClasses } from "@/lib/db/stored-field-classes";
 import { type SecretFieldRecord, secretFieldValues } from "@/lib/storage/secret-fields";
 import type {
   KeyScanPage,
@@ -122,7 +123,7 @@ export function connectionTextScrub(
   reach: ScrubbedProviders,
 ): ProviderTextScrub {
   const values: string[] = [];
-  for (const [path, value] of Object.entries(secretFieldValues(connection))) {
+  for (const [path, value] of Object.entries(secretFieldValues(connection, storedFieldClasses(connection.type)))) {
     if (!providerReceives(connection, path, reach)) continue;
     values.push(value);
   }

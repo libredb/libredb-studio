@@ -21,7 +21,8 @@ import {
 } from "@/lib/db/server-catalog";
 import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
 import { LEGACY_ENGINE_IDS } from "@/lib/provider-host/legacy-adapter/identity";
-import { filterByRoles } from "@/lib/seed/connection-filter";
+import { filterByRoles, withoutListedSecrets } from "@/lib/seed/connection-filter";
+import type { ManagedConnection } from "@/lib/seed/types";
 import {
   refuseInvalidAgentCredential,
   refuseMcpWhereNotOffered,
@@ -49,6 +50,7 @@ import {
   type EditableEngine,
   withEngineRecord,
   withFieldRules,
+  withDeclaredFields,
   withLoosestClaims,
   withSaslMechanismField,
   SASL_MECHANISMS,
@@ -682,6 +684,65 @@ describe("SeedConnectionSchema: Db2's consent to a cleartext password (#786)", (
 
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([["dataServers"]]);
+  });
+});
+
+/** A field a planted package engine declares for itself, which no seed schema of core names. */
+describe("SeedConfigSchema: a field a package engine declares for itself", () => {
+  beforeEach(() => {
+    const declaring = withDeclaredFields([
+      { name: "plannedRoute", class: "identity" },
+      { name: "tenantToken", class: "secret" },
+    ]);
+    const pkg = admittedFor("acme-seedfields", admittedManifest("acmeseedfields", declaring));
+    const granted = { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] } as const;
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([packageRow(pkg, "acmeseedfields", granted)]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+  });
+  afterEach(() => {
+    forgetServerCatalog();
+  });
+
+  const parsed = (connection: Record<string, unknown>) =>
+    SeedConfigSchema.safeParse({ version: "1", connections: [connection] });
+  const entry = (fields: Record<string, unknown>) => ({
+    id: "routes",
+    name: "Routes",
+    type: "acmeseedfields",
+    host: "store.internal",
+    port: 7000,
+    roles: ["*"],
+    ...fields,
+  });
+
+  it("a package engine's seed keeps a declared field as text and refuses another value naming the field", () => {
+    const route = `route-${randomUUID()}`;
+    const token = randomUUID();
+    const kept = parsed(entry({ plannedRoute: route, tenantToken: token }));
+
+    expect(kept.success).toBe(true);
+    expect(kept.data?.connections[0]).toMatchObject({ plannedRoute: route, tenantToken: token });
+    // The listed connection carries it to the open.
+    const [listed] = filterByRoles(kept.data?.connections ?? [], ["admin"]);
+    expect(listed).toMatchObject({ plannedRoute: route, tenantToken: token });
+    // Listed to a reader that must not hold its credentials, it loses the field its engine declares secret and keeps
+    // the one Studio grants as identity.
+    const withheld = withoutListedSecrets(listed as ManagedConnection);
+    expect(withheld).toMatchObject({ plannedRoute: route });
+    expect(Object.hasOwn(withheld, "tenantToken")).toBe(false);
+    // A value that is not text is refused at the field.
+    const number = parsed(entry({ plannedRoute: 7 }));
+    expect(number.success).toBe(false);
+    expect(number.error?.issues.map((issue) => issue.path.join("."))).toEqual(["connections.0.plannedRoute"]);
+    // A name the engine does not declare is refused by name, as before.
+    const other = parsed(entry({ otherRoute: route }));
+    expect(other.success).toBe(false);
+    expect(other.error?.issues.map((issue) => [issue.path.join("."), issue.message])).toEqual([
+      [
+        "connections.0.otherRoute",
+        'Seed connection "routes": otherRoute is refused: the acmeseedfields engine\'s provider package declares no such connection field, so its provider would never read it. Remove otherRoute from this connection.',
+      ],
+    ]);
   });
 });
 

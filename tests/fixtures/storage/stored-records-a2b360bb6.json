@@ -1,0 +1,1191 @@
+{
+  "about": "Connection records sealed by encryptConnections on a2b360bb6, the base of the declared connection fields change, for owner corpus-owner: each record's stored form, the canonical JSON of its identity projection, that projection's digest as the envelope binding states it, and the SHA-256 of each sealed value's plaintext. Every plaintext was a generated UUID and is not kept. sealingMaterial is the STORAGE_ENCRYPTION_KEY the values were sealed under, generated for this capture alone.",
+  "base": "a2b360bb6",
+  "owner": "corpus-owner",
+  "sealingMaterial": "JrnTmf3Qq7g0ysE6ZmxdsQ0KBGqn4Gmqn94tUlUX73A",
+  "records": [
+    {
+      "about": "every field a declaration engine bigquery takes, with an agent credential",
+      "stored": {
+        "id": "corpus-bigquery",
+        "name": "Corpus bigquery",
+        "type": "bigquery",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-ebe146e9-aeea-4804-b652-3cab34dfdc78",
+        "agentPassword": "v2:YY70JQEDrhPLhnGS:1CcQeeValOhwwVr1q87T19lq7yR12R0QULs9XeagJXbG_lLMgvPOWOWnqpAJPM676iH0Jw",
+        "database": "database-ff829189-df07-4e6e-a7a3-ab0af45bf39d",
+        "schema": "schema-15068d8f-8ff9-4183-9da6-4a6b9a101010",
+        "password": "v2:j9-3NHP_6vKkGgm6:cfKanNfaO6SkXUdOxBxEagFuaK77ALbK-4CPvVzWB5qzA_J02jhY9lTdgh1O2kit2R0d5lGKCcc_GjLcIw",
+        "location": "location-d739edaf-0f1a-4f47-bafa-f5926e4e19da"
+      },
+      "identity": "{\"agentUser\":\"agent-ebe146e9-aeea-4804-b652-3cab34dfdc78\",\"database\":\"database-ff829189-df07-4e6e-a7a3-ab0af45bf39d\",\"type\":\"bigquery\"}",
+      "digest": "3m_NUoSXfIDns5vqQ56P9Guf2gxieGE2r2JV6-ystj0",
+      "plaintextSha256": {
+        "password": "sha256:e8a75f776f6fd70d2693a892a626f00e8129c9227854496cc342e866180e13e3",
+        "agentPassword": "sha256:e12d2baec45497bd60db8317e662a77ae95e64bc5a1a27f4b8c0a07692e51b64"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine cassandra takes, with an agent credential",
+      "stored": {
+        "id": "corpus-cassandra",
+        "name": "Corpus cassandra",
+        "type": "cassandra",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-1e9785d7-8a56-4548-bca1-4985ec06debc",
+        "agentPassword": "v2:Tqed4j9PGL1F74pu:aJpCZNOb6eRKYegZOjLA1qSnT0XaL24xV-3LZL-Cr57w1zoLwSS4U8eJxKz7X8-Pn07iNg",
+        "host": "host-9be8ee80-b72f-41ab-953c-3d08c6542074",
+        "port": 1001,
+        "user": "user-ea0fbd2b-c36d-4472-9f88-c83f8165ea8a",
+        "password": "v2:r0QU9A-Z2JGvgPs5:E_pwgAZJP2JA5GAPYUIG5zfo9z5U7Z-DOp6T-fK7zPHblz4Mtk62IaPQk6MHQPzJjyxmKOv1FKs72Gu5vQ",
+        "database": "database-0e3f8bd4-b8f4-4d7c-b3f8-67ccb2093044",
+        "localDataCenter": "localDataCenter-3b1e2c56-f66a-4931-b384-608dedcf0fab"
+      },
+      "identity": "{\"agentUser\":\"agent-1e9785d7-8a56-4548-bca1-4985ec06debc\",\"database\":\"database-0e3f8bd4-b8f4-4d7c-b3f8-67ccb2093044\",\"host\":\"host-9be8ee80-b72f-41ab-953c-3d08c6542074\",\"port\":1001,\"type\":\"cassandra\",\"user\":\"user-ea0fbd2b-c36d-4472-9f88-c83f8165ea8a\"}",
+      "digest": "cvPIw59yqSA5Jo1ovumcqMYe_jLpRhJiUInKsZBReG0",
+      "plaintextSha256": {
+        "password": "sha256:dcdc47d525d7fc51d6d016a9d817b6d94295d52a91085ab7471beaed3c73fffb",
+        "agentPassword": "sha256:3d2fcc4c7b74fc2ffdd0b0d051638bb6abb19cadc0178a511ced460555f248ea"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine clickhouse takes, with an agent credential",
+      "stored": {
+        "id": "corpus-clickhouse",
+        "name": "Corpus clickhouse",
+        "type": "clickhouse",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-3ce5e0a9-0705-4292-8053-9304f021645e",
+        "agentPassword": "v2:I8Vg1-QLg-cYX8lx:hgCJoZDCO_eRthjgEruStbtFiVLZ_-4UikBA-WxJBN1QIaaSxkwoIgM95iGWsNYkSwnjJg",
+        "host": "host-15259bb9-9e5a-4bd2-bb3d-e4bceef26169",
+        "port": 1002,
+        "user": "user-d75fbb25-d118-4377-b1f5-69bb7740624c",
+        "password": "v2:75WQw3wIyN6vFAWT:EkILt8-XytZvm5N-j_RsxOVT5tU4s2RIvd7qZcx--cKZRSOLs8OeSL3zdyOVJzcbCLnfBgKQ7dn9IjWJuA",
+        "database": "database-3211cd67-c7a7-48d7-af94-5a706c9d7b67",
+        "connectionString": "v2:pYT879WtmBA7bx-Q:1agj3ggEkkFQHB2vQrb8OtvnP8_V85aBBmO_mCJLqySosiV-bO7V45zgPQmv7YBUkZBweYx8dhxGxEz3qS8wi842eInq"
+      },
+      "identity": "{\"agentUser\":\"agent-3ce5e0a9-0705-4292-8053-9304f021645e\",\"database\":\"database-3211cd67-c7a7-48d7-af94-5a706c9d7b67\",\"host\":\"host-15259bb9-9e5a-4bd2-bb3d-e4bceef26169\",\"port\":1002,\"type\":\"clickhouse\",\"user\":\"user-d75fbb25-d118-4377-b1f5-69bb7740624c\"}",
+      "digest": "TCv73oqbx8vyFZlJRe1ab4GQ482nMkdpisRazcW1DmQ",
+      "plaintextSha256": {
+        "password": "sha256:18d9f996e48b6912fc34e91e5aefadaabe6c7de3c1156ab7d2a19c4acb10ab30",
+        "connectionString": "sha256:3e929c48061569c1346341cb3b42e6fbca6f4717abc2abae06508a707a5e4da3",
+        "agentPassword": "sha256:ac1118edf8a73a8394973a25b4f3afc1565a86ab681fd8b94a654505427e0d18"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine couchbase takes, with an agent credential",
+      "stored": {
+        "id": "corpus-couchbase",
+        "name": "Corpus couchbase",
+        "type": "couchbase",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-c6a70cca-64f1-42bc-9f69-2e18aab6bf70",
+        "agentPassword": "v2:BL1if_8mR62k2kGu:wKdODAZm8Ffg9HxE0Wkdtbo3sSzfNthGhwhHstHHBXG5Wb9vZE2Te_EYgM05tTnDr-ixFA",
+        "host": "host-dfeaa33c-e887-493b-b4d0-04aa5112c4eb",
+        "port": 1003,
+        "user": "user-76e55e52-0838-43dd-bff8-fb0bc9c9afa3",
+        "password": "v2:JNSfmr8mIn7y_5h5:vnCsPdXd0Nz1nyI0iSQCIQ_9Kkf6xjPX2vsOj7O7kOBT7dAqvYJLA9IRttxJhz9QArHBPzvrzNhbkQiPEA",
+        "database": "database-6835a0cc-9cca-42f6-b829-5a19421bf566",
+        "connectionString": "v2:LgxvDjIeYQhk1KHy:0-e248fwolKoSRmNFroiTChFxgHfrG-m_vvWbqvnem5P-qTUdlJIe0HpKFNYm0YaAbEnoA183zjM4h9mnKzYqDMlyQiC"
+      },
+      "identity": "{\"agentUser\":\"agent-c6a70cca-64f1-42bc-9f69-2e18aab6bf70\",\"database\":\"database-6835a0cc-9cca-42f6-b829-5a19421bf566\",\"host\":\"host-dfeaa33c-e887-493b-b4d0-04aa5112c4eb\",\"port\":1003,\"type\":\"couchbase\",\"user\":\"user-76e55e52-0838-43dd-bff8-fb0bc9c9afa3\"}",
+      "digest": "z-GxnpKUdw1uIGf1xKVkxIu9B9V_xje4MYPGokb9Ei4",
+      "plaintextSha256": {
+        "password": "sha256:f561c273238fc10e2d7bd827168cce4f902181ab46929a8cb3e7aa7468cbabb9",
+        "connectionString": "sha256:827229e337c1230ae94f0e75a3333d2cb7bd171896e2c3f52d45205c2c658313",
+        "agentPassword": "sha256:609705cd859d3d88d0fd9d48cebadd82d18b62086dfa68386d54d090d6109211"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine databend takes, with an agent credential",
+      "stored": {
+        "id": "corpus-databend",
+        "name": "Corpus databend",
+        "type": "databend",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-e6c68c13-4d4e-4fac-b4ff-48e3db4af213",
+        "agentPassword": "v2:9OjS5A-mRk5XS__0:vD6FurGGvMTYdY-wBD1xKCCCl1wJtS2jB0oZ5VLFnuYA1D2SFeekd73MZzAxmxvnrzzwwg",
+        "host": "host-6e22513a-76f0-4ea7-a535-8da6de7d3d61",
+        "port": 1004,
+        "user": "user-456f831b-830b-4f8e-8139-7196ee416495",
+        "password": "v2:WBLs6oBDW3qZVubp:cqpLsStGi_I-OJwHfduy74jFj3e42QIb6pT7WgYYpB6fqK4DNZgWn9S__M5eXVYp1GT_n3hP-pjEDNBJnw",
+        "database": "database-88263c3e-1877-4522-823e-c30ceb86198a",
+        "warehouse": "warehouse-b52b3276-0d06-4ea1-8d69-4e8b4e21a47a",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-e6c68c13-4d4e-4fac-b4ff-48e3db4af213\",\"allowInsecureAuth\":true,\"database\":\"database-88263c3e-1877-4522-823e-c30ceb86198a\",\"host\":\"host-6e22513a-76f0-4ea7-a535-8da6de7d3d61\",\"port\":1004,\"type\":\"databend\",\"user\":\"user-456f831b-830b-4f8e-8139-7196ee416495\"}",
+      "digest": "64ukmW9Jsf5_YPjyPc468DC-Ddj6nJS_XBnvrjI5gDc",
+      "plaintextSha256": {
+        "password": "sha256:9945795d0413d4f24669a2967c02a09d3a7c9ff27bdd7f9dedb5d0617e24ff52",
+        "agentPassword": "sha256:3035a53860d9c421ea2c9931d500b005fd69670fd8ab4104cf0b7233fada1315"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine db2 takes, with an agent credential",
+      "stored": {
+        "id": "corpus-db2",
+        "name": "Corpus db2",
+        "type": "db2",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-a60fdd7f-b60e-4d08-87cc-dfd78670eafa",
+        "agentPassword": "v2:Lgp_Me6EE1N7EZPn:mH6WK2CT9webCefnqBUSFyJnR_g4lxnbxpKlxfoT12dIPapF44MbE5TS3NS1I7n6IoJAug",
+        "host": "host-00a9ad2e-e6f7-4341-bb40-c8fcb9446583",
+        "port": 1005,
+        "user": "user-253257d8-1ca4-4e42-b742-23e24e5a9847",
+        "password": "v2:4pI8Y-BebF4zSI10:C6fVlDy_08W07_RW_58YPYfr9ay3a2RaxkyEBL3trJUJ44tGw4QcT62h-RU4P5MNUCMrZU8Mbd5elfl7Gw",
+        "database": "database-3b4d43fe-dc37-4126-93a0-f8cd4455e71d",
+        "allowInsecureAuth": false
+      },
+      "identity": "{\"agentUser\":\"agent-a60fdd7f-b60e-4d08-87cc-dfd78670eafa\",\"allowInsecureAuth\":false,\"database\":\"database-3b4d43fe-dc37-4126-93a0-f8cd4455e71d\",\"host\":\"host-00a9ad2e-e6f7-4341-bb40-c8fcb9446583\",\"port\":1005,\"type\":\"db2\",\"user\":\"user-253257d8-1ca4-4e42-b742-23e24e5a9847\"}",
+      "digest": "TMIuUoiCys34IKC5Jhs5XTjtqn7D3GTNy42rYeIKQFI",
+      "plaintextSha256": {
+        "password": "sha256:2d65cf8df9a6f9dcf1044a1438dbd1286ba053ed46dbc50719a27dc9fd486d43",
+        "agentPassword": "sha256:5d0ea011b0119962507daa701640185254dfa56e326dbd2422ded6ffb30ee14b"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine druid takes, with an agent credential",
+      "stored": {
+        "id": "corpus-druid",
+        "name": "Corpus druid",
+        "type": "druid",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-a5576f4a-a58c-4151-b615-3e408c3b72ff",
+        "agentPassword": "v2:blXkytYDGKT2wtQ-:I4N-zPIivkTZuWm46JXY_lkIgVEhn71is50pWalHxhCeL4fyVCDbtU63O7C4eT0qMkHamA",
+        "host": "host-1a399694-0273-46e4-8ed7-83753f225a62",
+        "port": 1006,
+        "user": "user-75c10b9b-9b33-47e4-82d2-682af9fd83da",
+        "password": "v2:6DnzMo9Mrk78bQOw:Bm8e9yeTEWWqXREoXIFBRnanynCCW5Sb29zrJ-k1aERZiH1pj60_dXM1090bHMXrzxCArXFHo__0V9_DGA"
+      },
+      "identity": "{\"agentUser\":\"agent-a5576f4a-a58c-4151-b615-3e408c3b72ff\",\"host\":\"host-1a399694-0273-46e4-8ed7-83753f225a62\",\"port\":1006,\"type\":\"druid\",\"user\":\"user-75c10b9b-9b33-47e4-82d2-682af9fd83da\"}",
+      "digest": "GBdOwX-gV-rF5xiFFlXMtyP40mjGVe-Z_nJ6AfODeqM",
+      "plaintextSha256": {
+        "password": "sha256:d16df84e7649d6fd385ffae61e0c35520e59ed5fca39f91374bf6305f4e57225",
+        "agentPassword": "sha256:bb964bbb115cecce9e093c1e6d757e36b17a7c1dcd906d3a350c7cd78639e995"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine duckdb takes, with an agent credential",
+      "stored": {
+        "id": "corpus-duckdb",
+        "name": "Corpus duckdb",
+        "type": "duckdb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-f3d7e384-e413-4830-a666-6e2414e0e871",
+        "agentPassword": "v2:KQIyuvQHBLue_QEN:bKvFuDJc-34gIcrcnI5bn756GmSsz7tpKdxCC6e3PCsedHA7OXRDcXJeqvffFajWTQDhcw",
+        "database": "database-4ad81e1d-ef3f-4e8e-b052-d7155327566a"
+      },
+      "identity": "{\"agentUser\":\"agent-f3d7e384-e413-4830-a666-6e2414e0e871\",\"database\":\"database-4ad81e1d-ef3f-4e8e-b052-d7155327566a\",\"type\":\"duckdb\"}",
+      "digest": "otPHqowObQKTi9g83r2xpOLMGOVSqEKpmhh0TGgcsOc",
+      "plaintextSha256": {
+        "agentPassword": "sha256:948b67eb4dcdcc51949bd0a073811f14d5e310fef324cb6dd6d1381257c67ab3"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine elasticsearch takes, with an agent credential",
+      "stored": {
+        "id": "corpus-elasticsearch",
+        "name": "Corpus elasticsearch",
+        "type": "elasticsearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-1d65a3a1-9621-46e1-98ee-6ad1be4726a7",
+        "agentPassword": "v2:G8NNewAOpzXsIbe2:5HV3is4IUZCV-eAAMgOqH-r_Eu62RBBVxWhevwfct3N00peM2_AneLkqdfl6xa3gFHkqhw",
+        "host": "host-af474bf1-c280-45d0-a482-fef1718f5cf2",
+        "port": 1008,
+        "user": "user-29674a29-1070-405c-acf2-7c220d515eca",
+        "password": "v2:LmlclpObFCRSGJ_f:dyYvelZRwR6Gtag0gb_1KECkVryj93P-dZbgZWraD-lzbQB-SWWCOzF3zazcTYELYt4Gfzy6v8mBGtP2Tw",
+        "apiKeyId": "v2:Bj6ns7Nvvb8UDjsw:vfGE_jgIfTBNBqggyaqD-C2u-YG6qa6z7bAcNmLPyt_cAC-6DhRuNenP1f-gqrCEY4kf_B3O-4K8B7D3mw",
+        "apiKeySecret": "v2:wmuqOeuaHpgtXt6C:51_eeAMewgbMh2ZkGjOOiWTUWGHZcRpT2vnZhlW7wVbdowYgaS_wMMOPmvd4R-REAbqXTf9rs7NzRk5VXYkgE74"
+      },
+      "identity": "{\"agentUser\":\"agent-1d65a3a1-9621-46e1-98ee-6ad1be4726a7\",\"host\":\"host-af474bf1-c280-45d0-a482-fef1718f5cf2\",\"port\":1008,\"type\":\"elasticsearch\",\"user\":\"user-29674a29-1070-405c-acf2-7c220d515eca\"}",
+      "digest": "hpUP6ZRDWv34EWHLwtvqVDB_iP5CMRg2MQH-P24d6cg",
+      "plaintextSha256": {
+        "password": "sha256:0f8dd0805f0c827e03611f09979a995fe970ae1276006ad0d4ee1e850f81ee9f",
+        "agentPassword": "sha256:457aa9c2ac2582aacd05bf61c1fff371cf87e84511d03cff6045f3169d7e847e",
+        "apiKeyId": "sha256:4a5b828f33ca0d349ac5aa7dfb6f9ea64eb693ee03339a5f5ff152aba2991599",
+        "apiKeySecret": "sha256:e312309ac4236f9d25c686d0af7034cb2783da3b09c55358e858c57db053c72a"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine etcd takes, with an agent credential",
+      "stored": {
+        "id": "corpus-etcd",
+        "name": "Corpus etcd",
+        "type": "etcd",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-6db888f2-96ca-4935-858b-660b50722ba9",
+        "agentPassword": "v2:Cba_nAlo9Q6AyNl8:fCRzXuJFUZz03Cu21pMK-g8PDB2CxCOXqqwt-_G2VyawXzRxVWOqtnchJUPj5mneef-vFQ",
+        "host": "host-ac2a9e2b-fe97-4a74-b8cf-630c08707e68",
+        "port": 1009,
+        "user": "user-32a21574-e8c8-456d-8bfe-871dd49d55c9",
+        "password": "v2:UaQJ4dJG68wjQB_N:SvbyiP15Zdm3vTVLrD3QfHso1SjTtoXz2MRv0-Q3SSVe0ZX0x_Pkn6QXlWqX-9V1t6WHr8Kq_yO4ef1u1g"
+      },
+      "identity": "{\"agentUser\":\"agent-6db888f2-96ca-4935-858b-660b50722ba9\",\"host\":\"host-ac2a9e2b-fe97-4a74-b8cf-630c08707e68\",\"port\":1009,\"type\":\"etcd\",\"user\":\"user-32a21574-e8c8-456d-8bfe-871dd49d55c9\"}",
+      "digest": "gGGFqXch1367vStLYKGd4ujs0-2YBI7AaBE6LxkErQs",
+      "plaintextSha256": {
+        "password": "sha256:1babc3c1e92957f0feef272818dde3c0b3b70ddf1674967f4cb18d6feaf7ed2a",
+        "agentPassword": "sha256:47abb5bd7d1fa642d4cf7d609cd15a6076923c8d7c5111e0c52de831e7c85f47"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine firestore takes, with an agent credential",
+      "stored": {
+        "id": "corpus-firestore",
+        "name": "Corpus firestore",
+        "type": "firestore",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-f087c475-793d-40a0-be4e-bb9ba115f6d2",
+        "agentPassword": "v2:BtayWN2CC50hmcoU:usE0B-OvwMS8Mz2-EilqnCG071kgQul2lK-AxxKvQB7VUzFnjNwtcIfJSuWHEXFgH6ZO0A",
+        "database": "database-1d902f47-afc7-483b-b0f6-856640d57dcb",
+        "schema": "schema-b0c8da71-01ae-4945-a1e2-2c4a1c681bee",
+        "password": "v2:111nsBvHqCSzCQSj:N-aztqFfJ0baE1BxgZxJPNMBAYuaZXTiBoeWsclUre8thC7HfmUD3pr1ZY_tfoXk7kn615AJHUsNJZpokQ"
+      },
+      "identity": "{\"agentUser\":\"agent-f087c475-793d-40a0-be4e-bb9ba115f6d2\",\"database\":\"database-1d902f47-afc7-483b-b0f6-856640d57dcb\",\"type\":\"firestore\"}",
+      "digest": "b8rKwx7q-lrqK2d83gqMQ6WH6Vp1URRp0sBnL2m2ZBY",
+      "plaintextSha256": {
+        "password": "sha256:c7bf39b6fc60f62695b60b0cb1d9b77d8fdaee41daf55cd48a0deba4639c0698",
+        "agentPassword": "sha256:fc520a646e413cc1328eaff7409e9387f3188ce7e583877c149dcf205adb9842"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine influxdb takes, with an agent credential",
+      "stored": {
+        "id": "corpus-influxdb",
+        "name": "Corpus influxdb",
+        "type": "influxdb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-616dae62-9da4-49ed-9f73-5fb191d0f850",
+        "agentPassword": "v2:tgKqOgUI77HgGXr5:wdCw4CekZHMD94TfvephV6xpTfrnVCweU-3sWcwzxhD0J-APfKvek5Y-nTj4oXUc5FO4yQ",
+        "host": "host-6487f3c3-ea86-445a-b944-e7e124b0d687",
+        "port": 1011,
+        "user": "user-a41f337f-aea9-49b8-9740-fc070fe1f50c",
+        "password": "v2:_4GaqwZvSIQJRwaN:O-NGtHIViYXKkumuCqT_6X-BSAJT7deM9v3GnahBpPxIIAs_AdxnqLDsEPfN8Mv3ybUC_heD1iNVVOFqQg",
+        "database": "database-fd9f32e1-6fbd-4447-8523-f893837e23fe",
+        "allowInsecureAuth": false
+      },
+      "identity": "{\"agentUser\":\"agent-616dae62-9da4-49ed-9f73-5fb191d0f850\",\"allowInsecureAuth\":false,\"database\":\"database-fd9f32e1-6fbd-4447-8523-f893837e23fe\",\"host\":\"host-6487f3c3-ea86-445a-b944-e7e124b0d687\",\"port\":1011,\"type\":\"influxdb\",\"user\":\"user-a41f337f-aea9-49b8-9740-fc070fe1f50c\"}",
+      "digest": "9bPsF-ZvCxCNVpyGPeU5b8XcSTzxOvrGhXHkRTtGVxU",
+      "plaintextSha256": {
+        "password": "sha256:cc712a821e63cca3fc2ec99b9781955289ba526b63cdc8c5ed930d3e0e9da77c",
+        "agentPassword": "sha256:441f94e409f3b1388906a09916fc059375451a3fa880bb4e9fc6f2a2dc83b881"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine influxdb3 takes, with an agent credential",
+      "stored": {
+        "id": "corpus-influxdb3",
+        "name": "Corpus influxdb3",
+        "type": "influxdb3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-64e2bfae-4893-407b-ae77-0e58e6c1cb97",
+        "agentPassword": "v2:3g0D91FajFRnxxRC:mZpA9THwNvGcYPb7Kb39OpITnhLAWbLufgAMJ1H2LGHfjnErwJ8QHrJHVORRaugg3qjzXw",
+        "host": "host-4534f14e-3eaf-4ba8-87b6-0ceb6a657ea1",
+        "port": 1012,
+        "password": "v2:7S0gybi2vEwzwFRd:agttA8JdOx3hO-2YWC7veq0-dhU8St5YCO3u0_FRzs0l8QeuvQujWrP5X6fSMWNUsHdeSlJg1Z-p78Vthg",
+        "database": "database-59246179-47df-4e7e-ab76-2c776777270c",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-64e2bfae-4893-407b-ae77-0e58e6c1cb97\",\"allowInsecureAuth\":true,\"database\":\"database-59246179-47df-4e7e-ab76-2c776777270c\",\"host\":\"host-4534f14e-3eaf-4ba8-87b6-0ceb6a657ea1\",\"port\":1012,\"type\":\"influxdb3\"}",
+      "digest": "jfP-6ArLmG0lS_2eiAqKSH28C9Jh6lb9CTvLN-W-7ms",
+      "plaintextSha256": {
+        "password": "sha256:1a43805e7b8a2360a28649e37caf94e7a4f8d69f43f60dbd7a32f507e2509fdf",
+        "agentPassword": "sha256:0322105b21084ba6040d08ebaee088b205971bc9699accd2fe309d3f7e142749"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine kubernetes takes, with an agent credential",
+      "stored": {
+        "id": "corpus-kubernetes",
+        "name": "Corpus kubernetes",
+        "type": "kubernetes",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-f249be14-cd55-44fa-b42b-0e885dd0bd6d",
+        "agentPassword": "v2:uF6YcU8DkTsMoXA5:LzYT8AcXzyv2xMQr7mBlxPKy9bznqBRrSchQIX0Aw_xxQfpTuYTTG0LYpokvwY0z0b2gIg",
+        "host": "host-d64e8979-f536-4962-816a-57ee3dfc7513",
+        "port": 1013,
+        "password": "v2:E4sU4OBo0GYDiRwl:QeqyxQFodTXp8StHbmVaR3XOY6OxF7e9n6M6R27hGjjyIfJAPa7UJ3gL1i6el4BXpRYSAIvQMPnVODlwvg",
+        "database": "database-09a541b4-299d-41c3-91f7-89044a800c1d",
+        "namespaces": "namespaces-00cd9743-2e5d-424e-8898-2b96421e46be",
+        "apiPath": "apiPath-50ca1571-b34d-4d3e-901a-7afad368ef73",
+        "tlsServerName": "tlsServerName-e0ad025a-9737-4705-8bec-90190e631112"
+      },
+      "identity": "{\"agentUser\":\"agent-f249be14-cd55-44fa-b42b-0e885dd0bd6d\",\"apiPath\":\"apiPath-50ca1571-b34d-4d3e-901a-7afad368ef73\",\"database\":\"database-09a541b4-299d-41c3-91f7-89044a800c1d\",\"host\":\"host-d64e8979-f536-4962-816a-57ee3dfc7513\",\"port\":1013,\"tlsServerName\":\"tlsServerName-e0ad025a-9737-4705-8bec-90190e631112\",\"type\":\"kubernetes\"}",
+      "digest": "Q4x60uhXC2wlT0FOkI66iC9MFhiffxy_sk9tQpU2H2M",
+      "plaintextSha256": {
+        "password": "sha256:e02596fcd68d141d5c55b1e500dafc891828de1b39ba2984fa1c9f7dd1ba9796",
+        "agentPassword": "sha256:39a8836ea27c0c3b67ccfb9da66b3a5089b4e195376553b9b11b5b5654a0ce75"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine libredb takes, with an agent credential",
+      "stored": {
+        "id": "corpus-libredb",
+        "name": "Corpus libredb",
+        "type": "libredb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-d6f2bc10-76f0-49d4-95d4-e6ff444cf894",
+        "agentPassword": "v2:69C7Qi7Vm0KY-D6y:-bLJCe5TnS042kULVtwLDOwZdlAdAeUhSbvQujBeb5NNLp-8PTu9VvN8rpEI7LrOu-GTvg",
+        "database": "database-db71ff0e-7e6d-4852-a405-b2cf43d601c2"
+      },
+      "identity": "{\"agentUser\":\"agent-d6f2bc10-76f0-49d4-95d4-e6ff444cf894\",\"database\":\"database-db71ff0e-7e6d-4852-a405-b2cf43d601c2\",\"type\":\"libredb\"}",
+      "digest": "jBNkOevY45gVsqoAkSkJr4VwD6CxsuF4_Wbw1edh9WU",
+      "plaintextSha256": {
+        "agentPassword": "sha256:d27039057725b8781f0811371f6f1598d8a13ccf24559aa0a17219d6c54b26e0"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine milvus takes, with an agent credential",
+      "stored": {
+        "id": "corpus-milvus",
+        "name": "Corpus milvus",
+        "type": "milvus",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-f3a9a293-500e-4ef2-aeef-9384c84e723c",
+        "agentPassword": "v2:rxhSEVvqqeXqYTSo:d1X-aJJVvmfGFqjQzJPySSV3mjSDn7y4XgUebMVVkE5BRE_awcmMWxs3BshxmWECW21IfQ",
+        "host": "host-2d6d7c5a-7888-49fc-92a6-e4d757a16e49",
+        "port": 1015,
+        "user": "user-7f07a798-8549-44d9-bfbd-faabd1fe16dd",
+        "password": "v2:21pNwOFdlf4nat61:ZubYaly09vWtTUyGl01bvSmC9vpHEGqpnemO5dJqnyfQcL095I6E5PKPB2NsP0o7V46KiczbKldEqNSliQ",
+        "database": "database-bf8a6c5f-1181-4dc0-b08f-5aecfc1d1bac"
+      },
+      "identity": "{\"agentUser\":\"agent-f3a9a293-500e-4ef2-aeef-9384c84e723c\",\"database\":\"database-bf8a6c5f-1181-4dc0-b08f-5aecfc1d1bac\",\"host\":\"host-2d6d7c5a-7888-49fc-92a6-e4d757a16e49\",\"port\":1015,\"type\":\"milvus\",\"user\":\"user-7f07a798-8549-44d9-bfbd-faabd1fe16dd\"}",
+      "digest": "TTyvk4n609ks71dX3r7JsbBq-8SjESMmHD35ICpggmE",
+      "plaintextSha256": {
+        "password": "sha256:f6ea115e99b6cc04dae41376a31b73966b1ceeab22a5d851eef578ae1cb079c5",
+        "agentPassword": "sha256:3c2f14d5e4d531842fdeb03984784c638203dbf494ff6fbcab018597a683ad71"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine modbus takes, with an agent credential",
+      "stored": {
+        "id": "corpus-modbus",
+        "name": "Corpus modbus",
+        "type": "modbus",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-97cb9ba6-d798-41d9-8e65-01ab5eaedb02",
+        "agentPassword": "v2:wRpDOp82L0RRJtMI:_EnzJhYcd6sNhxDkstJlCMiN4NvqXxEBvck7PDmW3-QH1KbkEz02dgrKVsGqpBgvLVDZRQ",
+        "host": "host-1b861266-a197-41dd-acf0-eed0035816b7",
+        "port": 1016,
+        "registerMap": "registerMap-69ab8889-a64c-4ec2-bd6d-e1553d9ddc1a"
+      },
+      "identity": "{\"agentUser\":\"agent-97cb9ba6-d798-41d9-8e65-01ab5eaedb02\",\"host\":\"host-1b861266-a197-41dd-acf0-eed0035816b7\",\"port\":1016,\"type\":\"modbus\"}",
+      "digest": "X-JL794UC31DxBeaUeUJy1WJRpw-JRkDRXhzQwpqSdw",
+      "plaintextSha256": {
+        "agentPassword": "sha256:f53e427f0f39907fe870606afca1d2550df2b7707d23c4a64fa8431ad7e92510"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine mongodb takes, with an agent credential",
+      "stored": {
+        "id": "corpus-mongodb",
+        "name": "Corpus mongodb",
+        "type": "mongodb",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-db01e76f-39b8-471e-b880-f871f60e6c26",
+        "agentPassword": "v2:EjMpRms5wczik6Ff:o7tuYZ1l6TQXLXnX9Pk-o8aQkb6gDekvu_CUez8t0Ajwj4MzbH8gHdw6LUcDa9qBWxvcuA",
+        "host": "host-5ee6a129-7fa9-492f-ad94-da809de50af5",
+        "port": 1017,
+        "user": "user-04b4768e-76ad-4a47-bf61-36891280d711",
+        "password": "v2:zvyJ2cjFytk-5rzz:H1011-mTZy4XoyTY847NbyxCF_jpCN5qTIw6oT223d--vprPlPvsNU-NNDTyUoG2SNaViu6O64jkbYxQDw",
+        "database": "database-64a36213-55d6-4358-81d9-29c3d3a21773",
+        "connectionString": "v2:DjRDyHXyN2qi7Aga:fkH5gcfhTTWk53o7NC1uqcHy18PWWxLRutRs21C205gmofTqCmx8reh8UP_SWTBZj-j8nOLpHdVOkHACNvJ7FJXSrwNL",
+        "authSource": "authSource-049fe229-8e97-4bdb-b52e-245e4825901b"
+      },
+      "identity": "{\"agentUser\":\"agent-db01e76f-39b8-471e-b880-f871f60e6c26\",\"authSource\":\"authSource-049fe229-8e97-4bdb-b52e-245e4825901b\",\"database\":\"database-64a36213-55d6-4358-81d9-29c3d3a21773\",\"host\":\"host-5ee6a129-7fa9-492f-ad94-da809de50af5\",\"port\":1017,\"type\":\"mongodb\",\"user\":\"user-04b4768e-76ad-4a47-bf61-36891280d711\"}",
+      "digest": "aYoOty2wX0w05BCkq6cbOxA773ERGwqQwbAIwy8b3Zs",
+      "plaintextSha256": {
+        "password": "sha256:81662ac7db8355bbcf22ae07adf98bff8e79eb87d65a301741898e8c2acd5049",
+        "connectionString": "sha256:5e2bdcf5923f7044134e44269115fafa79a6313846c171c92ab326ff2b767c02",
+        "agentPassword": "sha256:a49333b6dcec43d510a2b1c827be94ea9a5220e63afd527a472ecdda64cd19d3"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine mssql takes, with an agent credential",
+      "stored": {
+        "id": "corpus-mssql",
+        "name": "Corpus mssql",
+        "type": "mssql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-c3db7a03-e1ae-4696-9e62-258d5bd22b8b",
+        "agentPassword": "v2:wLdGLudkphtDhatD:vp-0yIeoHe4VX70zqpymGsfBvufxJjM4uxMnHThbV8J7Rhj-wnCCqO8bGRv_Oaaatk7Jdg",
+        "host": "host-20b4f77d-8532-4aba-ae86-0f28bb690faa",
+        "port": 1018,
+        "user": "user-ec6aedd6-d25a-48df-b253-d7150c59cc1d",
+        "password": "v2:G-YuMmFrhV0yRO9J:QCicNGZYGfyR4lD1BfhA5rD_IZd0DuHufc_xUoA71CkQQ__2sISMlBdUqh7xyePOwg_2IXDkB_yM5BgsDQ",
+        "database": "database-8f49ca59-13c2-47bc-aa25-899f058fb7fb",
+        "instanceName": "instanceName-5b9b0357-30e8-4d95-86af-a8b45fbafeaf"
+      },
+      "identity": "{\"agentUser\":\"agent-c3db7a03-e1ae-4696-9e62-258d5bd22b8b\",\"database\":\"database-8f49ca59-13c2-47bc-aa25-899f058fb7fb\",\"host\":\"host-20b4f77d-8532-4aba-ae86-0f28bb690faa\",\"instanceName\":\"instanceName-5b9b0357-30e8-4d95-86af-a8b45fbafeaf\",\"port\":1018,\"type\":\"mssql\",\"user\":\"user-ec6aedd6-d25a-48df-b253-d7150c59cc1d\"}",
+      "digest": "4SZa8QWAEHwleCiHb7vKv9GZaK3EG76JxtBPQUH_Rgc",
+      "plaintextSha256": {
+        "password": "sha256:1c263ad2515fea805423a2e13bb9ab5850549e2e8d59ae6e30f2f70ab74a5432",
+        "agentPassword": "sha256:6643783e96c7288c466352281b99dfada15af46d27b4b2e1fcba09a32c54c3f2"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine mtconnect takes, with an agent credential",
+      "stored": {
+        "id": "corpus-mtconnect",
+        "name": "Corpus mtconnect",
+        "type": "mtconnect",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-2e3d9de3-7179-45ee-b91b-a7ce06c9fc11",
+        "agentPassword": "v2:P7_ceVAY-ohfcEyF:-PxU9S5LhuBT4JfZebmHpDCkpdOcV9Ey18TdsyQHMd2eI5XO-KA9RI05_6kABevgkCnYBg",
+        "host": "host-ce69b8ec-265c-4d9f-b4af-e01adea8e2b2",
+        "port": 1019,
+        "apiPath": "apiPath-48bbc804-65a3-4bff-acd1-75b28ab0c306"
+      },
+      "identity": "{\"agentUser\":\"agent-2e3d9de3-7179-45ee-b91b-a7ce06c9fc11\",\"apiPath\":\"apiPath-48bbc804-65a3-4bff-acd1-75b28ab0c306\",\"host\":\"host-ce69b8ec-265c-4d9f-b4af-e01adea8e2b2\",\"port\":1019,\"type\":\"mtconnect\"}",
+      "digest": "7YqZiHfTadbN7GdTRFZewuCgzSbuJPdqcKte6xzdExQ",
+      "plaintextSha256": {
+        "agentPassword": "sha256:242399f31567cd2af1a93ae74b04116f6efbb60195765ee4b4ee5d94e27a93fe"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine mysql takes, with an agent credential",
+      "stored": {
+        "id": "corpus-mysql",
+        "name": "Corpus mysql",
+        "type": "mysql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-af0a2768-aaae-46f3-aa96-7343b74077cc",
+        "agentPassword": "v2:1_6ZqIaRxifydJbZ:icqdQZZrYxTUTG1n1zVfwvEB-9owWrfNZCl63TSNNwLCRIwgielzLxEX4KPMhMkTffXa1A",
+        "host": "host-2a6a836d-9cc3-488c-b1ee-cec0fedd0360",
+        "port": 1020,
+        "user": "user-4b03a6ac-f88b-45fc-8039-c7500c1f696f",
+        "password": "v2:hCBAWuR4aXpS_el3:P1PO-l2dZkvbzt2_cpUa41LXk0pWlY_Q5b_KfJb0XCIJgo6jp3fzuOhKzW7SduZ3RD2L1acM1BN73ZQGTw",
+        "database": "database-9e1e1ae7-0b19-4920-a915-291b44500c48"
+      },
+      "identity": "{\"agentUser\":\"agent-af0a2768-aaae-46f3-aa96-7343b74077cc\",\"database\":\"database-9e1e1ae7-0b19-4920-a915-291b44500c48\",\"host\":\"host-2a6a836d-9cc3-488c-b1ee-cec0fedd0360\",\"port\":1020,\"type\":\"mysql\",\"user\":\"user-4b03a6ac-f88b-45fc-8039-c7500c1f696f\"}",
+      "digest": "I1taaOUQIue2JV0rZehIMyNwnyf1AJNXBT8JgXfIuqA",
+      "plaintextSha256": {
+        "password": "sha256:00b206017cf574acb34d9e6025f1fc85e202263c6622988f363357bb669ee0c4",
+        "agentPassword": "sha256:a362b7830caaf26e9bfd8f6a54ce12823998e4afb83e537ef5a6be3b93819cb7"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine neo4j takes, with an agent credential",
+      "stored": {
+        "id": "corpus-neo4j",
+        "name": "Corpus neo4j",
+        "type": "neo4j",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-72db133b-27bd-46e8-9ac8-ddfadc644984",
+        "agentPassword": "v2:rCg81LUlACco0-ah:0wL9YsHBqzF4SUmUOaVgMZPi0NnvOe5GtOV__jzLpjAPSoUJOxUk9axNVsUmaj8CgMYjXA",
+        "host": "host-fe53a786-d7e2-4c20-903c-717d7b857d00",
+        "port": 1021,
+        "user": "user-d5fea32e-7bf5-4c12-927f-e4e211104755",
+        "password": "v2:ouSwQrDFj2niVhlz:PB1YmACbQ8VHoC99xXg9bxVIRzwSBzGkpVvY-DYsKDbhmoJMe1Vh79zH_h_yItx8gjlKfJW5fnu5B8S8ug",
+        "database": "database-24cc0695-71ab-42e2-b9dd-056066fb5e60"
+      },
+      "identity": "{\"agentUser\":\"agent-72db133b-27bd-46e8-9ac8-ddfadc644984\",\"database\":\"database-24cc0695-71ab-42e2-b9dd-056066fb5e60\",\"host\":\"host-fe53a786-d7e2-4c20-903c-717d7b857d00\",\"port\":1021,\"type\":\"neo4j\",\"user\":\"user-d5fea32e-7bf5-4c12-927f-e4e211104755\"}",
+      "digest": "5WnuyAc-Yt2DeXf3JT5PYgtG_Cmy7LTZJaJXDtPVGCs",
+      "plaintextSha256": {
+        "password": "sha256:ca974db6b1aa9e33673c31a4bb73292b2ae9e4f9f65c18c31372e73166ad1739",
+        "agentPassword": "sha256:434e8cd4d176f65ee6ba42231a7b04e4ff3ce4d8fa29f81aa60f14c4d4b3ade8"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine netconf takes, with an agent credential",
+      "stored": {
+        "id": "corpus-netconf",
+        "name": "Corpus netconf",
+        "type": "netconf",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-5e624b4b-68ba-4b83-940e-f422cb249888",
+        "agentPassword": "v2:xBYTHPDkgI1u5yIM:koBEe14xDlb0LXC8ADQ59Y7_5FOsz8cIqABGCz210mNumFFjRE-5-ED-SJzU0AlATpy4fA",
+        "host": "host-e7ac2a4c-355f-4955-a064-35a3d56eab55",
+        "port": 1022,
+        "user": "user-0bdb833d-e907-4902-abbe-88db8da993f7",
+        "password": "v2:xn2Z3aeUGpIgjy16:dFsd-kxHVM4zJ_wxBxQcGmwU7Igq2jcL7E0pNsM2QXbMIME7niP2Fi-rucMq_JOIVwACy5WOZKbYcc4UnA",
+        "privateKey": "v2:ux0yvRweP1H7r4I9:Xb0wU4qvhqZZ35e0I4hAY8fGWq5TRu5zKOzN7osjP3Ou0RT7fJUQg6UvbVbGjjCeE1qlo9fn1I9xA3622OFD",
+        "privateKeyPassphrase": "v2:EwArwuvAm-QWwYCF:Has2RkHjao8GFD2ydsXwl-hH72slOuMhU-9ri2qvsgq24Wh9wDmV7WwvwPUC9unBY8CmIvQD8j3DkA7k646OHXZhg_6H6SHYnw",
+        "hostKeyFingerprint": "hostKeyFingerprint-ffed92d1-0ab8-4374-9795-c3e94be796d8"
+      },
+      "identity": "{\"agentUser\":\"agent-5e624b4b-68ba-4b83-940e-f422cb249888\",\"host\":\"host-e7ac2a4c-355f-4955-a064-35a3d56eab55\",\"hostKeyFingerprint\":\"hostKeyFingerprint-ffed92d1-0ab8-4374-9795-c3e94be796d8\",\"port\":1022,\"type\":\"netconf\",\"user\":\"user-0bdb833d-e907-4902-abbe-88db8da993f7\"}",
+      "digest": "N6XJfd1huLZEjQINmk1VujpD6p4dK_6NCZ03dzEuAWA",
+      "plaintextSha256": {
+        "password": "sha256:49310215d24ff9cadc2f345879518f09827413b503401bda09b300583f6b532a",
+        "privateKey": "sha256:ebba66fcde813f97f71210e6d10d394e128f77f6de286324217478f90cb7a4a4",
+        "privateKeyPassphrase": "sha256:9ecde2e18dc3e3c4ccbd226095ef518246d103372e230873971bbaa19e925387",
+        "agentPassword": "sha256:cacd07908ea718ffed64628e95f8d61d1f6ccc58ad582e07ce4738be577b5c0b"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine opcua takes, with an agent credential",
+      "stored": {
+        "id": "corpus-opcua",
+        "name": "Corpus opcua",
+        "type": "opcua",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-efa6febe-dfe2-4ee1-93b6-03eb9ccb6058",
+        "agentPassword": "v2:f3Cu4A43i3qQFA9b:T0UqoGbCYGDF6ty-KpePN6yB3CEz4NIUtXQxNm3e1BTKBfki1_Lgbx-4iQVFxSEgegGygw",
+        "host": "host-0634e0d8-2d9c-4c0a-967d-e4e331c4a95a",
+        "user": "user-95dbe121-6f7a-4318-a9b4-6e9ddf748a83",
+        "password": "v2:ZswuaCYLYOJ4FYFM:Z_z5nvhpfqwk2g9G5O-9ba5QffkCLEP5b0NFK24HvJ5jbhbniM5tnS_9l1PuxsvmlBWaHtPl455x_wnbdw",
+        "securityMode": "securityMode-9bebd99d-cb8b-4bec-942f-c66c6c53012d",
+        "serverCertificateThumbprint": "serverCertificateThumbprint-7898e975-ebff-4a74-8f26-6e491462fa12",
+        "securityPolicyUri": "securityPolicyUri-a3e859f3-7da6-4525-8508-10ce507ce6b9",
+        "clientCertificatePath": "clientCertificatePath-2e77ccc3-8d4b-428d-9499-98a5e3db1782",
+        "clientPrivateKeyPath": "clientPrivateKeyPath-0ee6395b-0a57-4ca6-b856-2d6b3ccb307c",
+        "agentReadRoots": [
+          "ns=23;s=Root"
+        ]
+      },
+      "identity": "{\"agentUser\":\"agent-efa6febe-dfe2-4ee1-93b6-03eb9ccb6058\",\"clientCertificatePath\":\"clientCertificatePath-2e77ccc3-8d4b-428d-9499-98a5e3db1782\",\"clientPrivateKeyPath\":\"clientPrivateKeyPath-0ee6395b-0a57-4ca6-b856-2d6b3ccb307c\",\"host\":\"host-0634e0d8-2d9c-4c0a-967d-e4e331c4a95a\",\"securityMode\":\"securityMode-9bebd99d-cb8b-4bec-942f-c66c6c53012d\",\"securityPolicyUri\":\"securityPolicyUri-a3e859f3-7da6-4525-8508-10ce507ce6b9\",\"serverCertificateThumbprint\":\"serverCertificateThumbprint-7898e975-ebff-4a74-8f26-6e491462fa12\",\"type\":\"opcua\",\"user\":\"user-95dbe121-6f7a-4318-a9b4-6e9ddf748a83\"}",
+      "digest": "py9F5PGY5RO9Uc7MSeHUeiQkmpU5Opl5g0Pqr-9WBsg",
+      "plaintextSha256": {
+        "password": "sha256:35a6a69d1dfe17f8ab81b4465d47fe242c20dce731cc5761f442994596955930",
+        "agentPassword": "sha256:9742c9bb4ea84782e4b8baa2719ed4a54c4fd6001fff5c7ad167ac22c658d0ad"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine opensearch takes, with an agent credential",
+      "stored": {
+        "id": "corpus-opensearch",
+        "name": "Corpus opensearch",
+        "type": "opensearch",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-18758e06-5eeb-4f47-9db0-420cc7672087",
+        "agentPassword": "v2:f2l1zez5Cl51f65N:8a50oyBQT2vqv0hwKaJLrS7lNf98VIs8QTydYQjo1q6UmXbQ7A9gFv0p66ih7MKIMfakzA",
+        "host": "host-521e7e64-f5b7-4d02-ac76-973a45e5eecf",
+        "port": 1024,
+        "user": "user-2b2291be-7f09-45fe-ae26-344d7014377f",
+        "password": "v2:o5OonmVJcZM6aPQ0:DjOxv3Ya0wzSKfow78p90wSgZ-YVE0-BRyygB3ET3D-cEw-eQ7A0GsxBrz_KaGemglKjUm_cQ3M9-F6lfA"
+      },
+      "identity": "{\"agentUser\":\"agent-18758e06-5eeb-4f47-9db0-420cc7672087\",\"host\":\"host-521e7e64-f5b7-4d02-ac76-973a45e5eecf\",\"port\":1024,\"type\":\"opensearch\",\"user\":\"user-2b2291be-7f09-45fe-ae26-344d7014377f\"}",
+      "digest": "pJG1M0vlCcoxiLSsEuxsJfQsb4iJBHA8nJydqRLcGdI",
+      "plaintextSha256": {
+        "password": "sha256:e31455596d286aa9344dc9ddfd77b2f34c2d21cd37b7fdedd3946c92ad970304",
+        "agentPassword": "sha256:bc28c6d752547e5e55159e7fc9d2cdb4b76a243573c8da27f52ea5a5fe121b1d"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine oracle takes, with an agent credential",
+      "stored": {
+        "id": "corpus-oracle",
+        "name": "Corpus oracle",
+        "type": "oracle",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-53301284-2dc1-4c8b-91fb-9b1ed519bae6",
+        "agentPassword": "v2:Ijzl0XR3bP4sEJhA:tokHQo29lpSOhOP45blYg_l4DOnRt3WXNIu5h4DvtHSnYYUwidwVlVJ9TmVjWU3ImsQtjQ",
+        "host": "host-f0d68d00-60e4-49d2-869f-6b7c8954c17f",
+        "port": 1025,
+        "user": "user-ca861aa7-bb27-412f-8af7-146e1805f0a0",
+        "password": "v2:RkiZRSc0ZbdBKyNc:7ohopxxXa34ZQHuf4P530h__S1IVmAImVmZmMIuyo_S9c2UhZtOTegJBKZsejablrYhYdvtXl1tdxMr52Q",
+        "database": "database-a9a7ab9c-86e4-44bb-bd58-c8dbc05bed1f",
+        "serviceName": "serviceName-d45eb75d-3434-4604-9358-991a80a62b28"
+      },
+      "identity": "{\"agentUser\":\"agent-53301284-2dc1-4c8b-91fb-9b1ed519bae6\",\"database\":\"database-a9a7ab9c-86e4-44bb-bd58-c8dbc05bed1f\",\"host\":\"host-f0d68d00-60e4-49d2-869f-6b7c8954c17f\",\"port\":1025,\"serviceName\":\"serviceName-d45eb75d-3434-4604-9358-991a80a62b28\",\"type\":\"oracle\",\"user\":\"user-ca861aa7-bb27-412f-8af7-146e1805f0a0\"}",
+      "digest": "9_6ySlnBsNNkP7VAKRcC_fYYGfVUfOe7iLUI2wCOlJU",
+      "plaintextSha256": {
+        "password": "sha256:86395e74f5226b2e8c15e15e78022b03e157890f691b134f230e8772e6295b97",
+        "agentPassword": "sha256:1f8768723025486f31849cf0cb175b58234d9b76540ff9d57c91aec6fa41ce47"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine oxia takes, with an agent credential",
+      "stored": {
+        "id": "corpus-oxia",
+        "name": "Corpus oxia",
+        "type": "oxia",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-ccf08b6a-d337-4f19-b26a-c2d5cc0f2f66",
+        "agentPassword": "v2:xyfm1waQew68IBtI:y5NRlG1-uX1g9EInIvv9aDlkHQe1uI0pxWb6SqOtcxwZEkURzeTyDixCzk8hn_PfwKbSKw",
+        "host": "host-955b382f-8ba3-4c55-844d-899c99cfa227",
+        "port": 1026,
+        "password": "v2:o54Igb8fFclvIDJZ:MvH8fnuRmZMpFTUeLPcEFmwYicz-Gjg81w_UrZT3YPY8rjvdZqszYcPT3YNNVNF2OUMSQgEHfs629KY8cw",
+        "database": "database-524e3a44-e235-46d8-bc40-9d8ee2bc6bde",
+        "dataServers": "dataServers-ed6c42a5-58cd-4225-9351-22cd2db6746e",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-ccf08b6a-d337-4f19-b26a-c2d5cc0f2f66\",\"allowInsecureAuth\":true,\"dataServers\":\"dataServers-ed6c42a5-58cd-4225-9351-22cd2db6746e\",\"database\":\"database-524e3a44-e235-46d8-bc40-9d8ee2bc6bde\",\"host\":\"host-955b382f-8ba3-4c55-844d-899c99cfa227\",\"port\":1026,\"type\":\"oxia\"}",
+      "digest": "GKk6fvCWsguLFPESLlpUdp1Q7Lz6gdbXK7I9rXH2vAw",
+      "plaintextSha256": {
+        "password": "sha256:4367548e39750ce01172eb91c06986591028544ca010631f90704984557a3ea7",
+        "agentPassword": "sha256:8394b0b1c31eaa1c1e0dbf33817180225e65633a19533fa3646808c1366aa975"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine postgres takes, with an agent credential",
+      "stored": {
+        "id": "corpus-postgres",
+        "name": "Corpus postgres",
+        "type": "postgres",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-fda93167-306b-41ee-968f-3ce64a9f60fe",
+        "agentPassword": "v2:o-ssWFEjhFxFMgvv:3zxCffhzg2ILpg7BO1XIc3--vuHYlO4xAQwFENWEJwIdFKgtHI21KpLisBxAozMcqBa9aw",
+        "host": "host-86811568-6b32-4a5c-a388-f5e1f4e7d8b2",
+        "port": 1027,
+        "user": "user-020915fd-f498-430c-8cf8-56d920b2490b",
+        "password": "v2:n64VMNP2WlvYWpYq:yAAbtFXFwbbImFFZPiarl0bHtHSFodj9tgEZoOl8yzHvtRLwQhj_bsUlcZPYHiDax3ZITH2zlXBwo1cKzQ",
+        "database": "database-cbeba6b4-bac9-4099-a5a3-9149718fa98a"
+      },
+      "identity": "{\"agentUser\":\"agent-fda93167-306b-41ee-968f-3ce64a9f60fe\",\"database\":\"database-cbeba6b4-bac9-4099-a5a3-9149718fa98a\",\"host\":\"host-86811568-6b32-4a5c-a388-f5e1f4e7d8b2\",\"port\":1027,\"type\":\"postgres\",\"user\":\"user-020915fd-f498-430c-8cf8-56d920b2490b\"}",
+      "digest": "R-08iAIU8nQLh3qVQTyh984IxPVz3OC7ZjubF4Sbzno",
+      "plaintextSha256": {
+        "password": "sha256:7314a2e248c423412935d4f0c69917f61c02c9d56213e5f0126599a6c9a81912",
+        "agentPassword": "sha256:2f3edfc9cad0807b348b525cbfeda16d1acb76353a31781fac74a3f6597795ad"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine prometheus takes, with an agent credential",
+      "stored": {
+        "id": "corpus-prometheus",
+        "name": "Corpus prometheus",
+        "type": "prometheus",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-afb85a86-380f-42bd-84fc-e1165a731e0e",
+        "agentPassword": "v2:B3r8k8HEORxP5d6i:zbyzvJ-DKdvQ0AkhxI-G_Z5PeboOS0CbST871NrF3_T7UNHetSkXU9jqjbcEh7ZFp-baDQ",
+        "host": "host-22564a38-f271-4dab-8113-f6dbceb3ae16",
+        "port": 1028,
+        "user": "user-0d964268-dae8-4347-960e-9eadb1177280",
+        "password": "v2:7qtgLL49qd22-hww:J0dSLnrJu_NsWkOVrNc_eSI7QNCbn8FRjsllgPXdnP07nhbJgSd_9mE94rqzHFeB10MQ6GRi1XwgU7CJlw"
+      },
+      "identity": "{\"agentUser\":\"agent-afb85a86-380f-42bd-84fc-e1165a731e0e\",\"host\":\"host-22564a38-f271-4dab-8113-f6dbceb3ae16\",\"port\":1028,\"type\":\"prometheus\",\"user\":\"user-0d964268-dae8-4347-960e-9eadb1177280\"}",
+      "digest": "KtZU-3PlCbvmH2In0YYd5dKhTTbJvtnZOPpDr9dRT1I",
+      "plaintextSha256": {
+        "password": "sha256:4baf668e011959002dbcb9eff8e9025ccba352a0949b4c808b5b804714630820",
+        "agentPassword": "sha256:868ed31001b64648b0f5ac6085c2e461426bc89738b8e50fbc7956aa97709076"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine qdrant takes, with an agent credential",
+      "stored": {
+        "id": "corpus-qdrant",
+        "name": "Corpus qdrant",
+        "type": "qdrant",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-a121953e-5119-480b-9c1a-2a1834a45a36",
+        "agentPassword": "v2:QsSZHBzDwt3VLW6v:OVGwSh0ptsl8RmJ3kru9Uot3oJg2XmIDXPWMPggRhjrqLziEF1AL44GMhotGFAaU2TFePQ",
+        "host": "host-15192402-5546-4aa1-8716-65c38f5b2de4",
+        "port": 1029,
+        "password": "v2:IGx-Bo0CKsxTCKgi:s5jN0xBulMC0AZO2fO4jKRxL_R-ifaX0Bz-s20qP5dXLtDuK9s2Cp3Z2_NdVyYeVzKLI_rhy--taLP-yVg"
+      },
+      "identity": "{\"agentUser\":\"agent-a121953e-5119-480b-9c1a-2a1834a45a36\",\"host\":\"host-15192402-5546-4aa1-8716-65c38f5b2de4\",\"port\":1029,\"type\":\"qdrant\"}",
+      "digest": "5PutsXRop3CgOQKjB_y0Yr8kspoAp9kbUMG_Gjv__8Q",
+      "plaintextSha256": {
+        "password": "sha256:9c98f0226930d24b7a11151233f2a56ad99e42654e4645dd04d97f889c60d36c",
+        "agentPassword": "sha256:a8f3b6ec3c19706b13d3dd4ddf852cce4f991d09674c1b918350ced590d3d561"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine rabbitmq takes, with an agent credential",
+      "stored": {
+        "id": "corpus-rabbitmq",
+        "name": "Corpus rabbitmq",
+        "type": "rabbitmq",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-517bae3d-f76a-47af-aa68-5c502e91558a",
+        "agentPassword": "v2:TWbnkRxkcAfF08me:md1CtRC46YR-rdMj1YAnTYMB3TkcnoLwBoynA9UHjfn51FqG8LLwqTufoTGJclu-jGQMAg",
+        "host": "host-2ce3189e-6b4c-48b1-a5c6-d8109fffeb8d",
+        "port": 1030,
+        "user": "user-2c26f566-860b-4892-bb97-e833e425993b",
+        "password": "v2:Jf-jJtZA0MuHN3ZG:e1kS6ATDNqQ-_Xm-TMUNoJdMAAHhmDg1ScYzY4duPlfxMMwBbjY5Y9_AG__3n8bYWtz1hg7nXzFJJlEDog",
+        "amqpPort": "amqpPort-b3b2e95c-19d2-4952-b136-ca5af52623ff",
+        "apiPath": "apiPath-1394f866-f483-4faf-805e-60a1f3b15f54",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-517bae3d-f76a-47af-aa68-5c502e91558a\",\"allowInsecureAuth\":true,\"amqpPort\":\"amqpPort-b3b2e95c-19d2-4952-b136-ca5af52623ff\",\"apiPath\":\"apiPath-1394f866-f483-4faf-805e-60a1f3b15f54\",\"host\":\"host-2ce3189e-6b4c-48b1-a5c6-d8109fffeb8d\",\"port\":1030,\"type\":\"rabbitmq\",\"user\":\"user-2c26f566-860b-4892-bb97-e833e425993b\"}",
+      "digest": "C6Hg8CopsqBSsAyJfY8hEw8YerH2Ukd2oOzAr0pBO3s",
+      "plaintextSha256": {
+        "password": "sha256:c66e35f014e9605905d9395d790b3adf3d7d92ba21065a16cc8aed4d40d79298",
+        "agentPassword": "sha256:704750d8050797e2743e62fe0a67307d108a603f83fb9d04378bb9971e7c3dd1"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine redis takes, with an agent credential",
+      "stored": {
+        "id": "corpus-redis",
+        "name": "Corpus redis",
+        "type": "redis",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-edc1940b-0958-4d3a-8a5b-fd4c0b5fe39a",
+        "agentPassword": "v2:4KyXwmh7mE_TpKcp:bqq4lePDQtiJ6_9lgVYpsG5ihd4Kr_edqgR8abY8Y7-QqG81tf8BiYl8o6lYuEIIM6LYmQ",
+        "host": "host-300c5b39-16f8-4ef2-8dc3-1c5c504fe1e1",
+        "port": 1031,
+        "user": "user-2a28738a-e74c-4faa-9ddb-5536fd74ae6a",
+        "password": "v2:1eC2oTHvKHMIGTNs:RxzvQXRsRHQ8FyNrQB6eIDjoMYlwnjOwnERUMvaD8Xs9OnhWbMg7a1oJQpVG132sPr78uSvzUdHY9JVwmA",
+        "database": "database-b3286c27-2def-405e-8bdd-4b8862b2bc1e"
+      },
+      "identity": "{\"agentUser\":\"agent-edc1940b-0958-4d3a-8a5b-fd4c0b5fe39a\",\"database\":\"database-b3286c27-2def-405e-8bdd-4b8862b2bc1e\",\"host\":\"host-300c5b39-16f8-4ef2-8dc3-1c5c504fe1e1\",\"port\":1031,\"type\":\"redis\",\"user\":\"user-2a28738a-e74c-4faa-9ddb-5536fd74ae6a\"}",
+      "digest": "ejmB6KK3UyPgCgfxXnScKsWwdp-rq0EZq6QYXtzCWkI",
+      "plaintextSha256": {
+        "password": "sha256:ede42454a4d0b6916b2ec3ef435eb9101855801ace2624e2f083ee81951442fe",
+        "agentPassword": "sha256:f43c349acb30d7a93d20a61377c2b3da83043dc49352c3e284c6ebd981aa0225"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine s3 takes, with an agent credential",
+      "stored": {
+        "id": "corpus-s3",
+        "name": "Corpus s3",
+        "type": "s3",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-4ff45afa-ca34-4197-9cb2-da54bdd7f32f",
+        "agentPassword": "v2:8JBm4bBqVlvZ10rA:3vLXJAQ3snYBOJnky2sYtkVLzw_YXpuwHB9odh6DWOq6g3f9qtMepYipuXeFCqsl7Kvp0Q",
+        "host": "host-fd7654ed-b1f5-4f0b-8ec8-63fb775c3c41",
+        "port": 1032,
+        "user": "user-f0147d09-cffc-4d9a-b18c-ee147746233d",
+        "password": "v2:6cLmxNcnYTUisvtT:ktF8NOE3RuO6OUSIPzm5kN1rEuFjUl0u5zxk77he4tMS08T_cDYPHgHOcnRcSI-junCG0q3oXeCwEOMEdA",
+        "database": "database-e8e19f01-e2a2-4da5-b0d6-a22e79d9d8f2",
+        "region": "region-64a1294e-76df-4a4a-b00b-0726e2c8b12e",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-4ff45afa-ca34-4197-9cb2-da54bdd7f32f\",\"allowInsecureAuth\":true,\"database\":\"database-e8e19f01-e2a2-4da5-b0d6-a22e79d9d8f2\",\"host\":\"host-fd7654ed-b1f5-4f0b-8ec8-63fb775c3c41\",\"port\":1032,\"type\":\"s3\",\"user\":\"user-f0147d09-cffc-4d9a-b18c-ee147746233d\"}",
+      "digest": "EcYM0nvy_ojOyU_wqqjNjzExAWsV9eDGvkUvI46zPGs",
+      "plaintextSha256": {
+        "password": "sha256:1ae8c34436e12bf7901fe6708d654d8e97b44b1d8a6b284fdffd63decbe1097d",
+        "agentPassword": "sha256:e02ab99ec4e54db8527383f093a321f1f98faa513167492c6d44ea82130cc10b"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine snmp takes, with an agent credential",
+      "stored": {
+        "id": "corpus-snmp",
+        "name": "Corpus snmp",
+        "type": "snmp",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-26fb143e-8df2-4e0d-8297-d1a1d5a24293",
+        "agentPassword": "v2:E9RK2qXCc1ld-0_Q:lhPe4U4QAcJHlR9jVgEGsFjpYhOVbLmAK_P-yE5YUYGEdcEOqhqLly2ey6aQ0S8KMbIn0A",
+        "host": "host-6ca5aaca-a2d8-4336-9615-a84c40b52706",
+        "port": 1033,
+        "password": "v2:QhSYMSZo2JC43DAR:4yoLIqQ7dT1hkmparTJt3wzGDF6Gp3trJgjZTDwi5wY8JpGfSKmzPhDMYEZC1dRspUX15B_rOM8YsCwSXA",
+        "allowInsecureAuth": false
+      },
+      "identity": "{\"agentUser\":\"agent-26fb143e-8df2-4e0d-8297-d1a1d5a24293\",\"allowInsecureAuth\":false,\"host\":\"host-6ca5aaca-a2d8-4336-9615-a84c40b52706\",\"port\":1033,\"type\":\"snmp\"}",
+      "digest": "IZMyw_61KqMUOT8Ah0T1lGRhNRbqjfaP0Vmwzpmb8iM",
+      "plaintextSha256": {
+        "password": "sha256:f097f2e2c9a15022e359c02b77499b5194f6a8617b34e93eb62987897e1eb4f4",
+        "agentPassword": "sha256:38a7b083ac9a03fb7fac0919df992ea0a8845b8153ebc6e9a496ddb8e1d5129e"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine snowflake takes, with an agent credential",
+      "stored": {
+        "id": "corpus-snowflake",
+        "name": "Corpus snowflake",
+        "type": "snowflake",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-2f3c2fa3-247c-4e3a-876a-9864f6317862",
+        "agentPassword": "v2:urGGU_U-38En_-lC:Bk35tU_X4uW1arhZK-E_ZK0ai4cya4sEXPccaxNVev01VO9kfytSpBTLkhJaGgXgTuRIQg",
+        "host": "host-423ba3fd-e48f-4d3e-a38f-1c9e326ea1cd",
+        "user": "user-d0f4dd80-7d17-4e5d-94ae-c91b6df02684",
+        "authMethod": "keypair",
+        "privateKey": "v2:klTykXX0o4aitHez:CfbwFpHHEbmbYInlYv3NtsXjSJAuZLTAanrMMU67LGh2a31XcugHM0DQgHh5BDDFyDK3qFEEyPtevRfVojZs",
+        "privateKeyPassphrase": "v2:ceL0UUviS2dl3BWs:SgYB9d7xILLNPFxZqTjJ7KCE-f7lLOBpjwKSE6Mb7adHaRFU8BT14Ea--jxdCJ80WM5xSizZJpB1uEM00rD7smMev2p_lumEHQ",
+        "password": "v2:wO8OEm6n7hMicaZR:6Z9-wJKV4KmAtbpz3lDKDZ3f_9ZeNFbWTLtY7W0_5RHMChVuID7aQaL28tWzR6LsoHo0bwmYwKw1Azj6LA",
+        "warehouse": "warehouse-bb5ed3d6-78cb-42a8-a8bd-6558a7ebc775",
+        "database": "database-35dd7149-9675-4c12-b8ab-1a7680df274b",
+        "schema": "schema-35f7cd08-afd6-414f-be9e-db1bd321afe4",
+        "role": "role-adb10607-5cfe-4f80-951f-8d221798587b"
+      },
+      "identity": "{\"agentUser\":\"agent-2f3c2fa3-247c-4e3a-876a-9864f6317862\",\"database\":\"database-35dd7149-9675-4c12-b8ab-1a7680df274b\",\"host\":\"host-423ba3fd-e48f-4d3e-a38f-1c9e326ea1cd\",\"type\":\"snowflake\",\"user\":\"user-d0f4dd80-7d17-4e5d-94ae-c91b6df02684\"}",
+      "digest": "aF0gAeCiiA0fVu-J2mtvYvcRJ5sfFlSGdU3WVPm9tCg",
+      "plaintextSha256": {
+        "password": "sha256:5709fcfdd7568cc37109ab13bd12560a2757fa42b3d306392f50384c14f6f833",
+        "privateKey": "sha256:b78ac03abe28d2d96338425c3878d3a88c999f8353fc92f37f2076dfe2cda0f3",
+        "privateKeyPassphrase": "sha256:35d58b9b958276338135d728a5bc44959c809b25e59536a804cf50c811307dfc",
+        "agentPassword": "sha256:faa675197a5ba562be142f57c7155d13f47050968db371432c4c09499c0b9c3e"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine spark takes, with an agent credential",
+      "stored": {
+        "id": "corpus-spark",
+        "name": "Corpus spark",
+        "type": "spark",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-ec11558e-d181-4c75-99ef-9234126e2787",
+        "agentPassword": "v2:GTUy84T_18AcZiQS:_0-2AVe9xqVsneiWWFdJZHONzXRegj_MF5c-xhceyKuB5HBlc52G2yailsDnvAqONW3iWQ",
+        "host": "host-233cde69-8b59-4b6d-8766-276f32e680c2",
+        "port": 1035,
+        "password": "v2:UqO4KM6IV4W-Z8fl:BUhcLNewcI7iuYkk6sXMzOCd7glqeTB6OzDdPTMPlnT7gaZaXiIPBMLaUeqUKyLnwW07uvV3yLGGK_p5HQ",
+        "database": "database-e2bfa16c-7de6-4cce-8641-1152b075b203",
+        "schema": "schema-8e245853-548a-43ae-a0cc-6057324bbc7c"
+      },
+      "identity": "{\"agentUser\":\"agent-ec11558e-d181-4c75-99ef-9234126e2787\",\"database\":\"database-e2bfa16c-7de6-4cce-8641-1152b075b203\",\"host\":\"host-233cde69-8b59-4b6d-8766-276f32e680c2\",\"port\":1035,\"type\":\"spark\"}",
+      "digest": "Sax6twgr0OPCGU_C7-etF9kjRbjWmAGBMc-o5VhzIfA",
+      "plaintextSha256": {
+        "password": "sha256:623db2d3215f1fba383ac855161c2dc335c30e31fadf57981756b011d6d36cde",
+        "agentPassword": "sha256:4dc665e00a67abfc5e7172542386212acb0d60ca259459d030fd8601cfe001cd"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine trino takes, with an agent credential",
+      "stored": {
+        "id": "corpus-trino",
+        "name": "Corpus trino",
+        "type": "trino",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-1eb725b8-07ea-47f1-92dc-19c4f6748eec",
+        "agentPassword": "v2:-kGYyxo162IIlrMG:4vWM6nkwTAOAgXzBuFe3Ds3OUyq9GGJxsTfDqYQ3W7sJqonxrzgRZiSe4uEYrnonCBWeag",
+        "host": "host-ca43d25a-dde8-432b-91ad-ed00cc6e75d2",
+        "port": 1036,
+        "user": "user-664373a7-c820-402d-b989-60062f65cfd8",
+        "password": "v2:CbtuRwCaLKtQ4fV8:W3Eh4kcCe2vhSp_xsPkoDp2BWEZHTlo3hX8o6YBnT_SvgH7fDo_XHEuyPGceli_ysgTyQRrrAcKBY8zxqg",
+        "database": "database-09c30738-df70-4407-be70-268cb82cddc3",
+        "schema": "schema-dfd67efb-dd6e-4496-8c63-f172265e2c05"
+      },
+      "identity": "{\"agentUser\":\"agent-1eb725b8-07ea-47f1-92dc-19c4f6748eec\",\"database\":\"database-09c30738-df70-4407-be70-268cb82cddc3\",\"host\":\"host-ca43d25a-dde8-432b-91ad-ed00cc6e75d2\",\"port\":1036,\"type\":\"trino\",\"user\":\"user-664373a7-c820-402d-b989-60062f65cfd8\"}",
+      "digest": "Rjujo2YDGWwdPlEsaMGoEqrAfBTlDfUIMJCHZDPwP2M",
+      "plaintextSha256": {
+        "password": "sha256:0f94db90bd87e88fc0d84f0538d507648dca7b7df19fda974885fd290632a857",
+        "agentPassword": "sha256:3e43a8c672da2fdc1b5f418f2cf0679ece2d5e8a4e9d5d4bae09998605eb3cea"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a declaration engine weaviate takes, with an agent credential",
+      "stored": {
+        "id": "corpus-weaviate",
+        "name": "Corpus weaviate",
+        "type": "weaviate",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-d9a2c430-07e1-4a85-bef5-4822b71da264",
+        "agentPassword": "v2:HCw1qvM2OJDxTu81:KJWkUcca6PgE4ft5hLqvRwN0iVpuINj2BInCjvSW9_Z10A5sWjetCuRa8c3sfKq8Rpto5A",
+        "host": "host-e4c8ba81-e456-455f-ac6b-c09ff6b32657",
+        "port": 1037,
+        "password": "v2:WsvzTK3xj4LoxC39:peWqb1jW9whmHNUJYcBadey633TaSPkRsDp_4BkdXSLQt9Je7IMTSCr0fuoXdKzxigO51hNI6eTSqiWVjQ"
+      },
+      "identity": "{\"agentUser\":\"agent-d9a2c430-07e1-4a85-bef5-4822b71da264\",\"host\":\"host-e4c8ba81-e456-455f-ac6b-c09ff6b32657\",\"port\":1037,\"type\":\"weaviate\"}",
+      "digest": "DVn4Aw--fWU8kx5VoubdDLtuw36qhFlVRSTdDLa77zQ",
+      "plaintextSha256": {
+        "password": "sha256:a662f1d1700f28c6e1382110ae5a643305374e22695ab3646da65b97faa167d0",
+        "agentPassword": "sha256:6756869c63485d3c81a47ba1e281acc9ae33810fae48c6b2cb23df21719dbbb8"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a package engine kafka takes, with an agent credential",
+      "stored": {
+        "id": "corpus-kafka",
+        "name": "Corpus kafka",
+        "type": "kafka",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-4680fdf4-c6e4-4e9a-b704-52b9d4288afc",
+        "agentPassword": "v2:9QCYDu0mXYo2qs1d:aQL92gr077o9VPX3nfaccWPXEsVURZXFhI2FD0WV7NZ_9XkPeANF2VHEgfyNLzjda5wFYA",
+        "host": "host-59d62082-eb43-4404-ba93-486b2d366e46",
+        "port": 1038,
+        "saslMechanism": "saslMechanism-55cb3d40-1387-4541-a577-a5c20b728ffd",
+        "user": "user-f12e7e72-33db-42eb-8d5c-4b1bab036fa8",
+        "password": "v2:E_9yC4mu3tlHJI2R:CdRhl5XWYpzVHC86BP_B1VGd4glKmopLDUy5mhkE1aqiuQ0L46p3N32_Nn0FMfjJIn4Xbh5GsW0i7uRqxQ"
+      },
+      "identity": "{\"agentUser\":\"agent-4680fdf4-c6e4-4e9a-b704-52b9d4288afc\",\"host\":\"host-59d62082-eb43-4404-ba93-486b2d366e46\",\"port\":1038,\"saslMechanism\":\"saslMechanism-55cb3d40-1387-4541-a577-a5c20b728ffd\",\"type\":\"kafka\",\"user\":\"user-f12e7e72-33db-42eb-8d5c-4b1bab036fa8\"}",
+      "digest": "v0kzwJiAVvZPwUcHKrgmdtxiyAK5vn1VxKRG7gJ_7Zc",
+      "plaintextSha256": {
+        "password": "sha256:a90e8f5d899e4d7537a66b8fc62ed3b65c31fb81767b418ed2edb9f410dac2b8",
+        "agentPassword": "sha256:b08dd1c5176f6c2fd96b99c7e68c440b8076db73a0c37407b8066950bc50056e"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a package engine libsql takes, with an agent credential",
+      "stored": {
+        "id": "corpus-libsql",
+        "name": "Corpus libsql",
+        "type": "libsql",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-497f5635-c718-473b-9c47-62e4d0210fc3",
+        "agentPassword": "v2:LiGGDV4XTxkzQcHc:2JO0RU_HCUpi0hnHRaZA_BnZPGj57PVICYOeUsSXoma8Oz0gSHNRSD9OCYuUmVBesoVncw",
+        "host": "host-5963acae-793e-4d37-883a-ba2c3e0c2840",
+        "port": 1039,
+        "user": "user-8f135f63-9db5-4e95-8971-cb5234f94ecf",
+        "password": "v2:meL16UX7V-Kb94ku:ukkKGmfZLXsSwD_Z1fXJjE6yivUS539OYoYM6vGHWH7yWWpflPgGvld4xKxciYKFPY6XWl0CKU3lJL4WXg",
+        "connectionString": "v2:KOpAiijIVvc6ZeLp:yo__-xeawnIGpoVjY96Ezm9QCuf9u2Spf-zpaKT70WNBbhmO1C53ZQ0CU0hJI8wgLvF3SOFWB3Y_iN75ZogdY45F0bo1"
+      },
+      "identity": "{\"agentUser\":\"agent-497f5635-c718-473b-9c47-62e4d0210fc3\",\"host\":\"host-5963acae-793e-4d37-883a-ba2c3e0c2840\",\"port\":1039,\"type\":\"libsql\",\"user\":\"user-8f135f63-9db5-4e95-8971-cb5234f94ecf\"}",
+      "digest": "c0ICJ-JEapb2AbGzaLvtzGSmQraWgur55UUoGbMFVSY",
+      "plaintextSha256": {
+        "password": "sha256:3e6a2c73fb10c84a0d1a73e5a4066b5235d8d3f6f025b8a4d95d1bbcbd04ce4f",
+        "connectionString": "sha256:cc7829466539eba4a06038895bd1508b82589ac6b7d05b662735a93cf4401d75",
+        "agentPassword": "sha256:adfe5246ffb3a446ce561b74c9351ce74b2de44919899af12a61b9d1b1187195"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a package engine mqtt takes, with an agent credential",
+      "stored": {
+        "id": "corpus-mqtt",
+        "name": "Corpus mqtt",
+        "type": "mqtt",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-30c50a7b-cbbb-46f7-8d70-131cdc18512a",
+        "agentPassword": "v2:WRPNBjNoX5rs2sIQ:M-hqd8LN7ICkNNDc9AdAYyjfPQ1NK1I9fNVCvF1PO2Udm_NKfYAgtszOeI4rPf2jSrHPUQ",
+        "host": "host-02cad4c8-480f-4c7e-8938-b4b4b5a21e2d",
+        "port": 1040,
+        "user": "user-a1e98ae5-3988-47d4-bf69-91b9b35df08d",
+        "password": "v2:U7nP8DltxF3ccT5b:_u1WHzCFwdQi7ktif1iK4CffANIF1ChI9RUzwv2xhXn85wJ1gcQxvGe3s6YM5xv7uDz2hstroUJi1ax3Gg",
+        "database": "database-786b736a-06cd-4c30-b2a2-306a6fbced10",
+        "allowInsecureAuth": true
+      },
+      "identity": "{\"agentUser\":\"agent-30c50a7b-cbbb-46f7-8d70-131cdc18512a\",\"allowInsecureAuth\":true,\"database\":\"database-786b736a-06cd-4c30-b2a2-306a6fbced10\",\"host\":\"host-02cad4c8-480f-4c7e-8938-b4b4b5a21e2d\",\"port\":1040,\"type\":\"mqtt\",\"user\":\"user-a1e98ae5-3988-47d4-bf69-91b9b35df08d\"}",
+      "digest": "mKw_WOpOmOmg84H9sYRbe3pfjKig-rfFcC-wB_48JJI",
+      "plaintextSha256": {
+        "password": "sha256:3bb109371bb08912036b41f29485e1bf90d07d6f25a44ce55356af4f3cdd0c1c",
+        "agentPassword": "sha256:f51a0678b09db9d8ee6d3cfd93c3d6b09d25d62621c4cac4d8664e8a873ba15d"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a package engine sparkplug takes, with an agent credential",
+      "stored": {
+        "id": "corpus-sparkplug",
+        "name": "Corpus sparkplug",
+        "type": "sparkplug",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-cf4a74da-a132-4b7b-acd5-f53749714959",
+        "agentPassword": "v2:UkgY6YwZZIe4-m8q:UsUcoPnuPKK5g5YmADKPF8uMO2RsqcOidJAkcSEi3VQL9utnLBPCylJeCv09N2dwcC75LQ",
+        "host": "host-e824e8b6-6072-4d56-8332-5932152e6881",
+        "port": 1041,
+        "database": "database-42429308-a111-4c16-994c-5e958692293b"
+      },
+      "identity": "{\"agentUser\":\"agent-cf4a74da-a132-4b7b-acd5-f53749714959\",\"database\":\"database-42429308-a111-4c16-994c-5e958692293b\",\"host\":\"host-e824e8b6-6072-4d56-8332-5932152e6881\",\"port\":1041,\"type\":\"sparkplug\"}",
+      "digest": "9km016q0gsiFiT3jvl7wPXMjVAfdo6M5Vm_KnR94klI",
+      "plaintextSha256": {
+        "agentPassword": "sha256:0a25bfca772de22be0e018b8d8b0c369576e03b3ae761a2e737e62b557489837"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "every field a package engine sqlite takes, with an agent credential",
+      "stored": {
+        "id": "corpus-sqlite",
+        "name": "Corpus sqlite",
+        "type": "sqlite",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "agentUser": "agent-d307e546-6351-4fed-8752-d93910a7322c",
+        "agentPassword": "v2:apZ1JO4707SvmKjW:Hxn2003jKNeP3s-79cpwBDFmnqw5nl7mvxtqD9HgovOvcSxMQpH1tKkgdldFs1nSyLEduQ",
+        "database": "database-ada76b29-40d0-4591-a6e2-780fb70178cc"
+      },
+      "identity": "{\"agentUser\":\"agent-d307e546-6351-4fed-8752-d93910a7322c\",\"database\":\"database-ada76b29-40d0-4591-a6e2-780fb70178cc\",\"type\":\"sqlite\"}",
+      "digest": "nVGpDb_NwIwDv0x_U8aIsVC0VfaH6NUiaMF0P193Kis",
+      "plaintextSha256": {
+        "agentPassword": "sha256:12b98dd931ac8c57dd83cd0c4a329f0187ef78c346fb32e60539664fbbff040b"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "an editable seed copy of a shipped engine, with the managed payload's roles and mcp, ssl and an SSH tunnel",
+      "stored": {
+        "id": "seed:orders",
+        "name": "Orders",
+        "type": "postgres",
+        "host": "db.internal",
+        "port": 5432,
+        "user": "app",
+        "password": "v2:9XpRnVTIx4kea6Cv:jg4dvgffJUb7PKmmUxxzaU0J83B0T49eGlqrAncGOaL5SeldbVJagSJv1IjrWpWn_TfSdA",
+        "database": "orders",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "managed": false,
+        "seedId": "orders",
+        "roles": [
+          "analyst",
+          "admin"
+        ],
+        "mcp": true,
+        "ssl": {
+          "mode": "verify-full",
+          "caCert": "ca-e4be5444-3ae0-4b65-8f2d-f70265200328",
+          "clientCert": "cert-34af8e60-036e-4b7e-950e-457a73aee78d",
+          "clientKey": "v2:2MVeec9NkAIEHu-B:00GW2fBGCFL0lI2a8iKN-tCGl-c4yTBWI4-NqRpYHqy3vu5AintMx_3HJ4hcph1P_azrbg",
+          "rejectUnauthorized": true
+        },
+        "sshTunnel": {
+          "enabled": true,
+          "host": "bastion.internal",
+          "port": 22,
+          "username": "tunnel",
+          "authMethod": "privateKey",
+          "password": "v2:a6Xst1dD6brAC62R:rM1kUdFKAXR60YC-m9MKFFZOgYFuYzE75YairXZhTAMGLR_sQ7pXCVRVl-OPJvur28O0Ww",
+          "privateKey": "v2:444-jliTz81FUiGX:92JtB0vu5BHZaTqP9DZ1sui9lMh8hpvOwcdiKtdAj9ZST6IxLW37nWTNuCSR4M0cbnrJCw",
+          "passphrase": "v2:dyQwM91oLnWe2yb3:OIexooFvnnAgYgpfOIXlaqL7C0yzncdfCDVxVEERaqVWEHq65__XpvdQZcBBphtpp3FRBA",
+          "hostKeyFingerprint": "SHA256:cf57576c-d5b0-4c6e-9b47-f1079684f23b"
+        }
+      },
+      "identity": "{\"database\":\"orders\",\"host\":\"db.internal\",\"port\":5432,\"sshTunnel\":{\"enabled\":true,\"host\":\"bastion.internal\",\"hostKeyFingerprint\":\"SHA256:cf57576c-d5b0-4c6e-9b47-f1079684f23b\",\"port\":22,\"username\":\"tunnel\"},\"ssl\":{\"caCert\":\"ca-e4be5444-3ae0-4b65-8f2d-f70265200328\",\"clientCert\":\"cert-34af8e60-036e-4b7e-950e-457a73aee78d\",\"mode\":\"verify-full\",\"rejectUnauthorized\":true},\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "cP7pePE023CSzY0kodFx4120KR6PGVUfMy5NwYPs3Wk",
+      "plaintextSha256": {
+        "password": "sha256:c3c677a8f3f1c63b96907d48013cef3bef44b75947c1cdd06cf391a6149f234e",
+        "ssl.clientKey": "sha256:cf8693993fdac972981815aff225fe2461e896a93d502c9369068b3084208e35",
+        "sshTunnel.password": "sha256:9e28d924f0a3cbd454ad9448d7391bbd76afe7d8f78ce39bf3ade198d274389c",
+        "sshTunnel.privateKey": "sha256:d0791975e6785945082dcb07e992ebbfa0931d29f9bb74ac0267acf61f9d4cf0",
+        "sshTunnel.passphrase": "sha256:e96e251621c17e9a0aec904083c2e70758981c89f70370337d2f1f5004845f45"
+      },
+      "keysOutsideTheRecordType": [
+        "roles",
+        "mcp"
+      ]
+    },
+    {
+      "about": "a Kafka connection with the PLAIN mechanism",
+      "stored": {
+        "id": "kafka-PLAIN",
+        "name": "Events",
+        "type": "kafka",
+        "host": "broker.internal",
+        "port": 9092,
+        "saslMechanism": "PLAIN",
+        "user": "reader",
+        "password": "v2:Q835ey2z7NzVawpR:n3XKtKRtK5bY2ErPJs2DfS3JtDA1qgye0GNCcls9_oKJrfkvV4RNj7TeADttXLvkiEDj2g",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"PLAIN\",\"type\":\"kafka\",\"user\":\"reader\"}",
+      "digest": "isZMPUguHaoXUPigcpQMfiOktQAXpeHwneY72v4QrOc",
+      "plaintextSha256": {
+        "password": "sha256:d3e7cc2e64e8325d19550284de4a538b83d000e0742dc0664064d08b42440d6a"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a Kafka connection with the SCRAM-SHA-256 mechanism",
+      "stored": {
+        "id": "kafka-SCRAM-SHA-256",
+        "name": "Events",
+        "type": "kafka",
+        "host": "broker.internal",
+        "port": 9092,
+        "saslMechanism": "SCRAM-SHA-256",
+        "user": "reader",
+        "password": "v2:x46MFY2Ik0CjnHGP:mUMWsMy5GuA2jpEiSmHq5jgIXCoNw_rzWVI_FHY7CV-4Fiajo2Ft_XMOF5f70wI9_9rhiQ",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"SCRAM-SHA-256\",\"type\":\"kafka\",\"user\":\"reader\"}",
+      "digest": "jbzf3KPVG9OxU6Yz-ktieJEj43lmO3DocnpmAkAulmA",
+      "plaintextSha256": {
+        "password": "sha256:826bcf921aea78a4a6ce85f16d53e570ccf08ae0d1d1615e1706d121b0b55a30"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a Kafka connection with the SCRAM-SHA-512 mechanism",
+      "stored": {
+        "id": "kafka-SCRAM-SHA-512",
+        "name": "Events",
+        "type": "kafka",
+        "host": "broker.internal",
+        "port": 9092,
+        "saslMechanism": "SCRAM-SHA-512",
+        "user": "reader",
+        "password": "v2:T0a-pbfy6TIrk9Fs:FnGu085bm_0TN5q1BUoLcJ_0ihIS_1GLQzZYoO9klYm45JKE9Ghs7fIRc8lrnoLUcpuu8g",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"broker.internal\",\"port\":9092,\"saslMechanism\":\"SCRAM-SHA-512\",\"type\":\"kafka\",\"user\":\"reader\"}",
+      "digest": "Au6CmOAn5l2vpaXjvLRruETl9D3quasx87bNQAeNkNk",
+      "plaintextSha256": {
+        "password": "sha256:e720e31358364c9131b2739a4ab8eab9f2aa0302eb5d2129d77d74639378f1cb"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a RabbitMQ connection with an AMQP port, and a Modbus connection with a register map",
+      "stored": {
+        "id": "rabbit-amqp",
+        "name": "Queues",
+        "type": "rabbitmq",
+        "host": "mq.internal",
+        "port": 15672,
+        "amqpPort": "5672",
+        "user": "guest",
+        "password": "v2:MtisMzgXvYuFE15y:alPu6h1Tzve4Aqn-PDLsmQWE3GLjaGkMceyVyehKm_7G_zVLm-WzI1BlJm1ewjZ3kLdhaQ",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"amqpPort\":\"5672\",\"host\":\"mq.internal\",\"port\":15672,\"type\":\"rabbitmq\",\"user\":\"guest\"}",
+      "digest": "ZY37CUqedl0B2LqW3y5g6GSmoPt2Ma8h9GjMDDErbH0",
+      "plaintextSha256": {
+        "password": "sha256:09938736ac6725e6f905495b909da10bacfb5dd91d99f6081b1b23c799013d19"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a Modbus connection with a register map",
+      "stored": {
+        "id": "modbus-map",
+        "name": "Plant",
+        "type": "modbus",
+        "host": "plc.internal",
+        "port": 502,
+        "registerMap": "holding:0-9 7d292282-e08d-4b72-9ca2-0608020c0b0c",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"plc.internal\",\"port\":502,\"type\":\"modbus\"}",
+      "digest": "w2CrCiM4xddQjhcy3kQwLteKNnf4fxb_mmOPd_vJ3b0",
+      "plaintextSha256": {},
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "a connection whose type names no engine",
+      "stored": {
+        "id": "nothing",
+        "name": "Nothing",
+        "type": "acmenothing",
+        "host": "nowhere.internal",
+        "password": "v2:OaBbAyEedt9Mff18:sCCKHXhYwnp4rLHJp3grKhMn-LEtzuyXBIYx4v51jmLjGaxFBXPuNfBhBWKrmOtOXyAKBQ",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "identity": "{\"host\":\"nowhere.internal\",\"type\":\"acmenothing\"}",
+      "digest": "_qJGkvZ9jkpP_7aI9whVxjkdtdqXjZOoQ_91BiCoUjw",
+      "plaintextSha256": {
+        "password": "sha256:9511dc6acdc8f4eee1b0ab4f99204f10bf2f02173449133f248b40e8d5a0db3b"
+      },
+      "keysOutsideTheRecordType": []
+    },
+    {
+      "about": "the one record whose answer the corpus expects to change: a stray text key outside DatabaseConnection on a served engine, beside a sealed password",
+      "stored": {
+        "id": "stray",
+        "name": "Stray",
+        "type": "postgres",
+        "host": "db.internal",
+        "user": "app",
+        "password": "v2:XRpU5Vnjzvy0Wl7L:XOJ4hZLjmUaN4PwBsUSZ3bElF-9ZYxZpGHBE8QaqPxqdzQR6NILzakHfMR3ObBRHZxAfpQ",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "strayNote": "stray-e08b1c54-3b32-434c-8994-9dfbc75d79dc"
+      },
+      "identity": "{\"host\":\"db.internal\",\"type\":\"postgres\",\"user\":\"app\"}",
+      "digest": "uaxOE2FR4G4tMIu1xDjVDH_cwoa8i5R0ItpRrc5b6-M",
+      "plaintextSha256": {
+        "password": "sha256:9b13c76aecd3258894008fc23b9e8322714e8f64205824258d3e2ae0c7530a58"
+      },
+      "keysOutsideTheRecordType": [
+        "strayNote"
+      ]
+    }
+  ]
+}

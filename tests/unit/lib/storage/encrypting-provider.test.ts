@@ -17,6 +17,10 @@ import {
   type StoredAccount,
 } from "@/lib/storage/types";
 import { verifyTotp } from "@/lib/totp";
+import { STUDIO_GRANT_REGISTER } from "@/lib/db/claim-grants";
+import { forgetServerCatalog, installServerCatalog } from "@/lib/db/server-catalog";
+import { composeServerCatalog } from "@/lib/db/server-catalog-compose";
+import { admittedFor, admittedManifest, packageRow, withDeclaredFields } from "../../../helpers/package-catalog";
 import type { DatabaseConnection } from "@/lib/types";
 import { MemoryStorageProvider } from "../../../helpers/memory-storage-provider";
 import { sealVersionOne } from "../../../helpers/storage-envelope-v1";
@@ -71,7 +75,7 @@ async function ready(inner: ServerStorageProvider): Promise<ServerStorageProvide
 
 /** `connection`'s password sealed for the place `owner` stores it, as the store holds it. */
 function sealedFor(owner: string, record: DatabaseConnection, secret: string): string {
-  return sealSecret(secret, connectionBinding(owner, record).field("password"));
+  return sealSecret(secret, connectionBinding(owner, record, null).field("password"));
 }
 
 const snapshot: Record<string, string | undefined> = {};
@@ -174,6 +178,50 @@ describe("a connection whose type names no provider", () => {
     const reader = await ready(stubProvider({ getCollection: mock(async () => written) as never }));
     const opened = (await reader.getCollection("u", "connections")) as unknown;
     expect(JSON.parse(JSON.stringify(opened))).toEqual(JSON.parse(JSON.stringify([unknown, untyped])));
+  });
+});
+
+describe("the classes of each connection's engine", () => {
+  afterEach(() => forgetServerCatalog());
+
+  test("the store reads each record's classes from its engine and names a record of an unserved engine once", async () => {
+    const pkg = admittedFor(
+      "acme-storeclasses",
+      admittedManifest("acmestoreclasses", withDeclaredFields([{ name: "plannedRoute", class: "identity" }])),
+    );
+    const register = STUDIO_GRANT_REGISTER.withPackageRows([
+      packageRow(pkg, "acmestoreclasses", { connectionFieldClasses: [{ field: "plannedRoute", class: "identity" }] }),
+    ]);
+    installServerCatalog(composeServerCatalog([pkg], [], register));
+    const route = `route-${randomUUID()}`;
+    const record = { ...connection, id: "d1", type: "acmestoreclasses", plannedRoute: route, strayText: randomUUID() };
+    const store = new MemoryStorageProvider();
+    const provider = await ready(store);
+
+    // Written: the granted identity field readable, the stray text sealed, each under the engine's classes.
+    await provider.setCollection("u", "connections", [record as unknown as DatabaseConnection]);
+    const [written] = JSON.parse(store.row("u", "connections") ?? "[]") as Record<string, unknown>[];
+    expect(written?.plannedRoute).toBe(route);
+    expect(String(written?.strayText).startsWith("v2:")).toBe(true);
+    expect(JSON.parse(JSON.stringify(await provider.getCollection("u", "connections")))).toEqual(
+      JSON.parse(JSON.stringify([record])),
+    );
+
+    // Its engine no longer served: handed back as stored, and named in one line with its advice.
+    forgetServerCatalog();
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const read = await provider.getAllData("u");
+      expect(JSON.parse(JSON.stringify(read.connections))).toEqual([written]);
+      const calls = ownWarnings(warn);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toContain("d1 plannedRoute (engine-unserved), d1 strayText (engine-unserved)");
+      expect(calls[0]).toContain(
+        "A value marked engine-unserved is a field of a connection whose engine this server does not serve",
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

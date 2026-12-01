@@ -58,14 +58,17 @@ describe("secret keys", () => {
 
   it("holds exactly the paths the leaf's own walk reports, at its three levels", () => {
     const record = { ...filled(SECRET_CLASS), ssl: filled(SSL_FIELDS), sshTunnel: filled(SSH_TUNNEL_FIELDS) };
-    assert.deepEqual(new Set(Object.keys(secretFieldValues(record as unknown as SecretFieldRecord))), SECRET_PATHS);
+    assert.deepEqual(
+      new Set(Object.keys(secretFieldValues(record as unknown as SecretFieldRecord, null))),
+      SECRET_PATHS,
+    );
     const every = Object.fromEntries([...SECRET_PATHS].map((path) => [path, `v-${path}`]));
     const holder = {
       ...wirePg,
       ssl: { mode: "require" },
       sshTunnel: { enabled: true },
     } as unknown as SecretFieldRecord;
-    assert.deepEqual(secretFieldValues(withSecretFieldValues(holder, every)), every);
+    assert.deepEqual(secretFieldValues(withSecretFieldValues(holder, every, null), null), every);
   });
 
   it("finds each secret path a record carries as a key, whatever its value", () => {
