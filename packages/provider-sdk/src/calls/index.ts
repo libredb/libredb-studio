@@ -29,7 +29,8 @@
  * and `SOURCE_CHARACTER_LIMIT` with the bound helper `applySourceBound`, its sentence `sourceBoundTruncationReason`, and
  * `boundSourceAnswer`, the host's cut of a source answer, `checkRefinement` and `sessionCalls`, which narrow a session's
  * calls by the refinement `open` answers, `sessionMaintenance`, which narrows a session's maintenance by the placements its
- * server accepts, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
+ * server accepts, `runsStatementsOnHostThread`, which reads whether the refinement states that the session's statements
+ * run on the host's own thread, and `freezeContext` and `freezeData`, which deep-freeze the contexts and requests the host passes;
  * and the byte budgets of a result, `BATCH_MAX_BYTES` and `PAGE_MAX_BYTES`, with `encodedRowBytes`, the row measure,
  * `rowsSource`, a batch holder for rows already in memory, and `pumpPage`, the host's pump that cuts a page by size and
  * hands each pull its own row measure, so each row is measured once; and a call's deadline: `deadlineSignal`, the
@@ -149,6 +150,7 @@ export {
   checkRefinement,
   checkSourceRequest,
   checkTreeRequest,
+  runsStatementsOnHostThread,
   sessionCalls,
   sessionMaintenance,
 } from "./session";

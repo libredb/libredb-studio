@@ -298,7 +298,8 @@ export type EngineMaintenance = Pick<Facets, "maintenance" | "maintenanceSpecs">
  * What a session answers narrower than its manifest's `calls`: a closed object at the paths of `calls`, every key
  * optional, every value a subset of the declared one. A key left out keeps the declared value. A later surface adds its
  * own top-level key: `maintenance` holds the placements the session's server accepts, one item for each operation the
- * provider measured, which only withdraw what the session's engine declares.
+ * provider measured, which only withdraw what the session's engine declares, and `runsStatements` states where the
+ * session's statements run.
  */
 export interface Refinement {
   readonly calls?: {
@@ -323,6 +324,14 @@ export interface Refinement {
     };
   };
   readonly maintenance?: readonly MaintenanceAccepted[];
+  /**
+   * That the session's statements run on the host's own thread, so the host answers no other request while one of them
+   * runs; `"on-host-thread"` is the member's one value, and a session whose statements run elsewhere leaves the member
+   * out. It withdraws no call and offers none: a session that cannot cancel a statement also withdraws
+   * `calls.console.cancel`. The host answers it to the editor, which then offers no control that waits on a running
+   * statement.
+   */
+  readonly runsStatements?: "on-host-thread";
 }
 
 /**

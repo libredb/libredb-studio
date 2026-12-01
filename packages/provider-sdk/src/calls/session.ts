@@ -595,15 +595,26 @@ function readNarrowing(value: unknown, pointer: string, refusals: CallRefusal[])
   }
 }
 
-/** The keys a refinement may have: the narrowing of its calls and the narrowing of its maintenance. */
-const REFINEMENT_KEYS = Object.freeze(["calls", "maintenance"] as const) satisfies readonly (keyof Refinement)[];
+/**
+ * The keys a refinement may have: the narrowing of its calls, the narrowing of its maintenance and the claim of where
+ * its statements run.
+ */
+const REFINEMENT_KEYS = Object.freeze([
+  "calls",
+  "maintenance",
+  "runsStatements",
+] as const) satisfies readonly (keyof Refinement)[];
+
+/** The one value of a refinement's `runsStatements`. */
+const HOST_THREAD = "on-host-thread" satisfies Refinement["runsStatements"];
 
 /**
  * Every way `refine`, what `open` answered beside its handle, is not a refinement of `declared`, the manifest's calls,
  * in the refinement's own key order: a key a refinement cannot have (`refinement-key-unknown`), a value of the wrong
  * type, an accessor or a repeated field (`refinement-unreadable`), and a value that offers or honours more than
  * `declared` (`refinement-widens`). Its `maintenance` is read for its shape alone, since whether each operation is the
- * engine's is `sessionMaintenance`'s to read. `undefined` is no refinement. Every pointer is rooted at the refinement,
+ * engine's is `sessionMaintenance`'s to read, and its `runsStatements` is admitted only as its one value, any other
+ * value refused as `refinement-unreadable` at the member. `undefined` is no refinement. Every pointer is rooted at the refinement,
  * and no refusal carries a value of it; a getter is never called.
  */
 export function checkRefinement(declared: Calls, refine: unknown): readonly CallRefusal[] {
@@ -614,11 +625,24 @@ export function checkRefinement(declared: Calls, refine: unknown): readonly Call
       readNarrowing(value, at, refusals);
       return;
     }
+    if (key === "runsStatements") {
+      if (value !== HOST_THREAD) refusals.push({ rule: "refinement-unreadable", pointer: at });
+      return;
+    }
     readClosed(value, CALLS_KEYS, at, refusals, (segment, segmentValue, segmentAt) =>
       SEGMENT_READERS[segment](segmentValue, declared, segmentAt, refusals),
     );
   });
   return refusals;
+}
+
+/**
+ * Whether `refine`, a refinement `checkRefinement` admitted, states that its session's statements run on the host's own
+ * thread: true exactly where it holds `runsStatements` as an own data property of its one value, read by descriptor as
+ * the check read it, so a getter is never called. No refinement states nothing.
+ */
+export function runsStatementsOnHostThread(refine: Refinement | undefined): boolean {
+  return valueOf(readOwn(refine, "runsStatements")) === HOST_THREAD;
 }
 
 /**
