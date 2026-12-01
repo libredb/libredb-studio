@@ -61,7 +61,7 @@ mock.module("next/link", () => ({
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { waitFor, act, cleanup, fireEvent } from "@testing-library/react";
 import { bundledClientCatalog, renderWithEngineCatalog as render } from "../../helpers/engine-catalog";
-import { plantedClientCatalog } from "../../helpers/planted-client-catalog";
+import { plantedClientCatalog, publishedClientCatalog } from "../../helpers/planted-client-catalog";
 import React from "react";
 
 import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
@@ -69,7 +69,6 @@ import { mockGlobalFetch, restoreGlobalFetch } from "../../helpers/mock-fetch";
 import { OverviewTab, DB_TYPES_PREVIEW } from "@/components/admin/tabs/OverviewTab";
 import { adminSectionPath } from "@/lib/admin-sections";
 import type { ClientCatalog } from "@/lib/catalog/client-catalog";
-import { getDBConfig } from "@/lib/db-ui-config";
 
 // =============================================================================
 // OverviewTab Tests
@@ -209,8 +208,16 @@ describe("OverviewTab", () => {
     return { count: external.length, preview, hidden: external.length - preview.length };
   }
 
+  /** The display name `catalog` serves engine `id` under; a previewed engine it does not serve fails by name. */
+  function displayNameIn(catalog: ClientCatalog, id: string): string {
+    const engine = catalog.engines.find((served) => served.id === id);
+    if (engine === undefined) throw new Error(`the catalog serves no ${id}`);
+    return engine.client.displayName;
+  }
+
   test("the empty state's DB Types card is derived from the served catalog, not hand-typed", async () => {
-    const catalog = bundledClientCatalog();
+    // The catalog GET /api/engines answers: the bundled engines and the provider packages Studio's build bundles.
+    const catalog = publishedClientCatalog();
     const { queryByText } = await renderEmptyState(catalog);
     const { count, preview, hidden } = cardFacts(catalog);
 
@@ -218,9 +225,9 @@ describe("OverviewTab", () => {
     expect(queryByText(`${count} DB Types`)).not.toBeNull();
     expect(queryByText("7 DB Types")).toBeNull();
 
-    // The description previews the hand-picked DB_TYPES_PREVIEW engines by their declared display names, which equal
-    // the bundled labels, read here from the real presentation rows, and names the rest as "+N more".
-    expect(preview).toEqual(DB_TYPES_PREVIEW.map((id) => getDBConfig(id).label));
+    // The description previews every hand-picked DB_TYPES_PREVIEW engine, each served, by its declared display name,
+    // and names the rest as "+N more".
+    expect(preview).toEqual(DB_TYPES_PREVIEW.map((id) => displayNameIn(catalog, id)));
     expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();
   });
 
@@ -238,16 +245,16 @@ describe("OverviewTab", () => {
   });
 
   test("a previewed engine the served catalog does not serve is left out of the preview and of the count", async () => {
-    const bundled = bundledClientCatalog();
+    const published = publishedClientCatalog();
     const left = DB_TYPES_PREVIEW[1];
-    const catalog: ClientCatalog = { ...bundled, engines: bundled.engines.filter((engine) => engine.id !== left) };
+    const catalog: ClientCatalog = { ...published, engines: published.engines.filter((engine) => engine.id !== left) };
     const { queryByText } = await renderEmptyState(catalog);
-    const before = cardFacts(bundled);
+    const before = cardFacts(published);
     const { count, preview, hidden } = cardFacts(catalog);
 
     expect(count).toBe(before.count - 1);
     expect(preview).toHaveLength(DB_TYPES_PREVIEW.length - 1);
-    expect(preview).not.toContain(getDBConfig(left).label);
+    expect(preview).not.toContain(displayNameIn(published, left));
     expect(hidden).toBe(before.hidden);
     expect(queryByText(`${count} DB Types`)).not.toBeNull();
     expect(queryByText(`${preview.join(", ")}, +${hidden} more`)).not.toBeNull();

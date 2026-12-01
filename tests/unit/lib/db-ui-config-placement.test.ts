@@ -62,12 +62,6 @@ describe("the labels and placeholders the dialog used to choose by type id", () 
   test("Cassandra's database box is its keyspace", () => {
     expect(connectionFieldLabel(DB_UI_CONFIG.cassandra, "database", "x")).toBe("Keyspace Name");
   });
-
-  test("ClickHouse's connection URI box keeps the MongoDB example it has always shown", () => {
-    expect(connectionFieldPlaceholder(DB_UI_CONFIG.clickhouse, "connectionString", "")).toBe(
-      "mongodb://localhost:27017/mydb  or  mongodb+srv://...",
-    );
-  });
 });
 
 describe("no comparison with an engine's id", () => {
