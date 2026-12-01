@@ -1429,6 +1429,92 @@ describe("ClickHouse cancel", () => {
     expect(server.statements().at(-1)).toStartWith("KILL QUERY");
   });
 
+  /** The statement's answer, held until its request is aborted; `reach` is handed the request's signal. */
+  function heldUntilAborted(server: ScriptedServer, reach: (signal: AbortSignal) => void): Promise<Reply> {
+    const sent = server.sent.at(-1);
+    if (sent === undefined) throw new Error("the scripted server holds no statement to answer");
+    const { signal } = sent.options;
+    reach(signal);
+    return new Promise<Reply>((_resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  }
+
+  // Studio's editor aborts the run's request and then posts the cancel, and the host sends the run's cancel when the
+  // abort stops the call, so a cancel arrives after the abort and may arrive twice. Measured on 26.7.1.1315: a request
+  // aborted first ends the statement on the server, so a KILL sent after it matches nothing.
+  test("a run its caller aborts is killed before its request is aborted, and each cancel after answers that KILL", async () => {
+    const { server, session } = await connect();
+    const caller = new AbortController();
+    const { promise: statementReached, resolve: reach } = Promise.withResolvers<AbortSignal>();
+    const killSeen: boolean[] = [];
+    server.replyFor = (sql) => {
+      if (sql === "SELECT sleep(30)") return heldUntilAborted(server, reach);
+      if (sql.startsWith("KILL QUERY")) return KILLED("finished");
+      return defaultReply(sql);
+    };
+    const settled = execute(
+      session,
+      { statement: "SELECT sleep(30)", page: PAGE, runId: "q-1" },
+      {
+        ...callContext(),
+        signal: caller.signal,
+      },
+    ).then(
+      () => "answered",
+      () => "failed",
+    );
+    const requestSignal = await statementReached;
+    server.replyFor = (sql) => {
+      killSeen.push(requestSignal.aborted);
+      return sql.startsWith("KILL QUERY") ? KILLED("finished") : defaultReply(sql);
+    };
+
+    caller.abort();
+    const answers = [
+      await cancel(session, { runId: "q-1" }, callContext()),
+      await cancel(session, { runId: "q-1" }, callContext()),
+    ];
+
+    expect(answers).toEqual([{ cancelled: true }, { cancelled: true }]);
+    // One KILL, sent while the statement's request was still open, and the request aborted once it answered.
+    expect(server.statements().filter((sql) => sql.startsWith("KILL QUERY"))).toHaveLength(1);
+    expect(killSeen).toEqual([false]);
+    expect(await settled).toBe("failed");
+    expect(requestSignal.aborted).toBe(true);
+  });
+
+  test("a cancel that arrives before the caller's abort sends the one KILL the abort then waits for", async () => {
+    const { server, session } = await connect();
+    const caller = new AbortController();
+    const { promise: statementReached, resolve: reach } = Promise.withResolvers<AbortSignal>();
+    server.replyFor = (sql) => {
+      if (sql === "SELECT sleep(30)") return heldUntilAborted(server, reach);
+      return sql.startsWith("KILL QUERY") ? KILLED("finished") : defaultReply(sql);
+    };
+    const settled = execute(
+      session,
+      { statement: "SELECT sleep(30)", page: PAGE, runId: "q-1" },
+      {
+        ...callContext(),
+        signal: caller.signal,
+      },
+    ).then(
+      () => "answered",
+      () => "failed",
+    );
+    const requestSignal = await statementReached;
+
+    const first = await cancel(session, { runId: "q-1" }, callContext());
+    caller.abort();
+    const second = await cancel(session, { runId: "q-1" }, callContext());
+
+    expect([first, second]).toEqual([{ cancelled: true }, { cancelled: true }]);
+    expect(server.statements().filter((sql) => sql.startsWith("KILL QUERY"))).toHaveLength(1);
+    expect(await settled).toBe("failed");
+    expect(requestSignal.aborted).toBe(true);
+  });
+
   test("sends nothing for an id it is not running, including one that has finished", async () => {
     const { server, session } = await connect();
     session.running.begin("q-done");

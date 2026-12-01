@@ -7,8 +7,8 @@
  * needs.
  */
 import { describe, expect, test } from "bun:test";
-import { cancelRun, RunningQueries } from "../../src/cancel";
-import { ClickHouseTransportError } from "../../src/transport";
+import { cancelRun, RunningQueries, STOPPED_RUNS_KEPT } from "../../src/cancel";
+import { type ClickHouseQueryResult, ClickHouseTransportError } from "../../src/transport";
 
 /** A session running the run `q-1`. */
 function running(): RunningQueries {
@@ -31,6 +31,33 @@ describe("cancelRun", () => {
     );
 
     expect(answers).toEqual([false, false]);
+  });
+
+  test("a stopped run's answer is kept after it ended for the newest runs only, and a run never stopped is forgotten", async () => {
+    const queries = new RunningQueries();
+    const kills: string[] = [];
+    const killed = (sql: string) => {
+      kills.push(sql);
+      return Promise.resolve({ rows: [{ kill_status: "finished" }] } as unknown as ClickHouseQueryResult);
+    };
+    const runIds = Array.from({ length: STOPPED_RUNS_KEPT + 1 }, (_, index) => `q-${index}`);
+    for (const runId of runIds) {
+      queries.begin(runId);
+      // oxlint-disable-next-line no-await-in-loop -- one run stopped and ended at a time, so their order is the case's.
+      await cancelRun(queries, killed, runId);
+      queries.end(runId);
+    }
+    queries.begin("q-never-stopped");
+    queries.end("q-never-stopped");
+
+    const answers = await Promise.all(
+      [runIds[0], runIds[1], runIds.at(-1), "q-never-stopped"].map((runId) =>
+        cancelRun(queries, killed, runId as string),
+      ),
+    );
+
+    expect(answers).toEqual([false, true, true, false]);
+    expect(kills).toHaveLength(STOPPED_RUNS_KEPT + 1);
   });
 
   test("a defect while sending the KILL raises, rather than being answered as a run not stopped", async () => {

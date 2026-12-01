@@ -25,6 +25,7 @@
  */
 import {
   type CallContext,
+  CLEANUP_DEADLINE_MS,
   type CancelAnswer,
   type CancelRequest,
   type Column,
@@ -55,7 +56,7 @@ import {
   CLICKHOUSE_SQL_GRAMMAR,
   readAgentAnswer,
 } from "./agent-read";
-import { cancelRun, RunningQueries } from "./cancel";
+import { cancelRun, RunningQueries, stopOnAbort } from "./cancel";
 import { pinnedDatabase, resolveConnection } from "./connection";
 import {
   ClickHouseAuthenticationError,
@@ -262,26 +263,36 @@ function serverDeadlineSeconds(ctx: CallContext): number {
  *
  * Which side wins the editor's Cancel: Studio's editor aborts the run's request and then asks the cancel, with no wait
  * between. Measured on 26.7.1.1315 with that sequence sent to Studio's routes (a read, a write and an aggregation, the
- * Cancel 0.3 s to 6 s after the run started), the abort won every time: it reaches the call's signal, the request is
- * aborted and the server ends the statement, so the cancel's KILL, which the server's query log shows was sent, matched
- * no statement and the cancel answered not stopped, while `system.processes` no longer listed the statement 1.5 s later.
- * The legacy provider's request did not carry the abort, so its KILL found the statement and its cancel answered
- * stopped.
+ * Cancel 0.3 s to 6 s after the run started), a request aborted at once ended the statement on the server before the
+ * cancel's KILL arrived, so that KILL matched nothing and the cancel answered not stopped, where the legacy provider,
+ * whose request did not carry the abort, answered stopped. So a named run's request is sent under `stopOnAbort`'s
+ * signal: the caller's abort sends the run's KILL first, under a cleanup deadline of its own since the call's signal
+ * has aborted, and aborts the request once it answered; the cancels that follow answer that KILL.
  */
 async function executeEditor(session: ClickHouseSession, request: ExecuteRequest, ctx: CallContext) {
   const started = performance.now();
   const { runId } = request;
   const queryId = runId === undefined ? undefined : session.running.begin(runId);
+  const stop =
+    runId === undefined
+      ? undefined
+      : stopOnAbort(
+          session.running,
+          (sql) => session.transport.query(sql, { signal: AbortSignal.timeout(CLEANUP_DEADLINE_MS) }),
+          runId,
+          ctx.signal,
+        );
   let result: ClickHouseQueryResult;
   try {
     result = await session.transport.query(request.statement, {
       settings: { max_execution_time: serverDeadlineSeconds(ctx) },
-      signal: ctx.signal,
+      signal: stop?.signal ?? ctx.signal,
       ...(queryId === undefined ? {} : { queryId }),
     });
   } catch (error) {
     throw mapClickHouseError(error);
   } finally {
+    stop?.release();
     if (runId !== undefined) session.running.end(runId);
   }
   return executeAnswer(result, Math.round(performance.now() - started));

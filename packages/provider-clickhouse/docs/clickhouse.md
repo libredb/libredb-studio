@@ -60,6 +60,8 @@ A result's columns carry the types the server declared, verbatim, `Nullable(...)
 A float's `nan`, `inf` and `-inf` arrive as their words.
 Each editor statement runs under the server's own deadline (`max_execution_time`, at least one second) and under a query id the package makes for it.
 `console.cancel` is offered: it sends `KILL QUERY` for the query id of the statement the session is running, on a request of its own, so a cancel reaches only the statements this session sent.
+When the caller aborts a run it named, the package sends that run's `KILL` before it aborts the run's request, since a request aborted first ends the statement on the server and leaves the `KILL` nothing to match.
+A run is killed at most once, and every cancel of it, including one that arrives after the run ended, answers that one `KILL`'s outcome; the session keeps that outcome for its newest 64 stopped runs.
 A cancel whose `KILL` the transport failed is answered as not stopped; any other failure raises as itself.
 No transaction is offered: ClickHouse has none to leave open.
 

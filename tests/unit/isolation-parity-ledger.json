@@ -1560,15 +1560,6 @@
       "why": "The cached open of a provider package's record runs the one ordered open check, which takes a plain-data context only."
     },
     {
-      "id": "clickhouse/cancelRace",
-      "engine": "clickhouse",
-      "surface": "cancelRace",
-      "openedBy": "#2880",
-      "legacy": "ClickHouseProvider.query in src/lib/db/providers/sql/clickhouse/index.ts@a2b360bb6 sent the editor's statement on a request the browser's abort did not reach, so the KILL the editor's Cancel posted next found the statement and POST /api/db/cancel answered cancelled true (measured on clickhouse/clickhouse-server 26.7.1.1315: a read, a write and an aggregation, the Cancel 0.3 s to 6 s after the run started).",
-      "now": "The request carries the call's signal, so the browser's abort, which the editor sends before its cancel, ends the request and the server ends the statement; the KILL that follows matches no statement and POST /api/db/cancel answers cancelled false, so the editor says the cancel was not confirmed, while the statement has stopped (system.processes no longer listed it 1.5 s later).",
-      "why": "A package's request carries the call's signal (executeEditor in the package's provider.ts), and the editor aborts before it asks the cancel."
-    },
-    {
       "id": "clickhouse/explainAnalyzeConfirmation",
       "engine": "clickhouse",
       "surface": "explainAnalyzeConfirmation",
