@@ -63,4 +63,8 @@ export const census = {
   },
   unservedAgentOffers: [],
   declaresInlineRowEdit: false,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: { text: "STRING", numeric: "DOUBLE", binary: "BINARY" },
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: ["src/lib/db/providers/sql/spark/typed-literals.ts"],
 } satisfies EngineCensus;

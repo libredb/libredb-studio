@@ -94,4 +94,8 @@ export const census = {
   // `profile_table` on DuckDB is offered and refuses with `UNSUPPORTED_DIALECT` (B111).
   unservedAgentOffers: ["profile_table"],
   declaresInlineRowEdit: true,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: {},
+  exportBinaryLiteral: "binaryUnhex",
+  sqlWritingModules: ["src/lib/db/providers/sql/duckdb/typed-literals.ts"],
 } satisfies EngineCensus;

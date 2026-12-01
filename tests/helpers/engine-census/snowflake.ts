@@ -92,4 +92,11 @@ export const census = {
   exportNonFinite: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::FLOAT", "-Infinity": "'-inf'::FLOAT" },
   unservedAgentOffers: [],
   declaresInlineRowEdit: false,
+  exportHooks: ["declareFromSample", "typedLiteral"],
+  exportDdlOverrides: { numeric: "FLOAT", binary: "BINARY" },
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: [
+    "src/lib/db/providers/sql/snowflake/sql-writing.ts",
+    "src/lib/db/providers/sql/snowflake/typed-literals.ts",
+  ],
 } satisfies EngineCensus;

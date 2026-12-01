@@ -81,4 +81,11 @@ export const census = {
   // The catalog-only workflows open on Cassandra and offer both; CQL has no EXPLAIN.
   unservedAgentOffers: ["inspect_plan", "profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: ["createTableKey", "rewriteDeclared", "typedLiteral"],
+  exportDdlOverrides: { numeric: "DOUBLE" },
+  exportBinaryLiteral: "binaryZeroX",
+  sqlWritingModules: [
+    "src/lib/db/providers/sql/cassandra/sql-writing.ts",
+    "src/lib/db/providers/sql/cassandra/typed-literals.ts",
+  ],
 } satisfies EngineCensus;

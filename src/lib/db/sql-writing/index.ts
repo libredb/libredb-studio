@@ -147,7 +147,7 @@ function frozenSlots<T extends object>(table: T): T {
 
 /**
  * The functions the committed declarations name: in `shared`, the building blocks of ./shared.ts and ./export-shared.ts,
- * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the 17
+ * each under its export name, which is its vocabulary name and binds with no engine; and in each slot kind, the
  * functions an engine holds of its own, from the module beside its provider, each named by its slot's own name under
  * its engine (clause M-31), so each kind is built by `slotFunctionTable` and a kind no engine fills of its own is
  * empty. tests/unit/db/sql-writing/compose.test.ts holds the shared table to the SDK's vocabulary and the engine tables

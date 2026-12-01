@@ -208,33 +208,6 @@ describe("buildResultExport — sql-insert", () => {
     expect(buildResultExport("csv", source({ rows, fields })).content).toBe("a,b,c\nNaN,Infinity,-Infinity");
   });
 
-  test("writes a ClickHouse Float's NaN and infinities as its bare words, and plain in CSV (SF-045)", () => {
-    const rows = [
-      { id: 1, f: "Infinity", n: "-Infinity", g: "NaN" },
-      { id: 2, f: "-Infinity", n: null, g: 1.5 },
-    ];
-    const fields = ["id", "f", "n", "g"];
-    const columnTypes = { id: "Int32", f: "Float64", n: "Nullable(Float64)", g: "LowCardinality(Float32)" };
-    const insert = buildResultExport(
-      "sql-insert",
-      source({ rows, fields, columnTypes, dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(insert.content).toBe(
-      [
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (1, inf, -inf, nan);`,
-        `INSERT INTO t ("id", "f", "n", "g") VALUES (2, -inf, NULL, 1.5);`,
-      ].join("\n"),
-    );
-    // With no declared type, a number the host built itself still gets ClickHouse's spelling.
-    const undeclared = buildResultExport(
-      "sql-insert",
-      source({ rows: [{ f: Number.NEGATIVE_INFINITY }], fields: ["f"], dialect: "clickhouse", tabName: "t" }),
-    );
-    expect(undeclared.content).toBe(`INSERT INTO t ("f") VALUES (-inf);`);
-    const csv = buildResultExport("csv", source({ rows, fields, columnTypes, dialect: "clickhouse" }));
-    expect(csv.content).toBe("id,f,n,g\n1,Infinity,-Infinity,NaN\n2,-Infinity,,1.5");
-  });
-
   test("writes a -Infinity that crossed JSON as text plain in a numeric column, guarded in a text one", () => {
     const rows = [{ f: "-Infinity", n: "-Infinity", d: "-Infinity", t: "-Infinity", u: "-Infinity" }];
     const fields = ["f", "n", "d", "t", "u"];
@@ -662,12 +635,6 @@ describe("buildResultExport — a binary value in a statement", () => {
     expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
   });
 
-  test("writes ClickHouse's unhex", () => {
-    const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "clickhouse" }));
-
-    expect(file.content).toContain("VALUES (unhex('0102deadbeef'));");
-  });
-
   test("writes the hex as a string where the dialect has no binary type at all", () => {
     const file = buildResultExport("sql-insert", source({ ...binaryRow(wire), dialect: "couchbase" }));
 
@@ -749,7 +716,6 @@ describe("buildResultExport — a binary column in the DDL", () => {
       ["mysql", "`payload` BLOB"],
       ["oracle", '"payload" BLOB'],
       ["mssql", "[payload] VARBINARY(MAX)"],
-      ["clickhouse", '"payload" String'],
       ["trino", '"payload" VARBINARY'],
       ["cassandra", '"payload" BLOB'],
       [undefined, '"payload" BLOB'],
@@ -873,7 +839,6 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     expect(ddl({ c: "DECIMAL(10, 2)" }, "mysql")).toContain("`c` DECIMAL(10, 2)");
     expect(ddl({ c: "varchar(40)" }, "mysql")).toContain("`c` varchar(40)");
     expect(ddl({ c: "VARCHAR2(4000)" }, "oracle")).toContain('"c" VARCHAR2(4000)');
-    expect(ddl({ c: "Nullable(Int64)" }, "clickhouse")).toContain('"c" Nullable(Int64)');
   });
 
   test("matches the name whatever its case and spacing", () => {
@@ -917,12 +882,24 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
     );
   });
 
-  // `varchar` is one of the names SQLite and ClickHouse were measured to store
-  // unbounded (the measured rows below), so it goes through for those two; with no target
-  // dialect at all there is no engine standing behind any spelling, so the portable
-  // one is written instead.
+  // A planted engine stating that it stands behind `varchar` keeps it; a planted engine stating no bare name, and no
+  // target dialect at all, have no engine standing behind any spelling, so the portable one is written instead.
   test("keeps a bare type only where the target engine stands behind it", () => {
-    expect(ddl({ c: "varchar" }, "clickhouse")).toContain('"c" varchar');
+    const standing = plantedSqlEngine({
+      edit: (engine) => {
+        (engine.sqlWriting as { export: Record<string, unknown> }).export.standsAlone = ["varchar"];
+      },
+    }).engine;
+    const plantedDdl = (engine: ClientEngine | undefined) =>
+      buildResultExport("sql-ddl", {
+        rows: [{ c: null }],
+        fields: ["c"],
+        tabName: "t",
+        engine,
+        columnTypes: { c: "varchar" },
+      }).content;
+    expect(plantedDdl(standing)).toContain('"c" varchar');
+    expect(plantedDdl(plantedSqlEngine().engine)).toContain('"c" TEXT');
     expect(ddl({ c: "varchar" }, undefined)).toContain('"c" TEXT');
   });
 
@@ -939,39 +916,13 @@ describe("buildResultExport — a declared type that cannot stand alone", () => 
 // the ACTIVE connection's type beside the tab's own result, so querying Oracle and
 // switching to a ClickHouse connection before exporting wrote `VARCHAR2` and
 // `BINARY_DOUBLE` into a file that replays nowhere, and with no connection at all it
-// wrote them too (measured 2026-08-24, one Oracle result under each target). The four
+// wrote them too (measured 2026-08-24, one Oracle result under each target). The
 // rows below are the remaining dialects an engine could be measured on, one `CREATE
 // TABLE probe (c <name>)` per candidate name read back out of that engine's own
 // catalog — the same method the first four rows used.
 describe("buildResultExport — the bare names the remaining reachable dialects stand behind", () => {
   const ddl = (columnTypes: Record<string, string>, dialect: Dialect) =>
     buildResultExport("sql-ddl", source({ rows: [{ c: null }], fields: ["c"], dialect, columnTypes })).content;
-
-  // Measured on ClickHouse 26.7.1, read back out of `system.columns`: every character
-  // and byte alias it knows resolves to `String`, which is unbounded — and its alias
-  // set is wider than the defect report assumed, `VARCHAR2` and `CLOB` included, so those two
-  // columns of an Oracle result were never the defect there. `BINARY_DOUBLE` was.
-  test("keeps ClickHouse's own character and byte aliases", () => {
-    for (const bare of ["varchar", "VARCHAR2", "clob", "longtext", "blob", "bytea", "varbinary", "timestamp", "year"]) {
-      expect(ddl({ c: bare }, "clickhouse")).toContain(`"c" ${bare}`);
-    }
-  });
-
-  test("re-spells what ClickHouse does not know or would narrow", () => {
-    // `Unknown data type family: nvarchar2` / `: number` / `: binary_double`, each
-    // suggesting a name ClickHouse does have (`['NVARCHAR','VARCHAR2']`).
-    expect(ddl({ c: "NVARCHAR2" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "uniqueidentifier" }, "clickhouse")).toContain('"c" TEXT');
-    expect(ddl({ c: "BINARY_DOUBLE" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "NUMBER" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    // Narrowings rather than refusals: `decimal` is stored as `Decimal(10, 0)`, which
-    // rounds every decimal the column existed for, and MySQL's `set` — a character
-    // type — is stored as `UInt64`, because ClickHouse's `SET` is something else
-    // entirely.
-    expect(ddl({ c: "decimal" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "numeric" }, "clickhouse")).toContain('"c" DOUBLE PRECISION');
-    expect(ddl({ c: "set" }, "clickhouse")).toContain('"c" TEXT');
-  });
 
   // The trap: Trino's own `varchar` is legal AND unbounded, so widening the
   // rule to re-spell from the family whenever the target is unmeasured would have
@@ -1523,35 +1474,8 @@ describe("buildResultExport: a cell whose literal depends on its declared type (
     expect(insert("postgres", { a: true }, { a: "boolean" })).toContain("VALUES (true);");
   });
 
-  test("writes a ClickHouse Array, Map and Tuple as ClickHouse literals", () => {
-    expect(insert("clickhouse", { a: [1, 2, 3] }, { a: "Array(Int32)" })).toContain("VALUES ([1, 2, 3]);");
-    expect(insert("clickhouse", { a: { k: 1, "it's": 2 } }, { a: "Map(String, Int32)" })).toContain(
-      "VALUES (map('k', 1, 'it''s', 2));",
-    );
-    expect(insert("clickhouse", { a: {} }, { a: "Map(String, Int32)" })).toContain("VALUES (map());");
-    expect(insert("clickhouse", { a: [1, "x"] }, { a: "Tuple(Int32, String)" })).toContain("VALUES (tuple(1, 'x'));");
-    expect(insert("clickhouse", { a: { b: ["p"], a: 7 } }, { a: "Tuple(a Int32, b Array(String))" })).toContain(
-      "VALUES (tuple(7, ['p']));",
-    );
-    expect(insert("clickhouse", { a: [[1, null], []] }, { a: "Array(Array(Nullable(Int32)))" })).toContain(
-      "VALUES ([[1, NULL], []]);",
-    );
-  });
-
-  test("writes a quoted 64-bit integer inside a ClickHouse container bare", () => {
-    expect(insert("clickhouse", { a: ["18446744073709551615"] }, { a: "Array(UInt64)" })).toContain(
-      "VALUES ([18446744073709551615]);",
-    );
-    expect(insert("clickhouse", { a: { "1": "2.5" } }, { a: "Map(UInt8, Decimal(9, 2))" })).toContain(
-      "VALUES (map(1, 2.5));",
-    );
-  });
-
-  test("leaves a dialect with no typed form, and a scalar ClickHouse column, to the generic writer", () => {
+  test("leaves a dialect with no typed form to the generic writer", () => {
     expect(insert("mysql", { a: [1, 2] }, { a: "integer[]" })).toContain(`VALUES ('[1,2]');`);
-    expect(insert("clickhouse", { a: "18446744073709551615" }, { a: "UInt64" })).toContain(
-      "VALUES ('18446744073709551615');",
-    );
   });
 });
 

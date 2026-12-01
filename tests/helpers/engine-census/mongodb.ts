@@ -62,4 +62,8 @@ export const census = {
   exportNonFinite: null,
   unservedAgentOffers: [],
   declaresInlineRowEdit: false,
+  exportHooks: [],
+  exportDdlOverrides: {},
+  exportBinaryLiteral: "binaryStandardHex",
+  sqlWritingModules: ["src/lib/db/providers/document/mongodb/sql-writing.ts"],
 } satisfies EngineCensus;

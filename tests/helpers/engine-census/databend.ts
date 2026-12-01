@@ -71,4 +71,8 @@ export const census = {
   exportNonFinite: { NaN: "'NaN'::FLOAT", Infinity: "'inf'::DOUBLE", "-Infinity": "'-inf'::FLOAT" },
   unservedAgentOffers: [],
   declaresInlineRowEdit: false,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: { text: "VARCHAR", numeric: "DOUBLE", binary: "BINARY" },
+  exportBinaryLiteral: "binaryUnhex",
+  sqlWritingModules: ["src/lib/db/providers/sql/databend/typed-literals.ts"],
 } satisfies EngineCensus;

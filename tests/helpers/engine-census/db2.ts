@@ -85,4 +85,8 @@ export const census = {
   // user may not write.
   unservedAgentOffers: ["inspect_plan", "profile_table"],
   declaresInlineRowEdit: false,
+  exportHooks: [],
+  exportDdlOverrides: { text: "CLOB" },
+  exportBinaryLiteral: "binaryBinaryHex",
+  sqlWritingModules: [],
 } satisfies EngineCensus;

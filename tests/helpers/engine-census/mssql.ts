@@ -65,4 +65,14 @@ export const census = {
   exportNonFinite: null,
   unservedAgentOffers: [],
   declaresInlineRowEdit: true,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: {
+    text: "NVARCHAR(MAX)",
+    numeric: "FLOAT",
+    boolean: "BIT",
+    timestamp: "DATETIME2",
+    binary: "VARBINARY(MAX)",
+  },
+  exportBinaryLiteral: "binaryZeroX",
+  sqlWritingModules: ["src/lib/db/providers/sql/mssql-sql-writing.ts"],
 } satisfies EngineCensus;

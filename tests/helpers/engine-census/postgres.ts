@@ -70,4 +70,8 @@ export const census = {
   exportNonFinite: { NaN: "'NaN'", Infinity: "'Infinity'", "-Infinity": "'-Infinity'" },
   unservedAgentOffers: [],
   declaresInlineRowEdit: true,
+  exportHooks: ["typedLiteral"],
+  exportDdlOverrides: { binary: "BYTEA" },
+  exportBinaryLiteral: "binaryPgBytea",
+  sqlWritingModules: ["src/lib/db/providers/sql/postgres-typed-literals.ts"],
 } satisfies EngineCensus;

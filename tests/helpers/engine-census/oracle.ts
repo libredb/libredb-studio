@@ -78,4 +78,8 @@ export const census = {
   // read-only user.
   unservedAgentOffers: ["inspect_plan", "profile_table"],
   declaresInlineRowEdit: true,
+  exportHooks: ["columnWriters"],
+  exportDdlOverrides: { text: "VARCHAR2(4000)", integer: "NUMBER(19)", numeric: "BINARY_DOUBLE", boolean: "NUMBER(1)" },
+  exportBinaryLiteral: "binaryHexToRaw",
+  sqlWritingModules: ["src/lib/db/providers/sql/oracle-sql-writing.ts"],
 } satisfies EngineCensus;

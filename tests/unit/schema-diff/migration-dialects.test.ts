@@ -154,7 +154,7 @@ describe("migration dialect regressions (#284)", () => {
 });
 
 describe("index and foreign-key fallback refusals", () => {
-  for (const dialect of ["clickhouse", "trino"] as const) {
+  for (const dialect of ["trino"] as const) {
     for (const action of ["added", "modified"] as const) {
       test(`${dialect}: ${action} table keeps columns but refuses unsupported index/FK clauses`, () => {
         const sql = generateMigrationSQL(

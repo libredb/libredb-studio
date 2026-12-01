@@ -4,6 +4,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { SQL_WRITING } from "@/lib/db/sql-writing";
 import { ENGINE_MODULES, REGISTRY_INDEX, ROOT, TYPED_LITERAL_MODULES, type EngineModule } from "./engine-modules";
+import { censusOf } from "../../../helpers/engine-census";
+import { legacyEngineIds } from "../../../helpers/shipped-engines";
 
 /**
  * The seam between one engine's SQL writing functions and every other engine's (spec 5.3).
@@ -217,23 +219,18 @@ describe("SQL writing seam", () => {
   });
 
   test("the registry imports the function modules of exactly the engines that hold a SQL writing function of their own", () => {
-    expect(ENGINE_MODULES.map(({ repoPath }) => repoPath)).toEqual([
-      "src/lib/db/providers/document/mongodb/sql-writing.ts",
-      "src/lib/db/providers/sql/cassandra/sql-writing.ts",
-      "src/lib/db/providers/sql/cassandra/typed-literals.ts",
-      "src/lib/db/providers/sql/clickhouse/typed-literals.ts",
-      "src/lib/db/providers/sql/databend/typed-literals.ts",
-      "src/lib/db/providers/sql/duckdb/typed-literals.ts",
-      "src/lib/db/providers/sql/mssql-sql-writing.ts",
-      "src/lib/db/providers/sql/oracle-sql-writing.ts",
-      "src/lib/db/providers/sql/postgres-typed-literals.ts",
-      "src/lib/db/providers/sql/snowflake/sql-writing.ts",
-      "src/lib/db/providers/sql/snowflake/typed-literals.ts",
-      "src/lib/db/providers/sql/spark/typed-literals.ts",
-      "src/lib/db/providers/sql/trino/typed-literals.ts",
-    ]);
+    // Each legacy engine's census states the modules of its own the registry imports.
+    const stated = legacyEngineIds()
+      .flatMap((id) => censusOf(id).sqlWritingModules)
+      .sort((a, b) => a.localeCompare(b));
+    expect(stated.length).toBeGreaterThan(0);
+    expect(ENGINE_MODULES.map(({ repoPath }) => repoPath)).toEqual(stated);
     const engines = [...new Set(ENGINE_MODULES.map(({ id }) => id))].sort();
-    expect(engines).toHaveLength(11);
+    expect(engines).toEqual(
+      legacyEngineIds()
+        .filter((id) => censusOf(id).sqlWritingModules.length > 0)
+        .sort(),
+    );
     expect(engines.every((id) => Object.hasOwn(SQL_WRITING, id))).toBe(true);
   });
 
@@ -247,16 +244,16 @@ describe("SQL writing seam", () => {
   }
 
   test("the typed writer siblings on disk and their owners", () => {
-    expect(TYPED_LITERAL_MODULES.map(({ ownerId }) => ownerId)).toEqual([
-      "cassandra",
-      "clickhouse",
-      "databend",
-      "duckdb",
-      "postgres",
-      "snowflake",
-      "spark",
-      "trino",
-    ]);
+    // The owners are the legacy engines whose census states a typed writer sibling among their own modules.
+    const owners = legacyEngineIds()
+      .filter((id) =>
+        censusOf(id).sqlWritingModules.some(
+          (repoPath) => repoPath.endsWith(`/${id}/typed-literals.ts`) || repoPath.endsWith(`/${id}-typed-literals.ts`),
+        ),
+      )
+      .sort();
+    expect(owners.length).toBeGreaterThan(0);
+    expect(TYPED_LITERAL_MODULES.map(({ ownerId }) => ownerId).sort()).toEqual(owners);
   });
 
   for (const sibling of TYPED_LITERAL_MODULES) {
