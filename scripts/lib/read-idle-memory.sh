@@ -20,8 +20,9 @@
 # would measure the start-up and not the idle server.
 #
 # Needs `ss` (iproute2) to find the listening process and `ps` to read it.
-# A missing tool, no listener, more than one listener, or a reading that is not
-# a number is a failure naming the port, never a skipped reading.
+# No listener, more than one listener, or a reading that is not a number is a
+# failure naming the port, never a skipped reading; a missing ss or ps fails the
+# run through the shell's own error.
 #
 # Usage: read-idle-memory.sh <port>
 #   BOOT_BUDGET_KIB  positive whole number of KiB; unset or empty prints the
