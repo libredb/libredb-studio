@@ -746,26 +746,6 @@ describe("declared connection-field copy (#1085)", () => {
     expect(qdrant.credentialWarnings).toBe(CREDENTIAL_WARNINGS.qdrant);
   });
 
-  test("weaviate declares its port, no Database box, no User field, API key or token, the hints and the Host box addresses (#1566 spec 6.1)", () => {
-    const weaviate = getDBConfig("weaviate");
-    expect(weaviate).toMatchObject({
-      label: "Weaviate",
-      color: "text-hue-zinc",
-      defaultPort: "8080",
-      showConnectionStringToggle: false,
-      connectionFields: ["host", "port", "password"],
-    });
-    expect(offersSshTunnel(CATALOG, "weaviate")).toBe(true);
-    expect(takesConnectionField("weaviate", "user")).toBe(false);
-    expect(takesConnectionField("weaviate", "database")).toBe(false);
-    expect(weaviate.fieldLabels).toEqual({ password: "API key or token" });
-    expect(Object.keys(weaviate.fieldHints ?? {})).toEqual(["host", "password"]);
-    expect(weaviate.fieldHints?.host).toContain("never Weaviate's gRPC port 50051");
-    expect(weaviate.fieldHints?.password).toContain("an SSL mode other than disable");
-    expect(hostUriSchemes(getDBConfig("weaviate"))).toEqual(["http", "https"]);
-    expect(weaviate.credentialWarnings).toBe(CREDENTIAL_WARNINGS.weaviate);
-  });
-
   test("oxia declares its label, port, fields, labels, the five hints and the read-only hint (SB3-1.5)", () => {
     const oxia = getDBConfig("oxia");
     expect(oxia.label).toBe("Oxia");

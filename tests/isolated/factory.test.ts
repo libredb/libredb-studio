@@ -1007,20 +1007,6 @@ describe("createDatabaseProvider", () => {
     expect(sent).toEqual(["SELECT 1"]);
   });
 
-  test("the execution context rides along to weaviate: a keyless agent open is refused before any request", async () => {
-    // Port 1 on loopback answers nothing, so an open that dialled would fail as unreachable, not as this refusal.
-    const conn = makeConnection("weaviate", { host: "127.0.0.1", port: 1, user: "", password: "" });
-    const profiled = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: true });
-    const error = await profiled.connect().then(
-      () => undefined,
-      (failure: unknown) => failure,
-    );
-    expect(error).toBeInstanceOf(ExecutionProfileError);
-    expect((error as ExecutionProfileError).reasonCode).toBe("PROFILE_SERVER_UNENFORCED");
-    const operations = await createDatabaseProvider(conn, {}, { readOnly: true, sendsStatements: false });
-    await expect(operations.connect()).rejects.not.toBeInstanceOf(ExecutionProfileError);
-  });
-
   test("the execution context rides along to qdrant: a keyless agent open is refused before any request", async () => {
     // Port 1 on loopback answers nothing, so an open that dialled would fail as unreachable, not as this refusal.
     const conn = makeConnection("qdrant", { host: "127.0.0.1", port: 1, user: "", password: "" });
@@ -1322,28 +1308,6 @@ describe("createDatabaseProvider", () => {
     const conn = { ...makeConnection("qdrant", { port: 6333, user: undefined, database: undefined }), readOnly: true };
     expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
     expect((await createDatabaseProvider(conn)).type).toBe("qdrant");
-  });
-
-  test('creates provider for type "weaviate"', async () => {
-    // No user and no database: Weaviate takes a bearer token alone and has no container level. The constructor
-    // validates nothing and opens nothing, as Qdrant's, so the provider is built with no Weaviate running.
-    const conn = makeConnection("weaviate", { port: 8080, user: undefined, database: undefined });
-    const provider = await createDatabaseProvider(conn);
-    expect(provider.type).toBe("weaviate");
-    expect(provider.getCapabilities().queryLanguage).toBe("json");
-    expect(provider.getCapabilities().queryDialect).toBe("weaviate");
-    expect(summarizeWriteReach(provider.getCapabilities().writeReach)).toBe("none");
-    expect(provider.getCapabilities().supportsMaintenance).toBe(false);
-    expect(provider.isConnected()).toBe(false);
-  });
-
-  test("a weaviate connection with readOnly: true is built, since its provider keeps the mode (#1566 spec 3.5)", async () => {
-    const conn = {
-      ...makeConnection("weaviate", { port: 8080, user: undefined, database: undefined }),
-      readOnly: true,
-    };
-    expect(() => assertReadOnlyHonoured(conn)).not.toThrow();
-    expect((await createDatabaseProvider(conn)).type).toBe("weaviate");
   });
 
   test('creates provider for type "oxia"', async () => {
@@ -4492,7 +4456,7 @@ describe("acquireExecutionProfileProvider", () => {
 
   /**
    * The agent credential forms past the user-and-password pair and the token (PR 0.7): `"none"`, which libredb
-   * declares, `"service-account-key"`, which BigQuery declares, the token form on Weaviate and Qdrant, and
+   * declares, `"service-account-key"`, which BigQuery declares, the token form on a crafted record, and
    * `"dedicated-user"`, which S3 declares. The factory reads each form from Studio's grant of
    * `policy.agentCredentialForm`, never from the provider it builds. Every refusal lands before the provider connects, which each test holds by
    * stubbing `connect` and asserting it never ran.
@@ -4519,6 +4483,14 @@ describe("acquireExecutionProfileProvider", () => {
 
     const libredbConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("libredb", { id: "libredb-agent", database: CENSUS_LIBREDB_FILE, ...overrides });
+
+    /**
+     * The token form on the file's PostgreSQL stand-in, granted by a crafted record: the factory reads the form from
+     * the record's grant alone, so the rule is held here whichever shipped engine declares the form.
+     */
+    const TOKEN_FORM = craftedCatalog({ postgres: { agentCredentialForm: "token" } });
+    const tokenConn = (overrides: Partial<DatabaseConnection> = {}) =>
+      makeConnection("postgres", { id: "pg-token-agent", ...overrides });
     const bigqueryConn = (overrides: Partial<DatabaseConnection> = {}) =>
       makeConnection("bigquery", {
         id: "bq-agent",
@@ -4585,25 +4557,23 @@ describe("acquireExecutionProfileProvider", () => {
 
     test.each([
       ["a service-account-key engine", "service-account key", () => bigqueryConn({ agentPassword: "" })],
-      [
-        "a token engine",
-        "token",
-        () => makeConnection("weaviate", { id: "weaviate-agent", user: undefined, port: 6333, agentPassword: "" }),
-      ],
+      ["a token engine", "token", () => tokenConn({ agentPassword: "" })],
     ] as const)("%s refuses an empty agent secret by naming the %s it takes", async (_label, secret, make) => {
-      const conn = make();
-      const connect = await connectStubbed(conn);
-      try {
-        const error = await refusal(conn);
+      await withCatalog(TOKEN_FORM, async () => {
+        const conn = make();
+        const connect = await connectStubbed(conn);
+        try {
+          const error = await refusal(conn);
 
-        expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
-        expect(error.message).toBe(
-          `Connection "${conn.id}" configures an incomplete agent credential: this engine takes the agent's ${secret} alone, and it is empty`,
-        );
-        expect(connect).not.toHaveBeenCalled();
-      } finally {
-        connect.mockRestore();
-      }
+          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_UNRESOLVABLE");
+          expect(error.message).toBe(
+            `Connection "${conn.id}" configures an incomplete agent credential: this engine takes the agent's ${secret} alone, and it is empty`,
+          );
+          expect(connect).not.toHaveBeenCalled();
+        } finally {
+          connect.mockRestore();
+        }
+      });
     });
 
     test("a service-account-key engine refuses an agent user beside the key before it connects", async () => {
@@ -4666,7 +4636,25 @@ describe("acquireExecutionProfileProvider", () => {
       },
     );
 
-    test.each(["weaviate", "qdrant"])("%s takes the agent's token alone and refuses an agent user", async (type) => {
+    test("the token form takes the agent's token alone and refuses an agent user", async () => {
+      await withCatalog(TOKEN_FORM, async () => {
+        const base = tokenConn();
+        const agentKey = crypto.randomUUID();
+        const connect = await connectStubbed(base);
+        try {
+          const agent = await acquireExecutionProfileProvider({ ...base, agentPassword: agentKey }, "agent-operations");
+          expect(agent.config.password).toBe(agentKey);
+
+          const error = await refusal({ ...base, id: "pg-token-agent-user", agentUser: "a", agentPassword: agentKey });
+          expect(error.message).toContain("takes the agent's token alone");
+          expect(connect).toHaveBeenCalledTimes(1);
+        } finally {
+          connect.mockRestore();
+        }
+      });
+    });
+
+    test.each(["qdrant"])("%s takes the agent's token alone and refuses an agent user", async (type) => {
       const base = makeConnection(type, { id: `${type}-agent`, user: undefined, port: 6333 });
       const connect = await connectStubbed(base);
       try {
@@ -4811,16 +4799,18 @@ describe("acquireExecutionProfileProvider", () => {
     test.each([
       ["none", () => libredbConn()],
       ["service-account-key", () => bigqueryConn()],
-      ["token", () => makeConnection("weaviate", { id: "weaviate-agent", user: undefined })],
+      ["token", () => tokenConn()],
     ] as const)(
       "the %s form refuses an agent credential beside a connection string, before the provider is built",
       async (_form, build) => {
-        const conn = { ...build(), connectionString: "scheme://host/db", agentPassword: "secret" };
+        await withCatalog(TOKEN_FORM, async () => {
+          const conn = { ...build(), connectionString: "scheme://host/db", agentPassword: "secret" };
 
-        const error = await refusal(conn);
+          const error = await refusal(conn);
 
-        expect(error.reasonCode).toBe("AGENT_CREDENTIAL_WITH_CONNECTION_STRING");
-        expect(getExecutionProfileCacheStats().size).toBe(0);
+          expect(error.reasonCode).toBe("AGENT_CREDENTIAL_WITH_CONNECTION_STRING");
+          expect(getExecutionProfileCacheStats().size).toBe(0);
+        });
       },
     );
   });

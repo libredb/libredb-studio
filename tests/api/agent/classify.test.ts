@@ -285,24 +285,6 @@ describe("POST /api/agent/classify", () => {
     });
   });
 
-  test("a Weaviate connection is classified in its own family's terms", async () => {
-    mockResolveConnection.mockResolvedValueOnce({ id: "seed:vectors", name: "Vectors", type: "weaviate" });
-
-    const res = await POST(
-      classifyRequest({
-        objective: "how many objects each collection holds",
-        connectionId: "seed:vectors",
-        mode: "agent",
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockClassify).toHaveBeenCalledWith("how many objects each collection holds", {
-      statementLanguage: "weaviateapi",
-      workflows: openWorkflows("agent", legacyAgentEngine("weaviate")),
-    });
-  });
-
   test("a Qdrant connection is classified in its own family's terms", async () => {
     mockResolveConnection.mockResolvedValueOnce({ id: "seed:points", name: "Points", type: "qdrant" });
 
