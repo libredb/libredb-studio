@@ -3,7 +3,8 @@
 // engine by the display name and fields its manifest declares, opens a connection of it and runs a statement through
 // its package session. The package is planted on disk with neutral names (test/fakes/planted-package.ts) and answers by
 // itself, since the child is another process; no container is started. The child is forked with the supervisor's
-// options, the bundled directory pointed at the planted one in place of the extension's own dist/providers.
+// options, the bundled directory pointed at the planted one in place of the extension's own dist/providers, and
+// NEXT_PUBLIC_APP_VERSION set, which the backend reads as Studio's version and hands every package call's context.
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -20,10 +21,13 @@ import {
   type WireConnection,
 } from "../../src/protocol";
 import { type BackendSession, openSession } from "../backend-session";
-import { PLANTED_ROWS, writePlantedPackages } from "../fakes/planted-package";
+import { PLANTED_ROWS, PLANTED_VERSION_STATEMENT, writePlantedPackages } from "../fakes/planted-package";
 import { type BackendRuntime, backendRuntime } from "./runtime";
 
 const EXTENSION_ROOT = join(__dirname, "..", "..");
+
+/** The Studio version the child is forked with, generated per run. */
+const STUDIO_VERSION = `9.9.9-it-${randomUUID()}`;
 
 const PLANTED = {
   name: "acme-it-planted",
@@ -48,7 +52,7 @@ describe("a provider package in the backend child's bundled directory", () => {
     session = openSession(
       fork(join(EXTENSION_ROOT, "dist", "backend.js"), [], {
         ...options,
-        env: { ...options.env, LIBREDB_BUNDLED_PROVIDERS_DIR: dir },
+        env: { ...options.env, LIBREDB_BUNDLED_PROVIDERS_DIR: dir, NEXT_PUBLIC_APP_VERSION: STUDIO_VERSION },
       }),
     );
   });
@@ -60,7 +64,7 @@ describe("a provider package in the backend child's bundled directory", () => {
     rmSync(data, { recursive: true, force: true });
   });
 
-  it("a planted package in the backend's bundled directory is admitted, listed, opened and queried", async () => {
+  it("a planted package in the backend's bundled directory is admitted, listed, opened and queried, its calls carrying Studio's version", async () => {
     const initialized = await session.initialize();
     // Admitted before initialize was answered: its log line is out, and its engine is in the enabled set.
     assert.match(
@@ -118,6 +122,27 @@ describe("a provider package in the backend child's bundled directory", () => {
     assert.deepEqual(
       page.rows.map((row) => [row.key, row.value]),
       PLANTED_ROWS,
+    );
+
+    // The execute's context carries the version the child reads from its environment.
+    const versionTarget = await session.connection.sendRequest<RunTargetResult>(METHODS.runTarget, {
+      connectionId: "planted",
+      text: PLANTED_VERSION_STATEMENT,
+      selection: { start: 0, end: 0 },
+      cursor: 0,
+    });
+    assert.ok(versionTarget.confirmation !== null);
+    const versionPage = await session.connection.sendRequest<QueryPage>(METHODS.runQuery, {
+      connectionId: "planted",
+      queryId: randomUUID(),
+      statement: PLANTED_VERSION_STATEMENT,
+      limit: 500,
+      offset: 0,
+      confirmation: { token: versionTarget.confirmation.token },
+    });
+    assert.deepEqual(
+      versionPage.rows.map((row) => [row.key, row.value]),
+      [["studioVersion", STUDIO_VERSION]],
     );
   });
 });

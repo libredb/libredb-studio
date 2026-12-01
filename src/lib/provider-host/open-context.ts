@@ -54,6 +54,8 @@
  *   (`packageConnectBudget`).
  * - `env`: the package's declared environment (`packageEnvironment`), which every later call of the session gets too,
  *   beside `socketEgress`.
+ * - `studioVersion`: Studio's version, read when the context is built, where the build reports one (`callStudioVersion`
+ *   in src/lib/app-version.ts), and no key where it reports none, as every later call's context carries it.
  * No `admittedHostPaths`, `tunnelRoute` or `timezone`: the one ordered open check refuses a host path field for a
  * package's engine (`assertOpenable` in src/lib/db/open-check.ts, step 9, which `openEngine` in ./open-engine runs
  * before it builds this context), and a tunnel core opens is handed as above.
@@ -70,6 +72,7 @@ import {
   type TlsSettings,
 } from "@libredb/provider-sdk/calls";
 import type { ProviderManifest } from "@libredb/provider-sdk/manifest";
+import { callStudioVersion } from "@/lib/app-version";
 import { egressDecision } from "@/lib/db/egress-decision";
 import { DatabaseConfigError, markNotSent } from "@/lib/db/errors";
 import { socketEgress } from "@/lib/db/http/egress-policy";
@@ -289,6 +292,7 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
   const farEnd = connection[TUNNEL_FAR_END];
   const values = declaredValues(connection, engine, farEnd);
   const file = packageFile(connection, engine);
+  const studioVersion = callStudioVersion();
   return {
     engine: engine.id,
     connectionId: connection.id,
@@ -312,5 +316,6 @@ export function packageOpenContext(request: PackageOpenRequest): OpenContext & {
     deadline: request.deadline,
     signal: request.signal,
     env: packageEnvironment(servedPackage(engine).manifest),
+    ...(studioVersion !== undefined && { studioVersion }),
   };
 }

@@ -280,7 +280,8 @@ describe("the factory and a provider package's engine", () => {
     // session closes before the scope closes the tunnel.
     await withOneShotTunnel(connection, async (effective) => {
       const opened = openedSession(await openEngineOnce(effective, engine, {}, within(), {}));
-      expect((await teardownContractSession(opened.session, opened.env, opened.socketEgress)).close).toBe("done");
+      const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress, undefined);
+      expect(outcome.close).toBe("done");
     });
     expect(tunnelEvents).toEqual(["dial db.local:7001", "tunnel close"]);
     const [ctx] = contexts;

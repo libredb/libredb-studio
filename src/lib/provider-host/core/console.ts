@@ -528,7 +528,7 @@ async function runExecute(
 
 /**
  * Sends the cancel of the run `request` names, when the session offers `console.cancel` and the request names a run,
- * under a cleanup context of its own; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
+ * under a cleanup context of its own with the environment, socket egress service and Studio version of `ctx`; its failure, or its cut at the cleanup deadline, reaches `ports.cancelFailed`.
  */
 function cancelStoppedRun(
   session: ConsoleSession,
@@ -537,7 +537,7 @@ function cancelStoppedRun(
   ports: HostCallPorts,
 ): void {
   if (request.runId === undefined || checkConsoleFacet(session.calls, "cancel").length > 0) return;
-  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress));
+  const cleanup = freezeContext(cleanupContext(ctx.env, ctx.socketEgress, ctx.studioVersion));
   const cancelRequest = freezeData({ runId: request.runId });
   awaitWithin(
     startCall(() => sessionCancel(session, cancelRequest, cleanup)),

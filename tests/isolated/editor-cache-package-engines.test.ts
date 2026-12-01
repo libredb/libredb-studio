@@ -946,7 +946,7 @@ const child = boundedChild({
   runCase: async (deps: { teardownContractSession: (...args: unknown[]) => Promise<unknown> }) => {
     const env = { get: () => undefined };
     const session = { close: () => new Promise<void>(() => {}) };
-    return deps.teardownContractSession(session, env, undefined, { rollbackMs: 50, closeMs: 100 });
+    return deps.teardownContractSession(session, env, undefined, undefined, { rollbackMs: 50, closeMs: 100 });
   },
   heapLimitMiB: 128,
   timeoutMs: 3_000,

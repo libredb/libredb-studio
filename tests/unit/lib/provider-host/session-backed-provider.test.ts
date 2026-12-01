@@ -84,6 +84,7 @@ import {
 } from "../../../helpers/package-session-fixture";
 import { removeScratch, scratchDirectory } from "../../../helpers/provider-artifacts";
 import { takeReservedScratch } from "../../../helpers/reserved-file-paths";
+import { withStudioVersion } from "../../../helpers/studio-version";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..");
 
@@ -622,6 +623,27 @@ describe("the published library's session-backed provider", () => {
     expect(notSent(failed)).toBe(true);
     expect(textsOf(failed)).not.toContain(failing.password as string);
     expect(unopened.isConnected()).toBe(false);
+  });
+
+  test("a package engine's library provider hands Studio's version to its open, a member's call and its close where the build reports one, and none where it reports none", async () => {
+    const version = randomUUID();
+    const contexts = async (studioVersion: string | undefined) => {
+      const seen = hooksFor(FULL);
+      const provider = await createDatabaseProvider(connectionOf(FULL));
+      await withStudioVersion(studioVersion, async () => {
+        await provider.connect();
+        await provider.query("SELECT 1");
+        await provider.disconnect();
+      });
+      expect(names(seen)).toEqual(["open", "execute", "close"]);
+      return [seen.calls[0]?.args[0], seen.calls[1]?.args[2], seen.calls[2]?.args[1]] as Record<string, unknown>[];
+    };
+
+    const reported = await contexts(version);
+    const unreported = await contexts(undefined);
+
+    expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version, version]);
+    expect(unreported.map((ctx) => Object.hasOwn(ctx, "studioVersion"))).toEqual([false, false, false]);
   });
 
   test("a connect its engine's connect budget ends is answered as Studio's deadline, not-sent, and logged as no failure of the package's", async () => {

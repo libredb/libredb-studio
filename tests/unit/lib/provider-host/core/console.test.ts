@@ -970,6 +970,36 @@ describe("a stopped wait", () => {
     expect(late).toEqual([]);
   });
 
+  test("a stopped wait's cancel carries the Studio version of the call it follows, and none where that call carries none", async () => {
+    const studioVersion = marker();
+    const stop = async (ctx: CallContext): Promise<Seen> => {
+      const answer = held<ExecuteAnswer>();
+      const fx = sessionOf(() => answer.promise);
+      const { ports } = portsOf();
+      const controller = new AbortController();
+      const running = executeCall(
+        fx.session,
+        requestOf({ runId: marker() }),
+        { ...ctx, signal: controller.signal },
+        () => LIMITS,
+        ports,
+      );
+      await fx.executeCalled;
+      controller.abort(new Error(marker()));
+      await running;
+      answer.resolve(answerOf([]));
+      await turn();
+      expect(fx.cancels).toHaveLength(1);
+      return fx.cancels[0] as Seen;
+    };
+
+    const carried = await stop({ ...contextOf(), studioVersion });
+    const bare = await stop(contextOf());
+
+    expect(carried.ctx.studioVersion).toBe(studioVersion);
+    expect(Object.hasOwn(bare.ctx, "studioVersion")).toBe(false);
+  });
+
   test("an answer that arrives after the stop has its sources closed and is never pumped", async () => {
     const answer = held<ExecuteAnswer>();
     const fx = sessionOf(() => answer.promise);

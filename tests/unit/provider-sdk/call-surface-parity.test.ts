@@ -171,6 +171,7 @@ import type {
   WithAdmittedFile,
   WithAdmittedHostPaths,
 } from "@/lib/types";
+import type { getAppVersion } from "@/lib/app-version";
 import { ADMITTED_FILE, ADMITTED_HOST_PATHS, LITERAL_SEED_FILE, TUNNEL_FAR_END, TUNNEL_ROUTE } from "@/lib/types";
 
 const ROOT = path.resolve(import.meta.dir, "../../..");
@@ -1718,7 +1719,8 @@ describe("the call surface census", () => {
       Mutual<EndScopeAnswer["openTransaction"], OpenQueryTransactionOutcome>,
       Mutual<CancelAnswer["cancelled"], Awaited<ReturnType<QueryCancelProvider["cancelQuery"]>>>,
       Mutual<NonNullable<TransactionAnswer["stateReported"]>, BeginTransactionResult["stateReported"]>,
-    ] = [true, true, true, true, true, true, true, true, true, true, true];
+      Mutual<NonNullable<CallContext["studioVersion"]>, NonNullable<ReturnType<typeof getAppVersion>>>,
+    ] = [true, true, true, true, true, true, true, true, true, true, true, true];
 
     // A sample of each shape crosses both ways, so the types above are not only declared but used.
     const tls: SSLConfig = { mode: "verify-full", caCert: "ca", rejectUnauthorized: true };
@@ -1735,7 +1737,7 @@ describe("the call surface census", () => {
     const sdkFarEnd: SdkTunnelFarEnd = farEnd;
     const farEndBack: TunnelFarEnd = sdkFarEnd;
 
-    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true]);
+    expect(parity).toEqual([true, true, true, true, true, true, true, true, true, true, true, true]);
     expect(back).toEqual([tls, egress, trust, pool]);
     expect(farEndBack).toEqual(farEnd);
   });

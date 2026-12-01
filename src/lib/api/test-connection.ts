@@ -5,6 +5,7 @@ import {
   withEngineOneShotTunnel,
 } from "@/lib/db/factory";
 import { cautionText, deadlineSignal } from "@libredb/provider-sdk/calls";
+import { callStudioVersion } from "@/lib/app-version";
 import { contextOn } from "@/lib/api/editor-query";
 import { isPackageFailure, logPackageDefect, packageFailureAnswer } from "@/lib/api/package-errors";
 import { type HealthWithin, readSessionHealthWithin } from "@/lib/api/provider-monitoring";
@@ -393,7 +394,12 @@ export async function testConnection(
         if (deadline.aborted) void connecting.then(close, close);
         else await close();
       } else if (opened?.form === "session") {
-        const outcome = await teardownContractSession(opened.session, opened.env, opened.socketEgress);
+        const outcome = await teardownContractSession(
+          opened.session,
+          opened.env,
+          opened.socketEgress,
+          callStudioVersion(),
+        );
         if (outcome.close !== "done") {
           logger.warn("Test Connection's session of a provider package did not close", {
             route,

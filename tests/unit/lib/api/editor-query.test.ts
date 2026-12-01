@@ -42,6 +42,7 @@ import { appendedBoundNote, applyQueryLimit } from "@/lib/db/utils/query-limiter
 import type { DatabaseConnection, DatabaseType, QueryResult } from "@/lib/types";
 import { createMockProvider } from "../../../helpers/mock-provider";
 import { standInRecord } from "../../../helpers/stand-in-record";
+import { withStudioVersion } from "../../../helpers/studio-version";
 import { serverOnlyReach, valueImportClosure } from "../../../helpers/value-import-closure";
 import { HOST_DEFECT_PREFIX, HostDefectError } from "@/lib/provider-host/access";
 import { servedEngineRecord } from "@/lib/db/server-catalog";
@@ -479,6 +480,32 @@ describe("runEditorQuery", () => {
     expect(ctx.deadline).toBeLessThanOrEqual(after + CLEANUP_DEADLINE_MS);
     expect(ctx.signal).not.toBe(caller.signal);
     expect(ctx.signal.aborted).toBe(false);
+  });
+
+  test("the scope's end carries Studio's version where the build reports one, and none where it reports none", async () => {
+    const real = hostCore();
+    const seen: CallContext[] = [];
+    const spying: HostCore = {
+      ...real,
+      endScopeCall: (session, request, ctx, ports) => {
+        seen.push(ctx);
+        return real.endScopeCall(session, request, ctx, ports);
+      },
+    };
+    const version = randomUUID();
+    const run = () =>
+      withCore(spying, () =>
+        runEditorQuery(
+          providerConsoleTarget(fake(resultOf(rowsOf(1)), { endOpenQueryTransaction: mock(async () => "none") })),
+          runOf(),
+        ),
+      );
+
+    await withStudioVersion(version, run);
+    await withStudioVersion(undefined, run);
+
+    expect(seen.map((ctx) => ctx.studioVersion)).toEqual([version, undefined]);
+    expect(Object.hasOwn(seen[1] as object, "studioVersion")).toBe(false);
   });
 
   test("an end its cleanup deadline stops answers StudioTimeoutRefusal naming the end, outcome unknown", async () => {
@@ -1404,6 +1431,28 @@ describe("the call's context", () => {
     const env = envReader([], () => undefined);
     expect(contextOn(deadline, held.signal, env, socketEgress).socketEgress).toBe(socketEgress);
     expect(callContext(deadline, caller.signal, env, socketEgress).socketEgress).toBe(socketEgress);
+  });
+
+  test("contextOn and callContext carry Studio's version where the build reports one, read when the context is built, and no key where it reports none", async () => {
+    const deadline = Date.now() + 60_000;
+    const signal = new AbortController().signal;
+    const version = randomUUID();
+
+    const reported = await withStudioVersion(version, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+    const unreported = await withStudioVersion(undefined, () => [
+      contextOn(deadline, signal),
+      callContext(deadline, signal),
+    ]);
+
+    expect(reported.map((ctx) => ctx.studioVersion)).toEqual([version, version]);
+    expect(reported.map((ctx) => Object.keys(ctx).sort())).toEqual([
+      ["deadline", "env", "signal", "studioVersion"],
+      ["deadline", "env", "signal", "studioVersion"],
+    ]);
+    expect(unreported.map((ctx) => Object.hasOwn(ctx, "studioVersion"))).toEqual([false, false]);
   });
 });
 
