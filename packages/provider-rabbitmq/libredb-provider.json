@@ -1,0 +1,699 @@
+{
+  "contract": "0.1",
+  "runtime": {
+    "entry": "dist/index.mjs"
+  },
+  "calls": {
+    "console": {
+      "execute": {
+        "honours": [
+          "readOnly"
+        ]
+      },
+      "cancel": "offered",
+      "endScope": "not-offered",
+      "transaction": "not-offered"
+    },
+    "objects": {
+      "tree": "offered",
+      "source": "offered",
+      "keyScan": "not-offered"
+    },
+    "maintenance": {
+      "run": "not-offered",
+      "preview": "not-offered"
+    },
+    "monitoring": {
+      "panel": "offered",
+      "poolStats": "not-offered"
+    }
+  },
+  "engines": [
+    {
+      "id": "rabbitmq",
+      "displayName": "RabbitMQ",
+      "location": "external",
+      "connection": {
+        "fields": [
+          "host",
+          "port",
+          "user",
+          "password",
+          "amqpPort",
+          "apiPath",
+          "allowInsecureAuth"
+        ],
+        "defaults": {
+          "port": 15672
+        },
+        "seedOnly": null,
+        "refused": [
+          {
+            "field": "database",
+            "refusal": "RabbitMQ connections take no Database: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent."
+          },
+          {
+            "field": "namespaces",
+            "refusal": "RabbitMQ connections take no Namespaces: Studio discovers the virtual hosts from the management API. Clear the field; nothing was sent."
+          },
+          {
+            "field": "tlsServerName",
+            "refusal": "RabbitMQ connections take no TLS server name: the certificate is always checked against Host. Clear the field; nothing was sent."
+          }
+        ],
+        "connectionString": {
+          "accepted": false,
+          "dialogOffersUri": false,
+          "scheme": null,
+          "urlTls": null,
+          "paste": null,
+          "seedCheck": null
+        },
+        "tls": {
+          "modes": [
+            "disable",
+            "require",
+            "verify-system",
+            "verify-ca",
+            "verify-full"
+          ]
+        },
+        "readsTrustMaterial": false,
+        "sshTunnel": {
+          "offered": false,
+          "refusal": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two."
+        },
+        "hostPathFields": [],
+        "opensLocalFile": false,
+        "serverLevelWithoutDatabase": false,
+        "agentCredential": {
+          "form": "pair",
+          "supersededBy": []
+        },
+        "dialog": {
+          "order": null,
+          "labels": [
+            {
+              "field": "host",
+              "text": "Host"
+            },
+            {
+              "field": "port",
+              "text": "Management port"
+            },
+            {
+              "field": "amqpPort",
+              "text": "AMQP port"
+            },
+            {
+              "field": "apiPath",
+              "text": "Path prefix"
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Send the password without TLS"
+            }
+          ],
+          "hints": [
+            {
+              "field": "host",
+              "text": "A host name, or a pasted https:// management address. A path such as /rabbitmq goes in Path prefix. An amqp:// or amqps:// URL is not taken here: enter its host, its port as AMQP port, and its user and password in their own fields."
+            },
+            {
+              "field": "port",
+              "text": "15671 with TLS; 443 when a TLS proxy serves the management API"
+            },
+            {
+              "field": "amqpPort",
+              "text": "5672, or 5671 with TLS. Only for stream reads; leave empty to browse only. Test Connection checks the management API only; the AMQP port is checked on the first read."
+            },
+            {
+              "field": "apiPath",
+              "text": "The path the management API is served under, for management.path_prefix or a reverse proxy location, such as /rabbitmq. Empty for a direct connection."
+            },
+            {
+              "field": "allowInsecureAuth",
+              "text": "Sends the username and password in clear text to the management API and the AMQP port, where anyone on the path can read them. Prefer an SSL mode and the TLS ports 15671 and 5671."
+            }
+          ],
+          "placeholders": [
+            {
+              "field": "amqpPort",
+              "text": "Empty: browse only"
+            }
+          ],
+          "placement": [],
+          "options": [],
+          "shownWhen": [],
+          "absentValues": []
+        },
+        "hostUriSchemes": [
+          "http",
+          "https"
+        ],
+        "credentialWarnings": [
+          {
+            "kind": "pair",
+            "user": "guest",
+            "password": "guest",
+            "message": "guest/guest is RabbitMQ's default administrator, which the official Docker image accepts from any host; create a user for Studio (studio-reader) instead."
+          }
+        ],
+        "fieldRules": [
+          {
+            "field": "amqpPort",
+            "required": null,
+            "format": {
+              "pattern": {
+                "source": "^(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])$",
+                "flags": ""
+              },
+              "sentence": "AMQP port must be a whole number from 1 to 65535, such as 5672. Nothing was sent."
+            },
+            "charRange": null,
+            "check": null
+          },
+          {
+            "field": "apiPath",
+            "required": null,
+            "format": {
+              "pattern": {
+                "source": "^(?:\\/|(?:\\/(?!api(?:\\/|$))(?!\\.{1,2}(?:\\/|$))[A-Za-z0-9._~!$&'()*+,;=:@-]+)+\\/?)$",
+                "flags": ""
+              },
+              "sentence": "Path prefix starts with / and takes a plain path such as /rabbitmq: no empty, . or .. segment, no %, ? or #, and no segment named api. Nothing was sent."
+            },
+            "charRange": null,
+            "check": null
+          }
+        ],
+        "hostHint": null,
+        "hostIdentity": null,
+        "import": null,
+        "connectBudgetMs": null
+      },
+      "facets": {
+        "monitoring": {
+          "overview": "offered",
+          "performance": "not-offered",
+          "slowQueries": "not-offered",
+          "activeSessions": "not-offered",
+          "tables": "not-offered",
+          "indexes": "not-offered",
+          "storage": "not-offered"
+        },
+        "maintenance": [],
+        "maintenanceSpecs": [],
+        "agentReadings": [
+          "health"
+        ]
+      },
+      "agent": {
+        "statementLanguage": "rabbitread",
+        "overlay": {
+          "dialect": null,
+          "grounding": null
+        }
+      },
+      "statementLanguageData": null,
+      "editor": {
+        "commitKeyword": "COMMIT",
+        "consentDeadline": null,
+        "fenceAliases": [
+          "rabbitread"
+        ],
+        "explainFormat": null,
+        "dialect": {
+          "name": "rabbitmq",
+          "offersColumnProfiling": false,
+          "offersCodeGeneration": false,
+          "offersCountQuery": false,
+          "offersSqlExport": false,
+          "historyMask": null,
+          "generators": null
+        },
+        "language": {
+          "queryLanguage": "json",
+          "monacoId": "json",
+          "accent": "border-hue-cyan/40",
+          "console": false
+        }
+      },
+      "sqlText": {
+        "readsSqlText": false,
+        "grammar": {
+          "hash": "comment-unless-operator",
+          "bracket": "quoted-identifier",
+          "blockComment": "flat",
+          "alternateQuoting": false,
+          "doubleSlashComment": false,
+          "backslashAlwaysEscapes": false,
+          "tripleQuotedStrings": false,
+          "backtickBackslashEscapes": false,
+          "dollarTags": true,
+          "doubleQuoteBackslashEscapes": null,
+          "singleQuoteBackslashEscapes": null,
+          "rawStrings": false,
+          "hintsAreCode": false,
+          "lineCommentBackslashContinues": false,
+          "lineCommentEndsAtCarriageReturn": false,
+          "script": {
+            "blocks": "none",
+            "separatorLine": null,
+            "unit": "statement",
+            "terminatedStatements": []
+          },
+          "trailingLimitClauses": [],
+          "nonNumericRowBounds": [],
+          "confirmForms": [],
+          "confirmCodeForms": [],
+          "confirmFormsWhen": [],
+          "confirmExemptForms": [],
+          "formatterLanguage": "postgresql",
+          "completionWords": {
+            "keywords": [],
+            "functions": []
+          },
+          "confirmConfigKeys": null,
+          "explainExecutesWithAnalyze": false
+        },
+        "redaction": {
+          "kind": "none"
+        },
+        "updateTarget": {
+          "dashCommentNeedsSeparator": false,
+          "extraQueryOpeners": [],
+          "extraSetOperators": []
+        },
+        "completion": {
+          "formatSegment": null,
+          "readQuotedQualifier": null
+        }
+      },
+      "sqlWriting": {
+        "escapeLiteral": "literalStandard",
+        "unescapeLiteral": "unquoteStandard",
+        "quoteIdentifier": "identifierDoubleQuoted",
+        "placeholder": null,
+        "temporalLiteral": null,
+        "inlineEdit": {
+          "instantTypeNames": [
+            "date",
+            "date32",
+            "datetime",
+            "datetime2",
+            "datetime64",
+            "datetimeoffset",
+            "smalldatetime",
+            "timestamp",
+            "timestamptz"
+          ],
+          "exactDecimalTypeNames": [
+            "number",
+            "numeric",
+            "decimal",
+            "dec",
+            "money",
+            "smallmoney"
+          ],
+          "float64TypeNames": [
+            "double",
+            "float8",
+            "float64",
+            "binary_double"
+          ],
+          "boundEdit": null
+        },
+        "export": {
+          "ddlTypes": {
+            "text": "TEXT",
+            "integer": "BIGINT",
+            "numeric": "DOUBLE PRECISION",
+            "boolean": "BOOLEAN",
+            "timestamp": "TIMESTAMP",
+            "binary": "BLOB"
+          },
+          "standsAlone": [],
+          "bareSpelling": [],
+          "typeVocabulary": {
+            "bareTypeFamily": {
+              "text": [
+                "character varying",
+                "varchar",
+                "varchar2",
+                "nvarchar",
+                "nvarchar2",
+                "character",
+                "char",
+                "nchar",
+                "text",
+                "ntext",
+                "tinytext",
+                "mediumtext",
+                "longtext",
+                "clob",
+                "nclob",
+                "enum",
+                "set",
+                "uniqueidentifier",
+                "rowid"
+              ],
+              "integer": [
+                "year"
+              ],
+              "numeric": [
+                "numeric",
+                "decimal",
+                "number",
+                "binary_double",
+                "binary_float",
+                "money"
+              ],
+              "boolean": [],
+              "timestamp": [
+                "timestamp",
+                "timestamp without time zone",
+                "timestamp with time zone",
+                "datetime",
+                "datetime2",
+                "smalldatetime",
+                "datetimeoffset"
+              ],
+              "binary": [
+                "binary",
+                "varbinary",
+                "raw",
+                "blob",
+                "tinyblob",
+                "mediumblob",
+                "longblob",
+                "bytea",
+                "image"
+              ]
+            },
+            "floatType": {
+              "source": "^(double( precision)?|real|float\\d*|binary_(double|float))$",
+              "flags": "i"
+            },
+            "exactNumericType": {
+              "source": "^(numeric|decimal|number|decfloat)(\\s*\\(\\s*\\d+\\s*(,\\s*-?\\d+\\s*)?\\))?$",
+              "flags": "i"
+            },
+            "numericWrapper": {
+              "source": "^\\s*(?:Nullable|LowCardinality)\\((.*)\\)\\s*$",
+              "flags": ""
+            }
+          },
+          "binaryLiteral": "binaryStandardHex",
+          "nonFinite": {
+            "NaN": "NULL",
+            "Infinity": "NULL",
+            "-Infinity": "NULL"
+          },
+          "insertForm": "values",
+          "rewriteDeclared": null,
+          "declareFromSample": null,
+          "typedLiteral": null,
+          "columnWriters": null,
+          "createTableKey": null
+        },
+        "insertDocuments": null
+      },
+      "migrationDdl": {
+        "tableDdl": "refused",
+        "refusal": "-- RabbitMQ: Cannot generate table DDL. A stream holds messages, not rows with declared columns, so there is no column definition to change.",
+        "transactionWrapper": null,
+        "reasons": [
+          "A stream holds messages, not rows with declared columns, so there is no column definition to change."
+        ]
+      },
+      "sqlGenerators": null,
+      "policy": {
+        "writeReach": "none",
+        "readsFileAccessPosture": false,
+        "deniedFileAccessRefusal": null,
+        "singleWriterFile": false,
+        "readRootsRequired": false,
+        "agentCredentialForm": "pair",
+        "maskingExemptColumns": null
+      },
+      "mcp": {
+        "exposable": true,
+        "statementRead": true,
+        "metadataReadChangesState": false,
+        "agentCredentialRequired": false
+      },
+      "safeguards": {
+        "writePaths": {
+          "editor": {
+            "reach": "absent",
+            "proof": {
+              "module": "src/amqp/codec.ts",
+              "symbol": "isAllowedOutbound"
+            }
+          },
+          "objectEdit": {
+            "reach": "absent",
+            "proof": null
+          },
+          "maintenance": {
+            "reach": "absent",
+            "proof": null
+          },
+          "transaction": {
+            "reach": "absent",
+            "proof": null
+          }
+        },
+        "metadataOnly": [
+          {
+            "operation": "stream messages",
+            "columns": [
+              {
+                "column": "offset",
+                "kind": "count"
+              },
+              {
+                "column": "body_bytes",
+                "kind": "count"
+              }
+            ]
+          }
+        ],
+        "inlineEditRefusedColumns": null
+      },
+      "objects": {
+        "containerLevels": [
+          {
+            "id": "schema",
+            "label": "Virtual host",
+            "labelPlural": "Virtual hosts"
+          }
+        ],
+        "containerPathShapes": "exact",
+        "containerNameSpelling": null,
+        "objectKinds": [
+          {
+            "id": "stream",
+            "role": "relation",
+            "label": "Stream",
+            "labelPlural": "Streams",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": true,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "queue",
+            "role": "config",
+            "label": "Queue",
+            "labelPlural": "Queues",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          },
+          {
+            "id": "exchange",
+            "role": "config",
+            "label": "Exchange",
+            "labelPlural": "Exchanges",
+            "hasSource": true,
+            "sourceLanguage": "json",
+            "hasColumns": false,
+            "acceptsSourceEdits": false,
+            "childKinds": [],
+            "attachedTo": null,
+            "acceptsRowWrites": false,
+            "enumeratedBy": null,
+            "countIsListing": true,
+            "machineNames": null,
+            "group": null
+          }
+        ],
+        "rowActions": [],
+        "containersNameKinds": false,
+        "tablesNeedContainer": false,
+        "tablesAreDerivedGroupings": false,
+        "agentWalkScope": {
+          "mode": "session-default",
+          "alsoWalk": [],
+          "whenNoDefault": null
+        },
+        "schemaDiffScope": null,
+        "maskedNameKinds": [],
+        "declaresForeignKeys": false
+      },
+      "grants": {
+        "grants": {
+          "writeReach": "none",
+          "readsFileAccessPosture": false,
+          "deniedFileAccessRefusal": null,
+          "singleWriterFile": false,
+          "readRootsRequired": false,
+          "agentCredentialForm": null,
+          "maskingExemptColumns": null,
+          "exposable": true,
+          "statementRead": true,
+          "metadataReadChangesState": false,
+          "agentCredentialRequired": false,
+          "opensLocalFile": false,
+          "hostPathFields": [],
+          "serverLevelWithoutDatabase": false,
+          "sshTunnel": "RabbitMQ connections cannot use an SSH tunnel: one tunnel carries one port, and the management API and AMQP use two.",
+          "agentCredential": {
+            "form": "pair",
+            "supersededBy": []
+          },
+          "statementLanguage": "rabbitread",
+          "agentReadings": [
+            "health"
+          ],
+          "catalogReadCommandShaped": false,
+          "servesOneSession": null,
+          "agentExecution": true,
+          "ownWords": "scrubbed",
+          "redaction": {
+            "kind": "none"
+          },
+          "readsSqlText": false,
+          "confirmExemptForms": [],
+          "decidesAlone": true,
+          "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
+          "languageSha256": null
+        },
+        "reasons": {
+          "writeReach": "Read-only whatever the flag says: the management client's closed route table holds GET routes only, and the AMQP client has no encoder for a publish, a get, a reject or any queue or exchange method, so no request path writes.",
+          "exposable": "Offered for the metadata tools, carrying stream names and the fixed read columns only, and for `run_rabbitmq_read`, which reads through agent mode's metadata-only path: each message's offset and body size, never a message value (backlog B108).",
+          "statementRead": "Opened on its own: run_rabbitmq_read runs under the boundary agent mode uses, the provider's structural closed table (a read client that encodes no take, publish, purge or declare, the stream-only type check before any frame and the `x-stream-offset` 406 backstop), answered metadata only, each message's offset and body size; message values stay withheld (docs/providers/rabbitmq.md section 17, backlog B108).",
+          "readsSqlText": "A RabbitMQ read request names a stream to read and nothing else (#1656).",
+          "decidesAlone": "A read request reads a stream's messages and nothing else (#1656)."
+        }
+      },
+      "presentation": {
+        "labels": {
+          "entityName": "Stream",
+          "entityNamePlural": "Streams",
+          "rowName": "Message",
+          "rowNamePlural": "Messages",
+          "selectAction": "Read Last Chunk",
+          "generateAction": "Generate Read Request",
+          "analyzeAction": "Analyze Stream",
+          "vacuumAction": "Compact Stream",
+          "searchPlaceholder": "Search streams, queues and exchanges...",
+          "analyzeGlobalLabel": "Analyze",
+          "analyzeGlobalTitle": "Not available",
+          "analyzeGlobalDesc": "RabbitMQ has no statistics to update.",
+          "vacuumGlobalLabel": "Compact",
+          "vacuumGlobalTitle": "Not available",
+          "vacuumGlobalDesc": "Stream retention is a policy the broker applies on its own schedule; Studio does not trigger it."
+        },
+        "icon": {
+          "shapes": [
+            {
+              "rect": {
+                "x": 2.5,
+                "y": 8,
+                "width": 4,
+                "height": 8,
+                "rx": 1
+              }
+            },
+            {
+              "rect": {
+                "x": 9,
+                "y": 8,
+                "width": 4,
+                "height": 8,
+                "rx": 1
+              }
+            },
+            {
+              "path": {
+                "d": "M15.5 12h6"
+              }
+            },
+            {
+              "path": {
+                "d": "m19 9.5 2.5 2.5-2.5 2.5"
+              }
+            }
+          ]
+        },
+        "color": "hue-lime-alt"
+      },
+      "cautions": [
+        {
+          "id": "amqp-port-empty",
+          "sentence": "AMQP port is empty, so this connection browses streams but cannot read their messages; set AMQP port to read them."
+        }
+      ]
+    }
+  ],
+  "compatibility": [
+    {
+      "engine": "rabbitmq",
+      "product": "RabbitMQ",
+      "versions": {
+        "kind": "list",
+        "list": [
+          "4.2.9",
+          "4.3.6"
+        ]
+      },
+      "tested": [
+        {
+          "version": "4.3.6",
+          "image": {
+            "repository": "rabbitmq",
+            "digest": "sha256:8dd6e3570ddaa2ef82a6c3a8950e79c1f73893adfbdddbc374fc1f1ac8a0f5dd"
+          }
+        },
+        {
+          "version": "4.2.9",
+          "image": {
+            "repository": "rabbitmq",
+            "digest": "sha256:9e9fd21d60f060acc9ecbd847cd1dcb87e6550bdb0297c27e79a40bfe1766ce4"
+          }
+        }
+      ],
+      "notes": [
+        "An open refuses a broker below 4.2, the floor the legacy provider held."
+      ]
+    }
+  ]
+}

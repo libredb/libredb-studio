@@ -1,0 +1,151 @@
+/**
+ * The package's manifest, libredb-provider.json: RabbitMQ's declaration, its object model, its grants and the calls its
+ * record serves, read as the SDK's validator reads it and held to the legacy declaration, register row and
+ * capabilities it was composed from.
+ *
+ * The three legacy texts are copied under tests/fixtures from Studio's tree at the parent of the move (a2b360bb6), as
+ * Studio held them: `legacy-declaration.json` is src/lib/db/engine-declarations/rabbitmq.json, `legacy-register-row.json`
+ * is RabbitMQ's row of packages/grant-register/src/register.json, and `legacy-capabilities.json` is what the legacy
+ * `RabbitMQProvider` answered from `getCapabilities()` and `getLabels()`. The package imports nothing of Studio's core, so
+ * the move's every difference is stated here against those copies.
+ */
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { compileManifestValidator, type ProviderManifest } from "@libredb/provider-sdk/manifest";
+import manifestJson from "../../libredb-provider.json" with { type: "json" };
+import legacyCapabilities from "../fixtures/legacy-capabilities.json" with { type: "json" };
+import legacyDeclaration from "../fixtures/legacy-declaration.json" with { type: "json" };
+import legacyRow from "../fixtures/legacy-register-row.json" with { type: "json" };
+
+const manifest = manifestJson as unknown as ProviderManifest;
+const [engine] = manifest.engines;
+
+/** Every JSON pointer at which `a` and `b` differ, a member one of them lacks named with what happened to it. */
+function differences(a: unknown, b: unknown, at = ""): string[] {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    typeof value === "object" && value !== null && !Array.isArray(value);
+  if (record(a) && record(b)) {
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].sort().flatMap((key) => {
+      if (!Object.hasOwn(a, key)) return [`${at}/${key} (added)`];
+      if (!Object.hasOwn(b, key)) return [`${at}/${key} (removed)`];
+      return differences(a[key], b[key], `${at}/${key}`);
+    });
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? [] : [at];
+}
+
+describe("the manifest", () => {
+  test("the manifest validates with the SDK's validator for the one engine rabbitmq", () => {
+    const schema = readFileSync(Bun.resolveSync("@libredb/provider-sdk/manifest.schema.json", import.meta.dir));
+    const verdict = compileManifestValidator(schema).validate(manifestJson);
+    expect(verdict).toMatchObject({ admitted: true });
+    expect(manifest.engines.map((declared) => declared.id)).toEqual(["rabbitmq"]);
+    expect(manifest.contract).toBe("0.1");
+    expect(manifest.runtime.entry).toBe("dist/index.mjs");
+  });
+
+  test("the manifest's engine equals the legacy declaration but the members the move states as data", () => {
+    // Each difference is a fact the legacy provider stated in code or in the register: its cautions (the empty AMQP
+    // port's `connectWarnings`), its grants, its object model and its presentation, and the editor write path's proof,
+    // which names the package's own encoder table. The language data, the AMQP port field and the click requests stay
+    // as the legacy declaration has them until the items that make each data merge.
+    expect(differences(legacyDeclaration, engine)).toEqual([
+      "/cautions (added)",
+      "/grants (added)",
+      "/objects (added)",
+      "/presentation (added)",
+      "/safeguards/writePaths/editor/proof/module",
+    ]);
+  });
+
+  test("the grants equal the legacy register row, reasons and all", () => {
+    // The reasons keep the legacy paths until the switch rewrites them with the package's doc.
+    expect(engine?.grants).toEqual({ grants: legacyRow.grants, reasons: legacyRow.reasons } as never);
+    expect(engine?.grants?.grants.languageSha256).toBeNull();
+  });
+
+  test("the object model states one virtual host level, the three kinds and no foreign keys, as the legacy capabilities did", () => {
+    const objects = engine?.objects;
+    if (objects === undefined) throw new Error("The manifest states no object model.");
+    const legacy = legacyCapabilities.capabilities;
+    expect(objects.containerLevels).toEqual(legacy.containerLevels as never);
+    expect(objects.containerPathShapes).toBe(legacy.containerPathShapes as never);
+    expect(objects.tablesAreDerivedGroupings).toBe(legacy.tablesAreDerivedGroupings);
+    expect(objects.declaresForeignKeys).toBe(legacy.declaresForeignKeys);
+    // The manifest spells the walk's two optional members out, empty, where the legacy capabilities left them out.
+    expect(objects.agentWalkScope).toEqual({ ...legacy.agentWalkScope, alsoWalk: [], whenNoDefault: null } as never);
+    expect(
+      objects.objectKinds.map(
+        ({ id, role, label, labelPlural, hasColumns, hasSource, sourceLanguage, countIsListing }) => ({
+          id,
+          role,
+          label,
+          labelPlural,
+          ...(hasColumns ? { hasColumns } : {}),
+          hasSource,
+          sourceLanguage,
+          countIsListing,
+        }),
+      ),
+    ).toEqual(legacy.objectKinds as never);
+    // Nothing of a stream, queue or exchange takes a row write or a source edit: the package is read only.
+    expect(objects.objectKinds.every((kind) => !kind.acceptsRowWrites && !kind.acceptsSourceEdits)).toBe(true);
+  });
+
+  test("the calls offer console execute with readOnly, cancel, the tree, the source and the overview panel, and nothing else", () => {
+    expect(manifest.calls).toEqual({
+      console: {
+        execute: { honours: ["readOnly"] },
+        cancel: "offered",
+        endScope: "not-offered",
+        transaction: "not-offered",
+      },
+      objects: { tree: "offered", source: "offered", keyScan: "not-offered" },
+      maintenance: { run: "not-offered", preview: "not-offered" },
+      monitoring: { panel: "offered", poolStats: "not-offered" },
+    });
+    const offered = Object.entries(engine?.facets.monitoring ?? {})
+      .filter(([, offer]) => offer !== "not-offered")
+      .map(([panel]) => panel);
+    expect(offered).toEqual(["overview"]);
+    expect(engine?.facets.maintenance).toEqual([]);
+  });
+
+  test("the empty AMQP port caution is the legacy sentence", () => {
+    // The legacy provider's `connectWarnings()` for an empty AMQP port, at a2b360bb6.
+    expect(engine?.cautions).toEqual([
+      {
+        id: "amqp-port-empty",
+        sentence:
+          "AMQP port is empty, so this connection browses streams but cannot read their messages; set AMQP port to read them.",
+      },
+    ]);
+  });
+
+  test("the compatibility names the two broker images Studio's compose file and boundary kits pin, by their digests", () => {
+    expect(manifest.compatibility).toEqual([
+      {
+        engine: "rabbitmq",
+        product: "RabbitMQ",
+        versions: { kind: "list", list: ["4.2.9", "4.3.6"] },
+        tested: [
+          {
+            version: "4.3.6",
+            image: {
+              repository: "rabbitmq",
+              digest: "sha256:8dd6e3570ddaa2ef82a6c3a8950e79c1f73893adfbdddbc374fc1f1ac8a0f5dd",
+            },
+          },
+          {
+            version: "4.2.9",
+            image: {
+              repository: "rabbitmq",
+              digest: "sha256:9e9fd21d60f060acc9ecbd847cd1dcb87e6550bdb0297c27e79a40bfe1766ce4",
+            },
+          },
+        ],
+        notes: ["An open refuses a broker below 4.2, the floor the legacy provider held."],
+      },
+    ]);
+  });
+});
