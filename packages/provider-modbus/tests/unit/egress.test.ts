@@ -15,7 +15,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { createServer, type LookupFunction, type Server, type Socket } from "node:net";
+import type { SocketEgress } from "@libredb/provider-sdk/calls";
+import { lookup as dnsLookup } from "node:dns";
+import { runModbusAgentRead } from "../../src/agent-read";
 import { dialModbus } from "../../src/client";
+import { parseRegisterMap } from "../../src/register-map";
+import { callContext, opened, query, refusalOf, rejection } from "../helpers/served";
+import { fakeModbusDevice } from "../helpers/fake-device";
+import { ModbusDevicePacer } from "../../src/agent-pacing";
 import { ModbusConfigError } from "../../src/errors";
 
 const servers: Server[] = [];
@@ -144,5 +151,95 @@ describe("the dial's egress service", () => {
     expect((error as Error).message).toBe(
       "The connection to pinned.test:502 failed: getaddrinfo ENOTFOUND pinned.test",
     );
+  });
+});
+
+describe("the record's egress", () => {
+  const MAP = JSON.stringify([{ name: "volts", unitId: 1, table: "holding_register", address: 0, type: "uint16" }]);
+
+  /** A service that refuses every host it is asked for with `refusal`, after `allowed` hosts it lets through. */
+  function refusingAfter(allowed: number, refusal: Error): SocketEgress {
+    let asked = 0;
+    return {
+      lookup: () => {
+        asked += 1;
+        if (asked > allowed) throw refusal;
+        return dnsLookup as unknown as LookupFunction;
+      },
+    };
+  }
+
+  test("an open handed no egress service is refused by name, and the device sees no connection", async () => {
+    const device = await fakeModbusDevice();
+    try {
+      const error = await rejection(opened({ port: device.port, registerMap: MAP, socketEgress: null }));
+      expect(refusalOf(error)).toEqual({
+        kind: "config",
+        message:
+          "This connection was handed no egress service, so the device is not dialled: Studio's host hands one on every call.",
+      });
+      expect(device.connections).toHaveLength(0);
+    } finally {
+      await device.close();
+    }
+  });
+
+  test("a refusal the service throws reaches the caller as the very object, on the editor, health, open and agent paths", async () => {
+    const device = await fakeModbusDevice({ holding: [230] });
+    try {
+      // The open: the service refuses the open's own dial.
+      const atOpen = new Error(randomUUID());
+      expect(
+        await rejection(opened({ port: device.port, registerMap: MAP, socketEgress: refusingAfter(0, atOpen) })),
+      ).toBe(atOpen);
+      // The editor's read and health: the open is let through, and the call's own service refuses.
+      const { provider, handle } = await opened({ port: device.port, registerMap: MAP });
+      const atRead = new Error(randomUUID());
+      const refusing = {
+        lookup: () => {
+          throw atRead;
+        },
+      } satisfies SocketEgress;
+      expect(
+        await rejection(
+          provider.console.execute(
+            handle,
+            { statement: '{"read":["volts"]}', page: { unlimited: true } },
+            callContext(60_000, refusing),
+          ),
+        ),
+      ).toBe(atRead);
+      expect(await rejection(provider.health(handle, callContext(60_000, refusing)))).toBe(atRead);
+      // The agent's read, at the read itself: the record carries no run ledger yet, so the read is driven with one.
+      const atAgent = new Error(randomUUID());
+      const agent = await runModbusAgentRead(
+        {
+          plan: { kind: "points", names: ["volts"] },
+          map: parseRegisterMap(MAP),
+          endpoint: {
+            host: "127.0.0.1",
+            port: device.port,
+            lookup: () => {
+              throw atAgent;
+            },
+          },
+          unitId: 1,
+          budget: {
+            maxResultRows: 10,
+            maxResultBytes: 10_000,
+            statementTimeoutMs: 5_000,
+            readAllowance: { spent: () => 0, charge: () => undefined },
+          },
+          startedAt: performance.now(),
+        },
+        { dial: dialModbus, pacer: new ModbusDevicePacer() },
+      ).catch((error: unknown) => error);
+      expect(agent).toBe(atAgent);
+      // Only the open let through reached the device.
+      expect(device.connections).toHaveLength(1);
+      expect(await query(provider, handle, '{"read":["volts"]}')).toMatchObject({ rows: [{ value: 230 }] });
+    } finally {
+      await device.close();
+    }
   });
 });

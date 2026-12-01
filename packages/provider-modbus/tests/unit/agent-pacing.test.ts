@@ -3,6 +3,8 @@
  * read ended, a wait that counts against the read's own deadline, and a lane released however a read ends.
  */
 import { describe, expect, test } from "bun:test";
+import { AGENT_METADATA, AGENT_STATEMENTS, callContext, opened, served } from "../helpers/served";
+import { fakeModbusDevice } from "../helpers/fake-device";
 import { deviceKey, MODBUS_AGENT_DEVICE_GAP_MS, ModbusDevicePacer, ModbusPacingTimeout } from "../../src/agent-pacing";
 
 // A pending promise is awaited and then matched, never matched with `.resolves` or `.rejects`: on Windows, bun 1.4.4
@@ -204,4 +206,38 @@ describe("the timers the pacer sets", () => {
     expect(delays.length).toBeGreaterThan(0);
     for (const delay of delays) expect(Number.isInteger(delay)).toBe(true);
   });
+});
+
+describe("the record's lanes", () => {
+  test("two sessions of one device share a pacing lane", async () => {
+    // Two agent-mode sessions of one implementation, as Studio's host serves the package's one record to every
+    // connection of the process: their opens and health reads each take a turn on the device's one lane, so the device
+    // never sees two connections at once, and each dial comes the gap after the connection before it closed. Every
+    // wait is on the device's own record of its connections, never on a timer promise.
+    const device = await fakeModbusDevice({ holding: [230, 12] });
+    try {
+      const provider = served();
+      const registerMap = JSON.stringify([
+        { name: "volts", unitId: 1, table: "holding_register", address: 0, type: "uint16" },
+      ]);
+      const [one, two] = await Promise.all([
+        opened({ port: device.port, registerMap, policy: AGENT_METADATA }, provider),
+        opened({ port: device.port, registerMap, policy: AGENT_STATEMENTS }, provider),
+      ]);
+      await Promise.all([provider.health(one.handle, callContext()), provider.health(two.handle, callContext())]);
+      expect(device.connections).toHaveLength(4);
+      expect(device.maxOpen).toBe(1);
+      for (let at = 1; at < device.connections.length; at += 1) {
+        const before = device.connections[at - 1];
+        const after = device.connections[at];
+        // The gap is measured from the moment the pacer's read destroyed its socket, which is before the device saw the
+        // close; a millisecond's slack covers the two clocks' order on one machine.
+        expect((after?.opened ?? 0) - (before?.closed ?? Number.POSITIVE_INFINITY)).toBeGreaterThanOrEqual(
+          MODBUS_AGENT_DEVICE_GAP_MS - 2,
+        );
+      }
+    } finally {
+      await device.close();
+    }
+  }, 30_000);
 });
