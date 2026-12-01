@@ -702,6 +702,55 @@ describe("useInlineEditing", () => {
       expect(updateCalls().map((call) => call[0])).toEqual(["UPDATE users SET `name` = N'it''s' WHERE `id` = 1.5"]);
     });
 
+    test("a package SQL engine that names no instant type and no exact decimal type carries a DATE key and a DECIMAL key back", async () => {
+      // An engine whose keys are what its rows hold: no declared type is an instant or an exact decimal, and every
+      // key is a 64-bit float, so neither key is refused and each is asked about and written as it is.
+      const { catalog, engine } = plantedSqlEngine({
+        edit: (planted) => {
+          declaring("placeholderQuestion")(planted);
+          const inlineEdit = (planted.sqlWriting as Record<string, Record<string, unknown>>).inlineEdit;
+          inlineEdit.instantTypeNames = [];
+          inlineEdit.exactDecimalTypeNames = [];
+        },
+      });
+      /** The hook over one row keyed by `key`, the result declaring the key column `declared`, its name edited. */
+      const editKeyedBy = async (key: unknown, declared: string) => {
+        const { result } = renderHook(
+          () =>
+            useInlineEditing({
+              activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+              currentTab: makeTab({
+                result: makeResult({
+                  rows: [{ id: key, name: "Alice", email: "alice@test.com" }],
+                  columnTypes: { id: declared, name: "TEXT" },
+                }),
+              }),
+              executeQuery: mockExecuteQuery as (sql: string) => void,
+            }),
+          { catalog },
+        );
+        act(() => {
+          result.current.handleCellChange(makeChange({ newValue: "it's" }));
+        });
+        await act(async () => {
+          await result.current.handleApplyChanges();
+        });
+      };
+
+      await editKeyedBy("2024-01-15", "DATE");
+      await editKeyedBy(1234567890123456.8, "DECIMAL(20,4)");
+
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(checks().map((body) => [body.sql, body.params])).toEqual([
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", ["2024-01-15"]],
+        ["SELECT `id`, COUNT(*) AS `key_rows` FROM users WHERE `id` IN (?) GROUP BY `id`", [1234567890123456.8]],
+      ]);
+      expect(updateCalls().map((call) => [call[0], (call[3] as { params?: unknown[] } | undefined)?.params])).toEqual([
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", "2024-01-15"]],
+        ["UPDATE users SET `name` = ? WHERE `id` = ?", ["it's", 1234567890123456.8]],
+      ]);
+    });
+
     test("a package engine that declares its inline row edit is offered it, and its edit is written under its declared SQL writing with every key float64", async () => {
       const offering = (inlineRowEdit: "offered" | "not-offered") =>
         plantedSqlEngine({
@@ -845,7 +894,6 @@ describe("useInlineEditing", () => {
     const cases: Array<{ type: DatabaseConnection["type"]; sql: string }> = [
       { type: "postgres", sql: `UPDATE users SET "name" = $1 WHERE "id" = $2` },
       { type: "mysql", sql: "UPDATE users SET `name` = ? WHERE `id` = ?" },
-      { type: "sqlite", sql: `UPDATE users SET "name" = ? WHERE "id" = ?` },
       { type: "oracle", sql: `UPDATE users SET "name" = :1 WHERE "id" = :2` },
       { type: "mssql", sql: `UPDATE users SET [name] = @p1 WHERE [id] = @p2` },
     ];
@@ -2082,7 +2130,9 @@ describe("useInlineEditing", () => {
     // `bun:sqlite` hands back the text `1` and the integer 1 from the same dynamically typed
     // column. Collapsing them by their text would ask about one key and write two; keeping
     // the type asks about both, and SQLite answers two groups - one of them holding the two
-    // text rows, which is the refusal.
+    // text rows, which is the refusal. The engine here is a package SQL engine that binds
+    // the keys beside the statement with `?`, as SQLite does.
+    const { catalog, engine } = plantedSqlEngine({ edit: withPlantedSqlWriting });
     const seen: Array<{ params: unknown[] }> = [];
     globalThis.fetch = mock((_url: string, init?: RequestInit) => {
       seen.push({ params: JSON.parse(String(init?.body ?? "{}")).params ?? [] });
@@ -2100,22 +2150,24 @@ describe("useInlineEditing", () => {
       });
     }) as unknown as typeof fetch;
 
-    const { result } = renderHook(() =>
-      useInlineEditing({
-        activeConnection: makeConnection({ type: "sqlite" }),
-        currentTab: makeTab({
-          result: makeResult({
-            rows: [
-              { id: "1", note: "text one" },
-              { id: 1, note: "number one" },
-            ],
-            fields: ["id", "note"],
-            rowCount: 2,
+    const { result } = renderHook(
+      () =>
+        useInlineEditing({
+          activeConnection: makeConnection({ type: engine.id as DatabaseConnection["type"] }),
+          currentTab: makeTab({
+            result: makeResult({
+              rows: [
+                { id: "1", note: "text one" },
+                { id: 1, note: "number one" },
+              ],
+              fields: ["id", "note"],
+              rowCount: 2,
+            }),
+            resultQuery: "SELECT id, note FROM t",
           }),
-          resultQuery: "SELECT id, note FROM t",
+          executeQuery: mockExecuteQuery,
         }),
-        executeQuery: mockExecuteQuery,
-      }),
+      { catalog },
     );
 
     act(() => {
@@ -2126,7 +2178,7 @@ describe("useInlineEditing", () => {
       await result.current.handleApplyChanges();
     });
 
-    // Both keys were asked about, not one.
+    // Both keys were asked about, not one, each bound beside the statement in the engine's `?` form.
     expect(seen[0].params).toEqual(["1", 1]);
     expect(updateCalls()).toHaveLength(0);
     expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
@@ -2218,7 +2270,6 @@ describe("useInlineEditing", () => {
     const cases: Array<[DatabaseConnection["type"], string]> = [
       ["postgres", '"key_rows"'],
       ["mysql", "`key_rows`"],
-      ["sqlite", '"key_rows"'],
       ["oracle", '"key_rows"'],
       ["mssql", "[key_rows]"],
     ];
@@ -3120,39 +3171,6 @@ describe("useInlineEditing", () => {
     expect(mockToastError).not.toHaveBeenCalled();
   });
 
-  // ── SQLite's REAL is the engine's only float, and it is 64 bits ───────────
-  //
-  // MEASURED 2026-09-18 through the real `createDatabaseProvider` path, on bun:sqlite
-  // (Bun 1.4.0):
-  //
-  //   sqlite   zz_real(r REAL, f FLOAT, d DOUBLE, dp DOUBLE PRECISION)
-  //            decltypes REAL / FLOAT / DOUBLE / DOUBLE PRECISION, and
-  //            typeof() answered `real` for every one of them
-  //
-  // One storage class, and it is 8 bytes: SQLite has NO 32-bit float to hold these in.
-  // 0.30000000000000004 was written and read back `=== 0.30000000000000004`, which no
-  // 32-bit column can do, and `WHERE r = 1.5`, `WHERE f = 0.1`, `WHERE d =
-  // 0.30000000000000004` and `WHERE dp = 0.1` each answered exactly ONE row.
-  //
-  // So on SQLite the declaration DOES state the width, and the refusal's sentence -
-  // "nothing here says the column holds it as a 64-bit float" - was false about it.
-  // Measured before this changed, on a live `zz_live(k_id REAL PRIMARY KEY)` holding 1.5
-  // and 2.5: the engine answered one row for `WHERE "k_id" IN (1.5)` and the editor
-  // refused the edit anyway, leaving the table untouched.
-  test.each([
-    ["sqlite", "REAL"],
-    ["sqlite", "FLOAT"],
-    ["sqlite", "DOUBLE"],
-    ["sqlite", "DOUBLE PRECISION"],
-  ] as const)("a %s %s key is carried back, because that engine has no other float width", async (type, declared) => {
-    const seen = countAsks();
-    await applyKeyedBy(1.5, type, declared);
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
   test.each([
     ["postgres", "real"],
     ["postgres", "float4"],
@@ -3184,49 +3202,6 @@ describe("useInlineEditing", () => {
     expect(updateCalls()).toHaveLength(0);
     expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
       description: expect.stringContaining("nothing here says the column holds it as a 64-bit float"),
-    });
-  });
-
-  test.each([
-    ["sqlite", "TEXT"],
-    ["sqlite", "DATE"],
-  ] as const)(
-    "a %s key declared %s is carried back, because the engine has one float width",
-    async (type, declared) => {
-      // This asserted the opposite until it was measured. The reasoning was that a SQLite
-      // column is dynamically typed, so `TEXT` or `NUMERIC` or nothing at all says nothing
-      // about the width the decimal is read back at - true of the WORD, and not true of the
-      // engine, which has exactly one float width and stores every REAL as eight bytes.
-      //
-      // MEASURED 2026-09-19 on bun:sqlite (Bun 1.4.0), one table per declaration, two rows
-      // apart in the last place. `REAL`, `NUMERIC`, `INTEGER`, `BLOB`, `DATE` holding a
-      // julian day and a column declared nothing all hand the value over as the double the
-      // file holds, and `WHERE k = <value>` matched ONE row, its own, in every one.
-      //
-      // `TEXT` is here for the opposite reason: it hands the value over as the STRING "1.5",
-      // so a fractional NUMBER never reaches this rule from such a column at all. The old
-      // case drove a number into it, which is a shape the engine does not produce.
-      const seen = countAsks();
-      await applyKeyedBy(1.5, type, declared);
-
-      expect(seen).toHaveLength(1);
-      expect(updateCalls()).toHaveLength(1);
-      expect(mockToastError).not.toHaveBeenCalled();
-    },
-  );
-
-  test("a sqlite key from a column the result declares nothing about is still refused", async () => {
-    // The dialect settles what a DECLARATION means; it cannot settle what an absent one
-    // means. No entry in `columnTypes` is not "a column declared nothing" - it is an
-    // expression, a function call, an aggregate, something the result could not name - and
-    // none of those is a column whose width the engine could be asked about.
-    const seen = countAsks();
-    await applyKeyedBy(1.5, "sqlite", undefined);
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("it is a fractional number"),
     });
   });
 
@@ -3377,21 +3352,6 @@ describe("useInlineEditing", () => {
     // 42 row alone. A rule that refused every NUMBER would take away every Oracle edit.
     const seen = countAsks();
     await applyKeyedBy(42, "oracle", "NUMBER");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("a SQLite DECIMAL key is still written, because that engine has no exact decimal", async () => {
-    // MEASURED 2026-09-19 on bun:sqlite (Bun 1.4.0), `zz(k DECIMAL(20,4), n NUMERIC(20,4))`:
-    // `pragma_table_info` reports both declarations back verbatim, `typeof()` answers `real`
-    // for both, 1234567890123456.7891 comes back as the double 1234567890123456.8 - which is
-    // what the file now holds rather than a rounding of it - and `WHERE k =
-    // 1234567890123456.8` matched ONE row, its own. The word is an affinity there and states
-    // nothing about digits the value does not carry.
-    const seen = countAsks();
-    await applyKeyedBy(1234567890123456.8, "sqlite", "DECIMAL(20,4)");
 
     expect(seen).toHaveLength(1);
     expect(updateCalls()).toHaveLength(1);
@@ -3574,77 +3534,6 @@ describe("useInlineEditing", () => {
       description: expect.stringContaining("no longer in the table"),
     });
   });
-  // ── One word: an instant on SQLite is what the row holds ──
-  //
-  // MEASURED 2026-09-19 on bun:sqlite (Bun 1.4.0), with `zz_<decl>(k <decl> PRIMARY KEY,
-  // note TEXT)` built for each of DATE, DATETIME and TIMESTAMP against each value shape
-  // below and the ISO text the next test covers - 12 combinations, every one the same.
-  //
-  // SQLite HAS NO DATE TYPE. The declaration picks no storage class, so `typeof(k)`
-  // answered `text` for the two text forms and `integer` for the epoch;
-  // `sqlite3_column_decltype` reported the declaration back verbatim, which is exactly
-  // what reaches `columnTypes` here; and the driver handed the value over UNCHANGED - a
-  // string for the text forms, a JavaScript number for the epoch. Sending that same value
-  // back answered ONE group holding ONE row every time, and the `UPDATE ... WHERE k = ?`
-  // that followed changed exactly one row.
-  //
-  // So the value IS its own identity on SQLite, and the refusal's sentence - "it is a
-  // date and time, which does not reach the table as the row holds it" - was false about
-  // it. It was a regression as well as a falsehood: before `columnTypes` reached SQLite
-  // at all the column read as `undeclared`, `'2024-01-15'` is not the shape a `Date` takes
-  // through JSON, and the apply went through.
-  test.each([
-    ["sqlite", "DATE", "the text 2024-01-15", "2024-01-15"],
-    ["sqlite", "DATE", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["sqlite", "DATE", "the integer epoch 1705276800", 1705276800],
-    ["sqlite", "DATETIME", "the text 2024-01-15", "2024-01-15"],
-    ["sqlite", "DATETIME", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["sqlite", "DATETIME", "the integer epoch 1705276800", 1705276800],
-    ["sqlite", "TIMESTAMP", "the text 2024-01-15", "2024-01-15"],
-    ["sqlite", "TIMESTAMP", "the text 2026-01-01 10:00:00.123", "2026-01-01 10:00:00.123"],
-    ["sqlite", "TIMESTAMP", "the integer epoch 1705276800", 1705276800],
-  ] as const)(
-    "a %s %s key holding %s is carried back, because that engine hands back what it stores",
-    async (type, declared, _shape, key) => {
-      const seen = countAsks();
-      await applyKeyedBy(key, type, declared);
-
-      expect(seen).toHaveLength(1);
-      expect(updateCalls()).toHaveLength(1);
-      expect(mockToastError).not.toHaveBeenCalled();
-    },
-  );
-
-  test("a SQLite DATE column really holding ISO text is a key, declaration and all", async () => {
-    // The shape that `isSerializedDate` exists to catch, in the one place it is not
-    // evidence of anything: a SQLite `DATE` column holding the text
-    // `2026-01-01T07:00:00.123Z`. Measured on bun:sqlite and on libSQL v0.24.33 -
-    // `typeof(k)` answered `text`, the driver handed that string back character for
-    // character, `WHERE k IN (?)` answered one group of one, and the UPDATE changed one
-    // row. The declaration is read first, so the shape test is never reached here.
-    const seen = countAsks();
-    await applyKeyedBy("2026-01-01T07:00:00.123Z", "sqlite", "DATE");
-
-    expect(seen).toHaveLength(1);
-    expect(updateCalls()).toHaveLength(1);
-    expect(mockToastError).not.toHaveBeenCalled();
-  });
-
-  test("a Date object is still refused on SQLite, dialect or no dialect", async () => {
-    // The dialect widens nothing about a value whose text is a RENDERING. Neither
-    // bun:sqlite nor libsql ever hands a `Date` back - they answer text, integer, real,
-    // blob or null - so this is the embeddable shell's host handing one in, and
-    // `String(date)` has no fractional seconds at all. The closed side stays closed.
-    const seen = countAsks();
-    await applyKeyedBy(new Date("2026-01-01T07:00:00.123Z"), "sqlite", "DATE");
-
-    expect(seen).toHaveLength(0);
-    expect(updateCalls()).toHaveLength(0);
-    expect(mockToastError).toHaveBeenCalledWith("Cannot Apply Changes", {
-      description: expect.stringContaining("in 1 row you edited it is a date and time"),
-    });
-  });
-
   test("a date key declared by the engine is refused whatever shape the driver chose", async () => {
     // The declaration is the fact; the value's shape is only ever evidence. `mysql2` run
     // with `dateStrings` hands a DATETIME back as the engine's own spelling, which no ISO

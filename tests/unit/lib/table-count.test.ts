@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import * as generators from "@/lib/query-generators";
 import * as formatting from "@/lib/db/utils/pool-manager";
 import { createDatabaseProvider } from "@/lib/db/factory";
@@ -124,25 +123,5 @@ describe("editable count queries (#702)", () => {
 
   test("refuses an empty object address", () => {
     expect(() => generators.generateCountQuery([], generatorEngine("postgres"), caps())).toThrow("no segments");
-  });
-
-  test("counts a real million-row table, and the generated query accepts a filter", () => {
-    const db = new Database(":memory:");
-    try {
-      db.exec('CREATE TABLE "Order.Items" (id INTEGER PRIMARY KEY)');
-      db.exec(
-        'WITH RECURSIVE rows(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM rows WHERE id < 1553900) INSERT INTO "Order.Items" SELECT id FROM rows',
-      );
-      const query = generators.generateCountQuery(
-        ["Order.Items"],
-        generatorEngine("sqlite"),
-        caps({ defaultPort: null }),
-      )!;
-      expect(db.query(query).get()).toEqual({ row_count: 1553900 });
-      expect(db.query(query.replace(/;$/, " WHERE id <= 7;")).get()).toEqual({ row_count: 7 });
-      expect(formatting.formatRowCount(1553900)).toBe("1.6M");
-    } finally {
-      db.close();
-    }
   });
 });

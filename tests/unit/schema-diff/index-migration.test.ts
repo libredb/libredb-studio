@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { diffSchemas } from "@/lib/schema-diff/diff-engine";
 import { generateMigrationSQL } from "../../helpers/bundled-migration";
@@ -35,39 +34,11 @@ describe("schema comparison through index migration", () => {
     });
   }
 
-  test("a composite index's order is a schema change and is applied to SQLite", () => {
-    const source = table(["a", "b"], ["a", "b"]);
-    const target = table(["a", "b"], ["b", "a"]);
-    const diff = diffSchemas([source], [target]);
+  test("a composite index's column order is a schema change and the index is recreated in the target order", () => {
+    const diff = diffSchemas([table(["a", "b"], ["a", "b"])], [table(["a", "b"], ["b", "a"])]);
     expect(diff.hasChanges).toBe(true);
-    expect(Array.isArray(source.indexes) && source.indexes[0].columns).toEqual(["a", "b"]);
-    expect(Array.isArray(target.indexes) && target.indexes[0].columns).toEqual(["b", "a"]);
-    const db = new Database(":memory:");
-    try {
-      db.exec("CREATE TABLE items (a INTEGER, b INTEGER); CREATE INDEX idx_items ON items (a, b)");
-      db.exec(generateMigrationSQL(diff, "sqlite"));
-      expect(
-        db
-          .query<{ name: string }, []>("PRAGMA index_info(idx_items)")
-          .all()
-          .map((row) => row.name),
-      ).toEqual(["b", "a"]);
-    } finally {
-      db.close();
-    }
-  });
-
-  test("a uniqueness change actually enforces the target constraint", () => {
-    const diff = diffSchemas([table(["a"], ["a"])], [table(["a"], ["a"], true)]);
-    const db = new Database(":memory:");
-    try {
-      db.exec("CREATE TABLE items (a INTEGER); CREATE INDEX idx_items ON items (a); INSERT INTO items VALUES (1)");
-      db.exec(generateMigrationSQL(diff, "sqlite"));
-      expect(() => db.exec("INSERT INTO items VALUES (1)")).toThrow();
-      expect(db.query<{ a: number }, []>("SELECT a FROM items").all()).toEqual([{ a: 1 }]);
-    } finally {
-      db.close();
-    }
+    expect(diff.tables[0].indexes[0].action).toBe("modified");
+    expect(generateMigrationSQL(diff, "oracle")).toContain('CREATE INDEX "idx_items" ON "items" ("b", "a");');
   });
 
   test("commas in column names cannot hide a changed index", () => {

@@ -1238,11 +1238,6 @@ describe("quoteIdentifier", () => {
     ).toBe('"ContractExtractionPromptTemplate"');
   });
 
-  test("SQLite (defaultPort null): double-quotes mixed-case names", () => {
-    expect(quoteIdentifier("users", generatorEngine("sqlite"), makeCaps({ defaultPort: null }))).toBe("users");
-    expect(quoteIdentifier("Customer", generatorEngine("sqlite"), makeCaps({ defaultPort: null }))).toBe('"Customer"');
-  });
-
   test("Oracle: leaves plain UPPERCASE unquoted, quotes anything else", () => {
     expect(quoteIdentifier("USERS", generatorEngine("oracle"), makeCaps({ defaultPort: 1521 }))).toBe("USERS");
     // lowercase/mixed must be quoted because Oracle folds unquoted to UPPER

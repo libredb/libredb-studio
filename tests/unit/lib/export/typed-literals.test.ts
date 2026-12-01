@@ -18,7 +18,7 @@ describe("typedLiteral: when nothing is typed", () => {
     expect(typedLiteral(null, "integer[]", "postgres", scalar)).toBeUndefined();
     expect(typedLiteral(undefined, "integer[]", "postgres", scalar)).toBeUndefined();
     expect(typedLiteral([1], "integer[]", undefined, scalar)).toBeUndefined();
-    expect(typedLiteral([1], "integer[]", "sqlite", scalar)).toBeUndefined();
+    expect(typedLiteral([1], "integer[]", "mysql", scalar)).toBeUndefined();
   });
 
   test("reads a declared type that is not a string as no declaration", () => {

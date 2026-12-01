@@ -5,6 +5,7 @@
 
 import { describe, test, expect } from "bun:test";
 import { SQLBaseProvider } from "@/lib/db/providers/sql/sql-base";
+import { plantedEngineId } from "../../helpers/generator-engine";
 import type {
   DatabaseConnection,
   QueryResult,
@@ -161,8 +162,8 @@ describe("SQLBaseProvider", () => {
       expect(p.callEscapeIdentifier("users")).toBe("`users`");
     });
 
-    test("sqlite wraps in double quotes", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+    test("an engine with no dialect branch wraps in double quotes", () => {
+      const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callEscapeIdentifier("users")).toBe('"users"');
     });
 
@@ -305,8 +306,8 @@ describe("SQLBaseProvider", () => {
       expect(p.callGetDefaultSchema()).toBe("dbo");
     });
 
-    test("sqlite returns empty string", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+    test("an engine with no default schema returns an empty string", () => {
+      const p = new TestSQLProvider(makeConfig(plantedEngineId() as DatabaseConnection["type"]));
       expect(p.callGetDefaultSchema()).toBe("");
     });
   });
@@ -337,7 +338,7 @@ describe("SQLBaseProvider", () => {
     });
 
     test("PRAGMA is read-only", () => {
-      const p = new TestSQLProvider(makeConfig("sqlite"));
+      const p = new TestSQLProvider(makeConfig("postgres"));
       expect(p.callIsReadOnlyQuery("PRAGMA table_info(users)")).toBe(true);
     });
 
