@@ -240,6 +240,27 @@ describe("boot admission of the bundled and the operator's providers directories
     expect(servedBy(own.id)).toBe(own.name);
   });
 
+  test("a package of the bundled providers directory is served as bundled, and one of the operator's is not", async () => {
+    const bundled = freshProviders();
+    const operator = freshProviders();
+    const [shipped] = writePackages(bundled, [{}]) as [Written];
+    const [own] = writePackages(operator, [{}]) as [Written];
+    process.env.LIBREDB_BUNDLED_PROVIDERS_DIR = bundled;
+    process.env.LIBREDB_PROVIDERS_DIR = operator;
+    const logs = spyLogs();
+    try {
+      expect(await admitProvidersAtBoot(MODULE_MCP_TOOLS)).toBe(true);
+    } finally {
+      logs.restore();
+    }
+    const bundledOf = (id: string) => {
+      const answer = serverEngine(id);
+      return answer.kind === "served" ? answer.engine.source.package?.bundled : answer.kind;
+    };
+    expect(bundledOf(shipped.id)).toBe(true);
+    expect(bundledOf(own.id)).toBe(false);
+  });
+
   test("the VS Code backend's boot admits Studio's bundled providers directory alone, and reads no operator directory", async () => {
     const bundled = freshProviders();
     const operator = freshProviders();

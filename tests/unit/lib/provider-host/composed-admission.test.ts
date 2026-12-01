@@ -94,18 +94,19 @@ async function refusalOf(rows: readonly ComposedPackage[]) {
 }
 
 describe("the composed admission admits", () => {
-  test("an admitted composed package is answered frozen, with no directory", async () => {
+  test("an admitted composed package is answered frozen, bundled, with no directory", async () => {
     const { own, row, loads } = plain();
     const answer = await composedAdmission([row], options());
     expect(answer.refused).toEqual([]);
     expect(loads()).toBe(1);
     const [admitted] = answer.admitted;
     if (admitted === undefined) throw new Error("nothing admitted");
-    expect([admitted.name, admitted.version, admitted.digest, admitted.directory]).toEqual([
+    expect([admitted.name, admitted.version, admitted.digest, admitted.directory, admitted.bundled]).toEqual([
       own.name,
       "1.0.0",
       own.digest,
       null,
+      true,
     ]);
     expect(Object.isFrozen(admitted)).toBe(true);
     expect(Object.keys(admitted.record).sort()).toEqual(["contract", "functions", "impl", "manifest"]);

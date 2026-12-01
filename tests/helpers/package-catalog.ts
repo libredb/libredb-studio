@@ -284,18 +284,26 @@ function admittedFunctions(manifest: ProviderManifest, functions: ProviderFuncti
 /**
  * An admitted package named `name` serving `manifest`'s engines, as boot hands it to the composer: version 1.0.0, a
  * digest generated at run time and no exported function unless `options` names them, its function table copied as
- * admission copies one.
+ * admission copies one. It is an operator's package, `bundled` false, with a directory under `never-read/` that no
+ * case reads, unless `options` states `bundled` or `directory` (null for a package the library's build composed).
  */
 export function admittedFor(
   name: string,
   manifest: ProviderManifest,
-  options: { readonly version?: string; readonly digest?: string; readonly functions?: ProviderFunctions } = {},
+  options: {
+    readonly version?: string;
+    readonly digest?: string;
+    readonly functions?: ProviderFunctions;
+    readonly bundled?: boolean;
+    readonly directory?: string | null;
+  } = {},
 ): AdmittedForCatalog {
   return Object.freeze({
     name,
     version: options.version ?? "1.0.0",
     digest: options.digest ?? generatedDigest(),
-    directory: path.join(REPOSITORY_ROOT, "never-read", name),
+    directory: options.directory === undefined ? path.join(REPOSITORY_ROOT, "never-read", name) : options.directory,
+    bundled: options.bundled ?? false,
     manifest,
     record: Object.freeze({
       contract: "0.1",
@@ -530,6 +538,26 @@ export function opensLocalFile(engine: EditableEngine): void {
   engine.connection.sshTunnel = {
     offered: false,
     refusal: "This engine opens a file, so there is no address to forward.",
+  };
+}
+
+/** A sample an engine states, as its manifest's `sample` member holds it. */
+export interface PlantedSample {
+  readonly name: string;
+  readonly fileName: string;
+  readonly asset: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+/**
+ * An engine edit that states `sample`, on an engine that opens a local file (`opensLocalFile`), the only engine the
+ * SDK's validator admits a sample on.
+ */
+export function withSample(sample: PlantedSample): (engine: EditableEngine) => void {
+  return (engine) => {
+    opensLocalFile(engine);
+    (engine as Record<string, unknown>).sample = { ...sample };
   };
 }
 

@@ -51,6 +51,35 @@ export interface SampleSpec {
 }
 
 /**
+ * A sample a provider package Studio's distribution bundles declares (its manifest's `sample` member), as the boot hook
+ * hands it once admission has installed the server's engine catalog (`bundledPackageSamples` in
+ * src/lib/provider-host/declared-samples.ts): its engine id, the five declared facts, the roles Studio's grant gives it
+ * and the real path of the admitted artifact its asset is read from.
+ */
+export interface DeclaredSample {
+  readonly engine: string;
+  readonly name: string;
+  readonly fileName: string;
+  /** The asset's package-relative POSIX path inside `artifact`. */
+  readonly asset: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  /** `["admin"]` exactly when Studio's grant of the engine's `policy.deniedFileAccessRefusal` refuses, else `["*"]`. */
+  readonly roles: readonly string[];
+  /** The admitted artifact's real directory. */
+  readonly artifact: string;
+}
+
+/**
+ * What the boot hook hands the sample service of the provider packages: the samples the bundled packages declare, in
+ * catalog order, and the engines only refused packages name, each with its refusal codes.
+ */
+export interface PackageSamples {
+  readonly declared: readonly DeclaredSample[];
+  readonly refused: ReadonlyMap<string, readonly string[]>;
+}
+
+/**
  * The built-in samples, in listing order: Map iteration follows insertion order, and every listing follows the map.
  *
  * The SQLite sample leads, and the order is the point: a client with no saved active connection opens the first one

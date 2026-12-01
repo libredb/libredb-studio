@@ -728,6 +728,7 @@ export function composeServerCatalog(
             version: pkg.version,
             digest: pkg.digest,
             directory: pkg.directory,
+            bundled: pkg.bundled,
             manifest: pkg.manifest as ProviderManifest,
             record: pkg.record,
             // What the host core checks each call of the engine's sessions against

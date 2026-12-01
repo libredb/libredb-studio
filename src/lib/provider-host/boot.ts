@@ -57,8 +57,11 @@
  * both directories and its rows of that register, every claimant refused, a bundled package included (C-43, C-106),
  * each package they refuse is logged once with `PROVIDER_CATALOG_CONFLICT`, by the first rule it breaks, and only the
  * packages they keep are registered (`registerAdmission`), in that order, so the loader's registry and the server's
- * catalog name the same packages. The composer is handed, for a refused package of the operator's directory, only its
- * engine ids the bundled lock does not name, since those are the bundled package's to serve or answer as unavailable.
+ * catalog name the same packages. Each admitted package it hands the composer states the directory it came from as
+ * `bundled`, true for Studio's bundled providers directory and false for the operator's, which the sample service reads
+ * (src/lib/provider-host/declared-samples.ts). The composer is handed, for a refused package of the operator's
+ * directory, only its engine ids the bundled lock does not name, since those are the bundled package's to serve or
+ * answer as unavailable.
  *
  * Every refused package is logged once, by its refusal's one-line sentence: at warn, or at error with the value the
  * entry threw as the logged error for `import-threw`, so the thrown value is never in the sentence. An admitted package
@@ -249,17 +252,22 @@ export async function bootAdmission(
       refused.push(refusedOf(answer.refusal, catalogEngines(directory, pkg.engines)));
     }
   }
-  const forCatalog = (pkg: providersLock.VerifiedPackage, answer: admission.AdmittedPackage): AdmittedForCatalog =>
+  const forCatalog = (
+    directory: DirectoryKind,
+    pkg: providersLock.VerifiedPackage,
+    answer: admission.AdmittedPackage,
+  ): AdmittedForCatalog =>
     Object.freeze({
       name: answer.name,
       version: answer.version,
       digest: pkg.digest,
       directory: pkg.directory,
+      bundled: directory === "bundled",
       manifest: answer.manifest,
       record: answer.record,
     });
   const conflicts = setRuleConflicts(
-    admittedPackages.map(({ pkg, answer }) => forCatalog(pkg, answer)),
+    admittedPackages.map(({ directory, pkg, answer }) => forCatalog(directory, pkg, answer)),
     granted,
     moduleMcpTools,
   );
@@ -281,12 +289,12 @@ export async function bootAdmission(
         logger.warn(MANIFEST_GRANTS_NOT_READ, { route: ROUTE, package: `${answer.name} ${answer.version}` });
       }
       for (const { engine } of pkg.grants) {
-        for (const claim of loosenedClaims(forCatalog(pkg, answer), engine, granted)) {
+        for (const claim of loosenedClaims(forCatalog(directory, pkg, answer), engine, granted)) {
           logger.warn(LOOSENED, { route: ROUTE, package: `${answer.name} ${answer.version}`, engine, claim });
         }
       }
     }
-    kept.push(forCatalog(pkg, answer));
+    kept.push(forCatalog(directory, pkg, answer));
   }
   return Object.freeze({
     read: true,

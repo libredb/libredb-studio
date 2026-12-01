@@ -81,6 +81,7 @@ export function plantedPackageCatalog(edit: (engine: Editable) => void = () => u
         version: "1.0.0",
         digest: `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`,
         directory: join(REPOSITORY_ROOT, "never-read", "acme-form"),
+        bundled: false,
         manifest,
         record: {
           contract: "0.1",
