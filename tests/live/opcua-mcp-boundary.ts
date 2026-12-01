@@ -56,7 +56,7 @@ import { createHostCore } from "@/lib/provider-host/core/host-core";
 import type { OpenWait } from "@/lib/provider-host/core/open-once";
 import { installHostCore } from "@/lib/provider-host/instance";
 import { OPCUA_ROOTS_WARNING } from "@/lib/db/providers/industrial/opcua/agent-roots";
-import { OPCUA_PKI_ROOT_ENV } from "@/lib/db/provider-files";
+import { OPCUA_ENGINE_FACETS } from "@/lib/db/providers/industrial/opcua/engine-facets";
 import type { DatabaseProvider } from "@/lib/db/types";
 import { assertReadRootsWhereRequired, type McpConnectionContext } from "@/lib/mcp/context";
 import { MCP_CANCELLED_TEXT, type ToolResult } from "@/lib/mcp/output";
@@ -66,6 +66,9 @@ import { mcpStatementArm, type McpStatementArm } from "@/lib/mcp/tools/statement
 import type { ManagedConnection } from "@/lib/seed";
 import { fakeTextScrub, providerRefusalText } from "../helpers/mcp-fixtures";
 import { AGENT_LANGUAGE_COPY } from "../helpers/bundled-agent-registry";
+
+/** The variable OPC UA's state directory declares, which moves its PKI root. */
+const OPCUA_PKI_ROOT_ENV = OPCUA_ENGINE_FACETS.stateDirectory?.environment as string;
 
 // An MCP statement runs through the host core, so this script installs it once, as a test's composition root does.
 installHostCore(createHostCore(), "test");

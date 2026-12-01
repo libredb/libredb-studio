@@ -3022,14 +3022,28 @@ export interface ProviderBuildContext extends ProviderExecutionContext {
 }
 
 /**
- * What core decides for a legacy provider build beyond its context, handed by the legacy adapter's open to every build
- * (`LEGACY_PROVIDER_HOST` in `./provider-files`): `opcuaPkiRoot` answers OPC UA's PKI root, read at the build, or
- * refuses a relative `LIBREDB_OPCUA_PKI_ROOT` with a `DatabaseConfigError` naming `type`. A provider module cannot read
- * it itself, since no provider module reaches Studio's data directory. Internal: the package exports neither this type
- * nor `LegacyProviderBuild`.
+ * A state directory an engine declares: a directory on Studio's host in which its provider keeps its own state across
+ * connections, such as a client identity. `name` is the directory's name under Studio's data directory, the default
+ * root, and `environment` the variable an operator sets to an absolute path to put the root elsewhere. Core alone
+ * resolves the root (`stateDirectoryRoot` in `./provider-files`), and no connection's database file may name a path in
+ * it (`admittedFile` in `./provider-files`). A legacy engine states it in its engine facets row (`EngineFacets` in
+ * `./engine-facets/types`). Internal: the package does not export this type.
+ */
+export interface StateDirectoryDeclaration {
+  readonly name: string;
+  readonly environment: string;
+}
+
+/**
+ * What core decides for a legacy provider build beyond its context, handed by the legacy adapter's open
+ * (`openLegacyEngine` in src/lib/provider-host/legacy-adapter/open.ts) to every build, frozen: `stateDirectory`, the
+ * root core resolved at this open for the state directory the engine's record declares (`stateDirectoryRoot` in
+ * `./provider-files`), or undefined for an engine whose record declares none. A provider module cannot resolve it
+ * itself, since no provider module reaches Studio's data directory. Internal: the package exports neither this type nor
+ * `LegacyProviderBuild`.
  */
 export interface LegacyProviderHost {
-  readonly opcuaPkiRoot: (type: DatabaseType) => string;
+  readonly stateDirectory: string | undefined;
 }
 
 /**

@@ -27,6 +27,7 @@
  * - `explainReading`: `"declared"`, the explain value its grammar declares;
  * - `maintenance`: a frozen copy of its engine facets row's maintenance list (`ENGINE_FACETS`), which the facets census
  *   holds equal to its declaration's;
+ * - `stateDirectory`: a frozen copy of the state directory its engine facets row declares, null where it declares none;
  * - `client`: its client facts, composed by `clientFactsOf` (src/lib/db/engine-catalog/projection.ts), the composer of a
  *   package engine's too, from its rows of the generated catalog, connection form, connection string and execution
  *   UI modules, the record's own connection tables, the fence aliases the generated alias table maps to it in its
@@ -144,6 +145,12 @@ function fieldRulesOf(id: BundledEngineId): FieldRuleSpec {
   });
 }
 
+/** The state directory engine `id`'s engine facets row declares, as a frozen copy, or null where it declares none. */
+function stateDirectoryOf(id: BundledEngineId): EngineRecord["stateDirectory"] {
+  const declared = ENGINE_FACETS[id].stateDirectory;
+  return declared === undefined ? null : Object.freeze({ name: declared.name, environment: declared.environment });
+}
+
 /** The record of legacy engine `id`, composed from Studio's committed tables. */
 function legacyRecord(id: BundledEngineId): EngineRecord {
   const connection = Object.freeze({
@@ -176,6 +183,7 @@ function legacyRecord(id: BundledEngineId): EngineRecord {
     statementLanguageData: BUNDLED_STATEMENT_LANGUAGE_DATA[id],
     explainReading: "declared",
     maintenance: Object.freeze([...ENGINE_FACETS[id].maintenance]),
+    stateDirectory: stateDirectoryOf(id),
     client: clientFactsOf({
       id,
       catalog: BUNDLED_CATALOG[id],

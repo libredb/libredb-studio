@@ -189,11 +189,13 @@ import * as path from "path";
  *   with no boot hook reads the file and keeps the outcome, and an invalid file refuses every such build, before the
  *   log line, while every other engine is built as before
  * @throws DatabaseConfigError if a SQLite, DuckDB or LibreDB connection names one of Studio's own storage files, a
- *   path holding a NUL byte, a file name that is not text, a path the reserved check cannot read or, for SQLite, a
- *   connection string with no file after `file:`, before the provider is built (see admittedFileConnection),
+ *   path in a providers directory or in a state directory an engine declares, a path holding a NUL byte, a file name
+ *   that is not text, a path the reserved check cannot read or, for SQLite, a connection string with no file after
+ *   `file:`, before the provider is built (see admittedFileConnection),
  *   if an OPC UA connection's client certificate or private key path names one of Studio's own storage files, holds a
  *   NUL byte, is not text or cannot be checked, naming the field (see admittedHostPathConnection),
- *   or if an OPC UA connection is built while `LIBREDB_OPCUA_PKI_ROOT` is relative (see opcuaPkiRoot)
+ *   or if an engine whose record declares a state directory is built while the variable it declares is relative (see
+ *   stateDirectoryRoot in ./provider-files)
  *
  * Every error raised while the provider is built, each refusal above and a provider constructor's own, answers `outcome`
  * `not-sent` (`buildPhase` in ./errors): a build sends no statement.

@@ -8,18 +8,19 @@ import { SEED_ONLY_FIELD_NAMES } from "@/lib/db/connection-fields";
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import {
+  admittedFile,
   admittedFileConnection,
   admittedHostPathConnection,
   FILE_NAME_NOT_TEXT,
   NO_FILE_AFTER_SCHEME,
   NUL_IN_DATABASE_PATH,
-  OPCUA_PKI_DIRECTORY,
-  OPCUA_PKI_ROOT_ENV,
-  opcuaPkiRoot,
   PATH_NOT_CHECKED,
   RESERVED_PROVIDERS_PATH,
+  RESERVED_STATE_DIRECTORY_PATH,
   RESERVED_STORAGE_PATH,
+  stateDirectoryRoot,
 } from "@/lib/db/provider-files";
+import { type EngineRecord, servedEngineRecord } from "@/lib/db/server-catalog";
 import type { DatabaseConnection } from "@/lib/db/types";
 import { holdsSecretForm, secretForms } from "@/lib/db/utils/server-text";
 import { logger } from "@/lib/logger";
@@ -37,15 +38,15 @@ import {
 import { CENSUS_CONNECTION, censusConnection } from "../../../helpers/census-connection";
 import { LEGACY_STAND_IN } from "../../../helpers/fake-legacy-provider";
 import { legacyRegisterTable } from "../../../helpers/legacy-register";
-import { craftedCatalog, withCatalog } from "../../../helpers/package-catalog";
+import { craftedCatalog, withCatalog, withEngineRecord } from "../../../helpers/package-catalog";
 
 const opensLocalFile = legacyRegisterTable("opensLocalFile");
 const hostPathFields = legacyRegisterTable("hostPathFields");
 
 /**
- * Core decides the file a SQLite, DuckDB or LibreDB connection opens, and OPC UA's PKI root, before the provider is built
- * (FND-2 slice 3, the provider plugins design section 0.1): `admittedFileConnection` and `opcuaPkiRoot` in
- * `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
+ * Core decides the file a SQLite, DuckDB or LibreDB connection opens, and the root of a state directory an engine
+ * declares, before the provider is built (FND-2 slice 3, the provider plugins design section 0.1):
+ * `admittedFileConnection` and `stateDirectoryRoot` in `src/lib/db/provider-files.ts`. Each test here runs against a storage location under its own scratch directory, taken
  * again in `beforeAll`, so no file of this checkout is reserved or created.
  *
  * A connection string that names the file is read on the legacy stand-in (tests/helpers/fake-legacy-provider.ts), whose
@@ -62,7 +63,6 @@ const STAND_IN = LEGACY_STAND_IN.type;
 const FILED = craftedCatalog({ [STAND_IN]: { opensLocalFile: true } });
 
 const originalStoragePath = process.env.STORAGE_SQLITE_PATH;
-const originalPkiRoot = process.env.LIBREDB_OPCUA_PKI_ROOT;
 const originalDirectory = process.cwd();
 let scratch: string;
 let info: ReturnType<typeof spyOn>;
@@ -85,8 +85,6 @@ afterEach(() => {
 afterAll(() => {
   if (originalStoragePath === undefined) delete process.env.STORAGE_SQLITE_PATH;
   else process.env.STORAGE_SQLITE_PATH = originalStoragePath;
-  if (originalPkiRoot === undefined) delete process.env.LIBREDB_OPCUA_PKI_ROOT;
-  else process.env.LIBREDB_OPCUA_PKI_ROOT = originalPkiRoot;
   forgetStorageLocation();
   fs.rmSync(scratch, { recursive: true, force: true });
 });
@@ -587,43 +585,48 @@ describe("core admits OPC UA's certificate and key paths like a database file", 
   });
 });
 
-describe("core decides OPC UA's PKI root (FND-2 slice 3)", () => {
+/**
+ * The root of a state directory an engine declares (`stateDirectoryRoot`), on a planted declaration: the root OPC UA's
+ * PKI root resolved to before it was declared as its engine's state directory, with the same three outcomes and the same
+ * sentence, built from the declared variable's name. The scratch is a drive path on the Windows leg, so the absolute case
+ * is one there too.
+ */
+describe("core resolves a declared state directory's root", () => {
+  const DECLARED = Object.freeze({ name: "acme-state", environment: "ACME_STATE_ROOT" });
+
   afterEach(() => {
-    delete process.env.LIBREDB_OPCUA_PKI_ROOT;
+    delete process.env[DECLARED.environment];
   });
 
-  test("LIBREDB_OPCUA_PKI_ROOT, trimmed, is the root when it is set and absolute", () => {
+  test("a declared state directory resolves as OPC UA's PKI root did", () => {
     const root = path.join(scratch, "pki");
-    process.env.LIBREDB_OPCUA_PKI_ROOT = `  ${root}  `;
-    expect(opcuaPkiRoot("opcua")).toBe(root);
-  });
+    process.env[DECLARED.environment] = `  ${root}  `;
+    expect(stateDirectoryRoot(DECLARED, STAND_IN)).toBe(root);
 
-  test.each([undefined, "", "   "])(
-    "%p is opcua-pki under the storage location's data directory, whatever the working directory is by then",
-    (value) => {
-      if (value === undefined) delete process.env.LIBREDB_OPCUA_PKI_ROOT;
-      else process.env.LIBREDB_OPCUA_PKI_ROOT = value;
-      const expected = path.join(storageLocation().dataDirectory, OPCUA_PKI_DIRECTORY);
+    for (const value of [undefined, "", "   "]) {
+      if (value === undefined) delete process.env[DECLARED.environment];
+      else process.env[DECLARED.environment] = value;
+      const expected = path.join(storageLocation().dataDirectory, DECLARED.name);
       process.chdir(scratch);
-      expect(opcuaPkiRoot("opcua")).toBe(expected);
-      expect(expected).toBe(path.join(scratch, "studio", "opcua-pki"));
-    },
-  );
+      expect([value, stateDirectoryRoot(DECLARED, STAND_IN)]).toEqual([value, expected]);
+      expect(expected).toBe(path.join(scratch, "studio", "acme-state"));
+      // The resolver makes no directory.
+      expect(fs.existsSync(expected)).toBe(false);
+    }
 
-  test("a relative value is refused naming the variable", () => {
-    process.env.LIBREDB_OPCUA_PKI_ROOT = "relative/pki";
+    process.env[DECLARED.environment] = "relative/pki";
     let refused: unknown = null;
     try {
-      opcuaPkiRoot("opcua");
+      stateDirectoryRoot(DECLARED, STAND_IN);
     } catch (error) {
       refused = error;
     }
     expect(refused).toBeInstanceOf(DatabaseConfigError);
     expect((refused as DatabaseConfigError).message).toBe(
-      `${OPCUA_PKI_ROOT_ENV} is an absolute path, and this one is relative: relative/pki. A relative path would ` +
+      "ACME_STATE_ROOT is an absolute path, and this one is relative: relative/pki. A relative path would " +
         "resolve against whatever directory the server happened to start in.",
     );
-    expect((refused as DatabaseConfigError).provider).toBe("opcua");
+    expect((refused as DatabaseConfigError).provider).toBe(STAND_IN);
   });
 });
 
@@ -762,5 +765,205 @@ describe("core refuses a connection naming the providers directory", () => {
       `clientCertificatePath: ${PATH_NOT_CHECKED}: EACCES: permission denied`,
     );
     expect((refused as DatabaseConfigError).cause).toBe(fault);
+  });
+});
+
+/**
+ * A state directory an engine declares (`EngineRecord.stateDirectory`) holds that engine's own state, such as a client
+ * identity, so no connection's database file names it, its root or a path in it: each is refused by name, after the
+ * storage and providers checks, under any file-access posture, before any provider is built. A host path field still
+ * may name a file in it, since that is how an operator points an engine at a certificate it keeps there.
+ *
+ * The planted declaration is on the legacy stand-in's record, crafted inside `withCatalog`; the declared root lies
+ * under the scratch storage location, named by its real path (macOS's temporary directory is a link). The letter case
+ * case is key-based and holds on every platform; the symbolic link case runs off Windows only, where making a link
+ * needs a privilege the runner may lack.
+ */
+describe("core refuses a file in a declared state directory", () => {
+  const STATE_VARIABLE = "ACME_STATE_ROOT";
+  const DECLARED = Object.freeze({ name: "acme-state", environment: STATE_VARIABLE });
+  const declaring = (catalog: ReturnType<typeof craftedCatalog>) =>
+    withEngineRecord(catalog, STAND_IN, (engine) => ({ ...engine, stateDirectory: DECLARED }) as EngineRecord);
+  const DECLARING = declaring(FILED);
+  const onWindows = process.platform === "win32";
+  const defaultRoot = () => path.join(storageLocation().dataDirectory, "acme-state");
+
+  afterEach(() => {
+    delete process.env[STATE_VARIABLE];
+  });
+
+  /** What the package form of the admission (no provider named, the filesystem's code alone) throws for `database`. */
+  function packageRefusal(database: string): unknown {
+    try {
+      admittedFile(servedEngineRecord(STAND_IN), connection(STAND_IN, { database }), {
+        provider: undefined,
+        filesystemDetail: "code",
+      });
+      return null;
+    } catch (error) {
+      return error;
+    }
+  }
+
+  /** Holds `refused` to the state directory refusal naming `provider`. */
+  function expectStateRefusal(label: string, refused: unknown, provider: DatabaseType | undefined): void {
+    expect([label, refused instanceof DatabaseConfigError]).toEqual([label, true]);
+    expect([label, (refused as DatabaseConfigError).message]).toEqual([label, RESERVED_STATE_DIRECTORY_PATH]);
+    expect([label, (refused as DatabaseConfigError).provider]).toEqual([label, provider]);
+  }
+
+  test("a file in a declared state directory, its root included, is refused by name for every engine granted a local file", async () => {
+    await withCatalog(DECLARING, async () => {
+      const root = defaultRoot();
+      fs.rmSync(root, { recursive: true, force: true });
+      const named = () => [path.join(root, "trusted", "certs", "new.pem"), root, path.join(root, "absent.db")];
+      for (const present of [false, true]) {
+        if (present) fs.mkdirSync(path.join(root, "trusted", "certs"), { recursive: true });
+        for (const file of named()) {
+          for (const type of [...FILE_TYPES, STAND_IN]) {
+            expectStateRefusal(`${type} ${file} ${present}`, refusalOf(connection(type, { database: file })), type);
+          }
+          expectStateRefusal(`package ${file} ${present}`, packageRefusal(file), undefined);
+          for (const allowExternalFileAccess of [true, false]) {
+            for (const type of FILE_TYPES) {
+              // oxlint-disable-next-line no-await-in-loop -- each refusal is read before the next build.
+              const refused = await createDatabaseProvider(
+                connection(type, { database: file }),
+                {},
+                {
+                  allowExternalFileAccess,
+                },
+              ).then(
+                () => null,
+                (error: unknown) => error,
+              );
+              expectStateRefusal(`built ${type} ${file} ${allowExternalFileAccess}`, refused, type);
+            }
+          }
+        }
+      }
+      expect(fs.existsSync(path.join(root, "absent.db"))).toBe(false);
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+  });
+
+  test("a path that only shares a declared state directory's prefix is admitted", async () => {
+    await withCatalog(DECLARING, () => {
+      const data = storageLocation().dataDirectory;
+      for (const file of [path.join(data, "acme-state-other", "x.db"), path.join(data, "acme-statex")]) {
+        for (const type of [...FILE_TYPES, STAND_IN]) {
+          expect([type, admitted(admittedFileConnection(connection(type, { database: file })))]).toEqual([type, file]);
+        }
+      }
+    });
+  });
+
+  test("another spelling of a path in a declared state directory is refused", async () => {
+    await withCatalog(DECLARING, () => {
+      const data = storageLocation().dataDirectory;
+      const root = defaultRoot();
+      fs.mkdirSync(root, { recursive: true });
+      try {
+        process.chdir(data);
+        const spellings = [
+          path.join("acme-state", "x.db"),
+          path.join(data, "elsewhere", "..", "acme-state", "x.db"),
+          path.join(data, "ACME-STATE", "x.db"),
+        ];
+        if (!onWindows) {
+          const link = path.join(scratch, "link-to-state");
+          fs.rmSync(link, { force: true });
+          fs.symlinkSync(root, link);
+          spellings.push(path.join(link, "x.db"), link);
+        }
+        for (const file of spellings) {
+          for (const type of FILE_TYPES) {
+            expectStateRefusal(`${type} ${file}`, refusalOf(connection(type, { database: file })), type);
+          }
+        }
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    });
+  });
+
+  test("the directory a state directory's variable names is reserved beside its default, and a relative value reserves nothing", async () => {
+    await withCatalog(DECLARING, () => {
+      const elsewhere = path.join(scratch, "elsewhere-state");
+      process.env[STATE_VARIABLE] = `  ${elsewhere}  `;
+      for (const file of [path.join(elsewhere, "x.db"), elsewhere, path.join(defaultRoot(), "x.db")]) {
+        expectStateRefusal(file, refusalOf(connection("duckdb", { database: file })), "duckdb");
+      }
+
+      process.chdir(scratch);
+      process.env[STATE_VARIABLE] = "relative/state";
+      const outside = admittedFileConnection(connection("duckdb", { database: "relative/state/x.db" }));
+      expect(admitted(outside)).toBe(path.join(scratch, "relative", "state", "x.db"));
+      expectStateRefusal(
+        "default",
+        refusalOf(connection("duckdb", { database: path.join(defaultRoot(), "x.db") })),
+        "duckdb",
+      );
+    });
+  });
+
+  test("a connection string that names a file in a declared state directory is refused, and Studio's own files keep their sentences", async () => {
+    const originalProviders = process.env.LIBREDB_PROVIDERS_DIR;
+    const providers = path.join(scratch, "state-providers", "providers");
+    fs.mkdirSync(providers, { recursive: true });
+    process.env.LIBREDB_PROVIDERS_DIR = providers;
+    forgetProvidersDirectory();
+    try {
+      await withCatalog(DECLARING, () => {
+        const inRoot = path.join(defaultRoot(), "x.db");
+        for (const connectionString of [`file:${inRoot}`, inRoot]) {
+          expectStateRefusal(
+            connectionString,
+            refusalOf(connection(STAND_IN, { database: "ignored.db", connectionString })),
+            STAND_IN,
+          );
+        }
+
+        // A state directory's variable naming the data directory or the providers directory takes no file from the
+        // check before it: the storage file and a file in the providers directory keep their own sentences.
+        const { storageFile, dataDirectory } = storageLocation();
+        process.env[STATE_VARIABLE] = dataDirectory;
+        expect((refusalOf(connection("duckdb", { database: storageFile })) as Error).message).toBe(
+          RESERVED_STORAGE_PATH,
+        );
+        expectStateRefusal(
+          "beside the storage file",
+          refusalOf(connection("duckdb", { database: path.join(dataDirectory, "mine.db") })),
+          "duckdb",
+        );
+        process.env[STATE_VARIABLE] = providers;
+        expect((refusalOf(connection("duckdb", { database: path.join(providers, "a.db") })) as Error).message).toBe(
+          RESERVED_PROVIDERS_PATH,
+        );
+      });
+    } finally {
+      if (originalProviders === undefined) delete process.env.LIBREDB_PROVIDERS_DIR;
+      else process.env.LIBREDB_PROVIDERS_DIR = originalProviders;
+      forgetProvidersDirectory();
+    }
+  });
+
+  test("a host path field may name a file in a declared state directory, which only a database file may not", async () => {
+    const field = "clientCertificatePath" as const satisfies HostPathField;
+    const catalog = declaring(craftedCatalog({ [STAND_IN]: { hostPathFields: [field] } }));
+    await withCatalog(catalog, () => {
+      const inRoot = path.join(defaultRoot(), "own", "certs", "client.pem");
+      const copy = admittedHostPathConnection(connection(STAND_IN, { [field]: inRoot }));
+      expect((copy as WithAdmittedHostPaths)[ADMITTED_HOST_PATHS]).toEqual({ [field]: inRoot });
+
+      let refused: unknown = null;
+      try {
+        admittedHostPathConnection(connection(STAND_IN, { [field]: storageLocation().storageFile }));
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(DatabaseConfigError);
+      expect((refused as DatabaseConfigError).message).toBe(`${field}: ${RESERVED_STORAGE_PATH}`);
+    });
   });
 });

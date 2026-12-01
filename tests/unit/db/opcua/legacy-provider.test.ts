@@ -1,7 +1,8 @@
 /**
  * OPC UA's legacy provider build (`OPCUA_LEGACY_PROVIDER` in src/lib/db/providers/industrial/opcua/index.ts), the one
- * build that reads the host the legacy adapter's open hands every build: core decides the PKI root, the build asks
- * for it once, when it constructs the provider, and the client library is loaded by the first connect, never by a build.
+ * build that reads the host the legacy adapter's open hands every build: core resolves the root of the state directory
+ * the engine's facets row declares, the build hands it to the provider as its PKI root, and the client library is loaded
+ * by the first connect, never by a build.
  *
  * The library module is replaced by a factory that records its evaluation and answers a plain object; it never reaches
  * the real module, so no library loads in this process.
@@ -18,38 +19,30 @@ mock.module("@/lib/db/providers/industrial/opcua/library", () => {
 });
 
 const { OPCUA_LEGACY_PROVIDER, OpcuaProvider } = await import("@/lib/db/providers/industrial/opcua/index");
-const { DatabaseConfigError } = await import("@/lib/db/errors");
+const { OPCUA_ENGINE_FACETS } = await import("@/lib/db/providers/industrial/opcua/engine-facets");
 type DatabaseConnection = import("@/lib/types").DatabaseConnection;
-type DatabaseType = import("@/lib/types").DatabaseType;
 
 function connection(): DatabaseConnection {
   return { id: "o", name: "o", type: "opcua", host: "opc.tcp://127.0.0.1:54840/" } as never;
 }
 
 describe("OPC UA's legacy provider build", () => {
-  test("OPC UA's build constructs an OpcuaProvider with the PKI root its host decides at the build, and loads the client library at no build", () => {
+  test("OPC UA's build constructs an OpcuaProvider with the state directory its host hands it, and loads the client library at no build", () => {
     const root = path.join(tmpdir(), randomUUID());
-    const asked: DatabaseType[] = [];
-    const host = Object.freeze({
-      opcuaPkiRoot: (type: DatabaseType) => {
-        asked.push(type);
-        return root;
-      },
-    });
-
-    const provider = OPCUA_LEGACY_PROVIDER(connection(), {}, {}, host);
+    const provider = OPCUA_LEGACY_PROVIDER(connection(), {}, {}, Object.freeze({ stateDirectory: root }));
     expect(provider).toBeInstanceOf(OpcuaProvider);
-    expect(asked).toEqual(["opcua"]);
+    expect((provider as unknown as { pkiRoot?: string }).pkiRoot).toBe(root);
     expect(evaluations).toEqual([]);
 
-    // A root the host refuses refuses the build with the host's own error, before any provider exists.
-    const refusal = new DatabaseConfigError(`refused ${randomUUID()}`, "opcua");
-    const refusing = Object.freeze({
-      opcuaPkiRoot: (): string => {
-        throw refusal;
-      },
-    });
-    expect(() => OPCUA_LEGACY_PROVIDER(connection(), {}, {}, refusing)).toThrow(refusal);
+    // A host with no state directory builds a provider with no PKI root, whose session `openReadOnlySession` refuses
+    // with OPCUA_PKI_ROOT_MISSING before the library is asked for anything (held in tests/unit/db/opcua/session.test.ts).
+    const rootless = OPCUA_LEGACY_PROVIDER(connection(), {}, {}, Object.freeze({ stateDirectory: undefined }));
+    expect(rootless).toBeInstanceOf(OpcuaProvider);
+    expect((rootless as unknown as { pkiRoot?: string }).pkiRoot).toBeUndefined();
     expect(evaluations).toEqual([]);
+  });
+
+  test("OPC UA's row declares the directory and the variable the base resolved its root from", () => {
+    expect(OPCUA_ENGINE_FACETS.stateDirectory).toEqual({ name: "opcua-pki", environment: "LIBREDB_OPCUA_PKI_ROOT" });
   });
 });

@@ -16,8 +16,10 @@
  * 6. the options: the connection's query timeout unless the caller's options name one, and an owner's pool;
  * 7. the build: the engine's provider build, loaded from the generated legacy provider index
  *    (src/lib/db/engine-catalog/legacy-providers.generated.ts) and called with the connection's copy, the options, the
- *    build context and core's host (`LEGACY_PROVIDER_HOST` in src/lib/db/provider-files.ts). A build connects nothing:
- *    the caller connects the provider it is answered.
+ *    build context and core's host (`LegacyProviderHost` in src/lib/db/types.ts), built after the build is loaded: a
+ *    frozen object whose `stateDirectory` is the root of the state directory the record declares
+ *    (`stateDirectoryRoot` in src/lib/db/provider-files.ts, a relative variable refused by name), or undefined where it
+ *    declares none. A build connects nothing: the caller connects the provider it is answered.
  *
  * The open imports no provider module and names no engine. The index is a record over `BundledEngineId`, one thunk per
  * legacy engine, so the record's id (`legacyProviderType` in src/lib/db/server-catalog.ts), which the guards held equal
@@ -30,11 +32,17 @@
 import { egressDecision } from "@/lib/db/egress-decision";
 import { LEGACY_PROVIDERS } from "@/lib/db/engine-catalog/legacy-providers.generated";
 import { providerConnection } from "@/lib/db/provider-connection";
-import { admittedFileConnection, admittedHostPathConnection, LEGACY_PROVIDER_HOST } from "@/lib/db/provider-files";
+import { admittedFileConnection, admittedHostPathConnection, stateDirectoryRoot } from "@/lib/db/provider-files";
 import { type EngineConnection, type EngineRecord, legacyProviderType } from "@/lib/db/server-catalog";
 import { trustMaterial } from "@/lib/db/trust-material";
 import { quoteTypeId } from "@/lib/db/type-id";
-import type { DatabaseProvider, ProviderBuildContext, ProviderExecutionContext, ProviderOptions } from "@/lib/db/types";
+import type {
+  DatabaseProvider,
+  LegacyProviderHost,
+  ProviderBuildContext,
+  ProviderExecutionContext,
+  ProviderOptions,
+} from "@/lib/db/types";
 import type { DatabaseConnection, DatabaseType } from "@/lib/types";
 
 /** Strips the control characters a log line's framing is made of from a caller-supplied value. */
@@ -55,8 +63,8 @@ function namesType(connection: EngineConnection, type: DatabaseType): connection
  * @throws {Error} A host defect, before anything is read or built: when `engine`'s record offers no legacy provider, or
  * when `given`'s type is not the record's id.
  * @throws {DatabaseConfigError} When the local file or a host path the connection names is refused, when the trust
- * material an engine that reads it needs is invalid, or when an OPC UA connection is built while
- * `LIBREDB_OPCUA_PKI_ROOT` is relative; or a provider build's own error.
+ * material an engine that reads it needs is invalid, or when the record declares a state directory whose variable is
+ * set to a relative path; or a provider build's own error.
  */
 export async function openLegacyEngine(
   engine: EngineRecord,
@@ -86,10 +94,10 @@ export async function openLegacyEngine(
   // provider out.
   let connection: DatabaseConnection = providerConnection(given);
   // A connection whose engine record grants `opensLocalFile` (SQLite, DuckDB, LibreDB) is handed the file core
-  // admitted, resolved against the working directory now; one of Studio's own storage files, a path the reserved check
-  // cannot read, a NUL byte, a connection string that names no file after `file:` or a name that is not text is refused
-  // here, by name, before any provider exists (FND-2 slice 3, docs/SECURITY.md 3.45). Every other connection passes
-  // unchanged.
+  // admitted, resolved against the working directory now; one of Studio's own storage files, a path in a providers
+  // directory or in a state directory a served engine record declares, a path the reserved check cannot read, a NUL
+  // byte, a connection string that names no file after `file:` or a name that is not text is refused here, by name,
+  // before any provider exists (FND-2 slice 3, docs/SECURITY.md 3.45). Every other connection passes unchanged.
   connection = admittedFileConnection(connection);
   // The files on Studio's host the fields its engine record's `hostPathFields` grant names (OPC UA's client
   // certificate and key) are admitted the same way, each refused by name with its field, and handed to the provider as
@@ -119,5 +127,11 @@ export async function openLegacyEngine(
   }
 
   const build = await LEGACY_PROVIDERS[type]();
-  return build(connection, options, context, LEGACY_PROVIDER_HOST);
+  // The root of the state directory the record declares, resolved now, after the build is loaded and before it runs,
+  // so a relative variable is refused here, by name, and the root survives a later change of the variable.
+  const declared = engine.stateDirectory;
+  const host: LegacyProviderHost = Object.freeze({
+    stateDirectory: declared === null ? undefined : stateDirectoryRoot(declared, type),
+  });
+  return build(connection, options, context, host);
 }

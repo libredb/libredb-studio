@@ -28,10 +28,12 @@
  * and key itself, which is what a mounted secret is for. Two replicas sharing one mounted key present
  * one identity to the server's administrator, rather than one per pod to be trusted one by one.
  *
- * THE ROOT IS CORE'S DECISION, NOT THIS PROVIDER'S (FND-2 slice 3): `opcuaPkiRoot` in
+ * THE ROOT IS CORE'S DECISION, NOT THIS PROVIDER'S (FND-2 slice 3): this engine's facets row declares
+ * the state directory (./engine-facets.ts), and core's `stateDirectoryRoot` in
  * `src/lib/db/provider-files.ts` reads `LIBREDB_OPCUA_PKI_ROOT`, or takes `opcua-pki` under the data
  * directory Studio took once per process, refuses a relative value before the provider is built, and
- * the provider factory hands the root to the provider. This module keeps the client identity's rule.
+ * the legacy adapter's open hands the root to the provider's build. This module keeps the client
+ * identity's rule.
  */
 import { DatabaseConfigError } from "@/lib/db/errors";
 import { OPCUA_TYPE } from "./constants";

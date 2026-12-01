@@ -44,7 +44,7 @@ import { ROW_BUDGET_PREFIX, TIME_BUDGET_PREFIX } from "@/lib/db/read-only-budget
 import type { ProviderExecutionContext, ReadOnlyStatementBudget } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 
-/** The PKI root Studio's provider factory would decide (`opcuaPkiRoot`), handed to the provider as it hands it. */
+/** The PKI root Studio's provider factory would decide (`stateDirectoryRoot`), handed to the provider as it hands it. */
 const PKI_ROOT = "/app/data/opcua-pki";
 const AGENT: ProviderExecutionContext = { readOnly: true, sendsStatements: true };
 const OPERATIONS: ProviderExecutionContext = { readOnly: true };

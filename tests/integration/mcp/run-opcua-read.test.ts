@@ -26,7 +26,7 @@ import { OPCUA_AGENT_FAILURE_SENTENCES } from "@/lib/db/providers/industrial/opc
 import { OPCUA_ROOTS_WARNING, outwardNote } from "@/lib/db/providers/industrial/opcua/agent-roots";
 import { OpcuaProvider } from "@/lib/db/providers/industrial/opcua/index";
 import { openLibrarySession } from "@/lib/db/providers/industrial/opcua/library";
-import { OPCUA_PKI_ROOT_ENV } from "@/lib/db/provider-files";
+import { OPCUA_ENGINE_FACETS } from "@/lib/db/providers/industrial/opcua/engine-facets";
 import { McpConnectionContext } from "@/lib/mcp/context";
 import { databaseContentNotice } from "@/lib/mcp/output";
 import { providerAuthor } from "@/lib/db/operations/provider-text";
@@ -41,6 +41,9 @@ import { forgetServerCatalog } from "@/lib/db/server-catalog";
 import { type PlantedMcpSqlSeeds, plantMcpSqlSeeds } from "../../helpers/mcp-planted-sql-seed";
 import { removeScratch, scratchDirectory } from "../../helpers/provider-artifacts";
 import { AGENT_LANGUAGE_COPY } from "../../helpers/bundled-agent-registry";
+
+/** The variable OPC UA's state directory declares, which moves its PKI root. */
+const OPCUA_PKI_ROOT_ENV = OPCUA_ENGINE_FACETS.stateDirectory?.environment as string;
 
 beforeAll(() => installHostCore(createHostCore(), "test"));
 afterAll(forgetHostCore);

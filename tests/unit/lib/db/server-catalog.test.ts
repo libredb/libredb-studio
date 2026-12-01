@@ -147,6 +147,7 @@ const RECORD_KEYS = [
   "source",
   "sqlText",
   "sqlWriting",
+  "stateDirectory",
   "statementGrammar",
   "statementLanguageData",
   "statementLanguageRow",
@@ -1210,6 +1211,8 @@ describe("what the catalog composes", () => {
     );
     const engine = servedRecord("acmekeys");
     expect(Object.keys(engine).sort()).toEqual(RECORD_KEYS);
+    // No state directory: the provider manifest states none.
+    expect(engine.stateDirectory).toBeNull();
     // Its migration DDL is its declaration's, as declared data the browser composes, never a composed row.
     expect(engine.client.migrationDdl).toStrictEqual(admittedManifest("acmekeys").engines[0].migrationDdl);
     expect(Object.keys(engine.fieldRules).sort()).toEqual(["connectionFields"]);

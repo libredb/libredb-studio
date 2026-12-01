@@ -17,7 +17,7 @@ import type {
 import { OpcuaProvider } from "@/lib/db/providers/industrial/opcua/index";
 import type { DatabaseConnection } from "@/lib/types";
 
-/** The PKI root Studio's provider factory would decide (`opcuaPkiRoot`), handed to the provider as it hands it. */
+/** The PKI root Studio's provider factory would decide (`stateDirectoryRoot`), handed to the provider as it hands it. */
 const PKI_ROOT = "/app/data/opcua-pki";
 
 function connection(over: Record<string, unknown> = {}): DatabaseConnection {
@@ -157,7 +157,7 @@ describe("connecting", () => {
   });
 
   /**
-   * THE ROOT IS THE ONE THE PROVIDER WAS BUILT WITH. Studio's provider factory decides it (`opcuaPkiRoot` in
+   * THE ROOT IS THE ONE THE PROVIDER WAS BUILT WITH. Studio's provider factory decides it (`stateDirectoryRoot` in
    * `src/lib/db/provider-files.ts`: the variable, or `opcua-pki` under Studio's data directory, a relative variable
    * refused before the provider is built) and hands it over, so nothing the process's environment says at connect
    * reaches the dial (FND-2 slice 3).

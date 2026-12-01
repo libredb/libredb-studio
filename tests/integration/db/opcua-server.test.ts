@@ -45,10 +45,13 @@ import { statedLimit } from "@/lib/db/providers/industrial/opcua/limits";
 import { OPCUA_OBJECTS_FOLDER } from "@/lib/db/providers/industrial/opcua/constants";
 import { createDatabaseProvider } from "@/lib/db/factory";
 import { openLibrarySession } from "@/lib/db/providers/industrial/opcua/library";
-import { OPCUA_PKI_ROOT_ENV } from "@/lib/db/provider-files";
+import { OPCUA_ENGINE_FACETS } from "@/lib/db/providers/industrial/opcua/engine-facets";
 import { OpcuaUnansweredError } from "@/lib/db/providers/industrial/opcua/errors";
 import type { OpcuaSessionOptions } from "@/lib/db/providers/industrial/opcua/connection";
 import type { OpcuaReadOnlyClient } from "@/lib/db/providers/industrial/opcua/client";
+
+/** The variable OPC UA's state directory declares, which moves its PKI root. */
+const OPCUA_PKI_ROOT_ENV = OPCUA_ENGINE_FACETS.stateDirectory?.environment as string;
 
 /**
  * THE PORT IS THE SERVER'S OWN CHOICE, READ BACK AFTER IT STARTS, not a number written here. A

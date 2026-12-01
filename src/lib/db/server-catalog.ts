@@ -199,7 +199,7 @@ import type {
   SqlTextEntry,
 } from "@/lib/db/engine-catalog/projection";
 import type { BundledEngineId } from "@/lib/db/engine-catalog/catalog.generated";
-import type { MaintenanceOperation } from "@/lib/db/types";
+import type { MaintenanceOperation, StateDirectoryDeclaration } from "@/lib/db/types";
 import type { DatabaseConnection } from "@/lib/types";
 import {
   PackageEngineUnsupportedError,
@@ -494,6 +494,13 @@ export interface EngineRecord {
    * (`assertMaintenanceOffered` in ./engine-facets/maintenance).
    */
   readonly maintenance: readonly MaintenanceOperation[];
+  /**
+   * The state directory the engine declares, frozen, or null where it declares none: a legacy engine's from its
+   * `ENGINE_FACETS` row (./engine-facets), and null for every package engine, since the provider manifest states none.
+   * Core resolves its root for the engine's open (`stateDirectoryRoot` in ./provider-files), and the database file
+   * admission refuses a path in the root of every served record that declares one (`admittedFile` in ./provider-files).
+   */
+  readonly stateDirectory: StateDirectoryDeclaration | null;
   /**
    * The engine's client facts, frozen to its leaves and JSON-serialisable: a legacy engine's composed from Studio's
    * generated modules and its engine facets row's editor binding and monitoring panels, which

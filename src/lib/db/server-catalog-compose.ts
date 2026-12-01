@@ -791,6 +791,8 @@ export function composeServerCatalog(
         explainReading: "either",
         // The frozen manifest's list, the one the session's declared maintenance above holds by reference.
         maintenance: engine.facets.maintenance,
+        // The provider manifest states no state directory, so a package engine declares none.
+        stateDirectory: null,
         client: clientFacts[id],
         relatives: declaredRelatives(pkg.manifest, engine),
         // The declaration's presentation by reference, frozen with the admitted manifest (clause M-92).
