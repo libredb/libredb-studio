@@ -261,12 +261,12 @@ export interface TrustingChildOpen {
 }
 
 /**
- * Opens `record` through `getOrCreateProvider` in a child bun process whose runtime trusts `ca` through
- * NODE_EXTRA_CA_CERTS, which a runtime reads only at start, so a mode that verifies against the runtime's store
- * (verify-system, or every verifying mode of a driver that reads no CA from the panel) meets the run-time CA. A
- * symbol key does not cross a process, so a record whose SSH tunnel is on reaches the far end through the child's
- * own stood-in tunnel pool (`fakeTunnel`), forwarding to 127.0.0.1 at `tunnelLocalPort`, and core sets the far end
- * there as it does here. The child writes its report to a file, since its standard output carries Studio's log
+ * Opens `record` through `getOrCreateProvider` in a child `bun test` run of tests/helpers/tls-trust-child.ts, whose
+ * runtime trusts `ca` through NODE_EXTRA_CA_CERTS, which a runtime reads only at start, so a mode that verifies against
+ * the runtime's store (verify-system, or every verifying mode of a driver that reads no CA from the panel) meets the
+ * run-time CA. A symbol key does not cross a process, so a record whose SSH tunnel is on reaches the far end through
+ * the child's own stood-in tunnel pool (`fakeTunnel`), forwarding to 127.0.0.1 at `tunnelLocalPort`, and core sets the
+ * far end there as it does here. The child writes its report to a file, since its standard output carries Studio's log
  * lines, and is killed after `timeoutMs`.
  */
 export async function openInTrustingChild(
@@ -279,7 +279,9 @@ export async function openInTrustingChild(
     const caFile = path.join(dir, "ca.pem");
     const reportFile = path.join(dir, "report.json");
     writeFileSync(caFile, ca);
-    const child = Bun.spawn([process.execPath, TRUST_CHILD], {
+    const timeoutMs = open.timeoutMs ?? 20_000;
+    // The child is a one-test file run by `bun test`, whose own deadline is the parent's.
+    const child = Bun.spawn([process.execPath, "test", `--timeout=${timeoutMs}`, TRUST_CHILD], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -291,10 +293,10 @@ export async function openInTrustingChild(
       },
       stdout: "ignore",
       stderr: "pipe",
-      timeout: open.timeoutMs ?? 20_000,
+      timeout: timeoutMs,
     });
     const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
-    if (exitCode !== 0) throw new Error(`the trust child exited ${exitCode}: ${stderr.trim().split("\n")[0]}`);
+    if (exitCode !== 0) throw new Error(`the trust child exited ${exitCode}: ${stderr.trim()}`);
     return JSON.parse(readFileSync(reportFile, "utf8")) as ChildOpen;
   } finally {
     rmSync(dir, { recursive: true, force: true });
