@@ -11,6 +11,7 @@
       "dataServers",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 6648
     },

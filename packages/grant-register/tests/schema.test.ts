@@ -79,6 +79,7 @@ describe("the schema is closed", () => {
         "/$defs/grants",
         "/$defs/grants/properties/maskingExemptColumns",
         "/$defs/grants/properties/agentCredential",
+        "/$defs/connectionFieldClass",
         "/$defs/reasons",
       ].sort(),
     );
@@ -95,6 +96,7 @@ describe("the schema is closed", () => {
     }
     expect(defs.packageKey?.required).toEqual(["name", "version", "digest"]);
     expect(defs.row?.required).toEqual(["engine", "grants"]);
+    expect(defs.connectionFieldClass?.required).toEqual(["field", "class"]);
   });
 });
 

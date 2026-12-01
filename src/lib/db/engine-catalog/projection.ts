@@ -153,6 +153,7 @@ export interface AuthoredDeclaration {
   readonly location: EngineLocation;
   readonly connection: {
     readonly fields: Connection["fields"];
+    readonly declaredFields: Connection["declaredFields"];
     readonly defaults: Connection["defaults"];
     readonly seedOnly: Connection["seedOnly"];
     readonly refused: Connection["refused"];
@@ -331,7 +332,8 @@ export interface SeedOnlyTemplate {
 
 /** The data-only connection tables, each keyed in ascending code-unit order of the ids, frozen at every level. */
 export interface ConnectionTables {
-  readonly fields: Readonly<Record<string, readonly FieldName[]>>;
+  /** Each engine's fields, a field of the contract's closed vocabulary or one the engine declares for itself. */
+  readonly fields: Readonly<Record<string, EngineDeclaration["connection"]["fields"]>>;
   readonly seedOnly: Readonly<Record<string, SeedOnlyTemplate | null>>;
   /**
    * Each refused field mapped to its sentence, in the order the declaration lists them, which is the order core
@@ -867,7 +869,7 @@ export interface ClientFactsSource {
   readonly id: string;
   readonly catalog: CatalogEntry;
   readonly form: ConnectionFormEntry;
-  readonly fields: readonly FieldName[];
+  readonly fields: EngineDeclaration["connection"]["fields"];
   readonly refused: Readonly<Partial<Record<FieldName, string>>>;
   readonly credentialWarnings: readonly CredentialWarning[];
   readonly connectionStringAccepted: boolean;
@@ -928,7 +930,7 @@ export interface ClientFactsEntry {
   readonly location: EngineLocation;
   readonly connection: {
     readonly form: ConnectionFormEntry;
-    readonly fields: readonly FieldName[];
+    readonly fields: EngineDeclaration["connection"]["fields"];
     readonly refused: Readonly<Partial<Record<FieldName, string>>>;
     readonly credentialWarnings: readonly CredentialWarning[];
     readonly connectionStringAccepted: boolean;

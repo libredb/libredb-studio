@@ -40,6 +40,7 @@
           "user",
           "password"
         ],
+        "declaredFields": [],
         "defaults": {
           "port": 9092
         },
@@ -1073,7 +1074,8 @@
           "confirmExemptForms": [],
           "decidesAlone": true,
           "grammarSha256": "7d16c13b865d95eaf352ec9957fd47046d2ffb41fae75d54d2c999eb67b1e1ed",
-          "languageSha256": "c11482a096a42d26e9291ad9f4bbced1eda457a54e487b7e95098744e725748f"
+          "languageSha256": "c11482a096a42d26e9291ad9f4bbced1eda457a54e487b7e95098744e725748f",
+          "connectionFieldClasses": []
         },
         "reasons": {
           "writeReach": "Read-only whatever the flag says: the client sends only the read APIs of `KAFKA_READ_APIS`, and a live run left the topic list, every end offset and every group's committed offsets unchanged after every provider surface.",

@@ -11,6 +11,7 @@
       "apiKeyId",
       "apiKeySecret"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 9200
     },

@@ -21,6 +21,7 @@ import type { ManagedConnection, UnavailableSample } from "./types";
 export type { ManagedConnection, UnavailableSample } from "./types";
 export { resetCache } from "./operator-loader";
 export { KUBERNETES_REVIEWED_ROLE, seedRolesOf } from "./roles";
+export { withoutListedSecrets } from "./connection-filter";
 
 /**
  * The operator entries these roles may see, in source order.

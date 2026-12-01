@@ -46,10 +46,12 @@ describe("the manifest", () => {
     // Each difference is a member a capability item made data, or the move's own: the paste's URL form in place of the
     // legacy reader (LP-15), Studio's shared migration forms and libSQL's declines in place of its own functions
     // (LP-10), host paging (LP-05), the read query forms of run_read_query (LP-08), the schema refresh pattern and the writing forms (LP-06), and the object model,
-    // the grants and the presentation the legacy provider stated in code and in the register.
+    // the grants and the presentation the legacy provider stated in code and in the register, and the declared fields
+    // every declaration gained after the move.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
+      "/connection/declaredFields (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",
@@ -160,7 +162,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, with the reasons byte for byte but the statementRead doc path", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained connectionFieldClasses after the move, empty for an engine that declares no field of its own.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, connectionFieldClasses: [] } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentCredentialForm).toBe(legacyRow.reasons.agentCredentialForm);
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);

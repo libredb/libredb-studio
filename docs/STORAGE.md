@@ -592,6 +592,10 @@ Eleven fields on a saved connection, and an account's two second-factor fields (
 | `sshTunnel.passphrase` | The passphrase that unlocks the key above |
 | `accounts.totp_secret`, `accounts.totp_pending` | An account's confirmed TOTP secret, and an enrolment not yet confirmed |
 
+A connection may also hold a field its engine declares for itself, in its declaration or its provider package's manifest (`connection.declaredFields`).
+Such a field is sealed unless Studio's grant of the engine lists it as readable (`public` or `identity`), and any other field of a stored connection that holds text and that neither core nor the engine names is sealed too.
+The classes are read from the server's record of the connection's engine (`src/lib/db/stored-field-classes.ts`); a stored connection whose engine the server does not serve, holding any field core does not name (an editable seed copy's `roles` and `mcp` aside), whatever its value's type, is kept exactly as stored and named `engine-unserved` in the server log until its engine is served again.
+
 Everything else stays readable, deliberately: `host`, `port`, `user`, `agentUser`, `database`,
 `name` and the TLS certificates (`ssl.caCert`, `ssl.clientCert` — certificates are public by
 construction). An
@@ -609,13 +613,17 @@ The previous release wrote `v1:<iv>:<ciphertext>`; this one reads that form unti
 Each sealed value opens only in the place it was sealed for: the row owner, the connection (or the account), the field, and the connection's identity fields.
 Anywhere else it is omitted and named in the server log, exactly as a value the key cannot open is, and it is never returned raw.
 
-Four more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
+Five more rules hold for every connection, on read, on write and in the re-seal (`src/lib/storage/connection-secrets.ts`):
 
 - A list element that is not an object is not a connection, and is left exactly as it is.
 - A secret field holding a value that is neither text nor null, such as a number, a list or an object, is omitted on read as `not-text`, refused on write with a `400` that names the list index and the field, and left and named by the re-seal.
 - This version seals every secret of a connection on every write, so a version 1 or unsealed value beside a `v2` value of the same connection was put there outside Studio.
   It is omitted as `mixed`, whatever the store's envelope state, and the re-seal leaves and names it.
 - A connection whose `id` or identity fields nest deeper than 32 levels has no binding, since no connection does: its secrets are omitted as `unbindable`, a write of it is refused with a `400` that names the list index, and the re-seal leaves and names it.
+- A connection whose engine the server does not serve, and that holds a field only its engine can classify, is bound to identity fields only that engine names: it is read back exactly as stored with each such field named `engine-unserved`, and the re-seal leaves and names it.
+  A write of it is kept exactly as given when each of core's secret fields is empty or sealed, and each of those other fields holding text holds an empty value, a sealed value, or the value the store already holds in that field of the connection with the same `id`; otherwise it is refused with a `400` that names the list index.
+  The server cannot tell which of those fields are secret while the engine is away, so no new plaintext value is stored in any of them: the connection is written back as it was read, and a change to such a field waits until its engine is served again.
+  The stored list is read in the same transaction as the write, holding the store's write lock on the user's connections row, so no other write to that row lands between the check and the write; a user with no stored row yet is checked against no list, the strictest reading.
 
 The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of the RFC 8785 canonical JSON of `{d, f, o, r, s, t}` (`src/lib/storage/envelope-binding.ts`):
 
@@ -625,11 +633,11 @@ The place is the value's AES-256-GCM additional authenticated data: the UTF-8 of
 | `t` | `"connections"` or `"accounts"`, where the value is stored |
 | `o` | The owner: the `user_id` of the `user_storage` row for a connection, the account's email for a factor |
 | `r` | The record: the connection's `id` as the store holds it (`null` when absent), the account's email for a factor |
-| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `apiKeyId`, `apiKeySecret`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, `totpSecret` or `totpPending` |
+| `f` | The field path: `password`, `connectionString`, `privateKey`, `privateKeyPassphrase`, `agentPassword`, `apiKeyId`, `apiKeySecret`, `ssl.clientKey`, `sshTunnel.password`, `sshTunnel.privateKey`, `sshTunnel.passphrase`, the name of another sealed field of the connection, `totpSecret` or `totpPending` |
 | `d` | The unpadded base64url SHA-256 of the UTF-8 canonical JSON of the connection's identity fields as the store holds them; for an account, of `{}` |
 
 The identity fields are the readable fields `src/lib/storage/secret-fields.ts` classifies `identity`: the ones that decide where a connection's credentials are sent, as whom they authenticate, and how safely they travel.
-There are thirty:
+Core names thirty, and a field an engine declares for itself is one more where Studio's grant of the engine lists it as `identity`:
 
 | Where | Identity fields |
 |-------|-----------------|
@@ -1540,6 +1548,18 @@ interface ServerStorageProvider extends PasskeyStore {
   ): Promise<StoredCredentialRewriteResult>;
 }
 
+// What the credential decorator wraps; both shipped providers are one. Every connection list is written through it.
+interface SealableStorageProvider extends ServerStorageProvider {
+  // mergeData in one transaction holding the write lock on the user's connections row: `connections` is called
+  // inside it, before anything is written, with that row's text as stored (null when there is none); a throw from it
+  // writes nothing and is rethrown.
+  mergeOverStoredConnections(
+    userId: string,
+    data: Omit<Partial<StorageData>, "connections">,
+    connections: (stored: string | null) => DatabaseConnection[]
+  ): Promise<void>;
+}
+
 interface AccountUpdateOptions {
   expected: { sessionVersion: number; updatedAt: string };
   keepEnabledAdmin?: boolean; // refuse a write that would leave no enabled admin
@@ -1571,7 +1591,7 @@ A registration applies only while the account's session version equals the one i
 | **WAL mode** | Enabled for concurrent read performance |
 | **Auto-create** | Directory and database file created on `initialize()` |
 | **Upsert** | `INSERT ... ON CONFLICT (user_id, collection) DO UPDATE` |
-| **Transactions** | `mergeData()` wraps all inserts in a single transaction |
+| **Transactions** | `mergeData()` wraps all inserts in a single transaction; `mergeOverStoredConnections()` reads the stored connection list and writes in one `IMMEDIATE` transaction |
 | **Health check** | `SELECT 1 AS ok` |
 
 ```env
@@ -1589,7 +1609,7 @@ STORAGE_SQLITE_PATH=./data/libredb-storage.db   # default
 | **Pool config** | max: 5, idleTimeoutMillis: 30000 |
 | **SSL behavior** | `sslmode=disable` for local/non-SSL servers, `sslmode=require` for cloud servers |
 | **Upsert** | `INSERT ... ON CONFLICT (user_id, collection) DO UPDATE` |
-| **Transactions** | `mergeData()` uses `BEGIN`/`COMMIT`/`ROLLBACK` with client checkout |
+| **Transactions** | `mergeData()` uses `BEGIN`/`COMMIT`/`ROLLBACK` with client checkout; `mergeOverStoredConnections()` reads the stored connection list `FOR UPDATE` in the transaction it writes in |
 | **Health check** | `SELECT 1 AS ok` |
 
 ```env
@@ -1968,9 +1988,9 @@ To add a new storage backend (e.g., MySQL, DynamoDB):
 Create `src/lib/storage/providers/your-provider.ts`:
 
 ```typescript
-import type { ServerStorageProvider, StorageData, StorageCollection } from '../types';
+import type { SealableStorageProvider, StorageData, StorageCollection } from '../types';
 
-export class YourStorageProvider implements ServerStorageProvider {
+export class YourStorageProvider implements SealableStorageProvider {
   async initialize(): Promise<void> { /* create table */ }
   async getAllData(userId: string): Promise<Partial<StorageData>> { /* ... */ }
   async getCollection<K extends StorageCollection>(
@@ -1982,6 +2002,10 @@ export class YourStorageProvider implements ServerStorageProvider {
   async mergeData(
     userId: string, data: Partial<StorageData>
   ): Promise<void> { /* batch upsert in transaction */ }
+  async mergeOverStoredConnections(
+    userId: string, data: Omit<Partial<StorageData>, 'connections'>,
+    connections: (stored: string | null) => DatabaseConnection[]
+  ): Promise<void> { /* read the connections row under the write lock, then batch upsert, in one transaction */ }
   async isHealthy(): Promise<boolean> { /* SELECT 1 */ }
   async close(): Promise<void> { /* cleanup */ }
 }

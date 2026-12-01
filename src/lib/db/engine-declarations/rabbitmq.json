@@ -12,6 +12,7 @@
       "apiPath",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 15672
     },

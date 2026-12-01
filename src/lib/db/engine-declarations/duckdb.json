@@ -6,6 +6,7 @@
     "fields": [
       "database"
     ],
+    "declaredFields": [],
     "defaults": {},
     "seedOnly": null,
     "refused": [],

@@ -328,6 +328,7 @@ describe("a statement language row's readers", () => {
           BUNDLED_CLAIM_REQUESTS[type],
           sqlText,
           { languageSha256: languageDataSha256(data) },
+          { declaredFields: [] },
           row,
           SEED_ONLY_FIELDS,
         );

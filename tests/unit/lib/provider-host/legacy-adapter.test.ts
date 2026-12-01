@@ -132,6 +132,10 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
   serverLevelAtCatalogChoice: SERVER_LEVEL_AT_CATALOG_CHOICE,
   sshTunnel: legacyRegisterTable("sshTunnel"),
   agentCredential: legacyAgentCredentialTable(),
+  // No legacy engine declares a connection field of its own, so none is granted a class.
+  connectionFieldClasses: Object.fromEntries(SHIPPED_DATABASE_TYPES.map((id) => [id, []])) as Readonly<
+    Record<DatabaseType, unknown>
+  >,
   // A legacy engine's request equals its row, so the language and the readings granted are the row's.
   statementLanguage: legacyRegisterTable("statementLanguage"),
   agentReadings: legacyRegisterTable("agentReadings"),
@@ -152,6 +156,7 @@ const GRANT_TABLES: Readonly<Record<keyof EngineRecord["grants"], Readonly<Recor
 
 /** The grant members the grant reader builds as a new value rather than handing on its row's own. */
 const COPIED_GRANT_MEMBERS: ReadonlySet<string> = new Set([
+  "connectionFieldClasses",
   "maskingExemptColumns",
   "hostPathFields",
   "agentCredential",

@@ -80,6 +80,7 @@
         "fields": [
           "database"
         ],
+        "declaredFields": [],
         "defaults": {},
         "seedOnly": null,
         "refused": [],
@@ -702,7 +703,8 @@
           "confirmExemptForms": [],
           "decidesAlone": false,
           "grammarSha256": "3a9ee2629afcb205d6c8e03d15edb4671265d80dc5debc7cdd1e25b00cf68346",
-          "languageSha256": null
+          "languageSha256": null,
+          "connectionFieldClasses": []
         },
         "reasons": {
           "deniedFileAccessRefusal": "Studio's open check refuses a denied handle before the provider is built, so the package opens nothing for it.",

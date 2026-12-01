@@ -12,6 +12,7 @@
       "privateKeyPassphrase",
       "hostKeyFingerprint"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 830
     },

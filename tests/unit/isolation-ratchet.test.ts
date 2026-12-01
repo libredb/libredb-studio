@@ -937,6 +937,57 @@ describe("single-consumer contract members", () => {
       "engines[].connection.fields=zone": "gamma",
     });
   });
+
+  test("the walk reads the declared field name branch as no contract member and refuses any other free-string branch", () => {
+    const connectionNode = CONTRACT_SCHEMA.$defs.engineDeclaration.properties.connection;
+    const withFieldItems = (items: unknown, defs: Record<string, unknown> = {}) => ({
+      ...CONTRACT_SCHEMA,
+      $defs: {
+        ...CONTRACT_SCHEMA.$defs,
+        ...defs,
+        engineDeclaration: {
+          ...CONTRACT_SCHEMA.$defs.engineDeclaration,
+          properties: {
+            ...CONTRACT_SCHEMA.$defs.engineDeclaration.properties,
+            connection: { ...connectionNode, properties: { fields: { type: "array", items } } },
+          },
+        },
+      },
+    });
+    const declaredName = { type: "string", pattern: "^[a-z][A-Za-z0-9]{0,63}$" };
+    const declaring = withFieldItems(
+      { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/declaredFieldName" }] },
+      { declaredFieldName: declaredName },
+    );
+
+    // A name an engine declares for itself is no contract member: only the closed vocabulary's names count.
+    const measured = measureFiles(
+      {},
+      {},
+      contractTree(
+        { ...declaration("alpha", ["host", "region", "brokerMode"]), ...declaration("gamma", ["host", "tenantNote"]) },
+        declaring,
+      ),
+    );
+    expect(measured.singleConsumers).toEqual({ "engines[].connection.fields=region": "alpha" });
+    // Any other free-string branch is refused, inline or behind a reference of another name.
+    const noEnum = `${LANGUAGE_SCHEMA_FILE}: the contract member walk reaches engines[].connection.fields[] and finds no string enum of field names there`;
+    expect(contractRefusal({}, withFieldItems({ anyOf: [{ $ref: "#/$defs/fieldName" }, { type: "string" }] }))).toBe(
+      noEnum,
+    );
+    expect(
+      contractRefusal(
+        {},
+        withFieldItems(
+          { anyOf: [{ $ref: "#/$defs/fieldName" }, { $ref: "#/$defs/otherName" }] },
+          { otherName: declaredName },
+        ),
+      ),
+    ).toBe(noEnum);
+    // An empty anyOf reaches no name. anyOf is read only where the field names are: anywhere else it is still refused
+    // by name (the test of the keywords the walk does not read).
+    expect(contractRefusal({}, withFieldItems({ anyOf: [] }))).toBe(noEnum);
+  });
 });
 
 describe("non-engine packages", () => {

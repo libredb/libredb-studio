@@ -8,6 +8,7 @@
       "port",
       "password"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 6333
     },

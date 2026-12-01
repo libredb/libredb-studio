@@ -32,6 +32,7 @@
       "location": "external",
       "connection": {
         "fields": ["host", "port", "user", "password", "database"],
+        "declaredFields": [],
         "defaults": {
           "port": 7000
         },

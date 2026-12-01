@@ -1082,6 +1082,7 @@ describe("the committed declarations", () => {
       "displayName",
       "location",
       "connection.fields",
+      "connection.declaredFields",
       "connection.defaults",
       "connection.seedOnly",
       "connection.refused",
@@ -1137,6 +1138,7 @@ describe("the committed declarations", () => {
       location: "external",
       connection: {
         fields: bigquery.connection.fields,
+        declaredFields: [],
         defaults: {},
         seedOnly: null,
         refused: [],
@@ -2009,6 +2011,14 @@ const SEGMENT_CLAIM_RECORDS: Readonly<Record<string, SegmentClaimRecord>> = {
       return row === null ? null : { form: row.form, supersededBy: row.supersededBy };
     },
   },
+  // A declared field's class looser than secret, as the row lists it: the request is every such entry.
+  "connection.declaredFields": {
+    request: (d) =>
+      d.connection.declaredFields
+        .filter((entry) => entry.class !== "secret")
+        .map((entry) => ({ field: entry.name, class: entry.class })),
+    record: (type) => legacyRegisterTable("connectionFieldClasses")[type],
+  },
   "agent.statementLanguage": {
     request: (d) => d.agent.statementLanguage,
     record: (type) => statementLanguage[type],
@@ -2049,6 +2059,7 @@ const CLAIM_GRANTS: Readonly<Record<string, readonly string[]>> = {
   "connection.serverLevelWithoutDatabase": ["serverLevelAtAdmission", "serverLevelAtCatalogChoice"],
   "connection.sshTunnel": ["sshTunnel"],
   "connection.agentCredential": ["agentCredential"],
+  "connection.declaredFields": ["connectionFieldClasses"],
   "agent.statementLanguage": ["statementLanguage"],
   "facets.agentReadings": ["agentReadings"],
   "sqlText.redaction": ["redaction"],
@@ -4385,7 +4396,7 @@ describe("the census", () => {
     const named = Object.values(CLAIM_GRANTS).flat();
 
     expect(ungrantedClaims(claims, CLAIM_GRANTS, members, claimGrants)).toEqual([]);
-    expect(claims).toHaveLength(22);
+    expect(claims).toHaveLength(23);
     expect(Object.keys(CLAIM_GRANTS).sort()).toEqual([...claims].sort());
     // Every member of an engine's grants holds the grant of a claim or is listed as holding none, never both.
     expect(

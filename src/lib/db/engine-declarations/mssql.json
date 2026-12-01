@@ -11,6 +11,7 @@
       "database",
       "instanceName"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 1433
     },

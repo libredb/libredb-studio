@@ -40,6 +40,10 @@
  *   where no row exists. The grant keeps the record's vocabulary, the sentence or null.
  * - `connection.agentCredential`, unordered: the row where the request equals it, form and superseding fields in order,
  *   and null otherwise or where no row exists.
+ * - `connection.declaredFields`, the storage class of each connection field the engine declares for itself, restrictive
+ *   at `secret`: the requested class where it is `secret` or where the row's `connectionFieldClasses` lists the field
+ *   with that same class, and `secret` otherwise or where no row exists, granted as `connectionFieldClasses` in the
+ *   request's order.
  * - `agent.statementLanguage`, unordered: the row where the request equals it and the row reviewed the engine's
  *   statement language data, and null, agent mode sending the engine no statement, otherwise or where no row exists.
  * - `facets.agentReadings`, a set a gate offers: the intersection of the request and the row, in the row's order,
@@ -130,6 +134,7 @@ import type {
 import {
   type GrantRegister,
   LEGACY_KEY,
+  type RegisterConnectionFieldClass,
   type RegisterGrants,
   type RegisterRedaction,
   type RegisterRow,
@@ -191,6 +196,7 @@ interface ClaimRecords {
   readonly statementLanguage: Rows<StatementLanguage>;
   readonly agentReadings: Rows<readonly AgentReading[]>;
   readonly catalogReadCommandShaped: Rows<boolean>;
+  readonly connectionFieldClasses: Rows<readonly RegisterConnectionFieldClass[]>;
 }
 
 /** An engine's seed-only fields as `grantEngineClaims` reads them, or null where it has none. */
@@ -615,6 +621,53 @@ function sameAgentCredential(requested: AgentCredentialRequest, row: SeedAgentCr
   );
 }
 
+/**
+ * One connection field an engine declares for itself and the class Studio grants it: how a stored value of the field is
+ * kept (src/lib/storage/secret-fields.ts reads it): `secret` sealed, `public` readable, `identity` readable and bound
+ * into every sealed value of its record.
+ */
+export interface GrantedFieldClass {
+  readonly field: string;
+  readonly class: "secret" | "public" | "identity";
+}
+
+/** The storage classes a declared field may request, `secret` the restrictive one. */
+const DECLARED_FIELD_CLASSES: readonly GrantedFieldClass["class"][] = Object.freeze(["secret", "public", "identity"]);
+
+/** Whether `value` is a list of declared fields, each a name and a class of `DECLARED_FIELD_CLASSES`. */
+function isDeclaredFieldList(value: unknown): value is ConnectionFieldRequest["declaredFields"] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof entry.name === "string" &&
+        DECLARED_FIELD_CLASSES.includes(entry.class),
+    )
+  );
+}
+
+/**
+ * The class granted to each field `engine` declares for itself, `requested`, against `records`, in the request's
+ * order, frozen: the requested class where it is `secret`, or where the row lists the field with that same class, and
+ * `secret` otherwise and where no row exists.
+ */
+function grantedFieldClasses(engine: string, requested: unknown, records: ClaimRecords): readonly GrantedFieldClass[] {
+  if (!isDeclaredFieldList(requested)) refused(engine, "connection.declaredFields", requested);
+  const row = rowOf<readonly RegisterConnectionFieldClass[], readonly RegisterConnectionFieldClass[]>(
+    records.connectionFieldClasses,
+    engine,
+    [],
+  );
+  return Object.freeze(
+    requested.map(({ name, class: asked }) => {
+      const granted = asked === "secret" || row.some((entry) => entry.field === name && entry.class === asked);
+      return Object.freeze({ field: name, class: granted ? asked : "secret" });
+    }),
+  );
+}
+
 /** The grant of the connection claims `connection` that `engine` requests, against `records`. */
 function grantConnection(engine: string, connection: ConnectionClaims, records: ClaimRecords, seedOnly: SeedOnlyRow) {
   const tunnel = sshTunnelRequest(engine, connection.sshTunnel);
@@ -734,6 +787,22 @@ export interface LanguageDataRequest {
 }
 
 /**
+ * The connection fields one engine declares for itself as `grantEngineClaims` reads them, each its name and the class
+ * it asks to be stored as: `connection.declaredFields` of the declaration. The server catalog's composer hands a
+ * package engine's from its admitted declaration; a legacy engine's is `LEGACY_CONNECTION_FIELD_REQUEST`.
+ */
+export interface ConnectionFieldRequest {
+  readonly declaredFields: readonly { readonly name: string; readonly class: GrantedFieldClass["class"] }[];
+}
+
+/**
+ * Every legacy engine's connection field request: it declares no field of its own, since the engine catalog's generator
+ * refuses a bundled declaration whose `connection.declaredFields` is not empty (`legacyDeclaredFields` in
+ * scripts/generate-engine-catalog.ts), the catalog projecting no declared field of a bundled engine.
+ */
+const LEGACY_CONNECTION_FIELD_REQUEST: ConnectionFieldRequest = Object.freeze({ declaredFields: Object.freeze([]) });
+
+/**
  * The redaction a SQL text claim is read at where no grant covers it: the query event log's redacted capture keeps
  * nothing of a statement's text.
  */
@@ -814,6 +883,8 @@ function grantSqlText(
  *   none.
  */
 export type EngineGrants = EngineGrant & {
+  /** The class granted to each connection field the engine declares for itself, in its declaration's order. */
+  readonly connectionFieldClasses: readonly GrantedFieldClass[];
   readonly ownWords: RegisterGrants["ownWords"];
   readonly servesOneSession: string | null;
   /**
@@ -866,6 +937,7 @@ const NO_ROW: ClaimRecords = Object.freeze({
   statementLanguage: Object.freeze({}),
   agentReadings: Object.freeze({}),
   catalogReadCommandShaped: Object.freeze({}),
+  connectionFieldClasses: Object.freeze({}),
 });
 
 /**
@@ -895,12 +967,14 @@ function rowRecords(engine: string, grants: RegisterGrants): ClaimRecords {
     statementLanguage: one(grants.statementLanguage),
     agentReadings: one(grants.agentReadings),
     catalogReadCommandShaped: one(grants.catalogReadCommandShaped),
+    connectionFieldClasses: one(grants.connectionFieldClasses),
   });
 }
 
 /**
  * Studio's grant of every policy, MCP, connection, agent mode and SQL text claim `requested` and `sqlText` by engine
- * `engine`, with `languageData` the digest of the statement language data it states, against `row`, the engine's row of
+ * `engine`, with `languageData` the digest of the statement language data it states and `connectionFields` the fields it
+ * declares for itself, against `row`, the engine's row of
  * the grant register, or null where the register holds none, so every claim is read at its restrictive value; with
  * `seedOnly` the seed-only fields of every engine, read for the host path fields where no row exists. The one call that
  * grants an engine's claims, for a legacy engine and a package's alike: a legacy engine is handed its legacy row, a
@@ -918,6 +992,7 @@ export function grantEngineClaims(
   requested: ClaimRequestEntry,
   sqlText: SqlTextRequest,
   languageData: LanguageDataRequest,
+  connectionFields: ConnectionFieldRequest,
   row: RegisterRow | null,
   seedOnly: Rows<SeedOnlyRow>,
 ): EngineGrants {
@@ -926,9 +1001,11 @@ export function grantEngineClaims(
   }
   const languageSha256 = languageSha256Request(engine, languageData.languageSha256);
   const reviewedLanguage = row !== null && languageSha256 === row.grants.languageSha256;
-  const granted = grantEngine(engine, requested, row === null ? NO_ROW : rowRecords(engine, row.grants), seedOnly);
+  const records = row === null ? NO_ROW : rowRecords(engine, row.grants);
+  const granted = grantEngine(engine, requested, records, seedOnly);
   return Object.freeze({
     ...granted,
+    connectionFieldClasses: grantedFieldClasses(engine, connectionFields.declaredFields, records),
     statementLanguage: reviewedLanguage ? granted.statementLanguage : null,
     ownWords: row === null ? "code-only" : row.grants.ownWords,
     servesOneSession: row === null ? null : row.grants.servesOneSession,
@@ -975,6 +1052,7 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
       BUNDLED_CLAIM_REQUESTS[id],
       legacySqlTextRequest(id),
       legacyLanguageDataRequest(id),
+      LEGACY_CONNECTION_FIELD_REQUEST,
       LEGACY_GRANT_ROWS[id],
       SEED_ONLY_FIELDS,
     ),
@@ -983,7 +1061,8 @@ const LEGACY_ENGINE_GRANTS: ReadonlyMap<string, EngineGrants> = new Map(
 
 /**
  * Studio's grant of each claim of legacy engine `id`: `grantEngineClaims` with its bundled request, its SQL text
- * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`) and its legacy row, which
+ * request (`legacySqlTextRequest`), its language data request (`legacyLanguageDataRequest`), its connection field
+ * request (`LEGACY_CONNECTION_FIELD_REQUEST`) and its legacy row, which
  * the legacy adapter's record of the engine holds (src/lib/provider-host/legacy-adapter/records.ts). The browser's
  * confirmation gate reads the grants the engine's catalog entry carries, composed from the record's
  * (src/lib/catalog/client-catalog-of.ts).

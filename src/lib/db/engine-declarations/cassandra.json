@@ -11,6 +11,7 @@
       "database",
       "localDataCenter"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 9042
     },

@@ -1,5 +1,6 @@
 import {
   isVersionOneEnvelope,
+  isVersionTwoEnvelope,
   openSecret,
   type RefusalReason,
   sealSecret,
@@ -7,7 +8,14 @@ import {
   storedSecretRead,
 } from "./encryption";
 import { connectionBinding, connectionBindingProblem, type EnvelopeBinding } from "./envelope-binding";
-import { nonTextSecretPaths, walkSecretFields, withoutSecretPaths } from "./secret-fields";
+import {
+  type DeclaredFieldClasses,
+  nonTextSecretPaths,
+  storedRecordClasses,
+  unclassifiedFields,
+  walkSecretFields,
+  withoutSecretPaths,
+} from "./secret-fields";
 import { ConnectionWriteRefused, type CredentialEnvelopeState } from "./types";
 import type { DatabaseConnection } from "@/lib/types";
 
@@ -25,7 +33,13 @@ import type { DatabaseConnection } from "@/lib/types";
  * the field path and the connection's identity fields. So every function here takes the owner, the
  * `user_id` of the user_storage row the list is written to or was read from.
  *
- * Three rules hold in every direction, so no value passes a seal or an open unexamined:
+ * Which fields of a record are credentials depends on its engine too, since an engine may declare connection fields of
+ * its own (./secret-fields.ts): every function here takes `classesOf`, which answers a record's `type` with the classes
+ * Studio grants its engine, or null where the server serves no record of that type (`storedFieldClasses` in
+ * src/lib/db/stored-field-classes.ts, which the store passes), and reads each record under `storedRecordClasses`, which
+ * also seals any other text key of a stored record as a secret.
+ *
+ * Four rules hold in every direction, so no value passes a seal or an open unexamined:
  *
  * - A list element that is not an object is not a connection, and is left exactly as it is.
  * - A secret path holding a value that is neither text nor null (`nonTextSecretPaths`) is refused by path: omitted on
@@ -33,6 +47,13 @@ import type { DatabaseConnection } from "@/lib/types";
  * - A record that holds a v2 value which opens was written whole by this version, which seals every secret of a record
  *   on every write. A version 1 or unsealed value beside it was therefore put there outside Studio, and is refused as
  *   `mixed`: omitted on read, left and named by the re-seal, never sealed for the record.
+ * - A record whose engine the server does not serve, and that holds a field core does not classify
+ *   (`unclassifiedFields`), is bound to an identity projection only its engine can compute, so nothing here opens or
+ *   seals it: read, it is handed back exactly as stored and each such field is named `engine-unserved`; written, it is
+ *   kept exactly as given when every core secret path holds nothing, an empty value or a well-formed v2 envelope and
+ *   every such field holding text holds an empty value, a well-formed v2 envelope or the value the store already holds
+ *   at that field of a record with the same id (`unheldTextFields`), and refused by its list index otherwise; the
+ *   re-seal leaves and names it. Once its engine is served again, it opens.
  */
 export {
   CONNECTION_FIELDS,
@@ -44,7 +65,10 @@ export {
 } from "./secret-fields";
 
 /** Why a secret value was not handed back: the store's read rule (`RefusalReason`), or one of the rules above. */
-export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable";
+export type OmissionReason = RefusalReason | "mixed" | "not-text" | "unbindable" | "engine-unserved";
+
+/** The classes of a stored record's engine, by its `type`, or null where the server serves no record of it. */
+export type StoredFieldClassesOf = (type: unknown) => DeclaredFieldClasses | null;
 
 /** A secret value a read or a re-seal did not open, named by its connection's id and its field path. */
 export interface OmittedSecret {
@@ -63,14 +87,63 @@ function isConnectionRecord(value: unknown): value is DatabaseConnection {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Every text secret of `connection`, opened under its binding, by path. */
-function openEach(connection: DatabaseConnection, binding: { field(path: string): EnvelopeBinding }) {
+/** Every text secret of `connection` under `classes`, opened under its binding, by path. */
+function openEach(
+  connection: DatabaseConnection,
+  binding: { field(path: string): EnvelopeBinding },
+  classes: DeclaredFieldClasses | null,
+) {
   const reads = new Map<string, StoredSecret>();
-  walkSecretFields(connection, (value, path) => {
-    reads.set(path, openSecret(value, binding.field(path)));
-    return value;
-  });
+  walkSecretFields(
+    connection,
+    (value, path) => {
+      reads.set(path, openSecret(value, binding.field(path)));
+      return value;
+    },
+    classes,
+  );
   return { reads, holdsV2: [...reads.values()].some(({ kind }) => kind === "v2") };
+}
+
+/**
+ * The core secret paths of an opaque record that hold a value the store cannot keep as given: text that is neither
+ * empty nor a well-formed v2 envelope, which would be stored unsealed.
+ */
+function unsealedCorePaths(connection: DatabaseConnection): string[] {
+  const paths: string[] = [];
+  walkSecretFields(
+    connection,
+    (value, path) => {
+      if (!isVersionTwoEnvelope(value)) paths.push(path);
+      return value;
+    },
+    null,
+  );
+  return paths;
+}
+
+/**
+ * The fields of an opaque record, among `fields`, holding text the store cannot keep as given: text that is neither
+ * empty, a well-formed v2 envelope, nor the value `stored` already holds at that field of a record with the same id.
+ * Which of them its engine declares secret cannot be known while the engine is away, so a new plaintext value in any of
+ * them could be a credential stored in the clear; a value the store already holds is not new. A record whose id is not
+ * text, and any record when `stored` is not a list, is compared with no stored record.
+ */
+function unheldTextFields(connection: DatabaseConnection, fields: string[], stored: unknown): string[] {
+  const record = connection as unknown as Record<string, unknown>;
+  const id = record.id;
+  const held =
+    typeof id === "string" && Array.isArray(stored)
+      ? (stored as unknown[]).filter(
+          (candidate): candidate is Record<string, unknown> =>
+            isConnectionRecord(candidate) && (candidate as unknown as Record<string, unknown>).id === id,
+        )
+      : [];
+  return fields.filter((field) => {
+    const value = record[field];
+    if (typeof value !== "string" || value.length === 0 || isVersionTwoEnvelope(value)) return false;
+    return !held.some((candidate) => Object.hasOwn(candidate, field) && candidate[field] === value);
+  });
 }
 
 /**
@@ -81,27 +154,60 @@ function openEach(connection: DatabaseConnection, binding: { field(path: string)
  * password `v2:hunter2`, or a corrupted three-segment value). This path is fed from `localStorage`
  * through `useStorageSync`, which holds plaintext by design, so a value reaching here is
  * overwhelmingly a real credential, and the write path never opens a version 1 value. Never returns
- * a connection with a plaintext credential in it.
+ * a connection with a plaintext value in a field it classifies as secret.
  *
- * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text or a record that has no binding
- * (`connectionBindingProblem`): neither can be sealed for its place.
+ * A record of an engine the server does not serve that holds a field core does not classify is kept exactly as given
+ * (the rules above), its core secrets each empty or a well-formed v2 envelope, and each of its other fields that holds
+ * text empty, a well-formed v2 envelope or the value the store already holds there: which of them its engine declares
+ * secret cannot be known while the engine is away, so no new plaintext value is stored in any of them. `stored` is the
+ * connection list as the store holds it before this write, read in the same store operation (null when it holds none).
+ *
+ * Throws `ConnectionWriteRefused`, naming the list index, for a record with a secret that is not text, a record that has
+ * no binding (`connectionBindingProblem`), an opaque record with a core secret that is not sealed, and an opaque record
+ * with another field holding text the store does not already hold there: none can be sealed for its place.
  */
-export function encryptConnections(owner: string, connections: DatabaseConnection[]): DatabaseConnection[] {
+export function encryptConnections(
+  owner: string,
+  connections: DatabaseConnection[],
+  classesOf: StoredFieldClassesOf,
+  stored: unknown,
+): DatabaseConnection[] {
   return connections.map((connection, index) => {
     if (!isConnectionRecord(connection)) return connection;
-    const nonText = nonTextSecretPaths(connection);
+    const classes = storedRecordClasses(connection, classesOf(connection.type));
+    const nonText = nonTextSecretPaths(connection, classes);
     if (nonText.length > 0) {
       throw new ConnectionWriteRefused(
         `connections[${index}] holds a value that is not text at ${nonText.join(", ")}; a credential is text.`,
       );
     }
-    const problem = connectionBindingProblem(connection);
+    const unclassified = unclassifiedFields(connection, classes);
+    if (unclassified.length > 0) {
+      const unsealed = unsealedCorePaths(connection);
+      if (unsealed.length > 0) {
+        throw new ConnectionWriteRefused(
+          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so its fields cannot be bound, and ${unsealed.join(", ")} ${unsealed.length === 1 ? "holds a value that is" : "hold values that are"} not sealed.`,
+        );
+      }
+      const unheld = unheldTextFields(connection, unclassified, stored);
+      if (unheld.length > 0) {
+        throw new ConnectionWriteRefused(
+          `connections[${index}] cannot be stored: its engine ${String(connection.type)} is not served here, so which of its fields are secret cannot be known, and ${unheld.join(", ")} ${unheld.length === 1 ? "holds" : "hold"} text that is neither sealed nor the value the store holds there.`,
+        );
+      }
+      return connection;
+    }
+    const problem = connectionBindingProblem(connection, classes);
     if (problem !== null) throw new ConnectionWriteRefused(`connections[${index}] cannot be stored: ${problem}`);
-    const binding = connectionBinding(owner, connection);
-    return walkSecretFields(connection, (value, path) => {
-      const here = binding.field(path);
-      return openSecret(value, here).kind === "v2" ? value : sealSecret(value, here);
-    }).connection;
+    const binding = connectionBinding(owner, connection, classes);
+    return walkSecretFields(
+      connection,
+      (value, path) => {
+        const here = binding.field(path);
+        return openSecret(value, here).kind === "v2" ? value : sealSecret(value, here);
+      },
+      classes,
+    ).connection;
   });
 }
 
@@ -122,38 +228,54 @@ export interface ConnectionReadResult {
  *   restored key could still have opened.
  *
  * Omission leaves an empty password box the user can retype, and the next sync seals it again. A record that has no
- * binding (`connectionBindingProblem`) is kept with every secret omitted as `unbindable`.
+ * binding (`connectionBindingProblem`) is kept with every secret omitted as `unbindable`. An opaque record (the rules
+ * above) is handed back exactly as stored, each field no walk can classify named `engine-unserved`.
  */
 export function decryptConnections(
   owner: string,
   connections: DatabaseConnection[],
   state: CredentialEnvelopeState,
+  classesOf: StoredFieldClassesOf,
 ): ConnectionReadResult {
   const omitted: OmittedSecret[] = [];
   const opened = connections.map((connection) => {
     if (!isConnectionRecord(connection)) return connection;
     const id = idOf(connection);
-    const nonText = nonTextSecretPaths(connection);
+    const classes = storedRecordClasses(connection, classesOf(connection.type));
+    const opaque = unclassifiedFields(connection, classes);
+    if (opaque.length > 0) {
+      for (const path of opaque) omitted.push({ id, path, reason: "engine-unserved" });
+      return connection;
+    }
+    const nonText = nonTextSecretPaths(connection, classes);
     for (const path of nonText) omitted.push({ id, path, reason: "not-text" });
     const record = withoutSecretPaths(connection, nonText);
-    if (connectionBindingProblem(record) !== null) {
-      return walkSecretFields(record, (_value, path) => {
-        omitted.push({ id, path, reason: "unbindable" });
-        return undefined;
-      }).connection;
+    if (connectionBindingProblem(record, classes) !== null) {
+      return walkSecretFields(
+        record,
+        (_value, path) => {
+          omitted.push({ id, path, reason: "unbindable" });
+          return undefined;
+        },
+        classes,
+      ).connection;
     }
-    const { reads, holdsV2 } = openEach(record, connectionBinding(owner, record));
-    return walkSecretFields(record, (_value, path) => {
-      const read = reads.get(path)!;
-      if (holdsV2 && (read.kind === "v1" || read.kind === "plaintext")) {
-        omitted.push({ id, path, reason: "mixed" });
+    const { reads, holdsV2 } = openEach(record, connectionBinding(owner, record, classes), classes);
+    return walkSecretFields(
+      record,
+      (_value, path) => {
+        const read = reads.get(path)!;
+        if (holdsV2 && (read.kind === "v1" || read.kind === "plaintext")) {
+          omitted.push({ id, path, reason: "mixed" });
+          return undefined;
+        }
+        const decided = storedSecretRead(read, state);
+        if (decided.kind === "opened") return decided.value;
+        omitted.push({ id, path, reason: decided.reason });
         return undefined;
-      }
-      const decided = storedSecretRead(read, state);
-      if (decided.kind === "opened") return decided.value;
-      omitted.push({ id, path, reason: decided.reason });
-      return undefined;
-    }).connection;
+      },
+      classes,
+    ).connection;
   });
   return { connections: opened, omitted };
 }
@@ -168,7 +290,10 @@ export interface ConnectionResealResult {
   unopened: OmittedSecret[];
   /** Well-formed version 1 envelopes the key in use does not open, left as they are: likely sealed under another key. */
   unopenedVersionOne: OmittedSecret[];
-  /** Values left as they are under the rules above: `not-text`, or `mixed` beside a v2 value of their record. */
+  /**
+   * Values left as they are under the rules above: `not-text`, `mixed` beside a v2 value of their record, or
+   * `engine-unserved`, each field no walk can classify of a record whose engine the server does not serve.
+   */
   refused: OmittedSecret[];
 }
 
@@ -177,10 +302,15 @@ export interface ConnectionResealResult {
  * is kept when it is a v2 value that opens for its place, sealed as v2 under that place when it is a
  * version 1 envelope that opens or an unsealed value, and left exactly as it is, and named, when it
  * opens as neither: a well-formed version 1 envelope apart (`unopenedVersionOne`), since the key that sealed it may be
- * another one, every other value in `unopened`. A value the rules above refuse is left exactly as it is and named too.
- * Throws for a record that has no binding (`connectionBindingProblem`), which the caller checks first.
+ * another one, every other value in `unopened`. A value the rules above refuse is left exactly as it is and named too,
+ * and so is an opaque record, whole. Throws for a record that has no binding (`connectionBindingProblem`), which the
+ * caller checks first.
  */
-export function resealConnections(owner: string, connections: DatabaseConnection[]): ConnectionResealResult {
+export function resealConnections(
+  owner: string,
+  connections: DatabaseConnection[],
+  classesOf: StoredFieldClassesOf,
+): ConnectionResealResult {
   const unopened: OmittedSecret[] = [];
   const unopenedVersionOne: OmittedSecret[] = [];
   const refused: OmittedSecret[] = [];
@@ -188,26 +318,36 @@ export function resealConnections(owner: string, connections: DatabaseConnection
   let kept = 0;
   const rewritten = connections.map((connection) => {
     const id = idOf(connection);
-    for (const path of nonTextSecretPaths(connection)) refused.push({ id, path, reason: "not-text" });
-    const binding = connectionBinding(owner, connection);
-    const { reads, holdsV2 } = openEach(connection, binding);
-    return walkSecretFields(connection, (value, path) => {
-      const read = reads.get(path)!;
-      if (read.kind === "v2") {
-        kept += 1;
-        return value;
-      }
-      if (read.kind === "unopenable") {
-        (isVersionOneEnvelope(value) ? unopenedVersionOne : unopened).push({ id, path, reason: "unopenable" });
-        return value;
-      }
-      if (holdsV2) {
-        refused.push({ id, path, reason: "mixed" });
-        return value;
-      }
-      resealed += 1;
-      return sealSecret(read.value, binding.field(path));
-    }).connection;
+    const classes = storedRecordClasses(connection, classesOf(connection.type));
+    const opaque = unclassifiedFields(connection, classes);
+    if (opaque.length > 0) {
+      for (const path of opaque) refused.push({ id, path, reason: "engine-unserved" });
+      return connection;
+    }
+    for (const path of nonTextSecretPaths(connection, classes)) refused.push({ id, path, reason: "not-text" });
+    const binding = connectionBinding(owner, connection, classes);
+    const { reads, holdsV2 } = openEach(connection, binding, classes);
+    return walkSecretFields(
+      connection,
+      (value, path) => {
+        const read = reads.get(path)!;
+        if (read.kind === "v2") {
+          kept += 1;
+          return value;
+        }
+        if (read.kind === "unopenable") {
+          (isVersionOneEnvelope(value) ? unopenedVersionOne : unopened).push({ id, path, reason: "unopenable" });
+          return value;
+        }
+        if (holdsV2) {
+          refused.push({ id, path, reason: "mixed" });
+          return value;
+        }
+        resealed += 1;
+        return sealSecret(read.value, binding.field(path));
+      },
+      classes,
+    ).connection;
   });
   return { connections: rewritten, resealed, kept, unopened, unopenedVersionOne, refused };
 }

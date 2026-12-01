@@ -7,9 +7,9 @@ import {
   KUBERNETES_REVIEWED_ROLE,
   type ManagedConnection,
   seedRolesOf,
+  withoutListedSecrets,
 } from "@/lib/seed";
 import { logger } from "@/lib/logger";
-import { withoutSecretFields } from "@/lib/storage/connection-secrets";
 import { SEED_CONFIG_UNREADABLE_REASON } from "@/hooks/use-connection-payload";
 import { authProviderSetting } from "@/lib/config/auth-provider";
 import { governanceEnabled } from "@/lib/governance/config";
@@ -108,10 +108,11 @@ export async function GET() {
     // one is copied into the browser to be edited, so it keeps them. Every governed connection is
     // managed, so it never leaves with a credential.
     // A bearer session is a native client (src/lib/oidc-bearer.ts), which edits no connection and holds no database
-    // credential, so an editable one reaches it without them too.
+    // credential, so an editable one reaches it without them too. A field the connection's engine declares secret is
+    // withheld with them (withoutListedSecrets).
     const sanitized = connections
       .map(withoutServerMarkers)
-      .map((conn) => (conn.managed || session.channel === "bearer" ? withoutSecretFields(conn) : conn));
+      .map((conn) => (conn.managed || session.channel === "bearer" ? withoutListedSecrets(conn) : conn));
 
     // Seed ids of the built-in samples still being copied at boot: clients poll while non-empty so each sample
     // appears without a page refresh. The samples these roles are offered whose copy failed, each with its reason

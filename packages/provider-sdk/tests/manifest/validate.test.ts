@@ -93,6 +93,7 @@ const EVERY_CLAIM = {
   decidesAlone: false,
   grammarSha256: null,
   languageSha256: null,
+  connectionFieldClasses: [],
 };
 
 /** The connection of the fixture's one engine. */
@@ -1407,11 +1408,6 @@ describe("schema refusals", () => {
       "a TLS mode outside the vocabulary",
       (m: Json) => (m.engines[0].connection.tls = { modes: ["disable", "prefer"] }),
       "/engines/0/connection/tls/modes/1",
-    ],
-    [
-      "a field name outside the vocabulary",
-      (m: Json) => m.engines[0].connection.fields.push("colour"),
-      "/engines/0/connection/fields/5",
     ],
     [
       "a monitoring offer outside the vocabulary",
@@ -4236,6 +4232,118 @@ describe("rules the schema cannot state", () => {
       "The connection field at /engines/0/connection/fields/5 is a seed-only field name, which no connection dialog draws.",
     );
     expect(refusalsFor(seedOnlyOnly)).toEqual([]);
+  });
+
+  test("a declared field names its class, and a declared name that is a core field, a record member, a seed-only field or a prototype name is refused", () => {
+    const declaring = (entries: Json[]) =>
+      manifest((m) => {
+        m.engines[0].connection.fields.push(...entries.map(({ name }) => name));
+        m.engines[0].connection.declaredFields = entries;
+      });
+    const DECLARED = "/engines/0/connection/declaredFields";
+
+    // Admitted: a declared field of each class, its name among the engine's fields.
+    expect(
+      refusalsFor(
+        declaring([
+          { name: "brokerMode", class: "identity" },
+          { name: "shownNote", class: "public" },
+          { name: "tenantToken", class: "secret" },
+        ]),
+      ),
+    ).toEqual([]);
+    // The entry's own members: a missing class, a class outside the three, an unknown member, a name of another form.
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("brokerMode");
+          m.engines[0].connection.declaredFields = [{ name: "brokerMode" }];
+        }),
+      ),
+    ).toEqual([refusal("missing-key", `${DECLARED}/0`, "class")]);
+    expect(refusalsFor(declaring([{ name: "brokerMode", class: "nested" }]))).toEqual([
+      refusal("value-not-allowed", `${DECLARED}/0/class`),
+    ]);
+    expect(refusalsFor(declaring([{ name: "brokerMode", class: "public", roles: [] }]))).toEqual([
+      refusal("unknown-key", `${DECLARED}/0`, "roles"),
+    ]);
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("Broker_mode");
+          m.engines[0].connection.declaredFields = [{ name: "Broker_mode", class: "public" }];
+        }),
+      ),
+    ).toEqual([
+      refusal("pattern-mismatch", `${DECLARED}/0/name`),
+      refusal("no-variant", "/engines/0/connection/fields/5"),
+    ]);
+    // A name core already owns: a connection field, a seed-only field, a member of the stored record, a server marker
+    // core sets on a listed connection in code, and a name of Object.prototype, each refused at the entry's name.
+    for (const name of [
+      "region",
+      "agentReadRoots",
+      "sshTunnel",
+      "roles",
+      "literal",
+      "kubernetesSecret",
+      "sharedWithNonAdminRoles",
+      "access",
+      "grantLevel",
+      "constructor",
+      "toString",
+    ]) {
+      const reserved = manifest((m) => {
+        if (!m.engines[0].connection.fields.includes(name)) m.engines[0].connection.fields.push(name);
+        m.engines[0].connection.declaredFields = [{ name, class: "public" }];
+      });
+      const refusals = refusalsFor(reserved).filter(
+        (found) => "rule" in found && found.rule === "declared-field-reserved",
+      );
+      expect({ name, refusals }).toEqual({
+        name,
+        refusals: [refusal("declared-field-reserved", `${DECLARED}/0/name`)],
+      });
+    }
+    expect(refusalSentence(refusal("declared-field-reserved", `${DECLARED}/0/name`))).toBe(
+      `The declared field name at ${DECLARED}/0/name is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`,
+    );
+    // A name declared twice is refused at the second entry.
+    expect(
+      refusalsFor(
+        manifest((m) => {
+          m.engines[0].connection.fields.push("brokerMode");
+          m.engines[0].connection.declaredFields = [
+            { name: "brokerMode", class: "public" },
+            { name: "brokerMode", class: "identity" },
+          ];
+        }),
+      ),
+    ).toEqual([refusal("declared-field-duplicate", `${DECLARED}/1/name`)]);
+    expect(refusalSentence(refusal("declared-field-duplicate", `${DECLARED}/1/name`))).toBe(
+      `The declared field name at ${DECLARED}/1/name is declared by an earlier entry.`,
+    );
+  });
+
+  test("a declared name in fields needs one declaration and a declaration needs its name in fields", () => {
+    const undeclared = manifest((m) => m.engines[0].connection.fields.push("brokerMode"));
+    const unlisted = manifest(
+      (m) => (m.engines[0].connection.declaredFields = [{ name: "brokerMode", class: "identity" }]),
+    );
+
+    expect(refusalsFor(undeclared)).toEqual([refusal("field-not-declared", "/engines/0/connection/fields/5")]);
+    expect(refusalSentence(refusal("field-not-declared", "/engines/0/connection/fields/5"))).toBe(
+      "The connection field at /engines/0/connection/fields/5 is not a field of the provider contract and no entry of the engine's declaredFields declares it.",
+    );
+    expect(refusalsFor(unlisted)).toEqual([
+      refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"),
+    ]);
+    expect(refusalSentence(refusal("declared-field-unlisted", "/engines/0/connection/declaredFields/0/name"))).toBe(
+      "The declared field at /engines/0/connection/declaredFields/0/name is not one of the engine's connection fields.",
+    );
+    // A core field needs no declaration, and the fixture states none.
+    expect(refusalsFor(manifest())).toEqual([]);
+    expect(manifest().engines[0].connection.declaredFields).toEqual([]);
   });
 
   test("a host path field that is not a seed-only field of its engine is refused as host-path-field-undeclared", () => {

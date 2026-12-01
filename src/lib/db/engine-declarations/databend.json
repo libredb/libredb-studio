@@ -12,6 +12,7 @@
       "warehouse",
       "allowInsecureAuth"
     ],
+    "declaredFields": [],
     "defaults": {
       "port": 8000
     },

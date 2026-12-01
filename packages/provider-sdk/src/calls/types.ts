@@ -217,8 +217,16 @@ export interface AdmittedHostPaths {
 /** One value of a connection field, as the connection holds it. */
 export type ConnectionFieldValue = string | number | boolean | readonly string[];
 
-/** The connection's values, keyed by the contract's field names; a field the connection does not set is absent. */
-export type ConnectionFieldValues = { readonly [Field in FieldName]?: ConnectionFieldValue };
+/** The values of the contract's connection fields, keyed by field name; a field the connection does not set is absent. */
+export type ContractFieldValues = { readonly [Field in FieldName]?: ConnectionFieldValue };
+
+/**
+ * The connection's values, keyed by the contract's field names and by the name of each field the engine declares for
+ * itself (`connection.declaredFields` of its manifest); a field the connection does not set is absent.
+ */
+export type ConnectionFieldValues = ContractFieldValues & {
+  readonly [declaredField: string]: ConnectionFieldValue | undefined;
+};
 
 /** What the host decided the session may do. */
 export interface OpenPolicy {

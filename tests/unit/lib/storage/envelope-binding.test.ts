@@ -62,16 +62,18 @@ function everyField(): SecretFieldRecord {
 
 /** The record as the store holds it: walked, then through JSON. */
 function asStored(record: SecretFieldRecord): SecretFieldRecord {
-  return JSON.parse(JSON.stringify(walkSecretFields(record, (value) => value).connection));
+  return JSON.parse(JSON.stringify(walkSecretFields(record, (value) => value, null).connection));
 }
 
 describe("the binding of a version 2 envelope", () => {
   test("the binding of a connection field is the canonical JSON of the format, the table, the owner, the record, the field and the identity digest", () => {
     const identity =
       '{"database":"orders","host":"db.internal","port":5432,"ssl":{"mode":"require"},"type":"postgres","user":"app"}';
-    const binding = connectionBinding("alice", connection({ ssl: { mode: "require", clientKey: randomUUID() } })).field(
-      "ssl.clientKey",
-    );
+    const binding = connectionBinding(
+      "alice",
+      connection({ ssl: { mode: "require", clientKey: randomUUID() } }),
+      null,
+    ).field("ssl.clientKey");
 
     expect(aadText(binding)).toBe(
       `{"d":"${sha256(identity)}","f":"ssl.clientKey","o":"alice","r":"c1","s":"v2","t":"connections"}`,
@@ -81,7 +83,7 @@ describe("the binding of a version 2 envelope", () => {
   test("the identity digest is the SHA-256 of the canonical JSON of the identity fields the record holds", () => {
     const record = connection({ sshTunnel: { enabled: true, host: "bastion", port: 22, authMethod: "password" } });
 
-    expect(identityFields(record)).toEqual({
+    expect(identityFields(record, null)).toEqual({
       type: "postgres",
       host: "db.internal",
       port: 5432,
@@ -89,7 +91,7 @@ describe("the binding of a version 2 envelope", () => {
       database: "orders",
       sshTunnel: { enabled: true, host: "bastion", port: 22 },
     });
-    expect(aadOf(connectionBinding("alice", record).field("password")).d).toBe(
+    expect(aadOf(connectionBinding("alice", record, null).field("password")).d).toBe(
       sha256(
         '{"database":"orders","host":"db.internal","port":5432,"sshTunnel":{"enabled":true,"host":"bastion","port":22},"type":"postgres","user":"app"}',
       ),
@@ -98,7 +100,7 @@ describe("the binding of a version 2 envelope", () => {
 
   test("every field the classification calls identity changes the digest, and no other field does", () => {
     const base = everyField();
-    const digest = (record: SecretFieldRecord) => aadOf(connectionBinding("alice", record).field("password")).d;
+    const digest = (record: SecretFieldRecord) => aadOf(connectionBinding("alice", record, null).field("password")).d;
     const plain = digest(base);
     const outcomes: Record<string, boolean> = {};
     const expected: Record<string, boolean> = {};
@@ -121,6 +123,27 @@ describe("the binding of a version 2 envelope", () => {
     expect(outcomes).toEqual(expected);
   });
 
+  test("a granted identity field is bound, a declared public field and an ungranted one are not", () => {
+    const classes = [
+      { field: "plannedRoute", class: "identity" },
+      { field: "shownNote", class: "public" },
+      { field: "ungrantedRoute", class: "secret" },
+    ] as const;
+    const base = { ...connection(), plannedRoute: "route-a", shownNote: "note-a", ungrantedRoute: "route-u" };
+    const aad = (record: typeof base) => bindingAad(connectionBinding("alice", record, classes).field("password"));
+
+    expect(identityFields(base, classes)).toMatchObject({ plannedRoute: "route-a" });
+    expect(Object.hasOwn(identityFields(base, classes), "shownNote")).toBe(false);
+    expect(Object.hasOwn(identityFields(base, classes), "ungrantedRoute")).toBe(false);
+    expect(aad({ ...base, plannedRoute: "route-b" })).not.toEqual(aad(base));
+    expect(aad({ ...base, shownNote: "note-b" })).toEqual(aad(base));
+    expect(aad({ ...base, ungrantedRoute: "route-v" })).toEqual(aad(base));
+    // With no field of its own, a record binds as with no classes at all.
+    expect(bindingAad(connectionBinding("alice", connection(), classes).field("password"))).toEqual(
+      bindingAad(connectionBinding("alice", connection(), null).field("password")),
+    );
+  });
+
   test("a record digests the same as written and as the store reads it back", () => {
     const written = connection({
       ssl: { mode: "verify-full", caCert: "ca", clientKey: randomUUID(), rejectUnauthorized: undefined },
@@ -128,8 +151,8 @@ describe("the binding of a version 2 envelope", () => {
       schema: undefined,
     });
 
-    expect(aadText(connectionBinding("alice", asStored(written)).field("password"))).toBe(
-      aadText(connectionBinding("alice", written).field("password")),
+    expect(aadText(connectionBinding("alice", asStored(written), null).field("password"))).toBe(
+      aadText(connectionBinding("alice", written, null).field("password")),
     );
   });
 
@@ -143,23 +166,23 @@ describe("the binding of a version 2 envelope", () => {
       const written = connection({ ssl, sshTunnel });
       const stored = asStored(written);
 
-      expect(identityFields(written)).toEqual(identityFields(stored));
-      expect(aadText(connectionBinding("alice", stored).field("password"))).toBe(
-        aadText(connectionBinding("alice", written).field("password")),
+      expect(identityFields(written, null)).toEqual(identityFields(stored, null));
+      expect(aadText(connectionBinding("alice", stored, null).field("password"))).toBe(
+        aadText(connectionBinding("alice", written, null).field("password")),
       );
     }
-    expect(identityFields(connection({ ssl: null, sshTunnel: "" }))).toMatchObject({ ssl: null, sshTunnel: "" });
-    expect(identityFields(connection({ ssl: "text" }))).toMatchObject({ ssl: {} });
+    expect(identityFields(connection({ ssl: null, sshTunnel: "" }), null)).toMatchObject({ ssl: null, sshTunnel: "" });
+    expect(identityFields(connection({ ssl: "text" }), null)).toMatchObject({ ssl: {} });
   });
 
   test("a record without an id binds to null, and records with different ids bind apart", () => {
     const withoutId = connection();
     delete (withoutId as { id?: string }).id;
 
-    expect(aadOf(connectionBinding("alice", withoutId).field("password")).r).toBeNull();
-    expect(aadOf(connectionBinding("alice", connection({ id: 7 })).field("password")).r).toBe(7);
-    expect(aadText(connectionBinding("alice", connection({ id: "c2" })).field("password"))).not.toBe(
-      aadText(connectionBinding("alice", connection()).field("password")),
+    expect(aadOf(connectionBinding("alice", withoutId, null).field("password")).r).toBeNull();
+    expect(aadOf(connectionBinding("alice", connection({ id: 7 }), null).field("password")).r).toBe(7);
+    expect(aadText(connectionBinding("alice", connection({ id: "c2" }), null).field("password"))).not.toBe(
+      aadText(connectionBinding("alice", connection(), null).field("password")),
     );
   });
 
@@ -182,7 +205,7 @@ describe("the binding of a version 2 envelope", () => {
     const refusal = "A binding not built by connectionBinding or accountBinding was passed to a seal or an open.";
     for (const outsideBinding of [
       { aad: new Uint8Array(0) } as unknown as EnvelopeBinding,
-      { ...connectionBinding("alice", connection()).field("password") },
+      { ...connectionBinding("alice", connection(), null).field("password") },
     ]) {
       expect(() => bindingAad(outsideBinding)).toThrow(refusal);
     }
@@ -203,12 +226,12 @@ describe("the binding of a version 2 envelope", () => {
       connection({ id: nested(3000) }),
       connection({ ssl: { caCert: nested(MAX_BINDING_DEPTH) } }),
     ]) {
-      expect(connectionBindingProblem(deep)).toBe(problem);
-      expect(() => connectionBinding("alice", deep)).toThrow(problem);
+      expect(connectionBindingProblem(deep, null)).toBe(problem);
+      expect(() => connectionBinding("alice", deep, null)).toThrow(problem);
     }
     const deepest = connection({ host: nested(MAX_BINDING_DEPTH - 1), ssl: { caCert: nested(MAX_BINDING_DEPTH - 2) } });
-    expect(connectionBindingProblem(deepest)).toBeNull();
-    expect(bindingAad(connectionBinding("alice", deepest).field("password")).length).toBeGreaterThan(0);
+    expect(connectionBindingProblem(deepest, null)).toBeNull();
+    expect(bindingAad(connectionBinding("alice", deepest, null).field("password")).length).toBeGreaterThan(0);
   });
 
   test("a connection deeper than JSON.stringify can write is named too, because the check never serializes it", () => {
@@ -224,8 +247,8 @@ describe("the binding of a version 2 envelope", () => {
       connection({ sshTunnel: { host: nested("[", "]") } }),
     ]) {
       expect(() => JSON.stringify(deep)).toThrow(RangeError);
-      expect(connectionBindingProblem(deep)).toBe(problem);
-      expect(() => connectionBinding("alice", deep)).toThrow(problem);
+      expect(connectionBindingProblem(deep, null)).toBe(problem);
+      expect(() => connectionBinding("alice", deep, null)).toThrow(problem);
     }
   }, 60_000);
 });

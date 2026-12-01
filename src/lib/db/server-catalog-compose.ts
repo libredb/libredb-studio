@@ -83,7 +83,13 @@ import type { GrantRegister, RegisterRow } from "@libredb/grant-register";
 import type { Calls, EngineDeclaration, ProviderManifest } from "@libredb/provider-sdk/manifest";
 import { CATALOG_CONFLICT_RULES, type CatalogConflictRule } from "@/lib/provider-host/provider-refusals";
 import { LEGACY_ENGINES } from "@/lib/provider-host/legacy-adapter/records";
-import { type EngineGrants, grantEngineClaims, type LanguageDataRequest, type SqlTextRequest } from "./claim-grants";
+import {
+  type ConnectionFieldRequest,
+  type EngineGrants,
+  grantEngineClaims,
+  type LanguageDataRequest,
+  type SqlTextRequest,
+} from "./claim-grants";
 import { packageFieldRules } from "./connection-form";
 import { bundledReaderClaimsScheme } from "./connection-string";
 import { grammarSha256 } from "./grammar-digest";
@@ -411,6 +417,7 @@ function grantsUnderRow({ engine }: Claim, row: RegisterRow | null): EngineGrant
     projectClaimRequests([engine])[engine.id],
     declaredSqlTextRequest(engine),
     declaredLanguageDataRequest(engine),
+    declaredConnectionFieldRequest(engine),
     row,
     projectConnectionTables([engine]).seedOnly,
   );
@@ -623,6 +630,14 @@ export function declaredLanguageDataRequest(engine: EngineDeclaration): Language
   return {
     languageSha256: engine.statementLanguageData === null ? null : languageDataSha256(engine.statementLanguageData),
   };
+}
+
+/**
+ * The connection field request of admitted declaration `engine` as the grant reader reads it: the fields it declares
+ * for itself, `connection.declaredFields`, each its name and the class it asks to be stored as.
+ */
+function declaredConnectionFieldRequest(engine: EngineDeclaration): ConnectionFieldRequest {
+  return { declaredFields: engine.connection.declaredFields };
 }
 
 /** The route the composition's log lines name. */

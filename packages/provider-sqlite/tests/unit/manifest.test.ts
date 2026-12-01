@@ -52,6 +52,7 @@ describe("the manifest", () => {
     // sample table stated (SP-04). The grounding capture is the
     // declaration's, its builder served in the record's function table (./overlay.test.ts).
     expect(differences(legacyDeclaration, engine)).toEqual([
+      "/connection/declaredFields (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addColumn",
@@ -138,7 +139,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, with the reasons byte for byte but the two the move made false", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained connectionFieldClasses after the move, empty for an engine that declares no field of its own.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, connectionFieldClasses: [] } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(Object.keys(reasons ?? {}).sort()).toEqual(Object.keys(legacyRow.reasons).sort());
     const unchanged = Object.keys(legacyRow.reasons).filter(

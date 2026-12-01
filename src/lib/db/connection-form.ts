@@ -28,7 +28,7 @@
  * tests/unit/lib/db/connection-form.test.ts holds both: the run-time import graph, and `DB_UI_CONFIG` as this table
  * plus an icon and a colour.
  */
-import type { FieldName, FieldRule } from "@libredb/provider-sdk/manifest";
+import type { EngineDeclaration, FieldName, FieldRule } from "@libredb/provider-sdk/manifest";
 import type { HostUriScheme } from "@/lib/connection-host-uri";
 import type { ConnectionImportDeclaration } from "@/lib/connection-import";
 import { CONNECTION_FORM_URI_MODE } from "@/lib/db/compatibility";
@@ -263,7 +263,7 @@ export const CONNECTION_FORM_FUNCTIONS: ConnectionFormFunctions = Object.freeze(
  * @throws {Error} Naming the engine and the field, for a field the dialog does not draw, such as a seed-only field,
  * which the SDK's validator already refuses among an admitted declaration's fields, dialog entries and field rules.
  */
-function dialogField(id: string, field: FieldName): ConnectionField {
+function dialogField(id: string, field: string): ConnectionField {
   if (!Object.hasOwn(CONNECTION_FIELD_DESCRIPTORS, field)) {
     throw new Error(
       `${id} declares a connection form entry for ${field}, which Studio's connection dialog does not draw.`,
@@ -518,8 +518,12 @@ function unboundCheck(field: ConnectionField): FieldCheck {
  * @throws {Error} Naming the engine and the field, for a field rule, condition or absent value of a field the connection
  * dialog does not draw, which the SDK's validator already refuses in an admitted declaration.
  */
-export function packageFieldRules(id: string, entry: ConnectionFormEntry, fields: readonly FieldName[]): FieldRuleSpec {
-  const ruled = new Set<FieldName>(entry.fieldRules.map((rule) => rule.field));
+export function packageFieldRules(
+  id: string,
+  entry: ConnectionFormEntry,
+  fields: EngineDeclaration["connection"]["fields"],
+): FieldRuleSpec {
+  const ruled = new Set<string>(entry.fieldRules.map((rule) => rule.field));
   const fieldRules = perField(id, entry.fieldRules, (rule) => {
     const unbound = unboundCheck(dialogField(id, rule.field));
     return ruleOf(rule, () => unbound);

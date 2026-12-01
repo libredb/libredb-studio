@@ -39,6 +39,7 @@
       "location": "external",
       "connection": {
         "fields": ["host", "port", "user", "password", "saslMechanism", "connectionString"],
+        "declaredFields": [],
         "defaults": {
           "port": 9092
         },

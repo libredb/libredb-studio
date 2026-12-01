@@ -51,13 +51,15 @@ describe("the manifest", () => {
     // schemes (LP-15), host paging with the two unpaged endings (LP-05), the read query forms of run_read_query (LP-08),
     // the schema refresh pattern and the writing forms (LP-06), Studio's shared migration forms and ClickHouse's five
     // declines in place of its own functions (LP-10), the object model, the grants and the presentation the legacy
-    // provider stated in code and in the register. ClickHouse's own export and migration functions become the data
-    // Studio writes from (CH-04): the composite literal forms in place of `typedLiteral`, which is then null, BFloat16
-    // among the float types as the legacy writer read it, and the column statements at `columnDef` and `modifyColumn`.
+    // provider stated in code and in the register, and the declared fields every declaration gained after the move.
+    // ClickHouse's own export and migration functions become the data Studio writes from (CH-04): the composite literal
+    // forms in place of `typedLiteral`, which is then null, BFloat16 among the float types as the legacy writer read
+    // it, and the column statements at `columnDef` and `modifyColumn`.
     expect(differences(legacyDeclaration, engine)).toEqual([
       "/connection/connectionString/paste/formats",
       "/connection/connectionString/paste/reader",
       "/connection/connectionString/paste/urlForm (added)",
+      "/connection/declaredFields (added)",
       "/editor/schemaRefresh (added)",
       "/grants (added)",
       "/migrationDdl/addForeignKey",
@@ -248,7 +250,8 @@ describe("the manifest", () => {
   });
 
   test("the grants equal the legacy register row, with the reasons byte for byte but the statementRead doc path", () => {
-    expect(engine?.grants?.grants).toEqual(legacyRow.grants as never);
+    // The register gained connectionFieldClasses after the move, empty for an engine that declares no field of its own.
+    expect(engine?.grants?.grants).toEqual({ ...legacyRow.grants, connectionFieldClasses: [] } as never);
     const reasons = engine?.grants?.reasons as Record<string, string> | undefined;
     expect(reasons?.agentExecution).toBe(legacyRow.reasons.agentExecution);
     expect(reasons?.statementRead).toBe(

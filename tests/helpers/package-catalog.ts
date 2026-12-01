@@ -316,9 +316,10 @@ export function admittedFor(
 
 /**
  * Every member of a register row's grants at its claim's restrictive value, the three host members at the value an
- * engine with no row reads, no reviewed grammar, `grammarSha256` null, and no reviewed statement language data,
- * `languageSha256` null: `serverLevelWithoutDatabase` false, the
- * restrictive value at the choice of database, since its two gates read it at opposite values.
+ * engine with no row reads, no reviewed grammar, `grammarSha256` null, no reviewed statement language data,
+ * `languageSha256` null, and no declared connection field granted a class looser than secret:
+ * `serverLevelWithoutDatabase` false, the restrictive value at the choice of database, since its two gates read it at
+ * opposite values.
  */
 const RESTRICTIVE_ROW: RegisterGrants = Object.freeze({
   writeReach: "open",
@@ -349,6 +350,7 @@ const RESTRICTIVE_ROW: RegisterGrants = Object.freeze({
   decidesAlone: false,
   grammarSha256: null,
   languageSha256: null,
+  connectionFieldClasses: Object.freeze([]),
 });
 
 /**
@@ -523,6 +525,23 @@ export function withSaslMechanismField(
     options: [
       { field: "saslMechanism", choices: SASL_MECHANISMS.map((mechanism) => ({ value: mechanism, label: mechanism })) },
     ],
+  };
+}
+
+/** One connection field a planted engine declares for itself: its name and the class it asks to be stored as. */
+export interface PlantedDeclaredField {
+  readonly name: string;
+  readonly class: "secret" | "public" | "identity";
+}
+
+/**
+ * An engine edit that declares `declared` for the engine alone (`connection.declaredFields`), each name appended to
+ * its `fields` after the fields it takes, in order.
+ */
+export function withDeclaredFields(declared: readonly PlantedDeclaredField[]): (engine: EditableEngine) => void {
+  return (engine) => {
+    engine.connection.fields = [...(engine.connection.fields as string[]), ...declared.map(({ name }) => name)];
+    engine.connection.declaredFields = declared.map((entry) => ({ name: entry.name, class: entry.class }));
   };
 }
 

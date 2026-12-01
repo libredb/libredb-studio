@@ -31,8 +31,11 @@
  * under that digest. `statementLanguage` is a name of the engine id's form, not a list of Studio's languages, so a row
  * may grant a language Studio holds no module for.
  *
+ * A row's `connectionFieldClasses` grants a class looser than secret to a connection field an engine declares for
+ * itself, by the field's name: `public` or `identity`, each field at most once.
+ *
  * The reader validates the register against its schema when it reads it (`./schema-subset`, which compiles no code,
- * so it runs in the browser and the VS Code webview as on the server), then refuses four code rules:
+ * so it runs in the browser and the VS Code webview as on the server), then refuses five code rules:
  * - `duplicate-key`: two rows with one key, two legacy rows of one engine, or two package rows of one name, version,
  *   digest and engine;
  * - `legacy-engine-not-served`: a legacy row of an engine the legacy adapter does not serve. The served set is the
@@ -42,7 +45,9 @@
  * - `package-language-unreviewed`: a package row granting a statement language other than SQL, `readsSqlText: false`
  *   or `decidesAlone: true` with a null `languageSha256`, so a package engine that states no statement language data
  *   is never granted any of the three. A legacy row is not subject to it: a legacy engine's language is Studio's own
- *   module, reviewed with Studio's code.
+ *   module, reviewed with Studio's code;
+ * - `connection-field-repeated`: a row granting one connection field a class twice, which would leave the field's
+ *   class to the order a reader reads the list in.
  * `registerRefusals` answers every refusal of one read, each its rule, the JSON Pointer of the value and a sentence,
  * naming no value of the register beyond a key's name, and the key for `unknown-key` and `missing-key`;
  * `parseGrantRegister` reports them together in one error, one line each, `<rule> at <JSON Pointer>: <sentence>`. The
@@ -122,6 +127,16 @@ export interface RegisterGrants {
   readonly decidesAlone: boolean;
   readonly grammarSha256: string | null;
   readonly languageSha256: string | null;
+  readonly connectionFieldClasses: readonly RegisterConnectionFieldClass[];
+}
+
+/**
+ * The class a row grants one connection field its engine declares for itself: the schema's `connectionFieldClass`,
+ * held equal to it by tests/types.test.ts. `secret` is never listed, since it is what a field no row names is stored as.
+ */
+export interface RegisterConnectionFieldClass {
+  readonly field: string;
+  readonly class: "public" | "identity";
 }
 
 /** A package's key: its name, version and digest, in the providers lock's forms. */
@@ -214,6 +229,19 @@ function readRegister(value: unknown, legacyEngines: readonly string[]): Registe
         "a package row grants no command redaction, since Studio binds a command reader only for an engine its legacy adapter serves",
       );
     }
+    const fieldAt = new Map<string, number>();
+    row.grants.connectionFieldClasses.forEach(({ field }, position) => {
+      const first = fieldAt.get(field);
+      const pointer = `/${index}/grants/connectionFieldClasses`;
+      if (first === undefined) fieldAt.set(field, position);
+      else {
+        refuse(
+          "connection-field-repeated",
+          `${pointer}/${position}`,
+          `the row grants this connection field a class at ${pointer}/${first} already`,
+        );
+      }
+    });
     if (
       "package" in row &&
       row.grants.languageSha256 === null &&

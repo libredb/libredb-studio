@@ -75,6 +75,10 @@ export const SCHEMA_REFUSAL_RULES = Object.freeze([
   "field-seed-only",
   "host-path-field-undeclared",
   "field-undeclared",
+  "field-not-declared",
+  "declared-field-reserved",
+  "declared-field-duplicate",
+  "declared-field-unlisted",
   "dialog-entry-duplicate",
   "placement-missing",
   "options-missing",
@@ -261,6 +265,7 @@ const RULE_OF_KEYWORD: Readonly<Record<string, SchemaRefusalRule>> = Object.free
   maxItems: "too-many",
   uniqueItems: "duplicate",
   oneOf: "no-variant",
+  anyOf: "no-variant",
 });
 
 type AjvError = Pick<ErrorObject, "keyword" | "instancePath" | "params">;
@@ -295,20 +300,22 @@ function ordered(refusals: readonly SchemaRefusal[]): SchemaRefusal[] {
 }
 
 /**
- * ajv's errors as refusals. A failed `oneOf` is one `no-variant` refusal at its pointer, and every error at or under
- * that pointer, which only its branches can report since the schema's generator keeps `oneOf` alone in its schema, is
- * dropped. A repeated item is refused at the later of the two indices ajv names, `i` and `j`, whose order depends on
+ * ajv's errors as refusals. A failed `oneOf` or `anyOf` is one `no-variant` refusal at its pointer, and every error at
+ * or under that pointer, which only its branches can report since the schema's generator keeps each alone in its
+ * schema, is dropped. A repeated item is refused at the later of the two indices ajv names, `i` and `j`, whose order depends on
  * whether the list's items schema states a type. A keyword no rule maps is thrown by name: it means the schema uses a
  * keyword this validator does not read.
  */
 export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
-  const variants = errors.filter((error) => error.keyword === "oneOf").map((error) => error.instancePath);
+  const variants = errors
+    .filter((error) => error.keyword === "oneOf" || error.keyword === "anyOf")
+    .map((error) => error.instancePath);
   const outermost = variants.filter(
     (pointer) => !variants.some((other) => other !== pointer && within(pointer, other)),
   );
   const refusals: SchemaRefusal[] = outermost.map((pointer) => schemaRefusal("no-variant", pointer));
   for (const error of errors) {
-    if (error.keyword === "oneOf" || variants.some((pointer) => within(error.instancePath, pointer))) continue;
+    if (variants.some((pointer) => within(error.instancePath, pointer))) continue;
     if (!Object.hasOwn(RULE_OF_KEYWORD, error.keyword)) {
       throw new Error(`ajv reported the keyword "${error.keyword}", which no manifest refusal rule maps`);
     }
@@ -326,10 +333,13 @@ export function refusalsOf(errors: readonly AjvError[]): SchemaRefusal[] {
 }
 
 /**
- * The vocabularies of the schema the rules read: the seed-only, placeable and select field names, the generic fence
- * tags, the kinds of a bare type family in the schema's order, and the TLS modes in the schema's order.
+ * The vocabularies of the schema the rules read: the contract's connection field names, the members of a stored
+ * connection that are no field, the seed-only, placeable and select field names, the generic fence tags, the kinds of
+ * a bare type family in the schema's order, and the TLS modes in the schema's order.
  */
 interface FieldVocabularies {
+  readonly fieldNames: ReadonlySet<string>;
+  readonly recordMembers: ReadonlySet<string>;
   readonly seedOnly: ReadonlySet<string>;
   readonly placeable: ReadonlySet<string>;
   readonly select: ReadonlySet<string>;
@@ -1729,6 +1739,45 @@ function columnRemovalRefusals(form: ColumnRestatement, ownClause: readonly stri
  * readings, agent overlay, statement language data, claims, safeguards, object model and cautions the schema cannot
  * state, at pointers under `at`.
  */
+/** The names of `Object.prototype`, which a field name shares with every object a reader indexes by name. */
+const PROTOTYPE_NAMES: readonly string[] = Object.freeze(Object.getOwnPropertyNames(Object.prototype));
+
+/**
+ * The rules of the fields an engine declares for itself the schema cannot state, at pointers under `at`: a declared
+ * name is none of the contract's field names, the seed-only field names, the members of a stored or listed connection
+ * core reads itself (the server markers it sets on a listed connection in code included) and the names of
+ * `Object.prototype` (`declared-field-reserved`), and is declared once
+ * (`declared-field-duplicate`); every declared name is one of the engine's `fields` (`declared-field-unlisted`), and
+ * every name of `fields` outside the contract's field names has an entry (`field-not-declared`).
+ */
+function declaredFieldRefusals(
+  connection: EngineDeclaration["connection"],
+  at: string,
+  vocabularies: FieldVocabularies,
+): SchemaRefusal[] {
+  const refusals: SchemaRefusal[] = [];
+  const fields = new Set<string>(connection.fields);
+  const declared = new Set<string>();
+  connection.declaredFields.forEach(({ name }, index) => {
+    const pointer = `${at}/connection/declaredFields/${index}/name`;
+    const reserved =
+      vocabularies.fieldNames.has(name) ||
+      vocabularies.seedOnly.has(name) ||
+      vocabularies.recordMembers.has(name) ||
+      PROTOTYPE_NAMES.includes(name);
+    if (reserved) refusals.push(schemaRefusal("declared-field-reserved", pointer));
+    if (declared.has(name)) refusals.push(schemaRefusal("declared-field-duplicate", pointer));
+    declared.add(name);
+    if (!fields.has(name)) refusals.push(schemaRefusal("declared-field-unlisted", pointer));
+  });
+  connection.fields.forEach((field, index) => {
+    if (!vocabularies.fieldNames.has(field) && !declared.has(field)) {
+      refusals.push(schemaRefusal("field-not-declared", `${at}/connection/fields/${index}`));
+    }
+  });
+  return refusals;
+}
+
 function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies: FieldVocabularies): SchemaRefusal[] {
   const seedOnlyNames = vocabularies.seedOnly;
   const refusals: SchemaRefusal[] = [];
@@ -1755,6 +1804,7 @@ function engineRuleRefusals(engine: EngineDeclaration, at: string, vocabularies:
       refusals.push(schemaRefusal("host-path-field-undeclared", `${at}/connection/hostPathFields/${index}`));
     }
   });
+  refusals.push(...declaredFieldRefusals(connection, at, vocabularies));
   refusals.push(...dialogRuleRefusals(connection, at, vocabularies));
   refusals.push(...hostAndWarningRuleRefusals(connection, at));
   refusals.push(...fieldRuleRefusals(connection, at));
@@ -1978,6 +2028,8 @@ interface ServedSchema {
   readonly $id: string;
   readonly properties: { readonly contract: { readonly const: string } };
   readonly $defs: {
+    readonly fieldName: { readonly enum: readonly string[] };
+    readonly connectionRecordMember: { readonly enum: readonly string[] };
     readonly seedOnlyFieldName: { readonly enum: readonly string[] };
     readonly placeableFieldName: { readonly enum: readonly string[] };
     readonly selectFieldName: { readonly enum: readonly string[] };
@@ -2008,6 +2060,8 @@ export function compileManifestValidator(schemaBytes: Uint8Array): ManifestValid
   const validateDeclaration = ajv.compile({ $ref: `${schema.$id}#/$defs/engineDeclaration` });
   const contract = schema.properties.contract.const;
   const vocabularies: FieldVocabularies = {
+    fieldNames: new Set(schema.$defs.fieldName.enum),
+    recordMembers: new Set(schema.$defs.connectionRecordMember.enum),
     seedOnly: new Set(schema.$defs.seedOnlyFieldName.enum),
     placeable: new Set(schema.$defs.placeableFieldName.enum),
     select: new Set(schema.$defs.selectFieldName.enum),
@@ -2088,6 +2142,14 @@ export function refusalSentence(refusal: ManifestRefusal): string {
       return `The host path field at ${at} is not one of the engine's seed-only fields.`;
     case "field-undeclared":
       return `The field named at ${at} is not one of the engine's connection fields.`;
+    case "field-not-declared":
+      return `The connection field at ${at} is not a field of the provider contract and no entry of the engine's declaredFields declares it.`;
+    case "declared-field-reserved":
+      return `The declared field name at ${at} is a name core reads itself: a connection field, a seed-only field, a member or server marker of a stored or listed connection, or a name of Object.prototype.`;
+    case "declared-field-duplicate":
+      return `The declared field name at ${at} is declared by an earlier entry.`;
+    case "declared-field-unlisted":
+      return `The declared field at ${at} is not one of the engine's connection fields.`;
     case "dialog-entry-duplicate":
       return `The field named at ${at} already has an entry earlier in its list.`;
     case "placement-missing":
